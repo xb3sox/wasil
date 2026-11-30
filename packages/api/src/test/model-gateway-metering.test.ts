@@ -15,8 +15,15 @@ import {
   vi,
 } from "vitest";
 
-import { and, eq } from "@workspace/db";
-import { agent, aiCostEvent, organization } from "@workspace/db/schema";
+import { and, eq, gte } from "@workspace/db";
+import {
+  agent,
+  aiCostEvent,
+  conversation,
+  lead,
+  message,
+  organization,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import {
@@ -50,6 +57,11 @@ const spy = vi.hoisted(() => ({
   failReplyStore: false,
   /** Abort signal the mock model saw on its last call. */
   lastSignal: undefined as AbortSignal | undefined,
+  /**
+   * The chat model streams these deltas and finishes "stop" WITHOUT usage
+   * (an OpenAI-compatible endpoint that reports none). null: slow model.
+   */
+  noUsageText: null as string[] | null,
 }));
 
 const USAGE = {
@@ -127,6 +139,41 @@ function slowModel(
   });
 }
 
+/** Streams `deltas`, then a normal "stop" finish with no usage reported. */
+function noUsageModel(deltas: string[]) {
+  return new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({ type: "text-start", id: "t" });
+          for (const delta of deltas) {
+            controller.enqueue({ type: "text-delta", id: "t", delta });
+          }
+          controller.enqueue({ type: "text-end", id: "t" });
+          controller.enqueue({
+            type: "finish",
+            finishReason: { unified: "stop", raw: undefined },
+            usage: {
+              inputTokens: {
+                total: undefined,
+                noCache: undefined,
+                cacheRead: undefined,
+                cacheWrite: undefined,
+              },
+              outputTokens: {
+                total: undefined,
+                text: undefined,
+                reasoning: undefined,
+              },
+            },
+          });
+          controller.close();
+        },
+      }),
+    }),
+  });
+}
+
 const rewriteModel = () =>
   new MockLanguageModelV4({
     doGenerate: async ({ abortSignal }) => {
@@ -153,7 +200,11 @@ vi.mock("../modules/ai/provider", async (importOriginal) => {
     ...actual,
     isChatLive: () => spy.live,
     resolveLanguageModel: () =>
-      spy.rewrite === null ? slowModel() : rewriteModel(),
+      spy.rewrite !== null
+        ? rewriteModel()
+        : spy.noUsageText
+          ? noUsageModel(spy.noUsageText)
+          : slowModel(),
   };
 });
 
@@ -635,7 +686,16 @@ describe("chat turn metering (real Postgres)", () => {
     });
 
   /** Polls for this agent's cost rows with `status` (written after the stream). */
-  async function costRows(status: "completed" | "aborted") {
+  async function costRows(status: "completed" | "aborted", convId?: string) {
+    // With a conversation: only rows written since it started.
+    const since = convId
+      ? (
+          await db
+            .select({ createdAt: conversation.createdAt })
+            .from(conversation)
+            .where(eq(conversation.id, convId))
+        )[0]?.createdAt
+      : undefined;
     let rows: Array<typeof aiCostEvent.$inferSelect> = [];
     for (let i = 0; i < 50 && rows.length === 0; i++) {
       rows = await db
@@ -646,6 +706,7 @@ describe("chat turn metering (real Postgres)", () => {
             eq(aiCostEvent.workspaceId, orgId),
             eq(aiCostEvent.agentId, agentId),
             eq(aiCostEvent.status, status),
+            since ? gte(aiCostEvent.createdAt, since) : undefined,
           ),
         );
       if (rows.length === 0) await new Promise((r) => setTimeout(r, 50));
@@ -676,6 +737,64 @@ describe("chat turn metering (real Postgres)", () => {
       expect(rows[0]).toMatchObject({ promptTokens: 10, completionTokens: 5 });
     } finally {
       spy.failReplyStore = false;
+    }
+  }, 30_000);
+
+  it("a normal stop without provider usage is completed: reply stored, directive applied, estimated cost", async () => {
+    spy.live = true;
+    spy.noUsageText = [
+      // No citation: the mocked retrieval chunk has no stored row.
+      "Thanks Sara! We are open 9am to 5pm.\n",
+      "[[LEAD]] Sara Ahmed | 0551112222 | \n",
+    ];
+    try {
+      const res = await executeGroundedChatTurn({
+        foundAgent,
+        workspaceId: orgId,
+        visitorId: "vis_meter_nousage",
+        // A public channel: the playground only simulates directives.
+        requireVisitorToken: true,
+        channel: "widget",
+        messages: [
+          {
+            role: "user",
+            content:
+              "I'm Sara Ahmed, my phone is 0551112222. When are you open?",
+          },
+        ],
+      });
+      const convId = res.headers.get("X-Conversation-Id") ?? "";
+      const body = await drain(res);
+      expect(body.error).toBeUndefined();
+
+      const rows = await costRows("completed", convId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.promptTokens).toBeGreaterThan(0);
+      expect(rows[0]!.completionTokens).toBeGreaterThan(0);
+
+      // The reply is stored by the generation's onFinish: poll for it.
+      let replies: Array<{ content: string }> = [];
+      for (let i = 0; i < 50 && replies.length === 0; i++) {
+        replies = await db
+          .select({ content: message.content })
+          .from(message)
+          .where(
+            and(
+              eq(message.conversationId, convId),
+              eq(message.senderType, "agent"),
+            ),
+          );
+        if (replies.length === 0) await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(replies).toHaveLength(1);
+      expect(replies[0]!.content.length).toBeGreaterThan(0);
+      const leads = await db
+        .select({ id: lead.id })
+        .from(lead)
+        .where(eq(lead.conversationId, convId));
+      expect(leads).toHaveLength(1);
+    } finally {
+      spy.noUsageText = null;
     }
   }, 30_000);
 });
