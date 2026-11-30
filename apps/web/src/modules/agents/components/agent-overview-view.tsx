@@ -135,7 +135,7 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
       <KnowledgeCard
         orgId={orgId}
         agentId={agentId}
-        href={routes.knowledge(agentId)}
+        href={`${routes.knowledge(agentId)}?add=website`}
       />
       <Card>
         <CardHeader>

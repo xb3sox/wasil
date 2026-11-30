@@ -1,0 +1,376 @@
+import { expect, test } from "@playwright/test";
+
+import { pathsConfig } from "~/config/paths";
+
+import { localized } from "../constants";
+import { deleteOrganization } from "../helpers/organization";
+import { DashboardPage } from "../pages/dashboard.page";
+
+import type { Page } from "@playwright/test";
+
+/**
+ * The Add sources sheet on an agent's knowledge page. Text needs no S3 and no
+ * network (the API falls back to a local embedder), so that path runs for
+ * real. File uploads go through a mocked storage URL and process call, which
+ * keeps the browser states (progress, cancel, retry) deterministic; the real
+ * upload allocation is covered by the API tests.
+ */
+
+const noop = (): void => undefined;
+
+/** A fresh workspace with one agent, created through the API. */
+async function createAgent(page: Page, label: string) {
+  const runId = Date.now().toString(36);
+  const dashboard = new DashboardPage(page);
+  await dashboard.goto();
+  await dashboard.waitForReady();
+  const slug = await dashboard.createOrganization(`E2E ${label} ${runId}`);
+  const origin = new URL(page.url()).origin;
+  const orgs = await page.request.get("/api/auth/organization/list");
+  const orgId = ((await orgs.json()) as { id: string; slug: string }[]).find(
+    (item) => item.slug === slug,
+  )?.id;
+  expect(orgId).toBeTruthy();
+  const created = await page.request.post(
+    `/api/organizations/${orgId}/agents`,
+    {
+      data: { name: "Knowledge agent", slug: `know-${runId}` },
+      headers: { origin },
+    },
+  );
+  expect(created.status()).toBe(201);
+  const { agent } = (await created.json()) as { agent: { id: string } };
+  return { slug, origin, agentId: agent.id };
+}
+
+test("agent knowledge: open the sheet from the overview, reject unsupported files, list a processing source and delete it", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { slug, origin, agentId } = await createAgent(page, "Knowledge");
+  const organization = pathsConfig.dashboard.organization(slug);
+
+  try {
+    // A real source row in "processing" (an upload that was asked for but
+    // not finished): no embedding provider or storage needed to list it.
+    const orgs = await page.request.get("/api/auth/organization/list");
+    const workspaceId = (
+      (await orgs.json()) as { id: string; slug: string }[]
+    ).find((item) => item.slug === slug)?.id;
+    const allocated = await page.request.post(
+      `/api/organizations/${workspaceId}/agents/${agentId}/sources/upload-url`,
+      {
+        data: {
+          filename: "refund-policy.pdf",
+          contentType: "application/pdf",
+          sizeBytes: 2048,
+        },
+        headers: { origin },
+      },
+    );
+    expect(allocated.status()).toBe(201);
+
+    // The overview card's button deep-links to the sheet.
+    await page.goto(localized(organization.agents.detail(agentId)));
+    await page.getByRole("button", { name: "Add sources" }).click();
+    await expect(page).toHaveURL(/\/knowledge\?add=website$/);
+    const sheet = page.getByRole("dialog", { name: "Add sources" });
+    await expect(sheet).toBeVisible();
+    await expect(
+      sheet.getByRole("tab", { name: "Website", selected: true }),
+    ).toBeVisible();
+
+    // Files: an unsupported type is rejected before anything is uploaded.
+    await sheet.getByRole("tab", { name: "Files" }).click();
+    await page.getByTestId("knowledge-file-input").setInputFiles({
+      name: "contract.docx",
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      buffer: Buffer.from("not supported"),
+    });
+    await expect(
+      sheet.getByRole("alert").filter({ hasText: "contract.docx" }),
+    ).toContainText("This file type isn't supported");
+    await expect(sheet.getByText("Uploading")).toHaveCount(0);
+
+    // Closing returns focus to the control that opened the sheet.
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(page).toHaveURL(/\/knowledge$/);
+    await expect(
+      page.getByRole("button", { name: "Add sources" }).first(),
+    ).toBeFocused();
+
+    // The source is listed as processing, with its type and size.
+    const row = page
+      .getByRole("listitem")
+      .filter({ hasText: "refund-policy.pdf" });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("Processing");
+    await expect(row).toContainText("File");
+    await expect(row).toContainText("2 kB");
+
+    // Delete asks first.
+    await row.getByRole("button", { name: "Delete refund-policy.pdf" }).click();
+    const confirm = page.getByRole("dialog", { name: "Delete this source?" });
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "Delete refund-policy.pdf" }).click();
+    await confirm.getByRole("button", { name: "Delete" }).click();
+    await expect(row).toHaveCount(0);
+    await expect(page.getByText("No knowledge sources yet")).toBeVisible();
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+});
+
+test("agent knowledge text: the sheet closes on success and keeps the text and the reason on failure", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { slug, agentId } = await createAgent(page, "Text");
+  const organization = pathsConfig.dashboard.organization(slug);
+
+  // The embedding provider is not available in CI, so the add call is
+  // answered here; the real indexing path is covered by the API tests.
+  let fail = true;
+  await page.route("**/agents/*/sources/inline", async (route) => {
+    if (fail) {
+      await route.fulfill({
+        status: 422,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "failed",
+          errorMessage: "No extractable text found in document",
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ status: "ready", sourceId: "mock-text" }),
+    });
+  });
+
+  try {
+    await page.goto(
+      localized(`${organization.agents.knowledge(agentId)}?add=text`),
+    );
+    const sheet = page.getByRole("dialog", { name: "Add sources" });
+    const panel = sheet.getByRole("tabpanel");
+    await expect(panel).toBeVisible();
+
+    await panel.getByRole("button", { name: "Add text" }).click();
+    await expect(panel.getByText("Enter a title for this text.")).toBeVisible();
+    await expect(
+      panel.getByText("Paste the text you want to add."),
+    ).toBeVisible();
+
+    await panel.getByLabel("Title").fill("Return policy");
+    await panel
+      .getByLabel("Content")
+      .fill("Returns are accepted within 14 days with the receipt.");
+    await expect(panel.getByText("53 / 500,000 characters")).toBeVisible();
+
+    await panel.getByRole("button", { name: "Add text" }).click();
+    await expect(panel.getByRole("alert")).toContainText(
+      "Couldn't add the text",
+    );
+    await expect(panel.getByRole("alert")).toContainText(
+      "No readable text was found.",
+    );
+    await expect(panel.getByLabel("Title")).toHaveValue("Return policy");
+
+    fail = false;
+    await panel.getByRole("button", { name: "Add text" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page).toHaveURL(/\/knowledge$/);
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+});
+
+test("agent knowledge files: a failed processing step retries without uploading again, and a canceled upload cleans up and can be retried", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { slug, origin, agentId } = await createAgent(page, "Files");
+  const organization = pathsConfig.dashboard.organization(slug);
+
+  // Storage and processing are mocked; everything else is the real API.
+  let uploadsRequested = 0;
+  let processCalls = 0;
+  const deleted: string[] = [];
+  let storageGate: Promise<void> = Promise.resolve();
+  let releaseStorage: () => void = noop;
+  let storagePuts = 0;
+  let allocationGate: Promise<void> = Promise.resolve();
+  let releaseAllocation: () => void = noop;
+  let releaseDelete: () => void = noop;
+  const deleteGate = new Promise<void>((resolve) => {
+    releaseDelete = resolve;
+  });
+
+  await page.route("**/agents/*/sources/upload-url", async (route) => {
+    uploadsRequested += 1;
+    const sourceId = `mock-${uploadsRequested}`;
+    await allocationGate;
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        sourceId,
+        uploadUrl: `${origin}/mock-storage/${sourceId}`,
+        storagePath: "mock",
+      }),
+    });
+  });
+  await page.route("**/mock-storage/**", async (route) => {
+    storagePuts += 1;
+    await storageGate;
+    await route.fulfill({ status: 200, body: "" });
+  });
+  await page.route("**/agents/*/sources/mock-*/process", async (route) => {
+    processCalls += 1;
+    if (processCalls === 1) {
+      await route.fulfill({
+        status: 422,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "failed",
+          errorMessage: "Unsupported content type: Invalid PDF signature",
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ status: "ready" }),
+    });
+  });
+  await page.route("**/agents/*/sources/mock-*", async (route) => {
+    if (route.request().method() === "DELETE") {
+      await deleteGate;
+      deleted.push(new URL(route.request().url()).pathname.split("/").at(-1)!);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ deleted: true }),
+      });
+      return;
+    }
+    await route.fallback();
+  });
+
+  try {
+    await page.goto(
+      localized(`${organization.agents.knowledge(agentId)}?add=files`),
+    );
+    const sheet = page.getByRole("dialog", { name: "Add sources" });
+    await expect(sheet).toBeVisible();
+    const input = page.getByTestId("knowledge-file-input");
+
+    // Processing fails with the server's reason, then succeeds on retry.
+    await input.setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Refunds within 14 days."),
+    });
+    const notes = sheet.getByRole("listitem").filter({ hasText: "notes.txt" });
+    await expect(notes).toContainText("We couldn't process this file.");
+    await expect(notes).toContainText(
+      "This doesn't look like a valid PDF file.",
+    );
+    await notes.getByRole("button", { name: "Try again" }).click();
+    await expect(notes).toContainText("Ready");
+    expect(uploadsRequested).toBe(1);
+
+    // Cancel while the transfer is held, then retry.
+    storageGate = new Promise<void>((resolve) => {
+      releaseStorage = resolve;
+    });
+    await input.setInputFiles({
+      name: "slow.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from("# Hours"),
+    });
+    const slow = sheet.getByRole("listitem").filter({ hasText: "slow.md" });
+    await expect(slow).toContainText("Uploading");
+    await slow.getByRole("button", { name: "Cancel" }).click();
+    await expect(slow).toContainText("Canceled");
+
+    // Retry while the canceled upload's source is still being deleted: the new
+    // upload must start and finish, and the old source is removed afterwards.
+    releaseStorage();
+    await slow.getByRole("button", { name: "Try again" }).click();
+    await expect(slow).toContainText("Ready");
+    expect(uploadsRequested).toBe(3);
+    expect(deleted).toEqual([]);
+    releaseDelete();
+    await expect.poll(() => deleted).toEqual(["mock-2"]);
+
+    // Cancel before the server has even answered the upload request: the
+    // source it allocates meanwhile must still be deleted, and nothing uploaded.
+    const putsBefore = storagePuts;
+    allocationGate = new Promise<void>((resolve) => {
+      releaseAllocation = resolve;
+    });
+    await input.setInputFiles({
+      name: "early.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("cancel me early"),
+    });
+    const early = sheet.getByRole("listitem").filter({ hasText: "early.txt" });
+    await expect.poll(() => uploadsRequested).toBe(4);
+    await early.getByRole("button", { name: "Cancel" }).click();
+    await expect(early).toContainText("Canceled");
+    releaseAllocation();
+    await expect.poll(() => deleted).toEqual(["mock-2", "mock-4"]);
+    expect(storagePuts).toBe(putsBefore);
+  } finally {
+    releaseStorage();
+    releaseAllocation();
+    releaseDelete();
+    await deleteOrganization(page, slug);
+  }
+});
+
+test("agent knowledge sheet in Arabic at phone width is right-to-left, full width and does not scroll sideways", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { slug, agentId } = await createAgent(page, "Arabic");
+  const organization = pathsConfig.dashboard.organization(slug);
+
+  try {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(
+      localized(`${organization.agents.knowledge(agentId)}?add=files`, "ar"),
+    );
+    const sheet = page.getByRole("dialog", { name: "إضافة مصادر" });
+    await expect(sheet).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    for (const name of ["موقع إلكتروني", "ملفات", "نص", "أسئلة وأجوبة"]) {
+      await expect(sheet.getByRole("tab", { name })).toBeVisible();
+    }
+    const box = await sheet.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(360);
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    await page.getByTestId("knowledge-file-input").setInputFiles({
+      name: "عقد.docx",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from("x"),
+    });
+    await expect(sheet.getByRole("alert")).toContainText("نوع الملف غير مدعوم");
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+});

@@ -1,0 +1,275 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  KNOWLEDGE_MAX_FILE_BYTES,
+  KNOWLEDGE_MAX_INLINE_CHARS,
+  KNOWLEDGE_UPLOAD_EXTENSIONS,
+  KNOWLEDGE_UPLOAD_TYPES,
+} from "@workspace/shared/constants";
+
+import {
+  buildQaContent,
+  charCounter,
+  failureReasonKey,
+  checkKnowledgeFile,
+  findDuplicateWebsite,
+  formatBytes,
+  KNOWLEDGE_FILE_ACCEPT,
+  nextPollDelay,
+  parseAddParam,
+  processingKey,
+  sourceKind,
+  sourceStatus,
+  STALE_PROCESSING_MS,
+} from "./knowledge";
+
+const NOW = Date.parse("2026-01-01T12:00:00Z");
+const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
+
+describe("checkKnowledgeFile", () => {
+  it("accepts every type the server accepts, by extension", () => {
+    for (const type of KNOWLEDGE_UPLOAD_TYPES) {
+      for (const extension of KNOWLEDGE_UPLOAD_EXTENSIONS[type]) {
+        expect(
+          checkKnowledgeFile({ name: `file${extension}`, size: 10 }),
+        ).toEqual({ ok: true, contentType: type });
+      }
+    }
+  });
+
+  it("trusts the extension over a wrong browser MIME type", () => {
+    expect(
+      checkKnowledgeFile({
+        name: "prices.CSV",
+        size: 10,
+        type: "application/vnd.ms-excel",
+      }),
+    ).toEqual({ ok: true, contentType: "text/csv" });
+    expect(
+      checkKnowledgeFile({ name: "notes.md", size: 10, type: "" }),
+    ).toEqual({ ok: true, contentType: "text/markdown" });
+  });
+
+  it("falls back to the MIME type when there is no known extension", () => {
+    expect(
+      checkKnowledgeFile({ name: "notes", size: 10, type: "text/plain" }),
+    ).toEqual({ ok: true, contentType: "text/plain" });
+  });
+
+  it("rejects types the server does not take", () => {
+    for (const name of ["a.docx", "a.xlsx", "a.png", "a.exe", "a"]) {
+      expect(checkKnowledgeFile({ name, size: 10 })).toEqual({
+        ok: false,
+        reason: "type",
+      });
+    }
+  });
+
+  it("enforces the shared size limit exactly and rejects empty files", () => {
+    expect(
+      checkKnowledgeFile({ name: "a.pdf", size: KNOWLEDGE_MAX_FILE_BYTES }).ok,
+    ).toBe(true);
+    expect(
+      checkKnowledgeFile({
+        name: "a.pdf",
+        size: KNOWLEDGE_MAX_FILE_BYTES + 1,
+      }),
+    ).toEqual({ ok: false, reason: "size" });
+    expect(checkKnowledgeFile({ name: "a.pdf", size: 0 })).toEqual({
+      ok: false,
+      reason: "empty",
+    });
+  });
+
+  it("lists every accepted extension for the file picker", () => {
+    for (const type of KNOWLEDGE_UPLOAD_TYPES) {
+      for (const extension of KNOWLEDGE_UPLOAD_EXTENSIONS[type]) {
+        expect(KNOWLEDGE_FILE_ACCEPT.split(",")).toContain(extension);
+      }
+    }
+  });
+});
+
+describe("source status and kind", () => {
+  it("maps API statuses to what the page shows", () => {
+    expect(sourceStatus("ready")).toBe("ready");
+    expect(sourceStatus("failed")).toBe("failed");
+    expect(sourceStatus("pending")).toBe("processing");
+    expect(sourceStatus("indexing")).toBe("processing");
+    expect(sourceStatus("something-new")).toBe("processing");
+  });
+
+  it("falls back to text for an unknown source type", () => {
+    expect(sourceKind("url")).toBe("url");
+    expect(sourceKind("qa")).toBe("qa");
+    expect(sourceKind("file")).toBe("file");
+    expect(sourceKind("other")).toBe("text");
+  });
+});
+
+describe("nextPollDelay", () => {
+  const processing = { status: "indexing", updatedAt: iso(1_000) };
+  const ready = { status: "ready", updatedAt: iso(1_000) };
+
+  it("stops when nothing is processing", () => {
+    expect(nextPollDelay(undefined, 0, NOW)).toBe(false);
+    expect(nextPollDelay([], 0, NOW)).toBe(false);
+    expect(nextPollDelay([ready, { ...ready, status: "failed" }], 0, NOW)).toBe(
+      false,
+    );
+  });
+
+  it("backs off while something is processing, up to a ceiling", () => {
+    const delays = [0, 1, 2, 3, 4, 5, 50].map((attempt) =>
+      nextPollDelay([processing], attempt, NOW),
+    );
+    expect(delays).toEqual([3000, 5000, 8000, 15000, 30000, 30000, 30000]);
+  });
+
+  it("does not poll for a source stuck in processing", () => {
+    const stuck = {
+      status: "pending",
+      updatedAt: iso(STALE_PROCESSING_MS + 1),
+    };
+    expect(nextPollDelay([stuck], 0, NOW)).toBe(false);
+    expect(nextPollDelay([stuck, processing], 0, NOW)).toBe(3000);
+  });
+
+  it("changes the key only when the processing set changes", () => {
+    const a = { id: "a", ...processing };
+    const b = { id: "b", ...processing };
+    expect(processingKey([a], NOW)).toBe(processingKey([a], NOW));
+    expect(processingKey([a], NOW)).not.toBe(processingKey([a, b], NOW));
+    expect(processingKey([{ id: "c", ...ready }], NOW)).toBe("");
+  });
+});
+
+describe("findDuplicateWebsite", () => {
+  const sources = [
+    { type: "url", name: "https://example.com/" },
+    { type: "text", name: "https://other.com/" },
+  ];
+
+  it("matches the same site regardless of a trailing slash or hash", () => {
+    expect(findDuplicateWebsite(sources, "https://example.com")).toBe(true);
+    expect(findDuplicateWebsite(sources, "https://example.com/#top")).toBe(
+      true,
+    );
+  });
+
+  it("ignores other sites and non-website sources", () => {
+    expect(findDuplicateWebsite(sources, "https://example.com/about")).toBe(
+      false,
+    );
+    expect(findDuplicateWebsite(sources, "https://other.com/")).toBe(false);
+  });
+});
+
+describe("charCounter", () => {
+  it("tracks the shared inline limit", () => {
+    expect(charCounter("abc")).toEqual({
+      count: 3,
+      max: KNOWLEDGE_MAX_INLINE_CHARS,
+      over: false,
+      near: false,
+    });
+    expect(charCounter("x".repeat(KNOWLEDGE_MAX_INLINE_CHARS)).over).toBe(
+      false,
+    );
+    expect(charCounter("x".repeat(KNOWLEDGE_MAX_INLINE_CHARS + 1)).over).toBe(
+      true,
+    );
+    expect(charCounter("x".repeat(90), 100).near).toBe(true);
+  });
+});
+
+describe("buildQaContent", () => {
+  it("keeps filled pairs, drops blank ones and trims", () => {
+    const result = buildQaContent([
+      { question: " متى تفتحون؟ ", answer: " من 9 صباحا " },
+      { question: "", answer: "  " },
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      count: 1,
+      content: JSON.stringify([
+        { question: "متى تفتحون؟", answer: "من 9 صباحا" },
+      ]),
+    });
+  });
+
+  it("rejects no pairs and half-filled pairs", () => {
+    expect(buildQaContent([])).toEqual({ ok: false, reason: "empty" });
+    expect(buildQaContent([{ question: " ", answer: "" }])).toEqual({
+      ok: false,
+      reason: "empty",
+    });
+    expect(
+      buildQaContent([
+        { question: "Q1", answer: "A1" },
+        { question: "Q2", answer: "" },
+      ]),
+    ).toEqual({ ok: false, reason: "incomplete" });
+  });
+
+  it("rejects content over the shared limit", () => {
+    expect(
+      buildQaContent([
+        { question: "Q", answer: "a".repeat(KNOWLEDGE_MAX_INLINE_CHARS) },
+      ]),
+    ).toEqual({ ok: false, reason: "tooLong" });
+  });
+});
+
+describe("parseAddParam", () => {
+  it("opens the named tab, or the first for anything else", () => {
+    expect(parseAddParam(null)).toBeNull();
+    expect(parseAddParam("files")).toBe("files");
+    expect(parseAddParam("qa")).toBe("qa");
+    expect(parseAddParam("1")).toBe("website");
+    expect(parseAddParam("")).toBe("website");
+  });
+});
+
+describe("formatBytes", () => {
+  it("uses bytes, kB and MB as the size grows", () => {
+    expect(formatBytes(23, "en")).toMatch(/^23\s*byte$/);
+    expect(formatBytes(2048, "en")).toMatch(/^2\s*kB$/);
+    expect(formatBytes(5 * 1024 * 1024, "en")).toMatch(/5\s*MB/);
+  });
+});
+
+describe("failureReasonKey", () => {
+  it("maps the API's failure sentences to a translation key", () => {
+    expect(
+      failureReasonKey("Unsupported content type: Invalid PDF signature"),
+    ).toBe("invalidPdf");
+    expect(
+      failureReasonKey("Unsupported content type: Invalid JSON document"),
+    ).toBe("invalidJson");
+    expect(
+      failureReasonKey(
+        "Unsupported content type: Invalid Q&A JSON format; each item must include question and answer",
+      ),
+    ).toBe("invalidQa");
+    expect(failureReasonKey("Unsupported content type: application/zip")).toBe(
+      "unsupported",
+    );
+    expect(failureReasonKey("No extractable text found in document")).toBe(
+      "noText",
+    );
+    expect(failureReasonKey("File exceeds 25MB limit")).toBe("tooLarge");
+    expect(failureReasonKey("Document parsing timed out")).toBe("timeout");
+    expect(
+      failureReasonKey(
+        "Processing failed. Try again, or delete the source and add it again.",
+      ),
+    ).toBe("generic");
+  });
+
+  it("has no key for an unknown or empty reason", () => {
+    expect(failureReasonKey("Something new")).toBeNull();
+    expect(failureReasonKey("")).toBeNull();
+    expect(failureReasonKey(null)).toBeNull();
+  });
+});
