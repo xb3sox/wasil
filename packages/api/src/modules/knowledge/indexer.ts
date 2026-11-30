@@ -30,6 +30,17 @@ import type {
 } from "../core/contracts";
 
 const MAX_ATTEMPTS = 3;
+/** First retry waits this long; each further retry doubles it. */
+const RETRY_BASE_DELAY_MS = 30_000;
+const RETRY_MAX_DELAY_MS = 15 * 60_000;
+/** How often a worker refreshes the lease on the job it is processing. */
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
+
+/** Exponential backoff before retry number `attempts` + 1. */
+export function retryDelayMs(attempts: number): number {
+  const exponent = Math.max(0, attempts - 1);
+  return Math.min(RETRY_BASE_DELAY_MS * 2 ** exponent, RETRY_MAX_DELAY_MS);
+}
 const EMBEDDING_BATCH_SIZE = 100;
 const DB_INSERT_BATCH_SIZE = 200;
 export const MAX_SOURCES_PER_AGENT = 50;
@@ -508,6 +519,10 @@ async function markFailed(
         status: canRetry ? "queued" : "failed",
         errorMessage,
         completedAt: canRetry ? null : new Date(),
+        heartbeatAt: null,
+        nextAttemptAt: canRetry
+          ? new Date(Date.now() + retryDelayMs(job.attempts))
+          : null,
       })
       .where(eq(ingestionJob.id, jobId));
 
@@ -530,17 +545,20 @@ async function markFailed(
 
 export async function claimAndProcessNextJob(
   deps: IndexerDependencies = {},
-  options: { workspaceId?: string } = {},
+  options: { workspaceId?: string; heartbeatIntervalMs?: number } = {},
 ): Promise<IngestionOutcome | null> {
   const workspaceFilter = options.workspaceId
     ? sql`AND workspace_id = ${assertWorkspaceId(options.workspaceId)}`
     : sql``;
+  // Timestamps are written from JS as UTC; compare against the same clock.
+  const now = new Date();
 
   const claimed = await db.transaction(async (tx) => {
     const rawRows = await tx.execute(sql`
       SELECT id, workspace_id, source_id, attempts
       FROM ingestion_job
       WHERE status = 'queued' AND attempts < ${MAX_ATTEMPTS} ${workspaceFilter}
+        AND (next_attempt_at IS NULL OR next_attempt_at <= ${now.toISOString()}::timestamp)
       ORDER BY created_at ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1
@@ -555,7 +573,9 @@ export async function claimAndProcessNextJob(
       .set({
         status: "processing",
         attempts: job.attempts + 1,
-        startedAt: new Date(),
+        startedAt: now,
+        heartbeatAt: now,
+        nextAttemptAt: null,
       })
       .where(eq(ingestionJob.id, job.id));
 
@@ -564,15 +584,43 @@ export async function claimAndProcessNextJob(
 
   if (!claimed) return null;
 
-  return processSourceIngestion(
-    {
-      workspaceId: claimed.workspace_id,
-      sourceId: claimed.source_id,
-      jobId: claimed.id,
-      retryOnFailure: true,
-    },
-    deps,
-  );
+  // Keep the lease fresh so the reaper never requeues a job that is still
+  // running, however long it takes.
+  const heartbeat = setInterval(() => {
+    db.update(ingestionJob)
+      .set({ heartbeatAt: new Date() })
+      .where(
+        and(
+          eq(ingestionJob.id, claimed.id),
+          eq(ingestionJob.status, "processing"),
+          // A reaped and reclaimed job belongs to the newer attempt.
+          eq(ingestionJob.attempts, claimed.attempts + 1),
+        ),
+      )
+      .catch((error: unknown) => {
+        logger.warn(
+          {
+            jobId: claimed.id,
+            errorName: error instanceof Error ? error.name : "Error",
+          },
+          "Ingestion job heartbeat failed",
+        );
+      });
+  }, options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS);
+
+  try {
+    return await processSourceIngestion(
+      {
+        workspaceId: claimed.workspace_id,
+        sourceId: claimed.source_id,
+        jobId: claimed.id,
+        retryOnFailure: true,
+      },
+      deps,
+    );
+  } finally {
+    clearInterval(heartbeat);
+  }
 }
 
 export async function ingestInlineKnowledgeSource(input: {
