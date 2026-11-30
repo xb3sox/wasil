@@ -9,8 +9,11 @@ import { authClient } from "~/lib/auth/client";
 
 export const AnalyticsProvider = ({
   children,
+  nonce,
 }: {
   children: React.ReactNode;
+  /** CSP nonce for providers that load a <script> tag. */
+  nonce?: string;
 }) => {
   const session = authClient.useSession();
   const enabled = useConsent("measurement");
@@ -32,5 +35,9 @@ export const AnalyticsProvider = ({
     }
   }, [session, enabled]);
 
-  return <Provider enabled={enabled}>{children}</Provider>;
+  return (
+    <Provider enabled={enabled} nonce={nonce}>
+      {children}
+    </Provider>
+  );
 };

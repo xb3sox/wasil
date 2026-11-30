@@ -23,7 +23,7 @@ import {
   whatsappWebhookRouter,
 } from "./modules/whatsapp/webhook";
 import { widgetRouter } from "./modules/widget/router";
-import { monitor } from "./monitor";
+import { healthRouter, monitor, statusRouter } from "./monitor";
 import { apiSecurityHeaders } from "./security-headers";
 import { onError } from "./utils/on-error";
 import { normalizeRequest } from "./utils/request";
@@ -85,7 +85,8 @@ const appRouter = new Hono()
   .use(delay)
   .use(localize)
   .use(monitor.middleware)
-  .route("/status", monitor.routes)
+  .route("/health", healthRouter)
+  .route("/status", statusRouter)
   .route("/admin", adminRouter)
   .route("/ai", aiRouter)
   .route("/auth", authRouter)

@@ -8,6 +8,13 @@ vi.mock("@workspace/i18n", async () => ({
   resolveLocale: (await import("../../../packages/i18n/src/locale"))
     .resolveLocale,
 }));
+// The real lookup reads the database (covered in packages/api tests).
+const getHostedChatAllowedDomains = vi.hoisted(() =>
+  vi.fn<(target: unknown) => Promise<string[]>>(async () => []),
+);
+vi.mock("@workspace/api/lib/hosted-chat-frame", () => ({
+  getHostedChatAllowedDomains,
+}));
 
 const loadProxy = async (cspReportOnly = false) => {
   vi.resetModules();
@@ -21,12 +28,14 @@ const nonceOf = (csp: string | null) => /'nonce-([^']+)'/.exec(csp ?? "")?.[1];
 
 afterEach(() => {
   vi.doUnmock("../env.config");
+  getHostedChatAllowedDomains.mockReset();
+  getHostedChatAllowedDomains.mockResolvedValue([]);
 });
 
 describe("proxy", () => {
   it("sets a fresh nonce CSP on the response and the forwarded request", async () => {
     const proxy = await loadProxy();
-    const res = proxy(new NextRequest("http://localhost/en/auth/login"));
+    const res = await proxy(new NextRequest("http://localhost/en/auth/login"));
     const csp = res.headers.get("content-security-policy");
     const nonce = nonceOf(csp);
 
@@ -39,7 +48,9 @@ describe("proxy", () => {
       res.headers.get("x-middleware-request-content-security-policy"),
     ).toBe(csp);
 
-    const again = proxy(new NextRequest("http://localhost/en/auth/login"));
+    const again = await proxy(
+      new NextRequest("http://localhost/en/auth/login"),
+    );
     expect(nonceOf(again.headers.get("content-security-policy"))).not.toBe(
       nonce,
     );
@@ -47,7 +58,7 @@ describe("proxy", () => {
 
   it("keeps the original request headers and locale routing", async () => {
     const proxy = await loadProxy();
-    const res = proxy(
+    const res = await proxy(
       new NextRequest("http://localhost/en", {
         method: "POST",
         headers: { "next-action": "abc", cookie: "a=1" },
@@ -59,30 +70,95 @@ describe("proxy", () => {
     expect(res.headers.get("x-middleware-request-cookie")).toBe("a=1");
     expect(res.headers.get("set-cookie")).toContain("locale=en");
 
-    const redirect = proxy(new NextRequest("http://localhost/"));
+    const redirect = await proxy(new NextRequest("http://localhost/"));
     expect(redirect.status).toBe(307);
     expect(redirect.headers.get("location")).toBe("http://localhost/ar");
     expect(redirect.headers.get("content-security-policy")).toBeTruthy();
   });
 
-  it("lets other sites frame only the hosted chat page", async () => {
+  it("lets only the agent's allowed domains frame the hosted chat page", async () => {
     const proxy = await loadProxy();
-    const chat = proxy(new NextRequest("http://localhost/ar/chat/support"));
-    const other = proxy(new NextRequest("http://localhost/fr/chat/support"));
+    getHostedChatAllowedDomains.mockResolvedValue([
+      "shop.example.com",
+      "*.acme.sa",
+    ]);
+    const chat = await proxy(
+      new NextRequest("http://localhost/ar/chat/acme/support"),
+    );
 
+    expect(getHostedChatAllowedDomains).toHaveBeenCalledWith({
+      agentSlug: "support",
+      workspaceSlug: "acme",
+    });
     expect(chat.headers.get("content-security-policy")).toContain(
+      "frame-ancestors 'self' shop.example.com *.acme.sa acme.sa",
+    );
+    expect(chat.headers.get("content-security-policy")).not.toContain(
       "frame-ancestors *",
     );
     expect(chat.headers.get("x-frame-options")).toBeNull();
+  });
+
+  it("lets only the app frame a hosted chat page without domains", async () => {
+    const proxy = await loadProxy();
+    const chat = await proxy(new NextRequest("http://localhost/ar/chat/x%2Fy"));
+
+    expect(getHostedChatAllowedDomains).toHaveBeenCalledWith({
+      agentSlug: "x/y",
+    });
+    expect(chat.headers.get("content-security-policy")).toMatch(
+      /frame-ancestors 'self'(;|$)/,
+    );
+    expect(chat.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+  });
+
+  it("does not look up a path that does not decode", async () => {
+    const proxy = await loadProxy();
+    const chat = await proxy(new NextRequest("http://localhost/ar/chat/%E0"));
+
+    expect(getHostedChatAllowedDomains).not.toHaveBeenCalled();
+    expect(chat.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+  });
+
+  it("denies framing everything else", async () => {
+    const proxy = await loadProxy();
+    const other = await proxy(
+      new NextRequest("http://localhost/fr/chat/support"),
+    );
+
+    expect(getHostedChatAllowedDomains).not.toHaveBeenCalled();
     expect(other.headers.get("x-frame-options")).toBe("DENY");
     expect(other.headers.get("content-security-policy")).toContain(
       "frame-ancestors 'none'",
     );
   });
 
+  it("enforces hosted chat framing while the CSP only reports", async () => {
+    const proxy = await loadProxy(true);
+    getHostedChatAllowedDomains.mockResolvedValue(["shop.example.com"]);
+    const chat = await proxy(
+      new NextRequest("http://localhost/en/chat/support"),
+    );
+
+    expect(chat.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'self' shop.example.com",
+    );
+    expect(chat.headers.get("content-security-policy-report-only")).toContain(
+      "frame-ancestors 'self' shop.example.com",
+    );
+    // The nonce CSP Next reads stays the Report-Only one.
+    expect(
+      chat.headers.get("x-middleware-request-content-security-policy"),
+    ).toBeNull();
+
+    getHostedChatAllowedDomains.mockResolvedValue([]);
+    const bare = await proxy(new NextRequest("http://localhost/en/chat/other"));
+    expect(bare.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+  });
+
   it("switches to Report-Only when CSP_REPORT_ONLY is set", async () => {
     const proxy = await loadProxy(true);
-    const res = proxy(new NextRequest("http://localhost/en"));
+    const res = await proxy(new NextRequest("http://localhost/en"));
 
     expect(res.headers.get("content-security-policy")).toBeNull();
     // Framing stays denied while the CSP only reports.

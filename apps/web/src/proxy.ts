@@ -1,10 +1,17 @@
 import { i18nRouter } from "next-i18n-router";
 import { NextRequest } from "next/server";
 
+import { getHostedChatAllowedDomains } from "@workspace/api/lib/hosted-chat-frame";
 import { config as i18nConfig, resolveLocale } from "@workspace/i18n";
 
 import { appConfig } from "~/config/app";
-import { buildCsp, createNonce, isEmbeddablePath } from "~/lib/security";
+import {
+  buildCsp,
+  createNonce,
+  hostedChatFrameAncestors,
+  hostedChatTarget,
+  isEmbeddablePath,
+} from "~/lib/security";
 
 import env from "../env.config";
 
@@ -15,6 +22,11 @@ const CSP_HEADER = env.CSP_REPORT_ONLY
   ? "Content-Security-Policy-Report-Only"
   : "Content-Security-Policy";
 
+const allowedDomainsFor = async (pathname: string) => {
+  const target = hostedChatTarget(pathname, i18nConfig.locales);
+  return target ? getHostedChatAllowedDomains(target) : [];
+};
+
 // Every locale has its own URL prefix (`/ar`, `/en`); `/` and unprefixed paths
 // redirect to the resolved locale: cookie, then Accept-Language, then default.
 // A URL prefix always wins and re-syncs the cookie (serverSetCookie: "always").
@@ -22,16 +34,20 @@ const CSP_HEADER = env.CSP_REPORT_ONLY
 // Each page request also gets a fresh nonce CSP. It goes on the forwarded
 // request (Next reads the nonce from it and stamps its own scripts; `x-nonce`
 // is for scripts we render) and on the response.
-export const proxy = (request: NextRequest) => {
+//
+// The hosted chat page may be framed by the app and by its agent's allowed
+// domains, read from the database on every request (fail closed: an unknown,
+// inactive or ambiguous agent, or a failed lookup, allows only the app).
+export const proxy = async (request: NextRequest) => {
   const nonce = createNonce();
-  const embeddable = isEmbeddablePath(
-    request.nextUrl.pathname,
-    i18nConfig.locales,
-  );
+  const { pathname } = request.nextUrl;
+  const frameAncestors = isEmbeddablePath(pathname, i18nConfig.locales)
+    ? hostedChatFrameAncestors(await allowedDomainsFor(pathname))
+    : undefined;
   const csp = buildCsp({
     nonce,
     isDev: process.env.NODE_ENV === "development",
-    embeddable,
+    frameAncestors,
     env: process.env,
   });
 
@@ -56,9 +72,20 @@ export const proxy = (request: NextRequest) => {
   });
 
   response.headers.set(CSP_HEADER, csp);
-  // Also enforced while the CSP is Report-Only. Dotted paths, which skip the
-  // proxy, get it from next.config.ts (FRAME_DENY_SOURCE).
-  if (!embeddable) response.headers.set("X-Frame-Options", "DENY");
+  // Framing rules are enforced even while the CSP is Report-Only. Dotted
+  // paths, which skip the proxy, get DENY from next.config.ts
+  // (FRAME_DENY_SOURCE).
+  if (!frameAncestors) {
+    response.headers.set("X-Frame-Options", "DENY");
+  } else if (frameAncestors.length === 1) {
+    // Only 'self': the legacy header says the same.
+    response.headers.set("X-Frame-Options", "SAMEORIGIN");
+  } else if (env.CSP_REPORT_ONLY) {
+    response.headers.set(
+      "Content-Security-Policy",
+      `frame-ancestors ${frameAncestors.join(" ")}`,
+    );
+  }
   return response;
 };
 

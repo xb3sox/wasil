@@ -11,13 +11,76 @@ type Env = Record<string, string | undefined>;
  * frame. The unprefixed form is included because it redirects to the
  * prefixed one inside the same frame.
  */
+const matchHostedChatPath = (pathname: string, locales: readonly string[]) => {
+  const match = /^(?:\/([^/]+))?\/chat\/([^/]+)(?:\/([^/]+))?\/?$/.exec(
+    pathname,
+  );
+  return match && (match[1] === undefined || locales.includes(match[1]))
+    ? match
+    : null;
+};
+
 export const isEmbeddablePath = (
   pathname: string,
   locales: readonly string[],
-) => {
-  const match = /^(?:\/([^/]+))?\/chat\/[^/]+(?:\/[^/]+)?\/?$/.exec(pathname);
-  return !!match && (match[1] === undefined || locales.includes(match[1]));
+) => !!matchHostedChatPath(pathname, locales);
+
+export interface HostedChatTarget {
+  readonly agentSlug: string;
+  /** Set for `/chat/[workspace]/[agent]`; absent for `/chat/[slug]`. */
+  readonly workspaceSlug?: string;
+}
+
+const decodeSegment = (segment: string) => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
 };
+
+/**
+ * The agent a hosted chat path renders, as the page reads its params.
+ * `null` when the path is not hosted chat or a segment does not decode.
+ */
+export const hostedChatTarget = (
+  pathname: string,
+  locales: readonly string[],
+): HostedChatTarget | null => {
+  const match = matchHostedChatPath(pathname, locales);
+  if (!match?.[2]) return null;
+  const first = decodeSegment(match[2]);
+  if (first === null) return null;
+  if (match[3] === undefined) return { agentSlug: first };
+  const second = decodeSegment(match[3]);
+  return second === null ? null : { agentSlug: second, workspaceSlug: first };
+};
+
+/**
+ * Same shape the dashboard accepts for an agent's allowed domain
+ * (`addAllowedDomainSchema` in packages/api agents router). Rows are checked
+ * again here because each one is written into a response header: anything
+ * else (a space, `;`, a scheme) is dropped rather than emitted.
+ */
+const ALLOWED_DOMAIN =
+  /^(localhost(:[0-9]{1,5})?|(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?)$/;
+
+/**
+ * `frame-ancestors` sources for a hosted chat page: the app itself plus the
+ * agent's allowed domains. Without domains only the app may frame it (fail
+ * closed). Sources carry no scheme, so on the https site only https pages
+ * match. The widget treats `*.example.com` as covering the apex too; CSP
+ * does not, so the apex is listed as well.
+ */
+export const hostedChatFrameAncestors = (domains: readonly string[]) =>
+  unique([
+    "'self'",
+    ...domains.flatMap((raw) => {
+      const domain = raw.trim().toLowerCase();
+      if (!ALLOWED_DOMAIN.test(domain)) return [];
+      return domain.startsWith("*.") ? [domain, domain.slice(2)] : [domain];
+    }),
+  ]);
 
 /**
  * `headers()` source for a static `X-Frame-Options: DENY` on exactly what
@@ -119,12 +182,15 @@ const servedOverHttp = (env: Env) =>
 interface CspOptions {
   readonly nonce: string;
   readonly isDev: boolean;
-  /** Hosted chat: any site may frame it. Everything else: nobody. */
-  readonly embeddable: boolean;
+  /**
+   * Hosted chat: who may frame it (see `hostedChatFrameAncestors`).
+   * Everything else (undefined): nobody.
+   */
+  readonly frameAncestors?: readonly string[];
   readonly env: Env;
 }
 
-export const buildCsp = ({ nonce, isDev, embeddable, env }: CspOptions) => {
+export const buildCsp = ({ nonce, isDev, frameAncestors, env }: CspOptions) => {
   const oneTap = isGoogleOneTapEnabled(env);
   const storage = storageOrigins(env);
 
@@ -168,9 +234,9 @@ export const buildCsp = ({ nonce, isDev, embeddable, env }: CspOptions) => {
     ["object-src", "'none'"],
     ["base-uri", "'self'"],
     ["form-action", "'self'"],
-    // The allowed-domains list lives per agent in the database; the proxy
-    // does not query it, so the hosted chat page is framable by any site.
-    ["frame-ancestors", embeddable ? "*" : "'none'"],
+    frameAncestors?.length
+      ? ["frame-ancestors", ...frameAncestors]
+      : ["frame-ancestors", "'none'"],
     ...(isDev || servedOverHttp(env)
       ? []
       : [["upgrade-insecure-requests"] as [string]]),

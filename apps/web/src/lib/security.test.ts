@@ -4,6 +4,8 @@ import {
   buildCsp,
   createNonce,
   getSecurityHeaders,
+  hostedChatFrameAncestors,
+  hostedChatTarget,
   isEmbeddablePath,
 } from "./security";
 
@@ -25,7 +27,6 @@ const build = (
     buildCsp({
       nonce: NONCE,
       isDev: false,
-      embeddable: false,
       env: {},
       ...overrides,
     }),
@@ -208,9 +209,77 @@ describe("buildCsp", () => {
     expect(csp.get("frame-src")).toEqual(["'self'"]);
   });
 
-  it("forbids framing unless the route is embeddable", () => {
+  it("forbids framing unless the route lists its frame ancestors", () => {
     expect(build().get("frame-ancestors")).toEqual(["'none'"]);
-    expect(build({ embeddable: true }).get("frame-ancestors")).toEqual(["*"]);
+    expect(build({ frameAncestors: [] }).get("frame-ancestors")).toEqual([
+      "'none'",
+    ]);
+    expect(
+      build({ frameAncestors: ["'self'", "shop.example.com"] }).get(
+        "frame-ancestors",
+      ),
+    ).toEqual(["'self'", "shop.example.com"]);
+  });
+});
+
+describe("hostedChatFrameAncestors", () => {
+  it("allows only the app when the agent has no domains (fail closed)", () => {
+    expect(hostedChatFrameAncestors([])).toEqual(["'self'"]);
+  });
+
+  it("lists the agent's domains, with the apex for a wildcard", () => {
+    expect(
+      hostedChatFrameAncestors([
+        "shop.example.com",
+        "*.acme.sa",
+        "acme.sa",
+        "localhost:3000",
+        "app.example.com:8443",
+        " Upper.Example.com ",
+      ]),
+    ).toEqual([
+      "'self'",
+      "shop.example.com",
+      "*.acme.sa",
+      "acme.sa",
+      "localhost:3000",
+      "app.example.com:8443",
+      "upper.example.com",
+    ]);
+  });
+
+  it.each([
+    "*",
+    "https://shop.example.com",
+    "shop.example.com; script-src *",
+    "shop.example.com *",
+    "'none'",
+    "example",
+    "*.com",
+    "a.*.example.com",
+    "",
+  ])("drops %j instead of writing it into the header", (domain) => {
+    expect(hostedChatFrameAncestors([domain])).toEqual(["'self'"]);
+  });
+});
+
+describe("hostedChatTarget", () => {
+  it.each([
+    ["/ar/chat/support", { agentSlug: "support" }],
+    ["/chat/support/", { agentSlug: "support" }],
+    ["/en/chat/acme/support", { agentSlug: "support", workspaceSlug: "acme" }],
+    ["/en/chat/%D8%AF%D8%B9%D9%85", { agentSlug: "دعم" }],
+  ])("reads %s as the page does", (path, target) => {
+    expect(hostedChatTarget(path, LOCALES)).toEqual(target);
+  });
+
+  it.each([
+    "/en/dashboard",
+    "/fr/chat/support",
+    "/en/chat/%E0",
+    "/en/chat/a/%",
+  ])("has no target for %s", (path) => {
+    expect(hostedChatTarget(path, LOCALES)).toBeNull();
   });
 });
 
