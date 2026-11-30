@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ANALYTICS_PERIODS,
+  computeDelta,
   formatCount,
   formatDay,
   formatShare,
@@ -28,6 +30,35 @@ describe("overview formatting", () => {
     expect(parsePeriod(["30", "7"])).toBe(30);
     expect(parsePeriod("14")).toBe(7);
     expect(parsePeriod(undefined)).toBe(7);
+    // The Home stops at 30 days; Analytics also offers 90.
+    expect(parsePeriod("90")).toBe(7);
+    expect(parsePeriod("90", ANALYTICS_PERIODS)).toBe(90);
+  });
+
+  it("compares with the previous period as a signed whole percent", () => {
+    expect(computeDelta(15, 10, "en")).toEqual({
+      kind: "change",
+      direction: "up",
+      percent: "+50%",
+    });
+    expect(computeDelta(5, 10, "en")).toEqual({
+      kind: "change",
+      direction: "down",
+      percent: "-50%",
+    });
+    expect(computeDelta(5, 10, "ar")).toMatchObject({
+      percent: new Intl.NumberFormat("ar", {
+        style: "percent",
+        maximumFractionDigits: 0,
+        signDisplay: "exceptZero",
+      }).format(-0.5),
+    });
+    // Under half a percent rounds to no change.
+    expect(computeDelta(1001, 1000, "en")).toEqual({ kind: "same" });
+    expect(computeDelta(10, 10, "en")).toEqual({ kind: "same" });
+    // Nothing before: no percent to show.
+    expect(computeDelta(3, 0, "en")).toEqual({ kind: "new" });
+    expect(computeDelta(0, 0, "en")).toBeNull();
   });
 
   it("formats counts and shares per locale, with no share for an empty base", () => {

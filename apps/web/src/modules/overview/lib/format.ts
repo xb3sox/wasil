@@ -1,16 +1,50 @@
 /**
- * Number and date formatting for the workspace Home. Everything goes through
- * `Intl` with the UI language, like the rest of the app; days are the API's
- * UTC day keys (`YYYY-MM-DD`), so they are formatted in UTC too.
+ * Number and date formatting for the workspace Home and Analytics. Everything
+ * goes through `Intl` with the UI language, like the rest of the app; days
+ * are the API's UTC day keys (`YYYY-MM-DD`), so they are formatted in UTC too.
  */
 
+/** Periods the Home offers; Analytics adds a quarter. */
 export const OVERVIEW_PERIODS = [7, 30] as const;
-export type OverviewPeriod = (typeof OVERVIEW_PERIODS)[number];
+export const ANALYTICS_PERIODS = [7, 30, 90] as const;
+export type OverviewPeriod = (typeof ANALYTICS_PERIODS)[number];
 
-/** `?period=30` → 30; anything else is the default 7 days. */
-export function parsePeriod(value: string | string[] | undefined) {
+/** `?period=30` → 30 when offered; anything else is the default 7 days. */
+export function parsePeriod(
+  value: string | string[] | undefined,
+  periods: readonly OverviewPeriod[] = OVERVIEW_PERIODS,
+): OverviewPeriod {
   const raw = Array.isArray(value) ? value[0] : value;
-  return OVERVIEW_PERIODS.find((p) => String(p) === raw) ?? 7;
+  return periods.find((p) => String(p) === raw) ?? 7;
+}
+
+export type Delta =
+  | { kind: "change"; direction: "up" | "down"; percent: string }
+  | { kind: "same" }
+  /** Some now, none in the previous period: no meaningful percent. */
+  | { kind: "new" };
+
+/**
+ * Change against the previous equal period as a signed whole percent in the
+ * UI language; null when both periods are empty.
+ */
+export function computeDelta(
+  current: number,
+  previous: number,
+  locale: string,
+): Delta | null {
+  if (previous <= 0) return current > 0 ? { kind: "new" } : null;
+  const change = (current - previous) / previous;
+  if (Math.round(change * 100) === 0) return { kind: "same" };
+  return {
+    kind: "change",
+    direction: change > 0 ? "up" : "down",
+    percent: new Intl.NumberFormat(locale, {
+      style: "percent",
+      maximumFractionDigits: 0,
+      signDisplay: "exceptZero",
+    }).format(change),
+  };
 }
 
 export function formatCount(value: number, locale: string): string {

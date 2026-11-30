@@ -1,5 +1,5 @@
 /**
- * Workspace Home overview (issue #89): setup progress and a few real numbers
+ * Workspace Home and Analytics overview (issue #89): setup progress and a few real numbers
  * for a period, each from an existing table, every query scoped by the
  * workspace id from the route. Nothing is cached.
  *
@@ -34,7 +34,7 @@ import { db } from "@workspace/db/server";
 
 import { getMonthlyMessageQuota } from "../billing/entitlements";
 
-export const OVERVIEW_PERIODS = [7, 30] as const;
+export const OVERVIEW_PERIODS = [7, 30, 90] as const;
 export type OverviewPeriod = (typeof OVERVIEW_PERIODS)[number];
 
 /** Handoff transitions that put a human on the conversation. */
@@ -55,7 +55,8 @@ export const utcDay = (date: Date) => date.toISOString().slice(0, 10);
 
 /**
  * The period as [from, until): from the first day's UTC midnight to the end
- * of today (UTC), plus its day keys, oldest first.
+ * of today (UTC), plus its day keys, oldest first. Today is still running,
+ * so a delta compares a partial last day with a full previous window.
  */
 export function periodWindow(days: number, now: Date = new Date()) {
   const today = Date.UTC(
@@ -68,7 +69,9 @@ export function periodWindow(days: number, now: Date = new Date()) {
   const keys = Array.from({ length: days }, (_, i) =>
     utcDay(new Date(from.getTime() + i * DAY_MS)),
   );
-  return { from, until, keys };
+  // The equal window right before: [previousFrom, from).
+  const previousFrom = new Date(from.getTime() - days * DAY_MS);
+  return { from, until, keys, previousFrom };
 }
 
 /**
@@ -178,21 +181,23 @@ async function getSetup(workspaceId: string) {
   };
 }
 
-async function getActivity(
-  workspaceId: string,
-  window: { from: Date; until: Date; keys: string[] },
-) {
-  const { from, until, keys } = window;
+/**
+ * Every count of one window [from, until): conversations by UTC day and
+ * channel (handoffs attributed to the day the conversation started, so Home
+ * and Analytics agree), leads, appointment requests and AI replies.
+ */
+async function getPeriodNumbers(workspaceId: string, from: Date, until: Date) {
   const handedOff = sql<boolean>`exists (select 1 from ${auditEvent}
     where ${auditEvent.workspaceId} = ${workspaceId}
       and ${auditEvent.resourceType} = 'conversation'
       and ${auditEvent.resourceId} = ${conversation.id}
       and ${inArray(auditEvent.action, HANDOFF_ACTIONS)})`;
 
-  const [daily, [leads], [appointments], [replies]] = await Promise.all([
+  const [rows, [leads], [appointments], [replies]] = await Promise.all([
     db
       .select({
         day: sql<string>`to_char(date_trunc('day', ${conversation.createdAt}), 'YYYY-MM-DD')`,
+        channel: conversation.channel,
         conversations: sql<number>`count(*)::int`,
         handedOff: sql<number>`(count(*) filter (where ${handedOff}))::int`,
       })
@@ -205,7 +210,7 @@ async function getActivity(
           lt(conversation.createdAt, until),
         ),
       )
-      .groupBy(sql`1`),
+      .groupBy(sql`1`, conversation.channel),
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(lead)
@@ -244,21 +249,85 @@ async function getActivity(
       ),
   ]);
 
-  const byDay = new Map(daily.map((row) => [row.day, row]));
-  const series = keys.map((date) => ({
-    date,
-    conversations: byDay.get(date)?.conversations ?? 0,
-  }));
   return {
-    series,
+    rows,
     totals: {
-      conversations: daily.reduce((sum, row) => sum + row.conversations, 0),
-      handedOff: daily.reduce((sum, row) => sum + row.handedOff, 0),
+      conversations: rows.reduce((sum, row) => sum + row.conversations, 0),
+      handedOff: rows.reduce((sum, row) => sum + row.handedOff, 0),
       leads: leads?.count ?? 0,
       appointments: appointments?.count ?? 0,
       aiReplies: replies?.total ?? 0,
       unanswered: replies?.refused ?? 0,
     },
+  };
+}
+
+/**
+ * Visitor ratings given in the window, counted by when the rating was given
+ * (`csatAt`), not when the conversation started: a rating comes after the
+ * conversation is resolved, possibly days later.
+ */
+async function getCsat(workspaceId: string, from: Date, until: Date) {
+  const [row] = await db
+    .select({
+      up: sql<number>`(count(*) filter (where ${conversation.csatRating} = 'up'))::int`,
+      down: sql<number>`(count(*) filter (where ${conversation.csatRating} = 'down'))::int`,
+    })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        ne(conversation.channel, "playground"),
+        isNotNull(conversation.csatRating),
+        gte(conversation.csatAt, from),
+        lt(conversation.csatAt, until),
+      ),
+    );
+  return { up: row?.up ?? 0, down: row?.down ?? 0 };
+}
+
+async function getActivity(
+  workspaceId: string,
+  window: ReturnType<typeof periodWindow>,
+) {
+  const { from, until, keys, previousFrom } = window;
+  const [current, previous, csat] = await Promise.all([
+    getPeriodNumbers(workspaceId, from, until),
+    getPeriodNumbers(workspaceId, previousFrom, from),
+    getCsat(workspaceId, from, until),
+  ]);
+
+  const byDay = new Map<string, { conversations: number; handedOff: number }>();
+  const byChannel = new Map<(typeof current.rows)[number]["channel"], number>();
+  for (const row of current.rows) {
+    const day = byDay.get(row.day) ?? { conversations: 0, handedOff: 0 };
+    day.conversations += row.conversations;
+    day.handedOff += row.handedOff;
+    byDay.set(row.day, day);
+    byChannel.set(
+      row.channel,
+      (byChannel.get(row.channel) ?? 0) + row.conversations,
+    );
+  }
+  const series = keys.map((date) => ({
+    date,
+    conversations: byDay.get(date)?.conversations ?? 0,
+    handedOff: byDay.get(date)?.handedOff ?? 0,
+  }));
+  // Busiest channel first; only channels with conversations in the period.
+  const channels = [...byChannel]
+    .map(([channel, conversations]) => ({ channel, conversations }))
+    .sort(
+      (a, b) =>
+        b.conversations - a.conversations || a.channel.localeCompare(b.channel),
+    );
+  return {
+    series,
+    totals: current.totals,
+    // The equal window right before this one, for deltas.
+    previousTotals: previous.totals,
+    channels,
+    csat,
   };
 }
 
@@ -378,6 +447,7 @@ export async function getWorkspaceOverview(
       days,
       from: window.from,
       until: window.until,
+      previousFrom: window.previousFrom,
       timeZone: "UTC" as const,
     },
     setup,

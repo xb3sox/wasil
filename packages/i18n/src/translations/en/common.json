@@ -58,6 +58,7 @@
     }
   },
   "home": "Home",
+  "analytics": "Analytics",
   "inbox": "Inbox",
   "inboxWaiting_one": "Inbox, {{formatted}} waiting",
   "inboxWaiting_other": "Inbox, {{formatted}} waiting",
