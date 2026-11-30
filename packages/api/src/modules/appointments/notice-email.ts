@@ -160,28 +160,31 @@ export async function processNextNoticeEmail(
   );
   // Keep the lease while the send runs: a slow server never lets another
   // claim send the same notice in parallel. A renewal never shortens the
-  // row's wait, and the last one has landed before the result is recorded.
+  // row's wait, and every one has landed before the result is recorded.
   let renewing: Promise<void> = Promise.resolve();
   const heartbeat = setInterval(() => {
-    renewing = db
-      .update(message)
-      .set({
-        nextAttemptAt: sql`greatest(${message.nextAttemptAt}, ${leaseUntil(EMAIL_LEASE_MS)})`,
-        metadata: markClaimed(),
-      })
-      .where(owned)
-      .then(
-        () => undefined,
-        (error: unknown) => {
-          logger.warn(
-            {
-              errorName: error instanceof Error ? error.name : "Error",
-              messageId: email.messageId,
-            },
-            "Appointment notice email lease renewal failed",
-          );
-        },
-      );
+    // Chained: renewals land in order and all have landed once awaited.
+    renewing = renewing.then(() =>
+      db
+        .update(message)
+        .set({
+          nextAttemptAt: sql`greatest(${message.nextAttemptAt}, ${leaseUntil(EMAIL_LEASE_MS)})`,
+          metadata: markClaimed(),
+        })
+        .where(owned)
+        .then(
+          () => undefined,
+          (error: unknown) => {
+            logger.warn(
+              {
+                errorName: error instanceof Error ? error.name : "Error",
+                messageId: email.messageId,
+              },
+              "Appointment notice email lease renewal failed",
+            );
+          },
+        ),
+    );
   }, deps.heartbeatMs ?? EMAIL_HEARTBEAT_MS);
   let sendError: { error: unknown } | null = null;
   try {
