@@ -71,6 +71,14 @@ const appendOnlyError = (query: Promise<unknown>) =>
 
 const noUpload = async () => {};
 
+function deferred() {
+  const box: { resolve?: () => void } = {};
+  const promise = new Promise<void>((done) => {
+    box.resolve = done;
+  });
+  return { promise, resolve: () => box.resolve?.() };
+}
+
 const REFUSED = "23001: append-only"; // restrict_violation
 
 afterAll(async () => {
@@ -216,6 +224,57 @@ describe("retention purge", () => {
     expect((await verifyWorkspaceAuditChain(workspaceId)).totalEvents).toBe(1);
   });
 
+  it("exports an append that races the workspace delete instead of orphaning it", async () => {
+    const workspaceId = await createWorkspace("race");
+    await seedChain(workspaceId, 1);
+
+    const gate = deferred();
+    const appended = deferred();
+    const writer = db.transaction(async (tx) => {
+      await recordAuditEvent(
+        {
+          workspaceId,
+          actorType: "system",
+          action: "test.late_event",
+          resourceType: "test",
+          resourceId: "late",
+        },
+        tx,
+      );
+      appended.resolve();
+      await gate.promise;
+    });
+    await appended.promise;
+
+    // The delete waits for the open append to commit.
+    const deleting = db
+      .delete(organization)
+      .where(eq(organization.id, workspaceId))
+      .then(() => "deleted");
+    const early = await Promise.race([
+      deleting,
+      new Promise((resolve) => setTimeout(() => resolve("waiting"), 300)),
+    ]);
+    expect(early).toBe("waiting");
+    gate.resolve();
+    await writer;
+    expect(await deleting).toBe("deleted");
+
+    // After the delete, no new event can start an orphan chain.
+    await expect(
+      recordAuditEvent({
+        workspaceId,
+        actorType: "system",
+        action: "test.too_late",
+        resourceType: "test",
+        resourceId: "late",
+      }),
+    ).rejects.toMatchObject({ code: "audit.workspace_not_found" });
+
+    const result = await purgeWorkspaceAuditEvents(workspaceId, noUpload);
+    expect(result.eventCount).toBe(2);
+  });
+
   it("keeps the rows when the export upload fails", async () => {
     const workspaceId = await createWorkspace("upload-fail");
     await seedChain(workspaceId, 2);
@@ -265,6 +324,12 @@ describe("retention purge", () => {
       valid: false,
       reason: "entry_hash_mismatch",
     });
+    // A corrupted file is reported, not thrown.
+    const badDate = structuredClone(file);
+    badDate.events[0]!.createdAt = "not a date";
+    expect(verifyAuditExport(badDate).reason).toBe("malformed");
+    expect(verifyAuditExport({} as AuditExport).reason).toBe("malformed");
+
     const moved = structuredClone(file);
     moved.events[0]!.workspaceId = "another_workspace";
     expect(verifyAuditExport(moved).valid).toBe(false);

@@ -216,6 +216,21 @@ async function insertChainedAuditEvent(
 ): Promise<SelectAuditEvent> {
   await acquireWorkspaceAuditLock(executor, input.workspaceId);
 
+  // No FK on workspace_id (rows outlive the workspace), so check it here. The
+  // key-share lock holds off a concurrent workspace delete until this commits,
+  // so the purge that follows the delete always sees (and exports) this row.
+  const [workspace] = await executor
+    .select({ id: organization.id })
+    .from(organization)
+    .where(eq(organization.id, input.workspaceId))
+    .for("key share");
+  if (!workspace) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "audit.workspace_not_found",
+      message: "Cannot record an audit event for a missing workspace",
+    });
+  }
+
   const [latest] = await executor
     .select({
       sequenceNumber: auditEvent.sequenceNumber,
@@ -464,15 +479,28 @@ function buildAuditExport(
 
 export interface AuditExportVerification {
   valid: boolean;
-  reason: "manifest_mismatch" | AuditChainFailure["reason"] | null;
+  reason:
+    | "malformed"
+    | "manifest_mismatch"
+    | AuditChainFailure["reason"]
+    | null;
   firstFailure: AuditChainFailure | null;
 }
 
 /**
  * Verifies an export written by `purgeWorkspaceAuditEvents` (the parsed JSON
- * file) with the same key, after its rows are gone from the database.
+ * file) with the same key, after its rows are gone from the database. A
+ * corrupted file (missing fields, bad dates) is reported, never thrown.
  */
 export function verifyAuditExport(file: AuditExport): AuditExportVerification {
+  try {
+    return verifyAuditExportUnsafe(file);
+  } catch {
+    return { valid: false, reason: "malformed", firstFailure: null };
+  }
+}
+
+function verifyAuditExportUnsafe(file: AuditExport): AuditExportVerification {
   const head = file.events[file.events.length - 1];
   if (
     file.format !== AUDIT_EXPORT_FORMAT ||
