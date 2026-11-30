@@ -157,7 +157,7 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
           type: "text",
           contentType: "text/plain",
           content:
-            "Relluma Enterprise backups run hourly with zero-downtime snapshots.",
+            "Wasil Enterprise backups run hourly with zero-downtime snapshots.",
         }),
       },
     );
@@ -765,7 +765,7 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
           type: "text",
           contentType: "text/plain",
           content:
-            "Relluma Premium plan includes 5000 monthly agent messages and 500MB storage.",
+            "Wasil Premium plan includes 5000 monthly agent messages and 500MB storage.",
         }),
       },
     );
@@ -800,7 +800,7 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
         },
         body: JSON.stringify({
           messages: [
-            { role: "user", content: "What does Relluma Premium include?" },
+            { role: "user", content: "What does Wasil Premium include?" },
           ],
         }),
       },
@@ -889,7 +889,7 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
         },
         body: JSON.stringify({
           messages: [
-            { role: "user", content: "What does Relluma Premium include?" },
+            { role: "user", content: "What does Wasil Premium include?" },
           ],
         }),
       },

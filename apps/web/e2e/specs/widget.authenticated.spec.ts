@@ -72,7 +72,7 @@ test("embedded widget opens in Arabic, right-to-left, and answers or shows its e
 
     const dialog = page.getByRole("dialog", { name: "مساعد واصل" });
     await expect(dialog).toBeVisible();
-    await expect(page.locator("#relluma-widget-root .w")).toHaveAttribute(
+    await expect(page.locator("#wasil-widget-root .w")).toHaveAttribute(
       "dir",
       "rtl",
     );
@@ -118,7 +118,7 @@ test("embedded widget opens in Arabic, right-to-left, and answers or shows its e
       await expect(alert).toBeHidden();
       const conversationId = () =>
         page.evaluate((id) => {
-          const raw = localStorage.getItem(`relluma_session_${id}`);
+          const raw = localStorage.getItem(`wasil_session_${id}`);
           return raw
             ? (JSON.parse(raw) as { conversationId: string }).conversationId
             : null;

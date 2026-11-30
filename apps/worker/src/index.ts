@@ -401,13 +401,13 @@ export async function runWorker(
       if (result.memoryExceeded) exitCode = 1;
       logger.info(
         { processedCount: result.processedCount },
-        "Relluma worker loops stopped",
+        "Wasil worker loops stopped",
       );
       return true as const;
     },
     (error: unknown) => {
       exitCode = 1;
-      logger.error(safeErrorSummary(error), "Relluma worker loop crashed");
+      logger.error(safeErrorSummary(error), "Wasil worker loop crashed");
       return true as const;
     },
   );

@@ -1,4 +1,4 @@
-# Relluma — Quality Gates & Verification Standards
+# Wasil — Quality Gates & Verification Standards
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  

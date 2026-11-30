@@ -6,7 +6,7 @@ Accepted (Subject to Phase 0 Human Review)
 
 ## Context & Purpose
 
-Relluma provides customer-facing AI agents capable of answering questions, performing actions, and streaming responses with citations. The platform must support multiple LLM providers (OpenAI, Anthropic, Google Gemini, Ollama/Local), enforce token output limits, capture real-time usage for customer billing, and fail over gracefully if an upstream provider experiences an outage.
+Wasil provides customer-facing AI agents capable of answering questions, performing actions, and streaming responses with citations. The platform must support multiple LLM providers (OpenAI, Anthropic, Google Gemini, Ollama/Local), enforce token output limits, capture real-time usage for customer billing, and fail over gracefully if an upstream provider experiences an outage.
 
 ## Current Repository Capability
 

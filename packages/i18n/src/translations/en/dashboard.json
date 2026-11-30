@@ -135,7 +135,7 @@
     "hostedNotFoundDescription": "This hosted support chat is unavailable or not published yet.",
     "talkToHuman": "Talk to a human",
     "escalating": "Connecting...",
-    "poweredByRelluma": "Powered by Relluma",
+    "poweredByWasil": "Powered by Wasil",
     "escalatedBanner": "Connected to human support. Messages here go directly to our team.",
     "escalateError": "Unable to connect to support right now.",
     "hostedWaitingBanner": "We have asked a teammate to join. They will reply here soon.",

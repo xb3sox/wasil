@@ -102,7 +102,7 @@ export function toLang(value?: string | null): Lang | null {
 }
 
 export interface LangSources {
-  /** `data-lang` on the script tag, or `RellumaWidgetConfig.lang`. */
+  /** `data-lang` on the script tag, or `WasilWidgetConfig.lang`. */
   configured?: string | null;
   /** `<html lang>` of the host page. */
   hostLang?: string | null;

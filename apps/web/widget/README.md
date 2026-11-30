@@ -16,7 +16,7 @@ TypeScript source for `apps/web/public/widget.js`, the script customers embed.
 | `data-theme`         | `light`, `dark`, `auto` | `auto` (follows `prefers-color-scheme`)                   |
 | `data-host`          | API origin              | the script's own origin                                   |
 
-`window.RellumaWidgetConfig = { agentId, host, lang, theme }` works too (the
+`window.WasilWidgetConfig = { agentId, host, lang, theme }` works too (the
 attributes win). The agent's `branding` from `/api/widget/:id/config` sets the
 launcher side (`bottom-left` = inline start, so it mirrors in RTL), the brand
 colour (text colour is picked for contrast) and the "Powered by" line.
@@ -51,7 +51,7 @@ differs from the source, so always commit both.
   `rel="noopener noreferrer" target="_blank"`. Every block has `dir="auto"` and
   bubbles use `unicode-bidi: isolate` for mixed Arabic/English/numbers.
 - **Session:** conversation id and visitor token in `localStorage`
-  (`relluma_session_<agentId>`), dropped after 30 idle days or when the server
+  (`wasil_session_<agentId>`), dropped after 30 idle days or when the server
   answers 401/404. Staff replies arrive by polling the messages endpoint only
   while the panel is open and visible (5 s, backing off to 30 s; 10 s while
   a teammate is asked for or answering). The banner follows the

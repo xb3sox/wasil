@@ -34,8 +34,13 @@ export const preset = {
       .optional()
       .default(1),
 
-    SEED_EMAIL: z.email().optional().default("me@turbostarter.dev"),
-    SEED_PASSWORD: z.string().optional().default("Pa$$w0rd"),
+    /**
+     * Seed user for `db:seed`. No default here: the seed script falls back to
+     * local-only values outside production and refuses to run without both
+     * in production.
+     */
+    SEED_EMAIL: z.email().optional(),
+    SEED_PASSWORD: z.string().optional(),
   },
 } as const satisfies Preset;
 

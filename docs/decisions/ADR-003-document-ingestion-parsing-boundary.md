@@ -6,7 +6,7 @@ Accepted (Subject to Phase 0 Human Review)
 
 ## Context & Purpose
 
-Relluma enables users to ground agents on heterogeneous document sources: PDF, DOCX, PPTX, XLSX, CSV, TXT, Markdown, pasted text, structured Q&A, and websites. The platform must extract text, preserve layout (tables, headings, page boundaries), prevent memory exhaustion from decompression bombs, and chunk text intelligently for retrieval. We must establish a robust runtime boundary for parsing.
+Wasil enables users to ground agents on heterogeneous document sources: PDF, DOCX, PPTX, XLSX, CSV, TXT, Markdown, pasted text, structured Q&A, and websites. The platform must extract text, preserve layout (tables, headings, page boundaries), prevent memory exhaustion from decompression bombs, and chunk text intelligently for retrieval. We must establish a robust runtime boundary for parsing.
 
 ## Current Repository Capability
 

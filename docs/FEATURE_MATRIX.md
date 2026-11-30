@@ -1,4 +1,4 @@
-# Relluma — Feature Matrix & Scope Allocation
+# Wasil — Feature Matrix & Scope Allocation
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -8,7 +8,7 @@
 
 ## 1. Feature Origin & Monorepo Ownership
 
-| Domain & Feature Capability        |         Handled by TurboStarter Core         |        Relluma Extension Responsibility        | MVP Phase |
+| Domain & Feature Capability        |         Handled by TurboStarter Core         |         Wasil Extension Responsibility         | MVP Phase |
 | :--------------------------------- | :------------------------------------------: | :--------------------------------------------: | :-------: |
 | **User Authentication & Accounts** |       Better Auth (`@workspace/auth`)        |              None (Direct Reuse)               |  Phase 1  |
 | **Workspace Tenancy & Invites**    |      Organizations (`@workspace/auth`)       |              None (Direct Reuse)               |  Phase 1  |
@@ -17,7 +17,7 @@
 | **Transactional Email**            |   Nodemailer / Resend (`@workspace/email`)   |          Escalation & Alert Templates          |  Phase 2  |
 | **Subscription Billing**           | Multi-Provider Engine (`@workspace/billing`) |          Entitlement & Quota Enforcer          |  Phase 2  |
 | **Feature Flags**                  |       OpenFeature (`@workspace/flags`)       | Flag definitions for experimental AI features  |  Phase 2  |
-| **Analytics & Telemetry**          |    PostHog / GA (`@workspace/analytics`)     |       Custom Relluma Conversation Events       |  Phase 2  |
+| **Analytics & Telemetry**          |    PostHog / GA (`@workspace/analytics`)     |        Custom Wasil Conversation Events        |  Phase 2  |
 | **UI Primitives & Theme**          |      Tailwind v4 (`@workspace/ui-web`)       |       Agent Studio Pages & Chat Widgets        |  Phase 1  |
 | **Document Ingestion (PDF)**       |                     None                     |       PDF Extraction & Semantic Chunking       |  Phase 1  |
 | **Hybrid Vector Retrieval**        |                     None                     |        Qdrant / pgvector Adapter + RRF         |  Phase 1  |

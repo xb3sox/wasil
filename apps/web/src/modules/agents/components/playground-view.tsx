@@ -79,7 +79,7 @@ export function PlaygroundView({
   const locale = i18n.language;
   const { activeOrganization } = useActiveOrganization();
   const orgId = activeOrganization?.id ?? "";
-  const storageKey = `relluma:playground:${orgId}:${agentId}`;
+  const storageKey = `wasil:playground:${orgId}:${agentId}`;
 
   const [input, setInput] = useState("");
   const [strictGrounding, setStrictGrounding] = useState(false);

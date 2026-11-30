@@ -1,4 +1,4 @@
-# Relluma — Deployment & Environment Specification
+# Wasil — Deployment & Environment Specification
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -31,16 +31,16 @@ The repository requires the following variables defined in `.env` (derived from 
 
 ```env
 NODE_ENV="production" # or "development"
-PRODUCT_NAME="Relluma"
-URL="https://app.staging.relluma.com"
+PRODUCT_NAME="Wasil"
+URL="https://app.staging.wasil.ai"
 DEFAULT_LOCALE="en"
 
 # Database & Cache
-DATABASE_URL="postgresql://user:password@db-host:5432/relluma"
+DATABASE_URL="postgresql://user:password@db-host:5432/wasil"
 
 # Better Auth
 BETTER_AUTH_SECRET="<32-byte-random-secret>"
-BETTER_AUTH_URL="https://app.staging.relluma.com"
+BETTER_AUTH_URL="https://app.staging.wasil.ai"
 ```
 
 ### 2.2 Storage & S3
@@ -49,7 +49,7 @@ BETTER_AUTH_URL="https://app.staging.relluma.com"
 STORAGE_PROVIDER="s3"
 S3_ACCESS_KEY_ID="<key>"
 S3_SECRET_ACCESS_KEY="<secret>"
-S3_BUCKET="relluma-staging-assets"
+S3_BUCKET="wasil-staging-assets"
 S3_REGION="us-east-1"
 S3_ENDPOINT="" # blank for AWS, or Cloudflare R2 / MinIO endpoint
 ```
@@ -74,7 +74,7 @@ DOCLING_SERVICE_URL="http://docling:5001"
 ### 2.4 External Helpdesk (Chatwoot)
 
 ```env
-CHATWOOT_BASE_URL="https://support.staging.relluma.com"
+CHATWOOT_BASE_URL="https://support.staging.wasil.ai"
 CHATWOOT_API_ACCESS_TOKEN="<token>"
 CHATWOOT_ACCOUNT_ID="1"
 CHATWOOT_WEBHOOK_SECRET="<secret>"

@@ -1,4 +1,4 @@
-# Relluma — Data Model & Schema Specification
+# Wasil — Data Model & Schema Specification
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -10,7 +10,7 @@
 
 ## 1. Tenancy Model & Workspace Mapping
 
-Every tenant-owned entity in Relluma links directly to TurboStarter Core's `organization` table (`packages/db/src/schema/auth.ts`) via a foreign key `workspace_id`:
+Every tenant-owned entity in Wasil links directly to TurboStarter Core's `organization` table (`packages/db/src/schema/auth.ts`) via a foreign key `workspace_id`:
 
 ```
 organization (TurboStarter)

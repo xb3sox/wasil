@@ -1,4 +1,4 @@
-# Relluma — Landing Page, Design & Marketing Architecture
+# Wasil — Landing Page, Design & Marketing Architecture
 
 **Version:** 1.0.0  
 **Date:** 2026-11-05  
@@ -9,7 +9,7 @@
 
 ## 1. Positioning, Value Proposition & Messaging Hierarchy
 
-Relluma positions itself as a **Customer AI Operations Platform**, differentiating sharply from generic wrappers and brittle chatbots.
+Wasil positions itself as a **Customer AI Operations Platform**, differentiating sharply from generic wrappers and brittle chatbots.
 
 | Level               | Messaging Copy                                                                                                                              | Core Objective                                                |
 | :------------------ | :------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------ |
@@ -41,9 +41,9 @@ The marketing homepage (`apps/web/src/app/[locale]/(marketing)/page.tsx`) uses a
 │    1. Connect & Ingest  2. Verified Citations  3. Pre-Release Testing   │
 │    4. Chatwoot Escalation  5. Real-Time Token & Cost Analytics         │
 ├────────────────────────────────────────────────────────────────────────┤
-│ 5. "Hallucination vs. Relluma" Side-by-Side Proof                      │
+│ 5. "Hallucination vs. Wasil" Side-by-Side Proof                      │
 │    - Generic AI: Fabricates false return policy (Red / Warning)        │
-│    - Relluma: Cites exact clause [1] & refuses out-of-domain queries   │
+│    - Wasil: Cites exact clause [1] & refuses out-of-domain queries   │
 ├────────────────────────────────────────────────────────────────────────┤
 │ 6. Interactive ROI & Cost Calculator                                   │
 │    - Slider: Monthly customer conversations (1k to 100k)               │
@@ -76,13 +76,13 @@ Instead of a static mockup image, the hero embeds a functional, client-side demo
    - Highlights clickable inline citations (`[1]`, `[2]`).
 3. **Inspect Drawer (The "Aha!" Moment):**
    - Clicking a citation opens a floating inspection drawer showing the exact PDF excerpt, page number, and similarity score.
-   - Demonstrates Relluma's transparent verification model in under 10 seconds.
+   - Demonstrates Wasil's transparent verification model in under 10 seconds.
 
 ---
 
 ## 4. Visual Design Language & Marketing Tokens
 
-Extends `@workspace/ui-web` using the brand palette in [`docs/BRAND.md`](file:///d:/Projects/Development/Projects/relluma/docs/BRAND.md):
+Extends `@workspace/ui-web` using the brand palette in [`docs/BRAND.md`](../docs/BRAND.md):
 
 - **Background Canvas:** Deep, subtle dark/light contrast (`--color-cloud: #f7f8fc` in light; `--color-midnight: #0b0f19` in dark mode).
 - **Brand Accent:** High-contrast Iris (`#6757e8`) for primary CTAs and interactive focus rings.
@@ -98,7 +98,7 @@ Defined in `apps/web/src/app/[locale]/(marketing)/pricing/page.tsx`:
 
 | Tier             | Price / Month         | Message Quota       | Storage / Sources       | Key Capabilities & Limits                                                 |
 | :--------------- | :-------------------- | :------------------ | :---------------------- | :------------------------------------------------------------------------ |
-| **Free Sandbox** | **$0** (Free forever) | 100 messages/mo     | 1 agent, 10MB PDF       | Dashboard playground, basic widget, "Powered by Relluma" badge.           |
+| **Free Sandbox** | **$0** (Free forever) | 100 messages/mo     | 1 agent, 10MB PDF       | Dashboard playground, basic widget, "Powered by Wasil" badge.             |
 | **Starter**      | **$29** / mo          | 2,000 messages/mo   | 2 agents, 50MB storage  | Website widget, domain allowlisting, lead capture forms.                  |
 | **Pro**          | **$99** / mo          | 10,000 messages/mo  | 5 agents, 250MB storage | **Chatwoot live escalation**, whitelabeling (remove badge), analytics.    |
 | **Enterprise**   | **Custom**            | 50,000+ messages/mo | Unlimited agents & GBs  | Dedicated Qdrant partition, custom SLAs, SAML SSO, Saudi PDPL audit logs. |

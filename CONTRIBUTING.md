@@ -1,4 +1,4 @@
-# Relluma — Engineering & Contribution Guide
+# Wasil — Engineering & Contribution Guide
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  

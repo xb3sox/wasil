@@ -1,4 +1,4 @@
-# Relluma — Target Architecture & System Design
+# Wasil — Target Architecture & System Design
 
 **Version:** 2.0.0-draft  
 **Date:** 2026-11-05  
@@ -11,7 +11,7 @@
 
 1. **Extend, Never Rebuild:** Build directly on TurboStarter Core foundations (`@workspace/auth`, `@workspace/db`, `@workspace/billing`, `@workspace/storage`, `@workspace/ui-web`). Never create parallel foundational engines.
 2. **Modular Monolith First:** Maintain domain logic within the TypeScript monorepo packages (`packages/api/src/modules/`) before introducing microservices.
-3. **Strict Port & Adapter Boundaries:** Every external dependency (LLM model provider, vector database, document parser, human helpdesk, AI tracing) interacts strictly through a product-owned TypeScript interface defined in [`docs/CONTRACTS.md`](file:///d:/Projects/Development/Projects/relluma/docs/CONTRACTS.md).
+3. **Strict Port & Adapter Boundaries:** Every external dependency (LLM model provider, vector database, document parser, human helpdesk, AI tracing) interacts strictly through a product-owned TypeScript interface defined in [`docs/CONTRACTS.md`](docs/CONTRACTS.md).
 4. **Defense-in-Depth Tenant Isolation:** Tenant ownership (`workspace_id`) is verified at every layer: HTTP session middleware (`enforceMembership` on `/:id`), mandatory scoped-repository helpers, storage paths, and vector payloads. PostgreSQL Row-Level Security (RLS) is deferred to Phase 4.
 5. **Asynchronous Heavy Processing:** Any operation taking > 3 seconds (document parsing, website crawling, bulk indexing) executes as an idempotent background job.
 
@@ -38,7 +38,7 @@
 ```mermaid
 flowchart TB
     subgraph ClientLayer ["Client Layer"]
-        HostWeb["Customer Website (Host)"] -- loads script --> Widget["Relluma Widget (Shadow DOM / iframe)"]
+        HostWeb["Customer Website (Host)"] -- loads script --> Widget["Wasil Widget (Shadow DOM / iframe)"]
         Browser["Admin / Operator Browser"] --> WebApp["Next.js 16 App Router (apps/web)"]
     end
 
@@ -157,7 +157,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor Customer as Website Visitor
-    participant Widget as Relluma Widget
+    participant Widget as Wasil Widget
     participant API as Hono Public Chat API
     participant Qdrant as IVectorStore (Qdrant)
     participant Gateway as IModelGateway
@@ -186,7 +186,7 @@ sequenceDiagram
 
 ## 6. OpenTelemetry Tracing & Observability Architecture
 
-Relluma implements standard OpenTelemetry (OTEL) instrumentation across all inference, retrieval, and ingestion paths:
+Wasil implements standard OpenTelemetry (OTEL) instrumentation across all inference, retrieval, and ingestion paths:
 
 ```mermaid
 flowchart LR
@@ -229,7 +229,7 @@ Model Context Protocol (MCP) tool integrations are strictly bounded and permissi
 
 ## 8. Context-Aware Retrieval Benchmarking Framework
 
-To maximize answer faithfulness while controlling latency and cost, Relluma establishes an automated benchmarking framework comparing **Context-Aware Chunking** against the **Baseline Chunking**:
+To maximize answer faithfulness while controlling latency and cost, Wasil establishes an automated benchmarking framework comparing **Context-Aware Chunking** against the **Baseline Chunking**:
 
 - **Baseline Chunking:** Sliding window chunking (512 tokens with 64-token overlap). Fast, low ingestion cost, but loses document-level context and section hierarchy.
 - **Context-Aware Chunking:** Prepends chunk with parent document summary, section path (`breadcrumb`), and table headers prior to vectorization and BM25 tokenization.
@@ -258,12 +258,12 @@ The following advanced architectures are intentionally deferred until real opera
 
 ## 10. Architectural Decision Records (ADRs)
 
-- **[ADR-001](file:///d:/Projects/Development/Projects/relluma/docs/decisions/ADR-001-turbostarter-core-reuse.md):** TurboStarter Core Reuse & Architectural Foundations
-- **[ADR-002](file:///d:/Projects/Development/Projects/relluma/docs/decisions/ADR-002-tenant-isolation-workspace-mapping.md):** Tenant Isolation & Workspace Mapping
-- **[ADR-003](file:///d:/Projects/Development/Projects/relluma/docs/decisions/ADR-003-document-ingestion-parsing-boundary.md):** Document Ingestion & Multi-Format Parsing Strategy
-- **[ADR-004](file:///d:/Projects/Development/Projects/relluma/docs/decisions/ADR-004-vector-retrieval-hybrid-search.md):** Vector Storage & Hybrid Retrieval Architecture
-- **[ADR-005](file:///d:/Projects/Development/Projects/relluma/docs/decisions/ADR-005-model-gateway-ai-sdk.md):** Model Gateway & Provider Routing Architecture
-- **[ADR-006](file:///d:/Projects/Development/Projects/relluma/docs/decisions/ADR-006-human-escalation-chatwoot.md):** Human Support Escalation & Chatwoot Integration
-- **[ADR-007](file:///d:/Projects/Development/Projects/relluma/docs/decisions/ADR-007-embeddable-widget-architecture.md):** Embeddable Website Widget Architecture
-- **[ADR-008](file:///d:/Projects/Development/Projects/relluma/docs/decisions/ADR-008-background-job-orchestration.md):** Background Ingestion & Job Queue Architecture
-- **[ADR-009](file:///d:/Projects/Development/Projects/relluma/docs/decisions/ADR-009-langfuse-ai-observability.md):** AI Observability, Tracing & Prompt Management Architecture
+- **[ADR-001](docs/decisions/ADR-001-turbostarter-core-reuse.md):** TurboStarter Core Reuse & Architectural Foundations
+- **[ADR-002](docs/decisions/ADR-002-tenant-isolation-workspace-mapping.md):** Tenant Isolation & Workspace Mapping
+- **[ADR-003](docs/decisions/ADR-003-document-ingestion-parsing-boundary.md):** Document Ingestion & Multi-Format Parsing Strategy
+- **[ADR-004](docs/decisions/ADR-004-vector-retrieval-hybrid-search.md):** Vector Storage & Hybrid Retrieval Architecture
+- **[ADR-005](docs/decisions/ADR-005-model-gateway-ai-sdk.md):** Model Gateway & Provider Routing Architecture
+- **[ADR-006](docs/decisions/ADR-006-human-escalation-chatwoot.md):** Human Support Escalation & Chatwoot Integration
+- **[ADR-007](docs/decisions/ADR-007-embeddable-widget-architecture.md):** Embeddable Website Widget Architecture
+- **[ADR-008](docs/decisions/ADR-008-background-job-orchestration.md):** Background Ingestion & Job Queue Architecture
+- **[ADR-009](docs/decisions/ADR-009-langfuse-ai-observability.md):** AI Observability, Tracing & Prompt Management Architecture

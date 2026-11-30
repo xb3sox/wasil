@@ -50,7 +50,7 @@ describe("getUrl", () => {
     const request = new Request(BASE_URL, {
       headers: {
         "expo-origin": "exp://192.168.1.1:8081",
-        "x-url": "turbostarter://setup/auth/join",
+        "x-url": "wasil://setup/auth/join",
       },
     });
     const url = getUrl({

@@ -11,7 +11,7 @@ const DEFAULT_MAX_PAGES = 50;
 const MAX_ALLOWED_PAGES = 50;
 const CRAWL_TIMEOUT_MS = 10_000;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
-const USER_AGENT = "RellumaCrawler/1.0 (+https://relluma.com/bot)";
+const USER_AGENT = "WasilBot/1.0 (+https://wasil.ai)";
 
 export interface CrawledPage {
   url: string;
@@ -76,7 +76,7 @@ export function parseRobotsTxtRules(robotsText: string): RobotsRules {
         seenRuleInGroup = false;
       }
       const agentLower = value.toLowerCase();
-      if (agentLower === "rellumacrawler") {
+      if (agentLower === "wasilbot") {
         activeTarget = "bot";
       } else if (agentLower === "*" && activeTarget !== "bot") {
         activeTarget = "wildcard";

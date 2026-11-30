@@ -1,5 +1,5 @@
-name: Relluma vertical slice
-description: Issue-sized, approval-gated work item for Relluma
+name: Wasil vertical slice
+description: Issue-sized, approval-gated work item for Wasil
 labels: ["type:feature"]
 body:
   - type: textarea

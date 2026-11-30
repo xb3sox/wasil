@@ -111,9 +111,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const { t, i18n } = useTranslation("dashboard");
   // Server notices (a timed-out turn) follow this page's language.
   const locale = i18n.language;
-  const storageKey = `relluma:hosted:${agent.id}`;
-  const tokenStorageKey = `relluma:hosted:tok:${agent.id}`;
-  const visitorStorageKey = `relluma:hosted:vis:${agent.id}`;
+  const storageKey = `wasil:hosted:${agent.id}`;
+  const tokenStorageKey = `wasil:hosted:tok:${agent.id}`;
+  const visitorStorageKey = `wasil:hosted:vis:${agent.id}`;
   const accentColor = resolvePrimaryColor(agent.branding?.primaryColor);
 
   const [input, setInput] = useState("");
@@ -929,7 +929,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
 
       {agent.branding?.showPoweredBy !== false ? (
         <p className="text-muted-foreground text-center text-xs">
-          {t("agents.poweredByRelluma")}
+          {t("agents.poweredByWasil")}
         </p>
       ) : null}
     </div>
