@@ -26,6 +26,7 @@ import {
   escalateRequestSchema,
   executeConversationEscalation,
   executeGroundedChatTurn,
+  requestWaitUntil,
   extractCitedIndices,
   getEnrichedConversationMessages,
   messageFeedbackInputSchema,
@@ -165,6 +166,7 @@ export const chatRouter = new Hono()
         minScoreThreshold: body.minScoreThreshold,
         messages: body.messages,
         abortSignal: c.req.raw.signal,
+        waitUntil: requestWaitUntil(c),
         locale: getLocaleFromRequest(c.req.raw),
       });
 

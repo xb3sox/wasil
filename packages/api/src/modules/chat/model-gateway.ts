@@ -29,7 +29,12 @@ import type {
   StreamGenerationInput,
   StreamGenerationOutput,
 } from "../core/contracts";
-import type { LanguageModel, StreamTextTransform, ToolSet } from "ai";
+import type {
+  FinishReason,
+  LanguageModel,
+  StreamTextTransform,
+  ToolSet,
+} from "ai";
 
 const MODEL_PRICING_PER_1M: Record<
   string,
@@ -105,6 +110,209 @@ export function calculateModelCostUsd(
   return Number((inputCost + outputCost).toFixed(6));
 }
 
+/** Rough token count (~4 characters a token) for usage the provider never reported. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+/** Finish reasons of a generation that ended normally. */
+const COMPLETED_FINISH_REASONS: ReadonlySet<FinishReason> =
+  new Set<FinishReason>(["stop", "length", "content-filter", "tool-calls"]);
+
+/**
+ * The one decision on how a generation ended (issue #38). It is
+ * `completed` only without any error part and with a normal finish reason;
+ * anything else (error part, reason error / other, a stream that ended
+ * without a finish) is `errored`. Directive acknowledgement, directive side
+ * effects, reply storage and the cost status all follow it. Whether the
+ * provider reported usage does not matter (many OpenAI-compatible
+ * endpoints stream without it): missing usage is estimated.
+ */
+export function generationOutcome(input: {
+  failed: boolean;
+  finishReason?: FinishReason;
+}): "completed" | "errored" {
+  if (input.failed) return "errored";
+  if (!input.finishReason || !COMPLETED_FINISH_REASONS.has(input.finishReason))
+    return "errored";
+  return "completed";
+}
+
+/**
+ * Longest a stream waits for a pending usage write before it ends: the
+ * write itself carries on (under waitUntil), the visitor is not held.
+ */
+export const METERING_WAIT_MS = 3000;
+
+function waitAtMost(task: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    task,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Hands `task` to the runtime's `waitUntil`, never letting it throw or
+ * reject into the turn (sync throw or async rejection): the task runs
+ * either way; only its lifetime tracking is lost, which is logged.
+ */
+export function keepAlive(
+  waitUntil: ((task: Promise<unknown>) => void) | undefined,
+  task: Promise<unknown>,
+): void {
+  if (!waitUntil) return;
+  Promise.resolve()
+    .then(() => waitUntil(task))
+    .catch((error: unknown) => {
+      logger.error({ error }, "waitUntil rejected post-response work");
+    });
+}
+
+/** How long an aborted turn keeps forwarding what the provider still sends. */
+export const ABORT_DRAIN_MS = 1000;
+
+/**
+ * Re-exposes `stream` with the turn's outcome independent of the consumer.
+ *
+ * Pump (one loop, started with the wrapper), a small state machine:
+ * - `running`: reads the provider (each read raced against the turn's
+ *   abort `signal`) and queues every chunk. End -> `terminal` (done; the
+ *   SDK's onFinish settles it); a thrown read -> `onError`, `terminal`
+ *   (error); abort -> `onAbort` (settled once, right away) and `draining`.
+ * - `draining`: keeps queueing what the provider still sends (the SDK's
+ *   abort and [DONE] frames) until it closes, or cuts it off after
+ *   ABORT_DRAIN_MS -> `terminal` (done).
+ * - `terminal`: set once, after the pending usage write (`beforeEnd`) or
+ *   METERING_WAIT_MS at most. Nothing is queued after it.
+ * Only the pump queues and sets `terminal`; only the output's `pull`
+ * touches the controller, never after the consumer cancelled (`output`
+ * guard). The queue drains in order before the terminal state, so chunks
+ * buffered before an error still arrive. A chat reply is small, so
+ * queueing regardless of backpressure is fine. Every promise is caught:
+ * anything unexpected ends the turn as errored. The consumer's cancel
+ * aborts the turn (`onCancel`).
+ */
+function pumpStream<T>(
+  stream: ReadableStream<T>,
+  handlers: {
+    onError: () => void;
+    onAbort: () => void;
+    onCancel: () => void;
+    beforeEnd: () => Promise<void>;
+  },
+  signal: AbortSignal,
+): ReadableStream<T> {
+  const reader = stream.getReader();
+  const aborted = new Promise<"aborted">((resolve) => {
+    if (signal.aborted) resolve("aborted");
+    else
+      signal.addEventListener("abort", () => resolve("aborted"), {
+        once: true,
+      });
+  });
+  const queue: T[] = [];
+  let terminal: { error: unknown } | "done" | null = null;
+  let output: "open" | "ended" | "cancelled" = "open";
+  let wake: (() => void) | null = null;
+  const notify = () => {
+    wake?.();
+    wake = null;
+  };
+  let cutoffTimer: ReturnType<typeof setTimeout> | undefined;
+  const toTerminal = async (state: { error: unknown } | "done") => {
+    clearTimeout(cutoffTimer);
+    await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
+    terminal ??= state;
+    notify();
+  };
+  const pump = async () => {
+    let phase: "running" | "draining" = "running";
+    let cutoff: Promise<"cutoff"> | null = null;
+    // Never more than one read outstanding, and never dropped: when the
+    // abort wins the race, draining awaits that same read (it may carry the
+    // SDK's abort frame) before reading on.
+    let pending: ReturnType<typeof reader.read> | null = null;
+    for (;;) {
+      let next: Awaited<ReturnType<typeof reader.read>> | "aborted" | "cutoff";
+      try {
+        if (!pending) {
+          pending = reader.read();
+          // A read left behind by the cutoff may still reject.
+          pending.catch(() => undefined);
+        }
+        next = await Promise.race([
+          pending,
+          phase === "running" ? aborted : (cutoff as Promise<"cutoff">),
+        ]);
+        if (next !== "aborted" && next !== "cutoff") pending = null;
+      } catch (error) {
+        pending = null;
+        // While draining, the provider failing on the abort just ends it.
+        if (phase === "running") handlers.onError();
+        await toTerminal(phase === "running" ? { error } : "done");
+        return;
+      }
+      if (next === "aborted") {
+        handlers.onAbort();
+        phase = "draining";
+        cutoff = new Promise((resolve) => {
+          cutoffTimer = setTimeout(() => resolve("cutoff"), ABORT_DRAIN_MS);
+        });
+        continue;
+      }
+      if (next === "cutoff") {
+        // Best effort: a stalled provider may never settle its cancel.
+        reader.cancel().catch(() => undefined);
+        await toTerminal("done");
+        return;
+      }
+      if (next.done) {
+        await toTerminal("done");
+        return;
+      }
+      if (output !== "cancelled") queue.push(next.value);
+      notify();
+    }
+  };
+  pump().catch((error: unknown) => {
+    try {
+      handlers.onError();
+    } catch (handlerError) {
+      logger.error({ error: handlerError }, "Settling a failed stream failed");
+    }
+    terminal ??= { error };
+    notify();
+  });
+  return new ReadableStream<T>({
+    async pull(controller) {
+      // The pump wakes us after each chunk, at the end, and on cancel.
+      if (queue.length === 0 && terminal === null) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+      }
+      if (output !== "open") return;
+      if (queue.length > 0) {
+        controller.enqueue(queue.shift() as T);
+        return;
+      }
+      if (terminal === null) return;
+      output = "ended";
+      if (terminal === "done") controller.close();
+      else controller.error(terminal.error);
+    },
+    cancel() {
+      output = "cancelled";
+      queue.length = 0;
+      notify();
+      handlers.onCancel();
+    },
+  });
+}
+
 /**
  * Stream transform that removes chat directives ([[LEAD]] ...) from what the
  * visitor receives, buffering at token boundaries so a partial "[[LE" never
@@ -124,7 +332,10 @@ export function calculateModelCostUsd(
  *     as its own text part instead of the held text; null sends the held text.
  *   - Readable text already streamed (an unheld turn): the resolver may still
  *     return a text to append (the appointment acknowledgement).
- *   - An aborted stream (no step end) gets nothing more.
+ *   - An aborted stream (no step end) gets nothing more, nor does a failed
+ *     one (`generationOutcome` not completed): no acknowledgement, no held
+ *     text, since its directives are never applied.
+ * - `failure` is shared with the gateway: an error part marks it.
  */
 export function createDirectiveStreamTransform(
   onRawText: (text: string) => void,
@@ -132,9 +343,15 @@ export function createDirectiveStreamTransform(
     resolveReply?: (rawModelText: string, streamed: boolean) => string | null;
     holdUntilEnd?: boolean;
     onVisibleText?: (text: string) => void;
+    failure?: { failed: boolean };
   } = {},
 ): StreamTextTransform<ToolSet> {
-  const { resolveReply, holdUntilEnd = false, onVisibleText } = options;
+  const {
+    resolveReply,
+    holdUntilEnd = false,
+    onVisibleText,
+    failure = { failed: false },
+  } = options;
   return () => {
     const scrubber = createDirectiveScrubber();
     let raw = "";
@@ -159,6 +376,7 @@ export function createDirectiveStreamTransform(
     };
     return new TransformStream({
       transform(part, controller) {
+        if (part.type === "error") failure.failed = true;
         if (part.type === "text-delta") {
           raw += part.text;
           onRawText(raw);
@@ -189,6 +407,15 @@ export function createDirectiveStreamTransform(
           settled = true;
           const streamed = released;
           released = true;
+          const outcome = generationOutcome({
+            failed: failure.failed,
+            finishReason: part.finishReason,
+          });
+          if (outcome !== "completed") {
+            held = "";
+            controller.enqueue(part);
+            return;
+          }
           const decided = resolveReply?.(raw, streamed) ?? null;
           const text = streamed
             ? decided && `${shown.endsWith("\n") ? "\n" : "\n\n"}${decided}`
@@ -248,6 +475,80 @@ export function createVercelModelGateway(
       let firstChunkMs: number | undefined;
       let rawText = "";
       let visibleText = "";
+      // Cancelling the response body (visitor gone) aborts the generation.
+      const cancelled = new AbortController();
+      const abortSignal = input.abortSignal
+        ? AbortSignal.any([input.abortSignal, cancelled.signal])
+        : cancelled.signal;
+
+      // Every exit path (finish, abort, error, broken stream) settles once:
+      // getMetrics() resolves (before the caller's callback, so a slow or
+      // failing callback cannot hold it), then usage is reported.
+      let settled = false;
+      const settle = async (
+        status: "completed" | "aborted" | "errored",
+        usage?: { promptTokens?: number; completionTokens?: number },
+      ) => {
+        if (settled) return;
+        settled = true;
+        const durationMs = Date.now() - start;
+        const promptTokens =
+          usage?.promptTokens ??
+          estimateTokens(
+            [
+              parsed.systemInstructions,
+              ...parsed.messages.map((m) => m.content),
+            ].join("\n"),
+          );
+        const completionTokens =
+          usage?.completionTokens ?? estimateTokens(rawText);
+        metrics = {
+          promptTokens,
+          completionTokens,
+          estimatedCostUsd: calculateCost(
+            parsed.model,
+            promptTokens,
+            completionTokens,
+          ),
+          latencyMs: durationMs,
+        };
+        resolveDone();
+        if (status === "completed") {
+          await input.onFinish?.({
+            text: rawText,
+            visibleText,
+            promptTokens,
+            completionTokens,
+            durationMs,
+            ttftMs: firstChunkMs ?? durationMs,
+          });
+        } else {
+          await input.onIncomplete?.({
+            status,
+            promptTokens,
+            completionTokens,
+            durationMs,
+          });
+        }
+      };
+      // The usage write of an aborted / errored generation. Projections end
+      // only after it (consumers reading to the end keep it alive); a
+      // disconnected visitor's is handed to the runtime's waitUntil.
+      let incompleteWrite: Promise<void> = Promise.resolve();
+      const settleIncomplete = (
+        status: "aborted" | "errored",
+        usage?: { promptTokens?: number; completionTokens?: number },
+      ) => {
+        if (settled) return incompleteWrite;
+        incompleteWrite = settle(status, usage).catch((error: unknown) => {
+          logger.error({ error, status }, "Recording incomplete usage failed");
+        });
+        keepAlive(input.waitUntil, incompleteWrite);
+        return incompleteWrite;
+      };
+
+      // Shared with the stream transform: one outcome for the generation.
+      const failure = { failed: false };
 
       const result = streamText({
         model: resolveModel(parsed.model),
@@ -255,7 +556,7 @@ export function createVercelModelGateway(
         messages: parsed.messages,
         temperature: parsed.temperature,
         maxOutputTokens: parsed.maxTokens,
-        abortSignal: input.abortSignal,
+        abortSignal,
         experimental_transform: createDirectiveStreamTransform(
           (text) => {
             rawText = text;
@@ -266,6 +567,7 @@ export function createVercelModelGateway(
             onVisibleText: (text) => {
               visibleText = text;
             },
+            failure,
           },
         ),
         onChunk: () => {
@@ -275,37 +577,62 @@ export function createVercelModelGateway(
         },
         // `text` here is the scrubbed stream; the raw model text (with its
         // directives) is what onFinish hands to the caller to parse.
-        onFinish: async ({ usage }) => {
-          const promptTokens = usage.inputTokens ?? 0;
-          const completionTokens = usage.outputTokens ?? 0;
-          const durationMs = Date.now() - start;
-          metrics = {
-            promptTokens,
-            completionTokens,
-            estimatedCostUsd: calculateCost(
-              parsed.model,
-              promptTokens,
-              completionTokens,
-            ),
-            latencyMs: durationMs,
+        onFinish: async ({ usage, finishReason }) => {
+          const reported = {
+            promptTokens: usage.inputTokens,
+            completionTokens: usage.outputTokens,
           };
-          if (input.onFinish) {
-            await input.onFinish({
-              text: rawText,
-              visibleText,
-              promptTokens,
-              completionTokens,
-              durationMs,
-              ttftMs: firstChunkMs ?? durationMs,
-            });
+          // Not completed (error part, reason error / other): metered as
+          // errored; the output is never stored or acted on. Either way,
+          // usage the provider did not report is estimated.
+          if (
+            generationOutcome({ failed: failure.failed, finishReason }) !==
+            "completed"
+          ) {
+            // Never awaited here: the SDK would hold the stream open on it.
+            // The wrapper bounds the wait (METERING_WAIT_MS); waitUntil
+            // tracks the write.
+            void settleIncomplete("errored", reported);
+            return;
           }
-          resolveDone();
+          await settle("completed", reported);
+        },
+        onAbort: () => {
+          void settleIncomplete("aborted");
+        },
+        // An error part; onFinish may follow, but the turn is settled here.
+        onError: ({ error }) => {
+          failure.failed = true;
+          logger.warn({ error }, "Chat generation failed");
+          void settleIncomplete("errored");
         },
       });
 
+      // A provider stream that throws reaches neither onError nor onFinish,
+      // and a cancelled body reaches nothing: pump the outgoing streams.
+      const watch = <T>(stream: ReadableStream<T>) =>
+        pumpStream(
+          stream,
+          {
+            onError: () => void settleIncomplete("errored"),
+            onAbort: () => void settleIncomplete("aborted"),
+            beforeEnd: () => incompleteWrite,
+            // The consumer left: abort the turn (the pump settles it).
+            onCancel: () => cancelled.abort(),
+          },
+          abortSignal,
+        );
+
       return {
-        toUIMessageStreamResponse: () => result.toUIMessageStreamResponse(),
-        textStream: result.textStream,
+        toUIMessageStreamResponse: () => {
+          const res = result.toUIMessageStreamResponse();
+          return new Response(res.body ? watch(res.body) : null, {
+            status: res.status,
+            statusText: res.statusText,
+            headers: res.headers,
+          });
+        },
+        textStream: watch(result.textStream),
         getMetrics: async () => {
           await donePromise;
           return metrics;
@@ -426,11 +753,15 @@ export function createStaticStreamResponse(
   return createUIMessageStreamResponse({ stream: uiStream });
 }
 
+/** Query-rewrite deadline: long enough for a real provider round trip. */
+export const REWRITE_TIMEOUT_MS = 2000;
+
 export async function rewriteMultiTurnQuery(input: {
   history: Array<{ role: "user" | "assistant"; content: string }>;
   latestQuery: string;
   onUsage?: (usage: {
     model: string;
+    status: "completed" | "aborted" | "errored";
     promptTokens: number;
     completionTokens: number;
     estimatedCostUsd: number;
@@ -449,36 +780,60 @@ export async function rewriteMultiTurnQuery(input: {
     return prev ? `${prev} ${input.latestQuery}` : input.latestQuery;
   }
 
+  const modelName = aiConfig.utilityModel;
+  const system =
+    "Rewrite the follow-up user question into a standalone search query using the conversation context. Output only the rewritten query.";
+  const prompt = `Context:\n${input.history
+    .slice(-4)
+    .map((m) => `${m.role}: ${m.content}`)
+    .join("\n")}\n\nFollow-up: ${input.latestQuery}`;
+  const timeout = AbortSignal.timeout(REWRITE_TIMEOUT_MS);
+  let rewritten = input.latestQuery;
+  let usage: {
+    status: "completed" | "aborted" | "errored";
+    promptTokens: number;
+    completionTokens: number;
+  };
   try {
-    const modelName = aiConfig.utilityModel;
     const res = await generateText({
       model: resolveLanguageModel(modelName),
-      system:
-        "Rewrite the follow-up user question into a standalone search query using the conversation context. Output only the rewritten query.",
-      prompt: `Context:\n${input.history
-        .slice(-4)
-        .map((m) => `${m.role}: ${m.content}`)
-        .join("\n")}\n\nFollow-up: ${input.latestQuery}`,
-      abortSignal: AbortSignal.timeout(250),
+      system,
+      prompt,
+      abortSignal: timeout,
     });
-    const promptTokens = res.usage.inputTokens ?? 0;
-    const completionTokens = res.usage.outputTokens ?? 0;
-    if (input.onUsage && (promptTokens > 0 || completionTokens > 0)) {
-      await input.onUsage({
+    usage = {
+      status: "completed",
+      // Not reported (some compatible endpoints): estimated, as for chat.
+      promptTokens:
+        res.usage.inputTokens ?? estimateTokens(`${system}\n${prompt}`),
+      completionTokens: res.usage.outputTokens ?? estimateTokens(res.text),
+    };
+    rewritten = res.text.trim() || input.latestQuery;
+  } catch {
+    // Timed out or failed: the provider may still bill the prompt.
+    usage = {
+      status: timeout.aborted ? "aborted" : "errored",
+      promptTokens: estimateTokens(`${system}\n${prompt}`),
+      completionTokens: 0,
+    };
+  }
+  if (input.onUsage && (usage.promptTokens > 0 || usage.completionTokens > 0)) {
+    // A failed usage write is logged; it never fails the visitor's turn.
+    await input
+      .onUsage({
         model: modelName,
-        promptTokens,
-        completionTokens,
+        ...usage,
         estimatedCostUsd: calculateModelCostUsd(
           modelName,
-          promptTokens,
-          completionTokens,
+          usage.promptTokens,
+          usage.completionTokens,
         ),
+      })
+      .catch((error: unknown) => {
+        logger.error({ error }, "Recording query-rewrite usage failed");
       });
-    }
-    return res.text.trim() || input.latestQuery;
-  } catch {
-    return input.latestQuery;
   }
+  return rewritten;
 }
 
 /**
