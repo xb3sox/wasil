@@ -31,12 +31,34 @@ export interface ProductionConfigIssue {
 export const KNOWN_SAMPLE_SECRETS: readonly string[] = [
   "lT4GdPj3OSx00OcTRUdwywn1DNgBBuvK", // apps/web/.env.example
   "dev-secret-change-in-production-32bytes", // .env.example
+  "sk_test_placeholder", // .env.example (Stripe)
+  "whsec_placeholder", // .env.example (Stripe)
 ];
+
+/**
+ * Non-secret values CI and the E2E harness use to boot a production build. They
+ * are public too, so they are accepted only for a local run (see ALLOW_LOCAL_PRODUCTION).
+ */
+export const CI_FIXTURE_SECRETS: readonly string[] = [
+  "ci-only-not-a-real-auth-secret-0123456789",
+  "ci-only-not-a-real-vault-key-0123456789",
+  "ci-e2e-only-not-a-real-secret-key-0123456789",
+  "sk_test_ci_not_a_real_key",
+  "whsec_ci_not_a_real_secret",
+];
+
+/**
+ * "server" is what the API and the worker need; "web" adds the web app's own
+ * public settings. The worker must not fail on settings only the web app reads.
+ */
+export type ConfigScope = "server" | "web";
 
 const PROXY_PROVIDERS = ["none", "cloudflare", "vercel", "forwarded"] as const;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
 const urlSchema = z.url();
+const postgresUrlSchema = z.url({ protocol: /^postgres(ql)?$/ });
+const httpUrlSchema = z.url({ protocol: /^https?$/ });
 const emailSchema = z.email();
 
 function value(source: EnvSource, name: string): string | undefined {
@@ -62,6 +84,7 @@ const isPlaceholder = (v: string) => /^<.*>$/.test(v);
 
 export function validateProductionConfig(
   source: EnvSource,
+  scope: ConfigScope = "server",
 ): ProductionConfigIssue[] {
   const issues: ProductionConfigIssue[] = [];
   const add = (name: string, problem: string) => {
@@ -87,6 +110,10 @@ export function validateProductionConfig(
     }
     if (KNOWN_SAMPLE_SECRETS.includes(v)) {
       add(name, "is a public sample value from the templates");
+      return undefined;
+    }
+    if (!localRun && CI_FIXTURE_SECRETS.includes(v)) {
+      add(name, "is a public CI test value, only allowed for a local run");
       return undefined;
     }
     if (opts.min !== undefined && v.length < opts.min) {
@@ -122,19 +149,21 @@ export function validateProductionConfig(
 
   // Core
   need("DATABASE_URL", {
-    schema: urlSchema,
-    hint: "must be a valid connection URL",
+    schema: postgresUrlSchema,
+    hint: "must be a postgres:// or postgresql:// URL",
   });
   need("BETTER_AUTH_SECRET", { min: 32 });
   checkPublicUrl("URL", need("URL"));
-  checkPublicUrl("NEXT_PUBLIC_URL", need("NEXT_PUBLIC_URL"));
   // Optional, but when set it is the auth base URL and obeys the same rules.
   checkPublicUrl("BETTER_AUTH_URL", value(source, "BETTER_AUTH_URL"));
-  need("NEXT_PUBLIC_PRODUCT_NAME");
-  need("CONTACT_EMAIL", {
-    schema: emailSchema,
-    hint: "must be an email address",
-  });
+  if (scope === "web") {
+    checkPublicUrl("NEXT_PUBLIC_URL", need("NEXT_PUBLIC_URL"));
+    need("NEXT_PUBLIC_PRODUCT_NAME");
+    need("CONTACT_EMAIL", {
+      schema: emailSchema,
+      hint: "must be an email address",
+    });
+  }
 
   // Proxy trust and secrets vault
   const proxy = value(source, "TRUSTED_PROXY_PROVIDER");
@@ -150,7 +179,10 @@ export function validateProductionConfig(
 
   // Storage
   need("S3_BUCKET");
-  need("S3_ENDPOINT", { schema: urlSchema, hint: "must be a valid URL" });
+  need("S3_ENDPOINT", {
+    schema: httpUrlSchema,
+    hint: "must be an http(s) URL",
+  });
   need("S3_ACCESS_KEY_ID");
   need("S3_SECRET_ACCESS_KEY");
 
@@ -159,8 +191,8 @@ export function validateProductionConfig(
   need("EMAIL_FROM");
   need("NODEMAILER_HOST");
   need("NODEMAILER_PORT", {
-    schema: z.coerce.number().int().positive(),
-    hint: "must be a port number",
+    schema: z.coerce.number().int().min(1).max(65535),
+    hint: "must be a port number (1-65535)",
   });
   need("NODEMAILER_USER");
   need("NODEMAILER_PASSWORD");
@@ -168,6 +200,7 @@ export function validateProductionConfig(
   // AI: declare a provider, or say "offline" out loud. Silence means the chat
   // would refuse every request.
   const aiKey = value(source, "OPENAI_API_KEY");
+  let aiKeyUsed = false;
   for (const name of ["AI_CHAT_PROVIDER", "AI_EMBEDDING_PROVIDER"] as const) {
     const mode = value(source, name);
     if (mode === undefined) {
@@ -176,11 +209,21 @@ export function validateProductionConfig(
           name,
           'must be set to "openai" (with OPENAI_API_KEY) or "offline" in production',
         );
-      }
+      } else aiKeyUsed = true;
     } else if (mode !== "openai" && mode !== "offline") {
       add(name, 'must be "openai" or "offline"');
-    } else if (mode === "openai" && aiKey === undefined) {
-      add("OPENAI_API_KEY", `is required when ${name}=openai`);
+    } else if (mode === "openai") {
+      aiKeyUsed = true;
+      if (aiKey === undefined) {
+        add("OPENAI_API_KEY", `is required when ${name}=openai`);
+      }
+    }
+  }
+  // A key that something will use must be a real one (an explicit "offline"
+  // ignores it, so a template placeholder left in .env.local is harmless there).
+  if (aiKeyUsed && aiKey !== undefined) {
+    if (isPlaceholder(aiKey)) {
+      add("OPENAI_API_KEY", "is still the unfilled template placeholder");
     }
   }
   const aiBase = value(source, "AI_BASE_URL");
@@ -188,7 +231,11 @@ export function validateProductionConfig(
     add("AI_BASE_URL", "must be a valid URL");
   }
 
-  // Billing: the selected provider's group only. Moyasar when its key is set.
+  // Billing. The billing preset still loads Stripe unconditionally, so its two
+  // keys are always required (making them optional is a separate change); the
+  // Moyasar group is checked only when Moyasar is selected (its key is set).
+  need("STRIPE_SECRET_KEY");
+  need("STRIPE_WEBHOOK_SECRET");
   if (value(source, "MOYASAR_SECRET_KEY") !== undefined) {
     need("MOYASAR_SECRET_KEY", {
       schema: z.string().regex(/^sk_(test|live)_\S+$/),
@@ -202,9 +249,6 @@ export function validateProductionConfig(
         "must look like pk_test_... or pk_live_...",
       );
     }
-  } else {
-    need("STRIPE_SECRET_KEY");
-    need("STRIPE_WEBHOOK_SECRET");
   }
 
   // Test-only knobs that must never reach a real deployment.
@@ -240,9 +284,12 @@ export function formatProductionConfigError(
 }
 
 /** Throws one readable error when NODE_ENV=production and anything is wrong. */
-export function assertProductionConfig(source: EnvSource = process.env): void {
+export function assertProductionConfig(
+  source: EnvSource = process.env,
+  scope: ConfigScope = "server",
+): void {
   if (source.NODE_ENV !== NodeEnv.PRODUCTION) return;
-  const issues = validateProductionConfig(source);
+  const issues = validateProductionConfig(source, scope);
   if (issues.length > 0) {
     throw new Error(formatProductionConfigError(issues));
   }

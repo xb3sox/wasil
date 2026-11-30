@@ -1,4 +1,4 @@
-import "@workspace/api/startup-guard";
+import "@workspace/api/startup-guard-web";
 import { defineEnv } from "envin";
 import { vercel } from "envin/presets/zod";
 import * as z from "zod";

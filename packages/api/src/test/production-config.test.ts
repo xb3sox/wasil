@@ -1,14 +1,17 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { preset as api } from "../env";
 import {
   assertProductionConfig,
+  CI_FIXTURE_SECRETS,
   formatProductionConfigError,
   KNOWN_SAMPLE_SECRETS,
   validateProductionConfig,
 } from "../production-config";
 
-import type { EnvSource } from "../production-config";
+import type { ConfigScope, EnvSource } from "../production-config";
 
 /** A complete, valid production configuration (all values are fake). */
 const GOOD: Record<string, string> = {
@@ -37,8 +40,8 @@ const GOOD: Record<string, string> = {
   STRIPE_WEBHOOK_SECRET: "whsec_fake",
 };
 
-const names = (source: EnvSource) =>
-  validateProductionConfig(source)
+const names = (source: EnvSource, scope: ConfigScope = "web") =>
+  validateProductionConfig(source, scope)
     .map((i) => i.name)
     .sort();
 const without = (...keys: string[]) =>
@@ -52,7 +55,18 @@ const LOCAL = {
 
 describe("validateProductionConfig", () => {
   it("accepts a complete production configuration", () => {
-    expect(validateProductionConfig(GOOD)).toEqual([]);
+    expect(validateProductionConfig(GOOD, "web")).toEqual([]);
+    expect(validateProductionConfig(GOOD, "server")).toEqual([]);
+  });
+
+  it("does not ask the worker for web-only settings", () => {
+    const webOnly = [
+      "NEXT_PUBLIC_URL",
+      "NEXT_PUBLIC_PRODUCT_NAME",
+      "CONTACT_EMAIL",
+    ];
+    expect(validateProductionConfig(without(...webOnly), "server")).toEqual([]);
+    expect(names(without(...webOnly), "web")).toEqual([...webOnly].sort());
   });
 
   it("reports every missing required setting at once, by name", () => {
@@ -111,10 +125,49 @@ describe("validateProductionConfig", () => {
       ).toEqual([]);
     });
 
+    it.each(CI_FIXTURE_SECRETS)(
+      "rejects the public CI value %s unless it is a local run",
+      (fixture) => {
+        expect(names(withValue({ S3_SECRET_ACCESS_KEY: fixture }))).toEqual([
+          "S3_SECRET_ACCESS_KEY",
+        ]);
+        expect(
+          validateProductionConfig(
+            withValue({
+              ...LOCAL,
+              ALLOW_LOCAL_PRODUCTION: "true",
+              S3_SECRET_ACCESS_KEY: fixture,
+            }),
+            "web",
+          ),
+        ).toEqual([]);
+      },
+    );
+
     it("rejects an unfilled template placeholder", () => {
       expect(
         names(withValue({ STRIPE_SECRET_KEY: "<your-stripe-secret-key>" })),
       ).toEqual(["STRIPE_SECRET_KEY"]);
+    });
+  });
+
+  describe("shapes", () => {
+    it("requires a postgres DATABASE_URL", () => {
+      expect(
+        names(withValue({ DATABASE_URL: "mysql://u:p@db:3306/wasil" })),
+      ).toEqual(["DATABASE_URL"]);
+    });
+
+    it("requires an http(s) S3_ENDPOINT and a valid SMTP port", () => {
+      expect(names(withValue({ S3_ENDPOINT: "ftp://s3.example" }))).toEqual([
+        "S3_ENDPOINT",
+      ]);
+      expect(names(withValue({ NODEMAILER_PORT: "70000" }))).toEqual([
+        "NODEMAILER_PORT",
+      ]);
+      expect(names(withValue({ NODEMAILER_PORT: "smtp" }))).toEqual([
+        "NODEMAILER_PORT",
+      ]);
     });
   });
 
@@ -217,6 +270,22 @@ describe("validateProductionConfig", () => {
       ).toEqual([]);
     });
 
+    it("rejects a placeholder key that will be used, not one that offline ignores", () => {
+      expect(
+        names(withValue({ OPENAI_API_KEY: "<your-openai-api-key>" })),
+      ).toEqual(["OPENAI_API_KEY"]);
+      expect(
+        validateProductionConfig(
+          withValue({
+            OPENAI_API_KEY: "<your-openai-api-key>",
+            AI_CHAT_PROVIDER: "offline",
+            AI_EMBEDDING_PROVIDER: "offline",
+          }),
+          "web",
+        ),
+      ).toEqual([]);
+    });
+
     it("rejects openai without a key, and unknown modes", () => {
       expect(names(withValue({ OPENAI_API_KEY: "" }))).toEqual([
         "OPENAI_API_KEY",
@@ -239,13 +308,18 @@ describe("validateProductionConfig", () => {
       MOYASAR_WEBHOOK_SECRET: "0123456789abcdef",
     };
 
-    it("needs Stripe only when Moyasar is not selected", () => {
+    it("still requires Stripe (the billing preset loads it) even with Moyasar", () => {
       expect(
-        validateProductionConfig({
+        names({
           ...without("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"),
           ...moyasar,
         }),
-      ).toEqual([]);
+      ).toEqual(["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]);
+      expect(names({ ...GOOD, ...moyasar })).toEqual([]);
+    });
+
+    it("checks the Moyasar group only when it is selected", () => {
+      expect(names({ ...GOOD, MOYASAR_WEBHOOK_SECRET: "short" })).toEqual([]);
     });
 
     it("validates the Moyasar group once selected", () => {
@@ -428,5 +502,23 @@ describe("startup guard (import side effect)", () => {
     vi.resetModules();
     vi.stubEnv("NODE_ENV", "test");
     await expect(import("../startup-guard")).resolves.toBeDefined();
+  });
+});
+
+const read = (relative: string) =>
+  readFileSync(resolve(import.meta.dirname, relative), "utf8");
+const firstImport = (source: string) =>
+  source
+    .split(String.fromCharCode(10))
+    .find((line) => line.startsWith("import") && line.includes('"'))
+    ?.split('"')[1];
+
+describe("entry-point wiring", () => {
+  it.each([
+    ["../env.ts", "./startup-guard"],
+    ["../../../../apps/web/env.config.ts", "@workspace/api/startup-guard-web"],
+    ["../../../../apps/worker/src/cli.ts", "@workspace/api/startup-guard"],
+  ])("%s imports the production guard before anything else", (file, guard) => {
+    expect(firstImport(read(file))).toBe(guard);
   });
 });
