@@ -10,7 +10,7 @@ This block is written for Next.js 16.4. Verify patterns against bundled docs whe
 
 <!-- END:nextjs-agent-rules -->
 
-Guide for AI agents working on the Turbostarter monorepo.
+Guide for AI agents working on the Wasil monorepo.
 
 ## Communication style
 
@@ -101,7 +101,9 @@ tooling/       oxfmt, oxlint, typescript, vitest, github, scripts
 | DB generate        | `pnpm with-env pnpm -F @workspace/db db:generate`          |
 | DB studio          | `pnpm with-env pnpm -F @workspace/db db:studio`            |
 
-Environment: create `.env` at repo root with `DATABASE_URL`, `PRODUCT_NAME`, `URL`, `DEFAULT_LOCALE`.
+Environment: copy the committed templates (the real files are gitignored): `cp .env.example .env` and `cp apps/web/.env.example apps/web/.env.local` (PowerShell: `Copy-Item`). Docker Compose reads the root `.env` too.
+
+Local stack (`docker-compose.yml`, project `wasil`): Postgres+pgvector (`POSTGRES_PORT`, default 54329), RustFS S3 (`S3_PORT` 19000, console `S3_CONSOLE_PORT` 19001, bucket `wasil-local` created by the one-shot `s3-init`), Mailpit (SMTP `MAILPIT_SMTP_PORT` 11025, inbox `MAILPIT_WEB_PORT` 18025). Defaults avoid 5432/1025/8025/9000; see README "Getting started". `pnpm services:setup` = start (waits for health, creates bucket) + migrate + seed. Do not run `docker compose down` while others use the shared DB container.
 
 ## Code conventions
 
@@ -120,9 +122,9 @@ Environment: create `.env` at repo root with `DATABASE_URL`, `PRODUCT_NAME`, `UR
 
 ## Troubleshooting
 
-| Issue            | Fix                                          |
-| ---------------- | -------------------------------------------- |
-| Version mismatch | Check `package.json#packageManager`          |
-| Services refused | `pnpm services:start`, verify Docker running |
-| Env not loaded   | Create `.env` at root; use `pnpm with-env`   |
-| Module issues    | `pnpm clean && pnpm install`                 |
+| Issue            | Fix                                                                                      |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| Version mismatch | Check `package.json#packageManager`                                                      |
+| Services refused | `pnpm services:start`, verify Docker running; port taken: set another `*_PORT` in `.env` |
+| Env not loaded   | Copy `.env.example` to `.env` at root; use `pnpm with-env`                               |
+| Module issues    | `pnpm clean && pnpm install`                                                             |

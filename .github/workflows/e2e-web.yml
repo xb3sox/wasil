@@ -44,13 +44,13 @@ jobs:
       - name: 🔨 Setup
         uses: ./tooling/github/setup
 
-      - name: 🐘 Start services
-        uses: ./tooling/github/docker
-
       - name: 📋 Setup environment
         run: |
           cp .env.example .env
           cp apps/web/.env.example apps/web/.env.local
+
+      - name: 🐘 Start services
+        uses: ./tooling/github/docker
 
       - name: 🏷️ Store Playwright version
         run: |
