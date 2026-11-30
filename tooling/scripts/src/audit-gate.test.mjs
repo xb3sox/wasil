@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { evaluate } from "./audit-gate.mjs";
+
+const adv = (ghsa, severity) => ({
+  github_advisory_id: ghsa,
+  severity,
+  module_name: "pkg",
+  vulnerable_versions: "<2",
+  patched_versions: ">=2",
+  title: "t",
+});
+const report = (...a) => ({
+  advisories: Object.fromEntries(a.map((x, i) => [i, x])),
+});
+const entry = (ghsa, expires = "2030-01-01") => ({
+  ghsa,
+  reason: "baseline",
+  expires,
+});
+const now = new Date("2026-12-01");
+
+test("a new high advisory blocks", () => {
+  const r = evaluate(report(adv("GHSA-a", "high")), [], now);
+  assert.equal(r.problems.length, 1);
+});
+
+test("a new critical advisory blocks", () => {
+  assert.equal(
+    evaluate(report(adv("GHSA-a", "critical")), [], now).problems.length,
+    1,
+  );
+});
+
+test("moderate and low never block", () => {
+  const r = evaluate(
+    report(adv("GHSA-a", "moderate"), adv("GHSA-b", "low")),
+    [],
+    now,
+  );
+  assert.equal(r.problems.length, 0);
+  assert.equal(r.other.length, 2);
+});
+
+test("an allowlisted high advisory is accepted", () => {
+  const r = evaluate(report(adv("GHSA-a", "high")), [entry("GHSA-a")], now);
+  assert.deepEqual([r.problems.length, r.accepted.length], [0, 1]);
+});
+
+test("an expired allowlist entry blocks again", () => {
+  const r = evaluate(
+    report(adv("GHSA-a", "high")),
+    [entry("GHSA-a", "2026-11-01")],
+    now,
+  );
+  assert.equal(r.problems.length, 1);
+  assert.match(r.problems[0], /EXPIRED/);
+});
+
+test("an allowlist entry without reason or expiry is rejected", () => {
+  const r = evaluate(report(), [{ ghsa: "GHSA-a" }], now);
+  assert.equal(r.problems.length, 1);
+});

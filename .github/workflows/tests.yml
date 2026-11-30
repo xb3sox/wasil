@@ -23,6 +23,28 @@ env:
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
 jobs:
+  # Dependency advisories: fails only on NEW high/critical advisories or on an expired
+  # allowlist entry (tooling/scripts/audit-allowlist.json: reason + expiry per entry).
+  # Runs in parallel with the checks job and is not part of its duration.
+  audit:
+    name: 🛡️ Advisories
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: ✅ Checkout code
+        uses: actions/checkout@v7
+
+      - name: 🔨 Setup
+        uses: ./tooling/github/setup
+        with:
+          install-deps: "false"
+
+      - name: 🧪 Gate logic
+        run: node --test tooling/scripts/src/audit-gate.test.mjs
+
+      - name: 🛡️ pnpm audit --prod (high/critical gate)
+        run: pnpm audit:deps
+
   checks:
     name: 📝 Checks
     runs-on: ubuntu-latest
@@ -44,6 +66,15 @@ jobs:
 
       - name: 🛻 Lint
         run: pnpm lint --format=github
+
+      # Type-check every workspace package and the web app (tsc --noEmit with each
+      # package's own tsconfig). Turbo caches per package within the job and across
+      # runs via the .turbo cache in the setup action. SKIP_ENV_VALIDATION is only for
+      # `next typegen`, which loads next.config.ts; tsc itself reads no env.
+      - name: 🧬 Typecheck
+        run: pnpm typecheck
+        env:
+          SKIP_ENV_VALIDATION: "1"
 
       - name: 🔀 RTL guard (no physical-direction classes)
         run: pnpm lint:rtl
