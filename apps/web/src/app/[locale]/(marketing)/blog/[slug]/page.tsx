@@ -12,6 +12,7 @@ import { badgeVariants } from "@workspace/ui-web/badge";
 
 import { appConfig } from "~/config/app";
 import { BLOG_PREFIX, pathsConfig } from "~/config/paths";
+import { getContentLocales } from "~/lib/content-locales";
 import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
 import { Mdx } from "~/modules/common/mdx";
@@ -156,6 +157,7 @@ export async function generateMetadata({
     description: item.description,
     type: "article",
     canonical: pathsConfig.marketing.blog.post(item.slug),
+    availableIn: getContentLocales(CollectionType.BLOG, item.slug),
     images: [
       {
         url: item.thumbnail,

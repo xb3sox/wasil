@@ -6,11 +6,6 @@
   "cta": {
     "button": "Start free"
   },
-  "editToReload": "Edit <code>{{file}}</code> and save to reload.",
-  "workInProgress": {
-    "title": "We're working on it!",
-    "description": "{{feature}} is currently not available. We're working on it and it will be available soon."
-  },
   "contact": {
     "label": "Contact",
     "title": "Get in touch with us today for support",
@@ -52,50 +47,6 @@
       "launch": "launch"
     },
     "empty": "No posts yet. Check back soon."
-  },
-  "setup": {
-    "steps": {
-      "step": {
-        "start": {
-          "title": "This is a simple step",
-          "description": "You need to press Continue button to proceed to the next step"
-        },
-        "required": {
-          "title": "This is a required step",
-          "description": "You have to complete all the required fields to proceed to the next step",
-          "fields": {
-            "data": "I understand that my data is private and encrypted",
-            "privacy": "I've read and agree to the <a>Privacy Policy</a>"
-          }
-        },
-        "paywall": {
-          "title": "This is a paywall step",
-          "description": "You can encourage users to purchase the product here or allow them to skip for free",
-          "cta": "Present paywall",
-          "state": {
-            "title": "Paywall state",
-            "description": "Live status updates from the paywall flow, including loading, completion, and errors.",
-            "status": {
-              "opening": "Opening paywall…",
-              "dismissed": "Paywall dismissed",
-              "skipped": "Paywall skipped",
-              "error": "Paywall error",
-              "idle": "Paywall idle"
-            }
-          }
-        }
-      }
-    }
-  },
-  "update": {
-    "available": {
-      "title": "New update available!",
-      "description": "A new update is ready to be installed. Click below to install it or dismiss for later."
-    },
-    "installing": {
-      "title": "Installing update...",
-      "description": "The update is being installed. Please wait a moment."
-    }
   },
   "status": {
     "operational": "All systems operational",

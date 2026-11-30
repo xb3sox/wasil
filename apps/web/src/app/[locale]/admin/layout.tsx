@@ -8,6 +8,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
+import { noindexMetadata } from "~/lib/metadata";
 import { getSidebarDefaultOpen } from "~/lib/sidebar";
 import { DashboardActionBar } from "~/modules/common/layout/dashboard/action-bar";
 import { DashboardInset } from "~/modules/common/layout/dashboard/inset";
@@ -46,6 +47,9 @@ const menu = [
     ],
   },
 ];
+
+/** Private area: never indexed (also disallowed in robots.txt). */
+export const metadata = noindexMetadata;
 
 export default async function AdminLayout({
   children,
