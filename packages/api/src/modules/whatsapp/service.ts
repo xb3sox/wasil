@@ -513,37 +513,53 @@ async function findOrCreateConversation(
   });
 }
 
-/** Applies an opt-out / opt-in keyword; true when `msg` is one. */
-async function applyKeywordOf(
+/**
+ * Consent time of a stored inbound message, decided once when it was first
+ * stored: Meta's timestamp from that delivery (`providerSentAt`), else our
+ * receipt time. Redeliveries never change it.
+ */
+export function consentTimeOf(stored: {
+  metadata: Record<string, unknown> | null;
+  createdAt: Date;
+}): Date {
+  const raw = stored.metadata?.providerSentAt;
+  const at = typeof raw === "string" ? new Date(raw) : null;
+  return at && !Number.isNaN(at.getTime()) ? at : stored.createdAt;
+}
+
+/**
+ * Applies the opt-out / opt-in keyword of a STORED message (its stored text
+ * and consent time, never the delivery payload); true when it is one.
+ * Idempotent, so every delivery of the same provider message may call it.
+ */
+async function applyStoredKeyword(
   conn: ConnectionRow,
-  msg: InboundWhatsAppMessage,
   contactId: string,
   messageId: string,
 ): Promise<boolean> {
-  if (msg.type !== "text" || !msg.aiText || !classifyOptKeyword(msg.aiText)) {
+  const [stored] = await db
+    .select({
+      content: message.content,
+      metadata: message.metadata,
+      createdAt: message.createdAt,
+    })
+    .from(message)
+    .where(eq(message.id, messageId))
+    .limit(1);
+  if (
+    !stored ||
+    stored.metadata?.type !== "text" ||
+    !classifyOptKeyword(stored.content)
+  ) {
     return false;
-  }
-  // Without Meta's timestamp, the stored message's receipt time: stable
-  // across redeliveries, so a replayed keyword never looks newer.
-  let sentAt =
-    typeof msg.metadata.providerSentAt === "string"
-      ? new Date(msg.metadata.providerSentAt)
-      : null;
-  if (!sentAt) {
-    const [stored] = await db
-      .select({ createdAt: message.createdAt })
-      .from(message)
-      .where(eq(message.id, messageId))
-      .limit(1);
-    sentAt = stored?.createdAt ?? new Date();
   }
   await applyOptKeyword({
     workspaceId: conn.workspaceId,
     connectionId: conn.id,
     contactId,
     messageId,
-    text: msg.aiText,
-    eventAt: sentAt,
+    text: stored.content,
+    eventAt: consentTimeOf(stored),
   });
   return true;
 }
@@ -574,12 +590,13 @@ export async function storeInboundMessage(
     .limit(1);
   if (dupe) {
     // Meta redelivers when the consent write failed after the message was
-    // stored: apply it now (idempotent, ordered by Meta's timestamp).
+    // stored: re-apply it from the stored message and its original consent
+    // time (a no-op when it already applied). The retry payload is ignored.
     if (
       dupe.contactId &&
       dupe.visitorId === whatsappThreadKey(conn.id, dupe.contactId)
     ) {
-      await applyKeywordOf(conn, msg, dupe.contactId, dupe.id);
+      await applyStoredKeyword(conn, dupe.contactId, dupe.id);
     }
     return null;
   }
@@ -595,9 +612,8 @@ export async function storeInboundMessage(
       metadata: msg.metadata,
     });
     // An opt keyword is recorded, never answered by the AI (see opt-out.ts).
-    const isKeyword = await applyKeywordOf(
+    const isKeyword = await applyStoredKeyword(
       conn,
-      msg,
       contactId,
       recorded.messageId,
     );

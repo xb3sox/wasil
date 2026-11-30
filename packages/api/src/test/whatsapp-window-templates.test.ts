@@ -1405,10 +1405,15 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       expect(rows.map((r) => r.optedOut)).toEqual([true]);
     });
 
-    it("a replayed keyword without a timestamp never overrides a later one", async () => {
-      const from = phone();
-      const raw = (id: string, text: string) =>
-        JSON.stringify({
+    describe("consent time is fixed when a message is first stored", () => {
+      /** Delivers one text message; `sentAt: null` omits Meta's timestamp. */
+      const deliver = async (
+        from: string,
+        id: string,
+        text: string,
+        sentAt: Date | null,
+      ) => {
+        const body = JSON.stringify({
           object: "whatsapp_business_account",
           entry: [
             {
@@ -1423,6 +1428,13 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
                       {
                         from: from.slice(1),
                         id,
+                        ...(sentAt
+                          ? {
+                              timestamp: String(
+                                Math.floor(sentAt.getTime() / 1000),
+                              ),
+                            }
+                          : {}),
                         type: "text",
                         text: { body: text },
                       },
@@ -1433,7 +1445,6 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
             },
           ],
         });
-      const post = async (body: string) => {
         const res = await webhookApp.request(`${ORIGIN}/api/whatsapp/webhook`, {
           method: "POST",
           headers: {
@@ -1450,26 +1461,63 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
         }
         expect(res.status).toBe(200);
       };
-      const start = raw(`wamid.win.nots.start.${RUN_ID}`, "START");
-      await post(start);
-      await pause(1100);
-      await post(raw(`wamid.win.nots.stop.${RUN_ID}`, "STOP"));
-      // The earlier START is redelivered after the STOP.
-      await post(start);
-      const [c] = await db
-        .select({ id: contact.id })
-        .from(contact)
-        .where(and(eq(contact.workspaceId, orgA), eq(contact.phone, from)));
-      const [state] = await db
-        .select({ optedOut: whatsappOptOut.optedOut })
-        .from(whatsappOptOut)
-        .where(
-          and(
-            eq(whatsappOptOut.connectionId, connA.id),
-            eq(whatsappOptOut.contactId, c!.id),
-          ),
+      const optedOutState = async (from: string) => {
+        const [c] = await db
+          .select({ id: contact.id })
+          .from(contact)
+          .where(and(eq(contact.workspaceId, orgA), eq(contact.phone, from)));
+        const [state] = await db
+          .select({ optedOut: whatsappOptOut.optedOut })
+          .from(whatsappOptOut)
+          .where(
+            and(
+              eq(whatsappOptOut.connectionId, connA.id),
+              eq(whatsappOptOut.contactId, c!.id),
+            ),
+          );
+        return state?.optedOut;
+      };
+
+      it("START (timestamped), STOP, then START replayed without its timestamp: still opted out", async () => {
+        const from = phone();
+        const base = new Date(Date.now() - 10 * 60_000);
+        const startId = `wamid.win.c1.start.${RUN_ID}`;
+        await deliver(from, startId, "START", base);
+        await deliver(
+          from,
+          `wamid.win.c1.stop.${RUN_ID}`,
+          "STOP",
+          new Date(base.getTime() + 60_000),
         );
-      expect(state?.optedOut).toBe(true);
+        await deliver(from, startId, "START", null);
+        expect(await optedOutState(from)).toBe(true);
+      });
+
+      it("STOP (timestamped), START, then STOP replayed without its timestamp: still opted in", async () => {
+        const from = phone();
+        const base = new Date(Date.now() - 10 * 60_000);
+        const stopId = `wamid.win.c2.stop.${RUN_ID}`;
+        await deliver(from, stopId, "STOP", base);
+        await deliver(
+          from,
+          `wamid.win.c2.start.${RUN_ID}`,
+          "START",
+          new Date(base.getTime() + 60_000),
+        );
+        // Also when the STOP's consent write is re-applied on the replay.
+        await deliver(from, stopId, "STOP", null);
+        expect(await optedOutState(from)).toBe(false);
+      });
+
+      it("no timestamp on any delivery: the stored receipt time orders them", async () => {
+        const from = phone();
+        const startId = `wamid.win.c3.start.${RUN_ID}`;
+        await deliver(from, startId, "START", null);
+        await pause(1100);
+        await deliver(from, `wamid.win.c3.stop.${RUN_ID}`, "STOP", null);
+        await deliver(from, startId, "START", null);
+        expect(await optedOutState(from)).toBe(true);
+      });
     });
 
     it("an opt-out is per connection", async () => {
