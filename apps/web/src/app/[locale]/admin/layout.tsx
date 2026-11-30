@@ -8,10 +8,12 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
+import { getSidebarDefaultOpen } from "~/lib/sidebar";
 import { DashboardActionBar } from "~/modules/common/layout/dashboard/action-bar";
 import { DashboardInset } from "~/modules/common/layout/dashboard/inset";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
 import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
+import { SkipLink } from "~/modules/common/skip-link";
 import { TurboLink } from "~/modules/common/turbo-link";
 
 const menu = [
@@ -45,13 +47,16 @@ const menu = [
   },
 ];
 
-export default function AdminLayout({
+export default async function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const defaultOpen = await getSidebarDefaultOpen();
+
   return (
-    <SidebarProvider>
+    <SidebarProvider defaultOpen={defaultOpen}>
+      <SkipLink />
       <Suspense fallback={<WorkspaceSkeleton />}>
         <AdminWorkspace>{children}</AdminWorkspace>
       </Suspense>
@@ -63,7 +68,7 @@ function WorkspaceSkeleton() {
   return (
     <>
       <DashboardSidebarSkeleton />
-      <SidebarInset>
+      <SidebarInset id="main" tabIndex={-1} className="outline-none">
         <div className="h-14 border-b" />
         <DashboardInset>
           <Skeleton className="h-96 w-full" />
@@ -106,7 +111,7 @@ async function AdminWorkspace({ children }: { children: React.ReactNode }) {
           </TurboLink>
         }
       />
-      <SidebarInset>
+      <SidebarInset id="main" tabIndex={-1} className="outline-none">
         <DashboardActionBar menu={menu} />
         <DashboardInset>{children}</DashboardInset>
       </SidebarInset>

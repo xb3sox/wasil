@@ -17,8 +17,12 @@ const MAX_MEMBER_PAGES = 20;
  * The workspace's agents (id and name only). Its own cache entry under the
  * agents prefix, so the agents screen's invalidations refresh it too.
  */
-export function useAgents(organizationId: string) {
+export function useAgents(
+  organizationId: string,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   const query = useQuery({
+    enabled,
     queryKey: ["agents", organizationId, "names"],
     queryFn: async () => {
       const res = await fetch(`/api/organizations/${organizationId}/agents`, {

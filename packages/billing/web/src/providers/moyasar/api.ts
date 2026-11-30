@@ -14,10 +14,21 @@ export interface MoyasarPayment {
   status: string;
   amount: number;
   currency: string;
-  /** Amount already refunded, in minor units. */
+  /** Cumulative refunded amount, in minor units (≤ amount). */
   refunded?: number;
   invoice_id?: string | null;
   metadata?: Record<string, string> | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  captured_at?: string | null;
+  refunded_at?: string | null;
+  voided_at?: string | null;
+}
+
+/** The invoice's payment list entries; only ids and status are used. */
+export interface MoyasarInvoicePayment {
+  id: string;
+  status: string;
 }
 
 export interface MoyasarInvoice {
@@ -27,6 +38,9 @@ export interface MoyasarInvoice {
   currency: string;
   url?: string;
   metadata?: Record<string, string> | null;
+  /** https://docs.moyasar.com/api/invoices/04-show-invoice */
+  expired_at?: string | null;
+  payments?: MoyasarInvoicePayment[] | null;
 }
 
 export interface CreateInvoiceInput {
@@ -41,6 +55,17 @@ export interface CreateInvoiceInput {
 
 /** Raised for a 404 so callers can tell "not ours" from a transient failure. */
 export class MoyasarNotFoundError extends Error {}
+
+/**
+ * Any other provider failure. Still a 502 to HTTP callers (so a webhook is
+ * retried), but carries the upstream status (0 = network/timeout) so the
+ * reconciliation job can back off on 429 and 5xx.
+ */
+export class MoyasarApiError extends HttpException {
+  constructor(readonly upstreamStatus: number) {
+    super(HttpStatusCode.BAD_GATEWAY, { code: "billing:error.checkout" });
+  }
+}
 
 const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
   // HTTP Basic: secret key as username, empty password.
@@ -59,9 +84,7 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
     });
   } catch (error) {
     logger.error(`[moyasar] request failed: ${path}: ${String(error)}`);
-    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
-      code: "billing:error.checkout",
-    });
+    throw new MoyasarApiError(0);
   }
 
   if (res.status === 404) {
@@ -70,9 +93,7 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
   if (!res.ok) {
     // Status only: error bodies can echo request fields.
     logger.error(`[moyasar] ${path} responded ${res.status}`);
-    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
-      code: "billing:error.checkout",
-    });
+    throw new MoyasarApiError(res.status);
   }
   return (await res.json()) as T;
 };

@@ -12,11 +12,13 @@ import { pathsConfig } from "~/config/paths";
 import { api } from "~/lib/api/server";
 import { getSession } from "~/lib/auth/server";
 import { getQueryClient } from "~/lib/query/server";
+import { getSidebarDefaultOpen } from "~/lib/sidebar";
 import { billing } from "~/modules/billing/lib/api";
 import { DashboardActionBar } from "~/modules/common/layout/dashboard/action-bar";
 import { DashboardInset } from "~/modules/common/layout/dashboard/inset";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
 import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
+import { SkipLink } from "~/modules/common/skip-link";
 
 const menu = [
   {
@@ -62,13 +64,16 @@ const menu = [
   },
 ];
 
-export default function DashboardLayout({
+export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const defaultOpen = await getSidebarDefaultOpen();
+
   return (
-    <SidebarProvider>
+    <SidebarProvider defaultOpen={defaultOpen}>
+      <SkipLink />
       <Suspense fallback={<WorkspaceSkeleton />}>
         <UserWorkspace>{children}</UserWorkspace>
       </Suspense>
@@ -80,7 +85,7 @@ function WorkspaceSkeleton() {
   return (
     <>
       <DashboardSidebarSkeleton />
-      <SidebarInset>
+      <SidebarInset id="main" tabIndex={-1} className="outline-none">
         <div className="h-14 border-b" />
         <DashboardInset>
           <Skeleton className="h-96 w-full" />
@@ -124,7 +129,7 @@ async function UserWorkspace({ children }: { children: React.ReactNode }) {
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
       <DashboardSidebar user={user} menu={menu} />
-      <SidebarInset>
+      <SidebarInset id="main" tabIndex={-1} className="outline-none">
         <DashboardActionBar menu={menu} />
         <DashboardInset>{children}</DashboardInset>
       </SidebarInset>

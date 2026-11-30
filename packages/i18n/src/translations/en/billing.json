@@ -15,6 +15,15 @@
       "title": "Your plan",
       "description": "Below are the details of your current plan."
     },
+    "notEnabled": {
+      "title": "Billing is not enabled yet",
+      "description": "Paid plans are not available in this workspace yet, so there is nothing to subscribe to or pay for. Your workspace works within these limits.",
+      "limitsTitle": "Current limits",
+      "agents": "Up to {{count}} agents",
+      "messages": "Up to {{count}} agent replies per month",
+      "sources": "Up to {{count}} knowledge sources per agent",
+      "storage": "Up to {{count}} MB of storage"
+    },
     "information": {
       "title": "Billing information",
       "description": "Visit the link below to manage your billing details. There, you can update your payment method, cancel your subscription, download invoices, and more.",
@@ -119,8 +128,15 @@
     "status": {
       "succeeded": "Succeeded",
       "failed": "Failed",
-      "pending": "Pending"
+      "pending": "Pending",
+      "refunded": "Refunded"
     }
+  },
+  "notice": {
+    "active": "Your paid plan is active until {{date}}.",
+    "expired": "Your paid period ended on {{date}}. Your workspace now has the free plan limits. Nothing was deleted, and you can renew at any time.",
+    "refunded": "Your payment was refunded, so the paid period ended on {{date}}. Your workspace now has the free plan limits. Nothing was deleted.",
+    "none": "Your workspace is on the free plan."
   },
   "paywall": {
     "result": {

@@ -10,11 +10,15 @@ import { setLocaleCookie } from "./actions";
 
 import type { Locale } from "@workspace/i18n";
 
-export const I18nControls = () => {
+/**
+ * Switches the language: stores the choice, then moves to the same page under
+ * the other locale prefix so the URL and the cookie never disagree.
+ */
+export const useLocaleSwitch = () => {
   const router = useRouter();
   const path = usePathname();
 
-  const onChange = useCallback(
+  return useCallback(
     async (locale: Locale) => {
       await setLocaleCookie(locale);
       router.push(
@@ -27,6 +31,10 @@ export const I18nControls = () => {
     },
     [path, router],
   );
+};
+
+export const I18nControls = () => {
+  const onChange = useLocaleSwitch();
 
   return <LocaleCustomizer onChange={onChange} />;
 };

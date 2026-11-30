@@ -1,11 +1,12 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { memo } from "react";
 
 import { hasAdminPermission } from "@workspace/auth";
-import { useTranslation } from "@workspace/i18n";
+import { Locale, LocaleLabel, config, useTranslation } from "@workspace/i18n";
 import { Avatar, AvatarFallback, AvatarImage } from "@workspace/ui-web/avatar";
 import {
   DropdownMenu,
@@ -15,6 +16,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   DropdownMenuGroup,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSub,
   DropdownMenuSubTrigger,
   DropdownMenuSubContent,
@@ -26,18 +29,29 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
 import { auth } from "~/modules/auth/lib/api";
-import { Customizer } from "~/modules/common/theme";
+import { useLocaleSwitch } from "~/modules/common/i18n/controls";
 import { TurboLink } from "~/modules/common/turbo-link";
 
 import type { User } from "@workspace/auth";
+
+const THEME_MODES = ["light", "dark", "system"] as const;
+type ThemeChoice = (typeof THEME_MODES)[number];
+
+const isThemeChoice = (value: unknown): value is ThemeChoice =>
+  THEME_MODES.some((mode) => mode === value);
+
+const isLocale = (value: string): value is Locale =>
+  config.locales.some((locale) => locale === value);
 
 interface UserNavigationProps {
   readonly user: User;
 }
 
 export const UserNavigation = memo<UserNavigationProps>(({ user }) => {
-  const { t } = useTranslation(["common", "auth"]);
+  const { t, i18n } = useTranslation(["common", "auth"]);
   const router = useRouter();
+  const { theme, setTheme } = useTheme();
+  const switchLocale = useLocaleSwitch();
   const { isMobile, setOpenMobile } = useSidebar();
   const { refetch } = authClient.useListOrganizations();
 
@@ -79,7 +93,7 @@ export const UserNavigation = memo<UserNavigationProps>(({ user }) => {
       />
 
       <DropdownMenuContent
-        side={isMobile ? "bottom" : "right"}
+        side={isMobile ? "bottom" : "inline-end"}
         align="end"
         sideOffset={4}
         className="w-60"
@@ -111,19 +125,7 @@ export const UserNavigation = memo<UserNavigationProps>(({ user }) => {
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuItem
-            render={
-              <TurboLink
-                href={pathsConfig.dashboard.user.index}
-                className="flex w-full cursor-pointer items-center gap-1.5"
-                onClick={() => setOpenMobile(false)}
-              >
-                <Icons.Home className="size-4" />
-                {t("dashboard")}
-              </TurboLink>
-            }
-          />
-
-          <DropdownMenuItem
+            className="min-h-11 md:min-h-8"
             render={
               <TurboLink
                 href={pathsConfig.dashboard.user.settings.index}
@@ -131,7 +133,7 @@ export const UserNavigation = memo<UserNavigationProps>(({ user }) => {
                 onClick={() => setOpenMobile(false)}
               >
                 <Icons.Settings className="size-4" />
-                {t("settings")}
+                {t("common:account")}
               </TurboLink>
             }
           />
@@ -141,16 +143,79 @@ export const UserNavigation = memo<UserNavigationProps>(({ user }) => {
 
         <DropdownMenuGroup>
           <DropdownMenuSub>
-            <DropdownMenuSubTrigger className="[&_svg]:last:hidden">
+            <DropdownMenuSubTrigger className="min-h-11 md:min-h-8">
+              <Icons.Globe2 className="text-muted-foreground size-4" />
+              {t("language.label")}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent side="inline-end">
+              <DropdownMenuRadioGroup
+                value={i18n.language}
+                onValueChange={async (value) => {
+                  if (!isLocale(value)) return;
+                  setOpenMobile(false);
+                  await switchLocale(value);
+                  await i18n.changeLanguage(value);
+                }}
+              >
+                {config.locales.map((locale) => (
+                  <DropdownMenuRadioItem
+                    closeOnClick
+                    key={locale}
+                    value={locale}
+                    lang={locale}
+                    className="min-h-11 md:min-h-8"
+                  >
+                    {LocaleLabel[locale]}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger className="min-h-11 md:min-h-8">
               <Icons.Sun className="text-muted-foreground size-4 dark:hidden" />
               <Icons.Moon className="text-muted-foreground hidden size-4 dark:block" />
               {t("theme.title")}
-              <div className="bg-primary text-muted-foreground ms-auto size-3 rounded-full"></div>
             </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="space-y-4 p-6">
-              <Customizer />
+            <DropdownMenuSubContent side="inline-end">
+              <DropdownMenuRadioGroup
+                value={isThemeChoice(theme) ? theme : "system"}
+                onValueChange={(value) => {
+                  if (isThemeChoice(value)) setTheme(value);
+                }}
+              >
+                {THEME_MODES.map((mode) => (
+                  <DropdownMenuRadioItem
+                    closeOnClick
+                    key={mode}
+                    value={mode}
+                    className="min-h-11 md:min-h-8"
+                  >
+                    {t(`theme.mode.${mode}`)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+        </DropdownMenuGroup>
+
+        <DropdownMenuSeparator />
+
+        <DropdownMenuGroup>
+          <DropdownMenuItem
+            className="min-h-11 md:min-h-8"
+            render={
+              <TurboLink
+                href={pathsConfig.marketing.contact}
+                className="flex w-full cursor-pointer items-center gap-1.5"
+                onClick={() => setOpenMobile(false)}
+              >
+                <Icons.LifeBuoy className="size-4" />
+                {t("shell.help")}
+              </TurboLink>
+            }
+          />
         </DropdownMenuGroup>
 
         {hasAdminPermission(user) && (
@@ -173,7 +238,7 @@ export const UserNavigation = memo<UserNavigationProps>(({ user }) => {
         <DropdownMenuSeparator />
 
         <DropdownMenuItem
-          className="flex w-full cursor-pointer items-center gap-1.5"
+          className="flex min-h-11 w-full cursor-pointer items-center gap-1.5 md:min-h-8"
           onClick={() => signOut.mutate(undefined)}
         >
           <Icons.LogOut className="size-4" />

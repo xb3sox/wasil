@@ -16,7 +16,7 @@ export const MOYASAR_CURRENCY = "SAR";
 /** Moyasar's minimum invoice amount (1.00 SAR). */
 const MIN_AMOUNT = 100;
 /** An unpaid hosted invoice stops accepting payment after this long. */
-const INVOICE_TTL_MS = 24 * 60 * 60 * 1000;
+export const INVOICE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The price comes from the server-side plan config only. Moyasar charges one

@@ -13,7 +13,7 @@ import { useDirection } from "#components/direction";
 import { Icons } from "#components/icons";
 import { Input } from "#components/input";
 import { Separator } from "#components/separator";
-import { Sheet, SheetContent } from "#components/sheet";
+import { Sheet, SheetClose, SheetContent, SheetTitle } from "#components/sheet";
 import { Skeleton } from "#components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#components/tooltip";
 import { useBreakpoint } from "#hooks/use-media-query";
@@ -48,18 +48,6 @@ function useSidebar() {
   return context;
 }
 
-function getCookieValue(name: string): boolean | null {
-  if (typeof document === "undefined") return null;
-  const cookies = document.cookie.split("; ");
-  for (const cookie of cookies) {
-    const [key, value] = cookie.split("=");
-    if (key === name) {
-      return value === "true";
-    }
-  }
-  return null;
-}
-
 function SidebarProvider({
   defaultOpen = true,
   open: openProp,
@@ -78,10 +66,9 @@ function SidebarProvider({
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
-  const [_open, _setOpen] = React.useState<boolean>(() => {
-    const cookieValue = getCookieValue(SIDEBAR_COOKIE_NAME);
-    return cookieValue !== null ? cookieValue : defaultOpen;
-  });
+  // The saved state is read on the server (cookie -> defaultOpen) so the first
+  // client render matches the server HTML; never read document.cookie here.
+  const [_open, _setOpen] = React.useState<boolean>(defaultOpen);
   const open = openProp ?? _open;
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
@@ -159,6 +146,8 @@ function SidebarProvider({
   );
 }
 
+const subscribeNever = () => () => {};
+
 const SidebarSideContext = React.createContext<"left" | "right" | null>(null);
 
 function Sidebar({
@@ -174,7 +163,23 @@ function Sidebar({
   variant?: "sidebar" | "floating" | "inset";
   collapsible?: "offExamples" | "icon" | "none";
 }) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+  const {
+    isMobile: isMobileViewport,
+    state,
+    openMobile,
+    setOpenMobile,
+  } = useSidebar();
+  // The provider hydrates before this (streamed) subtree, so its viewport
+  // state can already say "mobile" while the server HTML is the desktop
+  // markup. useSyncExternalStore yields the server value while this tree
+  // hydrates and the client value after, whenever that happens.
+  const isClient = React.useSyncExternalStore(
+    subscribeNever,
+    () => true,
+    () => false,
+  );
+  const isMobile = isMobileViewport && isClient;
+  const { t } = useTranslation("common");
   const direction = useDirection();
   const side = sideProp ?? (direction === "rtl" ? "right" : "left");
   // The root is an in-flow flex item that follows the inline start; push it to the end when the
@@ -203,7 +208,8 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden"
+          showCloseButton={false}
+          className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
@@ -212,7 +218,22 @@ function Sidebar({
           side={side}
         >
           <SidebarSideContext value={side}>
-            <div className="flex h-full w-full flex-col">{children}</div>
+            <SheetTitle className="sr-only">{t("menu")}</SheetTitle>
+            <SheetClose
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="absolute end-2 top-2 z-10 size-11"
+                />
+              }
+            >
+              <Icons.X aria-hidden />
+              <span className="sr-only">{t("close")}</span>
+            </SheetClose>
+            <div className="flex h-full w-full flex-col [&_[data-slot=sidebar-header]]:pe-14">
+              {children}
+            </div>
           </SidebarSideContext>
         </SheetContent>
       </Sheet>
