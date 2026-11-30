@@ -528,6 +528,22 @@
   font-weight: 600;
 }
 
+.ask-human {
+  min-height: 44px;
+  margin-block: 4px 0;
+  margin-inline: 12px;
+  padding-inline: 14px;
+  align-self: flex-start;
+  border: 1px solid var(--mfg);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 14px;
+}
+
+.ask-human:disabled {
+  opacity: 0.6;
+}
+
 .form {
   display: flex;
   align-items: flex-end;

@@ -201,6 +201,8 @@ function boot() {
     /** One rating request at a time, so the last click is the stored one. */
     let csatBusy = false;
     const csatClock = createWriteClock();
+    /** Orders status reads against the visitor's own handoff request. */
+    const statusClock = createWriteClock();
     let expired = false;
     let historyLoaded = false;
     let pollDelay = POLL_MIN_MS;
@@ -269,6 +271,8 @@ function boot() {
     let live: HTMLElement;
     let csatBox: HTMLElement;
     let csatText: HTMLElement;
+    let humanBtn: HTMLButtonElement;
+    let humanBusy = false;
     const rateBtns: HTMLButtonElement[] = [];
     let retryAction: (() => void) | null = null;
     let composer: HTMLFormElement;
@@ -512,10 +516,14 @@ function boot() {
         csatBox.appendChild(btn);
       }
 
+      // Ask for a person (#239): the same escalate call as the hosted chat.
+      humanBtn = h("button", "ask-human", { type: "button" }, t.human);
+      humanBtn.addEventListener("click", () => void askForHuman());
+
       live = h("div", "sr", { "aria-live": "polite" });
       panel.append(head, banner, log);
       if (chips) panel.appendChild(chips);
-      panel.append(csatBox, errRow, composer, counter);
+      panel.append(csatBox, errRow, humanBtn, composer, counter);
       if (branding.showPoweredBy !== false) {
         panel.appendChild(h("div", "foot", {}, t.powered));
       }
@@ -609,6 +617,12 @@ function boot() {
       banner.textContent = text;
       banner.hidden = !text;
       csatBox.hidden = handling !== "resolved";
+      // Needs a conversation to hand over, and none already handed over.
+      // Only once the server has said who handles it (a restored session
+      // starts as "ai" until its history read lands).
+      humanBtn.hidden = handling !== "ai" || !session || !historyLoaded;
+      humanBtn.disabled = humanBusy;
+      humanBtn.textContent = humanBusy ? t.humanBusy : t.human;
       csatText.textContent = csat ? t.csatThanks : t.csatAsk;
       for (const btn of rateBtns) {
         btn.setAttribute("aria-pressed", String(btn.dataset.r === csat));
@@ -702,6 +716,7 @@ function boot() {
       if (res.headers.get("X-Escalated") === "true" && handling === "ai") {
         handling = "waiting";
       }
+      updateBanner();
     }
 
     /** The stored session, unless it idled past the TTL while the tab stayed open. */
@@ -741,6 +756,7 @@ function boot() {
       const current = liveSession();
       if (!current || !navigator.onLine) return null;
       const readAt = csatClock.readStarted();
+      const statusAt = statusClock.readStarted();
       try {
         const query = lastId
           ? `?afterMessageId=${encodeURIComponent(lastId)}`
@@ -789,7 +805,9 @@ function boot() {
         };
         const wasLoaded = historyLoaded;
         historyLoaded = true;
-        handling = handlingOf(data.status);
+        // A read that started before the visitor asked for a person must not
+        // put the AI status back on screen.
+        if (statusClock.isCurrent(statusAt)) handling = handlingOf(data.status);
         if (csatClock.isCurrent(readAt)) {
           csat = data.csat === "up" || data.csat === "down" ? data.csat : null;
         }
@@ -886,6 +904,44 @@ function boot() {
       schedulePoll(true);
     });
     window.addEventListener("offline", updateBanner);
+
+    // ── Asking for a person ──
+    async function askForHuman() {
+      const current = liveSession();
+      if (!current || humanBusy) return;
+      humanBusy = true;
+      showError(null);
+      updateBanner();
+      try {
+        const res = await fetch(
+          `${api}/conversations/${encodeURIComponent(current.conversationId)}/escalate`,
+          {
+            method: "POST",
+            credentials: "omit",
+            headers: {
+              "content-type": "application/json",
+              "Accept-Language": lang,
+              "X-Visitor-Token": current.token,
+            },
+            body: JSON.stringify({ reason: "user_request" }),
+            signal: AbortSignal.timeout(HISTORY_READ_TIMEOUT_MS),
+          },
+        );
+        if (!res.ok) throw new Error(String(res.status));
+        statusClock.wrote();
+        handling = "waiting";
+        humanBusy = false;
+        updateBanner();
+        input.focus();
+        // The stored notice and the real status come with the next read.
+        await sync();
+        schedulePoll(true);
+      } catch {
+        humanBusy = false;
+        updateBanner();
+        showError("generic", () => void askForHuman());
+      }
+    }
 
     // ── Rating a resolved conversation ──
     async function sendCsat(choice: Csat) {

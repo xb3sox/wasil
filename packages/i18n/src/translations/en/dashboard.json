@@ -100,6 +100,12 @@
     "playground": "Playground",
     "publish": "Publish Release",
     "publishing": "Publishing...",
+    "agentStatus": {
+      "draft": "Draft",
+      "active": "Active",
+      "paused": "Paused",
+      "archived": "Archived"
+    },
     "defaultName": "Agent",
     "knowledgeLoadError": "Failed to load knowledge sources",
     "knowledgeEmptyTitle": "No knowledge sources yet",

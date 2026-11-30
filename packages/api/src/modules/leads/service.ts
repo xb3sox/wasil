@@ -221,14 +221,23 @@ export async function findOrCreateConversationContact(
 // ---------------------------------------------------------------------------
 
 /**
- * Creates the conversation's lead, or updates it when one exists (repeated
- * directives never duplicate). Notification + audit on create; audit on a
- * real change; nothing when the same directive is applied again. Also used
- * by the pre-chat form (`capturedBy: "pre_chat"`). The conversation row is
- * locked first, so concurrent writers (directive, pre-chat, the widget lead
- * route) never create two leads for one conversation.
+ * What captured a lead: a chat directive, a handoff that left details, or
+ * the pre-chat form.
  */
-export async function captureLeadFromDirective(
+export type LeadCapture =
+  | { by: "directive"; messageId: string }
+  | { by: "handoff" }
+  | { by: "pre_chat" };
+
+/**
+ * The one writer for a conversation's lead (chat directive, handoff with
+ * contact details): creates it, or updates it when one exists, so repeated
+ * captures never duplicate. Locks the conversation row first, the same lock
+ * the widget's lead endpoint takes, so concurrent writers serialise.
+ * Tenant-scoped by `workspaceId` throughout. Notification + audit on create;
+ * audit on a real change; nothing when the same details arrive again.
+ */
+export async function upsertConversationLead(
   tx: AuditTx,
   input: {
     workspaceId: string;
@@ -238,14 +247,15 @@ export async function captureLeadFromDirective(
     channel: ChannelValue;
     lead: LeadDirective;
     interest?: string;
-    /** The agent message whose directive captured it (directive only). */
-    sourceMessageId?: string;
-    capturedBy?: "directive" | "pre_chat";
+    capture: LeadCapture;
   },
 ): Promise<{ leadId: string; created: boolean }> {
   const fields = input.lead;
-  const capturedBy = input.capturedBy ?? "directive";
-  await tx
+  const capture =
+    input.capture.by === "directive"
+      ? { source: "directive", messageId: input.capture.messageId }
+      : { source: input.capture.by };
+  const [locked] = await tx
     .select({ id: conversation.id })
     .from(conversation)
     .where(
@@ -254,8 +264,8 @@ export async function captureLeadFromDirective(
         eq(conversation.workspaceId, input.workspaceId),
       ),
     )
-    .limit(1)
     .for("update");
+  if (!locked) throw notFound("Conversation");
   const linked = await findOrCreateConversationContact(tx, {
     workspaceId: input.workspaceId,
     conversationId: input.conversationId,
@@ -303,8 +313,7 @@ export async function captureLeadFromDirective(
         resourceId: existing.id,
         diff: {
           conversationId: input.conversationId,
-          source: capturedBy,
-          messageId: input.sourceMessageId,
+          ...capture,
           fields: Object.keys(changes),
         },
       },
@@ -326,10 +335,10 @@ export async function captureLeadFromDirective(
       email: fields.email,
       interest: input.interest?.slice(0, 200),
       source: input.channel,
-      metadata: {
-        capturedBy,
-        ...(input.sourceMessageId ? { messageId: input.sourceMessageId } : {}),
-      },
+      metadata:
+        input.capture.by === "directive"
+          ? { capturedBy: "directive", messageId: input.capture.messageId }
+          : { capturedBy: input.capture.by },
     })
     .returning({ id: lead.id });
   if (!inserted) throw new Error("Lead could not be stored");
@@ -360,8 +369,7 @@ export async function captureLeadFromDirective(
       // PII-safe: which fields were given, never their values.
       diff: {
         conversationId: input.conversationId,
-        source: capturedBy,
-        messageId: input.sourceMessageId,
+        ...capture,
         hasName: Boolean(fields.name),
         hasPhone: Boolean(fields.phone),
         hasEmail: Boolean(fields.email),

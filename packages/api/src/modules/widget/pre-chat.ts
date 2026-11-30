@@ -12,7 +12,7 @@ import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 import { checkVisitorDetails } from "@workspace/shared/visitor-details";
 
-import { captureLeadFromDirective } from "../leads/service";
+import { upsertConversationLead } from "../leads/service";
 
 import type { AgentPreChatForm, PreChatFieldKey } from "@workspace/db/schema";
 
@@ -129,14 +129,14 @@ export async function savePreChatDetails(input: {
         .for("update");
       if (!conv) return false;
       if (input.onlyIfNoLead && conv.leadCaptured) return true;
-      await captureLeadFromDirective(tx, {
+      await upsertConversationLead(tx, {
         workspaceId: input.workspaceId,
         agentId: input.agentId,
         conversationId: input.conversationId,
         visitorId: conv.visitorId,
         channel: conv.channel,
         lead: input.details,
-        capturedBy: "pre_chat",
+        capture: { by: "pre_chat" },
       });
       return true;
     });

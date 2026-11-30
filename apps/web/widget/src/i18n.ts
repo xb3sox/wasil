@@ -43,6 +43,8 @@ export const STRINGS = {
     preConsent: "نستخدم هذه البيانات للرد عليك فقط.",
     prePrivacy: "سياسة الخصوصية",
     preStart: "ابدأ المحادثة",
+    human: "تحدّث مع موظف",
+    humanBusy: "جارٍ طلب موظف…",
   },
   en: {
     open: "Open chat",
@@ -86,6 +88,8 @@ export const STRINGS = {
     preConsent: "We use these details only to reply to you.",
     prePrivacy: "Privacy policy",
     preStart: "Start chat",
+    human: "Talk to a person",
+    humanBusy: "Asking a teammate…",
   },
 } satisfies Record<Lang, Record<string, string>>;
 

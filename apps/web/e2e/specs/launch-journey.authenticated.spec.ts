@@ -26,12 +26,13 @@ import type { AddressInfo } from "node:net";
  * the inbox, the visitor reads the reply, the lead is in Leads, and the
  * visitor rates the resolved chat.
  *
- * Not through the widget UI, and why: the handoff request and the contact
- * details are sent to the widget's public endpoints (`/escalate`, `/leads`)
- * from the host page, with the widget's own visitor token and origin, the
- * same calls the hosted chat page makes. The widget has no control for
- * either (#239; the pre-chat form is #56), and in chat only a model
- * directive can ask for them, which the offline provider never writes.
+ * The visitor runs at phone width (375 px) and asks for a person with the
+ * widget's own control, by keyboard (#239). Not through the widget UI, and
+ * why: the contact details are sent to the widget's public `/leads`
+ * endpoint from the host page, with the widget's own visitor token and
+ * origin. The widget has no form for them yet (the pre-chat form is #56),
+ * and in chat only a model directive can capture them, which the offline
+ * provider never writes.
  */
 
 const KNOWLEDGE = {
@@ -217,7 +218,10 @@ for (const locale of ["ar", "en"] as const) {
     let appOrigin = "";
     const staffHealth = watchPageHealth(page);
     const staffFailures = watchFailedRequests(page, () => [appOrigin]);
-    const visitorContext = await browser.newContext({ locale });
+    const visitorContext = await browser.newContext({
+      locale,
+      viewport: { width: 375, height: 812 },
+    });
     const v = await visitorContext.newPage();
     const visitorHealth = watchPageHealth(v);
     const visitorFailures = watchFailedRequests(v, () => [
@@ -291,6 +295,10 @@ for (const locale of ["ar", "en"] as const) {
       await page.getByRole("button", { name: t("agents.publish") }).click();
       expect((await published).ok()).toBe(true);
       await expect(page.getByText(t("agents.releasePublished"))).toBeVisible();
+      // The header shows the agent's status in the page's language (#241).
+      await expect(
+        page.getByText(t("agents.agentStatus.active"), { exact: true }),
+      ).toBeVisible();
 
       // ── 4. Allow the host page, embed the snippet, ask a question ──
       const hostName = new URL(host.origin).host;
@@ -324,6 +332,9 @@ for (const locale of ["ar", "en"] as const) {
         locale === "ar" ? "rtl" : "ltr",
       );
       const input = chat.getByRole("textbox", { name: w.input });
+      // Nothing to hand over before the first message.
+      const askForPerson = chat.getByRole("button", { name: w.human });
+      await expect(askForPerson).toBeHidden();
       await input.fill(knowledge.question);
       // The stored history (ids, citations) is held back until the
       // streamed answer is on screen, so the answer must come from the
@@ -373,15 +384,23 @@ for (const locale of ["ar", "en"] as const) {
       const endpoint = (path: string) =>
         `${appOrigin}/api/widget/${agentId}/conversations/${conversationId}/${path}`;
 
-      // ── 5. Handoff: the widget waits for a person (endpoint, see top) ──
-      const escalated = await widgetCall(v, endpoint("escalate"), agentId, {
-        reason: "user_request",
-      });
-      expect(escalated.status, escalated.body).toBe(200);
+      // ── 5. Handoff: the visitor asks for a person, by keyboard ──
+      await expect(askForPerson).toBeVisible();
+      await expect(askForPerson).toBeInViewport();
+      await input.focus();
+      await v.keyboard.press("Shift+Tab");
+      await expect(askForPerson).toBeFocused();
+      const escalated = v.waitForResponse(
+        (res) =>
+          res.url() === endpoint("escalate") &&
+          res.request().method() === "POST",
+      );
+      await v.keyboard.press("Enter");
+      expect((await escalated).status()).toBe(200);
       const waiting = chat.getByRole("status").filter({ hasText: w.waiting });
-      // The widget polls at most every 10 s while waiting for a person and
-      // every 30 s otherwise.
-      await expect(waiting).toBeVisible({ timeout: 45_000 });
+      await expect(waiting).toBeVisible();
+      // A handoff is active: the control goes away.
+      await expect(askForPerson).toBeHidden();
 
       // The visitor leaves contact details (endpoint, see top).
       const lead = {
@@ -440,6 +459,8 @@ for (const locale of ["ar", "en"] as const) {
       });
       await expect(staffMessage.locator(".who")).toBeVisible();
       await expect(staffMessage.locator(".who")).toHaveText(w.team);
+      // A person handles it now: no control to ask for one.
+      await expect(askForPerson).toBeHidden();
 
       // ── 6. The lead is in Leads ──
       await page.goto(localized(routes.leads, locale));
@@ -464,6 +485,8 @@ for (const locale of ["ar", "en"] as const) {
 
       const csat = chat.getByRole("group", { name: w.csatAsk });
       await expect(csat).toBeVisible({ timeout: 45_000 });
+      // Resolved: no control to ask for a person.
+      await expect(askForPerson).toBeHidden();
       const rated = v.waitForResponse((res) => res.url().endsWith("/csat"));
       await csat.getByRole("button", { name: w.csatUp }).click();
       expect((await rated).status()).toBe(200);
@@ -500,45 +523,10 @@ for (const locale of ["ar", "en"] as const) {
   });
 }
 
-// The embedded widget has no way to ask for a person, and the offline
-// provider never writes the [[ESCALATE]] directive:
-// https://github.com/xb3sox/wasil/issues/239
-test.fixme("widget: a visitor who asks for a person is handed to staff", async ({
-  page,
-  browser,
-}) => {
+// A handoff that leaves an email (the hosted chat's "Talk to a human")
+// becomes the conversation's lead (#240).
+test("a handoff with an email appears in Leads", async ({ page }) => {
   test.setTimeout(90_000);
-  const { origin, id, slug, agentId } = await publishedAgent(page, "handoff");
-  const host = await startHostPage("en");
-  const visitor = await browser.newContext({ locale: "en" });
-  try {
-    const domain = await page.request.post(
-      `/api/organizations/${id}/agents/${agentId}/domains`,
-      { data: { domain: new URL(host.origin).host }, headers: { origin } },
-    );
-    expect(domain.status()).toBe(201);
-    host.serve(
-      `<script src="${origin}/widget.js" data-agent-id="${agentId}" defer></script>`,
-    );
-    const v = await visitor.newPage();
-    await v.goto(`${host.origin}/`);
-    await v.getByRole("button", { name: STRINGS.en.open }).click();
-    const input = v.getByRole("textbox", { name: STRINGS.en.input });
-    await input.fill("I want to talk to a person, please.");
-    await input.press("Enter");
-    await expect(
-      v.getByRole("status").filter({ hasText: STRINGS.en.waiting }),
-    ).toBeVisible({ timeout: 45_000 });
-  } finally {
-    await visitor.close();
-    host.close();
-    await deleteOrganization(page, slug);
-  }
-});
-
-// A handoff that leaves an email (the hosted chat's "Talk to a human") sets
-// lead_captured but writes no lead: https://github.com/xb3sox/wasil/issues/240
-test.fixme("a handoff with an email appears in Leads", async ({ page }) => {
   const { origin, id, slug, agentId } = await publishedAgent(page, "hlead");
   try {
     const turn = await page.request.post(`/api/widget/${agentId}/chat/stream`, {
@@ -559,31 +547,24 @@ test.fixme("a handoff with an email appears in Leads", async ({ page }) => {
     );
     expect(escalated.status()).toBe(200);
     const leads = await page.request.get(`/api/organizations/${id}/leads`);
-    expect(JSON.stringify(await leads.json())).toContain(
-      "handoff-lead@example.com",
-    );
-  } finally {
-    await deleteOrganization(page, slug);
-  }
-});
-
-// The agent header shows the raw status ("draft", "active") in Arabic:
-// https://github.com/xb3sox/wasil/issues/241
-test.fixme("agent status badge is translated in Arabic", async ({ page }) => {
-  const { slug, agentId } = await publishedAgent(page, "badge");
-  try {
-    await page.goto(
-      localized(
-        pathsConfig.dashboard.organization(slug).agents.detail(agentId),
-        "ar",
-      ),
-    );
+    const { leads: rows } = (await leads.json()) as {
+      leads: { email: string | null; name: string | null }[];
+    };
+    expect(rows).toEqual([
+      expect.objectContaining({
+        email: "handoff-lead@example.com",
+        name: "Huda",
+      }),
+    ]);
+    // And the owner finds it in Leads.
+    await page.goto(localized(pathsConfig.dashboard.organization(slug).leads));
+    const t = translator("en");
     await expect(
-      page.getByRole("heading", { name: "Clinic assistant", level: 1 }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("main").getByText(/^(?:draft|active)$/),
-    ).toHaveCount(0);
+      page
+        .getByRole("table", { name: t("leads.tableLabel") })
+        .getByRole("row")
+        .filter({ has: page.getByRole("link", { name: "Huda" }) }),
+    ).toContainText("handoff-lead@example.com");
   } finally {
     await deleteOrganization(page, slug);
   }
