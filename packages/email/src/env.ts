@@ -15,10 +15,11 @@ export const preset = {
 
     EMAIL_THEME: z
       .enum(ThemeColor)
-      .optional()
-      .default(ThemeColor.WASIL)
       // Old preset names (orange, blue, ...) fall back to the single theme.
-      .catch(ThemeColor.WASIL),
+      .catch(ThemeColor.WASIL)
+      // Outermost, so SKIP_ENV_VALIDATION (which only reads the top-level default)
+      // still yields the theme instead of undefined (issue #30).
+      .default(ThemeColor.WASIL),
   },
   extends: [providerPreset],
 } as const satisfies Preset;

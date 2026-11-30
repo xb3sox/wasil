@@ -17,6 +17,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",
+    "typecheck": "tsc --noEmit",
     "ui:add": "pnpm dlx shadcn@latest add"
   },
   "dependencies": {
@@ -35,6 +36,7 @@
     "shadcn": "4.14.1"
   },
   "devDependencies": {
+    "@types/node": "catalog:node24",
     "@workspace/tsconfig": "workspace:*",
     "react": "catalog:react19",
     "react-hook-form": "catalog:",

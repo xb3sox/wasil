@@ -1,3 +1,4 @@
+import "@workspace/api/startup-guard-web";
 import { defineEnv } from "envin";
 import { vercel } from "envin/presets/zod";
 import * as z from "zod";
@@ -47,10 +48,11 @@ export default defineEnv({
       .default(ThemeMode.SYSTEM),
     NEXT_PUBLIC_THEME_COLOR: z
       .enum(ThemeColor)
-      .optional()
-      .default(ThemeColor.WASIL)
       // Old preset names (orange, blue, ...) fall back to the single theme.
-      .catch(ThemeColor.WASIL),
+      .catch(ThemeColor.WASIL)
+      // Outermost, so SKIP_ENV_VALIDATION (which only reads the top-level default)
+      // still yields the theme instead of undefined (issue #30).
+      .default(ThemeColor.WASIL),
 
     NEXT_PUBLIC_C15T_BACKEND_URL: z.url().optional(),
   },

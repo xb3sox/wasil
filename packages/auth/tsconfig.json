@@ -4,7 +4,9 @@
     "jsx": "preserve",
     "declaration": false,
     "declarationMap": false,
-    "composite": false
+    "composite": false,
+    "lib": ["ES2023", "dom", "dom.iterable"],
+    "types": ["node"]
   },
   "include": ["*.ts", "src/**/*"],
   "exclude": ["node_modules"]

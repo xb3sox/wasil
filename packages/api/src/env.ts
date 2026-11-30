@@ -1,3 +1,4 @@
+import "./startup-guard";
 import { defineEnv } from "envin";
 import * as z from "zod";
 

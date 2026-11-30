@@ -1,3 +1,4 @@
+import "@workspace/api/startup-guard";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
