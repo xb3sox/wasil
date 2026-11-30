@@ -683,7 +683,9 @@ export const knowledgeRouter = new Hono()
         requestUrl: body.url,
         origin: seed.origin,
         maxDepth: body.maxDepth,
-        maxPages: Math.min(body.maxPages, limits.maxCrawlPages),
+        // What was asked for; the worker caps it with the plan's page limit
+        // at the time it reads (a plan can change while the job waits).
+        maxPages: body.maxPages,
       };
 
       const queued = await db.transaction(async (tx) => {

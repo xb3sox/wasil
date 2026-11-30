@@ -794,11 +794,14 @@ describe("URL-first agent creation API", () => {
     );
     expect(res.status).toBe(202);
     const queued = queuedSchema.parse(await res.json());
-    // Saved under a 50-page plan; the workspace is on a smaller plan now.
+    // The request keeps what was asked for (50 by default), not the plan
+    // limit of the moment: the worker applies the plan when it reads, so an
+    // upgrade while the job waits is honoured, and a downgrade too.
     const [row] = await db
       .select({ metadata: dataSource.metadata })
       .from(dataSource)
       .where(eq(dataSource.id, queued.sourceId));
+    expect(row?.metadata).toMatchObject({ maxPages: 50 });
     await db
       .update(dataSource)
       .set({ metadata: { ...row?.metadata, maxPages: 50 } })
