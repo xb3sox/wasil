@@ -1,66 +1,58 @@
 "use client";
 
-import { BillingPlan, SubscriptionStatus } from "@workspace/billing";
+import { BillingPlan, getPlanEntitlements } from "@workspace/billing";
 import { useTranslation } from "@workspace/i18n";
-import { cn } from "@workspace/ui";
-import { Badge } from "@workspace/ui-web/badge";
-import { buttonVariants } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 
-import { pathsConfig } from "~/config/paths";
-import { FeaturesList } from "~/modules/billing/features-list";
 import {
   SettingsCard,
   SettingsCardHeader,
   SettingsCardTitle,
   SettingsCardDescription,
 } from "~/modules/common/layout/dashboard/settings-card";
-import { TurboLink } from "~/modules/common/turbo-link";
+
+const BYTES_PER_MB = 1024 * 1024;
 
 /**
- * When there is no billing information available, we show an empty state
- * that treats the user as a free user with an option to upgrade.
+ * Prices are not decided and no billing provider is configured, so there is
+ * nothing to upgrade to. Show only what the API enforces today: the limits
+ * from the entitlements (the fallback for any workspace without a purchase).
  */
 export const BillingEmpty = () => {
-  const { t } = useTranslation(["common", "billing"]);
+  const { t } = useTranslation("billing");
+  const limits = getPlanEntitlements(BillingPlan.FREE);
+
+  const items = [
+    t("settings.notEnabled.agents", { count: limits.maxAgents }),
+    t("settings.notEnabled.messages", { count: limits.maxMonthlyMessages }),
+    t("settings.notEnabled.sources", { count: limits.maxSourcesPerAgent }),
+    t("settings.notEnabled.storage", {
+      count: Math.round(limits.maxStorageBytes / BYTES_PER_MB),
+    }),
+  ];
 
   return (
     <SettingsCard>
       <SettingsCardHeader>
-        <SettingsCardTitle>{t("settings.yourPlan.title")}</SettingsCardTitle>
+        <SettingsCardTitle>{t("settings.notEnabled.title")}</SettingsCardTitle>
 
         <SettingsCardDescription>
-          {t("settings.yourPlan.description")}
+          {t("settings.notEnabled.description")}
         </SettingsCardDescription>
       </SettingsCardHeader>
 
-      <div className="-mt-2 flex flex-col gap-4 border-t p-6">
-        <div className="flex flex-col items-start justify-start gap-1">
-          <div className="flex items-center justify-start gap-2">
-            <Icons.BadgeCheck className="size-5" />
-            <span className="text-lg font-medium capitalize">
-              {t(`plan.${BillingPlan.FREE}.name`)}
-            </span>
-
-            <Badge variant="success" className="capitalize">
-              {t(`subscription.status.${SubscriptionStatus.ACTIVE}`)}
-            </Badge>
-          </div>
-
-          <p className="text-muted-foreground text-sm">
-            {t(`plan.${BillingPlan.FREE}.description`)}
-          </p>
-        </div>
-
-        <FeaturesList planId={BillingPlan.FREE} />
-
-        <TurboLink
-          href={pathsConfig.marketing.pricing}
-          className={cn(buttonVariants())}
-        >
-          {t("upgrade")}
-          <Icons.ArrowUpRight className="size-4 rtl:-scale-x-100" />
-        </TurboLink>
+      <div className="-mt-2 flex flex-col gap-3 border-t p-6">
+        <h3 className="text-sm font-medium">
+          {t("settings.notEnabled.limitsTitle")}
+        </h3>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {items.map((item) => (
+            <li key={item} className="flex items-center gap-2 text-sm">
+              <Icons.Check aria-hidden className="size-4.5 shrink-0" />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
       </div>
     </SettingsCard>
   );

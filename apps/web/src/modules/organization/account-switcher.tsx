@@ -1,10 +1,8 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { memo, useState } from "react";
 
-import { getActivePlan } from "@workspace/billing";
 import { useTranslation } from "@workspace/i18n";
 import { Avatar, AvatarFallback, AvatarImage } from "@workspace/ui-web/avatar";
 import {
@@ -27,11 +25,9 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@workspace/ui-web/sidebar";
-import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
-import { billing } from "~/modules/billing/lib/api";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { CreateOrganizationModal } from "~/modules/organization/create-organization";
 
@@ -59,7 +55,7 @@ interface AccountSwitcherProps {
 
 export const AccountSwitcher = memo<AccountSwitcherProps>(
   ({ user, organization: serverOrganization }) => {
-    const { t } = useTranslation(["common", "auth", "billing", "organization"]);
+    const { t } = useTranslation(["common", "auth", "organization"]);
     const { isMobile } = useSidebar();
     const router = useRouter();
 
@@ -69,10 +65,6 @@ export const AccountSwitcher = memo<AccountSwitcherProps>(
     const { data: organizations } = authClient.useListOrganizations();
     const { activeOrganization: queriedOrganization } = useActiveOrganization();
     const activeOrganization = queriedOrganization ?? serverOrganization;
-
-    const referenceId = activeOrganization?.id ?? user.id;
-    const summary = useQuery(billing.queries.summary.get(referenceId));
-    const activePlan = getActivePlan(summary.data);
 
     return (
       <SidebarMenu>
@@ -116,11 +108,9 @@ export const AccountSwitcher = memo<AccountSwitcherProps>(
                         ? activeOrganization.name
                         : t("account.personal")}
                     </span>
-                    {summary.isPending ? (
-                      <Skeleton className="mt-1 h-3 w-20" />
-                    ) : (
-                      <span className="text-muted-foreground truncate text-xs capitalize">
-                        {t(`plan.${activePlan}.name`)}
+                    {activeOrganization && (
+                      <span className="text-muted-foreground truncate text-xs">
+                        <bdi dir="ltr">{activeOrganization.slug}</bdi>
                       </span>
                     )}
                   </div>

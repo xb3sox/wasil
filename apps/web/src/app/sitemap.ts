@@ -38,12 +38,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "monthly",
       priority: 1,
     },
-    {
-      ...getEntry(pathsConfig.marketing.pricing),
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.8,
-    },
+    // /pricing is left out until prices are decided (it is also noindex).
     {
       ...getEntry(pathsConfig.marketing.contact),
       lastModified: new Date(),
