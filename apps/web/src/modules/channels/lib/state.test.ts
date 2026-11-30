@@ -16,6 +16,8 @@ import {
   latestReply,
   modeKey,
   statusKey,
+  stuckSendAction,
+  stuckStateKey,
   toggleStatusPatch,
   validateConnectDraft,
   validateRotateDraft,
@@ -218,5 +220,45 @@ describe("simulator helpers", () => {
   it("filters connections by routed agent", () => {
     const list = [{ agentId: "a" }, { agentId: "b" }, { agentId: "a" }];
     expect(connectionsForAgent(list, "a")).toHaveLength(2);
+  });
+});
+
+describe("stuck sends", () => {
+  const send = {
+    senderType: "agent",
+    state: "failed",
+    errorCode: "provider_failed",
+    isTemplate: false,
+    connectionId: "con_1",
+    windowOpen: true,
+    optedOut: false,
+  };
+
+  it("offers a replay only for failed sends the API would accept now", () => {
+    expect(stuckSendAction(send)).toBe("retry");
+    expect(
+      stuckSendAction({
+        ...send,
+        state: "unconfirmed",
+        errorCode: "delivery_unconfirmed",
+      }),
+    ).toBe("confirm");
+    expect(stuckSendAction({ ...send, state: "awaiting_confirmation" })).toBe(
+      "none",
+    );
+    expect(stuckSendAction({ ...send, state: "retrying" })).toBe("none");
+    expect(stuckSendAction({ ...send, windowOpen: false })).toBe("none");
+    expect(
+      stuckSendAction({ ...send, isTemplate: true, windowOpen: false }),
+    ).toBe("retry");
+    expect(stuckSendAction({ ...send, isTemplate: true, optedOut: true })).toBe(
+      "none",
+    );
+  });
+
+  it("maps states to translation keys", () => {
+    expect(stuckStateKey("awaiting_confirmation")).toBe("awaitingConfirmation");
+    expect(stuckStateKey("unconfirmed")).toBe("unconfirmed");
+    expect(stuckStateKey("???")).toBe("failed");
   });
 });
