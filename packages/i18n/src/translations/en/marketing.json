@@ -49,8 +49,8 @@
     "empty": "No posts yet. Check back soon."
   },
   "status": {
-    "operational": "Service online",
-    "degraded": "Service status unconfirmed"
+    "operational": "Service reachable (database check)",
+    "degraded": "Service status unconfirmed (database check)"
   },
   "skipToContent": "Skip to content",
   "nav": {
@@ -121,8 +121,8 @@
     },
     "grounded": {
       "eyebrow": "Answers from your sources",
-      "title": "It answers from what you know, and is designed to say when it doesn't",
-      "body": "The agent builds its answers from your website pages and the files you add, and can show the sources it drew on. When it finds nothing in your sources to back an answer, it is set up to say so instead of guessing. The customer can also ask for a person, and the conversation goes to your team.",
+      "title": "It answers from your sources, and is designed to say when they have no answer",
+      "body": "The agent builds its answers from your website pages and the files you add, and can show the sources it drew on. When it finds nothing in your sources to back an answer, it is set up to say so instead of guessing. The customer can also tap “Talk to a person” in the chat, and the conversation goes to your team.",
       "points": {
         "source": "Answers can point to the sources they came from",
         "refuse": "Designed to tell the customer when your sources don't cover a question",
@@ -154,7 +154,7 @@
     "inbox": {
       "eyebrow": "Shared inbox",
       "title": "Your team steps in when it matters, and the agent picks up after",
-      "body": "Customer conversations land in one shared inbox. A customer can ask for a person, and the conversation then waits for your team. Take over a conversation with one click to pause automatic replies, then hand it back to the agent when you're done.",
+      "body": "Customer conversations land in one shared inbox. A customer can tap “Talk to a person” in the chat, and the conversation then waits for your team. Take over a conversation with one click to pause automatic replies, then hand it back to the agent when you're done.",
       "list": "Conversations",
       "rows": {
         "one": {
