@@ -47,6 +47,7 @@ import {
   watchAiTurn,
   withAiTurnGuard,
 } from "../escalation/handoff";
+import { upsertConversationLead } from "../leads/service";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
   retrieveWorkspaceChunks,
@@ -1839,6 +1840,34 @@ async function storeEscalationNotice(
   }
 }
 
+/**
+ * A handoff that leaves an email captures the conversation's lead (#240),
+ * through the same writer as chat capture: one lead per conversation.
+ */
+async function captureHandoffLead(
+  tx: AuditTx,
+  conv: Pick<typeof conversation.$inferSelect, "id" | "visitorId" | "channel">,
+  input: {
+    workspaceId: string;
+    agentId: string;
+    visitorEmail?: string;
+    visitorName?: string;
+  },
+) {
+  const email = input.visitorEmail?.trim().toLowerCase();
+  if (!email) return;
+  const name = input.visitorName?.trim();
+  await upsertConversationLead(tx, {
+    workspaceId: input.workspaceId,
+    agentId: input.agentId,
+    conversationId: conv.id,
+    visitorId: conv.visitorId,
+    channel: conv.channel,
+    lead: name ? { email, name } : { email },
+    capture: { by: "handoff" },
+  });
+}
+
 export async function executeConversationEscalation(input: {
   workspaceId: string;
   agentId: string;
@@ -1879,6 +1908,16 @@ export async function executeConversationEscalation(input: {
       code: "chat.conversation_closed",
       message: "Closed conversations cannot be escalated",
     });
+  }
+
+  // Already handed off: a repeat request may still bring contact details.
+  if (
+    input.visitorEmail &&
+    (conv.status === "escalated" ||
+      conv.status === "waiting" ||
+      conv.status === "human_handling")
+  ) {
+    await db.transaction((tx) => captureHandoffLead(tx, conv, input));
   }
 
   if (conv.status === "escalated") {
@@ -2030,6 +2069,7 @@ export async function executeConversationEscalation(input: {
         tx,
       );
       await storeEscalationNotice(tx, conv, input.workspaceId, statusText);
+      await captureHandoffLead(tx, conv, input);
       await tx.insert(notification).values({
         workspaceId: input.workspaceId,
         type: "escalation",
@@ -2123,6 +2163,8 @@ export async function executeConversationEscalation(input: {
     if (!alreadyEscalated || conv.channel !== "whatsapp") {
       await storeEscalationNotice(tx, conv, input.workspaceId, statusText);
     }
+
+    await captureHandoffLead(tx, conv, input);
 
     if (unforwardedAttachments.length > 0) {
       await tx

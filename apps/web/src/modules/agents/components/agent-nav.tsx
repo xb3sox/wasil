@@ -27,6 +27,13 @@ const apiErrorSchema = z.object({
   message: z.string().optional(),
 });
 
+const AGENT_STATUSES = ["draft", "active", "paused", "archived"] as const;
+
+const isAgentStatus = (
+  status: string,
+): status is (typeof AGENT_STATUSES)[number] =>
+  (AGENT_STATUSES as readonly string[]).includes(status);
+
 export function AgentNav({ agentId }: { agentId: string }) {
   const { t } = useTranslation("dashboard");
   const pathname = usePathname();
@@ -106,7 +113,9 @@ export function AgentNav({ agentId }: { agentId: string }) {
                   : "secondary"
               }
             >
-              {detailQuery.data.agent.status}
+              {isAgentStatus(detailQuery.data.agent.status)
+                ? t(`agents.agentStatus.${detailQuery.data.agent.status}`)
+                : detailQuery.data.agent.status}
             </Badge>
           )}
         </div>

@@ -21,6 +21,7 @@ import {
   auditEvent,
   chatwootMapping,
   conversation,
+  lead,
   message,
   notification,
   organization,
@@ -676,6 +677,61 @@ describe("Issue #54: handoff state machine", () => {
 
     await chatTurn(conv.id, "Still waiting");
     expect(spy.modelCalls).toHaveLength(0);
+  });
+
+  it("a handoff that leaves an email creates the conversation's lead, once (#240)", async () => {
+    const conv = await seedConversation("active");
+    const escalate = (visitorEmail: string, visitorName?: string) =>
+      executeConversationEscalation({
+        workspaceId: ORG_A,
+        agentId: agentRow.id,
+        conversationId: conv.id,
+        reason: "user_request",
+        locale: "en",
+        visitorEmail,
+        visitorName,
+      });
+    await escalate("Huda@Example.com", "Huda");
+    const leadsOf = () =>
+      db
+        .select()
+        .from(lead)
+        .where(
+          and(eq(lead.workspaceId, ORG_A), eq(lead.conversationId, conv.id)),
+        );
+    const [first, ...rest] = await leadsOf();
+    expect(rest).toHaveLength(0);
+    expect(first).toMatchObject({
+      email: "huda@example.com",
+      name: "Huda",
+      agentId: agentRow.id,
+      metadata: { capturedBy: "handoff" },
+    });
+    expect((await readConversation(conv.id)).leadCaptured).toBe(true);
+
+    // Asking again (already waiting) with the same details: still one lead.
+    await escalate("huda@example.com", "Huda");
+    expect(await leadsOf()).toHaveLength(1);
+    // A corrected address updates the same lead.
+    await escalate("huda.a@example.com");
+    const after = await leadsOf();
+    expect(after).toHaveLength(1);
+    expect(after[0]?.id).toBe(first?.id);
+    expect(after[0]?.email).toBe("huda.a@example.com");
+  });
+
+  it("a handoff without an email creates no lead", async () => {
+    const conv = await seedConversation("active");
+    await executeConversationEscalation({
+      workspaceId: ORG_A,
+      agentId: agentRow.id,
+      conversationId: conv.id,
+      reason: "user_request",
+      locale: "en",
+    });
+    expect(
+      await db.select().from(lead).where(eq(lead.conversationId, conv.id)),
+    ).toHaveLength(0);
   });
 
   it("keeps the Chatwoot path unchanged when that provider is selected", async () => {
