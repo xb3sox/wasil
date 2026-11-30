@@ -59,20 +59,30 @@ attachment rows are the only record of the object keys. A storage failure
 erases no rows (502), though files deleted before it stay deleted; a
 database failure leaves rows that point at already-deleted objects, and a
 retry finishes the job. Only keys under `workspaces/<workspace id>/` are
-deleted from storage. Erasing an already-erased subject succeeds with zero
-counts.
+signed or deleted (a CHECK on `message_attachment` enforces that prefix).
+The transaction locks conversations, then contacts; a deadlock or
+serialization failure is retried (max 3, then 409). An upload whose row
+cannot be stored (its conversation was erased meanwhile) deletes its object.
+Erasing an already-erased subject succeeds with zero counts.
 
 Tenant isolation is enforced by the schema, not only by query filters:
 every reference from a workspace-scoped row into a conversation or contact
 is a composite `(id, workspace_id)` foreign key, and every message reference
 from a row that has a conversation is a composite `(message_id,
-conversation_id)` one (migration 0045). Deleting one workspace's rows can
+conversation_id)` one (migrations 0045 and 0046; a WhatsApp send job
+carries its message's conversation for that). Deleting one workspace's rows can
 therefore never cascade into, or clear a link on, another workspace's rows.
 
 Audit: `privacy.subject_exported` / `privacy.subject_erased`, resource type
 `data_subject`, resource id = a random receipt id returned to the caller.
-An erase that fails after deleting stored files records
-`privacy.subject_erase_failed` (lookup type, files deleted, error code).
+Every erase first commits `privacy.subject_erase_started` (nothing is
+deleted if it cannot be written), then `privacy.subject_erased` in the erase
+transaction, or `privacy.subject_erase_failed` (files confirmed deleted,
+error code) if it fails; all three share the receipt id. A started event
+without an outcome marks an erase whose stored files may be partly gone.
+
+Export memory is bounded: messages and tool calls are sized in the database
+first and only the rows that fit the 25 MB budget are loaded.
 The diff holds the lookup type and row counts only: no email, phone, name or
 contact id, and no request IP or user agent.
 

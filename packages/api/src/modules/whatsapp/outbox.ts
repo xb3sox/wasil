@@ -195,29 +195,34 @@ export async function sendWhatsAppMessage(
       ),
     )
     .limit(1);
-  if (msg) {
-    const code = await checkWhatsAppSendPolicy(tx, {
-      workspaceId: input.workspaceId,
-      conversationId: msg.conversationId,
-      kind: templatePayloadOf(msg.metadata) ? "template" : "text",
-    });
-    if (code) {
-      await failMessage(
-        tx,
-        {
-          workspaceId: input.workspaceId,
-          conversationId: msg.conversationId,
-          messageId: input.messageId,
-        },
-        deliveryError(permanent(code, POLICY_MESSAGES[code]), "system"),
-      );
-      return { queued: false, code };
-    }
+  // The job's composite FKs need the message's own conversation in this
+  // workspace: a message from elsewhere is never queued.
+  if (!msg) throw new Error("WhatsApp send: message not in this workspace");
+  const code = await checkWhatsAppSendPolicy(tx, {
+    workspaceId: input.workspaceId,
+    conversationId: msg.conversationId,
+    kind: templatePayloadOf(msg.metadata) ? "template" : "text",
+  });
+  if (code) {
+    await failMessage(
+      tx,
+      {
+        workspaceId: input.workspaceId,
+        conversationId: msg.conversationId,
+        messageId: input.messageId,
+      },
+      deliveryError(permanent(code, POLICY_MESSAGES[code]), "system"),
+    );
+    return { queued: false, code };
   }
 
   await tx
     .insert(whatsappSendJob)
-    .values({ workspaceId: input.workspaceId, messageId: input.messageId })
+    .values({
+      workspaceId: input.workspaceId,
+      conversationId: msg.conversationId,
+      messageId: input.messageId,
+    })
     .onConflictDoUpdate({
       target: whatsappSendJob.messageId,
       set: {
@@ -831,8 +836,8 @@ export async function sweepWhatsAppOutbox(
     : sql``;
 
   const enqueued = await db.execute(sql`
-    insert into whatsapp_send_job (id, workspace_id, message_id, callback_id)
-    select 'wsj_' || replace(gen_random_uuid()::text, '-', ''), c.workspace_id, m.id,
+    insert into whatsapp_send_job (id, workspace_id, conversation_id, message_id, callback_id)
+    select 'wsj_' || replace(gen_random_uuid()::text, '-', ''), c.workspace_id, m.conversation_id, m.id,
       replace(gen_random_uuid()::text, '-', '')
     from message m
     join conversation c on c.id = m.conversation_id

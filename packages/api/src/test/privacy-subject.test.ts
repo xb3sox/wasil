@@ -40,10 +40,13 @@ import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import { verifyWorkspaceAuditChain } from "../modules/audit/service";
+import { uploadConversationAttachment } from "../modules/chat/attachments";
 import {
   eraseSubject,
   exportSubject,
   fitExportToBudget,
+  idsWithinBudget,
+  isWorkspaceObjectKey,
   phoneDigitCandidates,
 } from "../modules/privacy/subject";
 
@@ -461,6 +464,7 @@ async function privacyEvents(workspaceId: string) {
         inArray(auditEvent.action, [
           "privacy.subject_exported",
           "privacy.subject_erased",
+          "privacy.subject_erase_started",
           "privacy.subject_erase_failed",
         ]),
       ),
@@ -583,6 +587,18 @@ describe("phone matching", () => {
 });
 
 describe("export size bound", () => {
+  it("loads only the leading bulk rows that fit the byte budget", () => {
+    const rows = [
+      { id: "a", bytes: 40 },
+      { id: "b", bytes: "50" },
+      { id: "c", bytes: 20 },
+      { id: "d", bytes: null },
+    ];
+    expect(idsWithinBudget(rows, 100)).toEqual(["a", "b"]);
+    expect(idsWithinBudget(rows, 1_000)).toEqual(["a", "b", "c", "d"]);
+    expect(idsWithinBudget(rows, 10)).toEqual([]);
+  });
+
   it("keeps whole rows within the byte budget and names what was cut", () => {
     const counts = {
       contacts: 1,
@@ -1194,7 +1210,11 @@ describe("erase", () => {
       .where(eq(auditEvent.workspaceId, orgA))
       .orderBy(auditEvent.sequenceNumber);
     expect(auditAfter.slice(0, auditBefore.length)).toEqual(auditBefore);
-    const erased = auditAfter.find((e) => e.resourceId === result.receiptId);
+    const erased = auditAfter.find(
+      (e) =>
+        e.resourceId === result.receiptId &&
+        e.action === "privacy.subject_erased",
+    );
     expect(erased).toMatchObject({
       action: "privacy.subject_erased",
       resourceType: "data_subject",
@@ -1219,13 +1239,13 @@ describe("erase", () => {
     expect(Object.values(again.counts).every((n) => n === 0)).toBe(true);
     expect(storage.deleted).toEqual([]);
     const events = await privacyEvents(orgA);
-    expect(events.at(-1)).toMatchObject({
-      action: "privacy.subject_erased",
-      resourceId: again.receiptId,
-    });
+    expect(events.slice(-2)).toMatchObject([
+      { action: "privacy.subject_erase_started", resourceId: again.receiptId },
+      { action: "privacy.subject_erased", resourceId: again.receiptId },
+    ]);
   });
 
-  it("a storage failure erases nothing", async () => {
+  it("a storage failure erases nothing, and the attempt is audited", async () => {
     const s = await seedSubject("storage-fail");
     storage.failDeletes = true;
     const before = (await privacyEvents(orgA)).length;
@@ -1237,7 +1257,15 @@ describe("erase", () => {
       502,
     );
     expect(await remaining(s)).toEqual(FULL);
-    expect(await privacyEvents(orgA)).toHaveLength(before);
+    const events = (await privacyEvents(orgA)).slice(before);
+    expect(events).toMatchObject([
+      { action: "privacy.subject_erase_started" },
+      {
+        action: "privacy.subject_erase_failed",
+        diff: { filesDeleted: 0, code: "privacy.storage_delete_failed" },
+      },
+    ]);
+    expect(events[1]!.resourceId).toBe(events[0]!.resourceId);
   });
 
   it("a storage failure part-way stops deleting, erases no rows and audits the deleted files", async () => {
@@ -1266,41 +1294,85 @@ describe("erase", () => {
     expect(deleted).toHaveLength(1);
     expect(await remaining(s)).toEqual(FULL);
     const events = (await privacyEvents(orgA)).slice(before);
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({
-      action: "privacy.subject_erase_failed",
-      diff: {
-        lookupType: "contactId",
-        filesDeleted: 1,
-        code: "privacy.storage_delete_failed",
+    expect(events).toMatchObject([
+      {
+        action: "privacy.subject_erase_started",
+        diff: { lookupType: "contactId" },
       },
-    });
-    expectNoPii(events[0]!, s);
+      {
+        action: "privacy.subject_erase_failed",
+        diff: {
+          lookupType: "contactId",
+          filesDeleted: 1,
+          code: "privacy.storage_delete_failed",
+        },
+      },
+    ]);
+    for (const event of events) expectNoPii(event, s);
   });
 
-  it("never deletes a stored object outside the workspace's key prefix", async () => {
+  it("an attachment key outside its workspace can never be stored, signed or deleted", async () => {
     const s = await seedSubject("prefix");
-    await db.insert(messageAttachment).values({
-      workspaceId: orgA,
-      agentId: agentA,
-      conversationId: s.conversationIds[0]!,
-      filename: "odd.png",
-      mimeType: "image/png",
-      sizeBytes: 1,
-      sha256: "0".repeat(64),
-      storagePath: `workspaces/${orgB}/conversations/x/attachments/odd.png`,
-    });
-    await json(
-      call(ownerA, privacy(orgA, "erase"), {
-        lookup: { type: "contactId", value: s.contactId },
-        confirmation: s.contactId,
-      }),
-      200,
+    const code = await db
+      .insert(messageAttachment)
+      .values({
+        workspaceId: orgA,
+        agentId: agentA,
+        conversationId: s.conversationIds[0]!,
+        filename: "odd.png",
+        mimeType: "image/png",
+        sizeBytes: 1,
+        sha256: "0".repeat(64),
+        storagePath: `workspaces/${orgB}/conversations/x/attachments/odd.png`,
+      })
+      .then(
+        () => "accepted",
+        (error: unknown) => pgCode(error),
+      );
+    expect(code).toBe("23514");
+    expect(isWorkspaceObjectKey(orgA, `workspaces/${orgA}/a.png`)).toBe(true);
+    expect(isWorkspaceObjectKey(orgA, `workspaces/${orgB}/a.png`)).toBe(false);
+    expect(isWorkspaceObjectKey(orgA, `workspaces/${orgA}x/a.png`)).toBe(false);
+  });
+
+  it("an upload whose row cannot be stored (conversation erased) deletes its object", async () => {
+    const s = await seedSubject("upload-race");
+    const conversationId = s.conversationIds[0]!;
+    const uploaded: string[] = [];
+    const removed: string[] = [];
+    // 1x1 PNG.
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
     );
-    expect(storage.deleted.sort(byText)).toEqual(
-      [...s.attachmentPaths].sort(byText),
-    );
-    expect(await remaining(s)).toEqual(GONE);
+    await expect(
+      uploadConversationAttachment(
+        {
+          workspaceId: orgA,
+          agentId: agentA,
+          conversationId,
+          conversationStatus: "active",
+          filename: "late.png",
+          buffer: png,
+          visionEnabled: false,
+          actorType: "system",
+        },
+        {
+          uploadToStorage: async (path) => {
+            uploaded.push(path);
+            // The erase commits while the object is being stored.
+            await db
+              .delete(conversation)
+              .where(eq(conversation.id, conversationId));
+          },
+          deleteFromStorage: async (path) => {
+            removed.push(path);
+          },
+        },
+      ),
+    ).rejects.toBeDefined();
+    expect(uploaded).toHaveLength(1);
+    expect(removed).toEqual(uploaded);
   });
 
   it("an attachment added between the storage and database steps is deleted too", async () => {

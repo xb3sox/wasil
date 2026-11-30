@@ -16,7 +16,7 @@ import { generateId } from "@workspace/shared/utils";
 import { createSelectSchema } from "../lib/zod";
 import { agent } from "./agents";
 import { organization, user } from "./auth";
-import { contact, message } from "./conversations";
+import { contact, conversation, message } from "./conversations";
 
 import type * as z from "zod";
 
@@ -116,9 +116,10 @@ export const whatsappSendJob = pgTable(
     workspaceId: text()
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    messageId: text()
-      .notNull()
-      .references(() => message.id, { onDelete: "cascade" }),
+    // Tenant-qualified: the message's conversation, checked by the
+    // composite FKs below (the message link stays inside the workspace).
+    conversationId: text().notNull(),
+    messageId: text().notNull(),
     status: whatsappSendJobStatusEnum().notNull().default("queued"),
     // Sent to Meta as `biz_opaque_callback_data`; renewed on every re-queue,
     // so a late status of an earlier attempt never settles a retry.
@@ -135,6 +136,17 @@ export const whatsappSendJob = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
+    foreignKey({
+      name: "whatsapp_send_job_conversation_workspace_fk",
+      columns: [t.conversationId, t.workspaceId],
+      foreignColumns: [conversation.id, conversation.workspaceId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "whatsapp_send_job_message_conversation_fk",
+      columns: [t.messageId, t.conversationId],
+      foreignColumns: [message.id, message.conversationId],
+    }).onDelete("cascade"),
+    index("whatsapp_send_job_conversation_idx").on(t.conversationId),
     uniqueIndex("whatsapp_send_job_message_idx").on(t.messageId),
     uniqueIndex("whatsapp_send_job_callback_idx").on(t.callbackId),
     index("whatsapp_send_job_status_next_idx").on(t.status, t.nextAttemptAt),

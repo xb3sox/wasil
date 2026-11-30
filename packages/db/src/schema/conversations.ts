@@ -150,6 +150,12 @@ export const messageAttachment = pgTable(
       t.conversationId,
     ),
     index("message_attachment_message_idx").on(t.messageId),
+    // The object key names its workspace: an erase or export can only ever
+    // reach this workspace's stored files.
+    check(
+      "message_attachment_storage_path_workspace_check",
+      sql`starts_with(${t.storagePath}, 'workspaces/' || ${t.workspaceId} || '/')`,
+    ),
   ],
 );
 

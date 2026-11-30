@@ -1019,30 +1019,26 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect(fake.calls).toHaveLength(0);
     });
 
-    it("a job whose workspace differs from its message is refused", async () => {
+    it("a job whose workspace differs from its message is refused by the database", async () => {
       const seeded = await seedOutbound({
         workspaceId: orgA,
         agentId: agentA,
         connectionId: connA.id,
         enqueue: false,
       });
-      const [forged] = await db
-        .insert(whatsappSendJob)
-        .values({ workspaceId: orgB, messageId: seeded.messageId })
-        .returning({ id: whatsappSendJob.id });
-      const fake = countingProvider(() => ({
-        ok: true,
-        providerMessageId: "never",
-      }));
-      const outcome = await processNextWhatsAppSendJob(using(fake), {
-        workspaceId: orgB,
-        jobId: forged!.id,
-      });
-      expect(outcome).toMatchObject({
-        result: "failed",
-        code: "tenant_mismatch",
-      });
-      expect(fake.calls).toHaveLength(0);
+      const [msg] = await db
+        .select({ conversationId: message.conversationId })
+        .from(message)
+        .where(eq(message.id, seeded.messageId));
+      // Tenant-qualified FKs (#76): neither B's workspace with A's
+      // conversation nor B's job naming A's message can be stored.
+      await expect(
+        db.insert(whatsappSendJob).values({
+          workspaceId: orgB,
+          conversationId: msg!.conversationId,
+          messageId: seeded.messageId,
+        }),
+      ).rejects.toMatchObject({ cause: { code: "23503" } });
       expect((await messageRow(seeded.messageId)).deliveryStatus).toBe(
         "pending",
       );

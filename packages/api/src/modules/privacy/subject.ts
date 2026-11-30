@@ -32,9 +32,10 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
-import { getDeleteUrl, getSignedUrl } from "@workspace/storage/server";
+import { getSignedUrl } from "@workspace/storage/server";
 
 import { recordAuditEvent } from "../audit/service";
+import { deleteStoredObject } from "../chat/attachments";
 import { normalizePhone } from "../chat/directives";
 
 import type { AuditTx } from "../audit/service";
@@ -355,9 +356,14 @@ export async function resolveSubject(
         inIds(conversation.id, [...conversationIds]),
       ),
     );
-  const [foundContacts, foundConversations] = options.lock
-    ? [await contactQuery.for("update"), await conversationQuery.for("update")]
-    : [await contactQuery, await conversationQuery];
+  // Lock order: conversations, then contacts, the order lead capture and
+  // the inbox take them in (a deadlock is retried by the erase anyway).
+  const foundConversations = options.lock
+    ? await conversationQuery.for("update")
+    : await conversationQuery;
+  const foundContacts = options.lock
+    ? await contactQuery.for("update")
+    : await contactQuery;
   contactIds.clear();
   for (const row of foundContacts) contactIds.add(row.id);
   conversationIds.clear();
@@ -656,20 +662,32 @@ export async function exportSubject(
             ),
           )
           .orderBy(conversation.createdAt, conversation.id),
+        // Bulk sections are byte-bounded before their rows are loaded:
+        // sizes first, then only the rows that fit the budget.
         tx
           .select({
             id: message.id,
-            conversationId: message.conversationId,
-            senderType: message.senderType,
-            content: message.content,
-            deliveryStatus: message.deliveryStatus,
-            metadata: message.metadata,
-            createdAt: message.createdAt,
+            bytes: sql<number>`octet_length(${message.content}) + coalesce(octet_length(${message.metadata}::text), 0)`,
           })
           .from(message)
           .where(inConversations(message.conversationId))
           .orderBy(message.conversationId, message.createdAt, message.id)
-          .limit(SUBJECT_EXPORT_MAX_MESSAGES),
+          .limit(SUBJECT_EXPORT_MAX_MESSAGES)
+          .then((sizes) =>
+            tx
+              .select({
+                id: message.id,
+                conversationId: message.conversationId,
+                senderType: message.senderType,
+                content: message.content,
+                deliveryStatus: message.deliveryStatus,
+                metadata: message.metadata,
+                createdAt: message.createdAt,
+              })
+              .from(message)
+              .where(inIds(message.id, idsWithinBudget(sizes)))
+              .orderBy(message.conversationId, message.createdAt, message.id),
+          ),
         tx
           .select({
             id: messageAttachment.id,
@@ -795,11 +813,7 @@ export async function exportSubject(
         tx
           .select({
             id: toolInvocation.id,
-            conversationId: toolInvocation.conversationId,
-            status: toolInvocation.status,
-            inputArgs: toolInvocation.inputArgs,
-            outputResult: toolInvocation.outputResult,
-            createdAt: toolInvocation.createdAt,
+            bytes: sql<number>`octet_length(${toolInvocation.inputArgs}::text) + coalesce(octet_length(${toolInvocation.outputResult}::text), 0)`,
           })
           .from(toolInvocation)
           .where(
@@ -808,7 +822,27 @@ export async function exportSubject(
               inConversations(toolInvocation.conversationId),
             ),
           )
-          .limit(SUBJECT_EXPORT_MAX_ROWS),
+          .orderBy(toolInvocation.createdAt, toolInvocation.id)
+          .limit(SUBJECT_EXPORT_MAX_ROWS)
+          .then((sizes) =>
+            tx
+              .select({
+                id: toolInvocation.id,
+                conversationId: toolInvocation.conversationId,
+                status: toolInvocation.status,
+                inputArgs: toolInvocation.inputArgs,
+                outputResult: toolInvocation.outputResult,
+                createdAt: toolInvocation.createdAt,
+              })
+              .from(toolInvocation)
+              .where(
+                and(
+                  eq(toolInvocation.workspaceId, workspaceId),
+                  inIds(toolInvocation.id, idsWithinBudget(sizes)),
+                ),
+              )
+              .orderBy(toolInvocation.createdAt, toolInvocation.id),
+          ),
         tx
           .select({
             id: unresolvedInquiry.id,
@@ -852,7 +886,9 @@ export async function exportSubject(
     manifest = await Promise.all(
       attachments.map(async ({ storagePath, ...row }) => ({
         ...row,
-        downloadUrl: await signUrl(storagePath),
+        downloadUrl: isWorkspaceObjectKey(workspaceId, storagePath)
+          ? await signUrl(storagePath)
+          : null,
       })),
     );
   } catch {
@@ -911,6 +947,24 @@ export async function exportSubject(
 type ExportSection = keyof SubjectCounts;
 
 /**
+ * The leading ids whose stored size stays within the export byte budget, so
+ * a bulk section never loads more than the export could hold.
+ */
+export function idsWithinBudget(
+  rows: { id: string; bytes: number | string | null }[],
+  budgetBytes: number = SUBJECT_EXPORT_MAX_BYTES,
+): string[] {
+  const ids: string[] = [];
+  let total = 0;
+  for (const row of rows) {
+    total += Number(row.bytes ?? 0);
+    if (total > budgetBytes) break;
+    ids.push(row.id);
+  }
+  return ids;
+}
+
+/**
  * Keeps whole rows, in order, while the serialized size stays within the
  * budget. `truncated` names every section that lost rows (to the budget or
  * to a row cap) with how many, measured against the full counts.
@@ -952,21 +1006,6 @@ export function fitExportToBudget(
 // ---------------------------------------------------------------------------
 
 /**
- * Deletes one object through a presigned DELETE (the storage package's
- * delete helper). S3 answers 204 for a missing key, so a retry is safe.
- */
-async function deleteStoredObject(path: string): Promise<void> {
-  const { url } = await getDeleteUrl({ path });
-  const res = await fetch(url, {
-    method: "DELETE",
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok && res.status !== 404) {
-    throw new Error(`Storage delete failed (${res.status})`);
-  }
-}
-
-/**
  * Deletes the objects, `progress.deleted` counting the ones gone. The first
  * failure stops every worker (none keeps deleting after the request has
  * failed) and fails the request as a whole: no database row was touched yet,
@@ -1004,6 +1043,18 @@ async function deleteObjects(
 }
 
 /**
+ * Attachment keys are `workspaces/<workspace id>/...` (also a CHECK on the
+ * table). Defence in depth: a key outside that prefix is never signed or
+ * deleted, since it cannot be this workspace's object.
+ */
+export function isWorkspaceObjectKey(
+  workspaceId: string,
+  path: string,
+): boolean {
+  return path.startsWith(`workspaces/${workspaceId}/`);
+}
+
+/**
  * Object keys of the workspace's attachment rows on these conversations.
  * Keys are written as `workspaces/<workspace id>/...` (chat attachments);
  * a key outside that prefix is never deleted from storage, since it cannot
@@ -1016,7 +1067,6 @@ async function attachmentPaths(
   conversationIds: string[],
 ): Promise<string[]> {
   if (conversationIds.length === 0) return [];
-  const prefix = `workspaces/${workspaceId}/`;
   const rows = await exec
     .select({ storagePath: messageAttachment.storagePath })
     .from(messageAttachment)
@@ -1028,7 +1078,7 @@ async function attachmentPaths(
     );
   return rows
     .map((row) => row.storagePath)
-    .filter((path) => path.startsWith(prefix));
+    .filter((path) => isWorkspaceObjectKey(workspaceId, path));
 }
 
 function chunks<T>(items: T[], size: number): T[][] {
@@ -1065,10 +1115,14 @@ export interface SubjectEraseResult {
  * back, deletes the new objects and tries again.
  *
  * Idempotent: erasing an already-erased subject succeeds with zero counts.
- * A successful call records `privacy.subject_erased` (lookup type + counts,
- * no identifier) in the erase transaction. A call that fails after deleting
- * stored files records `privacy.subject_erase_failed` (lookup type, files
- * deleted, error code) instead, so destroyed files always leave a trace.
+ *
+ * Audit trail (no identifier, no PII): `privacy.subject_erase_started` is
+ * committed BEFORE the first irreversible step (if it cannot be written,
+ * nothing is deleted); `privacy.subject_erased` (counts) is the last
+ * statement of the erase transaction; a call that fails after it started
+ * records `privacy.subject_erase_failed` (files confirmed deleted, error
+ * code) best effort. All three share the receipt id, so a started event
+ * without an outcome marks an erase whose files may be partly gone.
  */
 export async function eraseSubject(
   actor: PrivacyActor,
@@ -1077,50 +1131,73 @@ export async function eraseSubject(
 ): Promise<SubjectEraseResult> {
   const { workspaceId } = actor;
   const deleteObject = deps.deleteObject ?? deleteStoredObject;
-
-  const progress = { deleted: 0 };
-  try {
-    return await eraseSubjectSteps(actor, lookup, deleteObject, progress);
-  } catch (error) {
-    if (progress.deleted > 0) {
-      await recordAuditEvent({
+  const receiptId = generateId();
+  const audit = (action: string, diff: Record<string, unknown>, tx?: AuditTx) =>
+    recordAuditEvent(
+      {
         workspaceId,
         actorType: "user",
         actorId: actor.userId,
-        action: "privacy.subject_erase_failed",
+        action,
         resourceType: "data_subject",
-        resourceId: generateId(),
-        diff: {
-          lookupType: lookup.type,
-          filesDeleted: progress.deleted,
-          code:
-            error instanceof HttpException
-              ? (error.code ?? "unknown")
-              : "internal",
+        resourceId: receiptId,
+        diff: { lookupType: lookup.type, ...diff },
+      },
+      tx,
+    );
+
+  await audit("privacy.subject_erase_started", {});
+  const progress = { deleted: 0 };
+  try {
+    return await eraseSubjectSteps(
+      { actor, lookup, receiptId, audit },
+      deleteObject,
+      progress,
+    );
+  } catch (error) {
+    await audit("privacy.subject_erase_failed", {
+      filesDeleted: progress.deleted,
+      code:
+        error instanceof HttpException ? (error.code ?? "unknown") : "internal",
+    }).catch((auditError: unknown) => {
+      // Never mask the original failure; the log line carries no PII.
+      logger.error(
+        {
+          workspaceId,
+          receiptId,
+          error: auditError instanceof Error ? auditError.message : "unknown",
         },
-      }).catch((auditError: unknown) => {
-        // Never mask the original failure; the log line carries no PII.
-        logger.error(
-          {
-            workspaceId,
-            error: auditError instanceof Error ? auditError.message : "unknown",
-          },
-          "privacy.subject_erase_failed audit write failed",
-        );
-      });
-    }
+        "privacy.subject_erase_failed audit write failed",
+      );
+    });
     throw error;
   }
 }
 
+/** Postgres deadlock / serialization failure: the transaction can be retried. */
+function isRetryableTxError(error: unknown): boolean {
+  for (let e: unknown = error; e instanceof Error; e = e.cause) {
+    if ("code" in e && (e.code === "40P01" || e.code === "40001")) return true;
+  }
+  return false;
+}
+
 async function eraseSubjectSteps(
-  actor: PrivacyActor,
-  lookup: SubjectLookup,
+  ctx: {
+    actor: PrivacyActor;
+    lookup: SubjectLookup;
+    receiptId: string;
+    audit: (
+      action: string,
+      diff: Record<string, unknown>,
+      tx?: AuditTx,
+    ) => Promise<unknown>;
+  },
   deleteObject: StoredObjectDeleter,
   progress: { deleted: number },
 ): Promise<SubjectEraseResult> {
+  const { actor, lookup, receiptId } = ctx;
   const { workspaceId } = actor;
-  const receiptId = generateId();
 
   const initial = await resolveSubject(db, workspaceId, lookup);
   const deleted = new Set(
@@ -1144,35 +1221,27 @@ async function eraseSubjectSteps(
 
         // Last statement: the audit lock is workspace-wide, so hold it for
         // as short a time as possible.
-        await recordAuditEvent(
-          {
-            workspaceId,
-            actorType: "user",
-            actorId: actor.userId,
-            action: "privacy.subject_erased",
-            resourceType: "data_subject",
-            resourceId: receiptId,
-            diff: { lookupType: lookup.type, counts: { ...counts } },
-          },
+        await ctx.audit(
+          "privacy.subject_erased",
+          { counts: { ...counts } },
           tx,
         );
         return { receiptId, counts };
       });
     } catch (error) {
-      if (
-        !(error instanceof NewAttachmentsDuringErase) ||
-        attempt >= ERASE_MAX_ATTEMPTS
-      ) {
-        if (error instanceof NewAttachmentsDuringErase) {
-          throw new HttpException(HttpStatusCode.CONFLICT, {
-            code: "privacy.erase_busy",
-            message: "The subject is receiving new files; try again",
-          });
-        }
-        throw error;
+      const retryable =
+        error instanceof NewAttachmentsDuringErase || isRetryableTxError(error);
+      if (!retryable) throw error;
+      if (attempt >= ERASE_MAX_ATTEMPTS) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "privacy.erase_busy",
+          message: "The subject's records are changing; try again",
+        });
       }
-      await deleteObjects(error.paths, deleteObject, progress);
-      for (const path of error.paths) deleted.add(path);
+      if (error instanceof NewAttachmentsDuringErase) {
+        await deleteObjects(error.paths, deleteObject, progress);
+        for (const path of error.paths) deleted.add(path);
+      }
     }
   }
 }

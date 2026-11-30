@@ -12,7 +12,11 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
-import { getSignedUrl, getUploadUrl } from "@workspace/storage/server";
+import {
+  getDeleteUrl,
+  getSignedUrl,
+  getUploadUrl,
+} from "@workspace/storage/server";
 
 import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
@@ -270,6 +274,21 @@ export async function analyzeImageForVision(
   }
 }
 
+/**
+ * Deletes one stored object through a presigned DELETE. S3 answers 204 for
+ * a missing key, so a retry is safe.
+ */
+export async function deleteStoredObject(path: string): Promise<void> {
+  const { url } = await getDeleteUrl({ path });
+  const res = await fetch(url, {
+    method: "DELETE",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`Storage delete failed (${res.status})`);
+  }
+}
+
 async function defaultUploadAttachmentToStorage(
   path: string,
   contentType: string,
@@ -518,6 +537,7 @@ export async function uploadConversationAttachment(
       contentType: string,
       buffer: Buffer,
     ) => Promise<void>;
+    deleteFromStorage?: (path: string) => Promise<void>;
     generateVisionSummary?: (
       buffer: Buffer,
       mimeType: string,
@@ -572,56 +592,75 @@ export async function uploadConversationAttachment(
   const uploadFn = deps.uploadToStorage ?? defaultUploadAttachmentToStorage;
   await uploadFn(storagePath, validated.mimeType, input.buffer);
 
-  const visionSummary = await analyzeImageForVision(
-    {
-      workspaceId: input.workspaceId,
-      agentId: input.agentId,
-      buffer: input.buffer,
-      mimeType: validated.mimeType,
-      filename: validated.sanitizedFilename,
-      sizeBytes: validated.sizeBytes,
-      visionEnabled: input.visionEnabled,
-    },
-    { generateVisionSummary: deps.generateVisionSummary },
-  );
-
-  const created = await db.transaction(async (tx) => {
-    const [saved] = await tx
-      .insert(messageAttachment)
-      .values({
-        id: attachmentId,
-        workspaceId: input.workspaceId,
-        agentId: input.agentId,
-        conversationId: input.conversationId,
-        filename: validated.sanitizedFilename,
-        mimeType: validated.mimeType,
-        sizeBytes: validated.sizeBytes,
-        sha256: validated.sha256,
-        storagePath,
-        visionSummary,
-      })
-      .returning();
-
-    await recordAuditEvent(
+  // From here until the row is stored, a failure (e.g. the conversation was
+  // erased meanwhile, so the row's FK check fails) would leave an object
+  // nothing references: delete it again, best effort.
+  let visionSummary: string | null;
+  let created: typeof messageAttachment.$inferSelect | undefined;
+  try {
+    visionSummary = await analyzeImageForVision(
       {
         workspaceId: input.workspaceId,
-        actorType: input.actorType,
-        actorId: input.actorId,
-        action: "conversation.attachment_uploaded",
-        resourceType: "message_attachment",
-        resourceId: attachmentId,
-        diff: {
-          conversationId: input.conversationId,
-          mimeType: validated.mimeType,
-          sizeBytes: validated.sizeBytes,
-          visionEnabled: input.visionEnabled,
-        },
+        agentId: input.agentId,
+        buffer: input.buffer,
+        mimeType: validated.mimeType,
+        filename: validated.sanitizedFilename,
+        sizeBytes: validated.sizeBytes,
+        visionEnabled: input.visionEnabled,
       },
-      tx,
+      { generateVisionSummary: deps.generateVisionSummary },
     );
 
-    return saved;
-  });
+    created = await db.transaction(async (tx) => {
+      const [saved] = await tx
+        .insert(messageAttachment)
+        .values({
+          id: attachmentId,
+          workspaceId: input.workspaceId,
+          agentId: input.agentId,
+          conversationId: input.conversationId,
+          filename: validated.sanitizedFilename,
+          mimeType: validated.mimeType,
+          sizeBytes: validated.sizeBytes,
+          sha256: validated.sha256,
+          storagePath,
+          visionSummary,
+        })
+        .returning();
+
+      await recordAuditEvent(
+        {
+          workspaceId: input.workspaceId,
+          actorType: input.actorType,
+          actorId: input.actorId,
+          action: "conversation.attachment_uploaded",
+          resourceType: "message_attachment",
+          resourceId: attachmentId,
+          diff: {
+            conversationId: input.conversationId,
+            mimeType: validated.mimeType,
+            sizeBytes: validated.sizeBytes,
+            visionEnabled: input.visionEnabled,
+          },
+        },
+        tx,
+      );
+
+      return saved;
+    });
+  } catch (error) {
+    const deleteFn = deps.deleteFromStorage ?? deleteStoredObject;
+    await deleteFn(storagePath).catch((deleteError: unknown) => {
+      logger.warn(
+        {
+          storagePath,
+          error: deleteError instanceof Error ? deleteError.message : "unknown",
+        },
+        "Could not delete an attachment object whose row was not stored",
+      );
+    });
+    throw error;
+  }
 
   let forwardedToChatwootAt = created?.forwardedToChatwootAt ?? null;
   if (input.conversationStatus === "escalated") {
