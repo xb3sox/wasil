@@ -871,6 +871,41 @@ describe("export failures", () => {
 });
 
 describe("tenant isolation", () => {
+  it("a lead in B pointing at A's conversation never pulls A's rows into B's export or erase", async () => {
+    const s = await seedSubject("cross-lead");
+    const email = `cross-${RUN_ID}@example.com`;
+    await db.insert(lead).values({
+      workspaceId: orgB,
+      agentId: agentB,
+      visitorId: "b-cross",
+      email,
+      conversationId: s.conversationIds[0],
+    });
+    const file = await json<{
+      counts: Record<string, number>;
+      data: Record<string, unknown[]>;
+    }>(
+      call(ownerB, privacy(orgB, "export"), {
+        lookup: { type: "email", value: email },
+      }),
+      200,
+    );
+    expect(file.counts).toMatchObject({
+      leads: 1,
+      conversations: 0,
+      messages: 0,
+    });
+    expect(file.data.messages).toEqual([]);
+    await json(
+      call(ownerB, privacy(orgB, "erase"), {
+        lookup: { type: "email", value: email },
+        confirmation: email,
+      }),
+      200,
+    );
+    expect(await remaining(s)).toEqual(FULL);
+  });
+
   it("workspace B cannot export or erase A's subject, even with A's ids", async () => {
     const s = await seedSubject("isolation");
     // B holds a lead with the same email: A's erase must not touch it.

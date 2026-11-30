@@ -318,32 +318,52 @@ export async function resolveSubject(
     if (size() === before) break;
   }
 
-  if (options.lock) {
-    if (contactIds.size > 0) {
-      await exec
-        .select({ id: contact.id })
-        .from(contact)
-        .where(
-          and(
-            eq(contact.workspaceId, workspaceId),
-            inArray(contact.id, [...contactIds]),
-          ),
-        )
-        .for("update");
-    }
-    if (conversationIds.size > 0) {
-      await exec
-        .select({ id: conversation.id })
-        .from(conversation)
-        .where(
-          and(
-            eq(conversation.workspaceId, workspaceId),
-            inArray(conversation.id, [...conversationIds]),
-          ),
-        )
-        .for("update");
-    }
-  }
+  // Ids reached through a lead or a conversation are only candidates (a
+  // single-column FK may point across workspaces): the scope keeps what a
+  // workspace-filtered query returns. With `lock`, these reads lock the rows,
+  // and leads are read again afterwards: no new lead can reference a locked
+  // contact or conversation until the transaction ends.
+  const contactQuery = exec
+    .select({ id: contact.id })
+    .from(contact)
+    .where(
+      and(
+        eq(contact.workspaceId, workspaceId),
+        inIds(contact.id, [...contactIds]),
+      ),
+    );
+  const conversationQuery = exec
+    .select({ id: conversation.id })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        inIds(conversation.id, [...conversationIds]),
+      ),
+    );
+  const [foundContacts, foundConversations] = options.lock
+    ? [await contactQuery.for("update"), await conversationQuery.for("update")]
+    : [await contactQuery, await conversationQuery];
+  contactIds.clear();
+  for (const row of foundContacts) contactIds.add(row.id);
+  conversationIds.clear();
+  for (const row of foundConversations) conversationIds.add(row.id);
+
+  const finalLeads = await exec
+    .select({ id: lead.id })
+    .from(lead)
+    .where(
+      and(
+        eq(lead.workspaceId, workspaceId),
+        or(
+          inIds(lead.id, [...leadIds]),
+          inIds(lead.contactId, [...contactIds]),
+          inIds(lead.conversationId, [...conversationIds]),
+        ),
+      ),
+    );
+  leadIds.clear();
+  for (const row of finalLeads) leadIds.add(row.id);
 
   const appointmentMatch = or(
     contactIds.size > 0
