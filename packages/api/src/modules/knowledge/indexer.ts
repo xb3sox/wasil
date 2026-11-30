@@ -135,6 +135,36 @@ async function assertLease(
   if (!held) throw new LeaseLostError("Ingestion job lease lost");
 }
 
+/**
+ * Throws once the attempt was abandoned (deadline or lost lease). Called at
+ * the end of every result transaction: the commit runs right after it, so a
+ * transaction that was blocked past the deadline rolls back instead.
+ */
+function assertNotAbandoned(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new LeaseLostError("Ingestion attempt abandoned");
+}
+
+/** Cheap unlocked lease check before more billable work. */
+async function assertLeaseLive(input: {
+  jobId?: string;
+  leaseAttempt?: number;
+  signal?: AbortSignal;
+}): Promise<void> {
+  assertNotAbandoned(input.signal);
+  if (!input.jobId || input.leaseAttempt === undefined) return;
+  const [held] = await db
+    .select({ id: ingestionJob.id })
+    .from(ingestionJob)
+    .where(
+      and(
+        eq(ingestionJob.id, input.jobId),
+        eq(ingestionJob.status, "processing"),
+        eq(ingestionJob.attempts, input.leaseAttempt),
+      ),
+    );
+  if (!held) throw new LeaseLostError("Ingestion job lease lost");
+}
+
 export async function processSourceIngestion(
   input: {
     workspaceId: string;
@@ -262,6 +292,7 @@ export async function processSourceIngestion(
             .set({ status: "completed", completedAt: new Date() })
             .where(eq(ingestionJob.id, input.jobId));
         }
+        assertNotAbandoned(input.signal);
       });
 
       return {
@@ -359,6 +390,7 @@ export async function processSourceIngestion(
             .where(eq(ingestionJob.id, input.jobId));
         }
 
+        assertNotAbandoned(input.signal);
         return existingChunks.length;
       });
 
@@ -395,9 +427,7 @@ export async function processSourceIngestion(
       offset < parsed.chunks.length;
       offset += EMBEDDING_BATCH_SIZE
     ) {
-      if (input.signal?.aborted) {
-        throw new LeaseLostError("Ingestion attempt abandoned");
-      }
+      await assertLeaseLive(input);
       const batchTexts = parsed.chunks
         .slice(offset, offset + EMBEDDING_BATCH_SIZE)
         .map((c) => c.content);
@@ -505,6 +535,7 @@ export async function processSourceIngestion(
         });
       }
 
+      assertNotAbandoned(input.signal);
       return insertedCount;
     });
 
@@ -571,7 +602,7 @@ async function markFailed(
   preserveReadyStatus = false,
   leaseAttempt?: number,
   workspaceId?: string,
-) {
+): Promise<boolean> {
   const sourceCond = and(
     eq(dataSource.id, sourceId),
     workspaceId ? eq(dataSource.workspaceId, workspaceId) : undefined,
@@ -586,7 +617,7 @@ async function markFailed(
           );
     // Job and source move together, so an exit in between cannot leave a
     // terminal job with a source stuck in "indexing".
-    await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       // A run stuck holding the job row must not block this forever.
       if (leaseAttempt !== undefined) {
         await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
@@ -597,7 +628,7 @@ async function markFailed(
         .where(and(eq(ingestionJob.id, jobId), leaseCond))
         .for("update");
       // A reclaimed job belongs to the newer attempt; leave it alone.
-      if (leaseAttempt !== undefined && !job) return;
+      if (leaseAttempt !== undefined && !job) return false;
 
       const canRetry =
         retryOnFailure && job !== undefined && job.attempts < MAX_ATTEMPTS;
@@ -625,8 +656,8 @@ async function markFailed(
             preserveReadyStatus ? ne(dataSource.status, "ready") : undefined,
           ),
         );
+      return true;
     });
-    return;
   }
 
   if (!preserveReadyStatus) {
@@ -635,6 +666,7 @@ async function markFailed(
       .set({ status: "failed" })
       .where(eq(dataSource.id, sourceId));
   }
+  return true;
 }
 
 export async function claimAndProcessNextJob(
@@ -682,8 +714,12 @@ export async function claimAndProcessNextJob(
 
   if (!claimed) return null;
 
+  const leaseAttempt = claimed.attempts + 1;
+  const abandon = new AbortController();
+
   // Keep the lease fresh so the reaper never requeues a job that is still
-  // running, however long it takes.
+  // running, however long it takes. A renewal that matches no row means the
+  // lease is gone: abandon the attempt so it starts no more billable work.
   const heartbeat = setInterval(() => {
     db.update(ingestionJob)
       .set({ heartbeatAt: new Date() })
@@ -692,9 +728,14 @@ export async function claimAndProcessNextJob(
           eq(ingestionJob.id, claimed.id),
           eq(ingestionJob.status, "processing"),
           // A reaped and reclaimed job belongs to the newer attempt.
-          eq(ingestionJob.attempts, claimed.attempts + 1),
+          eq(ingestionJob.attempts, leaseAttempt),
         ),
       )
+      .returning({ id: ingestionJob.id })
+      .then((renewed) => {
+        if (renewed.length === 0) abandon.abort();
+        return renewed.length;
+      })
       .catch((error: unknown) => {
         logger.warn(
           {
@@ -706,8 +747,6 @@ export async function claimAndProcessNextJob(
       });
   }, options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS);
 
-  const leaseAttempt = claimed.attempts + 1;
-  const abandon = new AbortController();
   const attempt = processSourceIngestion(
     {
       workspaceId: claimed.workspace_id,
@@ -740,7 +779,7 @@ export async function claimAndProcessNextJob(
       errorMessage,
     );
     try {
-      await markFailed(
+      const released = await markFailed(
         claimed.source_id,
         claimed.id,
         errorMessage,
@@ -749,6 +788,19 @@ export async function claimAndProcessNextJob(
         leaseAttempt,
         claimed.workspace_id,
       );
+      if (!released) {
+        // The attempt committed just before the deadline: report its result.
+        const [job] = await db
+          .select({ status: ingestionJob.status })
+          .from(ingestionJob)
+          .where(
+            and(
+              eq(ingestionJob.id, claimed.id),
+              eq(ingestionJob.attempts, leaseAttempt),
+            ),
+          );
+        if (job?.status === "completed") return await attempt;
+      }
     } catch (error) {
       // The heartbeat stops below, so the reaper takes the job instead.
       logger.error(

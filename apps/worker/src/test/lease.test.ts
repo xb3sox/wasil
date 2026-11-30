@@ -332,6 +332,95 @@ describe("worker lease, backoff and shutdown", () => {
     await retire([jobId]);
   }, 30_000);
 
+  it("an attempt that loses its lease before its deadline starts no embedding work", async () => {
+    const sourceId = await seedSource();
+    const { jobId } = await createPostgresJobQueue().enqueue({
+      workspaceId: ORG_ID,
+      sourceId,
+      idempotencyKey: `lost_${sourceId}`,
+    });
+    const stall = stalledParser("parse");
+    const run = claimAndProcessNextJob(stall.deps, {
+      workspaceId: ORG_ID,
+      heartbeatIntervalMs: 20,
+    });
+    try {
+      await waitFor(() => stall.state.started);
+      expect(stall.state.started).toBe(true);
+      // The reaper requeued it and another worker reclaimed it.
+      await db
+        .update(ingestionJob)
+        .set({ attempts: 2, heartbeatAt: new Date() })
+        .where(eq(ingestionJob.id, jobId));
+    } finally {
+      stall.release();
+    }
+    expect((await run)?.status).toBe("failed");
+    expect(stall.state.resumed).toBe(true);
+    expect(stall.state.embedded).toBe(false);
+    await retire([jobId]);
+  }, 30_000);
+
+  it("a result transaction blocked past the deadline rolls back instead of committing", async () => {
+    const sourceId = await seedSource();
+    await db.insert(documentChunk).values({
+      sourceId,
+      workspaceId: ORG_ID,
+      agentId: AGENT_ID,
+      chunkIndex: 0,
+      content: "previous chunk",
+      tokenCount: 2,
+      embedding: Array.from({ length: 1536 }, (_v, d) => (d === 0 ? 1 : 0)),
+    });
+    const { jobId } = await createPostgresJobQueue().enqueue({
+      workspaceId: ORG_ID,
+      sourceId,
+      idempotencyKey: `blocked_${sourceId}`,
+    });
+
+    // Another transaction holds the old chunk, so the attempt's final
+    // transaction (which replaces chunks) blocks while holding the job row.
+    let unlock: (() => void) | undefined;
+    const unlocked = new Promise<void>((resolve) => {
+      unlock = resolve;
+    });
+    let chunkLocked = false;
+    const holder = db.transaction(async (tx) => {
+      await tx
+        .select({ id: documentChunk.id })
+        .from(documentChunk)
+        .where(eq(documentChunk.sourceId, sourceId))
+        .for("update");
+      chunkLocked = true;
+      await unlocked;
+    });
+    let outcome: Awaited<ReturnType<typeof claimAndProcessNextJob>> = null;
+    try {
+      await waitFor(() => chunkLocked);
+      const stall = stalledParser("parse");
+      stall.release();
+      outcome = await claimAndProcessNextJob(stall.deps, {
+        workspaceId: ORG_ID,
+        maxAttemptMs: 500,
+      });
+      expect(stall.state.embedded).toBe(true);
+    } finally {
+      unlock?.();
+      await holder;
+    }
+    expect(outcome?.status).toBe("failed");
+
+    // Unblocked after the worker reported the timeout: nothing commits.
+    await new Promise((r) => setTimeout(r, 500));
+    expect((await jobRow(jobId))?.status).not.toBe("completed");
+    const chunks = await db
+      .select({ content: documentChunk.content })
+      .from(documentChunk)
+      .where(eq(documentChunk.sourceId, sourceId));
+    expect(chunks).toEqual([{ content: "previous chunk" }]);
+    await retire([jobId]);
+  }, 30_000);
+
   it("stops on memory pressure even while a job hangs", async () => {
     const sourceId = await seedSource();
     const { jobId } = await createPostgresJobQueue().enqueue({
