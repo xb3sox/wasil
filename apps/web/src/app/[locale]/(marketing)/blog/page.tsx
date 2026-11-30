@@ -13,6 +13,7 @@ import {
 } from "@workspace/ui-web/card";
 
 import { pathsConfig } from "~/config/paths";
+import { getContentLocales } from "~/lib/content-locales";
 import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
 import { TurboLink } from "~/modules/common/turbo-link";
@@ -46,6 +47,7 @@ export const generateMetadata = async ({
     title: "marketing:blog.label",
     description: "marketing:blog.description",
     canonical: pathsConfig.marketing.blog.index,
+    availableIn: getContentLocales(CollectionType.BLOG),
     robots: items.length ? undefined : "noindex-follow",
   })({ params });
 };

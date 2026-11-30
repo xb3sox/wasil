@@ -2,6 +2,7 @@ import { CollectionType, ContentStatus, getContentItems } from "@workspace/cms";
 import { config } from "@workspace/i18n";
 
 import { pathsConfig } from "~/config/paths";
+import { getContentLocales } from "~/lib/content-locales";
 import { seoOptions } from "~/lib/metadata";
 import { buildSitemap } from "~/lib/seo";
 
@@ -51,9 +52,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     pathsConfig.marketing.blog.post,
   );
   // An empty blog is noindex, so it is only listed in languages with posts.
-  const blogLocales = config.locales.filter((locale) =>
-    blogPosts.some((post) => post.locales.includes(locale)),
-  );
+  const blogLocales = getContentLocales(CollectionType.BLOG);
 
   return buildSitemap(seoOptions, [
     { path: pathsConfig.index, locales: config.locales },

@@ -122,6 +122,14 @@ describe("buildPageMetadata", () => {
     },
   );
 
+  it("advertises only the languages a page exists in (single-language content)", () => {
+    const meta = page("en", { canonical: "/blog/post", availableIn: ["en"] });
+    expect(meta.alternates?.languages).toEqual({
+      en: "https://wasil.example/en/blog/post",
+      [X_DEFAULT]: "https://wasil.example/en/blog/post",
+    });
+  });
+
   it("leaves robots unset on indexable pages", () => {
     expect(page("en").robots).toBeUndefined();
   });

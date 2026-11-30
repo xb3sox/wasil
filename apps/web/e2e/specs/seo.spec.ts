@@ -27,11 +27,15 @@ const cases = [
   },
 ] as const;
 
-/** Absolute URL on the configured public origin, same path as `/<locale>…`. */
-const expectAbsolute = (href: string | null, path: string) => {
-  expect(href).toMatch(/^https?:\/\//);
-  expect(new URL(href ?? "").pathname).toBe(path);
-};
+/** The configured public origin (the app under test when none is set). */
+const publicOrigin = (baseUrl: string | undefined) =>
+  (
+    process.env.NEXT_PUBLIC_URL ?? new URL(baseUrl ?? "http://localhost").origin
+  ).replace(/\/+$/, "");
+
+/** `href` is absolute, on the configured public origin, at `path`. */
+const expectOn = (origin: string, href: string | null, path: string) =>
+  expect(href).toBe(`${origin}${path}`);
 
 for (const {
   locale,
@@ -46,6 +50,7 @@ for (const {
   }) => {
     const health = watchPageHealth(page);
     await page.goto(localized(pathsConfig.index, locale));
+    const origin = publicOrigin(page.url());
 
     await expect(page).toHaveTitle(title);
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
@@ -55,7 +60,8 @@ for (const {
     await expect(page.locator("html")).toHaveAttribute("lang", locale);
 
     // Self canonical, absolute.
-    expectAbsolute(
+    expectOn(
+      origin,
       await page.locator('link[rel="canonical"]').getAttribute("href"),
       `/${locale}`,
     );
@@ -66,9 +72,9 @@ for (const {
     await expect(page.locator('link[rel="alternate"][hreflang]')).toHaveCount(
       3,
     );
-    expectAbsolute(await alternate("ar").getAttribute("href"), "/ar");
-    expectAbsolute(await alternate("en").getAttribute("href"), "/en");
-    expectAbsolute(await alternate("x-default").getAttribute("href"), "/ar");
+    expectOn(origin, await alternate("ar").getAttribute("href"), "/ar");
+    expectOn(origin, await alternate("en").getAttribute("href"), "/en");
+    expectOn(origin, await alternate("x-default").getAttribute("href"), "/ar");
 
     // Open Graph and Twitter.
     await expect(page.locator('meta[property="og:locale"]')).toHaveAttribute(
@@ -93,9 +99,9 @@ for (const {
       'meta[name="twitter:image"]',
     ]) {
       const url = await page.locator(selector).getAttribute("content");
-      expectAbsolute(url, new URL(url ?? "").pathname);
-      expect(new URL(url ?? "").pathname).toMatch(
-        new RegExp(`^/${locale}/(opengraph|twitter)-image`),
+      // On the configured public origin; fetched from the app under test.
+      expect(url).toMatch(
+        new RegExp(`^${origin}/${locale}/(opengraph|twitter)-image`),
       );
       const image = await request.get(new URL(url ?? "").pathname);
       expect(image.status()).toBe(200);
@@ -138,7 +144,8 @@ for (const {
   }) => {
     await page.goto(localized(pathsConfig.marketing.contact, locale));
     await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
-    expectAbsolute(
+    expectOn(
+      publicOrigin(page.url()),
       await page.locator('link[rel="canonical"]').getAttribute("href"),
       `/${locale}/contact`,
     );

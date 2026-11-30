@@ -7,6 +7,7 @@ import {
 } from "@workspace/cms";
 
 import { pathsConfig } from "~/config/paths";
+import { getContentLocales } from "~/lib/content-locales";
 import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
 import { Mdx } from "~/modules/common/mdx";
@@ -75,5 +76,6 @@ export async function generateMetadata({ params }: PageParams) {
     title: item.title,
     description: item.description,
     canonical: pathsConfig.marketing.legal(item.slug),
+    availableIn: getContentLocales(CollectionType.LEGAL, item.slug),
   })({ params });
 }
