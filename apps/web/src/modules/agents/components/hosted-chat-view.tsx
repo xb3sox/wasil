@@ -38,6 +38,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { pathsConfig } from "~/config/paths";
 import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 
+import { withDeadline } from "../../../../widget/src/deadline";
 import {
   createLatestGate,
   createWriteClock,
@@ -93,6 +94,8 @@ const MAX_MESSAGE_CHARS = 4000;
 // land on an AI-handled conversation).
 const POLL_HANDOFF_MS = 4000;
 const POLL_IDLE_MS = 15_000;
+// Same deadline as the widget's history read.
+const HISTORY_READ_TIMEOUT_MS = 10_000;
 
 function resolvePrimaryColor(color?: string): string {
   return color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#2563eb";
@@ -191,10 +194,18 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         token;
       const csatReadAt = csatClock.readStarted();
       const readId = historyGate.begin();
-      const res = await fetch(
-        `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(convId)}/messages`,
-        {
-          headers: { "X-Visitor-Token": sentToken },
+      // A stalled read must not stall polling: 10 s for headers and body.
+      const res = await withDeadline(
+        HISTORY_READ_TIMEOUT_MS,
+        async (signal) => {
+          const raw = await fetch(
+            `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(convId)}/messages`,
+            { headers: { "X-Visitor-Token": sentToken }, signal },
+          );
+          return new Response(await raw.text(), {
+            status: raw.status,
+            headers: raw.headers,
+          });
         },
       );
       if (res.status === 401 || res.status === 404) {

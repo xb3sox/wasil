@@ -5,6 +5,7 @@
  * Build: `pnpm widget:build` (see ../README.md). Do not edit public/widget.js.
  */
 import { isHexColor, textOn, toTheme } from "./color";
+import { withDeadline } from "./deadline";
 import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
@@ -378,15 +379,15 @@ function boot() {
     async function freshPreFields() {
       try {
         // A stalled read must not hold the message: 5 s, then fail closed.
-        const res = await fetch(`${api}/config`, {
-          credentials: "omit",
-          signal:
-            typeof AbortSignal.timeout === "function"
-              ? AbortSignal.timeout(5000)
-              : undefined,
+        const data = await withDeadline(5000, async (signal) => {
+          const res = await fetch(`${api}/config`, {
+            credentials: "omit",
+            signal,
+          });
+          return res.ok
+            ? ((await res.json()) as { agent?: PublicAgent } | null)
+            : null;
         });
-        if (!res.ok) return null;
-        const data = (await res.json()) as { agent?: PublicAgent } | null;
         return data?.agent ? preFieldsOf(data.agent.preChatForm) : null;
       } catch {
         return null;
@@ -791,12 +792,22 @@ function boot() {
         const query = lastId
           ? `?afterMessageId=${encodeURIComponent(lastId)}`
           : "";
-        const res = await fetch(
-          `${api}/conversations/${encodeURIComponent(current.conversationId)}/messages${query}`,
-          {
-            headers: { "X-Visitor-Token": current.token },
-            credentials: "omit",
-            signal: AbortSignal.timeout(HISTORY_READ_TIMEOUT_MS),
+        // Headers and body both within the deadline (body buffered).
+        const res = await withDeadline(
+          HISTORY_READ_TIMEOUT_MS,
+          async (signal) => {
+            const raw = await fetch(
+              `${api}/conversations/${encodeURIComponent(current.conversationId)}/messages${query}`,
+              {
+                headers: { "X-Visitor-Token": current.token },
+                credentials: "omit",
+                signal,
+              },
+            );
+            return new Response(await raw.text(), {
+              status: raw.status,
+              headers: raw.headers,
+            });
           },
         );
         if (res.status === 401 || res.status === 404) {

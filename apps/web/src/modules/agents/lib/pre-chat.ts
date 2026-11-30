@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+import { withDeadline } from "../../../../widget/src/deadline";
+
 /**
  * Pre-chat form (issue #56): the hosted chat's copy of the rules the server
  * enforces in packages/api widget/pre-chat.ts. The server is the authority;
@@ -224,14 +226,18 @@ export async function fetchPreChatFields(
 ): Promise<PreChatField[] | null> {
   try {
     // A stalled read must not hold the message: 5 s, then fail closed.
-    const res = await fetch(
-      `/api/widget/${encodeURIComponent(agentId)}/config`,
-      { signal: AbortSignal.timeout(5000) },
-    );
-    if (!res.ok) return null;
+    const body = await withDeadline(5000, async (signal) => {
+      const res = await fetch(
+        `/api/widget/${encodeURIComponent(agentId)}/config`,
+        { signal },
+      );
+      const json: unknown = res.ok ? await res.json() : null;
+      return json;
+    });
+    if (body === null) return null;
     const parsed = z
       .object({ agent: z.object({ preChatForm: publicPreChatFormSchema }) })
-      .safeParse(await res.json());
+      .safeParse(body);
     return parsed.success
       ? (parsed.data.agent.preChatForm?.fields ?? [])
       : null;
