@@ -51,6 +51,14 @@ export const ingestionJobStatusEnum = pgEnum("ingestion_job_status", [
   "failed",
 ]);
 
+/**
+ * The database clock (UTC, like the timestamps written from JS). A source's
+ * updatedAt and a failed job's completedAt are compared to tell whether a
+ * failed refresh is still the source's latest outcome, so both come from this
+ * one clock, never from the clocks of different API and worker machines.
+ */
+export const dbClockUtc = (): SQL => sql`(now() AT TIME ZONE 'utc')`;
+
 export const dataSource = pgTable(
   "data_source",
   {
@@ -74,9 +82,7 @@ export const dataSource = pgTable(
     syncSchedule: text(),
     metadata: jsonb().$type<Record<string, unknown>>(),
     createdAt: timestamp().notNull().defaultNow(),
-    updatedAt: timestamp()
-      .notNull()
-      .$onUpdate(() => new Date()),
+    updatedAt: timestamp().notNull().$onUpdate(dbClockUtc),
   },
   (t) => [
     index("data_source_workspace_agent_idx").on(t.workspaceId, t.agentId),

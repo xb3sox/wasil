@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, ne, sql } from "@workspace/db";
 import {
   aiCostEvent,
   dataSource,
+  dbClockUtc,
   documentChunk,
   ingestionJob,
 } from "@workspace/db/schema";
@@ -983,7 +984,9 @@ async function markFailed(
         .set({
           status: canRetry ? "queued" : "failed",
           errorMessage,
-          completedAt: canRetry ? null : new Date(),
+          // The database clock, like the source's updatedAt it is compared
+          // with (see isRefreshFailed).
+          completedAt: canRetry ? null : dbClockUtc(),
           heartbeatAt: null,
           nextAttemptAt: canRetry
             ? new Date(Date.now() + retryDelayMs(job.attempts))
