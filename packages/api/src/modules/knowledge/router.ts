@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import * as z from "zod";
 
-import { and, desc, eq, inArray } from "@workspace/db";
+import { and, desc, eq, inArray, sql } from "@workspace/db";
 import { dataSource, documentChunk, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import {
@@ -31,11 +31,17 @@ import {
   resolveWorkspaceEntitlements,
 } from "../billing/entitlements";
 import { assertAgentInWorkspace } from "../chat/service";
-import { crawlWebsite } from "./crawler";
+import { canonicalizeUrl, resolveCrawlSeed } from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
 import { publicFailureReason, withPublicReason } from "./failure-reason";
-import { ingestInlineKnowledgeSource, processSourceIngestion } from "./indexer";
+import {
+  ingestInlineKnowledgeSource,
+  isCrawlSource,
+  processSourceIngestion,
+} from "./indexer";
 import { createPgVectorStore } from "./vector-store";
+
+import type { SelectDataSource } from "@workspace/db/schema";
 
 const supportedUploadContentTypes = z.enum(KNOWLEDGE_UPLOAD_TYPES);
 
@@ -89,6 +95,247 @@ function sanitizeFilename(filename: string): string {
   return filename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
 }
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * A ready source whose latest run failed, and that nothing has changed since
+ * (a purge, an edit, any write): it still serves its previous reading, and
+ * the person should know. A failed run of a ready source never writes the
+ * source row, so any later write moves updatedAt past the run's end. A source
+ * with no chunks serves nothing, so it is never flagged (the warning says the
+ * agent still answers from the previous reading).
+ */
+export function isRefreshFailed(
+  source: { status: string; updatedAt: Date; totalChunks: number },
+  job: { status: string; completedAt: Date | null } | undefined,
+): boolean {
+  return (
+    source.status === "ready" &&
+    source.totalChunks > 0 &&
+    job?.status === "failed" &&
+    job.completedAt !== null &&
+    job.completedAt.getTime() >= source.updatedAt.getTime()
+  );
+}
+
+/** The reason each failed source failed, read from its latest failed job. */
+async function lastFailureReasons(
+  workspaceId: string,
+  sources: readonly Pick<SelectDataSource, "id" | "status">[],
+): Promise<Map<string, string>> {
+  const failedIds = sources
+    .filter((source) => source.status === "failed")
+    .map((source) => source.id);
+  const lastErrors = new Map<string, string>();
+  if (failedIds.length === 0) return lastErrors;
+  const failedJobs = await db
+    .select({
+      sourceId: ingestionJob.sourceId,
+      errorMessage: ingestionJob.errorMessage,
+    })
+    .from(ingestionJob)
+    .where(
+      and(
+        eq(ingestionJob.workspaceId, workspaceId),
+        inArray(ingestionJob.sourceId, failedIds),
+        eq(ingestionJob.status, "failed"),
+      ),
+    )
+    .orderBy(desc(ingestionJob.createdAt));
+  for (const job of failedJobs) {
+    const reason = publicFailureReason(job.errorMessage);
+    if (reason && !lastErrors.has(job.sourceId)) {
+      lastErrors.set(job.sourceId, reason);
+    }
+  }
+  return lastErrors;
+}
+
+/**
+ * Queues the source for the worker: crawling, parsing and embedding never run
+ * inside the request. The source row is locked so two requests cannot both
+ * queue it. A ready source keeps serving its chunks until the new run
+ * replaces them; any other shows as pending until the worker picks it up.
+ */
+async function queueSourceIngestion(
+  tx: Transaction,
+  input: {
+    workspaceId: string;
+    agentId: string;
+    sourceId: string;
+    metadataPatch?: Record<string, unknown>;
+    syncSchedule?: "manual" | "hourly" | "daily" | "weekly";
+    /** Answer with the run already queued or running instead of 409. */
+    joinActive?: boolean;
+  },
+): Promise<{ jobId: string; sourceId: string; joined: boolean }> {
+  const [source] = await tx
+    .select()
+    .from(dataSource)
+    .where(
+      and(
+        eq(dataSource.id, input.sourceId),
+        eq(dataSource.workspaceId, input.workspaceId),
+        eq(dataSource.agentId, input.agentId),
+      ),
+    )
+    .for("update");
+
+  if (!source) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Source not found",
+    });
+  }
+
+  const [activeJob] = await tx
+    .select({ id: ingestionJob.id })
+    .from(ingestionJob)
+    .where(
+      and(
+        eq(ingestionJob.sourceId, source.id),
+        inArray(ingestionJob.status, ["queued", "processing"]),
+      ),
+    )
+    .limit(1);
+
+  if (activeJob && input.joinActive) {
+    return { jobId: activeJob.id, sourceId: source.id, joined: true };
+  }
+  if (source.status === "indexing" || activeJob) {
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "knowledge.already_indexing",
+      message: "Source already has an active ingestion job",
+    });
+  }
+
+  const [job] = await tx
+    .insert(ingestionJob)
+    .values({
+      workspaceId: input.workspaceId,
+      sourceId: source.id,
+      idempotencyKey: `${source.id}:${source.contentHash}`,
+      status: "queued",
+      attempts: 0,
+    })
+    .returning({ id: ingestionJob.id });
+  if (!job) throw new Error("Ingestion job was not created");
+
+  await tx
+    .update(dataSource)
+    .set({
+      status: source.status === "ready" ? "ready" : "pending",
+      ...(input.metadataPatch
+        ? { metadata: { ...source.metadata, ...input.metadataPatch } }
+        : {}),
+      ...(input.syncSchedule ? { syncSchedule: input.syncSchedule } : {}),
+    })
+    .where(eq(dataSource.id, source.id));
+
+  return { jobId: job.id, sourceId: source.id, joined: false };
+}
+
+/** The run queued or running for a source, if any. */
+async function activeJobId(sourceId: string): Promise<string | undefined> {
+  const [active] = await db
+    .select({ id: ingestionJob.id })
+    .from(ingestionJob)
+    .where(
+      and(
+        eq(ingestionJob.sourceId, sourceId),
+        inArray(ingestionJob.status, ["queued", "processing"]),
+      ),
+    )
+    .limit(1);
+  return active?.id;
+}
+
+/** Queues an existing file or website source for the worker. */
+async function queueExistingSource(input: {
+  workspaceId: string;
+  agentId: string;
+  sourceId: string;
+  userId: string;
+  auditMeta: ReturnType<typeof extractRequestAuditMeta>;
+  /** Answer with the run already queued or running, before any new-work check. */
+  joinActive?: boolean;
+  /** Spend cap checked only when a new (billable) run is queued. */
+  spendCapChannel?: string;
+}) {
+  const [source] = await db
+    .select()
+    .from(dataSource)
+    .where(
+      and(
+        eq(dataSource.id, input.sourceId),
+        eq(dataSource.workspaceId, input.workspaceId),
+        eq(dataSource.agentId, input.agentId),
+      ),
+    )
+    .limit(1);
+
+  if (!source) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Source not found",
+    });
+  }
+
+  // A retried request waits on the run it already started: nothing that only
+  // guards new work (spend cap) may turn it away.
+  const running = input.joinActive ? await activeJobId(source.id) : undefined;
+  if (running) {
+    return { jobId: running, sourceId: source.id, status: "queued" as const };
+  }
+
+  if (input.spendCapChannel && isEmbeddingLive()) {
+    await assertWorkspaceSpendCap({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      channel: input.spendCapChannel,
+    });
+  }
+
+  // Text and Q&A are only kept as chunks: the worker has nothing to re-read.
+  if (!source.storagePath && !isCrawlSource(source)) {
+    throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+      code: "knowledge.resync_content_required",
+      message: "Content or storage path is required to resync",
+    });
+  }
+
+  const queued = await db.transaction(async (tx) => {
+    const result = await queueSourceIngestion(tx, {
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      sourceId: source.id,
+      joinActive: input.joinActive,
+    });
+    if (!result.joined) {
+      await recordAuditEvent(
+        {
+          workspaceId: input.workspaceId,
+          actorType: "user",
+          actorId: input.userId,
+          action: "knowledge.job_enqueued",
+          resourceType: "data_source",
+          resourceId: source.id,
+          ...input.auditMeta,
+          diff: { jobId: result.jobId },
+        },
+        tx,
+      );
+    }
+    return result;
+  });
+
+  return {
+    jobId: queued.jobId,
+    sourceId: queued.sourceId,
+    status: "queued" as const,
+  };
+}
+
 export const knowledgeRouter = new Hono()
   .use(enforceAuth, enforceVerifiedUserOnWrites)
   .get(
@@ -101,6 +348,28 @@ export const knowledgeRouter = new Hono()
       const workspaceId = c.req.param("id") ?? "";
       const agentId = c.req.param("agentId") ?? "";
       await assertAgentInWorkspace(workspaceId, agentId);
+
+      // A ready source being read again keeps status "ready" while the new
+      // run is queued, and after it fails: latestJob says how that run is
+      // going (or how it ended). Jobs are read before sources: a job seen
+      // completed was committed with its source, so the source read after it
+      // is never older.
+      const latestJobs = await db
+        .selectDistinctOn([ingestionJob.sourceId], {
+          sourceId: ingestionJob.sourceId,
+          status: ingestionJob.status,
+          errorMessage: ingestionJob.errorMessage,
+          completedAt: ingestionJob.completedAt,
+        })
+        .from(ingestionJob)
+        .innerJoin(dataSource, eq(dataSource.id, ingestionJob.sourceId))
+        .where(
+          and(
+            eq(ingestionJob.workspaceId, workspaceId),
+            eq(dataSource.agentId, agentId),
+          ),
+        )
+        .orderBy(ingestionJob.sourceId, desc(ingestionJob.createdAt));
 
       const sources = await db
         .select()
@@ -115,38 +384,119 @@ export const knowledgeRouter = new Hono()
 
       // The reason a source failed lives on its latest failed job. It is only
       // read for failed sources, so a healthy list costs no extra query.
-      const failedIds = sources
-        .filter((source) => source.status === "failed")
-        .map((source) => source.id);
-      const lastErrors = new Map<string, string>();
-      if (failedIds.length > 0) {
-        const failedJobs = await db
-          .select({
-            sourceId: ingestionJob.sourceId,
-            errorMessage: ingestionJob.errorMessage,
-          })
-          .from(ingestionJob)
-          .where(
-            and(
-              eq(ingestionJob.workspaceId, workspaceId),
-              inArray(ingestionJob.sourceId, failedIds),
-              eq(ingestionJob.status, "failed"),
-            ),
-          )
-          .orderBy(desc(ingestionJob.createdAt));
-        for (const job of failedJobs) {
-          const reason = publicFailureReason(job.errorMessage);
-          if (reason && !lastErrors.has(job.sourceId)) {
-            lastErrors.set(job.sourceId, reason);
-          }
-        }
-      }
+      const lastErrors = await lastFailureReasons(workspaceId, sources);
+      const latest = new Map(latestJobs.map((job) => [job.sourceId, job]));
 
       return c.json({
-        sources: sources.map((source) => ({
-          ...source,
-          lastError: lastErrors.get(source.id) ?? null,
-        })),
+        sources: sources.map((source) => {
+          const job = latest.get(source.id);
+          return {
+            ...source,
+            lastError: lastErrors.get(source.id) ?? null,
+            latestJob: job
+              ? {
+                  status: job.status,
+                  error:
+                    job.status === "failed"
+                      ? publicFailureReason(job.errorMessage)
+                      : null,
+                }
+              : null,
+            refreshFailed: isRefreshFailed(source, job),
+          };
+        }),
+      });
+    },
+  )
+  .get(
+    "/:sourceId",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const sourceId = c.req.param("sourceId") ?? "";
+      // A caller waiting on the run it queued names that job; otherwise the
+      // latest job is returned.
+      const jobId = c.req.query("jobId");
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      // The job is read before the source: a job seen completed was committed
+      // together with its source, so the source read after it is never older.
+      const [job] = await db
+        .select({
+          id: ingestionJob.id,
+          status: ingestionJob.status,
+          errorMessage: ingestionJob.errorMessage,
+        })
+        .from(ingestionJob)
+        .innerJoin(dataSource, eq(dataSource.id, ingestionJob.sourceId))
+        .where(
+          and(
+            eq(ingestionJob.workspaceId, workspaceId),
+            eq(ingestionJob.sourceId, sourceId),
+            eq(dataSource.agentId, agentId),
+            jobId ? eq(ingestionJob.id, jobId) : undefined,
+          ),
+        )
+        .orderBy(desc(ingestionJob.createdAt))
+        .limit(1);
+
+      const [source] = await db
+        .select()
+        .from(dataSource)
+        .where(
+          and(
+            eq(dataSource.id, sourceId),
+            eq(dataSource.workspaceId, workspaceId),
+            eq(dataSource.agentId, agentId),
+          ),
+        )
+        .limit(1);
+
+      if (!source) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Source not found",
+        });
+      }
+
+      // A newer run of the same source has started since the asked-for job:
+      // the source may show that run's reading, not this job's result. Read
+      // after the source, so a run that changed the source read above is
+      // always seen here.
+      const [latest] =
+        jobId && job
+          ? await db
+              .select({ id: ingestionJob.id })
+              .from(ingestionJob)
+              .where(
+                and(
+                  eq(ingestionJob.workspaceId, workspaceId),
+                  eq(ingestionJob.sourceId, sourceId),
+                ),
+              )
+              .orderBy(desc(ingestionJob.createdAt))
+              .limit(1)
+          : [];
+      const superseded = Boolean(job && latest && latest.id !== job.id);
+
+      const lastErrors = await lastFailureReasons(workspaceId, [source]);
+      return c.json({
+        source: { ...source, lastError: lastErrors.get(source.id) ?? null },
+        job: job
+          ? {
+              id: job.id,
+              status: job.status,
+              error:
+                job.status === "failed"
+                  ? publicFailureReason(job.errorMessage)
+                  : null,
+            }
+          : null,
+        superseded,
       });
     },
   )
@@ -309,6 +659,30 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+
+      // The same site asked for again while it is being read answers with
+      // that reading, before any check that only guards new work (a retried
+      // request must get its run back, not a 402).
+      const requestedSeed = canonicalizeUrl(body.url);
+      const [sameSite] = await db
+        .select({ id: dataSource.id })
+        .from(dataSource)
+        .where(
+          and(
+            eq(dataSource.workspaceId, workspaceId),
+            eq(dataSource.agentId, agentId),
+            sql`${dataSource.metadata}->>'seedUrl' = ${requestedSeed}`,
+          ),
+        )
+        .limit(1);
+      const running = sameSite ? await activeJobId(sameSite.id) : undefined;
+      if (sameSite && running) {
+        return c.json(
+          { jobId: running, sourceId: sameSite.id, status: "queued" as const },
+          202,
+        );
+      }
+
       if (isEmbeddingLive()) {
         await assertWorkspaceSpendCap({
           workspaceId,
@@ -317,105 +691,105 @@ export const knowledgeRouter = new Hono()
         });
       }
 
-      const [{ limits }, existingSources] = await Promise.all([
-        resolveWorkspaceEntitlements(workspaceId),
-        db
-          .select({ id: dataSource.id })
+      // Fail fast with 402 if workspace storage is already at/above quota.
+      await assertWorkspaceStorageQuota(workspaceId, 1);
+
+      // Blocked or unknown addresses are refused now; the worker reads the
+      // site (and checks every page again) after this request has answered.
+      const seed = await resolveCrawlSeed(body.url);
+
+      const { limits } = await resolveWorkspaceEntitlements(workspaceId);
+      const crawlMetadata = {
+        seedUrl: seed.seedUrl,
+        // The crawler canonicalizes what it fetches; it gets the address as
+        // asked for, like a crawl run inside the request did.
+        requestUrl: body.url,
+        origin: seed.origin,
+        maxDepth: body.maxDepth,
+        // What was asked for; the worker caps it with the plan's page limit
+        // at the time it reads (a plan can change while the job waits).
+        maxPages: body.maxPages,
+      };
+
+      const queued = await db.transaction(async (tx) => {
+        // One source-adding request per agent at a time, so parallel requests
+        // cannot both pass the source limit or add the same site twice.
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-sources:${agentId}`}))`,
+        );
+        const existingSources = await tx
+          .select({
+            id: dataSource.id,
+            seedUrl: sql<string | null>`${dataSource.metadata}->>'seedUrl'`,
+          })
           .from(dataSource)
           .where(
             and(
               eq(dataSource.workspaceId, workspaceId),
               eq(dataSource.agentId, agentId),
             ),
-          ),
-      ]);
+          );
 
-      if (existingSources.length >= limits.maxSourcesPerAgent) {
-        throw new HttpException(HttpStatusCode.BAD_REQUEST, {
-          code: "knowledge.source_limit_reached",
-          message: `Maximum ${limits.maxSourcesPerAgent} sources per agent for current plan`,
-        });
-      }
-
-      // Fail fast with 402 if workspace storage is already at/above quota before crawling
-      await assertWorkspaceStorageQuota(workspaceId, 1);
-
-      const effectiveMaxPages = Math.min(body.maxPages, limits.maxCrawlPages);
-
-      const crawlResult = await crawlWebsite({
-        seedUrl: body.url,
-        maxDepth: body.maxDepth,
-        maxPages: effectiveMaxPages,
-      });
-
-      if (crawlResult.pages.length === 0) {
-        throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
-          code: "knowledge.crawl_empty",
-          message: "No crawlable text content extracted from target URL",
-        });
-      }
-
-      const combinedMarkdown = crawlResult.pages
-        .map(
-          (page) =>
-            `# ${page.title}\nSource: ${page.url}\n\n${page.textContent}`,
-        )
-        .join("\n\n---\n\n");
-
-      await assertWorkspaceStorageQuota(
-        workspaceId,
-        Buffer.byteLength(combinedMarkdown, "utf8"),
-      );
-
-      const { sourceId, jobId, outcome } = await ingestInlineKnowledgeSource({
-        workspaceId,
-        agentId,
-        type: "url",
-        name: crawlResult.seedUrl.slice(0, 255),
-        contentType: "text/markdown",
-        content: combinedMarkdown,
-        syncSchedule: body.syncSchedule,
-        extraMetadata: {
-          seedUrl: crawlResult.seedUrl,
-          origin: crawlResult.origin,
-          pagesCount: crawlResult.pages.length,
-          maxDepth: body.maxDepth,
-        },
-        deleteOnFailure: true,
-        maxSourcesLimit: limits.maxSourcesPerAgent,
-      });
-
-      if (outcome.status === "ready") {
-        await recordAuditEvent({
+        // Reading the same site again refreshes its source instead of adding
+        // a second copy (a failed reading stays listed until it is retried).
+        let sourceId = existingSources.find(
+          (source) => source.seedUrl === seed.seedUrl,
+        )?.id;
+        if (!sourceId) {
+          if (existingSources.length >= limits.maxSourcesPerAgent) {
+            throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+              code: "knowledge.source_limit_reached",
+              message: `Maximum ${limits.maxSourcesPerAgent} sources per agent for current plan`,
+            });
+          }
+          sourceId = generateId();
+          await tx.insert(dataSource).values({
+            id: sourceId,
+            workspaceId,
+            agentId,
+            type: "url",
+            name: seed.seedUrl.slice(0, 255),
+            status: "pending",
+            contentHash: createHash("sha256")
+              .update(`${workspaceId}:${sourceId}:${seed.seedUrl}`)
+              .digest("hex"),
+            metadata: { contentType: "text/markdown", ...crawlMetadata },
+          });
+        }
+        const result = await queueSourceIngestion(tx, {
           workspaceId,
-          actorType: "user",
-          actorId: userId,
-          action: "knowledge.website_crawled",
-          resourceType: "data_source",
-          resourceId: sourceId,
-          ...extractRequestAuditMeta(c),
-          diff: {
-            seedUrl: crawlResult.seedUrl,
-            pagesCount: crawlResult.pages.length,
-            totalChunks: outcome.totalChunks,
-          },
+          agentId,
+          sourceId,
+          metadataPatch: crawlMetadata,
+          syncSchedule: body.syncSchedule,
+          // A run that started meanwhile (another request) is joined too.
+          joinActive: true,
         });
-      }
+        if (!result.joined) {
+          await recordAuditEvent(
+            {
+              workspaceId,
+              actorType: "user",
+              actorId: userId,
+              action: "knowledge.job_enqueued",
+              resourceType: "data_source",
+              resourceId: result.sourceId,
+              ...extractRequestAuditMeta(c),
+              diff: { jobId: result.jobId, seedUrl: seed.seedUrl },
+            },
+            tx,
+          );
+        }
+        return result;
+      });
 
-      const firstPage = crawlResult.pages[0];
       return c.json(
         {
-          jobId,
-          pagesCount: crawlResult.pages.length,
-          skippedCount: crawlResult.skippedCount,
-          // The crawler falls back to the URL when a page has no <title>.
-          siteTitle:
-            firstPage && !/^https?:\/\//i.test(firstPage.title)
-              ? firstPage.title.slice(0, 200)
-              : null,
-          ...withPublicReason(outcome),
+          jobId: queued.jobId,
+          sourceId: queued.sourceId,
+          status: "queued" as const,
         },
-        outcome.status === "ready" ? 201 : 422,
+        202,
       );
     },
   )
@@ -467,86 +841,16 @@ export const knowledgeRouter = new Hono()
       const userId = c.var.user.id;
 
       await assertAgentInWorkspace(workspaceId, agentId);
-      if (isEmbeddingLive()) {
-        await assertWorkspaceSpendCap({
-          workspaceId,
-          agentId,
-          channel: "knowledge_process",
-        });
-      }
-
-      const [source] = await db
-        .select()
-        .from(dataSource)
-        .where(
-          and(
-            eq(dataSource.id, sourceId),
-            eq(dataSource.workspaceId, workspaceId),
-            eq(dataSource.agentId, agentId),
-          ),
-        )
-        .limit(1);
-
-      if (!source) {
-        throw new HttpException(HttpStatusCode.NOT_FOUND, {
-          code: "error.not_found",
-          message: "Source not found",
-        });
-      }
-
-      const [activeJob] = await db
-        .select({ id: ingestionJob.id })
-        .from(ingestionJob)
-        .where(
-          and(
-            eq(ingestionJob.sourceId, source.id),
-            inArray(ingestionJob.status, ["queued", "processing"]),
-          ),
-        )
-        .limit(1);
-
-      if (source.status === "indexing" || activeJob) {
-        throw new HttpException(HttpStatusCode.CONFLICT, {
-          code: "knowledge.already_indexing",
-          message: "Source already has an active ingestion job",
-        });
-      }
-
-      const [queuedJob] = await db.transaction(async (tx) => {
-        const rows = await tx
-          .insert(ingestionJob)
-          .values({
-            workspaceId,
-            sourceId: source.id,
-            idempotencyKey: `${source.id}:${source.contentHash}:${Date.now()}`,
-            status: "queued",
-            attempts: 0,
-          })
-          .returning();
-
-        await recordAuditEvent(
-          {
-            workspaceId,
-            actorType: "user",
-            actorId: userId,
-            action: "knowledge.job_enqueued",
-            resourceType: "data_source",
-            resourceId: source.id,
-            ...extractRequestAuditMeta(c),
-            diff: { jobId: rows[0]?.id },
-          },
-          tx,
-        );
-
-        return rows;
-      });
 
       return c.json(
-        {
-          jobId: queuedJob?.id,
-          sourceId: source.id,
-          status: "queued" as const,
-        },
+        await queueExistingSource({
+          workspaceId,
+          agentId,
+          sourceId,
+          userId,
+          auditMeta: extractRequestAuditMeta(c),
+          spendCapChannel: "knowledge_process",
+        }),
         202,
       );
     },
@@ -804,39 +1108,16 @@ export const knowledgeRouter = new Hono()
         );
       }
 
-      if (!source.storagePath) {
-        throw new HttpException(HttpStatusCode.BAD_REQUEST, {
-          code: "knowledge.resync_content_required",
-          message: "Content or storage path is required to resync",
-        });
-      }
-
-      const [job] = await db
-        .insert(ingestionJob)
-        .values({
-          workspaceId,
-          sourceId: source.id,
-          idempotencyKey: `${source.id}:${source.contentHash}:${Date.now()}`,
-          status: "processing",
-          attempts: 1,
-          startedAt: new Date(),
-        })
-        .returning();
-
-      const outcome = await processSourceIngestion({
-        workspaceId,
-        sourceId: source.id,
-        jobId: job?.id,
-        retryOnFailure: false,
-      });
-
+      // A stored file or a website is read again by the worker.
       return c.json(
-        {
-          jobId: job?.id,
-          unchanged: outcome.deduplicated,
-          ...withPublicReason(outcome),
-        },
-        outcome.status === "ready" ? 200 : 422,
+        await queueExistingSource({
+          workspaceId,
+          agentId,
+          sourceId: source.id,
+          userId,
+          auditMeta: extractRequestAuditMeta(c),
+        }),
+        202,
       );
     },
   )
@@ -853,76 +1134,19 @@ export const knowledgeRouter = new Hono()
       const sourceId = c.req.param("sourceId") ?? "";
 
       await assertAgentInWorkspace(workspaceId, agentId);
-      if (isEmbeddingLive()) {
-        await assertWorkspaceSpendCap({
-          workspaceId,
-          agentId,
-          channel: "knowledge_process",
-        });
-      }
-
-      const [source] = await db
-        .select()
-        .from(dataSource)
-        .where(
-          and(
-            eq(dataSource.id, sourceId),
-            eq(dataSource.workspaceId, workspaceId),
-            eq(dataSource.agentId, agentId),
-          ),
-        )
-        .limit(1);
-
-      if (!source) {
-        throw new HttpException(HttpStatusCode.NOT_FOUND, {
-          code: "error.not_found",
-          message: "Source not found",
-        });
-      }
-
-      const [activeJob] = await db
-        .select({ id: ingestionJob.id })
-        .from(ingestionJob)
-        .where(
-          and(
-            eq(ingestionJob.sourceId, source.id),
-            inArray(ingestionJob.status, ["queued", "processing"]),
-          ),
-        )
-        .limit(1);
-
-      if (source.status === "indexing" || activeJob) {
-        throw new HttpException(HttpStatusCode.CONFLICT, {
-          code: "knowledge.already_indexing",
-          message: "Source is already indexing",
-        });
-      }
-
-      const [job] = await db
-        .insert(ingestionJob)
-        .values({
-          workspaceId,
-          sourceId: source.id,
-          idempotencyKey: `${source.id}:${source.contentHash}`,
-          status: "processing",
-          attempts: 1,
-          startedAt: new Date(),
-        })
-        .returning();
-
-      const outcome = await processSourceIngestion({
-        workspaceId,
-        sourceId: source.id,
-        jobId: job?.id,
-        retryOnFailure: false,
-      });
 
       return c.json(
-        {
-          jobId: job?.id,
-          ...withPublicReason(outcome),
-        },
-        outcome.status === "ready" ? 200 : 422,
+        await queueExistingSource({
+          workspaceId,
+          agentId,
+          sourceId,
+          userId: c.var.user.id,
+          auditMeta: extractRequestAuditMeta(c),
+          // A retry while the run is still queued waits on that run.
+          joinActive: true,
+          spendCapChannel: "knowledge_process",
+        }),
+        202,
       );
     },
   )

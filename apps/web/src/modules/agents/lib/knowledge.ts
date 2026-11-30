@@ -80,12 +80,42 @@ export function sourceStatus(status: string): SourceStatus {
   return "processing";
 }
 
+/**
+ * A ready source whose latest run (a refresh) failed. It still serves its
+ * previous content, so it stays "ready", but the person should know and be
+ * able to try again. The server decides (`refreshFailed`: nothing changed
+ * the source since that run); the reason is the run's public sentence, or "".
+ */
+export function lastRefreshFailure(source: {
+  refreshFailed?: boolean;
+  latestJob?: { status: string; error: string | null } | null;
+}): { reason: string } | null {
+  return source.refreshFailed === true
+    ? { reason: source.latestJob?.error ?? "" }
+    : null;
+}
+
 /** A source still "processing" after this long is treated as stuck, not live. */
 export const STALE_PROCESSING_MS = 30 * 60_000;
 
 export interface PollableSource {
   status: string;
   updatedAt: string;
+  latestJob?: { status: string } | null;
+}
+
+/**
+ * Work is under way: the source is processing (and not stalled), or a ready
+ * source is being read again (it stays "ready" while its new run waits).
+ */
+function isRunning(source: PollableSource, now: number): boolean {
+  if (sourceStatus(source.status) === "processing") {
+    return !isStalled(source, now);
+  }
+  const job = source.latestJob?.status;
+  return (
+    source.status === "ready" && (job === "queued" || job === "processing")
+  );
 }
 
 export function isStalled(source: PollableSource, now: number): boolean {
@@ -108,10 +138,7 @@ export function nextPollDelay(
   attempt: number,
   now: number = Date.now(),
 ): number | false {
-  const active = sources?.some(
-    (source) =>
-      sourceStatus(source.status) === "processing" && !isStalled(source, now),
-  );
+  const active = sources?.some((source) => isRunning(source, now));
   if (!active) return false;
   const index = Math.min(Math.max(attempt, 0), POLL_DELAYS_MS.length - 1);
   return POLL_DELAYS_MS[index] ?? 30_000;
@@ -123,10 +150,7 @@ export function processingKey(
   now: number = Date.now(),
 ): string {
   return (sources ?? [])
-    .filter(
-      (source) =>
-        sourceStatus(source.status) === "processing" && !isStalled(source, now),
-    )
+    .filter((source) => isRunning(source, now))
     .map((source) => source.id)
     .join(",");
 }
@@ -221,9 +245,23 @@ export type ReasonKey =
   | "noText"
   | "tooLarge"
   | "timeout"
+  | "crawlEmpty"
+  | "siteNotFound"
+  | "siteTimeout"
+  | "siteBlocked"
+  | "siteUnreadable"
+  | "storageQuota"
+  | "spendCap"
   | "generic";
 
 const REASONS: readonly (readonly [RegExp, ReasonKey])[] = [
+  [/^No crawlable text content/, "crawlEmpty"],
+  [/^Website address could not be found$/, "siteNotFound"],
+  [/^Website did not respond in time$/, "siteTimeout"],
+  [/^Website address is not allowed$/, "siteBlocked"],
+  [/^Website could not be read$/, "siteUnreadable"],
+  [/^Workspace storage quota exceeded$/, "storageQuota"],
+  [/^Workspace monthly AI spend limit reached$/, "spendCap"],
   [/Invalid JSON document/, "invalidJson"],
   [/Invalid Q&A JSON format/, "invalidQa"],
   [/Invalid PDF signature/, "invalidPdf"],

@@ -33,7 +33,7 @@ export interface RobotsRules {
   allow: string[];
 }
 
-function canonicalizeUrl(rawUrl: string): string {
+export function canonicalizeUrl(rawUrl: string): string {
   const parsed = new URL(rawUrl);
   parsed.hash = "";
   if (parsed.pathname.length > 1 && parsed.pathname.endsWith("/")) {
@@ -262,11 +262,32 @@ async function fetchRobotsRules(
   }
 }
 
+/**
+ * Validates a seed URL (public host, allowed scheme) and returns it in the
+ * canonical form the crawl stores, without fetching anything.
+ */
+export async function resolveCrawlSeed(
+  seedUrl: string,
+  deps: Pick<SafeHttpDeps, "resolveDns"> = {},
+): Promise<{ seedUrl: string; origin: string }> {
+  const validated = await resolveAndValidatePublicUrl(
+    seedUrl,
+    {},
+    { resolveDns: deps.resolveDns },
+  );
+  return {
+    seedUrl: canonicalizeUrl(validated.url.toString()),
+    origin: validated.url.origin,
+  };
+}
+
 export async function crawlWebsite(
   input: {
     seedUrl: string;
     maxDepth?: number;
     maxPages?: number;
+    /** Aborted when the attempt is abandoned: no further pages are fetched. */
+    signal?: AbortSignal;
   },
   deps: SafeHttpDeps = {},
 ): Promise<CrawlWebsiteResult> {
@@ -296,6 +317,7 @@ export async function crawlWebsite(
   let skippedCount = 0;
 
   while (queue.length > 0 && pages.length < maxPages) {
+    input.signal?.throwIfAborted();
     const next = queue.shift();
     if (!next) break;
 

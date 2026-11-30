@@ -30,7 +30,7 @@ import {
 import {
   deleteSource,
   fetchSources,
-  processSource,
+  requestProcessing,
   sourcesKey,
 } from "../lib/knowledge-api";
 import { isActive } from "../lib/upload-queue";
@@ -107,7 +107,7 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
   const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set());
   const retry = useMutation({
     mutationFn: (source: KnowledgeSource) =>
-      processSource(orgId, agentId, source.id),
+      requestProcessing(orgId, agentId, source.id),
     onMutate: (source) => setRetrying((ids) => new Set(ids).add(source.id)),
     onSuccess: () =>
       toast.add({ title: t("agents.sources.list.retried"), type: "success" }),

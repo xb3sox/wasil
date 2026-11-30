@@ -164,6 +164,28 @@ export interface StoredWebsiteSource {
   errorMessage: string | null;
 }
 
+/**
+ * Where a stored website reading stands. A ready site being read again keeps
+ * status "ready" while the new run is queued and after it fails, so its latest
+ * job decides; a failed run only counts while the server says nothing has
+ * changed the source since (`refreshFailed`).
+ */
+export function websiteReadingState(source: {
+  status: string;
+  lastError?: string | null;
+  latestJob?: { status: string; error: string | null } | null;
+  refreshFailed?: boolean;
+}): { status: string; error: string | null } {
+  const job = source.latestJob;
+  if (job?.status === "queued" || job?.status === "processing") {
+    return { status: "pending", error: null };
+  }
+  if (source.refreshFailed) {
+    return { status: "failed", error: job?.error ?? null };
+  }
+  return { status: source.status, error: source.lastError ?? null };
+}
+
 export type CrawlAction =
   | { type: "queue"; key: string }
   | { type: "start"; key: string }

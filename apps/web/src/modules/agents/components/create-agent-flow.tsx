@@ -38,6 +38,7 @@ import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { useApiErrorText } from "../hooks/use-api-error-text";
+import { useReasonText } from "../hooks/use-reason-text";
 import { ApiError, toApiError } from "../lib/api-error";
 import {
   CRAWL_READ_AGAIN_AFTER_MS,
@@ -52,8 +53,10 @@ import {
   nameFromHostname,
   normalizeWebsiteUrl,
   parseFlowParams,
+  websiteReadingState,
 } from "../lib/create-flow";
 import { flowAgentSchema } from "../lib/flow-agent";
+import { crawlWebsite } from "../lib/knowledge-api";
 import { AgentSettingsSheet } from "./agent-settings-sheet";
 import { LanguageField } from "./language-field";
 import { PlaygroundView } from "./playground-view";
@@ -69,12 +72,6 @@ import type { UseQueryResult } from "@tanstack/react-query";
 
 const createdAgentSchema = z.object({ agent: z.object({ id: z.string() }) });
 
-const crawlResultSchema = z.object({
-  pagesCount: z.number(),
-  skippedCount: z.number(),
-  siteTitle: z.string().nullable().optional(),
-});
-
 const flowSourcesSchema = z.object({
   sources: z.array(
     z.object({
@@ -82,6 +79,12 @@ const flowSourcesSchema = z.object({
       status: z.string(),
       createdAt: z.string(),
       metadata: z.record(z.string(), z.unknown()).nullable(),
+      lastError: z.string().nullable().optional(),
+      latestJob: z
+        .object({ status: z.string(), error: z.string().nullable() })
+        .nullable()
+        .optional(),
+      refreshFailed: z.boolean().optional(),
     }),
   ),
 });
@@ -116,6 +119,7 @@ export function CreateAgentFlow() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef<FlowStep>(params.step);
   const errorText = useApiErrorText();
+  const reasonText = useReasonText();
 
   const goTo = useCallback(
     (next: Partial<FlowParams>, mode: "push" | "replace" = "push") => {
@@ -163,23 +167,30 @@ export function CreateAgentFlow() {
     [orgId, queryClient],
   );
 
+  // The worker reads the site; this page only waits. Leaving the page stops
+  // the waiting (a refresh rebuilds the state from the stored source).
+  const waiting = useRef<AbortController | null>(null);
+  useEffect(() => () => waiting.current?.abort(), []);
+
   const readWebsite = useCallback(
     async (agentId: string, url: string) => {
       const key = crawlKey(agentId, url);
       dispatch({ type: "queue", key });
       dispatch({ type: "start", key });
+      waiting.current?.abort();
+      const run = new AbortController();
+      waiting.current = run;
       try {
-        const res = await fetch(
-          `/api/organizations/${orgId}/agents/${agentId}/sources/crawl`,
-          {
-            method: "POST",
-            credentials: "include",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ url }),
-          },
-        );
-        if (!res.ok) throw await toApiError(res);
-        const result = crawlResultSchema.parse(await res.json());
+        // The API queues the reading; this waits until the worker is done.
+        const result = await crawlWebsite(orgId, agentId, url, run.signal);
+        if (result.superseded) {
+          // A newer reading of this site took over: no counts or title of its
+          // own. Back to idle, so the status is rebuilt from the stored source
+          // (as after a refresh), and the agent is not renamed from it.
+          dispatch({ type: "reset" });
+          await invalidateAgent(agentId);
+          return;
+        }
         dispatch({
           type: "succeed",
           key,
@@ -203,11 +214,18 @@ export function CreateAgentFlow() {
           }).catch(() => undefined);
         }
       } catch (error) {
-        dispatch({ type: "fail", key, reason: errorText(error) });
+        if (run.signal.aborted) return;
+        // A 422 without a code is the worker's reason for a failed reading;
+        // coded failures (blocked address, quota) are mapped.
+        const reason =
+          error instanceof ApiError && error.status === 422 && !error.code
+            ? reasonText(error.message)
+            : errorText(error);
+        dispatch({ type: "fail", key, reason });
       }
       await invalidateAgent(agentId);
     },
-    [errorText, invalidateAgent, orgId],
+    [errorText, invalidateAgent, orgId, reasonText],
   );
 
   const slowTimerKey =
@@ -252,18 +270,25 @@ export function CreateAgentFlow() {
       (s) => s.type === "url" && s.metadata?.seedUrl === seed,
     );
     const pagesCount = website?.metadata?.pagesCount;
+    const reading = website ? websiteReadingState(website) : null;
     dispatch({
       type: "restore",
       key: currentCrawlKey,
-      source: website
+      source: reading
         ? {
-            status: website.status,
+            status: reading.status,
             pagesCount: typeof pagesCount === "number" ? pagesCount : null,
-            errorMessage: null,
+            errorMessage: reading.error ? reasonText(reading.error) : null,
           }
         : null,
     });
-  }, [currentCrawlKey, needsRestore, params.site, sourcesQuery.data]);
+  }, [
+    currentCrawlKey,
+    needsRestore,
+    params.site,
+    reasonText,
+    sourcesQuery.data,
+  ]);
 
   if (!orgId) {
     return <FlowSkeleton />;
