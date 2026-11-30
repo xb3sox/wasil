@@ -235,6 +235,21 @@ export function createEscalationRouter(webhookSecret?: string) {
           return { deduplicated: true as const };
         }
 
+        // Lock order shared with the handoff state machine and the inbox:
+        // the conversation row first, then the workspace audit-chain lock
+        // (taken by recordAuditEvent). Auditing first left a deadlock window
+        // against a staff transition that holds the row and then audits.
+        await tx
+          .select({ id: conversation.id })
+          .from(conversation)
+          .where(
+            and(
+              eq(conversation.id, mapping.conversationId),
+              eq(conversation.workspaceId, mapping.workspaceId),
+            ),
+          )
+          .for("update");
+
         await recordAuditEvent(
           {
             workspaceId: mapping.workspaceId,

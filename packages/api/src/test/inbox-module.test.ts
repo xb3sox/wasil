@@ -3,6 +3,8 @@
  * Auth sessions, so membership, the verified-user gate and tenant scoping are
  * exercised exactly as in production.
  */
+import { createHmac } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { auth } from "@workspace/auth/server";
@@ -10,6 +12,7 @@ import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   auditEvent,
+  chatwootMapping,
   contact,
   conversation,
   conversationLabel,
@@ -17,17 +20,20 @@ import {
   label,
   message,
   notification,
+  notificationRead,
   organization,
   user,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
+import { recordAuditEvent } from "../modules/audit/service";
 import {
   getEnrichedConversationMessages,
   loadStoredChatHistory,
 } from "../modules/chat/service";
 import { recordVisitorMessage } from "../modules/escalation/handoff";
+import { createEscalationRouter } from "../modules/escalation/webhook";
 import { assignConversation } from "../modules/inbox/service";
 
 const ORIGIN = "http://localhost:3000";
@@ -240,7 +246,10 @@ describe("Issue #55: inbox module", () => {
     const c = `/conversations/${conv.id}`;
     const routes: [string, string, unknown?][] = [
       ["GET", "/conversations"],
+      ["GET", "/counts"],
       ["GET", c],
+      ["GET", `${c}/export`],
+      ["GET", `${c}/export?format=csv&notes=true`],
       ["PATCH", c, { pinned: true }],
       ["GET", `${c}/messages`],
       ["POST", `${c}/messages`, { content: "hi" }],
@@ -279,6 +288,7 @@ describe("Issue #55: inbox module", () => {
       // Member of org B addressing org A ids through org B: not found.
       const collection = [
         "/conversations",
+        "/counts",
         "/labels",
         "/canned-responses",
         "/notifications",
@@ -311,6 +321,11 @@ describe("Issue #55: inbox module", () => {
       .from(notification)
       .where(eq(notification.id, notificationA!.id));
     expect(stillUnread?.readAt).toBeNull();
+    const foreignReads = await db
+      .select()
+      .from(notificationRead)
+      .where(eq(notificationRead.notificationId, notificationA!.id));
+    expect(foreignReads).toEqual([]);
   }, 60_000);
 
   it("blocks unverified members on writes but keeps their reads", async () => {
@@ -1025,4 +1040,394 @@ describe("Issue #55: inbox module", () => {
       ]),
     );
   }, 60_000);
+  it("takes the conversation row before the audit lock in the Chatwoot webhook", async () => {
+    // A staff transition holds the row (FOR UPDATE) and then audits; the
+    // webhook must queue on the row instead of taking the audit lock first.
+    // Under the old order (audit, then message insert) this deadlocks.
+    const conv = await seedConversation(orgA, { status: "escalated" });
+    const secret = `i160-secret-${RUN_ID}`;
+    const accountId = `acct-lock-${RUN_ID}`;
+    const externalId = `cw-lock-${RUN_ID}`;
+    await db.insert(chatwootMapping).values({
+      workspaceId: orgA,
+      conversationId: conv.id,
+      chatwootAccountId: accountId,
+      chatwootInboxId: "inbox-1",
+      chatwootConversationId: externalId,
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: (pid: number) => void;
+    const hasRowLock = new Promise<number>((resolve) => {
+      locked = resolve;
+    });
+    const staff = db.transaction(async (tx) => {
+      await tx
+        .select({ id: conversation.id })
+        .from(conversation)
+        .where(eq(conversation.id, conv.id))
+        .for("update");
+      const [self] = await tx.execute<{ pid: number }>(
+        sql`select pg_backend_pid() as pid`,
+      );
+      locked(self!.pid);
+      await gate;
+      await recordAuditEvent(
+        {
+          workspaceId: orgA,
+          actorType: "user",
+          actorId: staffA.id,
+          action: "conversation.update",
+          resourceType: "conversation",
+          resourceId: conv.id,
+          diff: { test: "lock-order" },
+        },
+        tx,
+      );
+    });
+    const staffPid = await hasRowLock;
+    const payload = JSON.stringify({
+      id: `msg-lock-${RUN_ID}`,
+      event: "message_created",
+      message_type: "outgoing",
+      content: "reply from chatwoot",
+      account: { id: accountId },
+      conversation: { id: externalId },
+    });
+    const webhook = Promise.resolve(
+      createEscalationRouter(secret).request(
+        "http://localhost/webhooks/chatwoot",
+        {
+          method: "POST",
+          headers: {
+            "x-chatwoot-signature": `sha256=${createHmac("sha256", secret).update(payload).digest("hex")}`,
+            "x-chatwoot-timestamp": String(Math.floor(Date.now() / 1000)),
+          },
+          body: payload,
+        },
+      ),
+    );
+    let blocked = false;
+    let settled: PromiseSettledResult<unknown>[] = [];
+    try {
+      for (let i = 0; i < 250 && !blocked; i++) {
+        const [row] = await db.execute<{ waiting: number }>(
+          sql`select count(*)::int as waiting from pg_stat_activity
+              where ${staffPid}::int = any(pg_blocking_pids(pid))`,
+        );
+        blocked = (row?.waiting ?? 0) > 0;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    } finally {
+      release();
+      settled = await Promise.allSettled([staff, webhook]);
+    }
+    expect(blocked).toBe(true);
+    expect(settled.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+    const res = (settled[1] as PromiseFulfilledResult<Response>).value;
+    expect(res.status).toBe(200);
+    const stored = await db
+      .select({ content: message.content })
+      .from(message)
+      .where(
+        and(
+          eq(message.conversationId, conv.id),
+          eq(message.senderType, "human"),
+        ),
+      );
+    expect(stored.map((m) => m.content)).toEqual(["reply from chatwoot"]);
+  }, 30_000);
+
+  describe("Issue #160: inbox follow-ups", () => {
+    let orgC: string;
+    let agentC: string;
+
+    beforeAll(async () => {
+      orgC = await createOrg(ownerA, `inbox-c-${RUN_ID}`);
+      await auth.api.addMember({
+        body: { userId: staffA.id, organizationId: orgC, role: "member" },
+      });
+      const [row] = await db
+        .insert(agent)
+        .values({ workspaceId: orgC, name: "C", slug: "inbox-c" })
+        .returning();
+      agentC = row!.id;
+    }, 60_000);
+
+    const countsOf = async (actor: Actor, orgId: string) =>
+      (
+        await json<{ counts: Record<string, number> }>(
+          call(actor, "GET", `${inbox(orgId)}/counts`),
+          200,
+        )
+      ).counts;
+    const counts = (actor: Actor) => countsOf(actor, orgC);
+
+    it("counts the open queues for the caller in one call", async () => {
+      const otherBefore = await countsOf(ownerB, orgB);
+      expect(await counts(staffA)).toEqual({
+        open: 0,
+        waiting: 0,
+        mine: 0,
+        unassigned: 0,
+        unread: 0,
+      });
+      const seed = (values: Partial<typeof conversation.$inferInsert>) =>
+        seedConversation(orgC, { agentId: agentC, ...values });
+      await seed({ status: "waiting", unreadCount: 2 });
+      await seed({ status: "human_handling", assignedUserId: staffA.id });
+      await seed({
+        status: "active",
+        assignedUserId: ownerA.id,
+        unreadCount: 1,
+      });
+      // Not counted: resolved, and internal playground threads.
+      await seed({ status: "closed", unreadCount: 4 });
+      await seed({ status: "waiting", channel: "playground", unreadCount: 1 });
+
+      expect(await counts(staffA)).toEqual({
+        open: 3,
+        waiting: 1,
+        mine: 1,
+        unassigned: 1,
+        unread: 2,
+      });
+      // "mine" is per caller; the rest is the workspace's.
+      expect(await counts(ownerA)).toMatchObject({ open: 3, mine: 1 });
+      // Another workspace's counts are untouched by all of it.
+      expect(await countsOf(ownerB, orgB)).toEqual(otherBefore);
+    }, 30_000);
+
+    it("exports a transcript as JSON or CSV, notes only on request, audited", async () => {
+      const conv = await seedConversation(orgC, {
+        agentId: agentC,
+        status: "human_handling",
+        contactName: "Sara",
+      });
+      const base = `${inbox(orgC)}/conversations/${conv.id}`;
+      for (const [senderType, content] of [
+        ["visitor", '=HYPERLINK("http://evil")'],
+        ["agent", "Hello, how can I help?\nSecond line"],
+        ["note", "internal: VIP customer"],
+      ] as const) {
+        await db.insert(message).values({
+          conversationId: conv.id,
+          senderType,
+          content,
+          createdAt: sql`clock_timestamp()`,
+        });
+      }
+
+      const plain = await call(staffA, "GET", `${base}/export`);
+      expect(plain.status).toBe(200);
+      expect(plain.headers.get("content-type")).toContain("application/json");
+      expect(plain.headers.get("content-disposition")).toBe(
+        `attachment; filename="conversation-${conv.id}.json"`,
+      );
+      const body = (await plain.json()) as {
+        includesInternalNotes: boolean;
+        conversation: { id: string; contact: { name: string } | null };
+        messages: { sender: string; internalNote: boolean; content: string }[];
+      };
+      expect(body.includesInternalNotes).toBe(false);
+      expect(body.conversation).toMatchObject({
+        id: conv.id,
+        contact: { name: "Sara" },
+      });
+      expect(body.messages.map((m) => m.sender)).toEqual(["visitor", "agent"]);
+
+      const withNotes = await json<{
+        includesInternalNotes: boolean;
+        messages: { sender: string; internalNote: boolean }[];
+      }>(call(staffA, "GET", `${base}/export?notes=true`), 200);
+      expect(withNotes.includesInternalNotes).toBe(true);
+      expect(withNotes.messages.at(-1)).toMatchObject({
+        sender: "note",
+        internalNote: true,
+      });
+
+      const csv = await call(
+        staffA,
+        "GET",
+        `${base}/export?format=csv&notes=true`,
+      );
+      expect(csv.headers.get("content-type")).toContain("text/csv");
+      const text = await csv.text();
+      const lines = text.replace(/^\uFEFF/, "").split("\r\n");
+      expect(lines[0]).toBe(
+        "message_id,created_at,sender,internal_note,delivery_status,content",
+      );
+      // Formula-looking content is neutralised and quoted.
+      expect(text).toContain(`,"'=HYPERLINK(""http://evil"")"`);
+      expect(text).toContain(",note,yes,sent,internal: VIP customer");
+      expect(text).toContain('"Hello, how can I help?\nSecond line"');
+
+      await json(call(staffA, "GET", `${base}/export?format=xml`), 422);
+      // Size-bounded by text volume too, before any body is loaded.
+      const big = await seedConversation(orgC, { agentId: agentC });
+      await db.insert(message).values({
+        conversationId: big.id,
+        senderType: "visitor",
+        content: "a".repeat(5 * 1024 * 1024 + 1),
+      });
+      const tooLarge = await json<{ code: string }>(
+        call(staffA, "GET", `${inbox(orgC)}/conversations/${big.id}/export`),
+        413,
+      );
+      expect(tooLarge.code).toBe("inbox.export_too_large");
+      const audits = await db
+        .select({ diff: auditEvent.diff })
+        .from(auditEvent)
+        .where(
+          and(
+            eq(auditEvent.workspaceId, orgC),
+            eq(auditEvent.resourceId, conv.id),
+            eq(auditEvent.action, "conversation.export"),
+          ),
+        );
+      expect(audits.map((a) => a.diff)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ format: "json", includeNotes: false }),
+          expect.objectContaining({ format: "csv", includeNotes: true }),
+        ]),
+      );
+    }, 30_000);
+
+    it("keeps notification read state per user; legacy reads stay read", async () => {
+      const [fresh, legacy] = await db
+        .insert(notification)
+        .values([
+          { workspaceId: orgC, type: "lead", title: "New lead" },
+          {
+            workspaceId: orgC,
+            type: "system",
+            title: "Old",
+            readAt: new Date(Date.UTC(2030, 0, 1)),
+          },
+        ])
+        .returning();
+      const path = `${inbox(orgC)}/notifications`;
+      const unreadIds = async (actor: Actor) =>
+        (
+          await json<{ notifications: { id: string }[] }>(
+            call(actor, "GET", `${path}?unread=true`),
+            200,
+          )
+        ).notifications.map((n) => n.id);
+
+      expect(await unreadIds(staffA)).toEqual([fresh!.id]);
+      expect(await unreadIds(ownerA)).toEqual([fresh!.id]);
+
+      expect(
+        await json(call(staffA, "POST", `${path}/${fresh!.id}/read`), 200),
+      ).toEqual({ updated: 1 });
+      // Repeating is a no-op; the teammate's state is untouched.
+      expect(
+        await json(call(staffA, "POST", `${path}/${fresh!.id}/read`), 200),
+      ).toEqual({ updated: 0 });
+      expect(await unreadIds(staffA)).toEqual([]);
+      expect(await unreadIds(ownerA)).toEqual([fresh!.id]);
+
+      const all = await json<{
+        notifications: { id: string; readAt: string | null }[];
+      }>(call(ownerA, "GET", path), 200);
+      expect(all.notifications.find((n) => n.id === legacy!.id)?.readAt).toBe(
+        "2030-01-01T00:00:00.000Z",
+      );
+      expect(
+        all.notifications.find((n) => n.id === fresh!.id)?.readAt,
+      ).toBeNull();
+
+      expect(await json(call(ownerA, "POST", `${path}/read`), 200)).toEqual({
+        updated: 1,
+      });
+      expect(await unreadIds(ownerA)).toEqual([]);
+      const reads = await db
+        .select({ userId: notificationRead.userId })
+        .from(notificationRead)
+        .where(eq(notificationRead.notificationId, fresh!.id));
+      expect(reads.map((r) => r.userId).sort()).toEqual(
+        [ownerA.id, staffA.id].sort(),
+      );
+    }, 30_000);
+
+    it("dedupes canned-response titles to the first free name before the unique index", async () => {
+      // Runs the migration's dedupe step against a session-temporary
+      // canned_response, which shadows the real table inside this transaction.
+      const dir = new URL("../../../db/migrations/", import.meta.url);
+      const file = readdirSync(dir).find((f) =>
+        f.endsWith("_inbox_followups.sql"),
+      );
+      const dedupe = readFileSync(new URL(file!, dir), "utf8")
+        .split("--> statement-breakpoint")
+        .map((part) => part.trim())
+        .find((part) => part.startsWith("DO $$"));
+      expect(dedupe).toBeDefined();
+      const rollback = new Error("rollback");
+      let titles: Record<string, string> = {};
+      await db
+        .transaction(async (tx) => {
+          await tx.execute(sql`create temp table canned_response (
+            id text primary key, workspace_id text not null,
+            title text not null, created_at timestamp not null) on commit drop`);
+          await tx.execute(sql`insert into canned_response values
+            ('a', 'w1', 'X (2)', '2030-01-01 00:00'),
+            ('b', 'w1', 'X', '2030-01-01 00:01'),
+            ('c', 'w1', 'X', '2030-01-01 00:02'),
+            ('d', 'w1', 'X', '2030-01-01 00:03'),
+            ('e', 'w2', 'X', '2030-01-01 00:04')`);
+          await tx.execute(sql.raw(dedupe!));
+          const rows = await tx.execute<{ id: string; title: string }>(
+            sql`select id, title from canned_response order by id`,
+          );
+          titles = Object.fromEntries([...rows].map((r) => [r.id, r.title]));
+          throw rollback;
+        })
+        .catch((error: unknown) => {
+          if (error !== rollback) throw error;
+        });
+      expect(titles).toEqual({
+        a: "X (2)",
+        b: "X",
+        c: "X (3)",
+        d: "X (4)",
+        e: "X",
+      });
+    });
+
+    it("enforces canned response titles with the unique index under concurrency", async () => {
+      const path = `${inbox(orgC)}/canned-responses`;
+      const title = `Race ${RUN_ID}`;
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          call(ownerA, "POST", path, { title, body: "same title" }),
+        ),
+      );
+      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+        201, 409, 409, 409, 409, 409,
+      ]);
+      const rows = await db
+        .select({ id: cannedResponse.id })
+        .from(cannedResponse)
+        .where(
+          and(
+            eq(cannedResponse.workspaceId, orgC),
+            eq(cannedResponse.title, title),
+          ),
+        );
+      expect(rows).toHaveLength(1);
+      // A rename onto a taken title is a 409 from the index, not a 500.
+      const other = await json<{ cannedResponse: { id: string } }>(
+        call(ownerA, "POST", path, { title: `${title} b`, body: "b" }),
+        201,
+      );
+      const clash = await json<{ code: string }>(
+        call(ownerA, "PATCH", `${path}/${other.cannedResponse.id}`, { title }),
+        409,
+      );
+      expect(clash.code).toBe("canned_response.title_conflict");
+    }, 30_000);
+  });
 });

@@ -1,5 +1,5 @@
 {
-  "id": "68d9c566-d378-4b12-93c1-6202e4e60ef4",
+  "id": "e9d405ac-72bd-4f8b-b0a3-6050781b9b87",
   "prevId": "616fdb49-8de3-40ff-a189-2c1ba0788ff5",
   "version": "7",
   "dialect": "postgresql",
@@ -5038,17 +5038,23 @@
         }
       },
       "indexes": {
-        "canned_response_workspace_idx": {
-          "name": "canned_response_workspace_idx",
+        "canned_response_workspace_title_idx": {
+          "name": "canned_response_workspace_title_idx",
           "columns": [
             {
               "expression": "workspace_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "title",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
-          "isUnique": false,
+          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -5392,176 +5398,62 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "notification_id_workspace_unique": {
+          "name": "notification_id_workspace_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "workspace_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.tax_invoice": {
-      "name": "tax_invoice",
+    "public.notification_read": {
+      "name": "notification_read",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "reference_id": {
-          "name": "reference_id",
+        "notification_id": {
+          "name": "notification_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "seller_vat_number": {
-          "name": "seller_vat_number",
+        "user_id": {
+          "name": "user_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "sequence_number": {
-          "name": "sequence_number",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invoice_number": {
-          "name": "invoice_number",
+        "workspace_id": {
+          "name": "workspace_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "invoice_type": {
-          "name": "invoice_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'simplified'"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'issued'"
-        },
-        "seller": {
-          "name": "seller",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "buyer_name": {
-          "name": "buyer_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "buyer_vat_number": {
-          "name": "buyer_vat_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "buyer_address": {
-          "name": "buyer_address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "issued_at": {
-          "name": "issued_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "supplied_at": {
-          "name": "supplied_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'SAR'"
-        },
-        "subtotal": {
-          "name": "subtotal",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vat_amount": {
-          "name": "vat_amount",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "total": {
-          "name": "total",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vat_rate_basis_points": {
-          "name": "vat_rate_basis_points",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "qr_base64": {
-          "name": "qr_base64",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_payment_event_id": {
-          "name": "source_payment_event_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider_payment_id": {
-          "name": "provider_payment_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attempt_id": {
-          "name": "attempt_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
         }
       },
       "indexes": {
-        "tax_invoice_reference_idx": {
-          "name": "tax_invoice_reference_idx",
+        "notification_read_user_workspace_idx": {
+          "name": "notification_read_user_workspace_idx",
           "columns": [
             {
-              "expression": "reference_id",
+              "expression": "user_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "issued_at",
+              "expression": "workspace_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -5573,208 +5465,61 @@
           "with": {}
         }
       },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "tax_invoice_sellerVatNumber_sequenceNumber_unique": {
-          "name": "tax_invoice_sellerVatNumber_sequenceNumber_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "seller_vat_number",
-            "sequence_number"
-          ]
-        },
-        "tax_invoice_sourcePaymentEventId_unique": {
-          "name": "tax_invoice_sourcePaymentEventId_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "source_payment_event_id"
-          ]
-        },
-        "tax_invoice_provider_providerPaymentId_unique": {
-          "name": "tax_invoice_provider_providerPaymentId_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "provider",
-            "provider_payment_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "tax_invoice_sequence_positive": {
-          "name": "tax_invoice_sequence_positive",
-          "value": "\"tax_invoice\".\"sequence_number\" > 0"
-        },
-        "tax_invoice_type": {
-          "name": "tax_invoice_type",
-          "value": "\"tax_invoice\".\"invoice_type\" = 'simplified'"
-        },
-        "tax_invoice_status": {
-          "name": "tax_invoice_status",
-          "value": "\"tax_invoice\".\"status\" = 'issued'"
-        },
-        "tax_invoice_amounts": {
-          "name": "tax_invoice_amounts",
-          "value": "\"tax_invoice\".\"subtotal\" >= 0 AND \"tax_invoice\".\"vat_amount\" >= 0 AND \"tax_invoice\".\"subtotal\" + \"tax_invoice\".\"vat_amount\" = \"tax_invoice\".\"total\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.tax_invoice_counter": {
-      "name": "tax_invoice_counter",
-      "schema": "",
-      "columns": {
-        "seller_vat_number": {
-          "name": "seller_vat_number",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "last_number": {
-          "name": "last_number",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "tax_invoice_counter_nonnegative": {
-          "name": "tax_invoice_counter_nonnegative",
-          "value": "\"tax_invoice_counter\".\"last_number\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.tax_invoice_line": {
-      "name": "tax_invoice_line",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "invoice_id": {
-          "name": "invoice_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line_number": {
-          "name": "line_number",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description_ar": {
-          "name": "description_ar",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description_en": {
-          "name": "description_en",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "quantity": {
-          "name": "quantity",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "unit_price": {
-          "name": "unit_price",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line_net": {
-          "name": "line_net",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vat_amount": {
-          "name": "vat_amount",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line_total": {
-          "name": "line_total",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vat_rate_basis_points": {
-          "name": "vat_rate_basis_points",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
       "foreignKeys": {
-        "tax_invoice_line_invoice_id_tax_invoice_id_fk": {
-          "name": "tax_invoice_line_invoice_id_tax_invoice_id_fk",
-          "tableFrom": "tax_invoice_line",
-          "tableTo": "tax_invoice",
+        "notification_read_user_id_user_id_fk": {
+          "name": "notification_read_user_id_user_id_fk",
+          "tableFrom": "notification_read",
+          "tableTo": "user",
           "columnsFrom": [
-            "invoice_id"
+            "user_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "notification_read_workspace_id_organization_id_fk": {
+          "name": "notification_read_workspace_id_organization_id_fk",
+          "tableFrom": "notification_read",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "notification_read_notification_workspace_fk": {
+          "name": "notification_read_notification_workspace_fk",
+          "tableFrom": "notification_read",
+          "tableTo": "notification",
+          "columnsFrom": [
+            "notification_id",
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id",
+            "workspace_id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "tax_invoice_line_invoiceId_lineNumber_unique": {
-          "name": "tax_invoice_line_invoiceId_lineNumber_unique",
-          "nullsNotDistinct": false,
+      "compositePrimaryKeys": {
+        "notification_read_notification_id_user_id_pk": {
+          "name": "notification_read_notification_id_user_id_pk",
           "columns": [
-            "invoice_id",
-            "line_number"
+            "notification_id",
+            "user_id"
           ]
         }
       },
+      "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "tax_invoice_line_quantity_positive": {
-          "name": "tax_invoice_line_quantity_positive",
-          "value": "\"tax_invoice_line\".\"quantity\" > 0"
-        },
-        "tax_invoice_line_amounts": {
-          "name": "tax_invoice_line_amounts",
-          "value": "\"tax_invoice_line\".\"line_net\" >= 0 AND \"tax_invoice_line\".\"vat_amount\" >= 0 AND \"tax_invoice_line\".\"line_net\" + \"tax_invoice_line\".\"vat_amount\" = \"tax_invoice_line\".\"line_total\""
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.data_source": {
