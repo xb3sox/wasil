@@ -255,44 +255,22 @@ test.describe("mobile (375px)", () => {
       await trigger.click();
       const sheet = page.getByRole("dialog");
       await expect(sheet.getByRole("link", { name: "Inbox" })).toBeVisible();
-      // The sheet moves focus inside once it has opened; a Tab before that
-      // moves on from the trigger in the header (flaky in Safari CI).
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            Boolean(document.activeElement?.closest('[role="dialog"]')),
-          ),
-        )
-        .toBe(true);
-
-      // Tabbing cycles inside the sheet and never reaches the page behind it.
-      const path: string[] = [];
-      for (let i = 0; i < 14; i++) {
-        await page.keyboard.press("Tab");
-        // Tabbing past an end of the sheet lands on the trap's focus guard,
-        // which hands focus to the other end on the next animation frame.
-        // WebKit's frame came after the next Tab (Safari CI run
-        // 46349853554: guard > body > skip link); a person cannot type
-        // faster than a frame, so wait for the hand-off. A trap that never
-        // hands off still fails here.
-        await expect
-          .poll(() =>
-            page.evaluate(
-              () =>
-                !document.activeElement?.hasAttribute(
-                  "data-base-ui-focus-guard",
-                ),
-            ),
-          )
-          .toBe(true);
-        const focus = await page.evaluate(() => {
+      // Where focus is, for the assertions below: inside the open sheet
+      // (not one of the trap's focus guards), plus a readable description.
+      const focusState = () =>
+        page.evaluate(() => {
           const element = document.activeElement;
+          const dialog = document.querySelector('[role="dialog"]');
           const label =
             element?.getAttribute("aria-label") ??
             element?.textContent?.trim().slice(0, 30) ??
             "";
           return {
-            behind: Boolean(element?.closest("main, header")),
+            inside:
+              !!element &&
+              !!dialog &&
+              dialog.contains(element) &&
+              !element.hasAttribute("data-base-ui-focus-guard"),
             name: `${element?.tagName.toLowerCase() ?? "none"}${
               element?.getAttribute("data-slot")
                 ? `[${element.getAttribute("data-slot")}]`
@@ -300,8 +278,39 @@ test.describe("mobile (375px)", () => {
             } "${label}"`,
           };
         });
-        path.push(focus.name);
-        expect(focus.behind, `Tab path: ${path.join(" > ")}`).toBe(false);
+      const path: string[] = [];
+      // Focus must be on an element inside the open sheet. The wait covers
+      // two hand-offs that happen on a later frame: the sheet moving focus
+      // in once it opens, and the trap's edge guard moving focus to the other
+      // end (WebKit's frame came after the next key press: Safari CI run
+      // 46349853554, guard > body > skip link). It ends inside the sheet or
+      // fails, so a broken trap cannot pass.
+      const expectFocusInSheet = async (step: string) => {
+        let last = "";
+        await expect
+          .poll(
+            async () => {
+              const state = await focusState();
+              last = state.name;
+              return state.inside;
+            },
+            {
+              message: `focus inside the sheet after ${step} (path so far: ${path.join(" > ") || "none"})`,
+            },
+          )
+          .toBe(true);
+        path.push(`${step}: ${last}`);
+      };
+
+      await expectFocusInSheet("open");
+      // Forward past the end and back past the start: both wrap in the sheet.
+      for (let i = 0; i < 14; i++) {
+        await page.keyboard.press("Tab");
+        await expectFocusInSheet(`Tab ${i + 1}`);
+      }
+      for (let i = 0; i < 6; i++) {
+        await page.keyboard.press("Shift+Tab");
+        await expectFocusInSheet(`Shift+Tab ${i + 1}`);
       }
 
       // A focused menu item may own a tooltip that takes the first Escape.
