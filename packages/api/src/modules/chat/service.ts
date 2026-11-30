@@ -22,6 +22,7 @@ import {
 import { db } from "@workspace/db/server";
 import { getTranslation } from "@workspace/i18n/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
@@ -1468,21 +1469,30 @@ export async function executeGroundedChatTurn(input: {
         ttftMs,
       }) => {
         stopWatching();
-        // Spend first: the tokens were consumed even if storing the reply
-        // below fails.
+        // Spend and reply are independent: the tokens were consumed even if
+        // storing the reply fails, and the visitor already has the answer
+        // even if metering fails.
         const estimatedCostUsd = gateway.calculateCost(
           modelName,
           promptTokens,
           completionTokens,
         );
-        await db.insert(aiCostEvent).values({
-          workspaceId: input.workspaceId,
-          agentId: input.foundAgent.id,
-          model: modelName,
-          promptTokens,
-          completionTokens,
-          estimatedCostUsd: estimatedCostUsd.toFixed(6),
-        });
+        await db
+          .insert(aiCostEvent)
+          .values({
+            workspaceId: input.workspaceId,
+            agentId: input.foundAgent.id,
+            model: modelName,
+            promptTokens,
+            completionTokens,
+            estimatedCostUsd: estimatedCostUsd.toFixed(6),
+          })
+          .catch((error: unknown) => {
+            logger.error(
+              { error, workspaceId: input.workspaceId },
+              "Recording chat spend failed",
+            );
+          });
 
         // `text` is the raw model output. The stored message is exactly what
         // the visitor was streamed (directives stripped; the acknowledgement
