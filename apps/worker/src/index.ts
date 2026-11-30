@@ -17,6 +17,7 @@ import { dataSource, dbClockUtc, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
+import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-outbox";
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
 import type {
   WhatsAppOutboxDependencies,
@@ -286,6 +287,7 @@ export interface WorkerLoopOptions {
   whatsappDeps?: WhatsAppOutboxDependencies;
   outboxSweepIntervalMs?: number;
   noticeEmailIntervalMs?: number;
+  noticeEmailDeps?: NoticeEmailDependencies;
   billingReconcileIntervalMs?: number;
   /** One reconciliation pass; null turns it off. Default: Moyasar if configured. */
   billingReconcile?: (() => Promise<ReconcileResult>) | null;
@@ -542,9 +544,10 @@ export async function runNoticeEmailLoop(
   while (!options.signal?.aborted) {
     iterations += 1;
     try {
-      const result = await sweepNoticeEmails({
-        workspaceId: options.workspaceId,
-      });
+      const result = await sweepNoticeEmails(
+        { workspaceId: options.workspaceId },
+        options.noticeEmailDeps,
+      );
       sent += result.sent;
       if (result.sent + result.retry + result.failed > 0) {
         // Counts only: no addresses or message text.

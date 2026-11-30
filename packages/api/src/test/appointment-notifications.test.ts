@@ -917,6 +917,71 @@ describe("Issue #211: durable email outbox for appointment notices", () => {
     });
   });
 
+  it("a slow send renews its lease: no second copy while it is still running", async () => {
+    mail.configured = true;
+    const to = `slow-${RUN_ID}@x.test`;
+    const a = await seed({ channel: "api", contactEmail: to });
+    const n = await crashAfterCommit(a);
+    let release!: () => void;
+    const sends: string[] = [];
+    const slow = processNextNoticeEmail(
+      { messageId: n.id },
+      {
+        isConfigured: () => true,
+        heartbeatMs: 20,
+        send: (email) => {
+          sends.push(email.to);
+          return new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        },
+      },
+    );
+    await vi.waitFor(() => expect(sends).toHaveLength(1));
+    // The lease runs out while the server stalls; the heartbeat renews it.
+    await db
+      .update(message)
+      .set({ nextAttemptAt: past() })
+      .where(eq(message.id, n.id));
+    await vi.waitFor(async () =>
+      expect((await outboxRow(n.id)).nextAttemptAt!.getTime()).toBeGreaterThan(
+        Date.now(),
+      ),
+    );
+    await sweepNoticeEmails({ workspaceId: orgA });
+    expect(mail.sent.filter((m) => m.to === to)).toHaveLength(0);
+    release();
+    expect(await slow).toEqual({ messageId: n.id, result: "sent" });
+    expect(sends).toHaveLength(1);
+    expect((await outboxRow(n.id)).deliveryStatus).toBe("sent");
+  });
+
+  it("a notice stored by an older API instance (no next_attempt_at) is sent, unless its own claim is fresh", async () => {
+    mail.configured = true;
+    const to = `legacy-${RUN_ID}@x.test`;
+    const a = await seed({ channel: "api", contactEmail: to });
+    const n = await crashAfterCommit(a);
+    await db
+      .update(message)
+      .set({
+        nextAttemptAt: null,
+        metadata: sql`jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb(now()::text))`,
+      })
+      .where(eq(message.id, n.id));
+    expect(await processNextNoticeEmail({ messageId: n.id })).toBeNull();
+    await db
+      .update(message)
+      .set({
+        metadata: sql`jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb((now() - interval '1 hour')::text))`,
+      })
+      .where(eq(message.id, n.id));
+    expect(await processNextNoticeEmail({ messageId: n.id })).toEqual({
+      messageId: n.id,
+      result: "sent",
+    });
+    expect(mail.sent.filter((m) => m.to === to)).toHaveLength(1);
+  });
+
   it("SMTP failing: retries with growing backoff, then failed and shown to staff", async () => {
     mail.configured = true;
     mail.fail = true;

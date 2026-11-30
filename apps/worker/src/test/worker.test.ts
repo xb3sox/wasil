@@ -6,6 +6,7 @@ import { retryDelayMs } from "@workspace/api/worker";
 import { and, eq } from "@workspace/db";
 import {
   agent,
+  appointmentRequest,
   channelConnection,
   contact,
   conversation,
@@ -23,7 +24,6 @@ import {
   createPostgresJobQueue,
   reapStaleIngestionJobs,
   runBillingReconcileLoop,
-  runNoticeEmailLoop,
   runWhatsAppOutboxTick,
   startWorkerLoop,
 } from "../index";
@@ -434,6 +434,70 @@ describe("@workspace/worker Background Ingestion Worker", () => {
     });
   }
 
+  it("the worker loop sends an appointment notice email left pending by a crash (issue #211)", async () => {
+    const to = `notice-${RUN_ID}@example.test`;
+    const [c] = await db
+      .insert(contact)
+      .values({ workspaceId: ORG_ID, email: to })
+      .returning({ id: contact.id });
+    const [conv] = await db
+      .insert(conversation)
+      .values({
+        workspaceId: ORG_ID,
+        agentId: AGENT_ID,
+        visitorId: `v-notice-${RUN_ID}`,
+        channel: "api",
+        contactId: c!.id,
+      })
+      .returning({ id: conversation.id });
+    const [appt] = await db
+      .insert(appointmentRequest)
+      .values({
+        workspaceId: ORG_ID,
+        agentId: AGENT_ID,
+        conversationId: conv!.id,
+        contactId: c!.id,
+      })
+      .returning({ id: appointmentRequest.id });
+    // As the staff action commits it: pending, due, never attempted.
+    const [notice] = await db
+      .insert(message)
+      .values({
+        conversationId: conv!.id,
+        senderType: "human",
+        content: "Your appointment was cancelled.",
+        deliveryStatus: "pending",
+        nextAttemptAt: new Date(Date.now() - 60_000),
+        metadata: {
+          appointmentNotice: {
+            appointmentRequestId: appt!.id,
+            key: `${appt!.id}:cancelled:`,
+            status: "cancelled",
+            channel: "email",
+            language: "en",
+            outcome: { deliveredTo: "email", notReached: null },
+          },
+        },
+      })
+      .returning({ id: message.id });
+
+    const sent: string[] = [];
+    await startWorkerLoop({
+      workspaceId: ORG_ID,
+      maxIterations: 1,
+      pollIntervalMs: 1,
+      billingReconcile: null,
+      noticeEmailDeps: {
+        isConfigured: () => true,
+        send: async (email) => {
+          sent.push(email.to);
+        },
+      },
+    });
+    expect(sent).toEqual([to]);
+    expect(await deliveryStatusOf(notice!.id)).toBe("sent");
+  }, 30_000);
+
   it("drains a queued WhatsApp send job", async () => {
     const messageId = await seedWhatsAppReply("queued reply", "0771");
     const sent: string[] = [];
@@ -518,18 +582,6 @@ const pass = (rateLimited = false) => ({
   busy: 0,
   errors: 0,
   rateLimited,
-});
-
-describe("appointment notice email loop", () => {
-  it("runs one pass per interval and stops (sending covered in the api tests)", async () => {
-    expect(
-      await runNoticeEmailLoop({
-        workspaceId: ORG_ID,
-        maxIterations: 2,
-        noticeEmailIntervalMs: 1,
-      }),
-    ).toBe(0);
-  });
 });
 
 describe("billing reconciliation loop", () => {
