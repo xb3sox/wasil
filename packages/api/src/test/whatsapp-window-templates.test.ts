@@ -1405,6 +1405,73 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       expect(rows.map((r) => r.optedOut)).toEqual([true]);
     });
 
+    it("a replayed keyword without a timestamp never overrides a later one", async () => {
+      const from = phone();
+      const raw = (id: string, text: string) =>
+        JSON.stringify({
+          object: "whatsapp_business_account",
+          entry: [
+            {
+              id: "waba",
+              changes: [
+                {
+                  field: "messages",
+                  value: {
+                    messaging_product: "whatsapp",
+                    metadata: { phone_number_id: connA.phoneNumberId },
+                    messages: [
+                      {
+                        from: from.slice(1),
+                        id,
+                        type: "text",
+                        text: { body: text },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        });
+      const post = async (body: string) => {
+        const res = await webhookApp.request(`${ORIGIN}/api/whatsapp/webhook`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-hub-signature-256": computeMetaSignature(
+              Buffer.from(body, "utf8"),
+              SECRET_A,
+            ),
+          },
+          body,
+        });
+        while (pendingTurns.length > 0) {
+          await Promise.all(pendingTurns.splice(0));
+        }
+        expect(res.status).toBe(200);
+      };
+      const start = raw(`wamid.win.nots.start.${RUN_ID}`, "START");
+      await post(start);
+      await pause(1100);
+      await post(raw(`wamid.win.nots.stop.${RUN_ID}`, "STOP"));
+      // The earlier START is redelivered after the STOP.
+      await post(start);
+      const [c] = await db
+        .select({ id: contact.id })
+        .from(contact)
+        .where(and(eq(contact.workspaceId, orgA), eq(contact.phone, from)));
+      const [state] = await db
+        .select({ optedOut: whatsappOptOut.optedOut })
+        .from(whatsappOptOut)
+        .where(
+          and(
+            eq(whatsappOptOut.connectionId, connA.id),
+            eq(whatsappOptOut.contactId, c!.id),
+          ),
+        );
+      expect(state?.optedOut).toBe(true);
+    });
+
     it("an opt-out is per connection", async () => {
       const thread = await seedThread(60_000);
       await db.insert(whatsappOptOut).values({

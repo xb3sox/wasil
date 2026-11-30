@@ -523,10 +523,20 @@ async function applyKeywordOf(
   if (msg.type !== "text" || !msg.aiText || !classifyOptKeyword(msg.aiText)) {
     return false;
   }
-  const sentAt =
+  // Without Meta's timestamp, the stored message's receipt time: stable
+  // across redeliveries, so a replayed keyword never looks newer.
+  let sentAt =
     typeof msg.metadata.providerSentAt === "string"
       ? new Date(msg.metadata.providerSentAt)
-      : new Date();
+      : null;
+  if (!sentAt) {
+    const [stored] = await db
+      .select({ createdAt: message.createdAt })
+      .from(message)
+      .where(eq(message.id, messageId))
+      .limit(1);
+    sentAt = stored?.createdAt ?? new Date();
+  }
   await applyOptKeyword({
     workspaceId: conn.workspaceId,
     connectionId: conn.id,
