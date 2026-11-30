@@ -64,6 +64,8 @@ export interface SlashToken {
   /** Index of the `/` that opened the picker. */
   start: number;
   query: string;
+  /** Browsing from the toolbar: nothing typed, so nothing to replace. */
+  virtual?: boolean;
 }
 
 /**
@@ -79,13 +81,21 @@ export function slashTokenAt(value: string, caret: number): SlashToken | null {
   return /\s/.test(query) ? null : { start, query };
 }
 
-/** Replaces the `/query` token with the reply text; the caret lands after it. */
+/**
+ * Replaces the whole `/word` (also the part after the caret) with the reply
+ * text; the caret lands after it. A virtual token inserts at the caret.
+ */
 export function insertCannedReply(
   value: string,
   token: SlashToken,
   caret: number,
   body: string,
 ): { value: string; caret: number } {
-  const next = value.slice(0, token.start) + body + value.slice(caret);
+  const tail = value.slice(caret);
+  const rest = tail.search(/\s/);
+  const end = token.virtual
+    ? caret
+    : caret + (rest === -1 ? tail.length : rest);
+  const next = value.slice(0, token.start) + body + value.slice(end);
   return { value: next, caret: token.start + body.length };
 }

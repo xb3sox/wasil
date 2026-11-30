@@ -30,7 +30,7 @@ import { composerModeFor, replyAccessFor } from "../lib/state";
 import { CannedPicker, cannedOptionId } from "./canned-picker";
 import { ManageCannedDialog } from "./manage-canned-dialog";
 
-import type { CannedReply } from "../lib/canned";
+import type { CannedReply, SlashToken } from "../lib/canned";
 import type { ConversationStatus, WhatsAppThreadInfo } from "../lib/state";
 
 const MAX_LENGTH = 4000;
@@ -104,8 +104,9 @@ export function Composer({
   const pendingCaret = useRef<number | null>(null);
   const canPick = !disabled && !templateOnly && !isSending;
   const slash = canPick ? slashTokenAt(draft, caret) : null;
-  const token =
-    slash ?? (canPick && browsing ? { start: caret, query: "" } : null);
+  const token: SlashToken | null =
+    slash ??
+    (canPick && browsing ? { start: caret, query: "", virtual: true } : null);
   const pickerOpen =
     token !== null && (slash === null || dismissedAt !== token.start);
   const cannedQuery = useQuery({
@@ -121,7 +122,9 @@ export function Composer({
     [cannedQuery.data, token?.query],
   );
   const activeIndex = Math.min(active, Math.max(matches.length - 1, 0));
-  const showList = pickerOpen && cannedQuery.isSuccess && matches.length > 0;
+  // Replies already loaded stay usable if a later refresh fails.
+  const showList =
+    pickerOpen && cannedQuery.data !== undefined && matches.length > 0;
 
   // Put the caret after an inserted reply once React has written the value.
   useLayoutEffect(() => {
@@ -226,7 +229,7 @@ export function Composer({
       if (e.key === "Enter") {
         // While the picker is open Enter never sends the draft.
         e.preventDefault();
-        const reply = matches[activeIndex];
+        const reply = showList ? matches[activeIndex] : undefined;
         if (reply) pick(reply);
         return;
       }
@@ -303,11 +306,11 @@ export function Composer({
               <CannedPicker
                 listId={listId}
                 status={
-                  cannedQuery.isError
-                    ? "error"
-                    : cannedQuery.isPending
-                      ? "loading"
-                      : "ready"
+                  cannedQuery.data !== undefined
+                    ? "ready"
+                    : cannedQuery.isError
+                      ? "error"
+                      : "loading"
                 }
                 replies={matches}
                 query={token.query}
@@ -334,8 +337,6 @@ export function Composer({
               onKeyDown={onKeyDown}
               disabled={disabled}
               maxLength={MAX_LENGTH}
-              role={pickerOpen ? "combobox" : undefined}
-              aria-expanded={pickerOpen ? showList : undefined}
               aria-controls={showList ? listId : undefined}
               aria-autocomplete={pickerOpen ? "list" : undefined}
               aria-activedescendant={

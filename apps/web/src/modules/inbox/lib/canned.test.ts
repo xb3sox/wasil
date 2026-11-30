@@ -71,6 +71,23 @@ describe("slashTokenAt", () => {
 });
 
 describe("insertCannedReply", () => {
+  it("replaces the rest of the word when the caret is inside it", () => {
+    const value = "/hours later";
+    const token = slashTokenAt(value, 4)!;
+    expect(insertCannedReply(value, token, 4, "We open at 9.")).toEqual({
+      value: "We open at 9. later",
+      caret: 13,
+    });
+  });
+
+  it("a virtual token inserts at the caret and keeps the next word", () => {
+    const token = { start: 5, query: "", virtual: true };
+    expect(insertCannedReply("Hello world", token, 5, " dear")).toEqual({
+      value: "Hello dear world",
+      caret: 10,
+    });
+  });
+
   it("replaces the token and keeps the text around it", () => {
     const value = "Hi /ref there";
     const token = slashTokenAt(value, 7)!;
