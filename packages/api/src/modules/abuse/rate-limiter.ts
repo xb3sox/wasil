@@ -6,11 +6,7 @@ import {
   rateLimitDb,
   withRateLimitTimeout,
 } from "@workspace/db/rate-limit";
-import {
-  envConfig,
-  HttpStatusCode,
-  NodeEnv,
-} from "@workspace/shared/constants";
+import { HttpStatusCode, NodeEnv } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { HttpException, isLocalAppUrl } from "@workspace/shared/utils";
 
@@ -158,11 +154,7 @@ function extractSocketRemoteAddress(c: Context): string | null {
 
 // Refuse to start in production until the operator states which proxy headers
 // to trust ("none" = socket address only), so the IP limit is never guessed.
-if (
-  env.NODE_ENV === NodeEnv.PRODUCTION &&
-  !env.TRUSTED_PROXY_PROVIDER &&
-  !envConfig.skip
-) {
+if (env.NODE_ENV === NodeEnv.PRODUCTION && !env.TRUSTED_PROXY_PROVIDER) {
   throw new Error(
     'TRUSTED_PROXY_PROVIDER must be set in production ("none", "cloudflare", "vercel" or "forwarded").',
   );

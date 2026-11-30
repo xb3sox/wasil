@@ -137,6 +137,10 @@ export const ingestionJob = pgTable(
     attempts: integer().notNull().default(0),
     errorMessage: text(),
     startedAt: timestamp(),
+    /** Refreshed while a worker holds the job; the reaper reads this lease. */
+    heartbeatAt: timestamp(),
+    /** A retried job is not claimed before this (exponential backoff). */
+    nextAttemptAt: timestamp(),
     completedAt: timestamp(),
     createdAt: timestamp().notNull().defaultNow(),
   },

@@ -10,6 +10,8 @@
     "format:fix": "oxfmt",
     "postinstall": "pnpm lint:ws",
     "lint": "turbo build --filter=./packages/* && oxlint",
+    "typecheck": "turbo run typecheck",
+    "audit:deps": "node tooling/scripts/src/audit-gate.mjs",
     "lint:rtl": "node tooling/scripts/src/rtl-guard.mjs && node --test tooling/scripts/src/rtl-guard.test.mjs",
     "lint:fix": "turbo build --filter=./packages/* && oxlint --fix",
     "lint:ws": "pnpm dlx sherif@latest -r packages-without-package-json",

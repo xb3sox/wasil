@@ -84,6 +84,20 @@ export default defineConfig({
         env: {
           AUTH_RATE_LIMIT_MULTIPLIER: "10",
           IP_RATE_LIMIT_MULTIPLIER: "10",
+          // The suite runs a PRODUCTION build on localhost, which the production
+          // configuration check (packages/api/src/production-config.ts) would
+          // reject. ALLOW_LOCAL_PRODUCTION relaxes only the https/non-localhost
+          // and multiplier rules, and only while URL is localhost. The templates'
+          // sample secrets are still rejected, so the run supplies explicit
+          // test-only values (public fixtures, accepted only for a local run).
+          ALLOW_LOCAL_PRODUCTION: "true",
+          BETTER_AUTH_SECRET: "ci-only-not-a-real-auth-secret-0123456789",
+          SECRETS_ENCRYPTION_KEY:
+            "ci-e2e-only-not-a-real-secret-key-0123456789",
+          AI_CHAT_PROVIDER: "offline",
+          AI_EMBEDDING_PROVIDER: "offline",
+          STRIPE_SECRET_KEY: "sk_test_ci_not_a_real_key",
+          STRIPE_WEBHOOK_SECRET: "whsec_ci_not_a_real_secret",
         },
         reuseExistingServer: !isCI,
         url: `${baseURL}/api/status`,

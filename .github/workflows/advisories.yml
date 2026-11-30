@@ -1,0 +1,39 @@
+name: CI / Advisories (weekly report)
+
+# Report-only weekly dependency audit (issue #32). It never fails: findings show up as
+# a warning and in the job summary, so a newly published advisory is noticed even while
+# the repo is idle. The PR gate (high/critical, allowlist with expiry) lives in
+# tests.yml / `pnpm audit:deps`.
+on:
+  schedule:
+    - cron: "17 4 * * 1" # Mondays 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: 🛡️ Advisory audit (report-only)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: ✅ Checkout code
+        uses: actions/checkout@v7
+
+      - name: 🔨 Setup
+        uses: ./tooling/github/setup
+        with:
+          install-deps: "false"
+
+      - name: 🛡️ pnpm audit --prod
+        run: |
+          echo "::notice::Report-only advisory scan; findings do not gate merges."
+          # pnpm audit exits 1 when it found advisories; any other non-zero code means the scan itself failed.
+          pnpm audit --prod > audit.txt 2>&1 && status=clean || { [ $? -eq 1 ] && status=findings || status=failed; }
+          { echo "## Advisory report"; echo '```'; cat audit.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" = findings ]; then
+            echo "::warning::Advisories found; see the job summary and tooling/scripts/audit-allowlist.json."
+          elif [ "$status" = failed ]; then
+            echo "::warning::The audit could not complete (registry or CLI error); see the job summary."
+          fi

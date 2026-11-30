@@ -1,9 +1,17 @@
+import { writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import {
   processNextWhatsAppSendJob,
   sweepWhatsAppOutbox,
 } from "@workspace/api/whatsapp-outbox";
-import { claimAndProcessNextJob } from "@workspace/api/worker";
-import { and, eq, gte, inArray, lt } from "@workspace/db";
+import {
+  claimAndProcessNextJob,
+  RETRY_BASE_DELAY_MS,
+  RETRY_MAX_DELAY_MS,
+} from "@workspace/api/worker";
+import { and, eq, gte, inArray, isNull, lt, or, sql } from "@workspace/db";
 import { dataSource, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
@@ -17,16 +25,24 @@ import type {
   IndexerDependencies,
   IngestionOutcome,
 } from "@workspace/api/worker";
+import type { SQL } from "@workspace/db";
 
 const MAX_ATTEMPTS = 3;
 const DEFAULT_STALE_AFTER_MS = 15 * 60 * 1000;
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
 const DEFAULT_MAX_RSS_MB = 512;
+/** RSS is sampled on its own timer, so a hung job cannot hide a breach. */
+const DEFAULT_MEMORY_CHECK_INTERVAL_MS = 5_000;
 const DEFAULT_OUTBOX_SWEEP_INTERVAL_MS = 60_000;
 /** One Moyasar reconciliation pass this often (each pass is one small batch). */
 const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
 /** Ceiling for the pass interval while Moyasar rate-limits or errors. */
 const MAX_BILLING_RECONCILE_INTERVAL_MS = 60 * 60_000;
+/** After SIGTERM (or memory pressure) in-flight work gets this long. */
+const DEFAULT_DRAIN_TIMEOUT_MS = 30_000;
+const DEFAULT_LIVENESS_INTERVAL_MS = 15_000;
+/** Touched while the worker runs; the Docker HEALTHCHECK reads its mtime. */
+export const DEFAULT_LIVENESS_FILE = join(tmpdir(), "wasil-worker.alive");
 
 export interface EnqueueIngestionJobInput {
   workspaceId: string;
@@ -54,7 +70,14 @@ export async function reapStaleIngestionJobs(
   staleAfterMs = DEFAULT_STALE_AFTER_MS,
   options: JobQueueOptions = {},
 ): Promise<{ requeued: number; failed: number }> {
-  const cutoff = new Date(Date.now() - staleAfterMs);
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - staleAfterMs);
+  // The lease is the heartbeat; rows claimed before it existed fall back to
+  // startedAt. A job still heartbeating is never requeued, however long.
+  const leaseExpired = or(
+    lt(ingestionJob.heartbeatAt, cutoff),
+    and(isNull(ingestionJob.heartbeatAt), lt(ingestionJob.startedAt, cutoff)),
+  );
   const workspaceCond = options.workspaceId
     ? eq(ingestionJob.workspaceId, options.workspaceId)
     : undefined;
@@ -63,19 +86,35 @@ export async function reapStaleIngestionJobs(
     : undefined;
 
   return db.transaction(async (tx) => {
+    // SKIP LOCKED: a row still locked by an abandoned attempt must not stall
+    // the reaper (and so every worker's claim loop) behind it.
+    const expiredJobs = (attemptsCond: SQL) =>
+      tx
+        .select({ id: ingestionJob.id })
+        .from(ingestionJob)
+        .where(
+          and(
+            eq(ingestionJob.status, "processing"),
+            leaseExpired,
+            attemptsCond,
+            workspaceCond,
+          ),
+        )
+        .for("update", { skipLocked: true });
+
     const requeuedRows = await tx
       .update(ingestionJob)
       .set({
         status: "queued",
         startedAt: null,
+        heartbeatAt: null,
+        nextAttemptAt: sql`${now.toISOString()}::timestamp + make_interval(secs => least(${RETRY_BASE_DELAY_MS / 1000}::float8 * power(2, greatest(${ingestionJob.attempts} - 1, 0)), ${RETRY_MAX_DELAY_MS / 1000}::float8))`,
         errorMessage: "Requeued after stale processing timeout",
       })
       .where(
-        and(
-          eq(ingestionJob.status, "processing"),
-          lt(ingestionJob.startedAt, cutoff),
-          lt(ingestionJob.attempts, MAX_ATTEMPTS),
-          workspaceCond,
+        inArray(
+          ingestionJob.id,
+          expiredJobs(lt(ingestionJob.attempts, MAX_ATTEMPTS)),
         ),
       )
       .returning({ id: ingestionJob.id, sourceId: ingestionJob.sourceId });
@@ -99,15 +138,14 @@ export async function reapStaleIngestionJobs(
       .set({
         status: "failed",
         completedAt: new Date(),
+        heartbeatAt: null,
         errorMessage:
           "Exceeded maximum attempts after stale processing timeout",
       })
       .where(
-        and(
-          eq(ingestionJob.status, "processing"),
-          lt(ingestionJob.startedAt, cutoff),
-          gte(ingestionJob.attempts, MAX_ATTEMPTS),
-          workspaceCond,
+        inArray(
+          ingestionJob.id,
+          expiredJobs(gte(ingestionJob.attempts, MAX_ATTEMPTS)),
         ),
       )
       .returning({ id: ingestionJob.id, sourceId: ingestionJob.sourceId });
@@ -174,12 +212,15 @@ export async function runWorkerTick(
   deps: IndexerDependencies = {},
   staleAfterMs = DEFAULT_STALE_AFTER_MS,
   options: JobQueueOptions = {},
+  signal?: AbortSignal,
 ): Promise<{
   outcome: IngestionOutcome | null;
   reaped: { requeued: number; failed: number };
 }> {
   const reaped = await reapStaleIngestionJobs(staleAfterMs, options);
-  const outcome = await claimAndProcessNextJob(deps, options);
+  // Shutdown may have started while reaping: claim nothing new.
+  if (signal?.aborted) return { outcome: null, reaped };
+  const outcome = await claimAndProcessNextJob(deps, { ...options, signal });
   return { outcome, reaped };
 }
 
@@ -208,6 +249,10 @@ async function sweepOutboxSafely(options: JobQueueOptions): Promise<void> {
   }
 }
 
+function currentRssMb(): number {
+  return Math.round(process.memoryUsage().rss / (1024 * 1024));
+}
+
 function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
@@ -227,6 +272,9 @@ export interface WorkerLoopOptions {
   pollIntervalMs?: number;
   staleAfterMs?: number;
   maxRssMb?: number;
+  memoryCheckIntervalMs?: number;
+  /** RSS sampler, injectable for tests. */
+  readRssMb?: () => number;
   maxIterations?: number;
   workspaceId?: string;
   signal?: AbortSignal;
@@ -236,6 +284,8 @@ export interface WorkerLoopOptions {
   billingReconcileIntervalMs?: number;
   /** One reconciliation pass; null turns it off. Default: Moyasar if configured. */
   billingReconcile?: (() => Promise<ReconcileResult>) | null;
+  /** Called once when RSS exceeds maxRssMb; every loop then stops. */
+  onMemoryPressure?: () => void;
 }
 
 /**
@@ -245,13 +295,151 @@ export interface WorkerLoopOptions {
  */
 export async function startWorkerLoop(
   options: WorkerLoopOptions = {},
-): Promise<{ processedCount: number }> {
-  const [ingested, sent] = await Promise.all([
-    runIngestionLoop(options),
-    runWhatsAppOutboxLoop(options),
-    runBillingReconcileLoop(options),
-  ]);
-  return { processedCount: ingested + sent };
+): Promise<{ processedCount: number; memoryExceeded: boolean }> {
+  // Memory pressure stops every loop, not just ingestion, so the process can
+  // exit and be restarted instead of idling above its budget forever.
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  if (options.signal?.aborted) stop();
+  options.signal?.addEventListener("abort", stop, { once: true });
+  let memoryExceeded = false;
+  const maxRssMb = options.maxRssMb ?? DEFAULT_MAX_RSS_MB;
+  const checkMemory = () => {
+    if (memoryExceeded || controller.signal.aborted) return;
+    const rssMb = (options.readRssMb ?? currentRssMb)();
+    if (rssMb <= maxRssMb) return;
+    memoryExceeded = true;
+    logger.error(
+      { rssMb, maxRssMb },
+      "Worker RSS exceeded its budget; shutting down for a restart",
+    );
+    options.onMemoryPressure?.();
+    stop();
+  };
+  checkMemory();
+  const memoryWatch = setInterval(
+    checkMemory,
+    options.memoryCheckIntervalMs ?? DEFAULT_MEMORY_CHECK_INTERVAL_MS,
+  );
+  const loopOptions: WorkerLoopOptions = {
+    ...options,
+    signal: controller.signal,
+  };
+  try {
+    const [ingested, sent] = await Promise.all([
+      runIngestionLoop(loopOptions),
+      runWhatsAppOutboxLoop(loopOptions),
+      runBillingReconcileLoop(loopOptions),
+    ]);
+    return { processedCount: ingested + sent, memoryExceeded };
+  } finally {
+    clearInterval(memoryWatch);
+    options.signal?.removeEventListener("abort", stop);
+  }
+}
+
+export interface RunWorkerOptions extends WorkerLoopOptions {
+  /** How long in-flight work may take after shutdown starts. */
+  drainTimeoutMs?: number;
+  /** Closes the database pool; called once on the way out. */
+  closePool?: () => Promise<void>;
+  /** Liveness file for the container health check; null turns it off. */
+  livenessFile?: string | null;
+  livenessIntervalMs?: number;
+}
+
+/**
+ * Runs the worker until the signal aborts or memory runs out, then drains
+ * for at most drainTimeoutMs, closes the pool and returns the exit code:
+ * 0 for a clean drain, 1 for memory pressure, a missed deadline or a crash.
+ */
+export async function runWorker(
+  options: RunWorkerOptions = {},
+): Promise<number> {
+  const drainTimeoutMs = options.drainTimeoutMs ?? DEFAULT_DRAIN_TIMEOUT_MS;
+  const livenessFile =
+    options.livenessFile === undefined
+      ? DEFAULT_LIVENESS_FILE
+      : options.livenessFile;
+
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  if (options.signal?.aborted) stop();
+  options.signal?.addEventListener("abort", stop, { once: true });
+
+  const touchLiveness = () => {
+    if (!livenessFile) return;
+    writeFile(livenessFile, String(Date.now())).catch((error: unknown) => {
+      logger.warn(safeErrorSummary(error), "Worker liveness file not written");
+    });
+  };
+  touchLiveness();
+  const liveness = setInterval(
+    touchLiveness,
+    options.livenessIntervalMs ?? DEFAULT_LIVENESS_INTERVAL_MS,
+  );
+
+  let exitCode = 0;
+  const loop = startWorkerLoop({
+    ...options,
+    signal: controller.signal,
+    onMemoryPressure: () => {
+      options.onMemoryPressure?.();
+      stop();
+    },
+  }).then(
+    (result) => {
+      if (result.memoryExceeded) exitCode = 1;
+      logger.info(
+        { processedCount: result.processedCount },
+        "Relluma worker loops stopped",
+      );
+      return true as const;
+    },
+    (error: unknown) => {
+      exitCode = 1;
+      logger.error(safeErrorSummary(error), "Relluma worker loop crashed");
+      return true as const;
+    },
+  );
+
+  const aborted = new Promise<false>((resolve) => {
+    if (controller.signal.aborted) resolve(false);
+    controller.signal.addEventListener("abort", () => resolve(false), {
+      once: true,
+    });
+  });
+
+  let drainTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const finished = await Promise.race([loop, aborted]);
+    if (!finished) {
+      // Shutdown started: stop reporting alive and bound the drain.
+      clearInterval(liveness);
+      const deadline = new Promise<false>((resolve) => {
+        drainTimer = setTimeout(() => resolve(false), drainTimeoutMs);
+      });
+      const drained = await Promise.race([loop, deadline]);
+      if (!drained) {
+        exitCode = 1;
+        logger.error(
+          { drainTimeoutMs },
+          "Worker drain deadline exceeded; exiting with work in flight",
+        );
+      }
+    }
+  } finally {
+    clearInterval(liveness);
+    clearTimeout(drainTimer);
+    options.signal?.removeEventListener("abort", stop);
+    try {
+      await options.closePool?.();
+    } catch (error) {
+      exitCode = 1;
+      logger.error(safeErrorSummary(error), "Closing the database pool failed");
+    }
+  }
+  return exitCode;
 }
 
 /**
@@ -333,7 +521,6 @@ export async function runBillingReconcileLoop(
 async function runIngestionLoop(options: WorkerLoopOptions): Promise<number> {
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
-  const maxRssMb = options.maxRssMb ?? DEFAULT_MAX_RSS_MB;
 
   let processedCount = 0;
   let iterations = 0;
@@ -347,20 +534,13 @@ async function runIngestionLoop(options: WorkerLoopOptions): Promise<number> {
     }
     iterations += 1;
 
-    const rssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
-    if (rssMb > maxRssMb) {
-      logger.error(
-        { rssMb, maxRssMb },
-        "Ingestion worker RSS exceeded configured budget; pausing poll interval",
-      );
-      await waitWithSignal(pollIntervalMs * 2, options.signal);
-      continue;
-    }
-
     try {
-      const { outcome } = await runWorkerTick(options.deps, staleAfterMs, {
-        workspaceId: options.workspaceId,
-      });
+      const { outcome } = await runWorkerTick(
+        options.deps,
+        staleAfterMs,
+        { workspaceId: options.workspaceId },
+        options.signal,
+      );
       if (outcome) {
         processedCount += 1;
         continue;
@@ -399,6 +579,7 @@ async function runWhatsAppOutboxLoop(
     if (Date.now() - lastSweepAt >= sweepIntervalMs) {
       lastSweepAt = Date.now();
       await sweepOutboxSafely(scope);
+      if (options.signal?.aborted) break;
     }
 
     try {

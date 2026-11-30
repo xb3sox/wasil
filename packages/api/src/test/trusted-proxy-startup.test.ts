@@ -26,7 +26,8 @@ describe("TRUSTED_PROXY_PROVIDER in production", () => {
     await expect(loadLimiterWith(undefined)).rejects.toThrow(
       /TRUSTED_PROXY_PROVIDER must be set in production/,
     );
-  });
+    // The first import of the limiter graph is slow on a cold transform cache.
+  }, 30_000);
 
   it("starts with an explicit provider, including none", async () => {
     await expect(loadLimiterWith("none")).resolves.toBeDefined();
