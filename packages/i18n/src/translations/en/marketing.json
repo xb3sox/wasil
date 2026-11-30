@@ -1,7 +1,7 @@
 {
   "product": {
     "title": "Wasil",
-    "description": "Wasil is an Arabic-first AI agent for customer service. It answers visitors on your website from your own content, can show the sources behind its answers, says when it can't verify one, and lets your team take over any open conversation."
+    "description": "Wasil is an Arabic-first AI agent for customer service. It answers visitors on your website from your own content, can show the sources behind its answers, says so when your content doesn't cover a question, and lets your team take over any open conversation."
   },
   "cta": {
     "button": "Start free"
@@ -35,7 +35,7 @@
   "blog": {
     "label": "Blog",
     "title": "News and updates about the platform",
-    "description": "Stay up to date with the latest news, insights, and updates from our platform. Discover new features, best practices, and industry trends.",
+    "description": "Product news and updates from the Wasil team.",
     "timeToRead": "{{time}} min read",
     "tag": {
       "learning": "learning",
@@ -49,8 +49,8 @@
     "empty": "No posts yet. Check back soon."
   },
   "status": {
-    "operational": "All systems operational",
-    "degraded": "Systems degraded"
+    "operational": "Service is running",
+    "degraded": "Service disruption"
   },
   "skipToContent": "Skip to content",
   "nav": {
@@ -68,7 +68,7 @@
     "hero": {
       "eyebrow": "AI customer service, Arabic first",
       "title": "Your customers ask. Wasil answers in Arabic.",
-      "subtitle": "An AI agent that answers visitors on your website from your own content and can show the sources behind its answers. When it can't verify something it says so, and your team can take over any open conversation.",
+      "subtitle": "An AI agent that answers visitors on your website from your own content and can show the sources behind its answers. When your content doesn't cover a question it says so, and your team can take over any open conversation.",
       "primaryCta": "Create your agent",
       "secondaryCta": "See how it works",
       "trust": {
@@ -125,7 +125,7 @@
       "body": "The agent builds its answers from your website pages and the PDF files you add, and can show the sources it drew on. When it can't find anything to back an answer, it says so instead of guessing. If the customer asks to talk to a person, the conversation goes to your team.",
       "points": {
         "source": "Answers can point to the sources they came from",
-        "refuse": "A clear refusal when it can't verify",
+        "refuse": "Says so when your sources don't cover a question",
         "control": "You choose what it learns from"
       },
       "panel": "Knowledge sources",
@@ -180,7 +180,7 @@
     "leads": {
       "eyebrow": "Leads and appointment requests",
       "title": "From a question in chat to a lead your team follows up",
-      "body": "When a visitor leaves a phone number or email in chat, the agent saves them as a lead. When they ask for an appointment and give the service and a time that suits them, it records an appointment request, and your team decides whether to confirm it.",
+      "body": "When a visitor leaves a phone number or email in chat, the agent can save them as a lead. When they ask for an appointment and give the service and a time that suits them, it can record an appointment request, and your team decides whether to confirm it.",
       "mockLabel": "Example lead and appointment request captured from chat",
       "lead": {
         "title": "New lead",
@@ -201,12 +201,12 @@
       "available": "Available now",
       "soon": "Coming soon",
       "website": {
-        "title": "Website widget",
+        "title": "Website chat",
         "body": "One script tag on any site where you can edit the code, once its domain is on the agent's allowed list. It supports Arabic, right-to-left layout and dark mode."
       },
       "whatsapp": {
         "title": "WhatsApp",
-        "body": "WhatsApp support is being prepared. It isn't available to customers yet; we'll announce it here when it is."
+        "body": "WhatsApp hasn't launched yet. Today the agent runs on your website, and we'll announce WhatsApp here when it's ready."
       },
       "publish": {
         "title": "You decide when it goes live",
