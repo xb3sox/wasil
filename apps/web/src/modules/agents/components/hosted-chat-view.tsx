@@ -280,11 +280,10 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         ...init,
         headers: nextHeaders,
       };
-      const answers = preChatBox.answers();
-      if (!currentConvId && answers) {
-        // A conversation starts: send only what the owner asks for now.
+      if (!currentConvId) {
+        // A conversation starts: the owner's form as it is now decides.
         const step = prepareConversationStart(
-          answers,
+          preChatBox.answers(),
           await fetchPreChatFields(agent.id),
         );
         if (step.kind === "review") {

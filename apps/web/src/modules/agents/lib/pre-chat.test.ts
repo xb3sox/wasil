@@ -146,14 +146,28 @@ describe("starting a hosted conversation with stored answers", () => {
     values: { name: "Sara", email: "sara@example.com" },
   };
 
-  it("sends the answers when the owner's fields are unchanged or unreadable", () => {
+  it("sends the answers when the owner's fields are unchanged", () => {
     expect(prepareConversationStart(answers, [name, email])).toEqual({
       kind: "send",
       payload: answers.values,
     });
+  });
+
+  it("fails closed when the config cannot be read", () => {
     expect(prepareConversationStart(answers, null)).toEqual({
       kind: "send",
-      payload: answers.values,
+      payload: {},
+    });
+  });
+
+  it("shows a form enabled after the page loaded, even with no answers", () => {
+    expect(prepareConversationStart(null, [email])).toEqual({
+      kind: "review",
+      fields: [email],
+    });
+    expect(prepareConversationStart(null, [])).toEqual({
+      kind: "send",
+      payload: {},
     });
   });
 

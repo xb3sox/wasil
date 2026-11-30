@@ -134,6 +134,9 @@ describe("visitor detail normalisation", () => {
   });
 
   it("lowercases valid emails and rejects malformed ones", () => {
+    expect(normalizeVisitorEmail("a.b+c@sub.example.sa")).toBe(
+      "a.b+c@sub.example.sa",
+    );
     expect(normalizeVisitorEmail(" Sara@Example.COM ")).toBe(
       "sara@example.com",
     );
@@ -144,6 +147,8 @@ describe("visitor detail normalisation", () => {
       "a b@example.com",
       "a@example,com.org",
       "alice..smith@example.com",
+      "a\\b@example.com",
+      "a\u0000b@example.com",
       ".alice@example.com",
       "a@-example.com",
     ]) {

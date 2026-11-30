@@ -390,10 +390,14 @@ function boot() {
     async function submitPre() {
       if (preBusy) return;
       preBusy = true;
+      // Read-only while the owner's fields are re-read: what is checked is
+      // what was typed.
+      for (const field of Object.values(preInputs)) field.readOnly = true;
       // The owner may have changed the form since this page loaded: nothing
       // they turned off is sent; changed fields are shown to fill again.
       const fresh = await freshPreFields();
       preBusy = false;
+      for (const field of Object.values(preInputs)) field.readOnly = false;
       const review = mustReview(preFields, fresh);
       if (fresh && JSON.stringify(fresh) !== JSON.stringify(preFields)) {
         preFields = fresh;
@@ -1000,16 +1004,20 @@ function boot() {
         preInputs[preFields[0]?.key ?? "name"]?.focus();
         return;
       }
-      if (!liveSession() && pre) {
-        // A conversation starts: send only what the owner asks for now.
+      if (!liveSession()) {
+        // A conversation starts: the owner's form as it is now decides.
         busy = true;
         const fresh = await freshPreFields();
         busy = false;
-        if (mustReview(preFields, fresh) && fresh) {
-          // The form changed: show it again; this text waits there.
+        const changed =
+          !!fresh && JSON.stringify(fresh) !== JSON.stringify(preFields);
+        if (fresh && changed) {
           preFields = fresh;
           preForm?.remove();
           preForm = null;
+        }
+        if (fresh && fresh.length > 0 && (!pre || changed)) {
+          // A form not answered yet (or changed): show it; this text waits.
           pre = null;
           held = { text, msg: pending };
           pending?.el?.remove();
@@ -1018,8 +1026,8 @@ function boot() {
           preInputs[preFields[0]?.key ?? "name"]?.focus();
           return;
         }
-        if (fresh) preFields = fresh;
-        preSend = pickPre(pre, preFields);
+        // Fail closed: answers go only for fields read just now.
+        preSend = pre && fresh ? pickPre(pre, fresh) : null;
       }
       if (liveSession() && !historyLoaded) {
         // Load the stored history first so it cannot interleave with this turn.

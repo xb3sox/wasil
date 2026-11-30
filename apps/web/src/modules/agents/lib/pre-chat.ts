@@ -51,7 +51,7 @@ export const PRE_CHAT_INPUT = {
 // Local part without separators; dot-separated letter/digit labels (IDN
 // letters allowed), a letters-only top-level label.
 const EMAIL_RE =
-  /^(?=[^@]{1,64}@)[^\s@,;:<>()[\]".]+(?:\.[^\s@,;:<>()[\]".]+)*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u;
+  /^(?=[^@]{1,64}@)[^\s@,;:<>()[\]".\\\p{Cc}]+(?:\.[^\s@,;:<>()[\]".\\\p{Cc}]+)*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u;
 const ARABIC_DIGITS = /[٠-٩۰-۹]/g;
 
 function toAsciiDigits(value: string): string {
@@ -184,25 +184,26 @@ export function createPreChatStore() {
 
 /**
  * Starting a conversation with the owner's current fields (`fresh`, null
- * when unreadable): changed fields send the visitor back to the form,
- * otherwise only the answers for those fields are sent.
+ * when unreadable). A form not answered yet, or changed since, sends the
+ * visitor to it; otherwise only the answers for those fields are sent.
+ * Unreadable config fails closed: nothing is sent.
  */
 export function prepareConversationStart(
-  answers: PreChatAnswers,
+  answers: PreChatAnswers | null,
   fresh: PreChatField[] | null,
 ):
   | { kind: "review"; fields: PreChatField[] }
   | { kind: "send"; payload: PreChatValues } {
+  if (!fresh) return { kind: "send", payload: {} };
   if (
-    fresh &&
     fresh.length > 0 &&
-    JSON.stringify(fresh) !== JSON.stringify(answers.fields)
+    (!answers || JSON.stringify(fresh) !== JSON.stringify(answers.fields))
   ) {
     return { kind: "review", fields: fresh };
   }
   return {
     kind: "send",
-    payload: preChatPayload(fresh ?? answers.fields, answers.values),
+    payload: answers ? preChatPayload(fresh, answers.values) : {},
   };
 }
 

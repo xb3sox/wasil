@@ -116,6 +116,8 @@ export function HostedPreChatForm({
                   dir={key === "name" ? "auto" : "ltr"}
                   maxLength={input.maxLength}
                   required={required}
+                  // What is checked is what was typed.
+                  readOnly={isPending}
                   aria-required={required}
                   aria-invalid={!!error}
                   aria-describedby={error ? errorId : undefined}
