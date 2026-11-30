@@ -21,17 +21,16 @@ export function notificationKind(item: {
   return item.type;
 }
 
-/** One page of the newest rows; the badge counts unread within it. */
-export const NOTIFICATION_PAGE = 50;
+/**
+ * The bell lists the newest unread notifications only (the API filters per
+ * user), so the badge and the list always agree. At the cap the badge reads
+ * "99+" (see `formatBadgeCount`).
+ */
+export const NOTIFICATION_PAGE = 100;
 
-/** Unread among the loaded page; `capped` when there may be more beyond it. */
-export function unreadSummary(items: { readAt: string | null }[]): {
-  count: number;
-  capped: boolean;
-} {
-  const count = items.filter((item) => !item.readAt).length;
-  return { count, capped: count >= NOTIFICATION_PAGE };
-}
+/** Unread rows in a list that may still carry read ones (legacy workspace marks). */
+export const unreadCount = (items: { readAt: string | null }[]): number =>
+  items.filter((item) => !item.readAt).length;
 
 export interface NotificationPaths {
   conversation: (id: string) => string;

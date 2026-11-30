@@ -1,7 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 import { localized } from "../constants";
-import { seedContactConversation, seedNotification } from "../helpers/database";
+import {
+  seedContactConversation,
+  seedNotification,
+  seedOversizedConversation,
+} from "../helpers/database";
 import { watchPageHealth } from "../helpers/page-health";
 import { postInbox, withWorkspace } from "../helpers/workspace";
 
@@ -48,6 +52,16 @@ test("inbox thread: contact panel, labels, canned reply, shortcuts and a phone-w
       panel.getByRole("button", { name: "Copy Phone" }),
     ).toBeVisible();
 
+    // Export: a JSON file downloads.
+    await panel.getByRole("button", { name: "Export conversation" }).click();
+    const exportDialog = page.getByRole("dialog", {
+      name: "Export conversation",
+    });
+    const download = page.waitForEvent("download");
+    await exportDialog.getByRole("button", { name: "Download" }).click();
+    expect((await download).suggestedFilename()).toMatch(/\.json$/);
+    await expect(exportDialog).toBeHidden();
+
     // Collapsing the panel is remembered: the server renders it closed.
     const toggle = page.getByRole("button", { name: "Contact details" });
     await toggle.click();
@@ -71,6 +85,30 @@ test("inbox thread: contact panel, labels, canned reply, shortcuts and a phone-w
     await vip.click();
     await expect(labels.getByText("VIP")).toHaveCount(0);
     await page.keyboard.press("Escape");
+
+    // Manage labels (owner): a duplicate name shows the translated conflict.
+    await page.getByRole("button", { name: "Edit labels" }).click();
+    await page.getByRole("button", { name: "Manage labels" }).last().click();
+    const manage = page.getByRole("dialog", { name: "Manage labels" });
+    await manage.getByLabel("Label name").fill("VIP");
+    await manage.getByRole("button", { name: "Add label" }).click();
+    await expect(manage.getByRole("alert")).toHaveText(
+      "A label with this name already exists.",
+    );
+    await manage.getByLabel("Label name").fill("Billing");
+    await manage.getByRole("button", { name: "Add label" }).click();
+    await expect(manage.getByText("Billing")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(manage).toBeHidden();
+
+    // The list filter narrows to a label (nothing carries "Billing" yet).
+    await page.getByRole("combobox", { name: "Filter by label" }).click();
+    await page.getByRole("option", { name: "Billing" }).click();
+    await expect(
+      page.getByText("No conversations in this view have this label."),
+    ).toBeVisible();
+    await page.getByRole("combobox", { name: "Filter by label" }).click();
+    await page.getByRole("option", { name: "All labels" }).click();
 
     // Canned reply: "/" opens the picker, typing narrows it, Enter inserts.
     // Not by role: while the picker is open the box is a combobox.
@@ -97,6 +135,24 @@ test("inbox thread: contact panel, labels, canned reply, shortcuts and a phone-w
     await expect(help.getByText("Next conversation")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(help).toBeHidden();
+
+    // "a" assigns and "e" resolves, one right after the other: the success
+    // toast of the first must not swallow the second key.
+    const title = page.getByRole("heading", { name: CONTACT.name, level: 2 });
+    await title.focus();
+    await page.keyboard.press("a");
+    await expect(
+      page.getByText("Conversation assigned to you").first(),
+    ).toBeVisible();
+    // The key is ignored while the assignment is still settling (the buttons
+    // are disabled then too), so press until it has an effect.
+    await expect(async () => {
+      await title.focus();
+      await page.keyboard.press("e");
+      await expect(page.getByText("Conversation resolved").first()).toBeVisible(
+        { timeout: 1_500 },
+      );
+    }).toPass({ timeout: 15_000 });
 
     // Phone width: the details open in a sheet and focus returns on close.
     await page.setViewportSize({ width: 375, height: 812 });
@@ -144,11 +200,55 @@ test("notification bell: zero, then one unread, then read", async ({
       name: /A conversation needs a teammate/,
     });
     await expect(row).toHaveAttribute("href", new RegExp(`${conversationId}$`));
+    await page.keyboard.press("Escape");
 
-    await page.getByRole("button", { name: "Mark all as read" }).click();
+    // Arabic: the same count in its own plural form, and the page is RTL.
+    await page.goto(localized(routes.index, "ar"));
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await expect(
-      page.getByRole("button", { name: "Notifications", exact: true }),
+      page.getByRole("button", { name: "الإشعارات، إشعار واحد غير مقروء" }),
     ).toBeVisible();
+    await page
+      .getByRole("button", { name: "الإشعارات، إشعار واحد غير مقروء" })
+      .click();
+
+    // Mark all read (in Arabic): the empty state replaces the list.
+    await page.getByRole("button", { name: "تعيين الكل كمقروء" }).click();
+    await expect(page.getByText("لا شيء جديد")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "الإشعارات", exact: true }),
+    ).toBeVisible();
+
+    expect(health.errors).toEqual([]);
+  });
+});
+
+test("export of a conversation over the limit shows the translated 413", async ({
+  page,
+}) => {
+  const health = watchPageHealth(page);
+  await withWorkspace(page, "export", async ({ id, agentId, routes }) => {
+    const conversationId = await seedOversizedConversation({
+      workspaceId: id,
+      agentId,
+    });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.goto(localized(routes.inbox.conversation(conversationId)));
+    const panel = page.getByRole("complementary", { name: "Contact details" });
+    await panel.getByRole("button", { name: "Export conversation" }).click();
+    const dialog = page.getByRole("dialog", { name: "Export conversation" });
+    await dialog.getByRole("button", { name: "Download" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "too large to export",
+    );
+    // Cancel clears the message for the next time.
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await panel.getByRole("button", { name: "Export conversation" }).click();
+    await expect(
+      page
+        .getByRole("dialog", { name: "Export conversation" })
+        .getByRole("alert"),
+    ).toHaveCount(0);
 
     expect(health.errors).toEqual([]);
   });

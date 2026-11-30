@@ -47,9 +47,23 @@ export function AnnouncerProvider({ children }: { children: React.ReactNode }) {
 
 export const useAnnounce = () => useContext(AnnounceContext);
 
-/** Anything that owns the keyboard while it is open: dialogs, menus, pickers. */
-const OVERLAY =
-  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+/** Anything that owns the keyboard while it is open: dialogs, menus, pickers (not toasts). */
+const OVERLAY = [
+  '[role="dialog"]:not([data-slot="toast"])',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+].join(", ");
+
+/** The inbox shell marks itself with this attribute. */
+export const INBOX_ROOT = "[data-inbox-root]";
+
+/** A closed dialog or listbox may linger in the DOM, hidden: only count shown ones. */
+function isOverlayOpen(): boolean {
+  return Array.from(document.querySelectorAll<HTMLElement>(OVERLAY)).some(
+    (el) => el.getClientRects().length > 0 && !el.closest("[hidden], [inert]"),
+  );
+}
 
 type Handlers = Partial<Record<GlobalShortcutId, () => void>>;
 
@@ -64,10 +78,17 @@ export function useInboxShortcuts(handlers: Handlers) {
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const id = resolveShortcut(
-        event,
-        document.querySelector(OVERLAY) !== null,
-      );
+      // Only while focus is on the page itself or inside the inbox, so a key
+      // pressed on a sidebar or header control is never taken (WCAG 2.1.4).
+      const root = document.querySelector(INBOX_ROOT);
+      const target = event.target as Node | null;
+      const inScope =
+        !target ||
+        target === document.body ||
+        target === document.documentElement ||
+        (root?.contains(target) ?? false);
+      if (!inScope) return;
+      const id = resolveShortcut(event, isOverlayOpen());
       const handler = id ? latest.current[id] : undefined;
       if (!handler) return;
       event.preventDefault();

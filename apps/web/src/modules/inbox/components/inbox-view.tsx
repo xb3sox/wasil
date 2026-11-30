@@ -130,7 +130,10 @@ function InboxShell({
   const canManage = canManageInbox(activeMember?.role);
 
   return (
-    <div className="bg-card relative flex h-[calc(100dvh-10rem)] min-h-[32rem] w-full overflow-hidden rounded-xl border lg:h-[calc(100dvh-9rem)]">
+    <div
+      data-inbox-root
+      className="bg-card relative flex h-[calc(100dvh-10rem)] min-h-[32rem] w-full overflow-hidden rounded-xl border lg:h-[calc(100dvh-9rem)]"
+    >
       <aside
         aria-label={t("inbox.listLabel")}
         className={cn(

@@ -5,7 +5,7 @@ import {
   NOTIFICATION_PAGE,
   notificationHref,
   notificationKind,
-  unreadSummary,
+  unreadCount,
 } from "./notifications";
 
 const paths = {
@@ -52,21 +52,17 @@ describe("notificationHref", () => {
   });
 });
 
-describe("unreadSummary", () => {
-  it("counts unread rows and flags a full page", () => {
-    expect(unreadSummary([{ readAt: null }, { readAt: "2026-01-01" }])).toEqual(
-      {
-        count: 1,
-        capped: false,
-      },
-    );
-    const full = Array.from({ length: NOTIFICATION_PAGE }, () => ({
-      readAt: null,
-    }));
-    expect(unreadSummary(full)).toEqual({
-      count: NOTIFICATION_PAGE,
-      capped: true,
-    });
+describe("unreadCount", () => {
+  it("counts rows without a read mark", () => {
+    expect(
+      unreadCount([
+        { readAt: null },
+        { readAt: "2026-01-01" },
+        { readAt: null },
+      ]),
+    ).toBe(2);
+    expect(unreadCount([])).toBe(0);
+    expect(NOTIFICATION_PAGE).toBe(100);
   });
 });
 

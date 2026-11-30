@@ -83,6 +83,8 @@ export function useInboxMutations(organizationId: string) {
       await refreshLabels();
       done(t("inbox.labels.created"))();
     },
+    // Shown inline by the dialog; the shared handler would toast English.
+    onError: () => undefined,
   });
   const updateLabel = useMutation({
     ...inbox.mutations.updateLabel,
@@ -90,6 +92,8 @@ export function useInboxMutations(organizationId: string) {
       await refreshLabels();
       done(t("inbox.labels.updated"))();
     },
+    // Shown inline by the dialog; the shared handler would toast English.
+    onError: () => undefined,
   });
   const deleteLabel = useMutation({
     ...inbox.mutations.deleteLabel,
@@ -97,6 +101,8 @@ export function useInboxMutations(organizationId: string) {
       await refreshLabels();
       done(t("inbox.labels.deleted"))();
     },
+    // Shown inline by the dialog; the shared handler would toast English.
+    onError: () => undefined,
   });
   const createCanned = useMutation({
     ...inbox.mutations.createCanned,
@@ -104,6 +110,8 @@ export function useInboxMutations(organizationId: string) {
       await refreshCanned();
       done(t("inbox.canned.created"))();
     },
+    // Shown inline by the dialog; the shared handler would toast English.
+    onError: () => undefined,
   });
   const updateCanned = useMutation({
     ...inbox.mutations.updateCanned,
@@ -111,6 +119,8 @@ export function useInboxMutations(organizationId: string) {
       await refreshCanned();
       done(t("inbox.canned.updated"))();
     },
+    // Shown inline by the dialog; the shared handler would toast English.
+    onError: () => undefined,
   });
   const deleteCanned = useMutation({
     ...inbox.mutations.deleteCanned,
@@ -118,6 +128,8 @@ export function useInboxMutations(organizationId: string) {
       await refreshCanned();
       done(t("inbox.canned.deleted"))();
     },
+    // Shown inline by the dialog; the shared handler would toast English.
+    onError: () => undefined,
   });
   const markNotificationsRead = useMutation({
     ...inbox.mutations.markNotificationsRead,
@@ -137,6 +149,8 @@ export function useInboxMutations(organizationId: string) {
       saveBlob(blob, filename);
       done(t("inbox.export.done"))();
     },
+    // Shown inline by the dialog; the shared handler would toast English.
+    onError: () => undefined,
   });
 
   return {

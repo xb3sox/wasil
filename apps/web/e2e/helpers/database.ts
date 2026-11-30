@@ -99,3 +99,26 @@ export const seedNotification = async ({
       values (${"e2e-notif-" + Math.random().toString(36).slice(2, 10)},
         ${workspaceId}, ${type}, ${title}, ${body ?? null}, ${resourceRef ?? null})`;
   });
+
+/** More messages than the export endpoint accepts (it refuses above 5,000). */
+export const seedOversizedConversation = async ({
+  workspaceId,
+  agentId,
+}: {
+  workspaceId: string;
+  agentId: string;
+}) =>
+  withSql(async (sql) => {
+    const suffix = Math.random().toString(36).slice(2, 10);
+    const conversationId = `e2e-big-${suffix}`;
+    await sql`
+      insert into conversation (id, workspace_id, agent_id, visitor_id, status,
+        channel, handling_mode, updated_at)
+      values (${conversationId}, ${workspaceId}, ${agentId}, ${"e2e-visitor-" + suffix},
+        'waiting', 'widget', 'human', now())`;
+    await sql`
+      insert into message (id, conversation_id, sender_type, content)
+      select ${"e2e-big-msg-" + suffix} || '-' || g, ${conversationId}, 'visitor', 'x'
+      from generate_series(1, 5001) g`;
+    return conversationId;
+  });

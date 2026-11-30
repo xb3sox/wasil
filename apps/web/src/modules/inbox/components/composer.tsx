@@ -18,6 +18,7 @@ import { Icons } from "@workspace/ui-web/icons";
 import { Label } from "@workspace/ui-web/label";
 import { Switch } from "@workspace/ui-web/switch";
 import { Textarea } from "@workspace/ui-web/textarea";
+import { toast } from "@workspace/ui-web/toast";
 
 import { inbox } from "../lib/api";
 import {
@@ -137,9 +138,14 @@ export function Composer({
   const pick = (reply: CannedReply) => {
     if (!token) return;
     const next = insertCannedReply(draft, token, caret, reply.body);
-    const value = next.value.slice(0, MAX_LENGTH);
-    pendingCaret.current = Math.min(next.caret, value.length);
-    setDraft(value, pendingCaret.current);
+    // Never cut the draft: say why nothing was inserted and keep it as is.
+    if (next.value.length > MAX_LENGTH) {
+      toast.add({ title: t("inbox.canned.tooLong"), type: "error" });
+      textareaRef.current?.focus();
+      return;
+    }
+    pendingCaret.current = next.caret;
+    setDraft(next.value, next.caret);
     textareaRef.current?.focus();
   };
 
@@ -152,7 +158,8 @@ export function Composer({
     handleRef,
     () => ({
       focusReply: () => {
-        if (blocked || templateOnly) return false;
+        // Judged on the thread, not on the mode the box is in right now.
+        if (blocked || composerModeFor(whatsapp) === "template") return false;
         setNote(false);
         setFocusTick((n) => n + 1);
         return true;
@@ -163,7 +170,7 @@ export function Composer({
         return true;
       },
     }),
-    [blocked, templateOnly],
+    [blocked, whatsapp],
   );
 
   // For people without a `/` key at hand (touch keyboards, other layouts).
@@ -203,10 +210,10 @@ export function Composer({
         setActive((activeIndex + step + matches.length) % matches.length);
         return;
       }
-      if (e.key === "Enter" || e.key === "Tab") {
-        const reply = matches[activeIndex];
+      if (e.key === "Enter") {
         // While the picker is open Enter never sends the draft.
-        if (e.key === "Enter" || reply) e.preventDefault();
+        e.preventDefault();
+        const reply = matches[activeIndex];
         if (reply) pick(reply);
         return;
       }

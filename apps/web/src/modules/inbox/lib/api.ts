@@ -174,9 +174,10 @@ const queries = {
       staleTime: 60_000,
     }),
   /**
-   * The newest notifications with this user's read state. The bell badge is
-   * the unread count among them. Same modest poll as the nav badge, paused
-   * while the tab is hidden; the dashboard layout seeds the first value.
+   * This user's unread notifications, newest first: the bell badge is their
+   * count and the popover lists them. Same modest poll as the nav badge,
+   * paused while the tab is hidden; the dashboard layout seeds the first
+   * value (same params, same key).
    */
   notifications: (organizationId: string) =>
     queryOptions({
@@ -185,7 +186,7 @@ const queries = {
         unwrap(
           api.organizations[":id"].inbox.notifications.$get({
             param: { id: organizationId },
-            query: { limit: String(NOTIFICATION_PAGE) },
+            query: { unread: "true", limit: String(NOTIFICATION_PAGE) },
           }),
         ),
       refetchInterval: 30_000,

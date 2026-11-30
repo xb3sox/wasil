@@ -763,7 +763,8 @@
       "confirmDelete": "Delete “{{title}}”?",
       "created": "Canned reply created",
       "updated": "Canned reply updated",
-      "deleted": "Canned reply deleted"
+      "deleted": "Canned reply deleted",
+      "tooLong": "That reply would make your draft longer than 4,000 characters. Shorten the draft first."
     },
     "shortcuts": {
       "open": "Keyboard shortcuts",

@@ -137,20 +137,16 @@ async function OrganizationWorkspace({
   });
   // First paint of the Inbox badge and the notification bell; on failure the
   // client queries fetch them. Read the same way, in parallel.
-  const seed = <T,>(
-    request: Promise<{ ok: boolean; json: () => Promise<T> }>,
-  ): Promise<T | null> =>
-    request.then((res) => (res.ok ? res.json() : null)).catch(() => null);
   const [counts, notifications] = await Promise.all([
-    seed(
+    firstPaint(
       api.organizations[":id"].inbox.counts.$get({
         param: { id: activeOrganization.id },
       }),
     ),
-    seed(
+    firstPaint(
       api.organizations[":id"].inbox.notifications.$get({
         param: { id: activeOrganization.id },
-        query: { limit: String(NOTIFICATION_PAGE) },
+        query: { unread: "true", limit: String(NOTIFICATION_PAGE) },
       }),
     ),
   ]);
@@ -193,3 +189,9 @@ async function OrganizationWorkspace({
     </HydrationBoundary>
   );
 }
+
+/** A server read for a query's first paint; null on any failure (the client refetches). */
+const firstPaint = <T,>(
+  request: Promise<{ ok: boolean; json: () => Promise<T> }>,
+): Promise<T | null> =>
+  request.then((res) => (res.ok ? res.json() : null)).catch(() => null);

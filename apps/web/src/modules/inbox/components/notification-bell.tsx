@@ -24,7 +24,7 @@ import {
   groupNotifications,
   notificationHref,
   notificationKind,
-  unreadSummary,
+  unreadCount,
 } from "../lib/notifications";
 import { useInboxMutations } from "../lib/use-inbox-mutations";
 
@@ -57,10 +57,8 @@ export function NotificationBell({
   const query = useQuery(inbox.queries.notifications(organizationId));
   const { markNotificationsRead } = useInboxMutations(organizationId);
   const items = (query.data?.notifications ?? []) as Item[];
-  const { count, capped } = unreadSummary(items);
-  const formatted = capped
-    ? `${formatBadgeCount(count, i18n.language)}+`
-    : formatBadgeCount(count, i18n.language);
+  const count = unreadCount(items);
+  const formatted = formatBadgeCount(count, i18n.language);
   const paths = pathsConfig.dashboard.organization(organizationSlug);
   const hrefs = {
     conversation: paths.inbox.conversation,

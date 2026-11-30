@@ -42,14 +42,16 @@ export function ExportDialog({
   const notesHintId = useId();
   const errorId = useId();
   const { error, isPending } = exportConversation;
+  // Every way of closing clears a previous error.
+  const close = () => {
+    exportConversation.reset();
+    onOpenChange(false);
+  };
 
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) exportConversation.reset();
-        onOpenChange(next);
-      }}
+      onOpenChange={(next) => (next ? onOpenChange(true) : close())}
     >
       <DialogContent>
         <DialogHeader>
@@ -62,7 +64,7 @@ export function ExportDialog({
             e.preventDefault();
             exportConversation.mutate(
               { organizationId, conversationId, format, notes },
-              { onSuccess: () => onOpenChange(false) },
+              { onSuccess: close },
             );
           }}
         >
@@ -105,11 +107,7 @@ export function ExportDialog({
             </p>
           ) : null}
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" onClick={close}>
               {t("inbox.cancel")}
             </Button>
             <Button type="submit" disabled={isPending}>
