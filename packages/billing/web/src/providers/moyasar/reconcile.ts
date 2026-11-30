@@ -307,7 +307,10 @@ const reconcileAttempt = async (
     ) &&
     attempt.providerPaymentId
   ) {
-    await processPayment(attempt.providerPaymentId, settle);
+    await processPayment(attempt.providerPaymentId, {
+      ...settle,
+      attemptId: attempt.id,
+    });
     return false;
   }
 
@@ -326,7 +329,7 @@ const reconcileAttempt = async (
     )
     .slice(0, opts.maxPaymentsPerInvoice);
   for (const payment of payments) {
-    await processPayment(payment.id, settle);
+    await processPayment(payment.id, { ...settle, attemptId: attempt.id });
   }
 
   if (invoiceHasExpired(invoice, attempt, now, opts.expiryGraceMs)) {

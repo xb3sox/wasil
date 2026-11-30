@@ -721,12 +721,21 @@ describe("moyasar webhook", () => {
   });
 });
 
-const ledgerOf = (attemptId: string) =>
-  db
-    .select()
-    .from(paymentEvent)
-    .where(eq(paymentEvent.attemptId, attemptId))
-    .orderBy(paymentEvent.createdAt);
+const LEDGER_ORDER = ["confirmed", "refunded", "voided", "failed", "rejected"];
+
+/** Ledger rows in event order (rows of one transaction share createdAt). */
+const ledgerOf = async (attemptId: string) =>
+  (
+    await db
+      .select()
+      .from(paymentEvent)
+      .where(eq(paymentEvent.attemptId, attemptId))
+  ).sort(
+    (a, b) =>
+      a.createdAt.getTime() - b.createdAt.getTime() ||
+      LEDGER_ORDER.indexOf(a.type) - LEDGER_ORDER.indexOf(b.type) ||
+      a.refundedTotal - b.refundedTotal,
+  );
 
 const entitlementsOf = async (actor: Actor, referenceId: string) => {
   const res = await call(
@@ -756,11 +765,12 @@ async function paidPeriod(referenceId: string, variant?: string) {
 async function legacyPeriod(
   referenceId: string,
   status: "refunded" | "voided",
+  refundedAmount = 0,
 ) {
   const period = await paidPeriod(referenceId, PREMIUM);
   await db
     .update(paymentAttempt)
-    .set({ status })
+    .set({ status, refundedAmount })
     .where(eq(paymentAttempt.id, period.attempt.id));
   await db
     .delete(paymentEvent)
@@ -1156,8 +1166,9 @@ describe("moyasar reconciliation", () => {
     const attempt = await startCheckout(owner, referenceId);
     const payment = sim.pay(attempt.providerInvoiceId!);
 
-    // The job holds the attempt lock (paused on its in-lock re-fetch)...
-    const paused = sim.pauseNext(`/payments/${payment.id}`, 1);
+    // The job holds the attempt lock (paused on its in-lock re-fetch; the
+    // job locks its claimed attempt directly, so that is its first read)...
+    const paused = sim.pauseNext(`/payments/${payment.id}`);
     const job = reconcile([referenceId]);
     await paused.reached;
     // ...so the webhook gets 409 at once (Moyasar retries it).
@@ -1429,6 +1440,11 @@ describe("moyasar reconciliation", () => {
     expect(row.reconcileClaim).toBeNull();
     // The next check counts from when the row finished.
     expect(row.nextReconcileAt!.getTime()).toBe(late + 15 * 60 * 1000);
+    // The first row was claimed at t but finished at `late`: its next check
+    // counts from completion, not from the claim.
+    expect((await attemptById(first.id)).nextReconcileAt!.getTime()).toBe(
+      late + 15 * 60 * 1000,
+    );
     expect(await subscriptionsOf(referenceId)).toHaveLength(2);
   });
 
@@ -1501,8 +1517,10 @@ describe("moyasar reconciliation", () => {
         owner,
         `legacy-${order.split(" ")[0]}`,
       );
-      const legacy = await legacyPeriod(referenceId, "refunded");
-      sim.refund(legacy.payment.id, 19_900);
+      // Slice 1 saw (and stored) a 500 partial refund, labelled `refunded`.
+      const legacy = await legacyPeriod(referenceId, "refunded", 500);
+      sim.refund(legacy.payment.id, 500);
+      sim.refund(legacy.payment.id, 19_400);
       const run = [
         () => webhook(legacy.payment.id, "payment_refunded"),
         () => reconcile([referenceId]),
@@ -1522,6 +1540,68 @@ describe("moyasar reconciliation", () => {
       expect(
         await auditsOf(referenceId, "billing.payment.refunded"),
       ).toHaveLength(1);
+    },
+  );
+
+  it("ending a grant is never backfill, even when the total was already stored", async () => {
+    const referenceId = await createOrg(owner, "legacy-stored");
+    const legacy = await legacyPeriod(referenceId, "refunded", 19_900);
+    sim.refund(legacy.payment.id, 19_900);
+    await reconcile([referenceId]);
+    expect((await subscriptionsOf(referenceId))[0]!.status).toBe("canceled");
+    expect(
+      (await ledgerOf(legacy.attempt.id))
+        .filter((e) => e.type === "refunded")
+        .map((e) => [e.reason, e.periodEffect]),
+    ).toEqual([[null, "ended"]]);
+    expect(
+      await auditsOf(referenceId, "billing.payment.refunded"),
+    ).toHaveLength(1);
+  });
+
+  it.each(["payment", "invoice"] as const)(
+    "a snapshot naming another %s changes nothing on either attempt",
+    async (kind) => {
+      const refA = await createOrg(owner, `bind-${kind}-a`);
+      const refB = await createOrg(otherOwner, `bind-${kind}-b`);
+      const a = await paidPeriod(refA);
+      const attemptB = await startCheckout(otherOwner, refB);
+      const paidB = sim.pay(attemptB.providerInvoiceId!);
+      await webhook(paidB.id);
+      const beforeB = await attemptById(attemptB.id);
+      const paymentA = a.payment.id; // the sim mutates the object below
+
+      // A's paying payment now reads as B's payment, or as B's invoice.
+      sim.setPayment(
+        paymentA,
+        kind === "payment"
+          ? { id: paidB.id, invoice_id: attemptB.providerInvoiceId }
+          : {
+              invoice_id: attemptB.providerInvoiceId,
+              status: "refunded",
+              refunded: 9_900,
+            },
+      );
+      expect((await reconcile([refA])).errors).toBe(0);
+
+      expect(await attemptById(a.attempt.id)).toMatchObject({
+        status: "paid",
+        providerPaymentId: paymentA,
+      });
+      expect((await subscriptionsOf(refA))[0]!.status).toBe("active");
+      expect(await attemptById(attemptB.id)).toMatchObject({
+        status: beforeB.status,
+        providerPaymentId: beforeB.providerPaymentId,
+        refundedAmount: beforeB.refundedAmount,
+      });
+      expect((await subscriptionsOf(refB))[0]!.status).toBe("active");
+      const rejected = await auditsOf(refA, "billing.payment.rejected");
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0]!.diff).toMatchObject({
+        reason: kind,
+        paymentId: paymentA,
+      });
+      expect(await auditsOf(refB, "billing.payment.rejected")).toHaveLength(0);
     },
   );
 

@@ -277,6 +277,14 @@ const periodEffectOf = (
   return "none";
 };
 
+/** This payment's capture was already applied to the attempt. */
+const wasPaid = (attempt: SelectPaymentAttempt) =>
+  attempt.status === "paid" ||
+  attempt.status === "partially_refunded" ||
+  attempt.status === "refunded" ||
+  attempt.status === "voided" ||
+  (attempt.status === "failed" && attempt.failureReason === "refunded");
+
 /**
  * Whether a ledger row only records a state the attempt ALREADY stored before
  * this event: history from before the ledger existed (slice 1 wrote no
@@ -291,44 +299,38 @@ const isHistorical = (
   decision: Transition | null,
 ) => {
   if (attempt.providerPaymentId !== payment.id) return false;
+  // An event that changes the attempt or ends a grant is always real.
+  if (decision)
+    return (
+      event.type === "confirmed" &&
+      decision.effect !== "grant" &&
+      wasPaid(attempt)
+    );
   const held = attempt.status;
-  // An unpaid invoice already stored this payment's refund/void outcome.
-  const storedUnpaidOutcome =
-    !decision && held === "failed" ? attempt.failureReason : undefined;
   switch (event.type) {
     case "confirmed":
-      // The attempt was paid by this payment before this call.
-      return (
-        held === "paid" ||
-        held === "partially_refunded" ||
-        held === "refunded" ||
-        held === "voided" ||
-        storedUnpaidOutcome === "refunded"
-      );
+      return wasPaid(attempt);
     case "refunded":
-      // Covered by the refunded total already stored, or the final refund
-      // already applied (grant ended, nothing to change).
+      // Exactly this total, and the state it leads to, were already stored.
       return (
-        event.refundedTotal <= attempt.refundedAmount ||
-        (held === "refunded" && !decision) ||
-        storedUnpaidOutcome === "refunded"
+        attempt.refundedAmount > 0 &&
+        event.refundedTotal === attempt.refundedAmount &&
+        (held === "partially_refunded" ||
+          held === "refunded" ||
+          (held === "failed" && attempt.failureReason === "refunded"))
       );
     case "voided":
       return (
-        (held === "voided" && !decision) || storedUnpaidOutcome === "voided"
+        held === "voided" ||
+        (held === "failed" && attempt.failureReason === "voided")
       );
     case "failed":
+      return held === "failed" && attempt.failureReason === null;
     case "rejected":
-      // Same outcome already stored for this payment.
       return (
-        !decision &&
         event.reason !== "refund_amount" &&
-        ((event.type === "failed" &&
-          held === "failed" &&
-          attempt.failureReason === null) ||
-          (event.type === "rejected" &&
-            held === "rejected" &&
-            attempt.failureReason === event.reason))
+        held === "rejected" &&
+        attempt.failureReason === event.reason
       );
   }
 };
@@ -450,7 +452,41 @@ const grantIsActive = async (tx: Tx, attempt: SelectPaymentAttempt) => {
 export interface ProcessPaymentOptions {
   onPaymentEvent?: PaymentEventCallback;
   source?: PaymentEventSource;
+  /**
+   * The attempt this settlement is for (reconciliation). It is locked
+   * directly instead of being routed by the provider's invoice id, and the
+   * snapshot must match its stored invoice.
+   */
+  attemptId?: string;
 }
+
+/** One audit row for one new ledger row, in the payment's transaction. */
+const emitAudit = async (
+  row: SelectPaymentEvent,
+  attempt: SelectPaymentAttempt,
+  paymentId: string,
+  source: PaymentEventSource,
+  tx: Tx,
+  onPaymentEvent?: PaymentEventCallback,
+) =>
+  onPaymentEvent?.(
+    {
+      type: `payment.${row.type}`,
+      provider: BillingProvider.MOYASAR,
+      referenceId: attempt.referenceId,
+      attemptId: attempt.id,
+      paymentId,
+      variantId: attempt.variantId,
+      amount: row.amount,
+      currency: row.currency,
+      refundedTotal: row.refundedTotal,
+      periodEffect: row.periodEffect as BillingPaymentEvent["periodEffect"],
+      occurredAt: row.occurredAt.toISOString(),
+      source,
+      ...(row.reason ? { reason: row.reason } : {}),
+    },
+    tx,
+  );
 
 /**
  * Applies one payment's current state to its attempt. This is the ONE
@@ -465,51 +501,81 @@ export interface ProcessPaymentOptions {
  */
 export const processPayment = async (
   paymentId: string,
-  { onPaymentEvent, source = "webhook" }: ProcessPaymentOptions = {},
+  { onPaymentEvent, source = "webhook", attemptId }: ProcessPaymentOptions = {},
 ) => {
-  let routing: MoyasarPayment;
-  try {
-    routing = await fetchPayment(paymentId);
-  } catch (error) {
-    if (error instanceof MoyasarNotFoundError) {
-      logger.warn(`[moyasar] payment ${paymentId} not found, ignoring`);
+  let targetId = attemptId;
+  if (!targetId) {
+    // Webhook: route by the invoice Moyasar says the payment belongs to.
+    let routing: MoyasarPayment;
+    try {
+      routing = await fetchPayment(paymentId);
+    } catch (error) {
+      if (error instanceof MoyasarNotFoundError) {
+        logger.warn(`[moyasar] payment ${paymentId} not found, ignoring`);
+        return;
+      }
+      throw error;
+    }
+    if (!routing.invoice_id) return;
+    const [target] = await db
+      .select({ id: paymentAttempt.id })
+      .from(paymentAttempt)
+      .where(
+        and(
+          eq(paymentAttempt.provider, BillingProvider.MOYASAR),
+          eq(paymentAttempt.providerInvoiceId, routing.invoice_id),
+        ),
+      );
+    if (!target) {
+      logger.warn(`[moyasar] payment ${paymentId} has no checkout, ignoring`);
       return;
     }
-    throw error;
-  }
-  const invoiceId = routing.invoice_id;
-  if (!invoiceId) return;
-
-  const [target] = await db
-    .select({ id: paymentAttempt.id })
-    .from(paymentAttempt)
-    .where(
-      and(
-        eq(paymentAttempt.provider, BillingProvider.MOYASAR),
-        eq(paymentAttempt.providerInvoiceId, invoiceId),
-      ),
-    );
-  if (!target) {
-    logger.warn(`[moyasar] payment ${paymentId} has no checkout, ignoring`);
-    return;
+    targetId = target.id;
   }
 
   await db.transaction(async (tx) => {
-    const attempt = await lockAttempt(tx, target.id);
-    if (!attempt) return;
+    const attempt = await lockAttempt(tx, targetId);
+    if (!attempt?.providerInvoiceId) return;
 
     const payment = await fetchPayment(paymentId);
     const facts = classifyPayment(payment);
-    if (!facts || payment.invoice_id !== invoiceId) {
+    if (!facts) {
       logger.info(`[moyasar] payment ${paymentId}: nothing to record`);
       return;
     }
+
+    // The snapshot must describe the payment we asked for, on THIS
+    // attempt's invoice. Otherwise nothing changes on any attempt: it is
+    // recorded and audited as rejected against the payment we asked about.
+    const binding =
+      payment.id !== paymentId
+        ? "payment"
+        : payment.invoice_id !== attempt.providerInvoiceId
+          ? "invoice"
+          : null;
+    if (binding) {
+      logger.warn(
+        `[moyasar] payment ${paymentId} does not match attempt ${attempt.id} (${binding}); recorded as rejected`,
+      );
+      const recorded = await recordLedger(
+        tx,
+        attempt,
+        { ...payment, id: paymentId },
+        [{ type: "rejected", refundedTotal: 0, reason: binding }],
+        null,
+      );
+      for (const row of recorded) {
+        await emitAudit(row, attempt, paymentId, source, tx, onPaymentEvent);
+      }
+      return;
+    }
+
     if (facts.kind === "invalid") {
       logger.warn(
         `[moyasar] payment ${payment.id} has an unusable amount/refunded total; recorded as rejected`,
       );
     }
-    const invoice = await fetchInvoiceOrEmpty(invoiceId);
+    const invoice = await fetchInvoiceOrEmpty(attempt.providerInvoiceId);
     const mismatch = findMismatch(attempt, payment, invoice);
     if (mismatch) {
       logger.warn(`[moyasar] payment ${payment.id} failed check: ${mismatch}`);
@@ -555,24 +621,7 @@ export const processPayment = async (
     // the ledger is never audited twice.
     for (const row of recorded) {
       if (row.historical) continue;
-      await onPaymentEvent?.(
-        {
-          type: `payment.${row.type}`,
-          provider: BillingProvider.MOYASAR,
-          referenceId: attempt.referenceId,
-          attemptId: attempt.id,
-          paymentId: payment.id,
-          variantId: attempt.variantId,
-          amount: row.amount,
-          currency: row.currency,
-          refundedTotal: row.refundedTotal,
-          periodEffect: row.periodEffect as BillingPaymentEvent["periodEffect"],
-          occurredAt: row.occurredAt.toISOString(),
-          source,
-          ...(row.reason ? { reason: row.reason } : {}),
-        },
-        tx,
-      );
+      await emitAudit(row, attempt, payment.id, source, tx, onPaymentEvent);
     }
   });
 };

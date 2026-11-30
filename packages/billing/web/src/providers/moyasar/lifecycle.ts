@@ -227,7 +227,8 @@ export const transition = (
     decision = {
       next: "failed",
       effect: "none",
-      refundedAmount: 0,
+      // A payment refunded before we saw it paid: keep its total on record.
+      refundedAmount: facts.kind === "refunded" ? facts.refunded : 0,
       reason: facts.kind === "failed" ? null : facts.kind,
     };
   }
