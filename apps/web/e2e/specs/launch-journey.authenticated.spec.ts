@@ -309,7 +309,21 @@ for (const locale of ["ar", "en"] as const) {
         res.url().endsWith(`/api/widget/${agentId}/chat/stream`),
       );
       await input.press("Enter");
-      expect((await streamed).status()).toBe(200);
+      const stream = await streamed;
+      expect(stream.status()).toBe(200);
+      // The answer arrives in the stream itself, which completes (not only
+      // later from the stored history).
+      // (The browser decodes this charset-less event stream as Latin-1, so
+      // the Arabic words are compared in the widget below; the stream must
+      // carry a cited answer and finish.)
+      const streamBody = await stream.text();
+      const streamedText = streamBody
+        .split("\n")
+        .filter((line) => line.startsWith('data: {"type":"text-delta"'))
+        .map((line) => (JSON.parse(line.slice(6)) as { delta: string }).delta)
+        .join("");
+      expect(streamedText).toMatch(/\S.*\[1\]$/);
+      expect(streamBody).toContain("data: [DONE]");
       // Grounded: the source's own words, attributed to the source.
       const answers = chat.locator(".msg.assistant");
       await expect(answers).toHaveCount(1, { timeout: 30_000 });
@@ -423,6 +437,19 @@ for (const locale of ["ar", "en"] as const) {
       await expect(
         chat.getByRole("button", { name: w.csatUp }),
       ).toHaveAttribute("aria-pressed", "true");
+
+      // The rating is stored: a reload restores it from the server.
+      await v.reload();
+      await v.getByRole("button", { name: w.open }).click();
+      await expect(
+        chat.getByRole("group", { name: w.csatThanks }),
+      ).toBeVisible();
+      await expect(
+        chat.getByRole("button", { name: w.csatUp }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(
+        chat.getByRole("button", { name: w.csatDown }),
+      ).toHaveAttribute("aria-pressed", "false");
 
       // ── Both pages stayed healthy over the whole journey ──
       expect(staffHealth.errors, "staff page errors").toEqual([]);
