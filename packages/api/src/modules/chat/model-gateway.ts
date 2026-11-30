@@ -17,7 +17,11 @@ import {
   assertWorkspaceId,
   streamGenerationInputSchema,
 } from "../core/contracts";
-import { createDirectiveScrubber, scrubDirectives } from "./directives";
+import {
+  createDirectiveScrubber,
+  isBlankReply,
+  scrubDirectives,
+} from "./directives";
 
 import type {
   GenerationMetrics,
@@ -105,26 +109,52 @@ export function calculateModelCostUsd(
  * Stream transform that removes chat directives ([[LEAD]] ...) from what the
  * visitor receives, buffering at token boundaries so a partial "[[LE" never
  * leaves the server. `onRawText` receives the unscrubbed model text.
+ *
+ * With `resolveBlankReply`, leading text with nothing readable in it
+ * (whitespace, punctuation) is held back until a readable character
+ * arrives; if the text part ends with none, the resolver's acknowledgement
+ * is streamed instead, before `text-end` (issue #200).
  */
 export function createDirectiveStreamTransform(
   onRawText: (text: string) => void,
+  resolveBlankReply?: (rawModelText: string) => string | null,
 ): StreamTextTransform<ToolSet> {
   return () => {
     const scrubber = createDirectiveScrubber();
     let raw = "";
     let lastId: string | undefined;
+    // Visible text held while it is still blank; `released` once it is not.
+    let held = "";
+    let released = !resolveBlankReply;
+    const visible = (text: string): string => {
+      if (released) return text;
+      held += text;
+      if (isBlankReply(held)) return "";
+      released = true;
+      const out = held;
+      held = "";
+      return out;
+    };
+    /** End of a text part: the held text, or the acknowledgement. */
+    const settle = (): string => {
+      if (released) return "";
+      released = true;
+      const out = resolveBlankReply?.(raw) ?? held;
+      held = "";
+      return out;
+    };
     return new TransformStream({
       transform(part, controller) {
         if (part.type === "text-delta") {
           raw += part.text;
           onRawText(raw);
           lastId = part.id;
-          const text = scrubber.feed(part.text);
+          const text = visible(scrubber.feed(part.text));
           if (text) controller.enqueue({ ...part, text });
           return;
         }
         if (part.type === "text-end") {
-          const tail = scrubber.flush();
+          const tail = visible(scrubber.flush()) + settle();
           if (tail) {
             controller.enqueue({ type: "text-delta", id: part.id, text: tail });
           }
@@ -132,7 +162,8 @@ export function createDirectiveStreamTransform(
         controller.enqueue(part);
       },
       flush(controller) {
-        const tail = scrubber.flush();
+        // No text-end (aborted stream): only what was already readable.
+        const tail = visible(scrubber.flush());
         if (tail && lastId) {
           controller.enqueue({ type: "text-delta", id: lastId, text: tail });
         }
@@ -182,7 +213,7 @@ export function createVercelModelGateway(
         abortSignal: input.abortSignal,
         experimental_transform: createDirectiveStreamTransform((text) => {
           rawText = text;
-        }),
+        }, input.resolveBlankReply),
         onChunk: () => {
           if (firstChunkMs === undefined) {
             firstChunkMs = Math.max(1, Date.now() - start);
@@ -274,7 +305,8 @@ export function createDeterministicModelGateway(): IModelGateway {
       const completionTokens = Math.ceil(answerText.length / 4);
       const durationMs = Math.max(1, Date.now() - start);
       // Same contract as the live gateway: the visitor never sees directives.
-      const visibleText = scrubDirectives(answerText);
+      const visibleText =
+        input.resolveBlankReply?.(answerText) ?? scrubDirectives(answerText);
 
       const metrics: GenerationMetrics = {
         promptTokens,

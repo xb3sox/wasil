@@ -10,6 +10,7 @@
  * Only the MODEL's final output is parsed. Visitor text is never parsed, and
  * lead fields the visitor did not actually write are dropped, so a visitor
  * (or a document) cannot make the model mint a CRM record with invented PII.
+ * Appointment fields are grounded the same way (`appointmentFromVisitor`).
  */
 import { and, eq } from "@workspace/db";
 import {
@@ -25,11 +26,19 @@ import { captureLeadFromDirective } from "../leads/service";
 import {
   extractEmailCandidates,
   extractPhoneCandidates,
+  isBlankReply,
+  isPromptExampleValue,
+  parseDirectives,
   toAsciiDigits,
 } from "./directives";
 
 import type { AuditTx } from "../audit/service";
-import type { LeadDirective, ParsedDirectives } from "./directives";
+import type {
+  AppointmentDirective,
+  DirectiveAcknowledgements,
+  LeadDirective,
+  ParsedDirectives,
+} from "./directives";
 
 export interface DirectiveOutcome {
   leadId?: string;
@@ -78,6 +87,148 @@ export function leadFieldsFromVisitor(
   return kept;
 }
 
+/** Lowercase, ASCII digits, Arabic letter variants folded, punctuation as spaces. */
+function normalizeForMatch(value: string): string {
+  return toAsciiDigits(value.normalize("NFKC"))
+    .toLowerCase()
+    .replace(/[ً-ْٰـ]/g, "") // harakat, tatweel
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/** Word form for service matching: Arabic "ال" and English plural "s" dropped. */
+function wordStem(word: string): string {
+  if (word.startsWith("ال") && word.length > 3) return word.slice(2);
+  if (/^[a-z]{4,}s$/.test(word)) return word.slice(0, -1);
+  return word;
+}
+
+const MAX_APPOINTMENT_AHEAD_MS = 365 * 24 * 60 * 60 * 1000;
+
+/**
+ * Appointment grounding (issue #201). This is the one place the rule lives;
+ * it mirrors `leadFieldsFromVisitor`: the model may only pass on what the
+ * visitor (or the business) actually said.
+ *
+ * - `requestedTimeText`: the model's words are kept only when they occur in
+ *   the visitor's recent messages (`visitorText`, the same window the lead
+ *   check uses; case, digits and Arabic letter variants are normalised).
+ *   Otherwise, or when the model sent none, the visitor's latest message
+ *   (trimmed, max 200 chars) is stored instead, so staff read the visitor's
+ *   own request, never a paraphrase or a copied example.
+ * - `service`: kept only when every word of it appears in the visitor's
+ *   messages or in `knowledgeText` (the agent's instructions plus the
+ *   retrieved sources the model saw this turn). Directive turns usually
+ *   retrieve nothing, so in practice this is the visitor's words or the
+ *   agent's instructions; otherwise the service is dropped (null).
+ * - `requestedAt`: kept only when it is after `now` (the workspace clock the
+ *   prompt was given) and at most 365 days ahead; otherwise null, with the
+ *   free text kept.
+ * - Any prompt example value or `<placeholder>` in any field is rejected.
+ */
+export function appointmentFromVisitor(
+  appt: AppointmentDirective,
+  context: {
+    visitorText: string;
+    latestVisitorMessage: string;
+    knowledgeText: string;
+    now: Date;
+  },
+): AppointmentDirective {
+  const visitor = normalizeForMatch(context.visitorText);
+  const occursInVisitorText = (value: string) => {
+    const needle = normalizeForMatch(value);
+    return needle.length > 0 && ` ${visitor} `.includes(` ${needle} `);
+  };
+
+  const modelText = appt.requestedTimeText;
+  const requestedTimeText =
+    modelText &&
+    !isPromptExampleValue(modelText) &&
+    occursInVisitorText(modelText)
+      ? modelText
+      : context.latestVisitorMessage.trim().slice(0, 200) || undefined;
+
+  let service: string | undefined;
+  if (appt.service && !isPromptExampleValue(appt.service)) {
+    const grounded = new Set(
+      `${visitor} ${normalizeForMatch(context.knowledgeText)}`
+        .split(" ")
+        .filter(Boolean)
+        .map(wordStem),
+    );
+    const words = normalizeForMatch(appt.service)
+      .split(" ")
+      .filter(Boolean)
+      .map(wordStem);
+    if (words.length > 0 && words.every((w) => grounded.has(w))) {
+      service = appt.service;
+    }
+  }
+
+  const at = appt.requestedAt;
+  const ahead = at ? at.getTime() - context.now.getTime() : -1;
+  const requestedAt =
+    at && ahead > 0 && ahead <= MAX_APPOINTMENT_AHEAD_MS ? at : null;
+
+  return {
+    service,
+    requestedAt,
+    requestedTimeText,
+    notes: isPromptExampleValue(appt.notes) ? undefined : appt.notes,
+  };
+}
+
+/**
+ * Directive-only replies (issue #200). When the model's reply has no
+ * readable text once directives are stripped, the visitor gets a short
+ * deterministic acknowledgement of what was done instead of an empty
+ * message. A handoff takes priority (the "a teammate will reply" notice
+ * alone); otherwise lead then appointment are joined; a reply whose directives carried nothing
+ * usable (malformed token, lead fields the visitor never wrote) gets the
+ * generic one. Returns null when the reply has readable text, or when the
+ * model sent nothing at all.
+ *
+ * Language: the strings are resolved by the caller, in the agent's
+ * configured `branding.language`, else the request locale, else the
+ * platform default locale.
+ *
+ * The same function decides the streamed text (directive stream transform)
+ * and the stored text (`executeGroundedChatTurn`), so they never differ.
+ */
+export function createBlankReplyResolver(context: {
+  acknowledgements: DirectiveAcknowledgements;
+  visitorText: string;
+  channel: string;
+}): (rawModelText: string) => string | null {
+  const acks = context.acknowledgements;
+  return (raw) => {
+    if (isBlankReply(raw)) return null;
+    const parsed = parseDirectives(raw, { timeZone: "UTC" });
+    if (!isBlankReply(parsed.visible)) return null;
+    // A handoff wins: the teammate who replies takes it from there.
+    if (parsed.escalate) return acks.escalate;
+    const parts: string[] = [];
+    if (parsed.lead) {
+      const fields = leadFieldsFromVisitor(parsed.lead, context.visitorText);
+      // WhatsApp leads always carry the sender's verified number.
+      if (
+        fields.name ||
+        fields.phone ||
+        fields.email ||
+        context.channel === "whatsapp"
+      ) {
+        parts.push(acks.lead);
+      }
+    }
+    if (parsed.appointment) parts.push(acks.appointment);
+    return parts.length > 0 ? parts.join(" ") : acks.generic;
+  };
+}
+
 export async function applyChatDirectives(
   tx: AuditTx,
   input: {
@@ -91,8 +242,12 @@ export async function applyChatDirectives(
     parsed: ParsedDirectives;
     /** Everything the visitor wrote in the history the model saw. */
     visitorText: string;
-    /** Latest visitor message (lead interest). */
+    /** Latest visitor message (lead interest, appointment request text). */
     latestVisitorMessage: string;
+    /** Agent instructions + retrieved sources (appointment service check). */
+    knowledgeText: string;
+    /** The workspace clock the prompt was built with. */
+    now: Date;
   },
 ): Promise<DirectiveOutcome | null> {
   const { parsed } = input;
@@ -190,7 +345,12 @@ export async function applyChatDirectives(
       contactId,
       sourceMessageId: input.messageId,
       timeZone: input.timeZone,
-      appointment: parsed.appointment,
+      appointment: appointmentFromVisitor(parsed.appointment, {
+        visitorText: input.visitorText,
+        latestVisitorMessage: input.latestVisitorMessage,
+        knowledgeText: input.knowledgeText,
+        now: input.now,
+      }),
     });
     if (id) outcome.appointmentRequestId = id;
   }

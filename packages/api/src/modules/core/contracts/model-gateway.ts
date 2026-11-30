@@ -31,6 +31,13 @@ export interface GenerationMetrics {
 
 export interface StreamGenerationInput extends StreamGenerationInputBase {
   abortSignal?: AbortSignal;
+  /**
+   * Chat turns: given the raw model text at the end of a text part, returns
+   * the text to show instead when nothing readable is left after directives
+   * are stripped (null keeps the reply as is). The caller applies the same
+   * function to the stored message, so stream and storage agree.
+   */
+  resolveBlankReply?: (rawModelText: string) => string | null;
   onFinish?: (metrics: {
     text: string;
     promptTokens: number;

@@ -33,6 +33,7 @@ import {
   whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { getTranslation } from "@workspace/i18n/server";
 
 import { appRouter } from "../index";
 import { applyChatDirectives } from "../modules/chat/directive-actions";
@@ -210,6 +211,23 @@ let outsider: Actor;
 let orgA: string;
 let orgB: string;
 let agentA: typeof agent.$inferSelect;
+/** Same workspace, configured to answer in Arabic (`branding.language`). */
+let agentAr: typeof agent.$inferSelect;
+/** Workspace clock for every turn: fixtures use early December 2026. */
+const NOW = new Date("2026-12-01T09:00:00Z");
+
+type Acks = Record<"lead" | "appointment" | "escalate" | "generic", string>;
+let EN: Acks;
+let AR: Acks;
+async function acksFor(locale: string): Promise<Acks> {
+  const { t } = await getTranslation({ locale, ns: "common" });
+  return {
+    lead: t("directiveAck.lead"),
+    appointment: t("directiveAck.appointment"),
+    escalate: t("handoff.teammateWillReply"),
+    generic: t("directiveAck.generic"),
+  };
+}
 
 async function seedConversation(
   values: Partial<typeof conversation.$inferInsert> = {},
@@ -228,27 +246,34 @@ async function seedConversation(
 }
 
 /** One widget-style chat turn; returns the visitor-facing stream text. */
-async function turn(conversationId: string, content: string, chunks: string[]) {
+async function turn(
+  conversationId: string,
+  content: string,
+  chunks: string[],
+  options: { agent?: typeof agent.$inferSelect; locale?: string } = {},
+) {
   spy.chunks = chunks;
+  const foundAgent = options.agent ?? agentA;
   const [conv] = await db
     .select({ visitorId: conversation.visitorId })
     .from(conversation)
     .where(eq(conversation.id, conversationId));
   // Public-surface turn: history comes from the stored conversation.
   const res = await executeGroundedChatTurn({
-    foundAgent: agentA,
+    foundAgent,
     workspaceId: orgA,
     visitorId: "",
     requireVisitorToken: true,
     visitorToken: createVisitorToken(
-      agentA.id,
+      foundAgent.id,
       conversationId,
       conv!.visitorId,
     ),
     channel: "widget",
     conversationId,
     messages: [{ role: "user", content }],
-    locale: "en",
+    locale: options.locale ?? "en",
+    currentTime: NOW,
   });
   const body = await res.text();
   const streamed = body
@@ -330,6 +355,18 @@ beforeAll(async () => {
     .values({ workspaceId: orgA, name: "A", slug: "i57-a" })
     .returning();
   agentA = created!;
+  const [createdAr] = await db
+    .insert(agent)
+    .values({
+      workspaceId: orgA,
+      name: "A-ar",
+      slug: "i57-a-ar",
+      branding: { language: "ar" },
+    })
+    .returning();
+  agentAr = createdAr!;
+  [EN, AR] = await Promise.all([acksFor("en"), acksFor("ar")]);
+  if (EN.lead === AR.lead) throw new Error("en/ar acknowledgements match");
 }, 60_000);
 
 afterAll(async () => {
@@ -462,10 +499,13 @@ describe("Issue #57: chat directives", () => {
     expect(
       (appt as unknown as { requestedAt: Date }).requestedAt.toISOString(),
     ).toBe("2026-12-02T13:00:00.000Z");
+    // #201: "Checkup" is neither the visitor's word nor in the knowledge,
+    // and the model's reworded time gives way to the visitor's own message.
     const [appt2] = await rowsFor(appointmentRequest, conv2.id);
     expect(appt2).toMatchObject({
+      service: null,
       requestedAt: null,
-      requestedTimeText: "next week sometime",
+      requestedTimeText: "sometime next week",
     });
     expect(await notificationsFor(appt!.id)).toHaveLength(1);
   });
@@ -544,7 +584,7 @@ describe("Issue #57: chat directives", () => {
     });
   });
 
-  it("WhatsApp: the lead phone comes from the contact; the queued send carries clean text; a directive-only reply queues nothing", async () => {
+  it("WhatsApp: the lead phone comes from the contact; the queued send carries clean text; a directive-only reply queues the acknowledgement", async () => {
     const phone = `+9665${Math.floor(Math.random() * 1e8)
       .toString()
       .padStart(8, "0")}`;
@@ -553,6 +593,7 @@ describe("Issue #57: chat directives", () => {
       .values({ workspaceId: orgA, phone, channel: "whatsapp" })
       .returning();
     const conv = await seedConversation({
+      agentId: agentAr.id,
       channel: "whatsapp",
       contactId: c!.id,
       visitorId: `wa:test:${c!.id}`,
@@ -565,10 +606,11 @@ describe("Issue #57: chat directives", () => {
         content,
       });
       const res = await executeGroundedChatTurn({
-        foundAgent: agentA,
+        foundAgent: agentAr,
         workspaceId: orgA,
         visitorId: "",
         channel: "whatsapp",
+        currentTime: NOW,
         conversationId: conv.id,
         recordedVisitorMessage: recorded,
         messages: [{ role: "user", content }],
@@ -584,9 +626,14 @@ describe("Issue #57: chat directives", () => {
       contactId: c!.id,
     });
 
+    // #200: a directive-only reply gets the Arabic handoff notice (agent
+    // language; WhatsApp has no request locale), stored and queued.
     await run("ok", ["[[ESCALATE]]"]);
     const msgs = await agentMessages(conv.id);
-    expect(msgs.map((m) => m.content)).toEqual(["أهلاً ليلى", ""]);
+    expect(msgs.map((m) => m.content)).toEqual(["أهلاً ليلى", AR.escalate]);
+    expect(msgs[1]!.metadata).toMatchObject({
+      directives: { escalated: true },
+    });
     const jobs = await db
       .select({ messageId: whatsappSendJob.messageId })
       .from(whatsappSendJob)
@@ -596,7 +643,9 @@ describe("Issue #57: chat directives", () => {
           msgs.map((m) => m.id),
         ),
       );
-    expect(jobs.map((j) => j.messageId)).toEqual([msgs[0]!.id]);
+    expect(jobs.map((j) => j.messageId).sort()).toEqual(
+      [msgs[0]!.id, msgs[1]!.id].sort(),
+    );
   });
 
   it("stores the visitor's own phone, and never links the thread to another contact by a self-reported phone", async () => {
@@ -684,6 +733,8 @@ describe("Issue #57: chat directives", () => {
           parsed,
           visitorText: "Nour 0512345678",
           latestVisitorMessage: "Nour 0512345678",
+          knowledgeText: "",
+          now: NOW,
         }),
       );
     const first = await apply();
@@ -714,6 +765,146 @@ describe("Issue #57: chat directives", () => {
       .where(eq(notification.workspaceId, orgA));
     const refs = new Set([first!.leadId, first!.appointmentRequestId, conv.id]);
     expect(all.filter((n) => refs.has(n.resourceRef ?? ""))).toHaveLength(3);
+  });
+});
+
+describe("Issues #200 and #201: directive-only replies, grounded appointments", () => {
+  const cases = [
+    {
+      kind: "lead",
+      visitor: "My name is Khalid, my phone is 0551234567",
+      chunks: ["[[LE", "AD]] Khalid | 0551234567 |"],
+    },
+    {
+      kind: "appointment",
+      visitor: "Can I book a cleaning tomorrow at 5pm?",
+      chunks: [
+        "[[APPT]] cleaning | 2026-12-02T17:00:00+03:00 | tomorrow at 5pm",
+      ],
+    },
+    {
+      kind: "escalate",
+      visitor: "I want to talk to a human",
+      chunks: ["\n[[ESCALATE:CUSTOMER_REQUEST]]"],
+    },
+  ] as const;
+  const outcomeKey = {
+    lead: "leadId",
+    appointment: "appointmentRequestId",
+    escalate: "escalated",
+  } as const;
+
+  for (const language of ["en", "ar"] as const) {
+    for (const c of cases) {
+      it(`${language}: a ${c.kind}-only reply streams and stores the acknowledgement`, async () => {
+        // The agent language wins over the request locale.
+        const foundAgent = language === "ar" ? agentAr : agentA;
+        const conv = await seedConversation({ agentId: foundAgent.id });
+        const { streamed } = await turn(conv.id, c.visitor, [...c.chunks], {
+          agent: foundAgent,
+          locale: "en",
+        });
+        const expected = (language === "ar" ? AR : EN)[c.kind];
+        expect(streamed).toBe(expected);
+        const [stored] = await agentMessages(conv.id);
+        expect(stored!.content).toBe(expected);
+        expect(stored!.deliveryStatus).toBe("sent");
+        const directives = (
+          stored!.metadata as { directives: Record<string, unknown> }
+        ).directives;
+        expect(directives[outcomeKey[c.kind]]).toBeTruthy();
+      });
+    }
+  }
+
+  it("blank leading punctuation is held back, then replaced; lead + appointment combine", async () => {
+    const conv = await seedConversation();
+    const { streamed } = await turn(
+      conv.id,
+      "Sara, 0551112222, book a cleaning tomorrow at 5pm",
+      [
+        " .",
+        "\n[[LEAD]] Sara | 0551112222\n",
+        "[[APPT]] cleaning | | tomorrow at 5pm",
+      ],
+    );
+    expect(streamed).toBe(`${EN.lead} ${EN.appointment}`);
+    const [stored] = await agentMessages(conv.id);
+    expect(stored!.content).toBe(streamed);
+  });
+
+  it("a directive with nothing usable gets the generic acknowledgement; text + directive is unchanged", async () => {
+    const conv = await seedConversation();
+    const { streamed } = await turn(conv.id, "what do you offer?", [
+      "[[LEAD]] Mallory | 0599999999",
+    ]);
+    expect(streamed).toBe(EN.generic);
+    expect(await rowsFor(lead, conv.id)).toHaveLength(0);
+
+    const conv2 = await seedConversation();
+    const second = await turn(conv2.id, "I want a human", [
+      "Sure, one moment.\n[[ESCALATE]]",
+    ]);
+    expect(second.streamed).toBe("Sure, one moment.\n");
+    const [stored] = await agentMessages(conv2.id);
+    expect(stored!.content).toBe("Sure, one moment.");
+  });
+
+  it("the journey case: copied example values are replaced by the visitor's words", async () => {
+    const visitor =
+      "I would like to book a cleaning appointment tomorrow at 5pm.";
+    const conv = await seedConversation();
+    await turn(conv.id, visitor, ["[[APPT]] تنظيف أسنان | | بكرة العصر |"]);
+    const [appt] = await rowsFor(appointmentRequest, conv.id);
+    expect(appt).toMatchObject({
+      service: null,
+      requestedAt: null,
+      requestedTimeText: visitor,
+    });
+
+    // A copied placeholder in every field is rejected too.
+    const conv2 = await seedConversation();
+    await turn(conv2.id, visitor, [
+      "Request received.\n[[APPT]] <service the customer asked for> | YYYY-MM-DDTHH:mm:00+03:00 | <the customer's own words for the time> | <notes>",
+    ]);
+    const [appt2] = await rowsFor(appointmentRequest, conv2.id);
+    expect(appt2).toMatchObject({
+      service: null,
+      requestedAt: null,
+      requestedTimeText: visitor,
+      notes: null,
+    });
+  });
+
+  it("a service from the knowledge is kept; past and implausible ISO times are nulled", async () => {
+    const conv = await seedConversation();
+    await turn(conv.id, "Can I come in tomorrow at 4pm?", [
+      "Sent.\n[[APPT]] Dental cleaning | 2026-12-02T16:00:00+03:00 | tomorrow at 4pm",
+    ]);
+    const [kept] = await rowsFor(appointmentRequest, conv.id);
+    expect(kept).toMatchObject({
+      service: "Dental cleaning",
+      requestedTimeText: "tomorrow at 4pm",
+    });
+    expect(
+      (kept as unknown as { requestedAt: Date }).requestedAt.toISOString(),
+    ).toBe("2026-12-02T13:00:00.000Z");
+
+    for (const iso of [
+      "2026-11-20T10:00:00+03:00",
+      "2028-06-01T10:00:00+03:00",
+    ]) {
+      const c = await seedConversation();
+      await turn(c.id, "book a cleaning tomorrow 4pm", [
+        `Sent.\n[[APPT]] Cleaning | ${iso} | tomorrow 4pm`,
+      ]);
+      const [appt] = await rowsFor(appointmentRequest, c.id);
+      expect(appt).toMatchObject({
+        service: "Cleaning",
+        requestedAt: null,
+        requestedTimeText: "tomorrow 4pm",
+      });
+    }
   });
 });
 

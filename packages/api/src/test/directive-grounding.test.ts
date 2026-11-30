@@ -1,0 +1,187 @@
+/**
+ * Issues #200 and #201: the acknowledgement for directive-only replies and
+ * the appointment grounding rule (`appointmentFromVisitor`). Pure functions;
+ * the stream/storage/outbox path is covered in leads-appointments.test.ts.
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+  appointmentFromVisitor,
+  createBlankReplyResolver,
+} from "../modules/chat/directive-actions";
+import {
+  DIRECTIVE_EXAMPLES,
+  isBlankReply,
+  isPromptExampleValue,
+  parseDirectives,
+  zoneOffsetLabel,
+} from "../modules/chat/directives";
+import { buildDirectiveInstructions } from "../modules/chat/prompt-builder";
+
+const TZ = "Asia/Riyadh";
+const NOW = new Date("2026-12-01T09:00:00Z");
+
+function ground(
+  directive: string,
+  visitorText: string,
+  knowledgeText = "",
+  latestVisitorMessage = visitorText.split("\n").at(-1)!,
+) {
+  const appt = parseDirectives(directive, { timeZone: TZ }).appointment!;
+  return appointmentFromVisitor(appt, {
+    visitorText,
+    latestVisitorMessage,
+    knowledgeText,
+    now: NOW,
+  });
+}
+
+describe("Issue #201: appointment grounding", () => {
+  it("the exact journey case: copied Arabic example values never reach staff", () => {
+    const visitor =
+      "I would like to book a cleaning appointment tomorrow at 5pm.";
+    expect(ground("[[APPT]] تنظيف أسنان | | بكرة العصر |", visitor)).toEqual({
+      service: undefined,
+      requestedAt: null,
+      requestedTimeText: visitor,
+      notes: undefined,
+    });
+  });
+
+  it("keeps the visitor's own words for the time (English and Arabic, any digits)", () => {
+    expect(
+      ground(
+        "[[APPT]] cleaning | 2026-12-02T17:00:00+03:00 | Tomorrow at 5PM",
+        "book a cleaning tomorrow at 5pm please",
+      ),
+    ).toMatchObject({
+      service: "cleaning",
+      requestedTimeText: "Tomorrow at 5PM",
+      requestedAt: new Date("2026-12-02T14:00:00Z"),
+    });
+    expect(
+      ground(
+        "[[APPT]] تنظيف | 2026-12-02T17:00:00+03:00 | بكرة الساعة 5 العصر",
+        "ابي احجز تنظيف بكرة الساعة ٥ العصر",
+      ),
+    ).toMatchObject({
+      service: "تنظيف",
+      requestedTimeText: "بكرة الساعة 5 العصر",
+    });
+  });
+
+  it("a reworded time gives way to the visitor's latest message (trimmed)", () => {
+    expect(
+      ground(
+        "[[APPT]] Cleaning | | Tuesday afternoon",
+        "book a cleaning\n  next Tuesday after work  ",
+        "",
+        "  next Tuesday after work  ",
+      ).requestedTimeText,
+    ).toBe("next Tuesday after work");
+  });
+
+  it("keeps a service the visitor or the knowledge named (Arabic article folded), drops others", () => {
+    const kb = "سعر تنظيف الأسنان: 300 ريال. We offer teeth whitening.";
+    expect(
+      ground("[[APPT]] تنظيف أسنان | | بكرة", "ابي موعد بكرة", kb).service,
+    ).toBe("تنظيف أسنان");
+    expect(
+      ground("[[APPT]] Teeth whitening | | tomorrow", "tomorrow", kb).service,
+    ).toBe("Teeth whitening");
+    expect(
+      ground("[[APPT]] Implants | | tomorrow", "tomorrow", kb).service,
+    ).toBeUndefined();
+  });
+
+  it("rejects every prompt example value and any <placeholder>", () => {
+    const visitor = "book cleaning tomorrow 5pm";
+    for (const set of Object.values(DIRECTIVE_EXAMPLES)) {
+      const result = ground(
+        `[[APPT]] ${set.service} | | ${set.timeText} | ${set.notes}`,
+        `${visitor} ${set.service} ${set.timeText}`,
+        set.service,
+        visitor,
+      );
+      expect(result).toMatchObject({
+        service: undefined,
+        requestedTimeText: visitor,
+        notes: undefined,
+      });
+    }
+    expect(isPromptExampleValue("<anything>")).toBe(true);
+    expect(isPromptExampleValue("Cleaning")).toBe(false);
+  });
+
+  it("keeps an ISO time only when it is in the future and within 12 months", () => {
+    const visitor = "cleaning tomorrow 4pm";
+    const at = (iso: string) =>
+      ground(`[[APPT]] cleaning | ${iso} | tomorrow 4pm`, visitor).requestedAt;
+    expect(at("2026-12-02T16:00:00+03:00")).toEqual(
+      new Date("2026-12-02T13:00:00Z"),
+    );
+    expect(at("2026-11-30T16:00:00+03:00")).toBeNull(); // past
+    expect(at("2027-11-30T16:00:00+03:00")).toEqual(
+      new Date("2027-11-30T13:00:00Z"),
+    );
+    expect(at("2028-01-05T16:00:00+03:00")).toBeNull(); // > 12 months
+    expect(at("YYYY-MM-DDTHH:mm:00+03:00")).toBeNull();
+  });
+
+  it("the prompt shows placeholders only, with the zone's real offset", () => {
+    const prompt = buildDirectiveInstructions({ timeZone: TZ, now: NOW });
+    expect(prompt).not.toContain("بكرة العصر");
+    expect(prompt).not.toContain("تنظيف أسنان");
+    expect(prompt).not.toContain("0501234567");
+    expect(prompt).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+    expect(prompt).toContain(DIRECTIVE_EXAMPLES.en.service);
+    expect(prompt).toContain(DIRECTIVE_EXAMPLES.ar.timeText);
+    expect(prompt).toContain("YYYY-MM-DDTHH:mm:00+03:00");
+    expect(prompt).toContain("never copy example values");
+    expect(prompt).toMatch(/action line is never the whole reply/);
+    expect(zoneOffsetLabel(NOW, "America/St_Johns")).toBe("-03:30");
+  });
+});
+
+describe("Issue #200: acknowledgement for directive-only replies", () => {
+  const acks = {
+    lead: "LEAD-ACK",
+    appointment: "APPT-ACK",
+    escalate: "ESC-ACK",
+    generic: "GENERIC-ACK",
+  };
+  const resolve = createBlankReplyResolver({
+    acknowledgements: acks,
+    visitorText: "I'm Sara, 0551112222, cleaning tomorrow",
+    channel: "widget",
+  });
+
+  it("picks the acknowledgement by directive", () => {
+    expect(resolve("[[LEAD]] Sara | 0551112222")).toBe("LEAD-ACK");
+    expect(resolve("[[APPT]] cleaning | | tomorrow")).toBe("APPT-ACK");
+    expect(resolve("[[ESCALATE]]")).toBe("ESC-ACK");
+    expect(
+      resolve("[[LEAD]] Sara | 0551112222\n[[APPT]] cleaning | | tomorrow"),
+    ).toBe("LEAD-ACK APPT-ACK");
+    // A handoff takes priority over everything else.
+    expect(resolve("[[LEAD]] Sara\n[[ESCALATE]]")).toBe("ESC-ACK");
+  });
+
+  it("blank or punctuation-only visible text counts as empty", () => {
+    expect(resolve(" .\n[[LEAD]] Sara")).toBe("LEAD-ACK");
+    expect(isBlankReply(" ...\n!")).toBe(true);
+    expect(isBlankReply("ok")).toBe(false);
+    expect(isBlankReply("تم")).toBe(false);
+  });
+
+  it("generic when nothing the directive carried is usable", () => {
+    expect(resolve("[[LEAD]] Mallory | 0599999999")).toBe("GENERIC-ACK");
+    expect(resolve("[[lead]] Sara")).toBe("GENERIC-ACK"); // malformed
+  });
+
+  it("leaves readable replies and empty model output alone", () => {
+    expect(resolve("Thanks Sara!\n[[LEAD]] Sara")).toBeNull();
+    expect(resolve("")).toBeNull();
+    expect(resolve("   ")).toBeNull();
+  });
+});
