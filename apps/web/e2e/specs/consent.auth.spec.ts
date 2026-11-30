@@ -78,6 +78,16 @@ for (const locale of ["ar", "en"] as const) {
         expect(await intersects(card, page.locator(field))).toBe(false);
       }
 
+      // At lg+ the card sits in the side panel, clear of the chat example;
+      // below lg there is no side panel.
+      const vignette = page.getByTestId("auth-chat-vignette");
+      if (viewport.width >= 1024) {
+        await expect(vignette).toBeVisible();
+        expect(await intersects(card, vignette)).toBe(false);
+      } else {
+        await expect(vignette).toBeHidden();
+      }
+
       // Reject and accept carry equal weight.
       const reject = page.getByTestId("consent-banner-reject-button");
       const accept = page.getByTestId("consent-banner-accept-button");

@@ -61,6 +61,7 @@ export const RegisterForm = memo<RegisterFormProps>(
         ) : (
           <motion.form
             id="register-form"
+            noValidate
             onSubmit={onPromise(
               form.handleSubmit((data) =>
                 signUp.mutateAsync({
@@ -89,10 +90,16 @@ export const RegisterForm = memo<RegisterFormProps>(
                     spellCheck={false}
                     required
                     aria-invalid={fieldState.invalid}
+                    aria-describedby={
+                      fieldState.invalid ? "register-email-error" : undefined
+                    }
                     disabled={form.formState.isSubmitting}
                   />
                   {fieldState.invalid && (
-                    <FieldError errors={[fieldState.error]} />
+                    <FieldError
+                      id="register-email-error"
+                      errors={[fieldState.error]}
+                    />
                   )}
                 </Field>
               )}
@@ -112,10 +119,16 @@ export const RegisterForm = memo<RegisterFormProps>(
                     autoComplete="new-password"
                     required
                     aria-invalid={fieldState.invalid}
+                    aria-describedby={
+                      fieldState.invalid ? "register-password-error" : undefined
+                    }
                     disabled={form.formState.isSubmitting}
                   />
                   {fieldState.invalid && (
-                    <FieldError errors={[fieldState.error]} />
+                    <FieldError
+                      id="register-password-error"
+                      errors={[fieldState.error]}
+                    />
                   )}
                 </Field>
               )}

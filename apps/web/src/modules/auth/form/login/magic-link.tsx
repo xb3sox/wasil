@@ -60,6 +60,7 @@ export const MagicLinkLoginForm = memo<MagicLinkLoginFormProps>(
         ) : (
           <form
             id="magic-link-login-form"
+            noValidate
             onSubmit={onPromise(
               form.handleSubmit((data) =>
                 signIn.mutateAsync({
@@ -89,10 +90,18 @@ export const MagicLinkLoginForm = memo<MagicLinkLoginFormProps>(
                     required
                     id="magic-link-login-email"
                     aria-invalid={fieldState.invalid}
+                    aria-describedby={
+                      fieldState.invalid
+                        ? "magic-link-login-email-error"
+                        : undefined
+                    }
                     disabled={form.formState.isSubmitting}
                   />
                   {fieldState.invalid && (
-                    <FieldError errors={[fieldState.error]} />
+                    <FieldError
+                      id="magic-link-login-email-error"
+                      errors={[fieldState.error]}
+                    />
                   )}
                 </Field>
               )}

@@ -94,6 +94,7 @@ export const EmailOtpLoginForm = memo<EmailOtpLoginFormProps>(
           <motion.form
             key="request"
             id="email-otp-login-form"
+            noValidate
             onSubmit={onPromise(handleRequestSubmit)}
             className="space-y-6"
             initial={{ opacity: 0 }}
@@ -117,10 +118,18 @@ export const EmailOtpLoginForm = memo<EmailOtpLoginFormProps>(
                     required
                     id="email-otp-login-email"
                     aria-invalid={fieldState.invalid}
+                    aria-describedby={
+                      fieldState.invalid
+                        ? "email-otp-login-email-error"
+                        : undefined
+                    }
                     disabled={isRequestSubmitting}
                   />
                   {fieldState.invalid && (
-                    <FieldError errors={[fieldState.error]} />
+                    <FieldError
+                      id="email-otp-login-email-error"
+                      errors={[fieldState.error]}
+                    />
                   )}
                 </Field>
               )}
@@ -139,6 +148,7 @@ export const EmailOtpLoginForm = memo<EmailOtpLoginFormProps>(
           <motion.form
             key="verify"
             id="email-otp-verify-form"
+            noValidate
             onSubmit={onPromise(handleVerifySubmit)}
             className="space-y-6"
             initial={{ opacity: 0 }}
@@ -147,7 +157,9 @@ export const EmailOtpLoginForm = memo<EmailOtpLoginFormProps>(
           >
             <p className="text-muted-foreground text-sm">
               {t("login.emailOtp.sentTo")}{" "}
-              <span className="text-foreground font-medium">{sentEmail}</span>
+              <bdi dir="ltr" className="text-foreground font-medium">
+                {sentEmail}
+              </bdi>
             </p>
 
             <Controller
@@ -160,21 +172,30 @@ export const EmailOtpLoginForm = memo<EmailOtpLoginFormProps>(
                   </FieldLabel>
                   <InputOTP
                     {...field}
+                    id="email-otp-login-otp"
                     autoFocus
                     maxLength={6}
                     autoComplete="one-time-code"
                     aria-invalid={fieldState.invalid}
+                    aria-describedby={
+                      fieldState.invalid
+                        ? "email-otp-login-otp-error"
+                        : undefined
+                    }
                     disabled={isVerifySubmitting}
                     onComplete={handleVerifySubmit}
                   >
-                    <InputOTPGroup id="email-otp-login-otp">
+                    <InputOTPGroup>
                       {Array.from({ length: 6 }).map((_, index) => (
                         <InputOTPSlot key={index} index={index} />
                       ))}
                     </InputOTPGroup>
                   </InputOTP>
                   {fieldState.invalid && (
-                    <FieldError errors={[fieldState.error]} />
+                    <FieldError
+                      id="email-otp-login-otp-error"
+                      errors={[fieldState.error]}
+                    />
                   )}
                 </Field>
               )}

@@ -54,6 +54,7 @@ export const PasswordLoginForm = memo<PasswordLoginFormProps>(
     return (
       <form
         id="password-login-form"
+        noValidate
         onSubmit={onPromise(
           form.handleSubmit((data) =>
             signIn.mutateAsync({
@@ -77,6 +78,9 @@ export const PasswordLoginForm = memo<PasswordLoginFormProps>(
                 id="password-login-email"
                 type="email"
                 aria-invalid={fieldState.invalid}
+                aria-describedby={
+                  fieldState.invalid ? "password-login-email-error" : undefined
+                }
                 autoCapitalize="none"
                 autoComplete="email webauthn"
                 inputMode="email"
@@ -85,7 +89,12 @@ export const PasswordLoginForm = memo<PasswordLoginFormProps>(
                 required
                 disabled={form.formState.isSubmitting}
               />
-              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+              {fieldState.invalid && (
+                <FieldError
+                  id="password-login-email-error"
+                  errors={[fieldState.error]}
+                />
+              )}
             </Field>
           )}
         />
@@ -106,12 +115,20 @@ export const PasswordLoginForm = memo<PasswordLoginFormProps>(
                   {...field}
                   id="password-login-password"
                   aria-invalid={fieldState.invalid}
+                  aria-describedby={
+                    fieldState.invalid
+                      ? "password-login-password-error"
+                      : undefined
+                  }
                   autoComplete="current-password webauthn"
                   required
                   disabled={form.formState.isSubmitting}
                 />
                 {fieldState.invalid && (
-                  <FieldError errors={[fieldState.error]} />
+                  <FieldError
+                    id="password-login-password-error"
+                    errors={[fieldState.error]}
+                  />
                 )}
               </Field>
             )}

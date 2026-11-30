@@ -7,6 +7,10 @@ import { cn } from "@workspace/ui";
 
 import { Icons } from "#components/icons";
 
+/**
+ * Codes read left to right in every locale: the slots are laid out LTR (also
+ * inside Arabic pages) so typed digits keep their order.
+ */
 function InputOTP({
   className,
   containerClassName,
@@ -17,8 +21,9 @@ function InputOTP({
   return (
     <OTPInput
       data-slot="input-otp"
+      dir="ltr"
       containerClassName={cn(
-        "cn-input-otp flex items-center gap-2 has-disabled:opacity-50",
+        "cn-input-otp flex w-fit items-center gap-2 [direction:ltr] has-disabled:opacity-50",
         containerClassName,
       )}
       spellCheck={false}

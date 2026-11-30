@@ -66,7 +66,8 @@ html:root[data-theme] {
 
 /* Auth pages (#92): keep the first-visit consent card off the sign-in form. */
 @media (width >= 64rem) {
-  /* The form is the inline-start column: put the card over the image. */
+  /* The form is the inline-start column: put the card in the inline-end
+     panel, below the chat example (the E2E spec checks they do not meet). */
   html:has([data-consent-placement="auth"])
     [data-testid="consent-banner-root"][data-variant="floating"] {
     inset-inline: auto 0;
