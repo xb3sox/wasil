@@ -1,14 +1,18 @@
-import { appConfig } from "~/config/app";
+import { pathsConfig } from "~/config/paths";
+import { seoOptions } from "~/lib/metadata";
+import { buildRobots } from "~/lib/seo";
 
 import type { MetadataRoute } from "next";
 
+/**
+ * Public pages are crawlable. The private areas are disallowed here and also
+ * carry a `noindex` meta tag (see their layouts).
+ */
 export default function robots(): MetadataRoute.Robots {
-  return {
-    rules: {
-      userAgent: "*",
-      allow: "/",
-      disallow: ["/api", "/dashboard", "/auth"],
-    },
-    sitemap: `${appConfig.url}/sitemap.xml`,
-  };
+  return buildRobots(seoOptions, [
+    pathsConfig.admin.index,
+    "/auth",
+    pathsConfig.dashboard.user.index,
+    "/invoice", // printable tax invoices
+  ]);
 }

@@ -1,11 +1,14 @@
-import { config, getPathname } from "@workspace/i18n";
+import { config } from "@workspace/i18n";
 
 import { appConfig } from "~/config/app";
 import { pathsConfig } from "~/config/paths";
 import { getLocale, getTranslation } from "~/lib/i18n";
-import { getMetadata } from "~/lib/metadata";
+import { buildLandingJsonLd } from "~/lib/json-ld";
+import { getMetadata, seoOptions } from "~/lib/metadata";
+import { toAbsoluteUrl } from "~/lib/seo";
 import { FinalCta, PricingNote } from "~/modules/marketing/home/closing";
 import { Faq } from "~/modules/marketing/home/faq";
+import { FAQ_ITEMS } from "~/modules/marketing/home/faq-items";
 import { Hero } from "~/modules/marketing/home/hero";
 import { HowItWorks } from "~/modules/marketing/home/how-it-works";
 import {
@@ -22,57 +25,29 @@ export const generateMetadata = getMetadata({
   canonical: pathsConfig.index,
 });
 
-/**
- * Structured data limited to facts the page states: who we are, the site and
- * the product. No offers, prices, ratings or reviews.
- */
+/** Organization, WebSite, WebPage, SoftwareApplication and the visible FAQ. */
 const JsonLd = async () => {
   const [locale, { t }] = await Promise.all([
     getLocale(),
     getTranslation({ ns: "marketing" }),
   ]);
   const base = appConfig.url.replace(/\/+$/, "");
-  const url = `${base}${getPathname({ locale, path: pathsConfig.index })}`;
 
-  const graph = {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "Organization",
-        "@id": `${base}/#organization`,
-        name: appConfig.name,
-        url: base,
-        logo: `${base}/icon.svg`,
-      },
-      {
-        "@type": "WebSite",
-        "@id": `${base}/#website`,
-        name: appConfig.name,
-        url: base,
-        inLanguage: [...config.locales],
-        publisher: { "@id": `${base}/#organization` },
-      },
-      {
-        "@type": "WebPage",
-        "@id": `${url}#webpage`,
-        url,
-        name: t("landing.meta.title"),
-        description: t("landing.meta.description"),
-        inLanguage: locale,
-        isPartOf: { "@id": `${base}/#website` },
-      },
-      {
-        "@type": "SoftwareApplication",
-        name: appConfig.name,
-        url,
-        description: t("product.description"),
-        applicationCategory: "BusinessApplication",
-        operatingSystem: "Web",
-        inLanguage: ["ar", "en"],
-        publisher: { "@id": `${base}/#organization` },
-      },
-    ],
-  };
+  const graph = buildLandingJsonLd({
+    base,
+    url: toAbsoluteUrl(seoOptions, locale, pathsConfig.index),
+    locale,
+    locales: config.locales,
+    name: t("product.title"),
+    title: t("landing.meta.title"),
+    description: t("landing.meta.description"),
+    productDescription: t("product.description"),
+    // Same keys the visible FAQ renders, so the two cannot drift apart.
+    faq: FAQ_ITEMS.map((item) => ({
+      question: t(`landing.faq.items.${item}.q`),
+      answer: t(`landing.faq.items.${item}.a`),
+    })),
+  });
 
   return (
     <script

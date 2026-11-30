@@ -1,75 +1,66 @@
-import { CollectionType, getContentItems } from "@workspace/cms";
-import { getPathname, config } from "@workspace/i18n";
+import { CollectionType, ContentStatus, getContentItems } from "@workspace/cms";
+import { config } from "@workspace/i18n";
 
-import { appConfig } from "~/config/app";
 import { pathsConfig } from "~/config/paths";
+import { getContentLocales } from "~/lib/content-locales";
+import { seoOptions } from "~/lib/metadata";
+import { buildSitemap } from "~/lib/seo";
 
 import type { MetadataRoute } from "next";
+import type { SitemapRoute } from "~/lib/seo";
 
-const url = (path: string) => `${appConfig.url}${path}`;
+/** Slugs of a collection with the languages each one exists in. */
+const getContentRoutes = (
+  collection: typeof CollectionType.BLOG | typeof CollectionType.LEGAL,
+  toPath: (slug: string) => string,
+): SitemapRoute[] => {
+  const bySlug = new Map<string, { locales: string[]; modified: Date }>();
 
-const getEntry = (path: string) => ({
-  url: url(
-    getPathname({
-      path,
-      locale: appConfig.locale,
-    }),
-  ),
-  alternates: {
-    languages: Object.fromEntries(
-      config.locales.map((locale) => [
-        locale,
-        url(
-          getPathname({
-            path,
-            locale,
-          }),
-        ),
-      ]),
-    ),
-  },
-});
+  for (const locale of config.locales) {
+    const { items } = getContentItems({
+      collection,
+      status: ContentStatus.PUBLISHED,
+      locale,
+    });
 
+    for (const item of items) {
+      const entry = bySlug.get(item.slug) ?? {
+        locales: [],
+        modified: new Date(0),
+      };
+      const modified = new Date(item.lastModifiedAt);
+      entry.locales.push(locale);
+      entry.modified = modified > entry.modified ? modified : entry.modified;
+      bySlug.set(item.slug, entry);
+    }
+  }
+
+  return [...bySlug].map(([slug, { locales, modified }]) => ({
+    path: toPath(slug),
+    locales,
+    lastModified: modified,
+  }));
+};
+
+/**
+ * Every indexable public URL in each language. Noindex pages (pricing note,
+ * auth, dashboard, hosted chat, invoices) are left out on purpose.
+ */
 export default function sitemap(): MetadataRoute.Sitemap {
-  return [
-    {
-      ...getEntry(pathsConfig.index),
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 1,
-    },
-    // /pricing is left out until prices are decided (it is also noindex).
-    {
-      ...getEntry(pathsConfig.marketing.contact),
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.8,
-    },
-    {
-      ...getEntry(pathsConfig.marketing.blog.index),
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.8,
-    },
-    ...getContentItems({
-      collection: CollectionType.BLOG,
-      locale: appConfig.locale,
-    }).items.map<MetadataRoute.Sitemap[number]>((post) =>
-      Object.assign({}, getEntry(pathsConfig.marketing.blog.post(post.slug)), {
-        lastModified: new Date(post.lastModifiedAt),
-        changeFrequency: "monthly" as const,
-        priority: 0.7,
-      }),
-    ),
-    ...getContentItems({
-      collection: CollectionType.LEGAL,
-      locale: appConfig.locale,
-    }).items.map<MetadataRoute.Sitemap[number]>((post) =>
-      Object.assign({}, getEntry(pathsConfig.marketing.legal(post.slug)), {
-        lastModified: new Date(post.lastModifiedAt),
-        changeFrequency: "yearly" as const,
-        priority: 0.5,
-      }),
-    ),
-  ];
+  const blogPosts = getContentRoutes(
+    CollectionType.BLOG,
+    pathsConfig.marketing.blog.post,
+  );
+  // An empty blog is noindex, so it is only listed in languages with posts.
+  const blogLocales = getContentLocales(CollectionType.BLOG);
+
+  return buildSitemap(seoOptions, [
+    { path: pathsConfig.index, locales: config.locales },
+    { path: pathsConfig.marketing.contact, locales: config.locales },
+    ...(blogLocales.length
+      ? [{ path: pathsConfig.marketing.blog.index, locales: blogLocales }]
+      : []),
+    ...blogPosts,
+    ...getContentRoutes(CollectionType.LEGAL, pathsConfig.marketing.legal),
+  ]);
 }

@@ -4,7 +4,11 @@ import { Icons } from "@workspace/ui-web/icons";
 
 import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
+import { noindexMetadata } from "~/lib/metadata";
 import { TurboLink } from "~/modules/common/turbo-link";
+
+/** Private area: never indexed (also disallowed in robots.txt). */
+export const metadata = noindexMetadata;
 
 export default async function AuthLayout({
   children,
