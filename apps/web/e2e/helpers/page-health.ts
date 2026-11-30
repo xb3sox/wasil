@@ -39,15 +39,25 @@ const NAVIGATION_SLACK_MS = 2_000;
 /** How long before a refused fetch's error its navigation may have started. */
 const REFUSED_WINDOW_MS = 5_000;
 
-export interface RecordedError {
-  readonly text: string;
+/**
+ * Every recorded event carries `at` (wall clock, for time windows) and `seq`
+ * (the order the test process received it in, for before/after questions
+ * that a shared millisecond cannot answer).
+ */
+export interface RecordedEvent {
   readonly at: number;
+  readonly seq: number;
+}
+
+export interface RecordedError extends RecordedEvent {
+  readonly text: string;
 }
 
 export interface RecordedRequest {
   readonly url: string;
   readonly frameId: string;
   readonly startedAt: number;
+  readonly startSeq: number;
   /**
    * "pending": nothing after the request was sent; "responded": response
    * headers arrived, body not yet finished.
@@ -57,17 +67,15 @@ export interface RecordedRequest {
   errorText: string;
 }
 
-/** A document navigation of a frame: its request started, or it committed. */
-export interface RecordedNavigation {
+/** A document (navigation) request of a frame. */
+export interface RecordedNavigation extends RecordedEvent {
   readonly frameId: string;
-  readonly at: number;
 }
 
 export interface NavigationLog {
-  /** Document (navigation) requests, by frame. */
   readonly starts: readonly RecordedNavigation[];
   /** `framenavigated` events of the main frame (commits). */
-  readonly mainFrameCommits: readonly number[];
+  readonly mainFrameCommits: readonly RecordedEvent[];
   readonly mainFrameId: string;
 }
 
@@ -75,14 +83,16 @@ const withoutScheme = (url: string) =>
   url.replace(/^[a-z][a-z0-9+.-]*:\/*/i, "");
 
 /**
- * Cancellation evidence: the request failed with a cancellation error text
- * while a document navigation of its frame was starting (after the request
- * began, no later than shortly after it failed). Only document requests
- * count as navigations: `framenavigated` also fires for same-document
- * (history API) changes, which cancel nothing.
+ * Cancellation evidence for this error: the request failed with a
+ * cancellation error text around the time of the error, while a document
+ * navigation of its frame was starting (after the request began, no later
+ * than shortly after it failed). Only document requests count as
+ * navigations: `framenavigated` also fires for same-document (history API)
+ * changes, which cancel nothing.
  */
 export const wasAbortedByNavigation = (
   request: RecordedRequest,
+  error: RecordedError,
   starts: readonly RecordedNavigation[],
 ) => {
   const { endedAt } = request;
@@ -90,10 +100,11 @@ export const wasAbortedByNavigation = (
     request.outcome === "failed" &&
     isAbortFailure(request.errorText) &&
     endedAt !== null &&
+    Math.abs(endedAt - error.at) <= NAVIGATION_SLACK_MS &&
     starts.some(
       (start) =>
         start.frameId === request.frameId &&
-        start.at >= request.startedAt &&
+        start.seq > request.startSeq &&
         start.at <= endedAt + NAVIGATION_SLACK_MS,
     )
   );
@@ -101,32 +112,28 @@ export const wasAbortedByNavigation = (
 
 /**
  * The main frame was navigating away when the error was logged: a document
- * request started before the error (and after `notBefore`) and the new
- * document had not committed yet.
+ * request started before the error (after `afterSeq`, at most a few seconds
+ * earlier) and no commit of the main frame came between it and the error.
  */
 const leavingDocumentAt = (
-  errorAt: number,
-  notBefore: number,
+  error: RecordedError,
+  afterSeq: number,
   navigation: NavigationLog,
 ) =>
   navigation.starts.some(
     (start) =>
       start.frameId === navigation.mainFrameId &&
-      start.at <= errorAt &&
-      start.at >= Math.max(notBefore, errorAt - REFUSED_WINDOW_MS) &&
+      start.seq < error.seq &&
+      start.seq > afterSeq &&
+      start.at >= error.at - REFUSED_WINDOW_MS &&
       !navigation.mainFrameCommits.some(
-        (commit) => commit > start.at && commit < errorAt,
+        (commit) => commit.seq > start.seq && commit.seq < error.seq,
       ),
   );
 
-/** A real failure: anything but a cancellation. */
-const failedForReal = (request: RecordedRequest) =>
-  request.outcome === "failed" && !isAbortFailure(request.errorText);
-
 /**
  * The requests a load-failure error can be about: same URL, started before
- * the error, and not completed well before it (a response just before the
- * error, as with a CORS block, keeps the request a candidate).
+ * the error, and not ended well before it.
  */
 const candidatesFor = (
   error: RecordedError,
@@ -138,12 +145,20 @@ const candidatesFor = (
       error.text.includes(`${target} due to`) ||
       error.text.includes(`${target}. `) ||
       error.text.endsWith(target);
-    const completedBefore =
-      request.outcome === "finished" &&
+    const endedBefore =
       request.endedAt !== null &&
       request.endedAt < error.at - NAVIGATION_SLACK_MS;
-    return named && request.startedAt <= error.at && !completedBefore;
+    return named && request.startSeq < error.seq && !endedBefore;
   });
+
+/** It reached the server: a response, or a failure that is not a cancel. */
+const reachedServer = (request: RecordedRequest) =>
+  request.outcome === "responded" ||
+  request.outcome === "finished" ||
+  (request.outcome === "failed" && !isAbortFailure(request.errorText));
+
+const latestStartSeq = (candidates: readonly RecordedRequest[]) =>
+  Math.max(-1, ...candidates.map((request) => request.startSeq));
 
 const describe = (
   candidates: readonly RecordedRequest[],
@@ -157,15 +172,15 @@ const describe = (
           .map(
             (request) =>
               `${request.outcome}${request.errorText ? `: ${request.errorText}` : ""}; cancelled by navigation: ${
-                wasAbortedByNavigation(request, navigation.starts)
+                wasAbortedByNavigation(request, error, navigation.starts)
                   ? "yes"
                   : "no"
               }`,
           )
           .join(" | ");
   const leaving = leavingDocumentAt(
-    error.at,
-    Math.max(0, ...candidates.map((request) => request.startedAt)),
+    error,
+    latestStartSeq(candidates),
     navigation,
   );
   return `${requests}; page navigating away: ${leaving ? "yes" : "no"}`;
@@ -174,15 +189,15 @@ const describe = (
 /**
  * Splits recorded errors into those that fail the test and those that are a
  * side effect of the test's own navigation. Only WebKit's load-failure
- * diagnostic can be ignored, and only when no request it names failed for a
- * real reason and either
- * - one of them failed with a cancellation error while a navigation of its
- *   frame was starting, or
- * - none of them got a response (no request at all: WebKit refuses a fetch a
+ * diagnostic can be ignored, and only when no request it names reached the
+ * server (no response, no failure other than a cancel) and either
+ * - one of them failed with a cancellation error around the error's time
+ *   while a navigation of its frame was starting, or
+ * - none of them got anywhere (no request at all: WebKit refuses a fetch a
  *   document starts while it is being navigated away, with no network event;
  *   seen in Safari CI run 46340678551) and the main frame was navigating away
- *   when the error was logged.
- * A CORS or credential failure (another error text, or a response), or a
+ *   and had not committed when the error was logged.
+ * A CORS or credential failure (a response, or another error text), or a
  * load failure with no navigation in flight, is reported with the context.
  */
 export const classifyErrors = (
@@ -202,16 +217,12 @@ export const classifyErrors = (
     const candidates = candidatesFor(error, requests);
     const entry = `${error.text} [${describe(candidates, error, navigation)}]`;
     const cancelled = candidates.some((request) =>
-      wasAbortedByNavigation(request, navigation.starts),
+      wasAbortedByNavigation(request, error, navigation.starts),
     );
     const refused =
       candidates.every((request) => request.outcome === "pending") &&
-      leavingDocumentAt(
-        error.at,
-        Math.max(0, ...candidates.map((request) => request.startedAt)),
-        navigation,
-      );
-    const explained = !candidates.some(failedForReal) && (cancelled || refused);
+      leavingDocumentAt(error, latestStartSeq(candidates), navigation);
+    const explained = !candidates.some(reachedServer) && (cancelled || refused);
     (explained ? ignored : reported).push(entry);
   }
 
@@ -240,11 +251,13 @@ export const watchPageHealth = (page: Page): PageHealth => {
   const recorded: RecordedError[] = [];
   const requests: RecordedRequest[] = [];
   const starts: RecordedNavigation[] = [];
-  const mainFrameCommits: number[] = [];
+  const mainFrameCommits: RecordedEvent[] = [];
   const byRequest = new WeakMap<Request, RecordedRequest>();
   const frameIds = new WeakMap<Frame, string>();
   let frameCount = 0;
   let loads = 0;
+  let seq = 0;
+  const stamp = (): RecordedEvent => ({ at: Date.now(), seq: (seq += 1) });
 
   const frameId = (frame: Frame) => {
     let id = frameIds.get(frame);
@@ -270,20 +283,21 @@ export const watchPageHealth = (page: Page): PageHealth => {
     const text = error.name ? `${error.name}: ${error.message}` : error.message;
     recorded.push({
       text: `pageerror: ${text} (at ${page.url()})`,
-      at: Date.now(),
+      ...stamp(),
     });
   });
   page.on("console", (message) => {
     if (message.type() === "error" && APP_FAULT.test(message.text())) {
-      recorded.push({ text: `console: ${message.text()}`, at: Date.now() });
+      recorded.push({ text: `console: ${message.text()}`, ...stamp() });
     }
   });
   page.on("request", (request) => {
-    const now = Date.now();
+    const now = stamp();
     const entry: RecordedRequest = {
       url: request.url(),
       frameId: requestFrameId(request),
-      startedAt: now,
+      startedAt: now.at,
+      startSeq: now.seq,
       outcome: "pending",
       endedAt: null,
       errorText: "",
@@ -291,7 +305,7 @@ export const watchPageHealth = (page: Page): PageHealth => {
     byRequest.set(request, entry);
     requests.push(entry);
     if (request.isNavigationRequest()) {
-      starts.push({ frameId: entry.frameId, at: now });
+      starts.push({ frameId: entry.frameId, ...now });
       if (request.frame() === page.mainFrame()) loads += 1;
     }
   });
@@ -315,7 +329,7 @@ export const watchPageHealth = (page: Page): PageHealth => {
     }
   });
   page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) mainFrameCommits.push(Date.now());
+    if (frame === page.mainFrame()) mainFrameCommits.push(stamp());
   });
 
   const classify = () =>

@@ -5,6 +5,7 @@ import {
   isAbortFailure,
   watchPageHealth,
   type NavigationLog,
+  type RecordedEvent,
   type RecordedRequest,
 } from "../helpers/page-health";
 
@@ -17,10 +18,12 @@ const MEMBERS = `${ORIGIN}/api/auth/organization/list-members?organizationId=o1&
 // Verbatim shape from Safari CI (runs 46329980457, 46340678551): WebKit logs
 // "Fetch API cannot load http://… due to access control checks." and
 // Playwright splits it into name "Fetch API cannot load http" and message
-// "/localhost:3000/…".
-const webkitLoadError = (url: string, at = 1_500) => ({
+// "/localhost:3000/…". In these fixtures the event order (seq) follows the
+// timestamps unless a test sets it.
+const webkitLoadError = (url: string, at = 1_500, seq = at) => ({
   text: `pageerror: Fetch API cannot load http: /${url.slice("http://".length)} due to access control checks. (at ${ORIGIN}/en/dashboard/e2e-org)`,
   at,
+  seq,
 });
 
 const request = (
@@ -36,15 +39,19 @@ const request = (
   endedAt: outcome === "failed" || outcome === "finished" ? 1_400 : null,
   errorText,
   ...overrides,
+  startSeq: overrides.startSeq ?? overrides.startedAt ?? 1_000,
 });
 
+const event = (value: number | RecordedEvent): RecordedEvent =>
+  typeof value === "number" ? { at: value, seq: value } : value;
+
 const navigation = (
-  starts: number[],
-  mainFrameCommits: number[] = [],
+  starts: (number | RecordedEvent)[],
+  mainFrameCommits: (number | RecordedEvent)[] = [],
   frameId = "frame-1",
 ): NavigationLog => ({
-  starts: starts.map((at) => ({ frameId, at })),
-  mainFrameCommits,
+  starts: starts.map((start) => ({ frameId, ...event(start) })),
+  mainFrameCommits: mainFrameCommits.map(event),
   mainFrameId: "frame-1",
 });
 
@@ -160,6 +167,43 @@ test.describe("page-health classification", () => {
     expect(both.reported).toHaveLength(1);
   });
 
+  test("a cancelled request does not excuse a response for the same URL", () => {
+    const { reported } = classify(
+      [webkitLoadError(LIST)],
+      [
+        request(LIST, "failed", "Load request cancelled"),
+        request(LIST, "responded", "", { startedAt: 1_100 }),
+      ],
+      navigation([1_200]),
+    );
+    expect(reported).toHaveLength(1);
+  });
+
+  test("an old cancellation does not excuse a later failure of the same URL", () => {
+    // Cancelled by the first navigation (ended at 1 400); the new document
+    // committed at 1 300 and fails the same URL much later.
+    const { reported } = classify(
+      [webkitLoadError(LIST, 9_000)],
+      [request(LIST, "failed", "Load request cancelled")],
+      navigation([1_200], [1_300]),
+    );
+    expect(reported).toHaveLength(1);
+  });
+
+  test("orders a commit and an error in the same millisecond by arrival", () => {
+    const error = webkitLoadError(LIST, 1_500, 1_500);
+    // The commit arrived before the error: the new document logged it.
+    expect(
+      classify([error], [], navigation([1_200], [{ at: 1_500, seq: 1_499 }]))
+        .reported,
+    ).toHaveLength(1);
+    // The commit arrived after the error: the old document was leaving.
+    expect(
+      classify([error], [], navigation([1_200], [{ at: 1_500, seq: 1_501 }]))
+        .ignored,
+    ).toHaveLength(1);
+  });
+
   test("reports a cancelled request when no navigation of its frame was starting", () => {
     const cancelled = request(LIST, "failed", "Load request cancelled");
     for (const log of [
@@ -208,6 +252,7 @@ test.describe("page-health classification", () => {
     const thrown = {
       text: `pageerror: Error: Fetch API cannot load ${LIST} due to access control checks. (at ${ORIGIN}/en/dashboard)`,
       at: 1_500,
+      seq: 1_500,
     };
     expect(
       classify([thrown], cancelled, navigation([1_200])).reported,
@@ -218,6 +263,7 @@ test.describe("page-health classification", () => {
     const hydration = {
       text: `pageerror: Error: Minified React error #418; visit https://react.dev/errors/418 (at ${ORIGIN}/en/dashboard/x/agents/new)`,
       at: 1_500,
+      seq: 1_500,
     };
     const { reported } = classify(
       [hydration],
