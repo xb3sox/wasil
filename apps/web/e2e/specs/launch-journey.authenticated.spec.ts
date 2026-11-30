@@ -357,14 +357,13 @@ for (const locale of ["ar", "en"] as const) {
       // Grounded: the source's own words, from the stream...
       const answers = chat.locator(".msg.assistant");
       await expect(answers).toHaveCount(1, { timeout: 30_000 });
-      await expect(answers.first()).toContainText(knowledge.fact);
+      await expect(answers.first().getByText(knowledge.fact)).toBeVisible();
       // ...then attributed to the source once the history read lands.
       // (The route stays: once released it passes every read straight on.)
       releaseHistory();
-      await expect(answers.first()).toContainText(
-        `${w.sources} ${knowledge.title}`,
-        { timeout: 30_000 },
-      );
+      const citation = answers.first().locator(".src");
+      await expect(citation).toBeVisible({ timeout: 30_000 });
+      await expect(citation).toHaveText(`${w.sources} ${knowledge.title}`);
       await expect(answers).toHaveCount(1);
       await expect(chat.getByRole("alert")).toBeHidden();
 
@@ -436,7 +435,10 @@ for (const locale of ["ar", "en"] as const) {
       const staffMessage = chat
         .locator(".msg.human")
         .filter({ hasText: STAFF_REPLY[locale] });
-      await expect(staffMessage).toBeVisible({ timeout: 45_000 });
+      await expect(staffMessage.getByText(STAFF_REPLY[locale])).toBeVisible({
+        timeout: 45_000,
+      });
+      await expect(staffMessage.locator(".who")).toBeVisible();
       await expect(staffMessage.locator(".who")).toHaveText(w.team);
 
       // ── 6. The lead is in Leads ──
