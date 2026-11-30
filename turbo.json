@@ -6,6 +6,10 @@
       "dependsOn": ["^build"],
       "outputs": [".cache/tsbuildinfo.json", "dist/**", "build/**"]
     },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "outputs": [".cache/tsbuildinfo.json"]
+    },
     "//#lint": {},
     "//#lint:fix": {
       "cache": false
@@ -113,6 +117,7 @@
     "GITHUB_SHA",
     "GITHUB_STEP_SUMMARY",
     "TRUSTED_PROXY_PROVIDER",
+    "ALLOW_LOCAL_PRODUCTION",
     "WHATSAPP_SIMULATOR_ENABLED"
   ]
 }

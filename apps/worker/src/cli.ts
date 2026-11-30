@@ -1,9 +1,12 @@
+import "@workspace/api/startup-guard";
+import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
-import { startWorkerLoop } from "./index";
+import { runWorker } from "./index";
 
 async function main() {
   const controller = new AbortController();
+  let fatal = false;
 
   const handleShutdown = (sig: string) => {
     logger.info({ signal: sig }, "Shutting down Relluma ingestion worker");
@@ -12,16 +15,30 @@ async function main() {
 
   process.on("SIGINT", () => handleShutdown("SIGINT"));
   process.on("SIGTERM", () => handleShutdown("SIGTERM"));
+  // Log, then drain and exit 1 instead of carrying on in an unknown state.
+  process.on("unhandledRejection", (reason: unknown) => {
+    logger.error(
+      { errorName: reason instanceof Error ? reason.name : typeof reason },
+      "Unhandled promise rejection in worker",
+    );
+    fatal = true;
+    controller.abort();
+  });
 
   logger.info("Starting Relluma background ingestion worker");
-  const result = await startWorkerLoop({ signal: controller.signal });
-  logger.info(
-    { processedCount: result.processedCount },
-    "Relluma ingestion worker stopped",
-  );
+  const exitCode = await runWorker({
+    signal: controller.signal,
+    closePool: () => db.$client.end({ timeout: 5 }),
+  });
+  logger.info({ exitCode }, "Relluma ingestion worker stopped");
+  // A job stuck past the drain deadline would keep the process alive.
+  process.exit(fatal ? 1 : exitCode);
 }
 
 main().catch((error: unknown) => {
-  logger.error({ error }, "Ingestion worker exited with error");
-  process.exitCode = 1;
+  logger.error(
+    { errorName: error instanceof Error ? error.name : "Error" },
+    "Ingestion worker exited with error",
+  );
+  process.exit(1);
 });

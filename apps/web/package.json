@@ -8,9 +8,10 @@
     "build:widget": "node widget/build.mjs",
     "clean": "git clean -xdf .cache .next .turbo node_modules",
     "dev": "next dev",
-    "test:e2e": "playwright test",
     "start": "next start",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "typecheck": "cross-env NODE_ENV=development next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@ai-sdk/react": "4.0.60",

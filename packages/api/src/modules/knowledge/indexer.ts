@@ -30,6 +30,19 @@ import type {
 } from "../core/contracts";
 
 const MAX_ATTEMPTS = 3;
+/** First retry waits this long; each further retry doubles it. */
+export const RETRY_BASE_DELAY_MS = 30_000;
+export const RETRY_MAX_DELAY_MS = 15 * 60_000;
+/** How often a worker refreshes the lease on the job it is processing. */
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
+/** A single attempt is abandoned (and retried) after this long. */
+const DEFAULT_MAX_ATTEMPT_MS = 30 * 60_000;
+
+/** Exponential backoff before retry number `attempts` + 1. */
+export function retryDelayMs(attempts: number): number {
+  const exponent = Math.max(0, attempts - 1);
+  return Math.min(RETRY_BASE_DELAY_MS * 2 ** exponent, RETRY_MAX_DELAY_MS);
+}
 const EMBEDDING_BATCH_SIZE = 100;
 const DB_INSERT_BATCH_SIZE = 200;
 export const MAX_SOURCES_PER_AGENT = 50;
@@ -91,11 +104,102 @@ function resolveSourceContentType(source: {
   return "text/plain";
 }
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** The job was reaped and reclaimed while this attempt was still running. */
+class LeaseLostError extends Error {
+  override name = "LeaseLostError";
+}
+
+/**
+ * Locks the job row and checks this attempt still owns it, so a run that
+ * lost its lease can never overwrite chunks or the newer attempt's status.
+ */
+async function assertLease(
+  tx: Transaction,
+  jobId: string | undefined,
+  leaseAttempt: number | undefined,
+): Promise<void> {
+  if (!jobId || leaseAttempt === undefined) return;
+  const [held] = await tx
+    .select({ id: ingestionJob.id })
+    .from(ingestionJob)
+    .where(
+      and(
+        eq(ingestionJob.id, jobId),
+        eq(ingestionJob.status, "processing"),
+        eq(ingestionJob.attempts, leaseAttempt),
+      ),
+    )
+    .for("update");
+  if (!held) throw new LeaseLostError("Ingestion job lease lost");
+}
+
+/**
+ * Throws once the attempt was abandoned (deadline or lost lease). Called at
+ * the end of every result transaction: the commit runs right after it, so a
+ * transaction that was blocked past the deadline rolls back instead.
+ */
+function assertNotAbandoned(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new LeaseLostError("Ingestion attempt abandoned");
+}
+
+interface AttemptLease {
+  jobId?: string;
+  leaseAttempt?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * The only way an ingestion attempt writes: lock the job row, check the
+ * attempt still owns it, run the writes, then check the attempt was not
+ * abandoned while they ran. A transaction that blocks past the deadline (or
+ * outlives the lease) rolls back instead of committing.
+ */
+function leasedTransaction<T>(
+  lease: AttemptLease,
+  writes: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await assertLease(tx, lease.jobId, lease.leaseAttempt);
+    const result = await writes(tx);
+    assertNotAbandoned(lease.signal);
+    return result;
+  });
+}
+
+/** Cheap unlocked lease check before more billable work. */
+async function assertLeaseLive(input: {
+  jobId?: string;
+  leaseAttempt?: number;
+  signal?: AbortSignal;
+}): Promise<void> {
+  assertNotAbandoned(input.signal);
+  if (!input.jobId || input.leaseAttempt === undefined) return;
+  const [held] = await db
+    .select({ id: ingestionJob.id })
+    .from(ingestionJob)
+    .where(
+      and(
+        eq(ingestionJob.id, input.jobId),
+        eq(ingestionJob.status, "processing"),
+        eq(ingestionJob.attempts, input.leaseAttempt),
+      ),
+    );
+  if (!held) throw new LeaseLostError("Ingestion job lease lost");
+  // The deadline may have fired while the query ran.
+  assertNotAbandoned(input.signal);
+}
+
 export async function processSourceIngestion(
   input: {
     workspaceId: string;
     sourceId: string;
     jobId?: string;
+    /** The attempt number this run claimed; fences every result write. */
+    leaseAttempt?: number;
+    /** Aborted when the attempt is abandoned; no further billable work. */
+    signal?: AbortSignal;
     fileBuffer?: Buffer;
     retryOnFailure?: boolean;
     overrideMeta?: SourceOverrideMetadata;
@@ -133,6 +237,8 @@ export async function processSourceIngestion(
       errMsg,
       retryOnFailure,
       wasAlreadyReady,
+      input.leaseAttempt,
+      workspaceId,
     );
     return {
       sourceId: source.id,
@@ -142,13 +248,6 @@ export async function processSourceIngestion(
       totalTokens: 0,
       errorMessage: errMsg,
     };
-  }
-
-  if (!wasAlreadyReady) {
-    await db
-      .update(dataSource)
-      .set({ status: "indexing" })
-      .where(eq(dataSource.id, source.id));
   }
 
   const effectiveSource = input.overrideMeta
@@ -166,6 +265,15 @@ export async function processSourceIngestion(
     : source;
 
   try {
+    if (!wasAlreadyReady) {
+      await leasedTransaction(input, async (tx) => {
+        await tx
+          .update(dataSource)
+          .set({ status: "indexing" })
+          .where(eq(dataSource.id, source.id));
+      });
+    }
+
     let storageUrl: string | undefined;
     if (!input.fileBuffer) {
       if (!source.storagePath) {
@@ -196,17 +304,19 @@ export async function processSourceIngestion(
       source.embeddingModel === expectedModel &&
       source.embeddingDimensions === expectedDims
     ) {
-      await db
-        .update(dataSource)
-        .set({ status: "ready", lastSyncedAt: new Date() })
-        .where(eq(dataSource.id, source.id));
+      await leasedTransaction(input, async (tx) => {
+        await tx
+          .update(dataSource)
+          .set({ status: "ready", lastSyncedAt: new Date() })
+          .where(eq(dataSource.id, source.id));
 
-      if (input.jobId) {
-        await db
-          .update(ingestionJob)
-          .set({ status: "completed", completedAt: new Date() })
-          .where(eq(ingestionJob.id, input.jobId));
-      }
+        if (input.jobId) {
+          await tx
+            .update(ingestionJob)
+            .set({ status: "completed", completedAt: new Date() })
+            .where(eq(ingestionJob.id, input.jobId));
+        }
+      });
 
       return {
         sourceId: source.id,
@@ -234,7 +344,7 @@ export async function processSourceIngestion(
       .limit(1);
 
     if (duplicate) {
-      const clonedCount = await db.transaction(async (tx) => {
+      const clonedCount = await leasedTransaction(input, async (tx) => {
         const existingChunks = await tx
           .select()
           .from(documentChunk)
@@ -338,6 +448,7 @@ export async function processSourceIngestion(
       offset < parsed.chunks.length;
       offset += EMBEDDING_BATCH_SIZE
     ) {
+      await assertLeaseLive(input);
       const batchTexts = parsed.chunks
         .slice(offset, offset + EMBEDDING_BATCH_SIZE)
         .map((c) => c.content);
@@ -382,7 +493,7 @@ export async function processSourceIngestion(
     }));
 
     // Re-index rule: replace previous chunks atomically only after new embeddings succeed.
-    const totalInserted = await db.transaction(async (tx) => {
+    const totalInserted = await leasedTransaction(input, async (tx) => {
       await tx
         .delete(documentChunk)
         .where(
@@ -467,12 +578,29 @@ export async function processSourceIngestion(
   } catch (error) {
     const errMsg =
       error instanceof Error ? error.message : "Source ingestion failed";
+    if (error instanceof LeaseLostError) {
+      // The newer attempt owns the job and the source now: write nothing.
+      logger.warn(
+        { workspaceId, sourceId: source.id, jobId: input.jobId },
+        "Ingestion job lease lost; discarding this attempt",
+      );
+      return {
+        sourceId: source.id,
+        status: "failed",
+        deduplicated: false,
+        totalChunks: 0,
+        totalTokens: 0,
+        errorMessage: errMsg,
+      };
+    }
     await markFailed(
       source.id,
       input.jobId,
       errMsg,
       retryOnFailure,
       wasAlreadyReady,
+      input.leaseAttempt,
+      workspaceId,
     );
     return {
       sourceId: source.id,
@@ -491,33 +619,64 @@ async function markFailed(
   errorMessage: string,
   retryOnFailure = false,
   preserveReadyStatus = false,
-) {
+  leaseAttempt?: number,
+  workspaceId?: string,
+): Promise<boolean> {
+  const sourceCond = and(
+    eq(dataSource.id, sourceId),
+    workspaceId ? eq(dataSource.workspaceId, workspaceId) : undefined,
+  );
   if (jobId) {
-    const [job] = await db
-      .select({ attempts: ingestionJob.attempts })
-      .from(ingestionJob)
-      .where(eq(ingestionJob.id, jobId))
-      .limit(1);
+    const leaseCond =
+      leaseAttempt === undefined
+        ? undefined
+        : and(
+            eq(ingestionJob.status, "processing"),
+            eq(ingestionJob.attempts, leaseAttempt),
+          );
+    // Job and source move together, so an exit in between cannot leave a
+    // terminal job with a source stuck in "indexing".
+    return db.transaction(async (tx) => {
+      // A run stuck holding the job row must not block this forever.
+      if (leaseAttempt !== undefined) {
+        await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
+      }
+      const [job] = await tx
+        .select({ attempts: ingestionJob.attempts })
+        .from(ingestionJob)
+        .where(and(eq(ingestionJob.id, jobId), leaseCond))
+        .for("update");
+      // A reclaimed job belongs to the newer attempt; leave it alone.
+      if (leaseAttempt !== undefined && !job) return false;
 
-    const canRetry =
-      retryOnFailure && job !== undefined && job.attempts < MAX_ATTEMPTS;
+      const canRetry =
+        retryOnFailure && job !== undefined && job.attempts < MAX_ATTEMPTS;
 
-    await db
-      .update(ingestionJob)
-      .set({
-        status: canRetry ? "queued" : "failed",
-        errorMessage,
-        completedAt: canRetry ? null : new Date(),
-      })
-      .where(eq(ingestionJob.id, jobId));
+      await tx
+        .update(ingestionJob)
+        .set({
+          status: canRetry ? "queued" : "failed",
+          errorMessage,
+          completedAt: canRetry ? null : new Date(),
+          heartbeatAt: null,
+          nextAttemptAt: canRetry
+            ? new Date(Date.now() + retryDelayMs(job.attempts))
+            : null,
+        })
+        .where(eq(ingestionJob.id, jobId));
 
-    if (!preserveReadyStatus) {
-      await db
+      // A source that was ready keeps serving its previous chunks.
+      await tx
         .update(dataSource)
         .set({ status: canRetry ? "pending" : "failed" })
-        .where(eq(dataSource.id, sourceId));
-    }
-    return;
+        .where(
+          and(
+            sourceCond,
+            preserveReadyStatus ? ne(dataSource.status, "ready") : undefined,
+          ),
+        );
+      return true;
+    });
   }
 
   if (!preserveReadyStatus) {
@@ -526,21 +685,31 @@ async function markFailed(
       .set({ status: "failed" })
       .where(eq(dataSource.id, sourceId));
   }
+  return true;
 }
 
 export async function claimAndProcessNextJob(
   deps: IndexerDependencies = {},
-  options: { workspaceId?: string } = {},
+  options: {
+    workspaceId?: string;
+    heartbeatIntervalMs?: number;
+    maxAttemptMs?: number;
+    /** Worker shutdown: a job claimed after it fired is handed back. */
+    signal?: AbortSignal;
+  } = {},
 ): Promise<IngestionOutcome | null> {
   const workspaceFilter = options.workspaceId
     ? sql`AND workspace_id = ${assertWorkspaceId(options.workspaceId)}`
     : sql``;
+  // Timestamps are written from JS as UTC; compare against the same clock.
+  const now = new Date();
 
   const claimed = await db.transaction(async (tx) => {
     const rawRows = await tx.execute(sql`
       SELECT id, workspace_id, source_id, attempts
       FROM ingestion_job
       WHERE status = 'queued' AND attempts < ${MAX_ATTEMPTS} ${workspaceFilter}
+        AND (next_attempt_at IS NULL OR next_attempt_at <= ${now.toISOString()}::timestamp)
       ORDER BY created_at ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1
@@ -555,7 +724,9 @@ export async function claimAndProcessNextJob(
       .set({
         status: "processing",
         attempts: job.attempts + 1,
-        startedAt: new Date(),
+        startedAt: now,
+        heartbeatAt: now,
+        nextAttemptAt: null,
       })
       .where(eq(ingestionJob.id, job.id));
 
@@ -564,15 +735,148 @@ export async function claimAndProcessNextJob(
 
   if (!claimed) return null;
 
-  return processSourceIngestion(
+  if (options.signal?.aborted) {
+    // Shutdown began while the claim ran: hand the job back untouched (no
+    // attempt used, no backoff) instead of starting work we cannot finish.
+    await db
+      .update(ingestionJob)
+      .set({
+        status: "queued",
+        attempts: claimed.attempts,
+        startedAt: null,
+        heartbeatAt: null,
+      })
+      .where(
+        and(
+          eq(ingestionJob.id, claimed.id),
+          eq(ingestionJob.status, "processing"),
+          eq(ingestionJob.attempts, claimed.attempts + 1),
+        ),
+      );
+    return null;
+  }
+
+  const leaseAttempt = claimed.attempts + 1;
+  const abandon = new AbortController();
+
+  // Keep the lease fresh so the reaper never requeues a job that is still
+  // running, however long it takes. A renewal that matches no row means the
+  // lease is gone: abandon the attempt so it starts no more billable work.
+  // One renewal at a time, each with a bounded lock wait, so a held job row
+  // can never pile heartbeats up in the shared pool.
+  let renewing = false;
+  const heartbeat = setInterval(() => {
+    if (renewing) return;
+    renewing = true;
+    db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
+      return tx
+        .update(ingestionJob)
+        .set({ heartbeatAt: new Date() })
+        .where(
+          and(
+            eq(ingestionJob.id, claimed.id),
+            eq(ingestionJob.status, "processing"),
+            // A reaped and reclaimed job belongs to the newer attempt.
+            eq(ingestionJob.attempts, leaseAttempt),
+          ),
+        )
+        .returning({ id: ingestionJob.id });
+    })
+      .then((renewed) => {
+        if (renewed.length === 0) abandon.abort();
+        return renewed.length;
+      })
+      .catch((error: unknown) => {
+        logger.warn(
+          {
+            jobId: claimed.id,
+            errorName: error instanceof Error ? error.name : "Error",
+          },
+          "Ingestion job heartbeat failed",
+        );
+      })
+      .finally(() => {
+        renewing = false;
+      });
+  }, options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS);
+
+  const attempt = processSourceIngestion(
     {
       workspaceId: claimed.workspace_id,
       sourceId: claimed.source_id,
       jobId: claimed.id,
+      leaseAttempt,
       retryOnFailure: true,
+      signal: abandon.signal,
     },
     deps,
   );
+  // A hung parser or storage read must not hold the lease (and this worker)
+  // forever: past the deadline the attempt is released for a retry, and the
+  // lease fence keeps the abandoned run from writing if it ever wakes up.
+  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<"timeout">((resolve) => {
+    deadlineTimer = setTimeout(() => {
+      abandon.abort();
+      resolve("timeout");
+    }, options.maxAttemptMs ?? DEFAULT_MAX_ATTEMPT_MS);
+  });
+  try {
+    const result = await Promise.race([attempt, deadline]);
+    if (result !== "timeout") return result;
+
+    attempt.catch(() => undefined);
+    const errorMessage = "Ingestion attempt exceeded its time limit";
+    logger.error(
+      { jobId: claimed.id, sourceId: claimed.source_id },
+      errorMessage,
+    );
+    try {
+      const released = await markFailed(
+        claimed.source_id,
+        claimed.id,
+        errorMessage,
+        true,
+        true,
+        leaseAttempt,
+        claimed.workspace_id,
+      );
+      if (!released) {
+        // The attempt committed just before the deadline: report its result.
+        const [job] = await db
+          .select({ status: ingestionJob.status })
+          .from(ingestionJob)
+          .where(
+            and(
+              eq(ingestionJob.id, claimed.id),
+              eq(ingestionJob.attempts, leaseAttempt),
+            ),
+          );
+        if (job?.status === "completed") return await attempt;
+      }
+    } catch (error) {
+      // The heartbeat stops below, so the reaper takes the job instead.
+      logger.error(
+        {
+          jobId: claimed.id,
+          errorName: error instanceof Error ? error.name : "Error",
+        },
+        "Releasing a timed-out ingestion attempt failed",
+      );
+    }
+    return {
+      sourceId: claimed.source_id,
+      status: "failed",
+      deduplicated: false,
+      totalChunks: 0,
+      totalTokens: 0,
+      errorMessage,
+    };
+  } finally {
+    clearTimeout(deadlineTimer);
+    clearInterval(heartbeat);
+  }
 }
 
 export async function ingestInlineKnowledgeSource(input: {

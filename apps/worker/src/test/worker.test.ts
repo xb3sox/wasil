@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { sendWhatsAppMessage } from "@workspace/api/whatsapp-outbox";
+import { retryDelayMs } from "@workspace/api/worker";
 import { and, eq } from "@workspace/db";
 import {
   agent,
@@ -211,6 +212,23 @@ describe("@workspace/worker Background Ingestion Worker", () => {
         workspaceId: ORG_ID,
       });
       expect(res?.status).toBe("failed");
+      if (attempt < 3) {
+        // Retries back off: the job is not claimable again straight away.
+        const [backoff] = await db
+          .select({ nextAttemptAt: ingestionJob.nextAttemptAt })
+          .from(ingestionJob)
+          .where(eq(ingestionJob.id, failJobId));
+        expect(backoff?.nextAttemptAt?.getTime()).toBeGreaterThan(
+          Date.now() + retryDelayMs(attempt) - 5_000,
+        );
+        expect(
+          await queue.claimAndProcessNext(failingDeps, { workspaceId: ORG_ID }),
+        ).toBeNull();
+        await db
+          .update(ingestionJob)
+          .set({ nextAttemptAt: new Date(Date.now() - 1_000) })
+          .where(eq(ingestionJob.id, failJobId));
+      }
     }
 
     const fourthTry = await queue.claimAndProcessNext(failingDeps, {

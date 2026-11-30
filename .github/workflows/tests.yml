@@ -23,6 +23,28 @@ env:
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
 jobs:
+  # Dependency advisories: fails only on NEW high/critical advisories or on an expired
+  # allowlist entry (tooling/scripts/audit-allowlist.json: reason + expiry per entry).
+  # Runs in parallel with the checks job and is not part of its duration.
+  audit:
+    name: 🛡️ Advisories
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: ✅ Checkout code
+        uses: actions/checkout@v7
+
+      - name: 🔨 Setup
+        uses: ./tooling/github/setup
+        with:
+          install-deps: "false"
+
+      - name: 🧪 Gate logic
+        run: node --test tooling/scripts/src/audit-gate.test.mjs
+
+      - name: 🛡️ pnpm audit --prod (high/critical gate)
+        run: pnpm audit:deps
+
   checks:
     name: 📝 Checks
     runs-on: ubuntu-latest
@@ -44,6 +66,15 @@ jobs:
 
       - name: 🛻 Lint
         run: pnpm lint --format=github
+
+      # Type-check every workspace package and the web app (tsc --noEmit with each
+      # package's own tsconfig). Turbo caches per package within the job and across
+      # runs via the .turbo cache in the setup action. SKIP_ENV_VALIDATION is only for
+      # `next typegen`, which loads next.config.ts; tsc itself reads no env.
+      - name: 🧬 Typecheck
+        run: pnpm typecheck
+        env:
+          SKIP_ENV_VALIDATION: "1"
 
       - name: 🔀 RTL guard (no physical-direction classes)
         run: pnpm lint:rtl
@@ -80,5 +111,19 @@ jobs:
       - name: 🧪 Test
         run: pnpm with-env pnpm test
 
+      # `next build` runs in production mode, which validates the production
+      # configuration (issue #30, packages/api/src/production-config.ts) even with
+      # SKIP_ENV_VALIDATION. The templates ship no real secrets and sample values are
+      # rejected, so this step supplies explicit NON-SECRET test values.
+      # ALLOW_LOCAL_PRODUCTION only relaxes the https/non-localhost URL and
+      # rate-limit-multiplier rules, and only while URL itself points at localhost.
       - name: 🏗️ Build
         run: pnpm with-env pnpm turbo build --filter=web
+        env:
+          ALLOW_LOCAL_PRODUCTION: "true"
+          BETTER_AUTH_SECRET: ci-only-not-a-real-auth-secret-0123456789
+          SECRETS_ENCRYPTION_KEY: ci-only-not-a-real-vault-key-0123456789
+          AI_CHAT_PROVIDER: offline
+          AI_EMBEDDING_PROVIDER: offline
+          STRIPE_SECRET_KEY: sk_test_ci_not_a_real_key
+          STRIPE_WEBHOOK_SECRET: whsec_ci_not_a_real_secret

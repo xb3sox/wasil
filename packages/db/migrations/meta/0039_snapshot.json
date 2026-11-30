@@ -1,5 +1,5 @@
 {
-  "id": "8a992b00-de16-4a0f-8649-4302924cd6d9",
+  "id": "ab356d8f-5b96-45c7-9bfc-187646be3028",
   "prevId": "88da75c8-22f6-4c95-961f-69491a9f10cd",
   "version": "7",
   "dialect": "postgresql",
@@ -6348,6 +6348,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "heartbeat_at": {
+          "name": "heartbeat_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
         "completed_at": {
           "name": "completed_at",
           "type": "timestamp",
@@ -6473,14 +6485,6 @@
           "type": "numeric(10, 6)",
           "primaryKey": false,
           "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "ai_cost_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'completed'"
         },
         "created_at": {
           "name": "created_at",
@@ -7753,15 +7757,6 @@
         "user",
         "system",
         "webhook"
-      ]
-    },
-    "public.ai_cost_status": {
-      "name": "ai_cost_status",
-      "schema": "public",
-      "values": [
-        "completed",
-        "aborted",
-        "errored"
       ]
     },
     "public.tool_invocation_status": {
