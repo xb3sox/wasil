@@ -64,6 +64,9 @@ interface Msg {
 
 type ErrorKind = "network" | "rate" | "unavailable" | "generic";
 
+/** Longest a finished turn waits for the history read before freeing the composer. */
+const RECONCILE_WAIT_MS = 10_000;
+
 // Must match PUBLIC_MESSAGE_MAX_CHARS in packages/api chat/service.ts.
 const MAX_CHARS = 4000;
 const COUNTER_FROM = 3600;
@@ -811,7 +814,16 @@ function boot() {
         if (reply) render(reply);
         // Still busy while reconciling, so a second send cannot interleave.
         typing.hidden = true;
-        const added = (await sync(true)) ?? [];
+        // A failure the server reported is shown now, not after the history
+        // read; that read is bounded so it cannot hold the composer.
+        if (failed) fail("generic", true, failed);
+        const added =
+          (await Promise.race([
+            sync(true),
+            new Promise<null>((resolve) =>
+              setTimeout(() => resolve(null), RECONCILE_WAIT_MS),
+            ),
+          ])) ?? [];
         // This turn's stored answer, whichever read (this one or a poll) fetched it.
         const answer = findAnswer(messages, userMsg.storedId);
         const done = reply && !broken ? reply : answer;
@@ -820,6 +832,8 @@ function boot() {
           // No stored answer to this turn: offer to send it again.
           if (failed) fail("generic", true, failed);
           else fail("network");
+        } else if (failed) {
+          showError(null);
         }
         announce(done ? [done, ...others] : others);
         schedulePoll(true);

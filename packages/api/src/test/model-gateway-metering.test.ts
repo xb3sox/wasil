@@ -234,8 +234,11 @@ function errorThenStallModel() {
   });
 }
 
-/** `count` deltas "s0 ".."sN ", `gapMs` apart, then a normal finish. */
-function steadyModel(count: number, gapMs: number) {
+/**
+ * `count` deltas "s0 ".."sN ", `gapMs` apart, then a normal finish; with
+ * `errorFirst`, an error part comes before them.
+ */
+function steadyModel(count: number, gapMs: number, errorFirst = false) {
   return new MockLanguageModelV4({
     doStream: async () => {
       let i = 0;
@@ -244,6 +247,9 @@ function steadyModel(count: number, gapMs: number) {
           async pull(controller) {
             await new Promise((r) => setTimeout(r, gapMs));
             if (i === 0) controller.enqueue({ type: "text-start", id: "t" });
+            if (i === 0 && errorFirst) {
+              controller.enqueue({ type: "error", error: new Error("bad") });
+            }
             if (i < count) {
               controller.enqueue({
                 type: "text-delta",
@@ -1054,6 +1060,21 @@ describe("turn deadline (issue #229)", () => {
     expect(onIncomplete).toHaveBeenCalledWith(
       expect.objectContaining({ status: "errored" }),
     );
+  });
+
+  it("activity after an error part still counts: no timeout while the provider keeps sending", async () => {
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(
+      () => steadyModel(12, 25, true),
+      { idleMs: 150, totalMs: 10_000 },
+    ).streamText(baseInput({ onIncomplete, timeoutMessage: "TIMEOUT_NOTICE" }));
+    const body = await withTimeout(drain(out.toUIMessageStreamResponse()));
+    expect(body.text).not.toContain("TIMEOUT_NOTICE");
+    await withTimeout(out.getMetrics());
+    await new Promise((r) => setTimeout(r, 300));
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete.mock.calls[0]![0]).toMatchObject({ status: "errored" });
+    expect(onIncomplete.mock.calls[0]![0].timedOut).toBeUndefined();
   });
 
   it("silence before the first chunk counts too; the default message is used without one", async () => {

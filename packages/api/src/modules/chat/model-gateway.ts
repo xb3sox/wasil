@@ -649,7 +649,9 @@ export function createVercelModelGateway(
             failure,
             // Any provider part, even held text, restarts the idle bound.
             onPart: () => {
-              if (settled || deadlineStopped) return;
+              // Errored already (an error part) or not: activity counts
+              // until the stream ends.
+              if (deadlineStopped) return;
               clearTimeout(idleTimer);
               idleTimer = setTimeout(expire, deadline.idleMs);
             },
