@@ -155,8 +155,8 @@ const privacy = (orgId: string, action: string) =>
 
 interface EraseExpectation {
   contactIds: string[];
-  conversations: number;
-  leads: number;
+  conversationIds: string[];
+  leadIds: string[];
 }
 
 /** What the owner sees in the preview and confirms (empty if refused). */
@@ -166,15 +166,14 @@ async function previewExpectation(
   lookup: { type: string; value: string },
 ): Promise<EraseExpectation> {
   const res = await call(actor, privacy(orgId, "preview"), { lookup });
-  if (res.status !== 200) return { contactIds: [], conversations: 0, leads: 0 };
-  const body = (await res.json()) as {
-    contactIds: string[];
-    counts: { conversations: number; leads: number };
-  };
+  if (res.status !== 200) {
+    return { contactIds: [], conversationIds: [], leadIds: [] };
+  }
+  const body = (await res.json()) as EraseExpectation;
   return {
     contactIds: body.contactIds,
-    conversations: body.counts.conversations,
-    leads: body.counts.leads,
+    conversationIds: body.conversationIds,
+    leadIds: body.leadIds,
   };
 }
 
@@ -849,9 +848,19 @@ describe("export", () => {
     const first = await exportSubject(actorA, lookup, { budgetBytes: 300 });
     expect(first!.next).not.toBeNull();
     // A new message in an existing conversation (scope ids unchanged).
-    await seedMessage(s.conversationIds[0]!, "late message");
+    const late = await seedMessage(s.conversationIds[0]!, "late message");
     await expect(
       exportSubject(actorA, lookup, { budgetBytes: 300 }, first!.next!),
+    ).rejects.toMatchObject({ code: "privacy.export_changed" });
+    await db.delete(message).where(eq(message.id, late.id));
+    // Same row set again, but an edit to an already delivered row.
+    const second = await exportSubject(actorA, lookup, { budgetBytes: 300 });
+    await db
+      .update(lead)
+      .set({ notes: "edited after the first page" })
+      .where(eq(lead.id, s.leadIds[0]!));
+    await expect(
+      exportSubject(actorA, lookup, { budgetBytes: 300 }, second!.next!),
     ).rejects.toMatchObject({ code: "privacy.export_changed" });
     // A cursor from another lookup type never applies.
     await expect(
@@ -1392,6 +1401,42 @@ describe("erase", () => {
     expect(await remaining(s)).toEqual(FULL);
     expect(storage.deleted).toEqual([]);
     expect(await privacyEvents(orgA)).toHaveLength(before);
+  });
+
+  it("binds the confirmation to record ids: same counts, different person, refused", async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const email = `swap-${tag}-${RUN_ID}@example.com`;
+    const seedVisitor = async () => {
+      const conv = await seedConversation(orgA, agentA);
+      const [row] = await db
+        .insert(lead)
+        .values({
+          workspaceId: orgA,
+          agentId: agentA,
+          visitorId: conv.visitorId,
+          email,
+          conversationId: conv.id,
+        })
+        .returning();
+      return { conv, lead: row! };
+    };
+    const first = await seedVisitor();
+    const lookup = { type: "email", value: email };
+    const expected = await previewExpectation(ownerA, orgA, lookup);
+    expect(expected.leadIds).toEqual([first.lead.id]);
+    // Staff correct the first lead; a different visitor uses the address.
+    await db
+      .update(lead)
+      .set({ email: `fixed-${tag}@example.com` })
+      .where(eq(lead.id, first.lead.id));
+    const second = await seedVisitor();
+    await json(
+      erase(ownerA, orgA, { lookup, confirmation: email, expected }),
+      409,
+    );
+    expect(
+      await db.select().from(lead).where(eq(lead.id, second.lead.id)),
+    ).toHaveLength(1);
   });
 
   it("keeps every record whose files it deleted in scope, even if the identifier is edited meanwhile", async () => {

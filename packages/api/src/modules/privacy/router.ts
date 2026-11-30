@@ -48,14 +48,14 @@ const eraseBodySchema = z.object({
   /** Must repeat the identifier exactly: an explicit, subject-bound "yes". */
   confirmation: z.string().max(254),
   /**
-   * What the preview showed and the owner agreed to erase: the matched
-   * contact ids and record counts. A mismatch (another person shares an
+   * What the preview showed and the owner agreed to erase: the exact
+   * contact, conversation and lead ids. A mismatch (another person shares an
    * identifier, or records changed) is refused before anything is deleted.
    */
   expected: z.object({
-    contactIds: z.array(id).max(1_000),
-    conversations: z.number().int().min(0),
-    leads: z.number().int().min(0),
+    contactIds: z.array(id).max(10_000),
+    conversationIds: z.array(id).max(10_000),
+    leadIds: z.array(id).max(10_000),
   }),
 });
 

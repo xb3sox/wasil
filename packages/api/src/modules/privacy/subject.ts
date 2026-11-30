@@ -381,6 +381,22 @@ export async function resolveSubject(
   for (const row of foundContacts) contactIds.add(row.id);
   conversationIds.clear();
   for (const row of foundConversations) conversationIds.add(row.id);
+  if (options.lock && contactIds.size > 0) {
+    // A thread created for a locked contact after the scan above (its FK
+    // check ran before our contact lock) is found and locked here; no newer
+    // one can appear until the transaction ends.
+    const late = await exec
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(
+        and(
+          eq(conversation.workspaceId, workspaceId),
+          inArray(conversation.contactId, [...contactIds]),
+        ),
+      )
+      .for("update");
+    for (const row of late) conversationIds.add(row.id);
+  }
 
   const finalLeads = await exec
     .select({ id: lead.id })
@@ -558,8 +574,10 @@ export async function previewSubject(
 ): Promise<{
   found: boolean;
   counts: SubjectCounts;
-  /** Ids only (no contact details): echo them back to erase. */
+  /** Ids only (no contact details): echo them back to erase as `expected`. */
   contactIds: string[];
+  conversationIds: string[];
+  leadIds: string[];
 }> {
   return db.transaction(
     async (tx) => {
@@ -568,6 +586,8 @@ export async function previewSubject(
         found: !isEmptyScope(scope),
         counts: await countSubject(tx, workspaceId, scope),
         contactIds: [...scope.contactIds].sort(),
+        conversationIds: [...scope.conversationIds].sort(),
+        leadIds: [...scope.leadIds].sort(),
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -710,8 +730,8 @@ interface SectionSpec {
 }
 
 /**
- * Count + id-hash of every section's full row set: a continuation page
- * whose sections gained or lost any row is refused.
+ * Count + content hash of every section's full row set: a continuation page
+ * whose sections gained, lost or changed any row is refused.
  */
 async function sectionsFingerprint(
   tx: Executor,
@@ -722,7 +742,8 @@ async function sectionsFingerprint(
     const [row] = await tx
       .select({
         n: sql<string>`count(*)::text`,
-        h: sql<string>`coalesce(sum(hashtext(${spec.id})::bigint), 0)::text`,
+        // Row content, not just ids: an edit to a delivered row also counts.
+        h: sql<string>`coalesce(sum(hashtext(row_to_json(${spec.table})::text)::bigint), 0)::text`,
       })
       .from(spec.table)
       .where(spec.where);
@@ -1287,20 +1308,25 @@ export interface SubjectEraseResult {
 /** What the owner saw in the preview and agreed to erase. */
 export interface SubjectEraseExpectation {
   contactIds: string[];
-  conversations: number;
-  leads: number;
+  conversationIds: string[];
+  leadIds: string[];
 }
 
+const sameIds = (actual: string[], expected: string[]): boolean => {
+  const set = new Set(actual);
+  const want = new Set(expected);
+  return set.size === want.size && [...want].every((id) => set.has(id));
+};
+
+/** The exact records the preview returned: ids, not counts. */
 function matchesExpectation(
   scope: SubjectScope,
   expected: SubjectEraseExpectation,
 ): boolean {
-  const ids = new Set(scope.contactIds);
   return (
-    ids.size === new Set(expected.contactIds).size &&
-    expected.contactIds.every((contactId) => ids.has(contactId)) &&
-    scope.conversationIds.length === expected.conversations &&
-    scope.leadIds.length === expected.leads
+    sameIds(scope.contactIds, expected.contactIds) &&
+    sameIds(scope.conversationIds, expected.conversationIds) &&
+    sameIds(scope.leadIds, expected.leadIds)
   );
 }
 

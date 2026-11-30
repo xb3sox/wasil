@@ -51,19 +51,20 @@ stops at 25 MB (and 20 000 messages / 5 000 rows per other section). What
 did not fit comes on the next page: the response's `next` is sent back as
 `continueFrom`, and the export is complete exactly when `next` is null.
 `next` is an opaque HMAC-signed token bound to the subject's records (scope
-ids plus a count / id-hash of every section): any row added or removed
-between pages refuses the continuation (409) and the export starts again;
+ids plus a count / content hash of every section): any row added, removed
+or edited between pages refuses the continuation (409) and the export starts again;
 an edited token is refused (400). A single record larger than 25 MB goes out alone
 on its own page. Each page is audited. If an attachment link cannot be
 signed the export fails (502). Secrets are never included (the subject
 tables hold none).
 
 Erase: hard delete, no anonymised remainder. Requires `confirmation` equal
-to the identifier and `expected` = what the preview showed (matched contact
-ids, conversation and lead counts): a family sharing an email shows up as
+to the identifier and `expected` = the exact contact, conversation and lead
+ids the preview returned: a family sharing an email shows up as
 two contact ids in the preview, and a mismatch is refused (409) before
 anything is deleted. The rows step keeps every record whose files were
-already deleted in scope, even if an identifier was edited meanwhile, and
+already deleted in scope, even if an identifier was edited meanwhile, also
+finds threads created for a locked contact while it was scanning, and
 refuses (409) if anything matched after the confirmation that does not hang
 off a confirmed contact or conversation by foreign key (a new contact, or a
 contactless thread / lead that only shares the email, phone or visitor id). Order: stored objects first (outside any transaction),
