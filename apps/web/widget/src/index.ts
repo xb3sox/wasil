@@ -190,6 +190,8 @@ function boot() {
     /** One rating request at a time, so the last click is the stored one. */
     let csatBusy = false;
     const csatClock = createWriteClock();
+    /** Orders status reads against the visitor's own handoff request. */
+    const statusClock = createWriteClock();
     let expired = false;
     let historyLoaded = false;
     let pollDelay = POLL_MIN_MS;
@@ -612,6 +614,7 @@ function boot() {
       const current = liveSession();
       if (!current || !navigator.onLine) return null;
       const readAt = csatClock.readStarted();
+      const statusAt = statusClock.readStarted();
       try {
         const query = lastId
           ? `?afterMessageId=${encodeURIComponent(lastId)}`
@@ -650,7 +653,9 @@ function boot() {
         };
         const wasLoaded = historyLoaded;
         historyLoaded = true;
-        handling = handlingOf(data.status);
+        // A read that started before the visitor asked for a person must not
+        // put the AI status back on screen.
+        if (statusClock.isCurrent(statusAt)) handling = handlingOf(data.status);
         if (csatClock.isCurrent(readAt)) {
           csat = data.csat === "up" || data.csat === "down" ? data.csat : null;
         }
@@ -767,9 +772,11 @@ function boot() {
               "X-Visitor-Token": current.token,
             },
             body: JSON.stringify({ reason: "user_request" }),
+            signal: AbortSignal.timeout(HISTORY_READ_TIMEOUT_MS),
           },
         );
         if (!res.ok) throw new Error(String(res.status));
+        statusClock.wrote();
         handling = "waiting";
         humanBusy = false;
         updateBanner();
