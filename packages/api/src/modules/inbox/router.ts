@@ -16,6 +16,7 @@ import {
   validate,
 } from "../../middleware";
 import { extractRequestAuditMeta } from "../audit/service";
+import { templateParameterSchema } from "../whatsapp/templates";
 import {
   addConversationLabel,
   addInternalNote,
@@ -36,6 +37,7 @@ import {
   removeConversationLabel,
   retryMessageSend,
   sendStaffReply,
+  sendTemplateMessage,
   updateCannedResponse,
   updateConversationFlags,
   updateLabel,
@@ -73,6 +75,11 @@ const messageBodySchema = z.object({
 
 const retryBodySchema = z.object({
   acceptDuplicateRisk: z.boolean().optional(),
+});
+
+const templateMessageSchema = z.object({
+  templateId: id,
+  parameters: z.array(templateParameterSchema).max(50).default([]),
 });
 
 const assignBodySchema = z.object({ userId: id.nullable() });
@@ -207,6 +214,22 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
           c.req.valid("json"),
         ),
       }),
+  )
+  .post(
+    `${conversationPath}/template-messages`,
+    member(),
+    validate("json", templateMessageSchema),
+    async (c) =>
+      c.json(
+        {
+          message: await sendTemplateMessage(
+            actorOf(c),
+            c.req.param("conversationId"),
+            c.req.valid("json"),
+          ),
+        },
+        201,
+      ),
   )
   .post(
     `${conversationPath}/notes`,

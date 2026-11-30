@@ -37,10 +37,17 @@ import {
   VISITOR_VISIBLE_SENDER_TYPES,
 } from "../chat/service";
 import { transitionConversation } from "../escalation/handoff";
-import { sendWhatsAppMessage } from "../whatsapp/outbox";
+import {
+  checkWhatsAppSendPolicy,
+  POLICY_MESSAGES,
+  sendWhatsAppMessage,
+} from "../whatsapp/outbox";
+import { findTemplate, renderTemplateBody } from "../whatsapp/templates";
+import { getWhatsAppThreadState } from "../whatsapp/window";
 
 import type { AuditTx } from "../audit/service";
 import type { HandoffEvent } from "../escalation/handoff";
+import type { WhatsAppPolicyCode } from "../whatsapp/outbox";
 
 type ConversationRow = typeof conversation.$inferSelect;
 
@@ -376,10 +383,15 @@ export async function listConversations(input: ListConversationsInput) {
   };
 }
 
+/**
+ * One conversation for the thread view. WhatsApp threads also carry the 24h
+ * window and opt-out state, so the composer can offer a template instead of
+ * a free-form reply Meta would refuse.
+ */
 export async function getConversation(
   workspaceId: string,
   conversationId: string,
-): Promise<ConversationSummary> {
+) {
   const rows = await summaryQuery(workspaceId)
     .where(
       and(
@@ -390,7 +402,28 @@ export async function getConversation(
     .limit(1);
   const [summary] = await attachLabels(workspaceId, rows);
   if (!summary) throw notFound();
-  return summary;
+  const state =
+    summary.channel === "whatsapp"
+      ? await getWhatsAppThreadState(db, workspaceId, conversationId)
+      : null;
+  return {
+    ...summary,
+    whatsapp: state
+      ? {
+          connectionId: state.connectionId,
+          windowOpen: state.windowOpen,
+          windowClosesAt: state.windowClosesAt,
+          optedOut: state.optedOut,
+        }
+      : null,
+  };
+}
+
+function policyConflict(code: WhatsAppPolicyCode): HttpException {
+  return new HttpException(HttpStatusCode.CONFLICT, {
+    code: `whatsapp.${code}`,
+    message: POLICY_MESSAGES[code],
+  });
 }
 
 /**
@@ -755,6 +788,31 @@ const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
   "playground",
 ]);
 
+/** Staff write rule shared by replies and template sends. */
+async function ensureStaffMayReply(
+  tx: AuditTx,
+  actor: InboxActor,
+  row: { id: string; status: ConversationRow["status"] },
+) {
+  if (row.status === "waiting") {
+    await transitionConversation(
+      {
+        workspaceId: actor.workspaceId,
+        conversationId: row.id,
+        event: "takeover",
+        actor: { type: "user", id: actor.userId },
+        reason: "staff_reply",
+      },
+      tx,
+    );
+  } else if (row.status !== "human_handling") {
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "conversation.not_human_handled",
+      message: `Take over the conversation before replying (it is ${row.status})`,
+    });
+  }
+}
+
 /**
  * Stores a staff reply. Allowed only while a human handles the conversation;
  * a `waiting` conversation is taken over by the replying staff member first
@@ -773,22 +831,16 @@ export async function sendStaffReply(
       conversationId,
       { lock: "no key update" },
     );
-    if (row.status === "waiting") {
-      await transitionConversation(
-        {
-          workspaceId: actor.workspaceId,
-          conversationId,
-          event: "takeover",
-          actor: { type: "user", id: actor.userId },
-          reason: "staff_reply",
-        },
-        tx,
-      );
-    } else if (row.status !== "human_handling") {
-      throw new HttpException(HttpStatusCode.CONFLICT, {
-        code: "conversation.not_human_handled",
-        message: `Take over the conversation before replying (it is ${row.status})`,
+    await ensureStaffMayReply(tx, actor, row);
+    // Tell the caller before storing: outside the window only a template can
+    // reach the customer (409, so the UI offers one).
+    if (row.channel === "whatsapp") {
+      const code = await checkWhatsAppSendPolicy(tx, {
+        workspaceId: actor.workspaceId,
+        conversationId,
+        kind: "text",
       });
+      if (code) throw policyConflict(code);
     }
 
     const [saved] = await tx
@@ -806,10 +858,12 @@ export async function sendStaffReply(
       .returning();
     if (!saved) throw new Error("Failed to store staff reply");
     if (row.channel === "whatsapp") {
-      await sendWhatsAppMessage(tx, {
+      const queued = await sendWhatsAppMessage(tx, {
         workspaceId: actor.workspaceId,
         messageId: saved.id,
       });
+      // The window closed since the check above: refuse, store nothing.
+      if (!queued.queued) throw policyConflict(queued.code);
     }
 
     await tx
@@ -914,10 +968,12 @@ export async function retryMessageSend(
       .where(eq(message.id, messageId))
       .returning();
     if (!updated) throw notFound("Message");
-    await sendWhatsAppMessage(tx, {
+    const queued = await sendWhatsAppMessage(tx, {
       workspaceId: actor.workspaceId,
       messageId,
     });
+    // Rolls back: the message keeps its earlier failure.
+    if (!queued.queued) throw policyConflict(queued.code);
     await audit(
       actor,
       "conversation.retry_send",
@@ -930,6 +986,107 @@ export async function retryMessageSend(
       tx,
     );
     return updated;
+  });
+}
+
+/**
+ * Sends an approved template to re-open (or continue) a WhatsApp
+ * conversation; templates are the only messages allowed outside the 24h
+ * window. Same staff rule as a reply. The template must belong to the
+ * thread's own connection; the stored message is the rendered text, the
+ * template itself travels in `metadata.whatsappTemplate` to the outbox.
+ */
+export async function sendTemplateMessage(
+  actor: InboxActor,
+  conversationId: string,
+  input: { templateId: string; parameters: string[] },
+) {
+  return db.transaction(async (tx) => {
+    const row = await assertConversation(
+      tx,
+      actor.workspaceId,
+      conversationId,
+      { lock: "no key update" },
+    );
+    const state =
+      row.channel === "whatsapp"
+        ? await getWhatsAppThreadState(tx, actor.workspaceId, conversationId)
+        : null;
+    if (!state) {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "whatsapp.not_whatsapp",
+        message: "Templates can only be sent on WhatsApp conversations",
+      });
+    }
+    const template = await findTemplate(
+      tx,
+      actor.workspaceId,
+      state.connectionId,
+      input.templateId,
+    );
+    if (template.status !== "approved") {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "whatsapp.template_not_approved",
+        message: "Only approved templates can be sent",
+      });
+    }
+    if (input.parameters.length !== template.variableCount) {
+      throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+        code: "whatsapp.template_parameters",
+        message: `This template needs ${template.variableCount} values`,
+      });
+    }
+    if (state.optedOut) throw policyConflict("contact_opted_out");
+    await ensureStaffMayReply(tx, actor, row);
+
+    const [saved] = await tx
+      .insert(message)
+      .values({
+        conversationId,
+        senderType: "human",
+        senderRef: actor.userId,
+        content: renderTemplateBody(template.bodyText, input.parameters),
+        deliveryStatus: "pending",
+        metadata: {
+          whatsappTemplate: {
+            templateId: template.id,
+            name: template.name,
+            languageCode: template.languageCode,
+            parameters: input.parameters,
+          },
+        },
+        createdAt: sql`clock_timestamp()`,
+      })
+      .returning();
+    if (!saved) throw new Error("Failed to store template message");
+    const queued = await sendWhatsAppMessage(tx, {
+      workspaceId: actor.workspaceId,
+      messageId: saved.id,
+    });
+    if (!queued.queued) throw policyConflict(queued.code);
+
+    await tx
+      .update(conversation)
+      .set({ lastMessageAt: sql`clock_timestamp()` })
+      .where(
+        and(
+          eq(conversation.id, conversationId),
+          eq(conversation.workspaceId, actor.workspaceId),
+        ),
+      );
+    await audit(
+      actor,
+      "conversation.template_send",
+      conversationId,
+      {
+        messageId: saved.id,
+        templateId: template.id,
+        name: template.name,
+        languageCode: template.languageCode,
+      },
+      tx,
+    );
+    return saved;
   });
 }
 

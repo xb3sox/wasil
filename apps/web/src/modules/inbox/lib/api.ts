@@ -129,6 +129,18 @@ const queries = {
       getNextPageParam: (last) => last.nextCursor ?? undefined,
       refetchInterval: 5_000,
     }),
+  /** Templates of one WhatsApp connection (any member may read them). */
+  templates: (organizationId: string, connectionId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "templates", connectionId],
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].whatsapp.connections[
+            ":connectionId"
+          ].templates.$get({ param: { id: organizationId, connectionId } }),
+        ),
+      staleTime: 60_000,
+    }),
 };
 
 export type HandoffAction = "takeover" | "resume-ai" | "resolve" | "reopen";
@@ -223,8 +235,55 @@ const mutations = {
   }),
 };
 
+const deliveryMutations = {
+  retry: mutationOptions({
+    mutationKey: [KEY, "retry"],
+    mutationFn: ({
+      organizationId,
+      conversationId,
+      messageId,
+      acceptDuplicateRisk,
+    }: {
+      organizationId: string;
+      conversationId: string;
+      messageId: string;
+      acceptDuplicateRisk: boolean;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.conversations[
+          ":conversationId"
+        ].messages[":messageId"].retry.$post({
+          param: { id: organizationId, conversationId, messageId },
+          json: acceptDuplicateRisk ? { acceptDuplicateRisk: true } : {},
+        }),
+      ),
+  }),
+  sendTemplate: mutationOptions({
+    mutationKey: [KEY, "send-template"],
+    mutationFn: ({
+      organizationId,
+      conversationId,
+      templateId,
+      parameters,
+    }: {
+      organizationId: string;
+      conversationId: string;
+      templateId: string;
+      parameters: string[];
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.conversations[":conversationId"][
+          "template-messages"
+        ].$post({
+          param: conversationParam(organizationId, conversationId),
+          json: { templateId, parameters },
+        }),
+      ),
+  }),
+};
+
 export const inbox = {
   queries,
-  mutations,
+  mutations: { ...mutations, ...deliveryMutations },
   key: (organizationId: string) => [KEY, organizationId],
 };
