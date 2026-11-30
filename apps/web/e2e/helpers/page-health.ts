@@ -130,16 +130,24 @@ export const wasAbortedByNavigation = (
   leavingDocumentAt(error, request.startSeq, navigation);
 
 /**
- * The requests a load-failure error can be about: same URL, started before
- * the error, not ended well before it, and not completed successfully before
- * it arrived (a finished request cannot fail afterwards; WebKit reports a
- * CORS block as a failure, not a finish).
+ * The requests a load-failure error can be about: same URL, started by the
+ * document that logged it (after the last main-frame commit before the
+ * error) and before the error, not ended well before it, and not completed
+ * successfully before it arrived (a finished request cannot fail afterwards;
+ * WebKit reports a CORS block as a failure, not a finish).
  */
 const candidatesFor = (
   error: RecordedError,
   requests: readonly RecordedRequest[],
-) =>
-  requests.filter((request) => {
+  navigation: NavigationLog,
+) => {
+  const documentSince = Math.max(
+    -1,
+    ...navigation.mainFrameCommits
+      .filter((commit) => commit.seq < error.seq)
+      .map((commit) => commit.seq),
+  );
+  return requests.filter((request) => {
     const target = withoutScheme(request.url);
     const named =
       error.text.includes(`${target} due to`) ||
@@ -153,9 +161,14 @@ const candidatesFor = (
       request.endSeq !== null &&
       request.endSeq < error.seq;
     return (
-      named && request.startSeq < error.seq && !endedBefore && !finishedBefore
+      named &&
+      request.startSeq > documentSince &&
+      request.startSeq < error.seq &&
+      !endedBefore &&
+      !finishedBefore
     );
   });
+};
 
 /** It reached the server: a response, or a failure that is not a cancel. */
 const reachedServer = (request: RecordedRequest) =>
@@ -221,7 +234,7 @@ export const classifyErrors = (
       reported.push(error.text);
       continue;
     }
-    const candidates = candidatesFor(error, requests);
+    const candidates = candidatesFor(error, requests, navigation);
     const entry = `${error.text} [${describe(candidates, error, navigation)}]`;
     const cancelled = candidates.some((request) =>
       wasAbortedByNavigation(request, error, navigation),

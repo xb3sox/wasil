@@ -111,6 +111,24 @@ test.describe("page-health classification", () => {
     expect(reported).toEqual([]);
   });
 
+  test("a cancellation from an earlier document does not cross a commit", () => {
+    // A's fetch was cancelled as B committed (1 300); B then started
+    // navigating to C (1 400) and B's own request for the URL (1 450) is
+    // still open when the error arrives: B's error, not A's cancellation.
+    const { reported } = classify(
+      [webkitLoadError(LIST)],
+      [
+        request(LIST, "failed", "Load request cancelled", {
+          startedAt: 1_100,
+          endedAt: 1_300,
+        }),
+        request(LIST, "pending", "", { startedAt: 1_450 }),
+      ],
+      navigation([1_000, 1_400], [1_300]),
+    );
+    expect(reported).toHaveLength(1);
+  });
+
   test("a cancellation does not excuse an error logged after the commit", () => {
     // The old document's request was cancelled; the same URL then failed in
     // the new document right after it committed, with no request event.
