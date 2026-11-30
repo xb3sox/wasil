@@ -52,10 +52,7 @@ import {
 } from "../retrieval/retrieval-service";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import { downloadAttachmentFromStorage } from "./attachments";
-import {
-  applyChatDirectives,
-  createBlankReplyResolver,
-} from "./directive-actions";
+import { applyChatDirectives, createReplyResolver } from "./directive-actions";
 import {
   isDirectiveTurn,
   neutralizeDirectiveTokens,
@@ -1248,15 +1245,15 @@ export async function executeGroundedChatTurn(input: {
   // but the model must see them to acknowledge and emit the directive.
   // Grounding rule 4 still governs any factual claim.
   // The last 3 visitor turns count: "book a cleaning" then "tomorrow at 4".
+  const directiveIntent = [
+    ...priorHistory
+      .filter((m) => m.role === "user")
+      .slice(-2)
+      .map((m) => m.content),
+    latestUserMessage.content,
+  ].some((text) => isDirectiveTurn(text));
   const directiveTurn =
-    refusal.reason === "no_grounded_chunks" &&
-    [
-      ...priorHistory
-        .filter((m) => m.role === "user")
-        .slice(-2)
-        .map((m) => m.content),
-      latestUserMessage.content,
-    ].some((text) => isDirectiveTurn(text));
+    refusal.reason === "no_grounded_chunks" && directiveIntent;
 
   if (refusal.shouldRefuse && !directiveTurn) {
     const totalDurationMs = Date.now() - start;
@@ -1355,9 +1352,10 @@ export async function executeGroundedChatTurn(input: {
     interpolatedBaseInstructions,
     ...retrieval.chunks.map((chunk) => chunk.content),
   ].join("\n");
-  // Directive-only replies get a translated acknowledgement, streamed and
-  // stored alike (the same resolver runs in the stream and in onFinish).
-  const resolveBlankReply = createBlankReplyResolver({
+  // Directive turns get a translated acknowledgement (directive-only replies,
+  // and every appointment request instead of the model's prose), streamed
+  // and stored alike: the gateway reports what it streamed.
+  const resolveReply = createReplyResolver({
     acknowledgements: await directiveAcknowledgements(
       input.foundAgent.branding?.language,
       input.locale,
@@ -1417,7 +1415,14 @@ export async function executeGroundedChatTurn(input: {
         },
       ],
       abortSignal: generationSignal,
-      resolveBlankReply,
+      resolveReply,
+      // Trade-off (issue #201): whether an [[APPT]] directive comes is only
+      // known at the end, and its acknowledgement must replace the model's
+      // prose (which could state a time the AI read wrongly). Turns with
+      // booking / contact / handoff intent in the last 3 visitor turns (the
+      // same signal as the refusal guard) are therefore sent as one chunk;
+      // every other turn streams incrementally.
+      holdReplyUntilEnd: directiveIntent,
       onFinish: async ({
         text,
         visibleText: streamedText,
@@ -1435,7 +1440,7 @@ export async function executeGroundedChatTurn(input: {
         const directives = parseDirectives(text, { timeZone });
         const visibleText = (
           streamedText ??
-          resolveBlankReply(text) ??
+          resolveReply(text, false) ??
           directives.visible
         ).trim();
         const normalizedText = visibleText;

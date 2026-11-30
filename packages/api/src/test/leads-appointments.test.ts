@@ -493,7 +493,8 @@ describe("Issue #57: chat directives", () => {
     const { streamed } = await turn(conv.id, "Book a cleaning tomorrow 4pm", [
       "I've sent your request; the team will confirm.\n[[APPT]] Cleaning | 2026-12-02T16:00:00+03:00 | tomorrow 4pm",
     ]);
-    expect(streamed).toBe("I've sent your request; the team will confirm.\n");
+    // #201: an appointment request always gets the fixed acknowledgement.
+    expect(streamed).toBe(EN.appointment);
     const conv2 = await seedConversation();
     await turn(conv2.id, "sometime next week", [
       "Noted.\n[[APPT]] Checkup | next week sometime",
@@ -841,6 +842,89 @@ describe("Issues #200 and #201: directive-only replies, grounded appointments", 
     expect(streamed).toBe(`${EN.lead} ${EN.appointment}`);
     const [stored] = await agentMessages(conv.id);
     expect(stored!.content).toBe(streamed);
+  });
+
+  it("booking turns: the model's prose (and its time) is replaced by the acknowledgement in the stream, storage and the WhatsApp outbox", async () => {
+    const prose = [
+      "Great, you're booked for tomorrow at 5pm!",
+      "\n[[APPT]] cleaning | 2026-12-02T17:00:00+03:00 | tomorrow at 5pm",
+    ];
+    const conv = await seedConversation();
+    const { body, streamed } = await turn(
+      conv.id,
+      "Can I book a cleaning tomorrow at 5pm?",
+      prose,
+    );
+    expect(streamed).toBe(EN.appointment);
+    expect(body).not.toContain("booked for");
+    const [stored] = await agentMessages(conv.id);
+    expect(stored!.content).toBe(EN.appointment);
+    expect(await rowsFor(appointmentRequest, conv.id)).toHaveLength(1);
+
+    // WhatsApp: the queued send carries the acknowledgement only.
+    const [c] = await db
+      .insert(contact)
+      .values({
+        workspaceId: orgA,
+        phone: `+9665${Math.floor(Math.random() * 1e8)
+          .toString()
+          .padStart(8, "0")}`,
+        channel: "whatsapp",
+      })
+      .returning();
+    const wa = await seedConversation({
+      agentId: agentAr.id,
+      channel: "whatsapp",
+      contactId: c!.id,
+      visitorId: `wa:test:${c!.id}`,
+    });
+    spy.chunks = prose;
+    const content = "ابي احجز تنظيف بكرة الساعة ٥ العصر";
+    const recorded = await recordVisitorMessage({
+      workspaceId: orgA,
+      conversationId: wa.id,
+      content,
+    });
+    const res = await executeGroundedChatTurn({
+      foundAgent: agentAr,
+      workspaceId: orgA,
+      visitorId: "",
+      channel: "whatsapp",
+      currentTime: NOW,
+      conversationId: wa.id,
+      recordedVisitorMessage: recorded,
+      messages: [{ role: "user", content }],
+    });
+    await res.text();
+    const [waMsg] = await agentMessages(wa.id);
+    expect(waMsg!.content).toBe(AR.appointment);
+    const jobs = await db
+      .select({ messageId: whatsappSendJob.messageId })
+      .from(whatsappSendJob)
+      .where(eq(whatsappSendJob.messageId, waMsg!.id));
+    expect(jobs).toHaveLength(1);
+  });
+
+  it("non-booking turns stream incrementally; a booking-intent turn without a directive keeps the model's text", async () => {
+    const conv = await seedConversation();
+    const { body, streamed } = await turn(conv.id, "what do you offer?", [
+      "We offer",
+      " cleaning.",
+    ]);
+    expect(streamed).toBe("We offer cleaning.");
+    const deltas = body
+      .split("\n")
+      .filter((line) => line.includes('"type":"text-delta"'));
+    expect(deltas.length).toBeGreaterThan(1);
+
+    const conv2 = await seedConversation();
+    const booking = await turn(conv2.id, "I would like to book a cleaning", [
+      "When ",
+      "would suit you?",
+    ]);
+    expect(booking.streamed).toBe("When would suit you?");
+    const [stored] = await agentMessages(conv2.id);
+    expect(stored!.content).toBe("When would suit you?");
   });
 
   it("several text parts: decided once per generation, stream and storage agree", async () => {

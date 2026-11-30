@@ -115,33 +115,39 @@ export function calculateModelCostUsd(
  *   a directive never runs on into the next part.
  * - `onVisibleText` receives exactly the text streamed to the visitor so far.
  *   That is what the caller stores: stream and storage agree by construction.
- * - With `resolveBlankReply`, visible text with nothing readable in it yet
- *   (whitespace, punctuation, invisible characters) is held back until a
- *   readable character arrives, in any part. At the end of the (single)
- *   step, if nothing readable was streamed, the resolver's acknowledgement
- *   goes out as its own text part, else the held text. An aborted stream
- *   (no step end) never gets one (issue #200).
+ * - `resolveReply` decides the final reply once, at the end of the (single)
+ *   step, from the whole raw text (issues #200, #201):
+ *   - Until then, visible text with nothing readable in it (whitespace,
+ *     punctuation, invisible characters) is held back. With `holdUntilEnd`,
+ *     ALL visible text is held: the reply goes out as one chunk.
+ *   - Nothing streamed yet: the resolver's text (an acknowledgement) goes out
+ *     as its own text part instead of the held text; null sends the held text.
+ *   - Readable text already streamed (an unheld turn): the resolver may still
+ *     return a text to append (the appointment acknowledgement).
+ *   - An aborted stream (no step end) gets nothing more.
  */
 export function createDirectiveStreamTransform(
   onRawText: (text: string) => void,
   options: {
-    resolveBlankReply?: (rawModelText: string) => string | null;
+    resolveReply?: (rawModelText: string, streamed: boolean) => string | null;
+    holdUntilEnd?: boolean;
     onVisibleText?: (text: string) => void;
   } = {},
 ): StreamTextTransform<ToolSet> {
-  const { resolveBlankReply, onVisibleText } = options;
+  const { resolveReply, holdUntilEnd = false, onVisibleText } = options;
   return () => {
     const scrubber = createDirectiveScrubber();
     let raw = "";
     let shown = "";
     let lastId: string | undefined;
-    // Visible text held while it is still blank; `released` once it is not.
+    // Visible text held back; `released` once readable text has streamed.
     let held = "";
-    let released = !resolveBlankReply;
+    let released = !resolveReply;
+    let settled = !resolveReply;
     const visible = (text: string): string => {
       if (released) return text;
       held += text;
-      if (isBlankReply(held)) return "";
+      if (holdUntilEnd || isBlankReply(held)) return "";
       released = true;
       const out = held;
       held = "";
@@ -178,10 +184,15 @@ export function createDirectiveStreamTransform(
         // Chat turns are one step (no tools): its end is the generation's.
         if (
           (part.type === "finish-step" || part.type === "finish") &&
-          !released
+          !settled
         ) {
+          settled = true;
+          const streamed = released;
           released = true;
-          const text = resolveBlankReply?.(raw) ?? held;
+          const decided = resolveReply?.(raw, streamed) ?? null;
+          const text = streamed
+            ? decided && `${shown.endsWith("\n") ? "\n" : "\n\n"}${decided}`
+            : (decided ?? held);
           held = "";
           if (text) {
             const id = `${lastId ?? "txt"}-reply`;
@@ -250,7 +261,8 @@ export function createVercelModelGateway(
             rawText = text;
           },
           {
-            resolveBlankReply: input.resolveBlankReply,
+            resolveReply: input.resolveReply,
+            holdUntilEnd: input.holdReplyUntilEnd,
             onVisibleText: (text) => {
               visibleText = text;
             },
@@ -349,7 +361,7 @@ export function createDeterministicModelGateway(): IModelGateway {
       const durationMs = Math.max(1, Date.now() - start);
       // Same contract as the live gateway: the visitor never sees directives.
       const visibleText =
-        input.resolveBlankReply?.(answerText) ?? scrubDirectives(answerText);
+        input.resolveReply?.(answerText, false) ?? scrubDirectives(answerText);
 
       const metrics: GenerationMetrics = {
         promptTokens,

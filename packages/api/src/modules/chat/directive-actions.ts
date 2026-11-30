@@ -185,14 +185,22 @@ export function appointmentFromVisitor(
 }
 
 /**
- * Directive-only replies (issue #200). When the model's reply has no
- * readable text once directives are stripped, the visitor gets a short
- * deterministic acknowledgement of what was done instead of an empty
- * message. A handoff takes priority (the "a teammate will reply" notice
- * alone); otherwise lead then appointment are joined; a reply whose directives carried nothing
- * usable (malformed token, lead fields the visitor never wrote) gets the
- * generic one. Returns null when the reply has readable text, or when the
- * model sent nothing at all.
+ * The reply the visitor gets for a directive turn (issues #200, #201).
+ *
+ * - Appointment request: the visitor ALWAYS gets the deterministic
+ *   acknowledgement ("request received, the team will confirm the time")
+ *   instead of the model's prose, which could state or promise a time the
+ *   AI read wrongly. With a lead too, the lead acknowledgement comes first;
+ *   with a handoff, its notice is added. If the model's prose already
+ *   streamed (`streamed`: a turn not held back, see `executeGroundedChatTurn`),
+ *   the acknowledgement is appended instead.
+ * - Otherwise, only a reply with no readable text once directives are
+ *   stripped is replaced: a handoff gets the "a teammate will reply" notice
+ *   alone; a lead the lead acknowledgement; a directive that carried nothing
+ *   usable (malformed token, lead fields the visitor never wrote) the
+ *   generic one.
+ * - Null keeps the model's reply: readable text without an appointment, or
+ *   no output at all.
  *
  * Language: the strings are resolved by the caller, in the agent's
  * configured `branding.language`, else the request locale, else the
@@ -202,33 +210,39 @@ export function appointmentFromVisitor(
  * reports what was streamed and `executeGroundedChatTurn` stores exactly
  * that, so stream and storage never differ.
  */
-export function createBlankReplyResolver(context: {
+export function createReplyResolver(context: {
   acknowledgements: DirectiveAcknowledgements;
   visitorText: string;
   channel: string;
-}): (rawModelText: string) => string | null {
+}): (rawModelText: string, streamed: boolean) => string | null {
   const acks = context.acknowledgements;
-  return (raw) => {
+  const leadAck = (parsed: ParsedDirectives) => {
+    if (!parsed.lead) return null;
+    const fields = leadFieldsFromVisitor(parsed.lead, context.visitorText);
+    // WhatsApp leads always carry the sender's verified number.
+    return fields.name ||
+      fields.phone ||
+      fields.email ||
+      context.channel === "whatsapp"
+      ? acks.lead
+      : null;
+  };
+  return (raw, streamed) => {
     if (isBlankReply(raw)) return null;
     const parsed = parseDirectives(raw, { timeZone: "UTC" });
-    if (!isBlankReply(parsed.visible)) return null;
+    if (parsed.appointment) {
+      return [
+        leadAck(parsed),
+        acks.appointment,
+        parsed.escalate ? acks.escalate : null,
+      ]
+        .filter((part): part is string => part !== null)
+        .join(" ");
+    }
+    if (streamed || !isBlankReply(parsed.visible)) return null;
     // A handoff wins: the teammate who replies takes it from there.
     if (parsed.escalate) return acks.escalate;
-    const parts: string[] = [];
-    if (parsed.lead) {
-      const fields = leadFieldsFromVisitor(parsed.lead, context.visitorText);
-      // WhatsApp leads always carry the sender's verified number.
-      if (
-        fields.name ||
-        fields.phone ||
-        fields.email ||
-        context.channel === "whatsapp"
-      ) {
-        parts.push(acks.lead);
-      }
-    }
-    if (parsed.appointment) parts.push(acks.appointment);
-    return parts.length > 0 ? parts.join(" ") : acks.generic;
+    return leadAck(parsed) ?? acks.generic;
   };
 }
 

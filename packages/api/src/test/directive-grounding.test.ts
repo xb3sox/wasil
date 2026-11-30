@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   appointmentFromVisitor,
-  createBlankReplyResolver,
+  createReplyResolver,
 } from "../modules/chat/directive-actions";
 import {
   DIRECTIVE_EXAMPLES,
@@ -184,11 +184,12 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
     escalate: "ESC-ACK",
     generic: "GENERIC-ACK",
   };
-  const resolve = createBlankReplyResolver({
+  const resolveReply = createReplyResolver({
     acknowledgements: acks,
     visitorText: "I'm Sara, 0551112222, cleaning tomorrow",
     channel: "widget",
   });
+  const resolve = (raw: string) => resolveReply(raw, false);
 
   it("picks the acknowledgement by directive", () => {
     expect(resolve("[[LEAD]] Sara | 0551112222")).toBe("LEAD-ACK");
@@ -242,7 +243,10 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
   });
 
   /** Runs model parts through the directive stream transform. */
-  async function streamThrough(parts: Array<Record<string, unknown>>) {
+  async function streamThrough(
+    parts: Array<Record<string, unknown>>,
+    holdUntilEnd = false,
+  ) {
     let raw = "";
     let visible = "";
     const transform = createDirectiveStreamTransform(
@@ -250,7 +254,8 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
         raw = text;
       },
       {
-        resolveBlankReply: resolve,
+        resolveReply,
+        holdUntilEnd,
         onVisibleText: (text) => {
           visible = text;
         },
@@ -339,6 +344,62 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
     ]);
     expect(blank.text).toBe("LEAD-ACK");
     expect(blank.stored).toBe(blank.text);
+  });
+
+  it("an appointment request always gets the acknowledgement instead of the model's prose", () => {
+    const prose = "Booked for tomorrow at 5pm!\n[[APPT]] cleaning | | x";
+    expect(resolve(prose)).toBe("APPT-ACK");
+    expect(resolve(`Hi Sara\n[[LEAD]] Sara | 0551112222\n${prose}`)).toBe(
+      "LEAD-ACK APPT-ACK",
+    );
+    expect(resolve(`${prose}\n[[ESCALATE]]`)).toBe("APPT-ACK ESC-ACK");
+    // Already streamed (an unheld turn): only an appointment adds anything.
+    expect(resolveReply(prose, true)).toBe("APPT-ACK");
+    expect(resolveReply("Hi Sara\n[[LEAD]] Sara", true)).toBeNull();
+    expect(resolveReply("[[ESCALATE]]", true)).toBeNull();
+  });
+
+  it("stream transform, held turn: the model's time never reaches the visitor; no directive keeps the prose", async () => {
+    const booked = await streamThrough(
+      [
+        ...textPart(
+          "a",
+          "Booked for tomorrow ",
+          "at 5pm!\n[[APPT]] clean",
+          "ing | | x",
+        ),
+        ...end,
+      ],
+      true,
+    );
+    expect(booked.text).toBe("APPT-ACK");
+    expect(booked.stored).toBe("APPT-ACK");
+    expect(JSON.stringify(booked.seen)).not.toContain("5pm");
+
+    const plain = await streamThrough(
+      [...textPart("a", "When ", "would suit you?"), ...end],
+      true,
+    );
+    expect(plain.text).toBe("When would suit you?");
+    expect(plain.stored).toBe("When would suit you?");
+    // Sent as one chunk at the end of the step.
+    expect(plain.seen.filter((p) => p.type === "text-delta")).toHaveLength(1);
+  });
+
+  it("stream transform, unheld turn: streams incrementally; a late appointment appends the acknowledgement", async () => {
+    const run = await streamThrough([
+      ...textPart("a", "We offer", " cleaning."),
+      ...end,
+    ]);
+    const deltas = run.seen.filter((p) => p.type === "text-delta");
+    expect(deltas.map((p) => p.text)).toEqual(["We offer", " cleaning."]);
+
+    const late = await streamThrough([
+      ...textPart("a", "Sure.\n[[APPT]] cleaning | | x"),
+      ...end,
+    ]);
+    expect(late.text).toBe("Sure.\n\nAPPT-ACK");
+    expect(late.stored).toBe(late.text);
   });
 
   it("stream transform: an aborted stream (no finish) gets no acknowledgement", async () => {
