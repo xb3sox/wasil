@@ -1420,20 +1420,24 @@ export async function executeGroundedChatTurn(input: {
       resolveBlankReply,
       onFinish: async ({
         text,
+        visibleText: streamedText,
         promptTokens,
         completionTokens,
         durationMs,
         ttftMs,
       }) => {
         stopWatching();
-        // `text` is the raw model output. The stored message keeps only what
-        // the visitor saw (directives stripped, same scrubber as the stream);
-        // what the directives did goes to `message.metadata.directives`. Model
+        // `text` is the raw model output. The stored message is exactly what
+        // the visitor was streamed (directives stripped; the acknowledgement
+        // for a directive-only reply included, issue #200); what the
+        // directives did goes to `message.metadata.directives`. Model
         // history therefore never contains directive lines.
         const directives = parseDirectives(text, { timeZone });
-        // Never an empty reply when a directive fired (issue #200).
-        const visibleText =
-          resolveBlankReply(text) ?? directives.visible.trim();
+        const visibleText = (
+          streamedText ??
+          resolveBlankReply(text) ??
+          directives.visible
+        ).trim();
         const normalizedText = visibleText;
         const isModelRefusal = normalizedText === refusalPhrase.trim();
         if (isModelRefusal) {

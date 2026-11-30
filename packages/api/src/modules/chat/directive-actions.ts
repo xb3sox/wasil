@@ -160,7 +160,7 @@ const RELATIVE_DAYS: Array<[RegExp, number]> = [
 /**
  * The model's ISO time contradicts what the visitor wrote: the one relative
  * day the visitor named ("tomorrow", "بكرة", "today") is not the ISO's local
- * date, or the one English clock time ("5pm", "9:30 am") is not its local
+ * date, or the one clock time ("5pm", "9:30 am", "17:30") is not its local
  * time. A message naming several days or times is not checked.
  */
 function contradictsVisitor(
@@ -181,17 +181,27 @@ function contradictsVisitor(
   if (named.size === 1 && iso.day - localParts(now, timeZone).day !== day) {
     return true;
   }
-  const clocks = [
-    ...toAsciiDigits(message).matchAll(
-      /(?<![\d:])(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b/gi,
+  const digits = toAsciiDigits(message);
+  const halfDay = [
+    ...digits.matchAll(/(?<![\d:])(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b/gi),
+  ];
+  const clock = [
+    ...digits.matchAll(
+      /(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])(?!\s*[ap]\.?\s?m\b)/gi,
     ),
   ];
-  if (clocks.length === 1) {
-    const [, h, m, half] = clocks[0]!;
+  // Only one clock time in the message (either format) is checked.
+  if (halfDay.length + clock.length !== 1) return false;
+  if (halfDay.length === 1) {
+    const [, h, m, half] = halfDay[0]!;
     const hour = (Number(h) % 12) + (half!.toLowerCase() === "p" ? 12 : 0);
-    if (iso.hour !== hour || iso.minute !== Number(m ?? 0)) return true;
+    return iso.hour !== hour || iso.minute !== Number(m ?? 0);
   }
-  return false;
+  // "17:30" is exact; "5:30" may be morning or afternoon.
+  const h = Number(clock[0]![1]);
+  const m = Number(clock[0]![2]);
+  const hourMatches = iso.hour === h || (h < 12 && iso.hour === h + 12);
+  return !hourMatches || iso.minute !== m;
 }
 
 /**
@@ -217,9 +227,9 @@ function contradictsVisitor(
  *   prompt was given) and at most 12 calendar months ahead; otherwise null,
  *   with the free text kept. It is also null when it contradicts the
  *   visitor's latest message (the one relative day it names, such as
- *   "tomorrow" / "بكرة" / "today", on another local date, or the one English
- *   clock time, such as "5pm", at another hour; a message naming several is
- *   not checked); then the model's reading of the time is
+ *   "tomorrow" / "بكرة" / "today", on another local date, or the one clock
+ *   time, such as "5pm" or "17:30", at another time; a message naming
+ *   several days or times is not checked); then the model's reading of the time is
  *   not trusted at all and the time text is the visitor's latest message.
  *   Staff confirm every request either way.
  * - Any prompt example value or `<placeholder>` in any field is rejected.

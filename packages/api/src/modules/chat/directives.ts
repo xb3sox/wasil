@@ -162,19 +162,13 @@ function createScanner(onDirective?: (d: RawDirective) => void) {
       buf = "";
       return out;
     },
-    /** Inside a directive line or holding a possible token. */
-    pending: () => dropping !== null || buf.length > 0,
   };
 }
 
 /** Stream scrubber: `feed` each chunk, `flush` once at the end of the turn. */
 export function createDirectiveScrubber() {
   const scanner = createScanner();
-  return {
-    feed: scanner.feed,
-    flush: scanner.flush,
-    pending: scanner.pending,
-  };
+  return { feed: scanner.feed, flush: scanner.flush };
 }
 
 /** The visitor-visible text of a complete reply. */

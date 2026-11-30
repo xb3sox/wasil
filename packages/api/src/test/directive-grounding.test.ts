@@ -14,7 +14,6 @@ import {
   isBlankReply,
   isPromptExampleValue,
   parseDirectives,
-  scrubDirectives,
   zoneOffsetLabel,
 } from "../modules/chat/directives";
 import { createDirectiveStreamTransform } from "../modules/chat/model-gateway";
@@ -201,6 +200,21 @@ describe("Issue #201: appointment grounding", () => {
       iso("2026-12-03T17:00:00+03:00", "ابي موعد بعد بكرة العصر"),
     ).not.toBeNull();
     expect(iso("2026-12-01T18:00:00+03:00", "اليوم الساعة ٦")).not.toBeNull();
+    // 24-hour clock times count; one alone is checked.
+    expect(
+      iso("2026-12-01T17:30:00+03:00", "Can I come today at 17:30?"),
+    ).not.toBeNull();
+    expect(
+      iso("2026-12-01T17:00:00+03:00", "Can I come today at 17:30?"),
+    ).toBeNull();
+    expect(iso("2026-12-02T17:30:00+03:00", "tomorrow at 5:30")).not.toBeNull();
+    // Two clock times named: not checked.
+    expect(
+      iso(
+        "2026-12-01T17:30:00+03:00",
+        "5pm won't work. Can I come today at 17:30?",
+      ),
+    ).toEqual(new Date("2026-12-01T14:30:00Z"));
     // Several days named: not checked, so the visitor's actual choice stays.
     expect(
       iso(
@@ -292,9 +306,18 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
   /** Runs model parts through the directive stream transform. */
   async function streamThrough(parts: Array<Record<string, unknown>>) {
     let raw = "";
-    const transform = createDirectiveStreamTransform((text) => {
-      raw = text;
-    }, resolve)({
+    let visible = "";
+    const transform = createDirectiveStreamTransform(
+      (text) => {
+        raw = text;
+      },
+      {
+        resolveBlankReply: resolve,
+        onVisibleText: (text) => {
+          visible = text;
+        },
+      },
+    )({
       tools: {},
       stopStream: () => {},
     } as never);
@@ -314,7 +337,9 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
         .filter((p) => p.type === "text-delta")
         .map((p) => p.text)
         .join(""),
-      stored: resolve(raw) ?? scrubDirectives(raw).trim(),
+      // What executeGroundedChatTurn stores, and what it acts on.
+      stored: visible.trim(),
+      directives: parseDirectives(raw, { timeZone: TZ }),
     };
   }
 
@@ -343,6 +368,8 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
     ]);
     expect(run.text).toBe("Thanks Sara!");
     expect(run.stored).toBe(run.text);
+    // The directive ends with its part: the phone is not glued to part b.
+    expect(run.directives.lead).toEqual({ name: "Sara", phone: "0551112222" });
 
     // Two readable parts: stored exactly as streamed (no inserted newline).
     const plain = await streamThrough([
@@ -352,6 +379,14 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
     ]);
     expect(plain.text).toBe("Thank you");
     expect(plain.stored).toBe("Thank you");
+    // A literal bracket held at a part boundary: stored as streamed.
+    const bracket = await streamThrough([
+      ...textPart("a", "See ["),
+      ...textPart("b", "details]"),
+      ...end,
+    ]);
+    expect(bracket.text).toBe("See [details]");
+    expect(bracket.stored).toBe("See [details]");
 
     const blank = await streamThrough([
       ...textPart("a", "[[LEAD]] Sara"),

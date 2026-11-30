@@ -34,12 +34,15 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
   /**
    * Chat turns: given the raw model text at the end of a text part, returns
    * the text to show instead when nothing readable is left after directives
-   * are stripped (null keeps the reply as is). The caller applies the same
-   * function to the stored message, so stream and storage agree.
+   * are stripped (null keeps the reply as is). Whatever is streamed is
+   * reported back as `visibleText`, which the caller stores.
    */
   resolveBlankReply?: (rawModelText: string) => string | null;
   onFinish?: (metrics: {
+    /** Raw model text (directives included) for directive parsing. */
     text: string;
+    /** Exactly what the visitor was streamed (directives removed). */
+    visibleText?: string;
     promptTokens: number;
     completionTokens: number;
     durationMs: number;

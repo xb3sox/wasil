@@ -850,7 +850,9 @@ describe("Issues #200 and #201: directive-only replies, grounded appointments", 
     expect(streamed).toBe("Thanks Sara!");
     const [stored] = await agentMessages(conv.id);
     expect(stored!.content).toBe("Thanks Sara!");
-    expect(await rowsFor(lead, conv.id)).toHaveLength(1);
+    const leadRows = await rowsFor(lead, conv.id);
+    expect(leadRows).toHaveLength(1);
+    expect(leadRows[0]).toMatchObject({ name: "Sara", phone: "0551112222" });
 
     const conv2 = await seedConversation();
     spy.parts = [["[[LEAD]] Sara | 0551112222"], [" ."]];
