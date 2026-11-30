@@ -440,78 +440,109 @@ export async function exportConversation(
   conversationId: string,
   options: { format: ExportFormat; includeNotes: boolean },
 ) {
-  const rows = await summaryQuery(actor.workspaceId)
-    .where(
-      and(
-        eq(conversation.id, conversationId),
-        eq(conversation.workspaceId, actor.workspaceId),
-      ),
-    )
-    .limit(1);
-  const summary = rows[0];
-  if (!summary) throw notFound();
+  // One read-only snapshot, so the size check and the transcript agree.
+  const data = await db.transaction(
+    async (tx) => {
+      const [head] = await tx
+        .select({
+          id: conversation.id,
+          channel: conversation.channel,
+          status: conversation.status,
+          agentName: agent.name,
+          title: conversation.title,
+          createdAt: conversation.createdAt,
+          contactId: contact.id,
+          contactName: contact.name,
+          contactEmail: contact.email,
+          contactPhone: contact.phone,
+        })
+        .from(conversation)
+        .innerJoin(
+          agent,
+          and(
+            eq(agent.id, conversation.agentId),
+            eq(agent.workspaceId, actor.workspaceId),
+          ),
+        )
+        .leftJoin(
+          contact,
+          and(
+            eq(contact.id, conversation.contactId),
+            eq(contact.workspaceId, actor.workspaceId),
+          ),
+        )
+        .where(
+          and(
+            eq(conversation.id, conversationId),
+            eq(conversation.workspaceId, actor.workspaceId),
+          ),
+        )
+        .limit(1);
+      if (!head) throw notFound();
 
-  const scope = and(
-    eq(message.conversationId, conversationId),
-    options.includeNotes ? undefined : ne(message.senderType, "note"),
-  );
-  const [size] = await db
-    .select({
-      count: sql<number>`count(*)::int`,
-      bytes:
-        sql<number>`coalesce(sum(octet_length(${message.content})), 0)::bigint`.mapWith(
-          Number,
-        ),
-    })
-    .from(message)
-    .where(scope);
-  if (
-    (size?.count ?? 0) > EXPORT_MAX_MESSAGES ||
-    (size?.bytes ?? 0) > EXPORT_MAX_CONTENT_BYTES
-  ) {
-    throw new HttpException(HttpStatusCode.PAYLOAD_TOO_LARGE, {
-      code: "inbox.export_too_large",
-      message: `Only conversations up to ${EXPORT_MAX_MESSAGES} messages and ${EXPORT_MAX_CONTENT_BYTES / 1024 / 1024} MB of text can be exported`,
-    });
-  }
+      const scope = and(
+        eq(message.conversationId, conversationId),
+        options.includeNotes ? undefined : ne(message.senderType, "note"),
+      );
+      const [size] = await tx
+        .select({
+          count: sql<number>`count(*)::int`,
+          bytes:
+            sql<number>`coalesce(sum(octet_length(${message.content})), 0)::bigint`.mapWith(
+              Number,
+            ),
+        })
+        .from(message)
+        .where(scope);
+      if (
+        (size?.count ?? 0) > EXPORT_MAX_MESSAGES ||
+        (size?.bytes ?? 0) > EXPORT_MAX_CONTENT_BYTES
+      ) {
+        throw new HttpException(HttpStatusCode.PAYLOAD_TOO_LARGE, {
+          code: "inbox.export_too_large",
+          message: `Only conversations up to ${EXPORT_MAX_MESSAGES} messages and ${EXPORT_MAX_CONTENT_BYTES / 1024 / 1024} MB of text can be exported`,
+        });
+      }
 
-  const messages = await db
-    .select({
-      id: message.id,
-      createdAt: message.createdAt,
-      senderType: message.senderType,
-      content: message.content,
-      deliveryStatus: message.deliveryStatus,
-    })
-    .from(message)
-    .where(scope)
-    .orderBy(asc(message.createdAt), asc(message.id))
-    .limit(EXPORT_MAX_MESSAGES);
+      const messages = await tx
+        .select({
+          id: message.id,
+          createdAt: message.createdAt,
+          senderType: message.senderType,
+          content: message.content,
+          deliveryStatus: message.deliveryStatus,
+        })
+        .from(message)
+        .where(scope)
+        .orderBy(asc(message.createdAt), asc(message.id));
 
-  const data = {
-    exportedAt: new Date(),
-    includesInternalNotes: options.includeNotes,
-    conversation: {
-      id: summary.id,
-      channel: summary.channel,
-      status: summary.status,
-      agentName: summary.agentName,
-      title: summary.title,
-      createdAt: summary.createdAt,
-      contact: summary.contact?.id
-        ? {
-            name: summary.contact.name,
-            email: summary.contact.email,
-            phone: summary.contact.phone,
-          }
-        : null,
+      return {
+        exportedAt: new Date(),
+        includesInternalNotes: options.includeNotes,
+        conversation: {
+          id: head.id,
+          channel: head.channel,
+          status: head.status,
+          agentName: head.agentName,
+          title: head.title,
+          createdAt: head.createdAt,
+          contact: head.contactId
+            ? {
+                name: head.contactName,
+                email: head.contactEmail,
+                phone: head.contactPhone,
+              }
+            : null,
+        },
+        messages,
+      };
     },
-    messages,
-  };
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
   await audit(actor, "conversation.export", conversationId, {
     format: options.format,
     includeNotes: options.includeNotes,
-    messageCount: messages.length,
+    messageCount: data.messages.length,
   });
   return {
     filename: `conversation-${conversationId}.${options.format}`,

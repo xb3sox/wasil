@@ -321,6 +321,11 @@ describe("Issue #55: inbox module", () => {
       .from(notification)
       .where(eq(notification.id, notificationA!.id));
     expect(stillUnread?.readAt).toBeNull();
+    const foreignReads = await db
+      .select()
+      .from(notificationRead)
+      .where(eq(notificationRead.notificationId, notificationA!.id));
+    expect(foreignReads).toEqual([]);
   }, 60_000);
 
   it("blocks unverified members on writes but keeps their reads", async () => {
