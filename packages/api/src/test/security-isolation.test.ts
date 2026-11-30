@@ -643,6 +643,15 @@ describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
         { content: tight.newMessage },
       ]),
     ).toBeLessThanOrEqual(PUBLIC_PROMPT_TOKEN_BUDGET);
+    // No source fits either way: the summaries are kept (nothing to gain).
+    const hugeChunk = { n: 9, text: `CHUNK_9_${"c".repeat(13_000)}` };
+    const sourceless = fitPublicPrompt({
+      ...args,
+      chunks: [hugeChunk],
+      newMessage: "NEW ATTACH_small",
+    });
+    expect(sourceless.chunks).toHaveLength(0);
+    expect(sourceless.newMessage).toBe("NEW ATTACH_small");
     // Room for both: the summaries are kept.
     const roomy = fitPublicPrompt({ ...args, newMessage: "NEW ATTACH_small" });
     expect(roomy.newMessage).toBe("NEW ATTACH_small");

@@ -796,7 +796,11 @@ export function fitPublicPrompt<
   }
   const plain =
     input.plainMessage === input.newMessage ? null : fit(input.plainMessage);
-  const chosen = plain ?? withAttachments;
+  // Dropping the summaries only pays off when it restores a source.
+  const chosen =
+    plain && (plain.chunks.length > 0 || !withAttachments)
+      ? plain
+      : withAttachments;
   if (chosen) return chosen;
   logger.warn(
     {
