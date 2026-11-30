@@ -61,7 +61,10 @@ export function publicPreChatForm(
   return fields.length > 0 ? { fields } : null;
 }
 
-const EMAIL_RE = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
+// Local part without separators; dot-separated letter/digit labels (IDN
+// letters allowed), a letters-only top-level label.
+const EMAIL_RE =
+  /^[^\s@,;:<>()[\]"]{1,64}@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u;
 
 export function normalizeVisitorEmail(raw: string): string | null {
   const value = raw.trim().toLowerCase();

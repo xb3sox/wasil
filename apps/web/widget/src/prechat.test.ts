@@ -45,7 +45,11 @@ describe("widget pre-chat form", () => {
     ];
     expect(checkPre(fields, {})).toEqual({ name: "required" });
     expect(
-      checkPre(fields, { name: "Sara", email: "sara@", phone: "12" }),
+      checkPre(fields, {
+        name: "Sara",
+        email: "a@example,com.org",
+        phone: "12",
+      }),
     ).toEqual({ email: "invalid", phone: "invalid" });
     expect(checkPre(fields, { name: "Sara", phone: "0501234567" })).toEqual({});
   });

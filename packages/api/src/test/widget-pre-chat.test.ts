@@ -137,7 +137,14 @@ describe("visitor detail normalisation", () => {
     expect(normalizeVisitorEmail(" Sara@Example.COM ")).toBe(
       "sara@example.com",
     );
-    for (const bad of ["sara", "sara@", "sara@example", "a b@example.com"]) {
+    for (const bad of [
+      "sara",
+      "sara@",
+      "sara@example",
+      "a b@example.com",
+      "a@example,com.org",
+      "a@-example.com",
+    ]) {
       expect(normalizeVisitorEmail(bad)).toBeNull();
     }
   });

@@ -46,10 +46,12 @@ import {
 } from "../lib/hosted-chat";
 import {
   createPreChatStore,
+  fetchPreChatFields,
   mergeErrorFields,
   preChatErrorFromResponse,
   preChatPayload,
   publicPreChatFormSchema,
+  validatePreChat,
 } from "../lib/pre-chat";
 import { HostedPreChatForm } from "./hosted-pre-chat-form";
 
@@ -142,7 +144,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   // A field the owner enabled after this page loaded joins when the server
   // asks for it.
   const [addedFields, setAddedFields] = useState<PreChatField[]>([]);
-  const agentFields = agent.preChatForm?.fields ?? [];
+  // The owner's fields as last read from the server (submit re-reads them).
+  const [liveFields, setLiveFields] = useState<PreChatField[] | null>(null);
+  const agentFields = liveFields ?? agent.preChatForm?.fields ?? [];
   const preChatFields = [
     ...agentFields,
     ...addedFields.filter((f) => !agentFields.some((a) => a.key === f.key)),
@@ -582,17 +586,32 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const needsPreChat =
     preChatFields.length > 0 && !preChat && !conversationId && !isRestoring;
 
-  const submitPreChat = (values: PreChatValues) => {
-    const payload = preChatPayload(preChatFields, values);
+  const submitPreChat = async (
+    values: PreChatValues,
+  ): Promise<PreChatErrors | null> => {
+    // The owner may have changed the form since this page loaded: nothing
+    // they turned off is sent, a field they added is asked for.
+    const fresh = await fetchPreChatFields(agent.id);
+    const fields = fresh
+      ? [
+          ...fresh,
+          ...addedFields.filter((f) => !fresh.some((a) => a.key === f.key)),
+        ]
+      : preChatFields;
+    if (fresh) setLiveFields(fresh);
+    const errors = validatePreChat(fields, values);
+    setPreChatDraft(values);
+    if (Object.keys(errors).length > 0) return errors;
+    const payload = preChatPayload(fields, values);
     preChatBox.set(payload);
     setPreChat(payload);
-    setPreChatDraft(values);
     setPreChatErrors({});
     if (resendAfterForm) {
       setResendAfterForm(false);
       // The refused first message is still the last one: send it again.
       void regenerate();
     }
+    return null;
   };
 
   return (
@@ -679,7 +698,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           fields={preChatFields}
           initial={preChatDraft}
           serverErrors={preChatErrors}
-          privacyHref={pathsConfig.marketing.legal("privacy-policy")}
+          privacyHref={`/${locale}${pathsConfig.marketing.legal("privacy-policy")}`}
           onSubmit={submitPreChat}
         />
       ) : (

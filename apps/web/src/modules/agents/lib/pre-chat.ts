@@ -48,7 +48,10 @@ export const PRE_CHAT_INPUT = {
   },
 } as const;
 
-const EMAIL_RE = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
+// Local part without separators; dot-separated letter/digit labels (IDN
+// letters allowed), a letters-only top-level label.
+const EMAIL_RE =
+  /^[^\s@,;:<>()[\]"]{1,64}@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u;
 const ARABIC_DIGITS = /[٠-٩۰-۹]/g;
 
 function toAsciiDigits(value: string): string {
@@ -175,4 +178,24 @@ export function mergeErrorFields(
     (key) => errors[key] && !fields.some((f) => f.key === key),
   ).map((key) => ({ key, required: errors[key] === "required" }));
   return added.length > 0 ? [...fields, ...added] : fields;
+}
+
+/** The agent's current form fields; null when the config cannot be read. */
+export async function fetchPreChatFields(
+  agentId: string,
+): Promise<PreChatField[] | null> {
+  try {
+    const res = await fetch(
+      `/api/widget/${encodeURIComponent(agentId)}/config`,
+    );
+    if (!res.ok) return null;
+    const parsed = z
+      .object({ agent: z.object({ preChatForm: publicPreChatFormSchema }) })
+      .safeParse(await res.json());
+    return parsed.success
+      ? (parsed.data.agent.preChatForm?.fields ?? [])
+      : null;
+  } catch {
+    return null;
+  }
 }

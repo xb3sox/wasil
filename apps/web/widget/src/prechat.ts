@@ -42,7 +42,9 @@ export function isPhone(raw: string): boolean {
 }
 
 const isEmail = (raw: string) =>
-  /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/.test(raw.trim());
+  /^[^\s@,;:<>()[\]"]{1,64}@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u.test(
+    raw.trim(),
+  );
 
 /** The first problem per field, in field order. */
 export function checkPre(

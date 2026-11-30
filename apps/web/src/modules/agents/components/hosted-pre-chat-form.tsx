@@ -14,7 +14,11 @@ import {
 import { Field, FieldError, FieldLabel } from "@workspace/ui-web/field";
 import { Input } from "@workspace/ui-web/input";
 
-import { PRE_CHAT_INPUT, validatePreChat } from "../lib/pre-chat";
+import {
+  PRE_CHAT_INPUT,
+  PRE_CHAT_KEYS,
+  validatePreChat,
+} from "../lib/pre-chat";
 
 import type {
   PreChatErrors,
@@ -35,23 +39,34 @@ export function HostedPreChatForm({
   initial: PreChatValues;
   serverErrors: PreChatErrors;
   privacyHref: string;
-  onSubmit: (values: PreChatValues) => void;
+  /** Resolves with errors to show (the server's current fields), or null. */
+  onSubmit: (values: PreChatValues) => Promise<PreChatErrors | null>;
 }) {
   const { t } = useTranslation("dashboard");
   const [values, setValues] = useState<PreChatValues>(initial);
   const [errors, setErrors] = useState<PreChatErrors>(serverErrors);
   const refs = useRef<Partial<Record<PreChatKey, HTMLInputElement | null>>>({});
 
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault();
-    const found = validatePreChat(fields, values);
+  const [isPending, setIsPending] = useState(false);
+
+  const showErrors = (found: PreChatErrors) => {
     setErrors(found);
-    const first = fields.find((f) => found[f.key]);
-    if (first) {
-      refs.current[first.key]?.focus();
-      return;
+    const first = PRE_CHAT_KEYS.find((key) => found[key]);
+    // After the render that may add the field.
+    if (first) requestAnimationFrame(() => refs.current[first]?.focus());
+    return !!first;
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isPending || showErrors(validatePreChat(fields, values))) return;
+    setIsPending(true);
+    try {
+      const found = await onSubmit(values);
+      if (found) showErrors(found);
+    } finally {
+      setIsPending(false);
     }
-    onSubmit(values);
   };
 
   return (
@@ -63,7 +78,11 @@ export function HostedPreChatForm({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <form
+          noValidate
+          onSubmit={(event) => void submit(event)}
+          className="flex flex-col gap-4"
+        >
           {fields.map(({ key, required }) => {
             const id = `hosted-prechat-${key}`;
             const errorId = `${id}-error`;
@@ -120,7 +139,9 @@ export function HostedPreChatForm({
               {t("agents.preChat.privacyLink")}
             </a>
           </p>
-          <Button type="submit">{t("agents.preChat.start")}</Button>
+          <Button type="submit" disabled={isPending}>
+            {t("agents.preChat.start")}
+          </Button>
         </form>
       </CardContent>
     </Card>

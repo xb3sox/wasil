@@ -324,7 +324,7 @@ function boot() {
       f.append(consent, h("button", "go", { type: "submit" }, t.preStart));
       f.addEventListener("submit", (e) => {
         e.preventDefault();
-        submitPre();
+        void submitPre();
       });
       return f;
     }
@@ -365,13 +365,40 @@ function boot() {
       return true;
     }
 
-    function submitPre() {
+    /** The owner's current fields, or null when the config cannot be read. */
+    async function freshPreFields() {
+      try {
+        const res = await fetch(`${api}/config`, { credentials: "omit" });
+        if (!res.ok) return null;
+        const data = (await res.json()) as { agent?: PublicAgent } | null;
+        return data?.agent ? preFieldsOf(data.agent.preChatForm) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    let preBusy = false;
+    async function submitPre() {
+      if (preBusy) return;
+      preBusy = true;
+      // The owner may have changed the form since this page loaded: nothing
+      // they turned off is sent, a field they added is asked for.
+      const fresh = await freshPreFields();
+      preBusy = false;
+      if (fresh && JSON.stringify(fresh) !== JSON.stringify(preFields)) {
+        preFields = fresh;
+        preForm?.remove();
+        preForm = null;
+        updateView();
+      }
       const values: PreValues = {};
       for (const { key } of preFields) {
         const v = preInputs[key]?.value.trim();
         if (v) values[key] = v;
       }
-      if (showPreErrors(checkPre(preFields, values))) return;
+      if (preFields.length > 0 && showPreErrors(checkPre(preFields, values))) {
+        return;
+      }
       pre = values;
       updateView();
       input.focus();
