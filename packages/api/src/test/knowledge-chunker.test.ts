@@ -122,6 +122,12 @@ describe("splitOversized", () => {
     ).toEqual(["Aaaaa bbbbb ccccc.", "Next words here."]);
   });
 
+  it("fits sentences by their length without trailing spaces", () => {
+    expect(
+      splitOversized("Hi. Hello world. Next sentence continues.", 16)[0],
+    ).toBe("Hi. Hello world.");
+  });
+
   it("keeps a closing quote with its sentence", () => {
     expect(
       splitOversized('He said "Go." Then another lengthy sentence.', 25)[0],

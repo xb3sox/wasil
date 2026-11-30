@@ -56,11 +56,13 @@ function lastSentenceEnd(text: string, maxChars: number): number {
   const window = text.slice(0, maxChars * 2);
   let cut = -1;
   for (const { index, segment } of SENTENCES.segment(window)) {
-    const end = index + segment.length;
+    // A segment carries its trailing spaces; the piece is trimmed of them.
+    const end = index + segment.trimEnd().length;
     if (end > maxChars) break;
     // The window's own end is a boundary only if the text ends there.
-    if (end === window.length && window.length < text.length) break;
-    cut = end;
+    const windowEnd = index + segment.length === window.length;
+    if (windowEnd && window.length < text.length) break;
+    if (end > 0) cut = end;
   }
   return cut;
 }
