@@ -250,8 +250,22 @@
     {
       "idx": 35,
       "version": "7",
-      "when": 1796004942815,
-      "tag": "0035_inbox_followups",
+      "when": 1796003438236,
+      "tag": "0035_payment_lifecycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796003916386,
+      "tag": "0036_payment_attempt_expired_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796009928931,
+      "tag": "0037_inbox_followups",
       "breakpoints": true
     }
   ]

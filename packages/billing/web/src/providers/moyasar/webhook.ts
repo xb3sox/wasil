@@ -22,8 +22,9 @@ const PAYMENT_EVENTS = new Set([
  * Moyasar sends no events to an unverified dashboard webhook until the
  * operator enters the 6-digit `data.verification_code` it delivers here
  * (https://docs.moyasar.com/guides/dashboard/setting-up-webhooks). The docs do
- * not say whether this event carries `secret_token`, so the code is logged
- * for the operator and nothing else happens; it grants nothing.
+ * not say whether this event carries `secret_token`, so nothing else happens
+ * and it grants nothing; the code itself is only logged while
+ * `MOYASAR_LOG_WEBHOOK_VERIFICATION_CODE=true` (the setup window).
  */
 const verificationSchema = z.object({
   type: z.literal("webhook_verification"),
@@ -71,9 +72,16 @@ export const webhookHandler = async (
 
   const verification = verificationSchema.safeParse(body);
   if (verification.success) {
-    logger.info(
-      `[moyasar] webhook verification code: ${verification.data.data.verification_code}`,
-    );
+    // The code is credential-like: logged only during the setup window.
+    if (env.MOYASAR_LOG_WEBHOOK_VERIFICATION_CODE === "true") {
+      logger.info(
+        `[moyasar] webhook verification code: ${verification.data.data.verification_code}`,
+      );
+    } else {
+      logger.info(
+        "[moyasar] webhook verification request received (set MOYASAR_LOG_WEBHOOK_VERIFICATION_CODE=true to log the code)",
+      );
+    }
     return ok();
   }
 
@@ -100,7 +108,10 @@ export const webhookHandler = async (
   logger.info(`[moyasar] webhook ${event.id}: ${event.type}`);
 
   if (PAYMENT_EVENTS.has(event.type)) {
-    await processPayment(event.data.id, callbacks?.onPaymentEvent);
+    await processPayment(event.data.id, {
+      onPaymentEvent: callbacks?.onPaymentEvent,
+      source: "webhook",
+    });
   }
 
   return ok();
