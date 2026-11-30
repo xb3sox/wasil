@@ -21,6 +21,9 @@ env:
   # The suite runs against a local production build over plain http.
   NEXT_PUBLIC_URL: http://localhost:3000
   URL: http://localhost:3000
+  # Test-only key for the secrets vault (WhatsApp credentials are stored
+  # encrypted); the CI database is thrown away after the run.
+  SECRETS_ENCRYPTION_KEY: ci-e2e-only-not-a-real-secret-key-0123456789
   TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 

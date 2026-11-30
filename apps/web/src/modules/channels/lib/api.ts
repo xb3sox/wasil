@@ -1,0 +1,104 @@
+import { mutationOptions, queryOptions } from "@tanstack/react-query";
+
+import { api } from "~/lib/api/client";
+import { unwrap } from "~/modules/common/records/errors";
+
+import type { CreateConnectionBody } from "./state";
+import type { InferResponseType } from "hono/client";
+
+const KEY = "channels";
+
+const whatsapp = () => api.organizations[":id"].whatsapp.connections;
+
+type ConnectionsRoute =
+  (typeof api.organizations)[":id"]["whatsapp"]["connections"];
+
+export type ConnectionList = InferResponseType<ConnectionsRoute["$get"], 200>;
+export type Connection = ConnectionList["connections"][number];
+
+export interface ConnectionPatch {
+  agentId?: string;
+  sandbox?: boolean;
+  status?: "pending" | "disabled";
+  accessToken?: string;
+  appSecret?: string;
+  regenerateVerifyToken?: true;
+}
+
+const queries = {
+  connections: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "connections"],
+      queryFn: () => unwrap(whatsapp().$get({ param: { id: organizationId } })),
+    }),
+};
+
+/**
+ * Secrets only ever travel in these mutation variables (and the one-time
+ * verify token in a response). `gcTime: 0` drops the mutation, with its
+ * variables and data, as soon as nothing observes it, on success or failure.
+ */
+const mutations = {
+  create: mutationOptions({
+    mutationKey: [KEY, "create"],
+    gcTime: 0,
+    mutationFn: ({
+      organizationId,
+      body,
+    }: {
+      organizationId: string;
+      body: CreateConnectionBody;
+    }) =>
+      unwrap(
+        whatsapp().$post({
+          param: { id: organizationId },
+          json: body,
+        }),
+      ),
+  }),
+  update: mutationOptions({
+    mutationKey: [KEY, "update"],
+    gcTime: 0,
+    mutationFn: ({
+      organizationId,
+      connectionId,
+      patch,
+    }: {
+      organizationId: string;
+      connectionId: string;
+      patch: ConnectionPatch;
+    }) =>
+      unwrap(
+        whatsapp()[":connectionId"].$patch({
+          param: { id: organizationId, connectionId },
+          json: patch,
+        }),
+      ),
+  }),
+  simulate: mutationOptions({
+    mutationKey: [KEY, "simulate"],
+    mutationFn: ({
+      organizationId,
+      connectionId,
+      from,
+      text,
+    }: {
+      organizationId: string;
+      connectionId: string;
+      from: string;
+      text: string;
+    }) =>
+      unwrap(
+        api.organizations[":id"].whatsapp.simulate.$post({
+          param: { id: organizationId },
+          json: { connectionId, from: from.trim(), text: text.trim() },
+        }),
+      ),
+  }),
+};
+
+export const channels = {
+  queries,
+  mutations,
+  key: (organizationId: string) => [KEY, organizationId],
+};

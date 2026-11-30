@@ -1196,6 +1196,20 @@ describe("Issue #65: WhatsApp inbound webhook", () => {
       expect(isWhatsAppSimulatorAllowed(NodeEnv.TEST, true)).toBe(true);
     });
 
+    it("reports availability on the admin-only connection list", async () => {
+      const read = async (actor: Actor, org: string, status: number) =>
+        json<{ simulatorEnabled?: boolean }>(
+          call(actor, "GET", connectionsPath(org)),
+          status,
+        );
+      setWhatsAppSimulatorEnabledForTest(false);
+      expect((await read(ownerA, orgA, 200)).simulatorEnabled).toBe(false);
+      setWhatsAppSimulatorEnabledForTest(true);
+      expect((await read(ownerA, orgA, 200)).simulatorEnabled).toBe(true);
+      // Members never see the list (or the flag).
+      expect((await read(memberA, orgA, 403)).simulatorEnabled).toBeUndefined();
+    });
+
     it("does not exist without the explicit flag", async () => {
       setWhatsAppSimulatorEnabledForTest(false);
       await json(

@@ -208,7 +208,11 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
       .from(channelConnection)
       .where(eq(channelConnection.workspaceId, c.req.param("id") ?? ""))
       .orderBy(desc(channelConnection.createdAt));
-    return c.json({ connections: rows.map(serializeConnection) });
+    return c.json({
+      connections: rows.map(serializeConnection),
+      // Lets the UI show the test tool only where the simulate route exists.
+      simulatorEnabled: isSimulatorEnabled(),
+    });
   })
   .post(
     "/connections",

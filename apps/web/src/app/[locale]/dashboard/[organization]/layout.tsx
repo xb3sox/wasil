@@ -64,6 +64,11 @@ const menu = ({
         href: pathsConfig.dashboard.organization(slug).agents.index,
         icon: <Icons.Brain />,
       },
+      {
+        title: "channels",
+        href: pathsConfig.dashboard.organization(slug).channels,
+        icon: <Icons.Plug />,
+      },
     ],
   },
   {

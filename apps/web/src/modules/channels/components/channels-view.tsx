@@ -1,0 +1,335 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+
+import { useTranslation } from "@workspace/i18n";
+import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
+import { Button, buttonVariants } from "@workspace/ui-web/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui-web/card";
+import { Icons } from "@workspace/ui-web/icons";
+import { Skeleton } from "@workspace/ui-web/skeleton";
+
+import { appConfig } from "~/config/app";
+import { pathsConfig } from "~/config/paths";
+import { useSelectedParam } from "~/modules/common/records/use-selected-param";
+import { useAgents } from "~/modules/common/records/use-workspace-lookups";
+import { TurboLink as Link } from "~/modules/common/turbo-link";
+import { formatRelativeTime } from "~/modules/inbox/lib/format";
+import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
+
+import { channels } from "../lib/api";
+import { buildWebhookUrl, canManageChannels } from "../lib/state";
+import { ConnectSheet } from "./connect-sheet";
+import { ModeBadge, StatusBadge } from "./connection-badges";
+import { ConnectionSheet } from "./connection-sheet";
+import { SimulatorPanel } from "./simulator-panel";
+
+import type { Connection } from "../lib/api";
+
+const WEBHOOK_URL = buildWebhookUrl(appConfig.url);
+
+export function ChannelsView() {
+  const { activeOrganization, activeMember } = useActiveOrganization();
+  if (!activeOrganization) return <ViewSkeleton />;
+  return (
+    <Channels
+      organizationId={activeOrganization.id}
+      organizationSlug={activeOrganization.slug}
+      roleKnown={!!activeMember}
+      canManage={canManageChannels(activeMember?.role)}
+    />
+  );
+}
+
+function ViewSkeleton() {
+  return (
+    <div className="flex w-full flex-col gap-4" aria-hidden="true">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-40 w-full" />
+      <Skeleton className="h-56 w-full" />
+    </div>
+  );
+}
+
+function Channels({
+  organizationId,
+  organizationSlug,
+  roleKnown,
+  canManage,
+}: {
+  organizationId: string;
+  organizationSlug: string;
+  roleKnown: boolean;
+  canManage: boolean;
+}) {
+  const { t } = useTranslation("dashboard");
+  const connect = useSelectedParam("connect");
+  const manage = useSelectedParam("connection");
+  const {
+    agents,
+    nameOf,
+    isPending: agentsPending,
+  } = useAgents(organizationId);
+  const routes = pathsConfig.dashboard.organization(organizationSlug);
+
+  const query = useQuery({
+    ...channels.queries.connections(organizationId),
+    enabled: canManage,
+  });
+  const connections = query.data?.connections ?? [];
+
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-6">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {t("channels.title")}
+        </h1>
+        <p className="text-muted-foreground text-sm">
+          {t("channels.description")}
+        </p>
+      </header>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("channels.website.title")}</CardTitle>
+          <CardDescription>{t("channels.website.description")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {agentsPending ? (
+            <Skeleton className="h-12 w-full" />
+          ) : agents.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              {t("channels.website.empty")}{" "}
+              <Link href={routes.agents.index} className="underline">
+                {t("channels.website.createAgent")}
+              </Link>
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {agents.map((agent) => (
+                <li
+                  key={agent.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 ps-3"
+                >
+                  <span className="min-w-0 truncate font-medium">
+                    {agent.name}
+                  </span>
+                  <Link
+                    href={routes.agents.deploy(agent.id)}
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
+                    aria-label={t("channels.website.openDeployFor", {
+                      name: agent.name,
+                    })}
+                  >
+                    {t("channels.website.openDeploy")}
+                    <Icons.ArrowUpRight
+                      aria-hidden="true"
+                      className="rtl:-scale-x-100"
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("channels.whatsapp.title")}</CardTitle>
+          <CardDescription>
+            {t("channels.whatsapp.description")}
+          </CardDescription>
+          {canManage ? (
+            <div className="pt-1">
+              <Link
+                href={connect.hrefFor("1")}
+                scroll={false}
+                className={buttonVariants({ size: "sm" })}
+              >
+                <Icons.Plus aria-hidden="true" />
+                {t("channels.whatsapp.connect")}
+              </Link>
+            </div>
+          ) : null}
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <Alert variant="primary">
+            <Icons.Info aria-hidden="true" />
+            <AlertTitle>{t("channels.honesty.title")}</AlertTitle>
+            <AlertDescription>{t("channels.honesty.body")}</AlertDescription>
+          </Alert>
+
+          {!roleKnown ? (
+            <Skeleton className="h-20 w-full" />
+          ) : !canManage ? (
+            <p className="text-muted-foreground text-sm">
+              {t("channels.whatsapp.restrictedBody")}
+            </p>
+          ) : query.isPending ? (
+            <div className="flex flex-col gap-2" aria-hidden="true">
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          ) : query.isError ? (
+            <div className="border-destructive/30 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+              <p className="text-destructive text-sm">
+                {t("channels.whatsapp.loadError")}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void query.refetch()}
+              >
+                {t("channels.retry")}
+              </Button>
+            </div>
+          ) : connections.length === 0 ? (
+            <EmptyWhatsApp connectHref={connect.hrefFor("1")} />
+          ) : (
+            <ul
+              aria-label={t("channels.whatsapp.listLabel")}
+              className="flex flex-col gap-2"
+            >
+              {connections.map((connection) => (
+                <ConnectionRow
+                  key={connection.id}
+                  connection={connection}
+                  agentName={nameOf(connection.agentId)}
+                  agentHref={routes.agents.detail(connection.agentId)}
+                  manageHref={manage.hrefFor(connection.id)}
+                />
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      {canManage && query.data?.simulatorEnabled ? (
+        <SimulatorPanel
+          organizationId={organizationId}
+          organizationSlug={organizationSlug}
+          connections={connections}
+        />
+      ) : null}
+
+      {canManage ? (
+        <>
+          <ConnectSheet
+            organizationId={organizationId}
+            organizationSlug={organizationSlug}
+            open={connect.selected === "1"}
+            agents={agents}
+            agentsReady={!agentsPending}
+            webhookUrl={WEBHOOK_URL}
+            onClose={connect.close}
+          />
+          <ConnectionSheet
+            organizationId={organizationId}
+            connectionId={manage.selected}
+            agents={agents}
+            webhookUrl={WEBHOOK_URL}
+            onClose={manage.close}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function EmptyWhatsApp({ connectHref }: { connectHref: string }) {
+  const { t } = useTranslation("dashboard");
+  return (
+    <div className="flex flex-col gap-4 rounded-lg border border-dashed p-4">
+      <div className="flex flex-col gap-1">
+        <h3 className="font-semibold">{t("channels.whatsapp.emptyTitle")}</h3>
+        <p className="text-muted-foreground text-sm">
+          {t("channels.whatsapp.emptyBody")}
+        </p>
+      </div>
+      <ul className="flex flex-col gap-3 text-sm">
+        <li className="flex flex-col gap-0.5">
+          <span className="font-medium">
+            {t("channels.whatsapp.waySandboxTitle")}
+          </span>
+          <span className="text-muted-foreground">
+            {t("channels.whatsapp.waySandboxBody")}
+          </span>
+        </li>
+        <li className="flex flex-col gap-0.5">
+          <span className="font-medium">
+            {t("channels.whatsapp.wayLiveTitle")}
+          </span>
+          <span className="text-muted-foreground">
+            {t("channels.whatsapp.wayLiveBody")}
+          </span>
+        </li>
+      </ul>
+      <div>
+        <Link
+          href={connectHref}
+          scroll={false}
+          className={buttonVariants({ size: "sm" })}
+        >
+          <Icons.Plus aria-hidden="true" />
+          {t("channels.whatsapp.connect")}
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function ConnectionRow({
+  connection,
+  agentName,
+  agentHref,
+  manageHref,
+}: {
+  connection: Connection;
+  agentName: string | undefined;
+  agentHref: string;
+  manageHref: string;
+}) {
+  const { t, i18n } = useTranslation("dashboard");
+  const label = connection.displayPhoneNumber ?? connection.phoneNumberId;
+  return (
+    <li className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <bdi dir="ltr" className="font-medium">
+            {label}
+          </bdi>
+          <ModeBadge sandbox={connection.sandbox} />
+          <StatusBadge status={connection.status} />
+        </div>
+        <p className="text-muted-foreground text-sm">
+          {t("channels.whatsapp.routedTo")}{" "}
+          <Link href={agentHref} className="text-foreground underline">
+            {agentName ?? t("channels.whatsapp.unknownAgent")}
+          </Link>
+          {" · "}
+          {t("channels.whatsapp.added", {
+            time: formatRelativeTime(connection.createdAt, i18n.language),
+          })}
+        </p>
+      </div>
+      <Link
+        href={manageHref}
+        scroll={false}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+        aria-label={t("channels.whatsapp.manageFor", { name: label })}
+      >
+        {t("channels.whatsapp.manage")}
+      </Link>
+    </li>
+  );
+}
