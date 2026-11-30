@@ -11,7 +11,7 @@ import { OG_IMAGE_SIZE } from "~/lib/seo";
  * brand tokens from docs/BRAND.md (paper, ink, teal) in sRGB.
  *
  * English is drawn by ImageResponse (Satori). Arabic is a committed PNG
- * rendered in a real browser (`pnpm og:ar` / scripts/generate-og-ar.mjs):
+ * rendered in a real browser (`node scripts/generate-og-ar.mjs`):
  * Satori joins Arabic letters but orders the words wrongly, and a broken
  * Arabic card is worse than a static one.
  */
