@@ -41,6 +41,13 @@ import {
   verifyVisitorToken,
 } from "../chat/service";
 import {
+  serializePublicAttachment,
+  serializePublicConversationRead,
+  serializePublicLead,
+  serializePublicMessageFeedback,
+  toPublicChatResponse,
+} from "./public-serializers";
+import {
   issueVisitorToken,
   shouldRefreshVisitorToken,
   verifyIssuedVisitorToken,
@@ -519,19 +526,10 @@ export const widgetRouter = new Hono()
       afterMessageId: afterMessageId ?? undefined,
     });
 
-    return c.json({
-      conversationId: conv.id,
-      status: conv.status,
-      // The visitor's own satisfaction answer, so a reload shows it selected.
-      csat: conv.csatRating ?? null,
-      // Visitors get `replyTo` (the turn a reply answers), never the raw
-      // metadata (directive outcomes, delivery errors are internal).
-      messages: messages.map(({ metadata, ...rest }) => ({
-        ...rest,
-        replyTo:
-          typeof metadata?.replyTo === "string" ? metadata.replyTo : null,
-      })),
-    });
+    // Allowlisted fields only: no staff ids, token counts or raw metadata.
+    return c.json(
+      serializePublicConversationRead({ conversation: conv, messages }),
+    );
   })
   .post(
     "/:agentId/chat/stream",
@@ -577,7 +575,7 @@ export const widgetRouter = new Hono()
       const rateLimitHeaders = mergeRateLimitHeaders(ipHeaders, sessionHeaders);
 
       let visitorMessageId: string | undefined;
-      const response = await executeGroundedChatTurn({
+      const turnResponse = await executeGroundedChatTurn({
         foundAgent: found,
         workspaceId: found.workspaceId,
         visitorId: body.visitorId ?? "",
@@ -594,6 +592,8 @@ export const widgetRouter = new Hono()
           visitorMessageId = id;
         },
       });
+      // Text parts only: reasoning, tool and metadata parts stay server-side.
+      const response = toPublicChatResponse(turnResponse);
 
       for (const [header, value] of Object.entries(rateLimitHeaders)) {
         response.headers.set(header, value);
@@ -637,7 +637,10 @@ export const widgetRouter = new Hono()
       c.header(header, value);
     }
 
-    return c.json(result, 201);
+    return c.json(
+      { attachment: serializePublicAttachment(result.attachment) },
+      201,
+    );
   })
   .post(
     "/:agentId/conversations/:conversationId/escalate",
@@ -797,7 +800,17 @@ export const widgetRouter = new Hono()
         c.header(header, value);
       }
 
-      return c.json({ lead: savedLead }, isUpdate ? 200 : 201);
+      if (!savedLead) {
+        throw new HttpException(HttpStatusCode.INTERNAL_SERVER_ERROR, {
+          code: "error.general",
+          message: "Lead was not saved",
+        });
+      }
+
+      return c.json(
+        { lead: serializePublicLead(savedLead) },
+        isUpdate ? 200 : 201,
+      );
     },
   )
   .post(
@@ -875,6 +888,13 @@ export const widgetRouter = new Hono()
         c.header(header, value);
       }
 
-      return c.json({ feedback: saved }, 200);
+      if (!saved) {
+        throw new HttpException(HttpStatusCode.INTERNAL_SERVER_ERROR, {
+          code: "error.general",
+          message: "Feedback was not saved",
+        });
+      }
+
+      return c.json({ feedback: serializePublicMessageFeedback(saved) }, 200);
     },
   );

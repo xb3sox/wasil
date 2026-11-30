@@ -1,0 +1,406 @@
+/**
+ * Issue #236: the public widget / hosted chat endpoints send an explicit
+ * allowlist of fields. No staff user id (`senderRef`), token counts,
+ * latency, delivery state, raw metadata or model reasoning reaches a visitor.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as z from "zod";
+
+import { auth } from "@workspace/auth/server";
+import { eq, inArray } from "@workspace/db";
+import {
+  agent,
+  allowedDomain,
+  conversation,
+  message,
+  messageSource,
+  organization,
+  user,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+
+import { appRouter } from "../index";
+import {
+  filterPublicChatStream,
+  serializePublicAttachment,
+  serializePublicMessage,
+} from "../modules/widget/public-serializers";
+import { issueVisitorToken } from "../modules/widget/visitor-token";
+
+const ORIGIN = "http://localhost:3000";
+const SITE = "https://shop.fields-example.com";
+const PASSWORD = "TestPassword123!";
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+
+const MESSAGE_KEYS = [
+  "content",
+  "createdAt",
+  "id",
+  "replyTo",
+  "senderType",
+  "sources",
+].sort();
+const SOURCE_KEYS = [
+  "citationIndex",
+  "id",
+  "pageNumber",
+  "quotedContent",
+  "similarityScore",
+  "sourceName",
+].sort();
+
+const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s));
+
+const keysOf = (value: unknown) =>
+  Object.keys(z.record(z.string(), z.unknown()).parse(value)).sort();
+
+async function filterSse(chunks: string[]): Promise<string> {
+  const encoder = new TextEncoder();
+  const source = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+  return new Response(filterPublicChatStream(source)).text();
+}
+
+describe("public serializers", () => {
+  it("a message keeps only allowlisted fields, nested ones included", () => {
+    const out = serializePublicMessage({
+      id: "msg_1",
+      conversationId: "conv_1",
+      senderType: "human",
+      senderRef: "staff_user_1",
+      content: "Hello",
+      deliveryStatus: "sent",
+      providerMessageId: "wamid.1",
+      metadata: { replyTo: "msg_0", deliveryError: "internal" },
+      isRefusal: false,
+      promptTokens: 12,
+      completionTokens: 34,
+      latencyMs: 56,
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      sources: [
+        {
+          id: "src_1",
+          citationIndex: 1,
+          quotedContent: "Quoted",
+          similarityScore: 0.9,
+          sourceName: "FAQ",
+          pageNumber: null,
+        },
+      ],
+      attachments: [
+        {
+          id: "att_1",
+          filename: "photo.png",
+          mimeType: "image/png",
+          sizeBytes: 10,
+          visionSummary: "internal model summary",
+          forwardedToChatwootAt: new Date(),
+          downloadUrl: "https://files.example.com/photo.png",
+        },
+      ],
+    });
+
+    expect(keysOf(out)).toEqual(MESSAGE_KEYS);
+    expect(keysOf(out.sources[0])).toEqual(SOURCE_KEYS);
+    expect(out.replyTo).toBe("msg_0");
+    const json = JSON.stringify(out);
+    expect(json).not.toContain("staff_user_1");
+    expect(json).not.toContain("internal");
+  });
+
+  it("an upload echoes no hash, model summary or forwarding state", () => {
+    const stored = {
+      id: "att_1",
+      conversationId: "conv_1",
+      messageId: null,
+      filename: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 10,
+      sha256: "abc",
+      visionSummary: "internal model summary",
+      forwardedToChatwootAt: null,
+      downloadUrl: "https://files.example.com/photo.png",
+      createdAt: new Date(),
+    };
+    const out = serializePublicAttachment(stored);
+    expect(keysOf(out)).toEqual(
+      [
+        "createdAt",
+        "downloadUrl",
+        "filename",
+        "id",
+        "messageId",
+        "mimeType",
+        "sizeBytes",
+      ].sort(),
+    );
+  });
+
+  it("the chat stream keeps text frames and drops internal ones, across chunk splits", async () => {
+    const frames = [
+      { type: "start", messageId: "m1", messageMetadata: { cost: 1 } },
+      { type: "start-step" },
+      { type: "reasoning-start", id: "r1" },
+      { type: "reasoning-delta", id: "r1", delta: "SECRET-THOUGHT" },
+      { type: "reasoning-end", id: "r1" },
+      { type: "source-url", sourceId: "s", url: "https://internal" },
+      {
+        type: "tool-input-available",
+        toolCallId: "t",
+        toolName: "x",
+        input: {},
+      },
+      { type: "text-start", id: "t1", providerMetadata: { p: "SECRET-META" } },
+      { type: "text-delta", id: "t1", delta: "Hello" },
+      { type: "text-end", id: "t1" },
+      { type: "message-metadata", messageMetadata: { tokens: 99 } },
+      { type: "finish-step" },
+      { type: "finish", finishReason: "stop", messageMetadata: { t: 1 } },
+    ];
+    const sse = `${frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("")}data: [DONE]\n\n`;
+    // Split mid-frame to prove events are buffered, not parsed per chunk.
+    const out = await filterSse([
+      sse.slice(0, 37),
+      sse.slice(37, 300),
+      sse.slice(300),
+    ]);
+
+    const kept = out
+      .split("\n\n")
+      .filter(Boolean)
+      .map((event) => event.replace(/^data: /, ""));
+    expect(kept).toEqual([
+      JSON.stringify({ type: "start", messageId: "m1" }),
+      JSON.stringify({ type: "start-step" }),
+      JSON.stringify({ type: "text-start", id: "t1" }),
+      JSON.stringify({ type: "text-delta", id: "t1", delta: "Hello" }),
+      JSON.stringify({ type: "text-end", id: "t1" }),
+      JSON.stringify({ type: "finish-step" }),
+      JSON.stringify({ type: "finish", finishReason: "stop" }),
+      "[DONE]",
+    ]);
+  });
+});
+
+describe("public widget endpoints return allowlisted fields only", () => {
+  let workspaceId = "";
+  let agentId = "";
+  let conversationId = "";
+  let staffUserId = "";
+  let agentMessageId = "";
+  const visitorId = `vis_fields${RUN_ID}`;
+  const createdOrgIds: string[] = [];
+  const createdUserIds: string[] = [];
+
+  const token = () =>
+    issueVisitorToken({ workspaceId, agentId, conversationId }, visitorId);
+
+  const call = (path: string, body?: unknown) =>
+    appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/conversations/${conversationId}${path}`,
+      {
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: SITE,
+          "x-visitor-token": token(),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      },
+    );
+
+  beforeAll(async () => {
+    const email = `fields-${RUN_ID}@example.com`;
+    const signUp = await auth.api.signUpEmail({
+      body: { email, password: PASSWORD, name: "Fields Owner" },
+    });
+    staffUserId = signUp.user.id;
+    createdUserIds.push(staffUserId);
+    await db
+      .update(user)
+      .set({ emailVerified: true })
+      .where(eq(user.id, staffUserId));
+    const signIn = await appRouter.request(`${ORIGIN}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN },
+      body: JSON.stringify({ email, password: PASSWORD }),
+    });
+    const cookie = signIn.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+    const org = await auth.api.createOrganization({
+      body: {
+        name: `Fields Org ${RUN_ID}`,
+        slug: `fields-${RUN_ID}`,
+        userId: staffUserId,
+      },
+    });
+    if (!org) throw new Error("Failed to create test organization");
+    workspaceId = org.id;
+    createdOrgIds.push(org.id);
+
+    const res = await appRouter.request(
+      `${ORIGIN}/api/organizations/${workspaceId}/agents`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN, cookie },
+        body: JSON.stringify({
+          name: "Fields Bot",
+          slug: `fields-bot-${RUN_ID}`,
+          systemPrompt: "Answer from verified sources only.",
+        }),
+      },
+    );
+    if (res.status !== 201) throw new Error(`agent create ${res.status}`);
+    agentId = z
+      .object({ agent: z.object({ id: z.string() }) })
+      .parse(await res.json()).agent.id;
+    await db
+      .update(agent)
+      .set({ status: "active" })
+      .where(eq(agent.id, agentId));
+    await db
+      .insert(allowedDomain)
+      .values({ agentId, domain: new URL(SITE).host });
+
+    const [conv] = await db
+      .insert(conversation)
+      .values({
+        workspaceId,
+        agentId,
+        visitorId,
+        channel: "widget",
+        status: "human_handling",
+        assignedUserId: staffUserId,
+      })
+      .returning({ id: conversation.id });
+    if (!conv) throw new Error("conversation insert failed");
+    conversationId = conv.id;
+
+    const [visitorMsg] = await db
+      .insert(message)
+      .values({
+        conversationId,
+        senderType: "visitor",
+        content: "Where is my order?",
+        createdAt: at(1),
+      })
+      .returning({ id: message.id });
+    const [agentMsg] = await db
+      .insert(message)
+      .values({
+        conversationId,
+        senderType: "agent",
+        content: "Let me check.",
+        promptTokens: 321,
+        completionTokens: 45,
+        latencyMs: 678,
+        metadata: { replyTo: visitorMsg?.id, directive: "internal" },
+        createdAt: at(2),
+      })
+      .returning({ id: message.id });
+    agentMessageId = agentMsg?.id ?? "";
+    await db.insert(messageSource).values({
+      messageId: agentMessageId,
+      quotedContent: "Orders ship in 2 days.",
+      similarityScore: 0.8,
+      citationIndex: 1,
+    });
+    await db.insert(message).values([
+      {
+        conversationId,
+        senderType: "human",
+        senderRef: staffUserId,
+        content: "I am on it.",
+        createdAt: at(3),
+      },
+      {
+        conversationId,
+        senderType: "note",
+        senderRef: staffUserId,
+        content: "Internal: VIP customer",
+        createdAt: at(4),
+      },
+    ]);
+  }, 30_000);
+
+  afterAll(async () => {
+    if (createdOrgIds.length > 0) {
+      await db
+        .delete(organization)
+        .where(inArray(organization.id, createdOrgIds));
+    }
+    if (createdUserIds.length > 0) {
+      await db.delete(user).where(inArray(user.id, createdUserIds));
+    }
+  }, 30_000);
+
+  it("the messages read (widget and hosted chat) has the exact key set", async () => {
+    const res = await call("/messages");
+    expect(res.status).toBe(200);
+    const raw = await res.text();
+    const body = z
+      .object({
+        messages: z.array(
+          z.object({
+            senderType: z.string(),
+            replyTo: z.string().nullable(),
+            sources: z.array(z.unknown()),
+          }),
+        ),
+      })
+      .parse(JSON.parse(raw));
+
+    expect(keysOf(JSON.parse(raw))).toEqual(
+      ["conversationId", "csat", "messages", "status"].sort(),
+    );
+    expect(body.messages.map((m) => m.senderType)).toEqual([
+      "visitor",
+      "agent",
+      "human",
+    ]);
+    const rawMessages = z
+      .object({ messages: z.array(z.unknown()) })
+      .parse(JSON.parse(raw)).messages;
+    for (const m of rawMessages) {
+      expect(keysOf(m)).toEqual(MESSAGE_KEYS);
+    }
+    const reply = body.messages[1];
+    expect(reply?.replyTo).toEqual(expect.any(String));
+    expect(keysOf(reply?.sources[0])).toEqual(SOURCE_KEYS);
+
+    expect(raw).not.toContain(staffUserId);
+    expect(raw).not.toContain("Internal: VIP customer");
+    expect(raw).not.toContain("internal");
+  });
+
+  it("the message feedback write echoes only the visitor's answer", async () => {
+    const res = await call(`/messages/${agentMessageId}/feedback`, {
+      rating: "up",
+    });
+    expect(res.status).toBe(200);
+    const body = z.object({ feedback: z.unknown() }).parse(await res.json());
+    expect(keysOf(body.feedback)).toEqual(
+      ["comment", "messageId", "rating"].sort(),
+    );
+  });
+
+  it("the lead write echoes only what the visitor submitted", async () => {
+    const res = await call("/leads", {
+      email: `buyer-${RUN_ID}@example.com`,
+      name: "Buyer",
+    });
+    expect(res.status).toBe(201);
+    const raw = await res.text();
+    const body = z.object({ lead: z.unknown() }).parse(JSON.parse(raw));
+    expect(keysOf(body.lead)).toEqual(
+      ["company", "email", "id", "name", "phone"].sort(),
+    );
+    expect(raw).not.toContain(workspaceId);
+  });
+});
