@@ -86,6 +86,17 @@ export const workspaceAbuseConfig = pgTable("workspace_abuse_config", {
     .$onUpdate(() => /* @__PURE__ */ new Date()),
 });
 
+/**
+ * How the metered call ended: `completed` carries the provider's usage;
+ * `aborted` (visitor disconnect, takeover, timeout) and `errored` carry an
+ * estimate, since the provider bills the tokens it already processed.
+ */
+export const aiCostStatusEnum = pgEnum("ai_cost_status", [
+  "completed",
+  "aborted",
+  "errored",
+]);
+
 export const aiCostEvent = pgTable(
   "ai_cost_event",
   {
@@ -98,6 +109,7 @@ export const aiCostEvent = pgTable(
     promptTokens: integer().notNull(),
     completionTokens: integer().notNull(),
     estimatedCostUsd: numeric({ precision: 10, scale: 6 }).notNull(),
+    status: aiCostStatusEnum().notNull().default("completed"),
     createdAt: timestamp().notNull().defaultNow(),
   },
   (t) => [

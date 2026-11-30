@@ -27,7 +27,12 @@ const textPart = (id: string, ...texts: string[]) => [
   ...texts.map((text) => ({ type: "text-delta", id, text })),
   { type: "text-end", id },
 ];
-const end = [{ type: "finish-step" }, { type: "finish" }];
+// A normal, completed generation end (see `generationOutcome`).
+const USAGE = { inputTokens: 10, outputTokens: 5 };
+const end = [
+  { type: "finish-step", finishReason: "stop", usage: USAGE },
+  { type: "finish", finishReason: "stop", totalUsage: USAGE },
+];
 
 function ground(
   directive: string,
