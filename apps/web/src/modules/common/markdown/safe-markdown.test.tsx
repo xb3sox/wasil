@@ -136,6 +136,18 @@ describe.each([
 });
 
 describe("SafeMarkdown saved messages", () => {
+  it("keeps single line breaks and leaves code untouched", () => {
+    const { host } = renderAs(
+      "Pickup: Gate 2\nHours: 9-5\n\n```\na\nb\n```",
+      false,
+    );
+    const p = host.querySelector("p");
+    expect(p?.querySelectorAll("br")).toHaveLength(1);
+    expect(p?.textContent).toBe("Pickup: Gate 2\nHours: 9-5");
+    expect(host.querySelector("pre br, code br")).toBeNull();
+    expect(host.querySelector("pre")?.textContent).toContain("ab");
+  });
+
   it("keeps every character of a saved reply", () => {
     const { host } = renderAs("Loading <img src=example.png", false);
     expect(host.textContent).toContain("Loading <img src=example.png");

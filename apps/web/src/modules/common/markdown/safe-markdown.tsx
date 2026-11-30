@@ -8,7 +8,7 @@ import {
 
 import { cn } from "@workspace/ui";
 
-import { remarkHtmlAsText, safeHref } from "./policy";
+import { remarkHtmlAsText, remarkSoftBreaks, safeHref } from "./policy";
 
 import type { ComponentProps } from "react";
 import type { Components, StreamdownProps } from "streamdown";
@@ -39,6 +39,7 @@ const REHYPE_PLUGINS: PluginList = [
 const REMARK_PLUGINS: PluginList = [
   ...Object.values(defaultRemarkPlugins),
   remarkHtmlAsText,
+  remarkSoftBreaks,
 ] as PluginList;
 
 function SafeLink({

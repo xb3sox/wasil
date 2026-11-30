@@ -36,6 +36,33 @@ const htmlToText = (node: MdastNode) => {
   node.children?.forEach(htmlToText);
 };
 
+const softBreaks = (node: MdastNode) => {
+  if (!node.children) return;
+  node.children = node.children.flatMap((child) => {
+    if (child.type !== "text" || !child.value?.includes("\n")) {
+      softBreaks(child);
+      return [child];
+    }
+    return child.value
+      .split("\n")
+      .flatMap((value, i) =>
+        i === 0
+          ? [{ type: "text", value }]
+          : [{ type: "break" }, { type: "text", value }],
+      );
+  });
+};
+
+/**
+ * Remark plugin: a single newline is a line break, as replies are written
+ * (and as WhatsApp shows them). Code keeps its own node types and is untouched.
+ */
+export function remarkSoftBreaks() {
+  return (tree: MdastNode) => {
+    softBreaks(tree);
+  };
+}
+
 /** Remark plugin: raw HTML (block or inline) becomes a text node, so it shows as typed. */
 export function remarkHtmlAsText() {
   return (tree: MdastNode) => {
