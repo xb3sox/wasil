@@ -29,7 +29,12 @@ import type {
   StreamGenerationInput,
   StreamGenerationOutput,
 } from "../core/contracts";
-import type { LanguageModel, StreamTextTransform, ToolSet } from "ai";
+import type {
+  FinishReason,
+  LanguageModel,
+  StreamTextTransform,
+  ToolSet,
+} from "ai";
 
 const MODEL_PRICING_PER_1M: Record<
   string,
@@ -110,11 +115,56 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
+/** Finish reasons of a generation that ended normally. */
+const COMPLETED_FINISH_REASONS: ReadonlySet<FinishReason> =
+  new Set<FinishReason>(["stop", "length", "content-filter", "tool-calls"]);
+
+/**
+ * The one decision on how a generation ended (issue #38). It is
+ * `completed` only without any error part, with a normal finish reason and
+ * with the provider's usage; anything else (error part, reason error /
+ * other, a stream that ended without usage) is `errored`. Directive
+ * acknowledgement, directive side effects, reply storage and the cost
+ * status all follow it.
+ */
+export function generationOutcome(input: {
+  failed: boolean;
+  finishReason?: FinishReason;
+  usage?: { inputTokens?: number; outputTokens?: number };
+}): "completed" | "errored" {
+  if (input.failed) return "errored";
+  if (!input.finishReason || !COMPLETED_FINISH_REASONS.has(input.finishReason))
+    return "errored";
+  if (
+    input.usage?.inputTokens === undefined ||
+    input.usage.outputTokens === undefined
+  ) {
+    return "errored";
+  }
+  return "completed";
+}
+
+/**
+ * Longest a stream waits for a pending usage write before it ends: the
+ * write itself carries on (under waitUntil), the visitor is not held.
+ */
+export const METERING_WAIT_MS = 3000;
+
+function waitAtMost(task: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    task,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Passes `stream` through, reporting a read error (`onError`) or a consumer
- * cancel (`onCancel`). The stream ends (closes or errors) only after
- * `beforeEnd` settles, so a consumer that reads to the end also waits for
- * pending usage writes.
+ * cancel (`onCancel`). The stream ends (closes or errors) after `beforeEnd`
+ * settles, or after METERING_WAIT_MS at most, so a consumer that reads to
+ * the end also waits for a pending usage write without hanging on it.
  */
 function watchStream<T>(
   stream: ReadableStream<T>,
@@ -132,12 +182,12 @@ function watchStream<T>(
         result = await reader.read();
       } catch (error) {
         handlers.onError();
-        await handlers.beforeEnd();
+        await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
         controller.error(error);
         return;
       }
       if (result.done) {
-        await handlers.beforeEnd();
+        await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
         controller.close();
       } else {
         controller.enqueue(result.value);
@@ -169,7 +219,10 @@ function watchStream<T>(
  *     as its own text part instead of the held text; null sends the held text.
  *   - Readable text already streamed (an unheld turn): the resolver may still
  *     return a text to append (the appointment acknowledgement).
- *   - An aborted stream (no step end) gets nothing more.
+ *   - An aborted stream (no step end) gets nothing more, nor does a failed
+ *     one (`generationOutcome` not completed): no acknowledgement, no held
+ *     text, since its directives are never applied.
+ * - `failure` is shared with the gateway: an error part marks it.
  */
 export function createDirectiveStreamTransform(
   onRawText: (text: string) => void,
@@ -177,9 +230,15 @@ export function createDirectiveStreamTransform(
     resolveReply?: (rawModelText: string, streamed: boolean) => string | null;
     holdUntilEnd?: boolean;
     onVisibleText?: (text: string) => void;
+    failure?: { failed: boolean };
   } = {},
 ): StreamTextTransform<ToolSet> {
-  const { resolveReply, holdUntilEnd = false, onVisibleText } = options;
+  const {
+    resolveReply,
+    holdUntilEnd = false,
+    onVisibleText,
+    failure = { failed: false },
+  } = options;
   return () => {
     const scrubber = createDirectiveScrubber();
     let raw = "";
@@ -204,6 +263,7 @@ export function createDirectiveStreamTransform(
     };
     return new TransformStream({
       transform(part, controller) {
+        if (part.type === "error") failure.failed = true;
         if (part.type === "text-delta") {
           raw += part.text;
           onRawText(raw);
@@ -234,12 +294,17 @@ export function createDirectiveStreamTransform(
           settled = true;
           const streamed = released;
           released = true;
-          // A failed generation (finish reason error) gets no acknowledgement:
-          // its directives are never applied.
-          const decided =
-            part.finishReason === "error"
-              ? null
-              : (resolveReply?.(raw, streamed) ?? null);
+          const outcome = generationOutcome({
+            failed: failure.failed,
+            finishReason: part.finishReason,
+            usage: part.type === "finish-step" ? part.usage : part.totalUsage,
+          });
+          if (outcome !== "completed") {
+            held = "";
+            controller.enqueue(part);
+            return;
+          }
+          const decided = resolveReply?.(raw, streamed) ?? null;
           const text = streamed
             ? decided && `${shown.endsWith("\n") ? "\n" : "\n\n"}${decided}`
             : (decided ?? held);
@@ -310,7 +375,7 @@ export function createVercelModelGateway(
       let settled = false;
       const settle = async (
         status: "completed" | "aborted" | "errored",
-        usage?: { promptTokens: number; completionTokens: number },
+        usage?: { promptTokens?: number; completionTokens?: number },
       ) => {
         if (settled) return;
         settled = true;
@@ -360,7 +425,7 @@ export function createVercelModelGateway(
       let incompleteWrite: Promise<void> = Promise.resolve();
       const settleIncomplete = (
         status: "aborted" | "errored",
-        usage?: { promptTokens: number; completionTokens: number },
+        usage?: { promptTokens?: number; completionTokens?: number },
       ) => {
         if (settled) return incompleteWrite;
         incompleteWrite = settle(status, usage).catch((error: unknown) => {
@@ -369,6 +434,9 @@ export function createVercelModelGateway(
         input.waitUntil?.(incompleteWrite);
         return incompleteWrite;
       };
+
+      // Shared with the stream transform: one outcome for the generation.
+      const failure = { failed: false };
 
       const result = streamText({
         model: resolveModel(parsed.model),
@@ -387,6 +455,7 @@ export function createVercelModelGateway(
             onVisibleText: (text) => {
               visibleText = text;
             },
+            failure,
           },
         ),
         onChunk: () => {
@@ -398,12 +467,19 @@ export function createVercelModelGateway(
         // directives) is what onFinish hands to the caller to parse.
         onFinish: async ({ usage, finishReason }) => {
           const reported = {
-            promptTokens: usage.inputTokens ?? 0,
-            completionTokens: usage.outputTokens ?? 0,
+            promptTokens: usage.inputTokens,
+            completionTokens: usage.outputTokens,
           };
-          // A provider can end on an error without an error part: metered
-          // as errored, and the (failed) output is never stored or acted on.
-          if (finishReason === "error") {
+          // Not completed (error part, reason error / other, no usage):
+          // metered as errored (missing usage estimated); the output is
+          // never stored or acted on.
+          if (
+            generationOutcome({
+              failed: failure.failed,
+              finishReason,
+              usage,
+            }) !== "completed"
+          ) {
             await settleIncomplete("errored", reported);
             return;
           }
@@ -412,6 +488,7 @@ export function createVercelModelGateway(
         onAbort: () => settleIncomplete("aborted"),
         // An error part; onFinish may follow, but the turn is settled here.
         onError: ({ error }) => {
+          failure.failed = true;
           logger.warn({ error }, "Chat generation failed");
           void settleIncomplete("errored");
         },

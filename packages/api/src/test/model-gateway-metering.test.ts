@@ -21,6 +21,7 @@ import { db } from "@workspace/db/server";
 
 import {
   createVercelModelGateway,
+  METERING_WAIT_MS,
   REWRITE_TIMEOUT_MS,
   rewriteMultiTurnQuery,
 } from "../modules/chat/model-gateway";
@@ -64,9 +65,13 @@ const USAGE = {
 /**
  * Streams "w0 w1 ... w5" one delta every 20ms, honouring the abort signal.
  * `fail`: "throw" errors the provider stream at delta 2; "part" sends an
- * error part there and ends the stream.
+ * error part there and ends the stream; "error-then-stop" sends an error
+ * part there and still finishes with reason stop; "truncated" ends after
+ * the text with no finish chunk; "finish-error" finishes with reason error.
  */
-function slowModel(fail?: "throw" | "part" | "finish-error") {
+function slowModel(
+  fail?: "throw" | "part" | "finish-error" | "error-then-stop" | "truncated",
+) {
   return new MockLanguageModelV4({
     doStream: async ({ abortSignal }) => {
       spy.lastSignal = abortSignal;
@@ -89,6 +94,9 @@ function slowModel(fail?: "throw" | "part" | "finish-error") {
               }
               return;
             }
+            if (fail === "error-then-stop" && i === 2) {
+              controller.enqueue({ type: "error", error: new Error("bad") });
+            }
             if (i < 6) {
               controller.enqueue({
                 type: "text-delta",
@@ -99,6 +107,10 @@ function slowModel(fail?: "throw" | "part" | "finish-error") {
               return;
             }
             controller.enqueue({ type: "text-end", id: "t" });
+            if (fail === "truncated") {
+              controller.close();
+              return;
+            }
             controller.enqueue({
               type: "finish",
               finishReason: {
@@ -415,6 +427,48 @@ describe("live gateway settles and meters every exit path", () => {
       expect(body.text.includes("ACK_APPOINTMENT_RECEIVED")).toBe(acknowledged);
     },
   );
+
+  it.each(["error-then-stop", "truncated", "finish-error"] as const)(
+    "one outcome (%s): errored, estimated usage, nothing stored, no acknowledgement",
+    async (kind) => {
+      const onFinish = vi.fn<OnFinish>(async () => {});
+      const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+      const out = await createVercelModelGateway(() =>
+        slowModel(kind),
+      ).streamText(
+        baseInput({
+          onFinish,
+          onIncomplete,
+          resolveReply: () => "ACK_APPOINTMENT_RECEIVED",
+          holdReplyUntilEnd: true,
+        }),
+      );
+      const body = await drain(out.toUIMessageStreamResponse());
+      await withTimeout(out.getMetrics());
+      expect(body.text).not.toContain("ACK_APPOINTMENT_RECEIVED");
+      expect(onFinish).not.toHaveBeenCalled();
+      expect(onIncomplete).toHaveBeenCalledTimes(1);
+      const usage = onIncomplete.mock.calls[0]![0];
+      expect(usage.status).toBe("errored");
+      expect(usage.promptTokens).toBeGreaterThan(0);
+      expect(usage.completionTokens).toBeGreaterThan(0);
+    },
+  );
+
+  it("a usage write that never settles does not hold the response open", async () => {
+    const out = await createVercelModelGateway(() =>
+      slowModel("throw"),
+    ).streamText(
+      baseInput({ onIncomplete: () => new Promise<void>(() => {}) }),
+    );
+    const started = Date.now();
+    const body = await withTimeout(
+      drain(out.toUIMessageStreamResponse()),
+      METERING_WAIT_MS + 3000,
+    );
+    expect(body.error).toBeDefined();
+    expect(Date.now() - started).toBeLessThan(METERING_WAIT_MS + 2000);
+  }, 15_000);
 
   it("a failing onFinish still settles getMetrics", async () => {
     const out = await createVercelModelGateway(() => slowModel()).streamText(
