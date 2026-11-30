@@ -362,8 +362,10 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         res.status === 401 &&
         window.sessionStorage.getItem(tokenStorageKey) === visitorToken
       ) {
-        // Expired or pre-rotation token: the next message starts a new conversation.
+        // Expired or pre-rotation token: the next message starts a new
+        // conversation, so this is not shown as an error.
         clearSession();
+        return;
       }
       if (!res.ok) {
         setEscalateError(t("agents.escalateError"));
