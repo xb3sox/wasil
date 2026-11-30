@@ -1,12 +1,18 @@
-import { getActivePlan, getPlanEntitlements } from "@workspace/billing";
+import {
+  BillingPlan,
+  getActivePlan,
+  getPlanEntitlements,
+  isSubscriptionActive,
+} from "@workspace/billing";
 import { getCustomersWithPurchasesByReferenceId } from "@workspace/billing/server";
-import { and, eq, gte, sql } from "@workspace/db";
+import { and, eq, gte, inArray, sql } from "@workspace/db";
 import {
   agent,
   conversation,
   dataSource,
   message,
   messageAttachment,
+  paymentAttempt,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
@@ -25,7 +31,73 @@ export async function resolveWorkspaceEntitlements(workspaceId: string) {
   const customers = await getCustomersWithPurchasesByReferenceId(workspaceId);
   const plan = getActivePlan(customers);
   const limits = getPlanEntitlements(plan);
-  return { plan, limits };
+  return { plan, limits, customers };
+}
+
+/**
+ * What the billing screen tells the workspace about its paid period:
+ * `active` (paid period running), `expired` (it ended on time), `refunded`
+ * (a refund or void of its payment ended it early) or `none` (never paid).
+ * Translated notice copy: `billing:notice.<status>` with `{{date}}`.
+ * When it is not `active`, the free limits apply already; nothing is deleted.
+ */
+export type BillingStatus = "active" | "expired" | "refunded" | "none";
+
+export interface WorkspaceBillingStatus {
+  status: BillingStatus;
+  /** ISO end of the current (or last) paid period, if it has one. */
+  periodEndsAt: string | null;
+}
+
+type CustomerPurchases = Awaited<
+  ReturnType<typeof getCustomersWithPurchasesByReferenceId>
+>;
+
+export async function resolveBillingStatus(
+  customers: CustomerPurchases,
+  plan: string,
+): Promise<WorkspaceBillingStatus> {
+  const subscriptions = customers.flatMap((c) => c.subscriptions);
+  const latestEnd = (rows: typeof subscriptions) =>
+    rows.reduce<(typeof subscriptions)[number] | null>(
+      (latest, row) =>
+        !latest || row.periodEndsAt > latest.periodEndsAt ? row : latest,
+      null,
+    );
+
+  const current = latestEnd(subscriptions.filter(isSubscriptionActive));
+  if (current) {
+    return {
+      status: "active",
+      periodEndsAt: current.periodEndsAt.toISOString(),
+    };
+  }
+  // A paid plan with no running subscription is a one-time purchase.
+  if (plan !== BillingPlan.FREE) {
+    return { status: "active", periodEndsAt: null };
+  }
+
+  const last = latestEnd(subscriptions);
+  if (!last) {
+    const refundedOrder = customers
+      .flatMap((c) => c.orders)
+      .some((o) => o.status === "refunded");
+    return { status: refundedOrder ? "refunded" : "none", periodEndsAt: null };
+  }
+  const [endedByRefund] = await db
+    .select({ id: paymentAttempt.id })
+    .from(paymentAttempt)
+    .where(
+      and(
+        eq(paymentAttempt.subscriptionId, last.id),
+        inArray(paymentAttempt.status, ["refunded", "voided"]),
+      ),
+    )
+    .limit(1);
+  return {
+    status: endedByRefund ? "refunded" : "expired",
+    periodEndsAt: last.periodEndsAt.toISOString(),
+  };
 }
 
 /**
