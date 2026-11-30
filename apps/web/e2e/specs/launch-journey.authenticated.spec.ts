@@ -58,6 +58,8 @@ const STAFF_REPLY = {
 
 const RAW_KEY = rawKeyPattern();
 
+const noop = (): void => undefined;
+
 type Locale = "ar" | "en";
 
 /**
@@ -323,17 +325,27 @@ for (const locale of ["ar", "en"] as const) {
       );
       const input = chat.getByRole("textbox", { name: w.input });
       await input.fill(knowledge.question);
+      // The stored history (ids, citations) is held back until the
+      // streamed answer is on screen, so the answer must come from the
+      // stream, not from a later history read.
+      let releaseHistory: () => void = noop;
+      const historyGate = new Promise<void>((resolve) => {
+        releaseHistory = resolve;
+      });
+      const history = `**/api/widget/${agentId}/conversations/*/messages*`;
+      await v.route(history, async (route) => {
+        await historyGate;
+        await route.continue();
+      });
       const streamed = v.waitForResponse((res) =>
         res.url().endsWith(`/api/widget/${agentId}/chat/stream`),
       );
       await input.press("Enter");
       const stream = await streamed;
       expect(stream.status()).toBe(200);
-      // The answer arrives in the stream itself, which completes (not only
-      // later from the stored history).
       // (The browser decodes this charset-less event stream as Latin-1, so
-      // the Arabic words are compared in the widget below; the stream must
-      // carry a cited answer and finish.)
+      // the Arabic words are compared in the widget; the stream must carry a
+      // cited answer and finish.)
       const streamBody = await stream.text();
       const streamedText = streamBody
         .split("\n")
@@ -342,14 +354,18 @@ for (const locale of ["ar", "en"] as const) {
         .join("");
       expect(streamedText).toMatch(/\S.*\[1\]$/);
       expect(streamBody).toContain("data: [DONE]");
-      // Grounded: the source's own words, attributed to the source.
+      // Grounded: the source's own words, from the stream...
       const answers = chat.locator(".msg.assistant");
       await expect(answers).toHaveCount(1, { timeout: 30_000 });
       await expect(answers.first()).toContainText(knowledge.fact);
+      // ...then attributed to the source once the history read lands.
+      // (The route stays: once released it passes every read straight on.)
+      releaseHistory();
       await expect(answers.first()).toContainText(
         `${w.sources} ${knowledge.title}`,
         { timeout: 30_000 },
       );
+      await expect(answers).toHaveCount(1);
       await expect(chat.getByRole("alert")).toBeHidden();
 
       const session = await widgetSession(v, agentId);
