@@ -29,8 +29,11 @@ jobs:
       - name: 🛡️ pnpm audit --prod
         run: |
           echo "::notice::Report-only advisory scan; findings do not gate merges."
-          pnpm audit --prod > audit.txt 2>&1 && status=clean || status=findings
+          # pnpm audit exits 1 when it found advisories; any other non-zero code means the scan itself failed.
+          pnpm audit --prod > audit.txt 2>&1 && status=clean || { [ $? -eq 1 ] && status=findings || status=failed; }
           { echo "## Advisory report"; echo '```'; cat audit.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" = findings ]; then
             echo "::warning::Advisories found; see the job summary and tooling/scripts/audit-allowlist.json."
+          elif [ "$status" = failed ]; then
+            echo "::warning::The audit could not complete (registry or CLI error); see the job summary."
           fi
