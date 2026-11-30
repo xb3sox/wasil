@@ -5,7 +5,13 @@ import * as z from "zod";
 import { and, desc, eq, inArray } from "@workspace/db";
 import { dataSource, documentChunk, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
-import { HttpStatusCode } from "@workspace/shared/constants";
+import {
+  HttpStatusCode,
+  KNOWLEDGE_MAX_FILE_BYTES,
+  KNOWLEDGE_MAX_INLINE_CHARS,
+  KNOWLEDGE_MAX_NAME_CHARS,
+  KNOWLEDGE_UPLOAD_TYPES,
+} from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getDeleteUrl, getUploadUrl } from "@workspace/storage/server";
@@ -27,29 +33,22 @@ import {
 import { assertAgentInWorkspace } from "../chat/service";
 import { crawlWebsite } from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
+import { publicFailureReason, withPublicReason } from "./failure-reason";
 import { ingestInlineKnowledgeSource, processSourceIngestion } from "./indexer";
 import { createPgVectorStore } from "./vector-store";
 
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
-
-const supportedUploadContentTypes = z.enum([
-  "application/pdf",
-  "text/plain",
-  "text/markdown",
-  "text/csv",
-  "application/json",
-]);
+const supportedUploadContentTypes = z.enum(KNOWLEDGE_UPLOAD_TYPES);
 
 const uploadUrlInputSchema = z.object({
   filename: z.string().trim().min(1).max(255),
   contentType: supportedUploadContentTypes,
-  sizeBytes: z.number().int().positive().max(MAX_FILE_BYTES),
+  sizeBytes: z.number().int().positive().max(KNOWLEDGE_MAX_FILE_BYTES),
 });
 
 const syncScheduleValueSchema = z.enum(["manual", "hourly", "daily", "weekly"]);
 
 const inlineSourceInputSchema = z.object({
-  name: z.string().trim().min(1).max(255),
+  name: z.string().trim().min(1).max(KNOWLEDGE_MAX_NAME_CHARS),
   type: z.enum(["text", "qa", "file"]).default("text"),
   contentType: z
     .enum([
@@ -60,7 +59,7 @@ const inlineSourceInputSchema = z.object({
       "application/x-qa+json",
     ])
     .default("text/plain"),
-  content: z.string().trim().min(1).max(500_000),
+  content: z.string().trim().min(1).max(KNOWLEDGE_MAX_INLINE_CHARS),
   sourceId: z.string().min(1).max(128).optional(),
   syncSchedule: syncScheduleValueSchema.optional(),
 });
@@ -114,7 +113,41 @@ export const knowledgeRouter = new Hono()
         )
         .orderBy(desc(dataSource.createdAt));
 
-      return c.json({ sources });
+      // The reason a source failed lives on its latest failed job. It is only
+      // read for failed sources, so a healthy list costs no extra query.
+      const failedIds = sources
+        .filter((source) => source.status === "failed")
+        .map((source) => source.id);
+      const lastErrors = new Map<string, string>();
+      if (failedIds.length > 0) {
+        const failedJobs = await db
+          .select({
+            sourceId: ingestionJob.sourceId,
+            errorMessage: ingestionJob.errorMessage,
+          })
+          .from(ingestionJob)
+          .where(
+            and(
+              eq(ingestionJob.workspaceId, workspaceId),
+              inArray(ingestionJob.sourceId, failedIds),
+              eq(ingestionJob.status, "failed"),
+            ),
+          )
+          .orderBy(desc(ingestionJob.createdAt));
+        for (const job of failedJobs) {
+          const reason = publicFailureReason(job.errorMessage);
+          if (reason && !lastErrors.has(job.sourceId)) {
+            lastErrors.set(job.sourceId, reason);
+          }
+        }
+      }
+
+      return c.json({
+        sources: sources.map((source) => ({
+          ...source,
+          lastError: lastErrors.get(source.id) ?? null,
+        })),
+      });
     },
   )
   .post(
@@ -255,7 +288,7 @@ export const knowledgeRouter = new Hono()
       return c.json(
         {
           jobId,
-          ...outcome,
+          ...withPublicReason(outcome),
         },
         outcome.status === "ready" ? statusCode : 422,
       );
@@ -380,7 +413,7 @@ export const knowledgeRouter = new Hono()
             firstPage && !/^https?:\/\//i.test(firstPage.title)
               ? firstPage.title.slice(0, 200)
               : null,
-          ...outcome,
+          ...withPublicReason(outcome),
         },
         outcome.status === "ready" ? 201 : 422,
       );
@@ -765,7 +798,7 @@ export const knowledgeRouter = new Hono()
           {
             jobId: job?.id,
             unchanged: false,
-            ...outcome,
+            ...withPublicReason(outcome),
           },
           outcome.status === "ready" ? 200 : 422,
         );
@@ -801,7 +834,7 @@ export const knowledgeRouter = new Hono()
         {
           jobId: job?.id,
           unchanged: outcome.deduplicated,
-          ...outcome,
+          ...withPublicReason(outcome),
         },
         outcome.status === "ready" ? 200 : 422,
       );
@@ -887,7 +920,7 @@ export const knowledgeRouter = new Hono()
       return c.json(
         {
           jobId: job?.id,
-          ...outcome,
+          ...withPublicReason(outcome),
         },
         outcome.status === "ready" ? 200 : 422,
       );

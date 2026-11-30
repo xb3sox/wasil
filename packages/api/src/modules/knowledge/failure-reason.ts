@@ -1,0 +1,46 @@
+const MAX_REASON_CHARS = 300;
+
+/**
+ * The stored failure message is a raw exception, so only the failures a person
+ * can act on are passed on, and only as these exact shapes. Everything else
+ * (database, storage, network, credentials, file paths, anything new) becomes
+ * the generic reason, and the details stay in the server logs.
+ */
+const SAFE_REASONS: readonly RegExp[] = [
+  /^Unsupported content type: Invalid JSON document$/,
+  /^Unsupported content type: Invalid Q&A JSON format; each item must include question and answer$/,
+  /^Unsupported content type: Invalid PDF signature$/,
+  /^Unsupported content type: [\w.+-]+\/[\w.+-]+$/,
+  /^No extractable text found in document$/,
+  /^File exceeds \d+MB limit$/,
+  /^Document exceeds safe uncompressed size limit$/,
+  /^Document parsing timed out$/,
+];
+
+export const GENERIC_FAILURE_REASON =
+  "Processing failed. Try again, or delete the source and add it again.";
+
+/** The reason shown to workspace members for a failed source. */
+export function publicFailureReason(
+  message: string | null | undefined,
+): string | null {
+  if (!message) return null;
+  const compact = message.replace(/\s+/g, " ").trim();
+  if (!compact) return null;
+  return SAFE_REASONS.some((pattern) => pattern.test(compact))
+    ? compact.slice(0, MAX_REASON_CHARS)
+    : GENERIC_FAILURE_REASON;
+}
+
+/**
+ * An ingestion outcome as returned to the caller: the same fields, with the
+ * failure reason made safe to show.
+ */
+export function withPublicReason<T extends { errorMessage?: string }>(
+  outcome: T,
+): T {
+  if (!outcome.errorMessage) return outcome;
+  const errorMessage =
+    publicFailureReason(outcome.errorMessage) ?? GENERIC_FAILURE_REASON;
+  return { ...outcome, errorMessage };
+}

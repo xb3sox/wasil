@@ -10,6 +10,7 @@ import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
 
 import { organization } from "../lib/api";
+import { useServerActiveOrganization } from "./active-organization-context";
 
 import type { MemberRole } from "@workspace/auth";
 
@@ -33,7 +34,17 @@ export const useActiveOrganization = () => {
     enabled: !!slug,
   });
 
-  const activeOrganizationId = activeOrganization.data?.id ?? null;
+  // Prefer the server-resolved organization for this slug until the query
+  // has data: the query is seeded in a separately streamed boundary, so
+  // relying on it alone lets SSR and hydration disagree.
+  const serverOrganization = useServerActiveOrganization();
+  const currentOrganization =
+    activeOrganization.data ??
+    (serverOrganization && serverOrganization.slug === slug
+      ? serverOrganization
+      : undefined);
+
+  const activeOrganizationId = currentOrganization?.id ?? null;
   const { data: member } = useQuery({
     ...organization.queries.members.getByUserId({
       organizationId: activeOrganizationId ?? "",
@@ -91,7 +102,7 @@ export const useActiveOrganization = () => {
   ]);
 
   return {
-    activeOrganization: activeOrganization.data,
+    activeOrganization: currentOrganization,
     activeMember,
   };
 };

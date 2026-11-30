@@ -1,333 +1,333 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import * as z from "zod";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
-import { Badge } from "@workspace/ui-web/badge";
+import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Button } from "@workspace/ui-web/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@workspace/ui-web/card";
+import { Card, CardContent } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
-import { Input } from "@workspace/ui-web/input";
-import { Label } from "@workspace/ui-web/label";
 import { Skeleton } from "@workspace/ui-web/skeleton";
+import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
 
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
-const MAX_PDF_BYTES = 25 * 1024 * 1024;
+import { useApiErrorText } from "../hooks/use-api-error-text";
+import { useKnowledgeUploads } from "../hooks/use-knowledge-uploads";
+import { useReasonText } from "../hooks/use-reason-text";
+import { useWebsiteReader } from "../hooks/use-website-reader";
+import { ApiError } from "../lib/api-error";
+import {
+  isolate,
+  nextPollDelay,
+  parseAddParam,
+  processingKey,
+  SOURCE_TABS,
+} from "../lib/knowledge";
+import {
+  deleteSource,
+  fetchSources,
+  processSource,
+  sourcesKey,
+} from "../lib/knowledge-api";
+import { isActive } from "../lib/upload-queue";
+import { KnowledgeAddSheet } from "./knowledge-add-sheet";
+import {
+  DeleteSourceDialog,
+  KnowledgeSourceList,
+} from "./knowledge-source-list";
 
-const sourceRecordSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  type: z.string(),
-  status: z.string(),
-  totalChunks: z.number(),
-  totalTokens: z.number(),
-  createdAt: z.string(),
-});
+import type { SourceTab } from "../lib/knowledge";
+import type { KnowledgeSource } from "../lib/knowledge-api";
 
-const sourcesListSchema = z.object({
-  sources: z.array(sourceRecordSchema),
-});
-
-const uploadUrlResponseSchema = z.object({
-  sourceId: z.string(),
-  uploadUrl: z.string().url(),
-});
-
-const apiErrorSchema = z.object({
-  message: z.string().optional(),
-  errorMessage: z.string().optional(),
-});
-
+/**
+ * The agent's knowledge: the sources it answers from, and one sheet to add
+ * more (website, files, text, Q&A). `?add=files` opens the sheet on a tab, so
+ * the overview card and the create flow can link straight to it.
+ */
 export function KnowledgeView({ agentId }: { agentId: string }) {
   const { t } = useTranslation("dashboard");
   const { activeOrganization } = useActiveOrganization();
   const queryClient = useQueryClient();
+  const errorText = useApiErrorText();
+  const reasonText = useReasonText();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const orgId = activeOrganization?.id ?? "";
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
 
+  const addParam = parseAddParam(searchParams.get("add"));
+  const [lastTab, setLastTab] = useState<SourceTab>(SOURCE_TABS[0]);
+  const tab = addParam ?? lastTab;
+  const open = addParam !== null;
+  const headerButton = useRef<HTMLButtonElement>(null);
+  const returnFocusTo = useRef<HTMLElement | null>(null);
+
+  const openSheet = (next: SourceTab, trigger?: HTMLElement | null) => {
+    returnFocusTo.current = trigger ?? headerButton.current;
+    setLastTab(next);
+    router.replace(`${pathname}?add=${next}`, { scroll: false });
+  };
+  const closeSheet = () => router.replace(pathname, { scroll: false });
+  // A deep link has no trigger: focus goes back to the page's own button.
+  useEffect(() => {
+    if (open && !returnFocusTo.current) {
+      returnFocusTo.current = headerButton.current;
+    }
+  }, [open]);
+
+  const reader = useWebsiteReader(orgId, agentId);
+  const uploads = useKnowledgeUploads(orgId, agentId);
+
+  // Polls only while a source is really processing, slower each time, and
+  // react-query pauses it while the tab is hidden.
+  const pollAttempt = useRef(0);
+  const pollKey = useRef("");
   const sourcesQuery = useQuery({
-    queryKey: ["sources", orgId, agentId],
+    queryKey: sourcesKey(orgId, agentId),
     enabled: !!orgId && !!agentId,
-    queryFn: async () => {
-      const res = await fetch(
-        `/api/organizations/${orgId}/agents/${agentId}/sources`,
-        { credentials: "include" },
-      );
-      if (!res.ok) throw new Error(`Failed to load sources (${res.status})`);
-      return sourcesListSchema.parse(await res.json());
+    queryFn: () => fetchSources(orgId, agentId),
+    retry: (count, error) =>
+      !(error instanceof ApiError && error.status < 500) && count < 2,
+    refetchInterval: (query) => {
+      const key = processingKey(query.state.data);
+      if (key !== pollKey.current) {
+        pollKey.current = key;
+        pollAttempt.current = 0;
+      }
+      const delay = nextPollDelay(query.state.data, pollAttempt.current);
+      pollAttempt.current += 1;
+      return delay;
     },
   });
 
-  const reprocessMutation = useMutation({
-    mutationFn: async (sourceId: string) => {
-      const res = await fetch(
-        `/api/organizations/${orgId}/agents/${agentId}/sources/${sourceId}/process`,
-        {
-          method: "POST",
-          credentials: "include",
-        },
-      );
-      if (!res.ok) {
-        const err = apiErrorSchema.safeParse(
-          await res.json().catch(() => null),
-        );
-        throw new Error(
-          err.success
-            ? (err.data.errorMessage ?? err.data.message ?? "Processing failed")
-            : "Processing failed",
-        );
-      }
-      return res.json();
+  const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set());
+  const retry = useMutation({
+    mutationFn: (source: KnowledgeSource) =>
+      processSource(orgId, agentId, source.id),
+    onMutate: (source) => setRetrying((ids) => new Set(ids).add(source.id)),
+    onSuccess: () =>
+      toast.add({ title: t("agents.sources.list.retried"), type: "success" }),
+    onError: (error) =>
+      toast.add({
+        title:
+          error instanceof ApiError && error.status === 422
+            ? [
+                t("agents.sources.files.processFailed"),
+                reasonText(error.message),
+              ]
+                .filter(Boolean)
+                .join(" ")
+            : errorText(error),
+        type: "error",
+      }),
+    onSettled: async (_data, _error, source) => {
+      await queryClient.invalidateQueries({
+        queryKey: sourcesKey(orgId, agentId),
+      });
+      setRetrying((ids) => {
+        const next = new Set(ids);
+        next.delete(source.id);
+        return next;
+      });
     },
+  });
+
+  const [pendingDelete, setPendingDelete] = useState<KnowledgeSource | null>(
+    null,
+  );
+  const remove = useMutation({
+    mutationFn: (source: KnowledgeSource) =>
+      deleteSource(orgId, agentId, source.id),
     onSuccess: async () => {
-      toast.add({ title: t("agents.uploadReady"), type: "success" });
+      toast.add({ title: t("agents.sources.delete.done"), type: "success" });
+      setPendingDelete(null);
       await queryClient.invalidateQueries({
-        queryKey: ["sources", orgId, agentId],
+        queryKey: sourcesKey(orgId, agentId),
       });
     },
-    onError: (error: Error) => {
-      toast.add({ title: error.message, type: "error" });
-    },
-  });
-
-  const uploadMutation = useMutation({
-    mutationFn: async (file: File) => {
-      if (file.size > MAX_PDF_BYTES) {
-        throw new Error(t("agents.fileTooLarge"));
-      }
-      if (
-        file.type &&
-        file.type !== "application/pdf" &&
-        !file.name.toLowerCase().endsWith(".pdf")
-      ) {
-        throw new Error(t("agents.invalidPdf"));
-      }
-
-      const initRes = await fetch(
-        `/api/organizations/${orgId}/agents/${agentId}/sources/upload-url`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            filename: file.name,
-            contentType: "application/pdf",
-            sizeBytes: file.size,
-          }),
-        },
-      );
-      if (!initRes.ok) {
-        const err = apiErrorSchema.safeParse(
-          await initRes.json().catch(() => null),
-        );
-        throw new Error(
-          err.success && err.data.message
-            ? err.data.message
-            : "Failed to initiate upload",
-        );
-      }
-
-      const { sourceId, uploadUrl } = uploadUrlResponseSchema.parse(
-        await initRes.json(),
-      );
-
-      const putRes = await fetch(uploadUrl, {
-        method: "PUT",
-        headers: {
-          "content-type": "application/pdf",
-          "content-length": String(file.size),
-        },
-        body: file,
-      });
-      if (!putRes.ok) {
-        throw new Error(`S3 upload failed (${putRes.status})`);
-      }
-
-      const procRes = await fetch(
-        `/api/organizations/${orgId}/agents/${agentId}/sources/${sourceId}/process`,
-        {
-          method: "POST",
-          credentials: "include",
-        },
-      );
-      if (!procRes.ok) {
-        const err = apiErrorSchema.safeParse(
-          await procRes.json().catch(() => null),
-        );
-        throw new Error(
-          err.success && err.data.errorMessage
-            ? err.data.errorMessage
-            : "PDF processing failed",
-        );
-      }
-      return procRes.json();
-    },
-    onSuccess: async () => {
-      toast.add({ title: t("agents.uploadReady"), type: "success" });
-      setSelectedFile(null);
-      await queryClient.invalidateQueries({
-        queryKey: ["sources", orgId, agentId],
-      });
-    },
-    onError: async (error: Error) => {
-      toast.add({ title: error.message, type: "error" });
-      await queryClient.invalidateQueries({
-        queryKey: ["sources", orgId, agentId],
+    onError: (error) => {
+      setPendingDelete(null);
+      toast.add({
+        title:
+          error instanceof ApiError && error.status === 409
+            ? t("agents.sources.delete.busy")
+            : errorText(error),
+        type: "error",
       });
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: async (sourceId: string) => {
-      const res = await fetch(
-        `/api/organizations/${orgId}/agents/${agentId}/sources/${sourceId}`,
-        { method: "DELETE", credentials: "include" },
-      );
-      if (!res.ok) throw new Error("Failed to delete source");
-    },
-    onSuccess: async () => {
-      toast.add({ title: t("agents.sourceDeleted"), type: "success" });
-      await queryClient.invalidateQueries({
-        queryKey: ["sources", orgId, agentId],
+  // A reading that finishes while the sheet is closed would otherwise be silent.
+  const crawlStatus = reader.crawl.status;
+  const previousCrawlStatus = useRef(crawlStatus);
+  useEffect(() => {
+    const before = previousCrawlStatus.current;
+    previousCrawlStatus.current = crawlStatus;
+    if (open || before === crawlStatus) return;
+    if (crawlStatus === "done") {
+      toast.add({
+        title: t("agents.sources.website.toastDone"),
+        type: "success",
       });
-    },
-    onError: (error: Error) => {
-      toast.add({ title: error.message, type: "error" });
-    },
-  });
+    } else if (crawlStatus === "failed") {
+      toast.add({
+        title: t("agents.sources.website.toastFailed"),
+        type: "error",
+      });
+    }
+  }, [crawlStatus, open, t]);
 
   if (!orgId || sourcesQuery.isLoading) {
-    return <Skeleton className="h-48 w-full" />;
-  }
-
-  if (sourcesQuery.isError) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("agents.knowledgeLoadError")}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Button onClick={() => void sourcesQuery.refetch()}>
-            {t("agents.retry")}
-          </Button>
-        </CardContent>
-      </Card>
+      <div className="flex flex-col gap-3" aria-busy="true">
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-20 w-full" />
+        <Skeleton className="h-20 w-full" />
+      </div>
     );
   }
 
-  const sources = sourcesQuery.data?.sources ?? [];
+  const sources = sourcesQuery.data ?? [];
+  const busyUploads = uploads.items.filter(isActive).length;
+  const failedUploads = uploads.items.filter(
+    (item) => item.stage === "failed",
+  ).length;
+  const reading =
+    reader.crawl.status === "queued" || reader.crawl.status === "reading";
 
   return (
-    <div className="flex flex-col gap-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("agents.uploadTitle")}</CardTitle>
-          <CardDescription>{t("agents.uploadDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            className="flex flex-col gap-3 sm:flex-row sm:items-end"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!selectedFile) return;
-              uploadMutation.mutate(selectedFile);
-            }}
-          >
-            <div className="flex flex-1 flex-col gap-2">
-              <Label htmlFor="pdf-upload">{t("agents.pdfLabel")}</Label>
-              <Input
-                id="pdf-upload"
-                type="file"
-                accept="application/pdf"
-                onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-              />
-            </div>
-            <Button
-              type="submit"
-              disabled={!selectedFile || uploadMutation.isPending}
-            >
-              {uploadMutation.isPending
-                ? t("agents.indexing")
-                : t("agents.uploadCta")}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-lg font-semibold tracking-tight">
+            {t("agents.sources.title")}
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            {t("agents.sources.description")}
+          </p>
+        </div>
+        <Button
+          ref={headerButton}
+          className="w-full sm:w-auto"
+          onClick={(event) => openSheet(tab, event.currentTarget)}
+        >
+          <Icons.Plus />
+          {t("agents.addSources")}
+        </Button>
+      </div>
 
-      {sources.length === 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("agents.knowledgeEmptyTitle")}</CardTitle>
-            <CardDescription>
-              {t("agents.knowledgeEmptyDescription")}
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {sources.map((src) => (
-            <Card key={src.id}>
-              <CardContent className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2 font-medium">
-                    <span>{src.name}</span>
-                    <Badge
-                      variant={
-                        src.status === "ready"
-                          ? "default"
-                          : src.status === "failed"
-                            ? "destructive"
-                            : "secondary"
-                      }
-                    >
-                      {src.status}
-                    </Badge>
-                  </div>
-                  <p className="text-muted-foreground text-xs">
-                    {t("agents.chunkStats", {
-                      chunks: src.totalChunks,
-                      tokens: src.totalTokens,
-                    })}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {(src.status === "failed" || src.status === "pending") && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={reprocessMutation.isPending}
-                      onClick={() => reprocessMutation.mutate(src.id)}
-                    >
-                      {t("agents.retryIndex")}
-                    </Button>
-                  )}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-label={t("agents.deleteSourceLabel", {
-                      name: src.name,
-                    })}
-                    disabled={deleteMutation.isPending}
-                    onClick={() => deleteMutation.mutate(src.id)}
-                  >
-                    <Icons.Trash className="size-4" />
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+      {(reading || busyUploads > 0 || failedUploads > 0) && (
+        <div role="status" aria-live="polite" className="flex flex-col gap-2">
+          {reading && (
+            <div className="bg-card flex items-center gap-3 rounded-lg border px-4 py-3 text-sm">
+              <Spinner aria-hidden className="text-primary shrink-0" />
+              <span className="min-w-0 break-words">
+                {t("agents.sources.website.reading", {
+                  host: reader.url ? isolate(new URL(reader.url).hostname) : "",
+                })}
+              </span>
+            </div>
+          )}
+          {busyUploads > 0 && (
+            <div className="bg-card flex items-center gap-3 rounded-lg border px-4 py-3 text-sm">
+              <Spinner aria-hidden className="text-primary shrink-0" />
+              <span>
+                {t("agents.sources.files.working", { count: busyUploads })}
+              </span>
+            </div>
+          )}
+          {failedUploads > 0 && (
+            <Alert variant="destructive">
+              <Icons.TriangleAlert />
+              <AlertTitle className="line-clamp-none">
+                {t("agents.sources.files.someFailed", {
+                  count: failedUploads,
+                })}
+              </AlertTitle>
+              <AlertDescription>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={(event) => openSheet("files", event.currentTarget)}
+                >
+                  {t("agents.sources.files.review")}
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
         </div>
       )}
+
+      {sourcesQuery.isError ? (
+        <Alert variant="destructive">
+          <Icons.TriangleAlert />
+          <AlertTitle className="line-clamp-none">
+            {t("agents.knowledgeLoadError")}
+          </AlertTitle>
+          <AlertDescription>
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-2"
+              onClick={() => void sourcesQuery.refetch()}
+            >
+              {t("agents.retry")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : sources.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
+            <Icons.BookOpen
+              aria-hidden
+              className="text-muted-foreground size-8"
+            />
+            <div className="flex flex-col gap-1">
+              <h3 className="font-medium">{t("agents.knowledgeEmptyTitle")}</h3>
+              <p className="text-muted-foreground max-w-md text-sm">
+                {t("agents.sources.empty.description")}
+              </p>
+            </div>
+            <Button
+              onClick={(event) => openSheet("website", event.currentTarget)}
+            >
+              <Icons.Plus />
+              {t("agents.addSources")}
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <KnowledgeSourceList
+          sources={sources}
+          now={sourcesQuery.dataUpdatedAt}
+          retryingIds={retrying}
+          onRetry={(source) => retry.mutate(source)}
+          onDelete={setPendingDelete}
+        />
+      )}
+
+      <KnowledgeAddSheet
+        open={open}
+        onOpenChange={(next) => (next ? openSheet(tab) : closeSheet())}
+        tab={tab}
+        onTabChange={(next) => openSheet(next, returnFocusTo.current)}
+        orgId={orgId}
+        agentId={agentId}
+        sources={sources}
+        reader={reader}
+        uploads={uploads}
+        returnFocusTo={returnFocusTo}
+      />
+      <DeleteSourceDialog
+        source={pendingDelete}
+        pending={remove.isPending}
+        onConfirm={(source) => remove.mutate(source)}
+        onClose={() => setPendingDelete(null)}
+      />
     </div>
   );
 }
