@@ -34,6 +34,7 @@ import { appointmentsRouter } from "../appointments/router";
 import { auditRouter } from "../audit/router";
 import { inboxRouter } from "../inbox/router";
 import { leadsRouter } from "../leads/router";
+import { overviewRouter } from "../overview/router";
 import { secretsRouter } from "../tools/router";
 import { whatsappRouter } from "../whatsapp/router";
 import { generateSlug } from "./queries/generate-slug";
@@ -169,6 +170,7 @@ export const organizationRouter = new Hono()
   .route("/:id/abuse-controls", abuseControlsRouter)
   .route("/:id/audit", auditRouter)
   .route("/:id/inbox", inboxRouter)
+  .route("/:id/overview", overviewRouter)
   .route("/:id/leads", leadsRouter)
   .route("/:id/appointments", appointmentsRouter)
   .route("/:id/secrets", secretsRouter)
