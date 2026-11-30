@@ -185,44 +185,77 @@ function pumpStream<T>(
         once: true,
       });
   });
-  let cancelled = false;
+  // The pump fills this queue; the output drains it in order and only then
+  // reports the terminal state, so chunks buffered before a provider error
+  // are still delivered (an errored controller would drop its queue).
+  const queue: T[] = [];
+  let terminal: { error: unknown } | "done" | null = null;
+  let wake: (() => void) | null = null;
+  const notify = () => {
+    wake?.();
+    wake = null;
+  };
+  const finish = async (state: { error: unknown } | "done") => {
+    await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
+    terminal ??= state;
+    notify();
+  };
+  const pump = async () => {
+    for (;;) {
+      let next: Awaited<ReturnType<typeof reader.read>> | "aborted";
+      try {
+        const read = reader.read();
+        // A read left behind after an abort may still reject.
+        read.catch(() => undefined);
+        next = await Promise.race([read, aborted]);
+      } catch (error) {
+        handlers.onError();
+        await finish({ error });
+        return;
+      }
+      if (next === "aborted") {
+        handlers.onAbort();
+        // Best effort: a stalled provider may never settle its cancel.
+        reader.cancel().catch(() => undefined);
+        await finish("done");
+        return;
+      }
+      if (next.done) {
+        await finish("done");
+        return;
+      }
+      queue.push(next.value);
+      notify();
+    }
+  };
+  // The pump never rejects unhandled: anything unexpected ends the turn as
+  // errored.
+  pump().catch((error: unknown) => {
+    try {
+      handlers.onError();
+    } catch (handlerError) {
+      logger.error({ error: handlerError }, "Settling a failed stream failed");
+    }
+    terminal ??= { error };
+    notify();
+  });
   return new ReadableStream<T>({
-    start(output) {
-      const end = async (finish: () => void) => {
-        await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
-        if (!cancelled) finish();
-      };
-      const pump = async () => {
-        for (;;) {
-          let next: Awaited<ReturnType<typeof reader.read>> | "aborted";
-          try {
-            const read = reader.read();
-            // A read left behind after an abort may still reject.
-            read.catch(() => undefined);
-            next = await Promise.race([read, aborted]);
-          } catch (error) {
-            handlers.onError();
-            await end(() => output.error(error));
-            return;
-          }
-          if (next === "aborted") {
-            handlers.onAbort();
-            // Best effort: a stalled provider may never settle its cancel.
-            reader.cancel().catch(() => undefined);
-            await end(() => output.close());
-            return;
-          }
-          if (next.done) {
-            await end(() => output.close());
-            return;
-          }
-          if (!cancelled) output.enqueue(next.value);
-        }
-      };
-      void pump();
+    async pull(controller) {
+      // The pump wakes us after each chunk and at the end.
+      if (queue.length === 0 && terminal === null) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+      }
+      if (queue.length > 0) {
+        controller.enqueue(queue.shift() as T);
+        return;
+      }
+      if (terminal === "done") controller.close();
+      else if (terminal) controller.error(terminal.error);
     },
     cancel() {
-      cancelled = true;
+      queue.length = 0;
       handlers.onCancel();
     },
   });
@@ -458,7 +491,12 @@ export function createVercelModelGateway(
         incompleteWrite = settle(status, usage).catch((error: unknown) => {
           logger.error({ error, status }, "Recording incomplete usage failed");
         });
-        input.waitUntil?.(incompleteWrite);
+        try {
+          input.waitUntil?.(incompleteWrite);
+        } catch (error) {
+          // The write still runs; only its lifetime tracking failed.
+          logger.error({ error }, "waitUntil rejected a usage write");
+        }
         return incompleteWrite;
       };
 

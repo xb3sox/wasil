@@ -157,6 +157,31 @@ function stalledModel() {
   });
 }
 
+/**
+ * "ABC" at once; after 100ms "DEF", "GHI", "JKL" (one per read), then the
+ * next read errors.
+ */
+function burstThenErrorModel() {
+  const steps = ["ABC", "DEF", "GHI", "JKL"];
+  let i = 0;
+  return new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: new ReadableStream({
+        async pull(controller) {
+          if (i === 0) controller.enqueue({ type: "text-start", id: "t" });
+          if (i === 1) await new Promise((r) => setTimeout(r, 100));
+          const delta = steps[i++];
+          if (delta === undefined) {
+            controller.error(new Error("provider stream broke"));
+            return;
+          }
+          controller.enqueue({ type: "text-delta", id: "t", delta });
+        },
+      }),
+    }),
+  });
+}
+
 /** Streams `deltas`, then a normal "stop" finish with no usage reported. */
 function noUsageModel(deltas: string[]) {
   return new MockLanguageModelV4({
@@ -660,6 +685,57 @@ describe("live gateway settles and meters every exit path", () => {
       }
     },
   );
+
+  it("chunks buffered before a provider error are delivered, in order, then the error", async () => {
+    const out = await createVercelModelGateway(() =>
+      burstThenErrorModel(),
+    ).streamText(baseInput({}));
+    const reader = out.toUIMessageStreamResponse().body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    while (!text.includes("ABC")) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    // Paused while the provider sends DEF, GHI, JKL and fails.
+    await new Promise((r) => setTimeout(r, 400));
+    let error: unknown;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value, { stream: true });
+      }
+    } catch (caught) {
+      error = caught;
+    }
+    const at = ["ABC", "DEF", "GHI", "JKL"].map((t) => text.indexOf(t));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((x, y) => x - y)).toEqual(at);
+    expect(error).toBeDefined();
+    await withTimeout(out.getMetrics());
+  });
+
+  it("a waitUntil that throws does not break the turn: metered, stream ends", async () => {
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(() =>
+      slowModel("throw"),
+    ).streamText(
+      baseInput({
+        onIncomplete,
+        waitUntil: () => {
+          throw new Error("waitUntil unavailable");
+        },
+      }),
+    );
+    const body = await withTimeout(drain(out.toUIMessageStreamResponse()));
+    expect(body.error).toBeDefined();
+    await withTimeout(out.getMetrics());
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "errored" }),
+    );
+  });
 
   it("a usage write that never settles does not hold the response open", async () => {
     const out = await createVercelModelGateway(() =>

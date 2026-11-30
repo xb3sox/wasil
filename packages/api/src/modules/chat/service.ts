@@ -1511,7 +1511,12 @@ export async function executeGroundedChatTurn(input: {
               "Recording chat spend failed",
             );
           });
-        input.waitUntil?.(spendWrite);
+        try {
+          input.waitUntil?.(spendWrite);
+        } catch (error) {
+          // The write still runs; only its lifetime tracking failed.
+          logger.error({ error }, "waitUntil rejected the spend write");
+        }
 
         // `text` is the raw model output. The stored message is exactly what
         // the visitor was streamed (directives stripped; the acknowledgement
