@@ -165,15 +165,41 @@ function watchStream<T>(
   handlers: {
     onError: () => void;
     onCancel: () => void;
+    /** The turn was aborted (request signal); see `signal`. */
+    onAbort: () => void;
     beforeEnd: () => Promise<void>;
   },
+  /**
+   * The one signal that ends the turn. Every read races it, so a provider
+   * read that never returns (and ignores the abort) cannot hold the turn:
+   * on abort the turn settles as aborted and the stream closes.
+   */
+  signal: AbortSignal,
 ): ReadableStream<T> {
   const reader = stream.getReader();
+  const aborted = new Promise<"aborted">((resolve) => {
+    if (signal.aborted) resolve("aborted");
+    else
+      signal.addEventListener("abort", () => resolve("aborted"), {
+        once: true,
+      });
+  });
   return new ReadableStream<T>({
     async pull(controller) {
       let result: Awaited<ReturnType<typeof reader.read>>;
       try {
-        result = await reader.read();
+        const read = reader.read();
+        // A read left behind after an abort may still reject: not unhandled.
+        read.catch(() => undefined);
+        const first = await Promise.race([read, aborted]);
+        if (first === "aborted") {
+          handlers.onAbort();
+          await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
+          controller.close();
+          reader.cancel().catch(() => undefined);
+          return;
+        }
+        result = first;
       } catch (error) {
         handlers.onError();
         await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
@@ -187,9 +213,10 @@ function watchStream<T>(
         controller.enqueue(result.value);
       }
     },
-    async cancel(reason) {
+    cancel(reason) {
       handlers.onCancel();
-      await reader.cancel(reason);
+      // Best effort: a stalled provider may never settle its cancel.
+      reader.cancel(reason).catch(() => undefined);
     },
   });
 }
@@ -492,14 +519,19 @@ export function createVercelModelGateway(
       // A provider stream that throws reaches neither onError nor onFinish,
       // and a cancelled body reaches nothing: watch the outgoing streams.
       const watch = <T>(stream: ReadableStream<T>) =>
-        watchStream(stream, {
-          onError: () => void settleIncomplete("errored"),
-          beforeEnd: () => incompleteWrite,
-          onCancel: () => {
-            cancelled.abort();
-            void settleIncomplete("aborted");
+        watchStream(
+          stream,
+          {
+            onError: () => void settleIncomplete("errored"),
+            onAbort: () => void settleIncomplete("aborted"),
+            beforeEnd: () => incompleteWrite,
+            onCancel: () => {
+              cancelled.abort();
+              void settleIncomplete("aborted");
+            },
           },
-        });
+          abortSignal,
+        );
 
       return {
         toUIMessageStreamResponse: () => {

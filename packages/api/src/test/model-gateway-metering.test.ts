@@ -139,6 +139,24 @@ function slowModel(
   });
 }
 
+/**
+ * Emits one delta, then never answers another read and ignores the abort
+ * signal (a stalled provider connection).
+ */
+function stalledModel() {
+  return new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({ type: "text-start", id: "t" });
+          controller.enqueue({ type: "text-delta", id: "t", delta: "w0 " });
+        },
+        pull: () => new Promise<void>(() => {}),
+      }),
+    }),
+  });
+}
+
 /** Streams `deltas`, then a normal "stop" finish with no usage reported. */
 function noUsageModel(deltas: string[]) {
   return new MockLanguageModelV4({
@@ -549,6 +567,26 @@ describe("live gateway settles and meters every exit path", () => {
       );
     },
   );
+
+  it("a stalled provider that ignores the abort: the request abort still ends and meters the turn", async () => {
+    const ac = new AbortController();
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(() => stalledModel()).streamText(
+      baseInput({ abortSignal: ac.signal, onIncomplete }),
+    );
+    const res = out.toUIMessageStreamResponse();
+    // Abort once the stall is under way.
+    setTimeout(() => ac.abort(), 200);
+    const body = await withTimeout(drain(res), METERING_WAIT_MS + 3000);
+    expect(body.text).toContain("w0");
+    await expect(withTimeout(out.getMetrics())).resolves.toMatchObject({
+      promptTokens: 103,
+    });
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "aborted" }),
+    );
+  }, 15_000);
 
   it("a usage write that never settles does not hold the response open", async () => {
     const out = await createVercelModelGateway(() =>
