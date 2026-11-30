@@ -157,6 +157,8 @@ export const paymentAttempt = pgTable(
     reconcileFailures: integer().notNull().default(0),
     /** Token of the worker that holds the current lease; fences its writes. */
     reconcileClaim: text(),
+    /** When reconciliation expired the invoice; set once, never cleared. */
+    expiredAt: timestamp(),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()

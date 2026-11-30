@@ -71,7 +71,6 @@ const findMismatch = (
   payment: MoyasarPayment,
   invoice: MoyasarInvoice,
 ): string | null => {
-  if (invoice.id !== attempt.providerInvoiceId) return "invoice";
   if (payment.amount !== attempt.amount || invoice.amount !== attempt.amount) {
     return "amount";
   }
@@ -379,7 +378,7 @@ export interface ProcessPaymentOptions {
 const emitAudit = async (
   row: SelectPaymentEvent,
   attempt: SelectPaymentAttempt,
-  paymentId: string,
+  paymentId: string | null,
   source: PaymentEventSource,
   tx: Tx,
   onPaymentEvent?: PaymentEventCallback,
@@ -414,6 +413,32 @@ const emitAudit = async (
  * fails, nothing commits and the event is retried (by Moyasar, or by the
  * job's next pass).
  */
+/**
+ * RULE 1's only effect: a `rejected` ledger row (once per key) and its audit.
+ * `paymentId` null = an invoice-level snapshot (the expiry path), keyed as
+ * `invoice:<stored invoice id>` in the ledger.
+ */
+export const rejectSnapshot = async (
+  tx: Tx,
+  attempt: SelectPaymentAttempt,
+  paymentId: string | null,
+  reason: string,
+  source: PaymentEventSource,
+  onPaymentEvent?: PaymentEventCallback,
+) => {
+  const key = paymentId ?? `invoice:${attempt.providerInvoiceId}`;
+  const recorded = await recordLedger(
+    tx,
+    attempt,
+    { id: key, status: "", amount: attempt.amount, currency: attempt.currency },
+    [{ type: "rejected", refundedTotal: 0, reason }],
+    null,
+  );
+  for (const row of recorded) {
+    await emitAudit(row, attempt, paymentId, source, tx, onPaymentEvent);
+  }
+};
+
 export const processPayment = async (
   paymentId: string,
   { onPaymentEvent, source = "webhook", attemptId }: ProcessPaymentOptions = {},
@@ -454,29 +479,31 @@ export const processPayment = async (
 
     const payment = await fetchPayment(paymentId);
 
-    // Checked first, whatever the status: the snapshot must describe the
-    // payment we asked for, on THIS attempt's invoice. Otherwise nothing changes on any attempt: it is
-    // recorded and audited as rejected against the payment we asked about.
+    const invoice = await fetchInvoiceOrEmpty(attempt.providerInvoiceId);
+
+    // RULE 1, before any status is read: the payment must be the one we
+    // asked for, on THIS attempt's invoice, and the invoice must be this
+    // attempt's. Otherwise nothing changes on any attempt; it is recorded
+    // and audited as rejected against the payment we asked about.
     const binding =
       payment.id !== paymentId
         ? "payment"
-        : payment.invoice_id !== attempt.providerInvoiceId
+        : payment.invoice_id !== attempt.providerInvoiceId ||
+            invoice.id !== attempt.providerInvoiceId
           ? "invoice"
           : null;
     if (binding) {
       logger.warn(
         `[moyasar] payment ${paymentId} does not match attempt ${attempt.id} (${binding}); recorded as rejected`,
       );
-      const recorded = await recordLedger(
+      await rejectSnapshot(
         tx,
         attempt,
-        { ...payment, id: paymentId },
-        [{ type: "rejected", refundedTotal: 0, reason: binding }],
-        null,
+        paymentId,
+        binding,
+        source,
+        onPaymentEvent,
       );
-      for (const row of recorded) {
-        await emitAudit(row, attempt, paymentId, source, tx, onPaymentEvent);
-      }
       return;
     }
 
@@ -490,7 +517,6 @@ export const processPayment = async (
         `[moyasar] payment ${payment.id} has an unusable amount/refunded total; recorded as rejected`,
       );
     }
-    const invoice = await fetchInvoiceOrEmpty(attempt.providerInvoiceId);
     const mismatch = findMismatch(attempt, payment, invoice);
     if (mismatch) {
       logger.warn(`[moyasar] payment ${payment.id} failed check: ${mismatch}`);

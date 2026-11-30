@@ -1012,6 +1012,115 @@ describe("moyasar lifecycle table", () => {
     ]);
   });
 
+  // Every cell of the state table: current state × observed fact.
+  // "-" = no change; otherwise "next/effect".
+  const FACTS = {
+    c0: [{ kind: "captured", refunded: 0 }, "p1", null],
+    cP: [{ kind: "captured", refunded: 300 }, "p1", null],
+    rF: [{ kind: "refunded", refunded: 1_000 }, "p1", null],
+    vd: [{ kind: "voided" }, "p1", null],
+    fl: [{ kind: "failed" }, "p1", null],
+    inv: [{ kind: "invalid" }, "p1", null],
+    mm: [{ kind: "captured", refunded: 0 }, "p1", "amount"],
+    p2: [{ kind: "refunded", refunded: 1_000 }, "p2", null],
+  } as const;
+  const TABLE: Record<string, Record<keyof typeof FACTS, string>> = {
+    pending: {
+      c0: "paid/grant",
+      cP: "partially_refunded/grant",
+      rF: "failed/none",
+      vd: "failed/none",
+      fl: "failed/none",
+      inv: "-",
+      mm: "rejected/none",
+      p2: "failed/none",
+    },
+    failed: {
+      c0: "paid/grant",
+      cP: "partially_refunded/grant",
+      rF: "failed/none",
+      vd: "failed/none",
+      fl: "-",
+      inv: "-",
+      mm: "rejected/none",
+      p2: "failed/none",
+    },
+    rejected: {
+      c0: "paid/grant",
+      cP: "partially_refunded/grant",
+      rF: "failed/none",
+      vd: "failed/none",
+      fl: "failed/none",
+      inv: "-",
+      mm: "-",
+      p2: "failed/none",
+    },
+    expired: {
+      c0: "paid/grant",
+      cP: "partially_refunded/grant",
+      rF: "failed/none",
+      vd: "failed/none",
+      fl: "-",
+      inv: "-",
+      mm: "-",
+      p2: "failed/none",
+    },
+    paid: {
+      c0: "-",
+      cP: "partially_refunded/none",
+      rF: "refunded/end",
+      vd: "voided/end",
+      fl: "-",
+      inv: "-",
+      mm: "-",
+      p2: "-",
+    },
+    partially_refunded: {
+      c0: "-",
+      cP: "-",
+      rF: "refunded/end",
+      vd: "voided/end",
+      fl: "-",
+      inv: "-",
+      mm: "-",
+      p2: "-",
+    },
+    refunded: {
+      c0: "-",
+      cP: "-",
+      rF: "-",
+      vd: "-",
+      fl: "-",
+      inv: "-",
+      mm: "-",
+      p2: "-",
+    },
+    voided: {
+      c0: "-",
+      cP: "-",
+      rF: "-",
+      vd: "-",
+      fl: "-",
+      inv: "-",
+      mm: "-",
+      p2: "-",
+    },
+  };
+  it.each(
+    Object.entries(TABLE).flatMap(([state, row]) =>
+      Object.entries(row).map(([fact, expected]) => [state, fact, expected]),
+    ),
+  )("%s × %s → %s", (state, fact, expected) => {
+    const [facts, paymentId, mismatch] = FACTS[fact as keyof typeof FACTS];
+    const current = {
+      ...attempt(state),
+      failureReason: state === "rejected" ? "amount" : null,
+      refundedAmount: state === "partially_refunded" ? 300 : 0,
+    } as Parameters<typeof transition>[0];
+    const result = transition(current, facts, paymentId, mismatch);
+    expect(result ? `${result.next}/${result.effect}` : "-").toBe(expected);
+  });
+
   it("encodes every documented transition", () => {
     const refunded = { kind: "refunded", refunded: 1_000 } as const;
 
@@ -1274,6 +1383,87 @@ describe("moyasar reconciliation", () => {
     expect((await attemptById(attempt.id)).status).toBe("paid");
     expect(await subscriptionsOf(referenceId)).toHaveLength(1);
   });
+
+  it("an invoice object that is not the attempt's decides nothing (expiry path)", async () => {
+    const referenceId = await createOrg(owner, "exp-bind");
+    const attempt = await startCheckout(owner, referenceId);
+    const other = await startCheckout(owner, referenceId);
+    // A's invoice reads as another (expired) invoice.
+    sim.setInvoice(attempt.providerInvoiceId!, {
+      id: other.providerInvoiceId!,
+      status: "expired",
+    });
+    await reconcile([referenceId]);
+    await makeDue(referenceId);
+    await reconcile([referenceId]);
+    expect((await attemptById(attempt.id)).status).toBe("pending");
+    expect((await attemptById(other.id)).status).toBe("pending");
+    expect(await auditsOf(referenceId, "billing.payment.expired")).toHaveLength(
+      0,
+    );
+    const rejected = await auditsOf(referenceId, "billing.payment.rejected");
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatchObject({ resourceId: attempt.id });
+    expect(rejected[0]!.diff).toMatchObject({ reason: "invoice" });
+  });
+
+  it("a mismatched payment never moves an expired attempt (one expired audit)", async () => {
+    const referenceId = await createOrg(owner, "exp-mm");
+    const attempt = await startCheckout(owner, referenceId);
+    sim.setInvoice(attempt.providerInvoiceId!, { status: "expired" });
+    await reconcile([referenceId]);
+    const wrong = sim.pay(attempt.providerInvoiceId!, { amount: 100 });
+    await webhook(wrong.id);
+    expect((await attemptById(attempt.id)).status).toBe("expired");
+    expect(
+      await auditsOf(referenceId, "billing.payment.rejected"),
+    ).toHaveLength(1);
+    await makeDue(referenceId);
+    await reconcile([referenceId]);
+    expect(await auditsOf(referenceId, "billing.payment.expired")).toHaveLength(
+      1,
+    );
+  });
+
+  it.each(["refund", "void"] as const)(
+    "a %s first seen after expiry is stored on the attempt, once, with no grant",
+    async (kind) => {
+      const referenceId = await createOrg(owner, `exp-${kind}`);
+      const attempt = await startCheckout(owner, referenceId);
+      sim.setInvoice(attempt.providerInvoiceId!, { status: "expired" });
+      expect((await reconcile([referenceId])).expired).toBe(1);
+
+      const payment = sim.pay(
+        attempt.providerInvoiceId!,
+        kind === "void" ? { status: "voided" } : {},
+      );
+      if (kind === "refund") sim.refund(payment.id, 9_900);
+      const event = kind === "refund" ? "payment_refunded" : "payment_voided";
+      await webhook(payment.id, event);
+      await webhook(payment.id, event);
+
+      expect(await attemptById(attempt.id)).toMatchObject({
+        status: "failed",
+        failureReason: kind === "refund" ? "refunded" : "voided",
+        refundedAmount: kind === "refund" ? 9_900 : 0,
+        providerPaymentId: payment.id,
+      });
+      expect(await subscriptionsOf(referenceId)).toHaveLength(0);
+      const type = kind === "refund" ? "refunded" : "voided";
+      expect(
+        (await ledgerOf(attempt.id)).filter((e) => e.type === type),
+      ).toHaveLength(1);
+      expect(
+        await auditsOf(referenceId, `billing.payment.${type}`),
+      ).toHaveLength(1);
+      // Never expired again.
+      await makeDue(referenceId);
+      expect((await reconcile([referenceId])).claimed).toBe(0);
+      expect(
+        await auditsOf(referenceId, "billing.payment.expired"),
+      ).toHaveLength(1);
+    },
+  );
 
   it("expires by the invoice deadline when the status never flips", async () => {
     const referenceId = await createOrg(owner, "exp2");

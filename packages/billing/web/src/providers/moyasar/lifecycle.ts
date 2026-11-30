@@ -12,12 +12,15 @@ import type { SelectPaymentAttempt } from "@workspace/db/schema";
  * | --------------------------------- | ------------------------------------- | ------------------ | ------------------------ |
  * | pending, failed, rejected, expired| paid, refunded = 0                    | paid               | granted (once)           |
  * | pending, failed, rejected, expired| paid, 0 < refunded < amount           | partially_refunded | granted (once)           |
- * | pending, failed, rejected         | fully refunded before capture seen    | failed (refunded), | never granted            |
+ * | pending, failed, rejected, expired| fully refunded before capture seen    | failed (refunded), | never granted            |
  * |                                   |                                       | stores the total   |                          |
- * | pending, failed, rejected         | voided before capture seen            | failed (voided)    | never granted            |
+ * | pending, failed, rejected, expired| voided before capture seen            | failed (voided)    | never granted            |
  * | pending, failed, rejected         | failed / expired                      | failed             | none                     |
- * | pending, failed, rejected, expired| amount/currency/invoice/metadata off  | rejected           | none                     |
- * | pending, failed, rejected         | (invoice expired or canceled, job)    | expired            | none                     |
+ * | expired                           | failed / expired                      | unchanged          | none                     |
+ * | pending, failed, rejected         | amount/currency/metadata off          | rejected           | none                     |
+ * | expired                           | amount/currency/metadata off          | unchanged (recorded)| none                    |
+ * | pending, failed, rejected, never  | (invoice expired or canceled, job)    | expired            | none                     |
+ * |   expired before                  |                                       |                    |                          |
  * | paid, partially_refunded          | same P, refunded grew, < amount       | partially_refunded | stays active             |
  * | paid, partially_refunded          | same P, refunded ≥ amount             | refunded (final)   | ENDS now                 |
  * | paid, partially_refunded          | same P, voided                        | voided (final)     | ENDS now                 |
@@ -26,6 +29,16 @@ import type { SelectPaymentAttempt } from "@workspace/db/schema";
  * | refunded, voided                  | anything                              | unchanged          | unchanged                |
  * | any                               | refunded not a safe int in 0..amount  | unchanged          | unchanged (`rejected`)   |
  * | any                               | snapshot names another payment/invoice| unchanged          | unchanged (`rejected`)   |
+ *
+ * RULE 1 (identity before anything): every provider object used for a
+ * decision (payment and invoice; settlement and expiry) must carry the locked
+ * attempt's stored ids before its status is read. A mismatch never changes
+ * the attempt; it only writes a `rejected` ledger row and audit.
+ * RULE 2 (facts beat timers): `expired` comes from the clock or the invoice
+ * status, so a payment fact re-fetched later still applies to it (a capture
+ * pays it; a first-seen full refund or void stores the failure and the
+ * refunded total, with no grant). Once left, `expired` is never re-entered:
+ * an attempt that was ever expired (`expired_at` set) is not expired again.
  *
  * Idempotency: a transition whose state, payment, reason and refunded total
  * are already stored is a no-op, and the ledger's unique key drops a repeated
@@ -172,6 +185,13 @@ export const transition = (
 
   if (!isUnpaid(status)) return null; // refunded / voided are final
 
+  // RULE 2 (facts beat timers): `expired` came from the clock/invoice, so a
+  // real fact re-fetched later still applies; a content mismatch does not
+  // move it (RULE 1), and a plain failure leaves it expired.
+  if (status === "expired" && (mismatch || facts.kind === "failed")) {
+    return null;
+  }
+
   let decision: Transition;
   if (mismatch) {
     decision = {
@@ -187,9 +207,6 @@ export const transition = (
       refundedAmount: facts.refunded,
       reason: null,
     };
-  } else if (status === "expired") {
-    // An expired invoice only ever moves again if a payment captured.
-    return null;
   } else {
     decision = {
       next: "failed",
@@ -269,5 +286,10 @@ export const ledgerEventsFor = (
 };
 
 /** Expiry, decided by the reconciliation job from the re-fetched invoice. */
-export const canExpire = (status: AttemptStatus) =>
-  status === "pending" || status === "failed" || status === "rejected";
+export const canExpire = (
+  attempt: Pick<SelectPaymentAttempt, "status" | "expiredAt">,
+) =>
+  attempt.expiredAt === null &&
+  (attempt.status === "pending" ||
+    attempt.status === "failed" ||
+    attempt.status === "rejected");

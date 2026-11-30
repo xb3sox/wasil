@@ -22,7 +22,12 @@ import { BillingProvider } from "../types";
 import { fetchInvoice, MoyasarApiError, MoyasarNotFoundError } from "./api";
 import { INVOICE_TTL_MS } from "./checkout";
 import { canExpire, SETTLED_STATUSES } from "./lifecycle";
-import { isAttemptBusy, lockAttempt, processPayment } from "./payment";
+import {
+  isAttemptBusy,
+  lockAttempt,
+  processPayment,
+  rejectSnapshot,
+} from "./payment";
 
 import type { PaymentEventCallback } from "../types";
 import type { MoyasarInvoice } from "./api";
@@ -142,6 +147,9 @@ const claimOne = async (
       // (a) unpaid invoices, until they are paid or expire
       and(
         inArray(paymentAttempt.status, [...UNPAID_RECHECK]),
+        // An invoice we expired once is never re-checked (RULE 2); a late
+        // capture still reaches it through the webhook.
+        isNull(paymentAttempt.expiredAt),
         lt(
           paymentAttempt.createdAt,
           new Date(now.getTime() - opts.pendingAfterMs),
@@ -242,10 +250,22 @@ const expireAttempt = async (
 ) =>
   db.transaction(async (tx) => {
     const attempt = await lockAttempt(tx, attemptId);
-    if (!attempt?.providerInvoiceId || !canExpire(attempt.status)) {
+    if (!attempt?.providerInvoiceId || !canExpire(attempt)) {
       return false;
     }
     const invoice = await fetchInvoice(attempt.providerInvoiceId);
+    // RULE 1: an invoice object that is not this attempt's decides nothing.
+    if (invoice.id !== attempt.providerInvoiceId) {
+      await rejectSnapshot(
+        tx,
+        attempt,
+        null,
+        "invoice",
+        "reconcile",
+        onPaymentEvent,
+      );
+      return false;
+    }
     if (!invoiceHasExpired(invoice, attempt, now, opts.expiryGraceMs)) {
       return false;
     }
@@ -260,7 +280,7 @@ const expireAttempt = async (
     const reason = invoice.status === "canceled" ? "canceled" : "expired";
     await tx
       .update(paymentAttempt)
-      .set({ status: "expired", failureReason: reason })
+      .set({ status: "expired", failureReason: reason, expiredAt: now })
       .where(eq(paymentAttempt.id, attempt.id));
     await onPaymentEvent?.(
       {
@@ -310,6 +330,23 @@ const reconcileAttempt = async (
   }
 
   const invoice = await fetchInvoice(attempt.providerInvoiceId!);
+  // RULE 1: read nothing (payments, status) from another invoice's object.
+  if (invoice.id !== attempt.providerInvoiceId) {
+    await db.transaction(async (tx) => {
+      const locked = await lockAttempt(tx, attempt.id);
+      if (locked) {
+        await rejectSnapshot(
+          tx,
+          locked,
+          null,
+          "invoice",
+          "reconcile",
+          onPaymentEvent,
+        );
+      }
+    });
+    return false;
+  }
   const payments = (invoice.payments ?? [])
     .filter(
       (p) =>
