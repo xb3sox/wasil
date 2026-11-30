@@ -23,6 +23,11 @@ export const sourceSchema = z.object({
     .object({ status: z.string(), error: z.string().nullable() })
     .nullable()
     .optional(),
+  /**
+   * The server's verdict: the latest run failed and nothing changed the
+   * source since, so it still serves its previous reading.
+   */
+  refreshFailed: z.boolean().optional(),
 });
 
 export type KnowledgeSource = z.infer<typeof sourceSchema>;

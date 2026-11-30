@@ -84,6 +84,7 @@ const flowSourcesSchema = z.object({
         .object({ status: z.string(), error: z.string().nullable() })
         .nullable()
         .optional(),
+      refreshFailed: z.boolean().optional(),
     }),
   ),
 });

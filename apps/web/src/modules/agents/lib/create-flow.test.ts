@@ -254,6 +254,7 @@ describe("websiteReadingState", () => {
     expect(
       websiteReadingState({
         status: "ready",
+        refreshFailed: true,
         latestJob: {
           status: "failed",
           error: "Website did not respond in time",
@@ -272,6 +273,16 @@ describe("websiteReadingState", () => {
         lastError: "Website could not be read",
       }),
     ).toEqual({ status: "failed", error: "Website could not be read" });
+  });
+
+  it("ignores a failed run once the source changed after it", () => {
+    expect(
+      websiteReadingState({
+        status: "ready",
+        refreshFailed: false,
+        latestJob: { status: "failed", error: "Website could not be read" },
+      }),
+    ).toEqual({ status: "ready", error: null });
   });
 });
 

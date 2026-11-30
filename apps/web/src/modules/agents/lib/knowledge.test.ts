@@ -309,10 +309,10 @@ describe("failureReasonKey", () => {
 });
 
 describe("lastRefreshFailure", () => {
-  it("flags a ready source whose latest run failed, with its reason", () => {
+  it("shows the failure only when the server says the refresh failed", () => {
     expect(
       lastRefreshFailure({
-        status: "ready",
+        refreshFailed: true,
         latestJob: {
           status: "failed",
           error: "No crawlable text content extracted from target URL",
@@ -323,27 +323,19 @@ describe("lastRefreshFailure", () => {
     });
     expect(
       lastRefreshFailure({
-        status: "ready",
+        refreshFailed: true,
         latestJob: { status: "failed", error: null },
       }),
     ).toEqual({ reason: "" });
   });
 
-  it("ignores sources that are not ready or whose latest run did not fail", () => {
-    for (const latestJob of [
-      null,
-      undefined,
-      { status: "completed", error: null },
-      { status: "queued", error: null },
-    ]) {
-      expect(lastRefreshFailure({ status: "ready", latestJob })).toBeNull();
-    }
-    // A failed source already shows as failed.
+  it("shows nothing once the source changed after the failed run (a purge)", () => {
     expect(
       lastRefreshFailure({
-        status: "failed",
+        refreshFailed: false,
         latestJob: { status: "failed", error: "Website could not be read" },
       }),
     ).toBeNull();
+    expect(lastRefreshFailure({ latestJob: null })).toBeNull();
   });
 });

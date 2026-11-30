@@ -97,6 +97,24 @@ function sanitizeFilename(filename: string): string {
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+/**
+ * A ready source whose latest run failed, and that nothing has changed since
+ * (a purge, an edit, any write): it still serves its previous reading, and
+ * the person should know. A failed run of a ready source never writes the
+ * source row, so any later write moves updatedAt past the run's end.
+ */
+export function isRefreshFailed(
+  source: { status: string; updatedAt: Date },
+  job: { status: string; completedAt: Date | null } | undefined,
+): boolean {
+  return (
+    source.status === "ready" &&
+    job?.status === "failed" &&
+    job.completedAt !== null &&
+    job.completedAt.getTime() >= source.updatedAt.getTime()
+  );
+}
+
 /** The reason each failed source failed, read from its latest failed job. */
 async function lastFailureReasons(
   workspaceId: string,
@@ -338,6 +356,7 @@ export const knowledgeRouter = new Hono()
           sourceId: ingestionJob.sourceId,
           status: ingestionJob.status,
           errorMessage: ingestionJob.errorMessage,
+          completedAt: ingestionJob.completedAt,
         })
         .from(ingestionJob)
         .innerJoin(dataSource, eq(dataSource.id, ingestionJob.sourceId))
@@ -380,6 +399,7 @@ export const knowledgeRouter = new Hono()
                       : null,
                 }
               : null,
+            refreshFailed: isRefreshFailed(source, job),
           };
         }),
       });

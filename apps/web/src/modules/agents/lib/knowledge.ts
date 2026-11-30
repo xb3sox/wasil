@@ -83,14 +83,15 @@ export function sourceStatus(status: string): SourceStatus {
 /**
  * A ready source whose latest run (a refresh) failed. It still serves its
  * previous content, so it stays "ready", but the person should know and be
- * able to try again. The reason is the API's public sentence, or "".
+ * able to try again. The server decides (`refreshFailed`: nothing changed
+ * the source since that run); the reason is the run's public sentence, or "".
  */
 export function lastRefreshFailure(source: {
-  status: string;
+  refreshFailed?: boolean;
   latestJob?: { status: string; error: string | null } | null;
 }): { reason: string } | null {
-  return source.status === "ready" && source.latestJob?.status === "failed"
-    ? { reason: source.latestJob.error ?? "" }
+  return source.refreshFailed === true
+    ? { reason: source.latestJob?.error ?? "" }
     : null;
 }
 

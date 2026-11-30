@@ -42,6 +42,8 @@ const crawlCalls = vi.hoisted(() => ({
   count: 0,
   lastSeed: "",
   lastMaxPages: undefined as number | undefined,
+  /** Makes every reading of this seed time out. */
+  failSeed: "",
 }));
 // Live (billable) embedding is switched on only for the spend-cap case.
 const embeddingLive = vi.hoisted(() => ({ value: false }));
@@ -68,7 +70,10 @@ vi.mock("../modules/knowledge/crawler", async (importOriginal) => {
       crawlCalls.count += 1;
       crawlCalls.lastSeed = seedUrl;
       crawlCalls.lastMaxPages = maxPages;
-      if (seedUrl.includes("down.example")) {
+      if (
+        seedUrl.includes("down.example") ||
+        (crawlCalls.failSeed !== "" && seedUrl === crawlCalls.failSeed)
+      ) {
         throw new HttpException(HttpStatusCode.GATEWAY_TIMEOUT, {
           code: "http.timeout",
           message: "Request timed out",
@@ -831,6 +836,67 @@ describe("URL-first agent creation API", () => {
     crawlCalls.lastMaxPages = undefined;
     await claimAndProcessNextJob({}, { workspaceId: orgId });
     expect(crawlCalls.lastMaxPages).toBe(maxCrawlPages);
+  });
+
+  it("flags a failed refresh of a ready site until something changes the source", async () => {
+    const { agent } = await create({ name: "flaky.example", language: "en" });
+    const listUrl = `/${orgId}/agents/${agent.id}/sources`;
+    const first = await call(owner.cookie, `${listUrl}/crawl`, {
+      body: { url: "https://flaky.example/" },
+    });
+    const queued = queuedSchema.parse(await first.json());
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+
+    // The refresh fails for good (every attempt times out).
+    crawlCalls.failSeed = "https://flaky.example/";
+    try {
+      const refresh = await call(
+        owner.cookie,
+        `${listUrl}/${queued.sourceId}/process`,
+      );
+      const refreshJob = queuedSchema.parse(await refresh.json());
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        await db
+          .update(ingestionJob)
+          .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+          .where(eq(ingestionJob.id, refreshJob.jobId));
+        await claimAndProcessNextJob({}, { workspaceId: orgId });
+      }
+    } finally {
+      crawlCalls.failSeed = "";
+    }
+
+    const listSchema = z.object({
+      sources: z.array(
+        z.object({
+          status: z.string(),
+          totalChunks: z.number(),
+          refreshFailed: z.boolean(),
+        }),
+      ),
+    });
+    const list = async () =>
+      listSchema.parse(
+        await (await call(owner.cookie, listUrl, { method: "GET" })).json(),
+      ).sources[0];
+    // Failed refresh and nothing else: the source still serves, flagged.
+    expect(await list()).toMatchObject({
+      status: "ready",
+      refreshFailed: true,
+    });
+
+    // A purge changes the source after the failed run: no longer flagged.
+    const purge = await call(
+      owner.cookie,
+      `${listUrl}/${queued.sourceId}/resync`,
+      { body: { purged: true } },
+    );
+    expect(purge.status).toBe(200);
+    expect(await list()).toEqual({
+      status: "ready",
+      totalChunks: 0,
+      refreshFailed: false,
+    });
   });
 
   it("retries a failed website reading with backoff and keeps the reason of the last failure", async () => {
