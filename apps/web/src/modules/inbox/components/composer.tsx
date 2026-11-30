@@ -226,8 +226,9 @@ export function Composer({
         setActive((activeIndex + step + matches.length) % matches.length);
         return;
       }
-      if (e.key === "Enter") {
-        // While the picker is open Enter never sends the draft.
+      if (e.key === "Enter" && !e.shiftKey) {
+        // While the picker is open Enter never sends the draft; Shift+Enter
+        // still adds a line.
         e.preventDefault();
         const reply = showList ? matches[activeIndex] : undefined;
         if (reply) pick(reply);
