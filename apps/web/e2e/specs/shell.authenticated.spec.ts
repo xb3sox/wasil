@@ -213,12 +213,26 @@ test.describe("mobile (375px)", () => {
         .toBe(true);
 
       // Tabbing cycles inside the sheet and never reaches the page behind it.
+      const path: string[] = [];
       for (let i = 0; i < 14; i++) {
         await page.keyboard.press("Tab");
-        const behind = await page.evaluate(() =>
-          Boolean(document.activeElement?.closest("main, header")),
-        );
-        expect(behind).toBe(false);
+        const focus = await page.evaluate(() => {
+          const element = document.activeElement;
+          const label =
+            element?.getAttribute("aria-label") ??
+            element?.textContent?.trim().slice(0, 30) ??
+            "";
+          return {
+            behind: Boolean(element?.closest("main, header")),
+            name: `${element?.tagName.toLowerCase() ?? "none"}${
+              element?.getAttribute("data-slot")
+                ? `[${element.getAttribute("data-slot")}]`
+                : ""
+            } "${label}"`,
+          };
+        });
+        path.push(focus.name);
+        expect(focus.behind, `Tab path: ${path.join(" > ")}`).toBe(false);
       }
 
       // A focused menu item may own a tooltip that takes the first Escape.
