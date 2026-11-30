@@ -3,7 +3,6 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Streamdown } from "streamdown";
 import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
@@ -35,6 +34,8 @@ import {
   MessageScrollerViewport,
 } from "@workspace/ui-web/message-scroller";
 import { Skeleton } from "@workspace/ui-web/skeleton";
+
+import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 
 import type { UIMessage } from "ai";
 import type { KeyboardEvent } from "react";
@@ -518,9 +519,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                               {isUser ? (
                                 text
                               ) : (
-                                <div className="typeset typeset-chat">
-                                  <Streamdown>{text}</Streamdown>
-                                </div>
+                                <SafeMarkdown streaming>{text}</SafeMarkdown>
                               )}
                             </BubbleContent>
                           </Bubble>
