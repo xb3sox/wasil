@@ -77,6 +77,7 @@ import {
 } from "./refusal-guard";
 
 import type { AuditTx } from "../audit/service";
+import type { VectorSearchResult } from "../core/contracts";
 import type {
   EscalationAttachment,
   IEscalationProvider,
@@ -756,7 +757,7 @@ async function queueChannelReply(
  * never. A system prompt and message that alone exceed the budget are
  * refused (400) rather than sent over it or truncated.
  */
-function fitPublicPrompt<
+export function fitPublicPrompt<
   Chunk,
   Message extends { role: "user" | "assistant"; content: string },
 >(input: {
@@ -774,7 +775,7 @@ function fitPublicPrompt<
   history: Message[];
   newMessage: string;
 } {
-  for (const newMessage of new Set([input.newMessage, input.plainMessage])) {
+  const fit = (newMessage: string) => {
     const fitted = fitPromptBudget({
       budget: PUBLIC_PROMPT_TOKEN_BUDGET,
       buildSystem: input.buildSystem,
@@ -782,8 +783,21 @@ function fitPublicPrompt<
       history: input.history,
       newMessage,
     });
-    if (fitted) return { ...fitted, newMessage };
+    return fitted && { ...fitted, newMessage };
+  };
+  const withAttachments = fit(input.newMessage);
+  // Attachment summaries never crowd out every source: the summaries go
+  // instead of the last retrieved chunk.
+  if (
+    withAttachments &&
+    (withAttachments.chunks.length > 0 || input.chunks.length === 0)
+  ) {
+    return withAttachments;
   }
+  const plain =
+    input.plainMessage === input.newMessage ? null : fit(input.plainMessage);
+  const chosen = plain ?? withAttachments;
+  if (chosen) return chosen;
   logger.warn(
     {
       workspaceId: input.workspaceId,
@@ -1254,9 +1268,56 @@ export async function executeGroundedChatTurn(input: {
     return res;
   }
 
+  const refusalPhrase = activeVersion?.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE;
+  const [orgRow] = await db
+    .select({ name: organization.name })
+    .from(organization)
+    .where(eq(organization.id, input.workspaceId))
+    .limit(1);
+
+  const customVars = Object.fromEntries(
+    Object.entries(input.foundAgent.promptVariables ?? {}).filter(
+      ([, val]) => typeof val === "string" && val.trim().length > 0,
+    ),
+  );
+
+  const mergedVariables: Record<string, string | undefined> = {
+    ...customVars,
+    company_name: orgRow?.name ?? "our company",
+  };
+
+  const interpolatedBaseInstructions = interpolatePromptVariables(
+    activeVersion?.systemPrompt ??
+      "You are a helpful customer support assistant.",
+    mergedVariables,
+  );
+
+  const timeZone = resolveWorkspaceTimeZone(input.foundAgent.businessHours);
+  const now = input.currentTime ?? new Date();
+  const buildSystem = (chunks: VectorSearchResult[]) =>
+    buildGroundedSystemPrompt({
+      baseInstructions: interpolatedBaseInstructions,
+      refusalPhrase,
+      chunks,
+      directives: { timeZone, now },
+    });
   // Taken over since ingest: skip query rewrite, retrieval and the model.
   if (!(await isAiTurnCurrent(aiTurn))) {
     return humanHandled();
+  }
+
+  // Public chat (issue #147): a system prompt and visitor message that alone
+  // exceed the budget are refused before any model call (rewrite included).
+  if (isPublicSurface) {
+    fitPublicPrompt({
+      buildSystem,
+      chunks: [],
+      history: [],
+      newMessage: neutralizeDirectiveTokens(latestUserMessage.content),
+      plainMessage: neutralizeDirectiveTokens(latestUserMessage.content),
+      workspaceId: input.workspaceId,
+      agentId: input.foundAgent.id,
+    });
   }
 
   const retrievalQuery =
@@ -1308,7 +1369,6 @@ export async function executeGroundedChatTurn(input: {
   });
 
   const refusalGuard = createGroundingRefusalGuard();
-  const refusalPhrase = activeVersion?.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE;
   const refusal = refusalGuard.evaluate({
     query: latestUserMessage.content,
     history: priorHistory,
@@ -1385,38 +1445,6 @@ export async function executeGroundedChatTurn(input: {
     return res;
   }
 
-  const [orgRow] = await db
-    .select({ name: organization.name })
-    .from(organization)
-    .where(eq(organization.id, input.workspaceId))
-    .limit(1);
-
-  const customVars = Object.fromEntries(
-    Object.entries(input.foundAgent.promptVariables ?? {}).filter(
-      ([, val]) => typeof val === "string" && val.trim().length > 0,
-    ),
-  );
-
-  const mergedVariables: Record<string, string | undefined> = {
-    ...customVars,
-    company_name: orgRow?.name ?? "our company",
-  };
-
-  const interpolatedBaseInstructions = interpolatePromptVariables(
-    activeVersion?.systemPrompt ??
-      "You are a helpful customer support assistant.",
-    mergedVariables,
-  );
-
-  const timeZone = resolveWorkspaceTimeZone(input.foundAgent.businessHours);
-  const now = input.currentTime ?? new Date();
-  const buildSystem = (chunks: typeof retrieval.chunks) =>
-    buildGroundedSystemPrompt({
-      baseInstructions: interpolatedBaseInstructions,
-      refusalPhrase,
-      chunks,
-      directives: { timeZone, now },
-    });
   const visionSummaries = matchedAttachments
     .filter(
       (att) =>

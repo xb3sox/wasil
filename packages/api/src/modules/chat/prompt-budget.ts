@@ -5,22 +5,38 @@
  */
 export const PUBLIC_PROMPT_TOKEN_BUDGET = 4096;
 
-/** Role / framing tokens a chat message costs on top of its text. */
+/** Role / framing tokens a chat message (system included) costs on top of its text. */
 const MESSAGE_OVERHEAD_TOKENS = 4;
+/** Tokens that prime the assistant reply. */
+const REPLY_PRIMING_TOKENS = 3;
+
+function isArabicLetter(cp: number): boolean {
+  return (
+    (cp >= 0x0600 && cp <= 0x06ff) ||
+    (cp >= 0x0750 && cp <= 0x077f) ||
+    (cp >= 0x08a0 && cp <= 0x08ff) ||
+    (cp >= 0xfb50 && cp <= 0xfdff) ||
+    (cp >= 0xfe70 && cp <= 0xfeff)
+  );
+}
 
 /**
- * Deliberately high token estimate (no tokenizer dependency): ~3 ASCII
- * characters a token (English averages ~4) and ~2 other characters a token
- * (Arabic averages ~3 on the default gpt-4o family tokenizer).
+ * Deliberately high token estimate (no tokenizer dependency; the default
+ * gpt-4o family averages ~4 English and ~3 Arabic characters a token):
+ * ASCII 3 characters a token, Arabic 2, any other BMP character 1 token,
+ * and 2 tokens for each astral code point (emoji and the like).
  */
 export function estimatePromptTokens(text: string): number {
   let ascii = 0;
+  let arabic = 0;
   let other = 0;
   for (const ch of text) {
-    if (ch.charCodeAt(0) < 128) ascii++;
-    else other++;
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp < 0x80) ascii++;
+    else if (isArabicLetter(cp)) arabic++;
+    else other += cp > 0xffff ? 2 : 1;
   }
-  return Math.ceil(ascii / 3) + Math.ceil(other / 2);
+  return Math.ceil(ascii / 3) + Math.ceil(arabic / 2) + other;
 }
 
 /** Estimated tokens of a whole prompt: system text plus each message. */
@@ -30,7 +46,9 @@ export function estimateChatPromptTokens(
 ): number {
   return messages.reduce(
     (sum, m) => sum + estimatePromptTokens(m.content) + MESSAGE_OVERHEAD_TOKENS,
-    estimatePromptTokens(system),
+    estimatePromptTokens(system) +
+      MESSAGE_OVERHEAD_TOKENS +
+      REPLY_PRIMING_TOKENS,
   );
 }
 

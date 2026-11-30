@@ -5,6 +5,7 @@ import { auth } from "@workspace/auth/server";
 import { and, eq, inArray } from "@workspace/db";
 import {
   agent,
+  agentVersion,
   allowedDomain,
   conversation,
   dataSource,
@@ -27,6 +28,7 @@ import { createGroundingRefusalGuard } from "../modules/chat/refusal-guard";
 import {
   createVisitorToken,
   executeGroundedChatTurn,
+  fitPublicPrompt,
   PUBLIC_MESSAGE_MAX_CHARS,
 } from "../modules/chat/service";
 import { processSourceIngestion } from "../modules/knowledge/indexer";
@@ -528,6 +530,84 @@ describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
     ).toBeGreaterThan(PUBLIC_PROMPT_TOKEN_BUDGET);
   }, 30_000);
 
+  it("issue #147: an agent whose own prompt cannot fit is refused before any model call", async () => {
+    const agentId = generateId();
+    await db.insert(agent).values({
+      id: agentId,
+      workspaceId: orgAId,
+      name: "Oversized prompt",
+      slug: `oversized-${RUN_ID}`,
+      status: "active",
+    });
+    // ~5,000 estimated tokens of Arabic instructions on their own.
+    await db.insert(agentVersion).values({
+      agentId,
+      versionNumber: 1,
+      systemPrompt: "ا".repeat(10_000),
+      refusalPhrase: "لا أعرف",
+    });
+    const [oversized] = await db
+      .select()
+      .from(agent)
+      .where(eq(agent.id, agentId));
+    if (!oversized) throw new Error("agent not seeded");
+
+    const callsBefore = gatewayCalls.length;
+    await expect(
+      executeGroundedChatTurn({
+        foundAgent: oversized,
+        workspaceId: orgAId,
+        visitorId: `vis_oversized_${RUN_ID}`,
+        requireVisitorToken: true,
+        channel: "widget",
+        messages: [{ role: "user", content: "Hello?" }],
+      }),
+    ).rejects.toMatchObject({ status: 400, code: "chat.message_too_long" });
+    expect(gatewayCalls.length).toBe(callsBefore);
+
+    // The playground still answers with the same agent (no budget there).
+    const playgroundRes = await executeGroundedChatTurn({
+      foundAgent: oversized,
+      workspaceId: orgAId,
+      visitorId: `vis_oversized_pg_${RUN_ID}`,
+      channel: "playground",
+      messages: [{ role: "user", content: "Hello?" }],
+    });
+    expect(playgroundRes.status).toBe(200);
+    await playgroundRes.text();
+  }, 30_000);
+
+  it("issue #147: attachment summaries never crowd out every retrieved source", () => {
+    const history = [{ role: "user" as const, content: "earlier question" }];
+    // ~3,800 estimated tokens: fits alone, not together with the chunk.
+    const attachments = `ATTACH_${"a".repeat(11_400)}`;
+    const args = {
+      buildSystem,
+      chunks: [chunk(1)],
+      history,
+      plainMessage: "NEW",
+      workspaceId: "org_unit",
+      agentId: "agt_unit",
+    };
+    // Room for the summaries or the best chunk, not both: the chunk wins.
+    const tight = fitPublicPrompt({
+      ...args,
+      newMessage: `NEW ${attachments}`,
+    });
+    expect(tight.newMessage).toBe("NEW");
+    expect(tight.chunks.map((c) => c.n)).toEqual([1]);
+    expect(
+      estimateChatPromptTokens(tight.system, [
+        ...tight.history,
+        { content: tight.newMessage },
+      ]),
+    ).toBeLessThanOrEqual(PUBLIC_PROMPT_TOKEN_BUDGET);
+    // Room for both: the summaries are kept.
+    const roomy = fitPublicPrompt({ ...args, newMessage: "NEW ATTACH_small" });
+    expect(roomy.newMessage).toBe("NEW ATTACH_small");
+    expect(roomy.chunks).toHaveLength(1);
+  });
+
   it("issue #147: the budget trims chunks by rank and history by age, never the new message", () => {
     const history = Array.from({ length: 6 }, (_, i) => ({
       role: "user" as const,
@@ -574,10 +654,15 @@ describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
       }),
     ).toBeNull();
 
-    // Arabic counts higher than English per character (no undercount).
+    // Arabic counts higher than English per character, and other scripts
+    // and emoji higher still (no undercount of token-dense text).
     expect(estimatePromptTokens("ا".repeat(300))).toBeGreaterThan(
       estimatePromptTokens("a".repeat(300)),
     );
+    expect(estimatePromptTokens("中".repeat(300))).toBe(300);
+    expect(estimatePromptTokens("😀".repeat(300))).toBe(600);
+    // The system message's own framing counts too.
+    expect(estimateChatPromptTokens("", [])).toBeGreaterThan(0);
   });
 
   it("blocks SSRF private/metadata URLs and preserves cloned chunks when original duplicate source is deleted", async () => {
