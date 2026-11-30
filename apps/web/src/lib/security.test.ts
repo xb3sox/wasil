@@ -227,7 +227,7 @@ describe("hostedChatFrameAncestors", () => {
     expect(hostedChatFrameAncestors([])).toEqual(["'self'"]);
   });
 
-  it("lists the agent's domains, with the apex for a wildcard", () => {
+  it("lists the agent's domains over http and https, with the apex for a wildcard", () => {
     expect(
       hostedChatFrameAncestors([
         "shop.example.com",
@@ -237,21 +237,25 @@ describe("hostedChatFrameAncestors", () => {
         "app.example.com:8443",
         " Upper.Example.com ",
       ]),
-    ).toEqual([
-      "'self'",
-      "shop.example.com",
-      "*.acme.sa",
-      "acme.sa",
-      "localhost:3000",
-      "app.example.com:8443",
-      "upper.example.com",
-    ]);
+    ).toEqual(
+      [
+        "'self'",
+        "shop.example.com",
+        "*.acme.sa",
+        "acme.sa",
+        "localhost:3000",
+        "app.example.com:8443",
+        "upper.example.com",
+      ].flatMap((host) =>
+        host === "'self'" ? [host] : [`https://${host}`, `http://${host}`],
+      ),
+    );
   });
 
   it("allows only the app when the list would not fit the header budget", () => {
     const many = Array.from({ length: 300 }, (_, i) => `shop-${i}.example.com`);
     expect(hostedChatFrameAncestors(many)).toEqual(["'self'"]);
-    expect(hostedChatFrameAncestors(many.slice(0, 50))).toHaveLength(51);
+    expect(hostedChatFrameAncestors(many.slice(0, 50))).toHaveLength(101);
   });
 
   it.each([

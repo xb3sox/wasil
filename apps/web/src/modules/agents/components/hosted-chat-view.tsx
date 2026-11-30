@@ -42,6 +42,7 @@ import { withDeadline } from "../../../../widget/src/deadline";
 import {
   createLatestGate,
   createWriteClock,
+  isAgentAllowedInFrame,
   sameMessageIds,
   toHostedHistory,
 } from "../lib/hosted-chat";
@@ -971,7 +972,7 @@ export function HostedChatView({
         const parsed = hostedAgentResponseSchema.safeParse(await res.json());
         if (
           !parsed.success ||
-          (frameAgentId !== undefined && parsed.data.agent.id !== frameAgentId)
+          !isAgentAllowedInFrame(frameAgentId, parsed.data.agent.id)
         ) {
           if (!cancelled) setNotFoundState(true);
           return;

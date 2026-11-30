@@ -77,9 +77,10 @@ const ALLOWED_DOMAIN =
 /**
  * `frame-ancestors` sources for a hosted chat page: the app itself plus the
  * agent's allowed domains. Without domains, or with more than the header
- * budget holds, only the app may frame it (fail closed). Sources carry no scheme, so on the https site only https pages
- * match. The widget treats `*.example.com` as covering the apex too; CSP
- * does not, so the apex is listed as well.
+ * budget holds, only the app may frame it (fail closed). Like the widget's
+ * origin check, an entry covers both http and https (a scheme-less source
+ * would drop http parents on the https site), and `*.example.com` covers the
+ * apex too, which CSP wildcards do not, so the apex is listed as well.
  */
 export const hostedChatFrameAncestors = (domains: readonly string[]) => {
   const sources = unique([
@@ -87,7 +88,10 @@ export const hostedChatFrameAncestors = (domains: readonly string[]) => {
     ...domains.flatMap((raw) => {
       const domain = raw.trim().toLowerCase();
       if (!ALLOWED_DOMAIN.test(domain)) return [];
-      return domain.startsWith("*.") ? [domain, domain.slice(2)] : [domain];
+      const hosts = domain.startsWith("*.")
+        ? [domain, domain.slice(2)]
+        : [domain];
+      return hosts.flatMap((host) => [`https://${host}`, `http://${host}`]);
     }),
   ]);
   // An oversized header could get the whole page rejected by a proxy or

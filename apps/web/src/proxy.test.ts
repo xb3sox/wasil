@@ -98,7 +98,7 @@ describe("proxy", () => {
       workspaceSlug: "acme",
     });
     expect(chat.headers.get("content-security-policy")).toContain(
-      "frame-ancestors 'self' shop.example.com *.acme.sa acme.sa",
+      "frame-ancestors 'self' https://shop.example.com http://shop.example.com https://*.acme.sa http://*.acme.sa https://acme.sa http://acme.sa",
     );
     expect(chat.headers.get("content-security-policy")).not.toContain(
       "frame-ancestors *",
@@ -168,10 +168,10 @@ describe("proxy", () => {
     );
 
     expect(chat.headers.get("content-security-policy")).toBe(
-      "frame-ancestors 'self' shop.example.com",
+      "frame-ancestors 'self' https://shop.example.com http://shop.example.com",
     );
     expect(chat.headers.get("content-security-policy-report-only")).toContain(
-      "frame-ancestors 'self' shop.example.com",
+      "frame-ancestors 'self' https://shop.example.com http://shop.example.com",
     );
     // The nonce CSP Next reads stays the Report-Only one.
     expect(

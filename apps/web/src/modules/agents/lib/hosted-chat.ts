@@ -107,3 +107,15 @@ export function createLatestGate() {
     isLatest: (id: number) => id === started,
   };
 }
+
+/**
+ * Whether the agent the slug resolved to may be shown under the page's
+ * framing policy. The proxy names the agent whose allowed domains it listed
+ * in `frame-ancestors`; if the slug now resolves to another agent (renamed
+ * or reassigned in between), that agent is not shown. No name means only the
+ * app itself may frame the page, so any agent is fine.
+ */
+export const isAgentAllowedInFrame = (
+  frameAgentId: string | undefined,
+  agentId: string,
+) => frameAgentId === undefined || frameAgentId === agentId;
