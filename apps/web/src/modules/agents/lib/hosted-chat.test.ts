@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+
+import { handlingOf, sameMessageIds, toHostedHistory } from "./hosted-chat";
+
+const read = (status: string) => ({
+  conversationId: "c_1",
+  status,
+  messages: [
+    { id: "m1", senderType: "visitor", content: "مرحبا" },
+    { id: "m2", senderType: "agent", content: "Hi", sources: [] },
+    { id: "m3", senderType: "human", content: "معك سارة من الفريق" },
+  ],
+});
+
+describe("hosted chat history", () => {
+  it("keeps the history while a teammate is asked for or answering", () => {
+    for (const status of ["waiting", "human_handling", "escalated"]) {
+      const history = toHostedHistory(read(status));
+      expect(history?.messages.map((m) => m.id)).toEqual(["m1", "m2", "m3"]);
+    }
+    expect(toHostedHistory(read("waiting"))?.handling).toBe("waiting");
+    expect(toHostedHistory(read("human_handling"))?.handling).toBe("human");
+  });
+
+  it("marks staff replies so they render apart from AI answers", () => {
+    const history = toHostedHistory(read("human_handling"));
+    expect([...(history?.humanIds ?? [])]).toEqual(["m3"]);
+    expect(history?.messages.map((m) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "assistant",
+    ]);
+    expect(history?.sourcesByReply).toHaveLength(2);
+  });
+
+  it("tolerates a status it does not know", () => {
+    expect(toHostedHistory(read("future_state"))?.handling).toBe("ai");
+    expect(toHostedHistory({ messages: "nope" })).toBeNull();
+  });
+
+  it("maps every handoff state", () => {
+    expect(handlingOf("active")).toBe("ai");
+    expect(handlingOf("closed")).toBe("resolved");
+    expect(handlingOf(undefined)).toBe("ai");
+  });
+
+  it("compares message lists by id and order", () => {
+    const a = toHostedHistory(read("active"))?.messages ?? [];
+    expect(sameMessageIds(a, [...a])).toBe(true);
+    expect(sameMessageIds(a, a.slice(1))).toBe(false);
+    expect(sameMessageIds(a, [...a].reverse())).toBe(false);
+  });
+});

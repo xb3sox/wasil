@@ -5,6 +5,7 @@
  * Build: `pnpm widget:build` (see ../README.md). Do not edit public/widget.js.
  */
 import { isHexColor, textOn, toTheme } from "./color";
+import { handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
 import {
@@ -18,6 +19,7 @@ import {
 import { createSseParser } from "./sse";
 import { findAnswer } from "./turn";
 
+import type { Handling } from "./handoff";
 import type { Lang, Strings } from "./i18n";
 import type { StoredSession } from "./session";
 
@@ -176,7 +178,7 @@ function boot() {
     let isOpen = false;
     let busy = false;
     let syncQueue: Promise<unknown> = Promise.resolve();
-    let escalated = false;
+    let handling: Handling = "ai";
     let expired = false;
     let historyLoaded = false;
     let pollDelay = POLL_MIN_MS;
@@ -420,11 +422,13 @@ function boot() {
     function updateBanner() {
       if (!built) return;
       const text = navigator.onLine
-        ? escalated
-          ? t.handoff
-          : expired
-            ? t.expired
-            : ""
+        ? handling === "waiting"
+          ? t.waiting
+          : handling === "human"
+            ? t.handoff
+            : expired
+              ? t.expired
+              : ""
         : t.offline;
       banner.textContent = text;
       banner.hidden = !text;
@@ -508,7 +512,10 @@ function boot() {
           Date.now(),
         );
       }
-      if (res.headers.get("X-Escalated") === "true") escalated = true;
+      // A handoff happened on this turn; the next read says who owns it now.
+      if (res.headers.get("X-Escalated") === "true" && handling === "ai") {
+        handling = "waiting";
+      }
     }
 
     /** The stored session, unless it idled past the TTL while the tab stayed open. */
@@ -521,7 +528,7 @@ function boot() {
       clearSession(store, agentId);
       session = null;
       lastId = null;
-      escalated = false;
+      handling = "ai";
       expired = true;
       clearTimeout(pollTimer);
       for (const msg of messages) msg.el?.remove();
@@ -580,8 +587,7 @@ function boot() {
         };
         const wasLoaded = historyLoaded;
         historyLoaded = true;
-        escalated =
-          data.status === "escalated" || data.status === "human_handling";
+        handling = handlingOf(data.status);
         updateBanner();
         const incoming = (
           Array.isArray(data.messages) ? (data.messages as ServerMessage[]) : []
@@ -660,7 +666,10 @@ function boot() {
           const added = await sync();
           pollDelay = added?.length
             ? POLL_MIN_MS
-            : Math.min(pollDelay * 1.5, escalated ? 10_000 : 30_000);
+            : Math.min(
+                pollDelay * 1.5,
+                handling === "ai" || handling === "resolved" ? 30_000 : 10_000,
+              );
         }
         schedulePoll();
       }, pollDelay);

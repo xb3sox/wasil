@@ -1,0 +1,78 @@
+import * as z from "zod";
+
+import type { UIMessage } from "ai";
+
+const messageSourceSchema = z.object({
+  id: z.string(),
+  citationIndex: z.number(),
+  quotedContent: z.string(),
+  similarityScore: z.number(),
+  sourceName: z.string().nullable(),
+  pageNumber: z.number().nullable(),
+});
+
+export type CitationSource = z.infer<typeof messageSourceSchema>;
+
+/**
+ * The public messages read. `status` stays a free string: the server owns the
+ * handoff states (active, waiting, human_handling, escalated, closed) and a
+ * new one must not make the whole history unreadable.
+ */
+export const conversationMessagesSchema = z.object({
+  status: z.string().optional(),
+  messages: z.array(
+    z.object({
+      id: z.string(),
+      senderType: z.enum(["visitor", "agent", "human"]),
+      content: z.string(),
+      sources: z.array(messageSourceSchema).optional(),
+    }),
+  ),
+});
+
+/** Who answers the visitor; mirrors widget/src/handoff.ts. */
+export type Handling = "ai" | "waiting" | "human" | "resolved";
+
+export function handlingOf(status: unknown): Handling {
+  if (status === "waiting") return "waiting";
+  if (status === "human_handling" || status === "escalated") return "human";
+  if (status === "closed") return "resolved";
+  return "ai";
+}
+
+export interface HostedHistory {
+  handling: Handling;
+  messages: UIMessage[];
+  /** Ids of staff-written replies, shown with a team label. */
+  humanIds: Set<string>;
+  /** Citation sources per reply, in reply order. */
+  sourcesByReply: CitationSource[][];
+}
+
+/** Maps a messages read to chat state; null when the body is not one. */
+export function toHostedHistory(body: unknown): HostedHistory | null {
+  const parsed = conversationMessagesSchema.safeParse(body);
+  if (!parsed.success) return null;
+  const humanIds = new Set<string>();
+  const sourcesByReply: CitationSource[][] = [];
+  const messages: UIMessage[] = parsed.data.messages.map((m) => {
+    if (m.senderType !== "visitor") sourcesByReply.push(m.sources ?? []);
+    if (m.senderType === "human") humanIds.add(m.id);
+    return {
+      id: m.id,
+      role: m.senderType === "visitor" ? "user" : "assistant",
+      parts: [{ type: "text", text: m.content }],
+    };
+  });
+  return {
+    handling: handlingOf(parsed.data.status),
+    messages,
+    humanIds,
+    sourcesByReply,
+  };
+}
+
+/** Same messages in the same order: a poll can keep the current list. */
+export function sameMessageIds(a: UIMessage[], b: UIMessage[]): boolean {
+  return a.length === b.length && a.every((m, i) => m.id === b[i]?.id);
+}
