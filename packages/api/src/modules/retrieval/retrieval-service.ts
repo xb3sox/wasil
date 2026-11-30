@@ -4,7 +4,10 @@ import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
 import { aiConfig, isEmbeddingLive } from "../ai/provider";
-import { calculateEmbeddingCostUsd } from "../chat/model-gateway";
+import {
+  calculateEmbeddingCostUsd,
+  isMeteredEmbedding,
+} from "../chat/model-gateway";
 import { assertWorkspaceId, rerankInputSchema } from "../core/contracts";
 import { SUPPORTED_EMBEDDING_MODELS } from "../knowledge/embedding-migration";
 import { createDefaultEmbeddingProvider } from "../knowledge/embeddings";
@@ -121,7 +124,7 @@ export async function retrieveWorkspaceChunks(
     embedOutput.model,
     embedOutput.totalTokens,
   );
-  if (embeddingCostUsd > 0) {
+  if (isMeteredEmbedding(embedOutput.model, embedOutput.totalTokens)) {
     try {
       await db.insert(aiCostEvent).values({
         workspaceId,

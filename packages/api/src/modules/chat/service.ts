@@ -27,7 +27,12 @@ import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
-import { aiConfig, assertChatConfigured } from "../ai/provider";
+import {
+  aiConfig,
+  assertChatConfigured,
+  assistantNotConfiguredError,
+  resolveChatModel,
+} from "../ai/provider";
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
 import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
@@ -728,8 +733,6 @@ export async function executeGroundedChatTurn(input: {
   /** Called with the stored visitor message id once this turn is recorded. */
   onVisitorMessageStored?: (messageId: string) => void;
 }): Promise<Response> {
-  // Production without a model provider: say so, store nothing, never fake.
-  assertChatConfigured();
   const start = Date.now();
   const activeVersion = await resolveActiveVersion(input.foundAgent);
   const uniqueAttachmentIds = input.attachmentIds
@@ -896,7 +899,17 @@ export async function executeGroundedChatTurn(input: {
   // For an existing conversation the rejection is applied under the ingest
   // row lock, so a takeover that commits meanwhile still gets the message.
   let spendCapError: unknown = null;
-  if (aiExpected) {
+  // Production without a model provider: a translated 503 whenever the AI
+  // would answer, never a canned reply. Handoff conversations (waiting /
+  // human_handling) still store the visitor message for staff.
+  const providerError =
+    aiConfig.chatProvider === "unconfigured"
+      ? assistantNotConfiguredError()
+      : null;
+  if (aiExpected && providerError) {
+    if (!input.conversationId) throw providerError;
+    spendCapError = providerError;
+  } else if (aiExpected) {
     try {
       await assertWorkspaceSpendCap({
         workspaceId: input.workspaceId,
@@ -984,6 +997,7 @@ export async function executeGroundedChatTurn(input: {
   if (ingest.aiAnswers) {
     if (!aiExpected) {
       // Resumed between the pre-read and the locked decision.
+      assertChatConfigured();
       await assertWorkspaceSpendCap({
         workspaceId: input.workspaceId,
         agentId: input.foundAgent.id,
@@ -1304,9 +1318,7 @@ export async function executeGroundedChatTurn(input: {
     latestUserMessage.content,
   ].join("\n");
 
-  // The platform model answers (AI_CHAT_MODEL). The per-version modelName is
-  // stored but not honoured until per-agent model choice (#102) lands.
-  const modelName = aiConfig.chatModel;
+  const modelName = resolveChatModel(activeVersion?.modelName);
   const gateway = createDefaultModelGateway();
   const visionSummaries = matchedAttachments
     .filter(

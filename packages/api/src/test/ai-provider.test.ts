@@ -6,13 +6,16 @@ import { NodeEnv } from "@workspace/shared/constants";
 import {
   OPENAI_DEFAULT_BASE_URL,
   resolveAiConfig,
+  resolveChatModel,
   resolveEmbeddingModel,
   resolveLanguageModel,
   resolveSourceEmbeddingModel,
   validateAiConfig,
 } from "../modules/ai/provider";
 import {
+  calculateEmbeddingCostUsd,
   calculateModelCostUsd,
+  isMeteredEmbedding,
   isPricedModel,
 } from "../modules/chat/model-gateway";
 import { EmbeddingProviderError } from "../modules/core/contracts";
@@ -38,9 +41,25 @@ async function loadWithEnv<T>(
   values: Record<string, unknown>,
 ): Promise<T> {
   vi.resetModules();
-  vi.doMock("../env", () => ({
-    env: { TRUSTED_PROXY_PROVIDER: "none", ...values },
-  }));
+  vi.doMock("../env", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../env")>();
+    return {
+      env: {
+        ...actual.env,
+        // Only the values under test decide the provider.
+        OPENAI_API_KEY: undefined,
+        AI_BASE_URL: undefined,
+        AI_CHAT_PROVIDER: undefined,
+        AI_CHAT_MODEL: undefined,
+        AI_UTILITY_MODEL: undefined,
+        AI_EMBEDDING_PROVIDER: undefined,
+        AI_EMBEDDING_MODEL: undefined,
+        AI_EMBEDDING_DIMENSIONS: undefined,
+        TRUSTED_PROXY_PROVIDER: "none",
+        ...values,
+      },
+    };
+  });
   return (await import(path)) as T;
 }
 
@@ -147,6 +166,31 @@ describe("resolveAiConfig", () => {
   });
 });
 
+describe("resolveChatModel", () => {
+  it("keeps a stored OpenAI model on OpenAI until a platform model is pinned", () => {
+    const openai = resolveAiConfig({ OPENAI_API_KEY: "k" });
+    expect(resolveChatModel("gpt-4o", openai)).toBe("gpt-4o");
+    expect(resolveChatModel(undefined, openai)).toBe("gpt-4o-mini");
+    const pinned = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_CHAT_MODEL: "gpt-4.1-nano",
+    });
+    expect(resolveChatModel("gpt-4o", pinned)).toBe("gpt-4.1-nano");
+    // A stored OpenAI name means nothing to another endpoint.
+    const local = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_BASE_URL: "http://localhost:11434/v1",
+    });
+    expect(resolveChatModel("gpt-4o-mini", local)).toBe("gpt-4o-mini");
+    const localPinned = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_BASE_URL: "http://localhost:11434/v1",
+      AI_CHAT_MODEL: "qwen3:4b",
+    });
+    expect(resolveChatModel("gpt-4o", localPinned)).toBe("qwen3:4b");
+  });
+});
+
 describe("provider factory requests", () => {
   it("sends chat to Chat Completions at a compatible base URL with the key", async () => {
     const spy = capture();
@@ -224,6 +268,13 @@ describe("unknown-model metering", () => {
     ).toBe(0);
     expect(isPricedModel("gpt-4o-mini")).toBe(true);
     expect(calculateModelCostUsd("gpt-4o-mini", 1000, 500)).toBe(0.00045);
+    // Embeddings: live usage is always recorded, unknown models at cost 0.
+    expect(calculateEmbeddingCostUsd("qwen3-embedding:0.6b", 1000)).toBe(0);
+    expect(isMeteredEmbedding("qwen3-embedding:0.6b", 1000)).toBe(true);
+    expect(isMeteredEmbedding("deterministic-test-1536", 1000)).toBe(false);
+    expect(calculateEmbeddingCostUsd("text-embedding-3-small", 1_000_000)).toBe(
+      0.02,
+    );
   });
 });
 
@@ -268,24 +319,98 @@ describe("startup and production behaviour", () => {
     ).rejects.toThrow(/No embedding provider is configured/);
   });
 
-  it("stops a chat turn before anything is stored", async () => {
+  it("refuses AI turns without storing them, but still lets handoff messages reach staff", async () => {
     const service = await loadWithEnv<typeof import("../modules/chat/service")>(
       "../modules/chat/service",
       { NODE_ENV: NodeEnv.PRODUCTION },
     );
-    await expect(
-      service.executeGroundedChatTurn({
-        // Never read: the check runs before the agent or database is touched.
-        foundAgent: {} as never,
-        workspaceId: WORKSPACE_ID,
-        visitorId: "v",
-        channel: "widget",
-        messages: [{ role: "user", content: "hello" }],
-      }),
-    ).rejects.toMatchObject({
-      status: 503,
-      code: "common:error.assistantNotConfigured",
+    const { db } = await import("@workspace/db/server");
+    const { and, eq } = await import("@workspace/db");
+    const { agent, conversation, message, organization } =
+      await import("@workspace/db/schema");
+    const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
+    const orgId = `org_ainc_${run}`;
+    const agentId = `agt_ainc_${run}`;
+    await db.insert(organization).values({
+      id: orgId,
+      name: `AI not configured ${run}`,
+      slug: `ai-nc-${run}`,
+      createdAt: new Date(),
     });
+    try {
+      await db.insert(agent).values({
+        id: agentId,
+        workspaceId: orgId,
+        name: "Unconfigured",
+        slug: `unconfigured-${run}`,
+        status: "active",
+      });
+      const [foundAgent] = await db
+        .select()
+        .from(agent)
+        .where(eq(agent.id, agentId));
+      if (!foundAgent) throw new Error("agent not seeded");
+      const turn = (conversationId?: string) =>
+        service.executeGroundedChatTurn({
+          foundAgent,
+          workspaceId: orgId,
+          visitorId: "vis_ainc",
+          channel: "playground",
+          conversationId,
+          messages: [{ role: "user", content: "hello" }],
+        });
+      const notConfigured = {
+        status: 503,
+        code: "common:error.assistantNotConfigured",
+      };
+
+      // New conversation: nothing is created.
+      await expect(turn()).rejects.toMatchObject(notConfigured);
+      const created = await db
+        .select({ id: conversation.id })
+        .from(conversation)
+        .where(eq(conversation.agentId, agentId));
+      expect(created).toHaveLength(0);
+
+      // Active (AI) conversation: refused before the visitor message is stored.
+      const activeId = `conv_ainc_a_${run}`;
+      const waitingId = `conv_ainc_w_${run}`;
+      await db.insert(conversation).values([
+        {
+          id: activeId,
+          workspaceId: orgId,
+          agentId,
+          visitorId: "vis_ainc",
+          channel: "playground",
+          status: "active",
+        },
+        {
+          id: waitingId,
+          workspaceId: orgId,
+          agentId,
+          visitorId: "vis_ainc",
+          channel: "playground",
+          status: "waiting",
+        },
+      ]);
+      await expect(turn(activeId)).rejects.toMatchObject(notConfigured);
+
+      // Waiting for a teammate: the message is stored for staff, no AI work.
+      const res = await turn(waitingId);
+      expect(res.status).toBe(200);
+      await res.text();
+      const stored = await db
+        .select({ conversationId: message.conversationId })
+        .from(message)
+        .where(
+          and(eq(message.senderType, "visitor"), eq(message.content, "hello")),
+        );
+      const mine = stored.map((m) => m.conversationId);
+      expect(mine).toContain(waitingId);
+      expect(mine).not.toContain(activeId);
+    } finally {
+      await db.delete(organization).where(eq(organization.id, orgId));
+    }
   }, 60_000);
 
   it("keeps the deterministic gateway in development without a key", async () => {

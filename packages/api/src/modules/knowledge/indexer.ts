@@ -15,7 +15,10 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import { isEmbeddingLive, resolveSourceEmbeddingModel } from "../ai/provider";
-import { calculateEmbeddingCostUsd } from "../chat/model-gateway";
+import {
+  calculateEmbeddingCostUsd,
+  isMeteredEmbedding,
+} from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { createUnpdfDocumentParser } from "./parser";
@@ -430,7 +433,7 @@ export async function processSourceIngestion(
         embeddingModelName,
         totalTokens,
       );
-      if (embeddingCostUsd > 0) {
+      if (isMeteredEmbedding(embeddingModelName, totalTokens)) {
         await tx.insert(aiCostEvent).values({
           workspaceId,
           agentId: source.agentId,

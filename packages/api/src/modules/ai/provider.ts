@@ -52,6 +52,8 @@ export interface AiConfig {
   apiKey: string | undefined;
   chatProvider: AiProviderMode;
   chatModel: string;
+  /** AI_CHAT_MODEL was set: the platform model overrides stored choices. */
+  chatModelPinned: boolean;
   utilityModel: string;
   embeddingProvider: AiProviderMode;
   embeddingModel: string;
@@ -94,6 +96,7 @@ export function resolveAiConfig(source: AiEnvInput): AiConfig {
     apiKey,
     chatProvider: resolveMode(source.AI_CHAT_PROVIDER, !!apiKey, production),
     chatModel,
+    chatModelPinned: trimmed(source.AI_CHAT_MODEL) !== undefined,
     utilityModel: trimmed(source.AI_UTILITY_MODEL) ?? chatModel,
     embeddingProvider: resolveMode(
       source.AI_EMBEDDING_PROVIDER,
@@ -201,6 +204,23 @@ export function resolveSourceEmbeddingModel(
     return sourceModel;
   }
   return config.embeddingModel;
+}
+
+/**
+ * The model a chat turn uses. A stored per-version model name (an OpenAI
+ * name, set through the agents API) is kept on api.openai.com when no
+ * platform model is pinned, so existing deployments behave as before. With
+ * AI_CHAT_MODEL set, or any compatible endpoint, the platform model answers;
+ * per-agent choice with allow-lists is #102.
+ */
+export function resolveChatModel(
+  storedModel: string | null | undefined,
+  config: AiConfig = aiConfig,
+): string {
+  if (config.chatModelPinned || config.compatibleEndpoint || !storedModel) {
+    return config.chatModel;
+  }
+  return storedModel;
 }
 
 export const isChatLive = (config: AiConfig = aiConfig) =>

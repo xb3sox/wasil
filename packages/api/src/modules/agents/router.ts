@@ -33,7 +33,12 @@ import {
   assertWorkspaceSpendCap,
   enforceWorkspaceRateLimits,
 } from "../abuse/service";
-import { aiConfig, isChatLive, isEmbeddingLive } from "../ai/provider";
+import {
+  aiConfig,
+  isChatLive,
+  isEmbeddingLive,
+  resolveChatModel,
+} from "../ai/provider";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
   assertWorkspaceAgentQuota,
@@ -488,7 +493,7 @@ export const agentsRouter = new Hono()
           const stream = await createDefaultModelGateway().streamText({
             workspaceId,
             agentId: createdAgent.id,
-            model: aiConfig.chatModel,
+            model: resolveChatModel(firstVersion.modelName),
             temperature: firstVersion.temperature,
             maxTokens: firstVersion.maxTokens,
             systemInstructions: buildGroundedSystemPrompt({
@@ -521,7 +526,7 @@ export const agentsRouter = new Hono()
           await tx.insert(aiCostEvent).values({
             workspaceId,
             agentId: createdAgent.id,
-            model: aiConfig.chatModel,
+            model: resolveChatModel(firstVersion.modelName),
             promptTokens: costMetrics.promptTokens,
             completionTokens: costMetrics.completionTokens,
             estimatedCostUsd: String(costMetrics.estimatedCostUsd),

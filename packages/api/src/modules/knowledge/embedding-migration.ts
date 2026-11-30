@@ -5,7 +5,10 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
-import { calculateEmbeddingCostUsd } from "../chat/model-gateway";
+import {
+  calculateEmbeddingCostUsd,
+  isMeteredEmbedding,
+} from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { DEFAULT_VECTOR_DIMENSIONS } from "./vector-store";
@@ -213,7 +216,7 @@ export async function migrateAgentEmbeddings(
       input.targetModel,
       totalTokensUsed,
     );
-    if (migrationCostUsd > 0) {
+    if (isMeteredEmbedding(input.targetModel, totalTokensUsed)) {
       await tx.insert(aiCostEvent).values({
         workspaceId,
         agentId: input.agentId,

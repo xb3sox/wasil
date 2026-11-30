@@ -43,20 +43,38 @@ export function isPricedModel(model: string): boolean {
 }
 
 const warnedUnpricedModels = new Set<string>();
+function warnUnpriced(model: string) {
+  if (warnedUnpricedModels.has(model)) return;
+  warnedUnpricedModels.add(model);
+  logger.warn(
+    { model },
+    "No price known for this model: usage is recorded with cost 0",
+  );
+}
+
+const EMBEDDING_PRICING_PER_1M: Record<string, number> = {
+  "text-embedding-3-small": 0.02,
+  "text-embedding-3-large": 0.13,
+  "text-embedding-ada-002": 0.1,
+};
+
+/** Live embedding usage is recorded (even at cost 0); offline usage is not. */
+export function isMeteredEmbedding(model: string, totalTokens: number) {
+  return !model.startsWith("deterministic-") && totalTokens > 0;
+}
 
 export function calculateEmbeddingCostUsd(
   model: string,
   totalTokens: number,
 ): number {
-  if (model.startsWith("deterministic-") || totalTokens <= 0) {
+  if (!isMeteredEmbedding(model, totalTokens)) {
     return 0;
   }
-  const per1M =
-    model === "text-embedding-3-large"
-      ? 0.13
-      : model === "text-embedding-ada-002"
-        ? 0.1
-        : 0.02;
+  const per1M = EMBEDDING_PRICING_PER_1M[model];
+  if (per1M === undefined) {
+    warnUnpriced(model);
+    return 0;
+  }
   return Number(((totalTokens / 1_000_000) * per1M).toFixed(6));
 }
 
@@ -68,13 +86,7 @@ export function calculateModelCostUsd(
   const pricing = MODEL_PRICING_PER_1M[model];
   if (!pricing) {
     // Tokens are still recorded by the caller; no price is guessed.
-    if (!warnedUnpricedModels.has(model)) {
-      warnedUnpricedModels.add(model);
-      logger.warn(
-        { model },
-        "No price known for this model: usage is recorded with cost 0",
-      );
-    }
+    warnUnpriced(model);
     return 0;
   }
   const inputCost = (promptTokens / 1_000_000) * pricing.inputUsd;
