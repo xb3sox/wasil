@@ -20,14 +20,18 @@ export interface SettingsSection {
  */
 export function SettingsNav({
   label,
+  hint,
   sections,
 }: {
   label: string;
+  /** Read before the select: choosing a section opens it. */
+  hint: string;
   sections: readonly SettingsSection[];
 }) {
   const router = useRouter();
   const segment = useSelectedLayoutSegment();
   const selectId = useId();
+  const hintId = useId();
   const active =
     sections.find((section) => section.segment === segment) ?? sections[0];
 
@@ -54,8 +58,12 @@ export function SettingsNav({
         <label htmlFor={selectId} className="sr-only">
           {label}
         </label>
+        <p id={hintId} className="sr-only">
+          {hint}
+        </p>
         <select
           id={selectId}
+          aria-describedby={hintId}
           value={active?.href ?? ""}
           onChange={(event) => router.push(event.target.value)}
           className="border-input bg-background h-11 w-full rounded-md border px-3 text-base"

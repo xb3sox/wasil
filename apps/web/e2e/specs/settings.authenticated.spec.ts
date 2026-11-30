@@ -1,0 +1,75 @@
+import { expect, test } from "@playwright/test";
+
+import { localized } from "../constants";
+import { watchPageHealth } from "../helpers/page-health";
+import { withWorkspace } from "../helpers/workspace";
+
+const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+test("settings sections share one sub-nav, and old URLs redirect", async ({
+  page,
+}) => {
+  const health = watchPageHealth(page);
+  await withWorkspace(page, "settings", async ({ slug, routes }) => {
+    await page.goto(localized(routes.settings.index));
+    const nav = page.getByRole("navigation", { name: "Settings" });
+    await expect(nav.getByRole("link")).toHaveText([
+      "Workspace",
+      "Team",
+      "Channels",
+      "Billing",
+    ]);
+    await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await nav.getByRole("link", { name: "Team" }).click();
+    await expect(page).toHaveURL(new RegExp(`/en${escape(routes.members)}$`));
+    await expect(nav.getByRole("link", { name: "Team" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    // Pre-#95 URLs land on the moved pages, query intact.
+    await page.goto(localized(`/dashboard/${slug}/members`));
+    await expect(page).toHaveURL(new RegExp(`/en${escape(routes.members)}$`));
+    await page.goto(localized(`/dashboard/${slug}/channels?connect=1`));
+    await expect(page).toHaveURL(
+      new RegExp(`/en${escape(routes.channels)}\\?connect=1$`),
+    );
+
+    // Delete workspace unlocks only once the workspace name is typed.
+    await page.goto(localized(routes.settings.index));
+    await page.getByRole("button", { name: "Delete organization" }).click();
+    const dialog = page.getByRole("dialog");
+    const confirm = dialog.getByRole("button", { name: "Delete", exact: true });
+    await expect(confirm).toBeDisabled();
+    const input = dialog.getByRole("textbox");
+    await input.fill("not the name");
+    await expect(confirm).toBeDisabled();
+    const name = await dialog.locator("bdi").innerText();
+    await input.fill(name);
+    await expect(confirm).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    expect(health.errors).toEqual([]);
+  });
+});
+
+test("the settings sub-nav is a select on phones", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await withWorkspace(page, "settings-m", async ({ routes }) => {
+    await page.goto(localized(routes.settings.index));
+    const select = page.getByRole("combobox", { name: "Settings" });
+    await expect(select).toBeVisible();
+    await select.selectOption({ label: "Billing" });
+    await expect(page).toHaveURL(
+      new RegExp(`/en${escape(routes.settings.billing)}$`),
+    );
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+});

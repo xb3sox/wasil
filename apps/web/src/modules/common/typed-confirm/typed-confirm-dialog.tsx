@@ -19,7 +19,7 @@ import {
 } from "@workspace/ui-web/modal";
 import { Spinner } from "@workspace/ui-web/spinner";
 
-import { matchesConfirmation } from "./matches";
+import { confirmationPhrase, matchesConfirmation } from "./matches";
 
 /**
  * The one confirmation for destructive actions: the person types `phrase`
@@ -34,7 +34,7 @@ export function TypedConfirmDialog({
   onOpenChange,
   title,
   description,
-  phrase,
+  phrase: preferredPhrase,
   confirmLabel,
   pending = false,
   onConfirm,
@@ -55,6 +55,10 @@ export function TypedConfirmDialog({
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const open = controlledOpen ?? uncontrolledOpen;
+  const phrase = confirmationPhrase(
+    preferredPhrase,
+    t("typedConfirm.fallback"),
+  );
   const matches = matchesConfirmation(typed, phrase);
 
   const handleOpenChange = (next: boolean) => {

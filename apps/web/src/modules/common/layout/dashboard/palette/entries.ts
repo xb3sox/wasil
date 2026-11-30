@@ -70,6 +70,10 @@ export const menuToEntries = (
         for (const group of item.menu) visit(group.items, item);
         continue;
       }
+      if (item.pages) {
+        visit(item.pages, item);
+        continue;
+      }
       entries.push({
         id: `nav:${item.href}`,
         label: translate(item.title),

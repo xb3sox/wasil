@@ -20,9 +20,14 @@ const toItem = (
     icon: <Icon />,
     exact: entry.exact,
     badge: entry.badge,
-    menu: entry.children
-      ? [{ items: entry.children.map((child) => toItem(child, paths)) }]
-      : undefined,
+    ...(entry.children &&
+      (entry.subNav
+        ? { pages: entry.children.map((child) => toItem(child, paths)) }
+        : {
+            menu: [
+              { items: entry.children.map((child) => toItem(child, paths)) },
+            ],
+          })),
   };
 };
 

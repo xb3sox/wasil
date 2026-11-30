@@ -9,6 +9,11 @@ export interface Item {
   /** Live count shown after the title (see `useNavBadge`). */
   badge?: NavBadge;
   menu?: Menu;
+  /**
+   * Pages reached through the page's own sub-nav (Settings): listed in the
+   * command palette, never drilled into in the sidebar.
+   */
+  pages?: Item[];
 }
 
 interface Group {

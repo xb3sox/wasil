@@ -65,15 +65,16 @@ export default async function BillingPage({
         referenceId: activeOrganization.id,
       },
     }),
+    // The meters are extra: if they fail, the rest of Billing still renders.
     handle(api.billing.entitlements.$get)({
       query: {
         referenceId: activeOrganization.id,
       },
-    }),
+    }).catch(() => null),
   ]);
-  const usageMeters = (
+  const usageMeters = entitlements ? (
     <UsageMeters usage={entitlements.usage} limits={entitlements.limits} />
-  );
+  ) : null;
 
   // Tax invoices: owners and admins only (billing `create`); the API checks
   // the same permission and the tenant.

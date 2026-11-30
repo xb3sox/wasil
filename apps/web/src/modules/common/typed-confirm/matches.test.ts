@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { matchesConfirmation } from "./matches";
+import { confirmationPhrase, matchesConfirmation } from "./matches";
+
+describe("confirmationPhrase", () => {
+  it("keeps a typeable phrase", () => {
+    expect(confirmationPhrase("Acme", "confirm")).toBe("Acme");
+  });
+
+  it("falls back when the phrase is blank", () => {
+    expect(confirmationPhrase("   ", "confirm")).toBe("confirm");
+    expect(confirmationPhrase("", "confirm")).toBe("confirm");
+  });
+});
 
 describe("matchesConfirmation", () => {
   it("accepts the exact phrase", () => {

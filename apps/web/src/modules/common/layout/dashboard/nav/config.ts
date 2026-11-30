@@ -41,6 +41,11 @@ export interface NavEntry {
   /** Live count after the label (rendered client-side, seeded on the server). */
   readonly badge?: NavBadge;
   readonly children?: readonly NavEntry[];
+  /**
+   * The children are reached through the page's own sub-nav, so the sidebar
+   * shows one link (active on every child) instead of drilling in.
+   */
+  readonly subNav?: boolean;
 }
 
 const ROLE_RANK: Record<MemberRole, number> = {
@@ -110,6 +115,8 @@ export const NAV: readonly NavEntry[] = [
     icon: "Settings",
     minRole: "member",
     href: (p) => p.settings.index,
+    exact: false,
+    subNav: true,
     children: [
       {
         id: "general",

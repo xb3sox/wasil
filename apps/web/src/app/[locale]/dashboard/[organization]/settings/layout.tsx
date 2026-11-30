@@ -57,7 +57,11 @@ export default async function SettingsLayout({
 
   return (
     <>
-      <SettingsNav label={t("settings")} sections={sections} />
+      <SettingsNav
+        label={t("settings")}
+        hint={t("settingsNavHint")}
+        sections={sections}
+      />
       {children}
     </>
   );

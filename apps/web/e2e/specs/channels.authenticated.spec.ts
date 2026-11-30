@@ -218,11 +218,6 @@ test("simulator sends a fake inbound message when the API reports it available",
     );
     expect(connection.status()).toBe(201);
 
-    // The pre-#95 URL still lands on Settings -> Channels, query intact.
-    await page.goto(localized(`/dashboard/${slug}/channels?connect=1`));
-    await expect(page).toHaveURL(
-      new RegExp(`/en${routes.channels}\\?connect=1$`),
-    );
     await page.goto(localized(routes.channels));
     await expect(page.getByText("WhatsApp simulator")).toBeVisible();
     await expect(page.getByText("Test tool")).toBeVisible();
