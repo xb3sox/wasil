@@ -12,3 +12,19 @@ export function handlingOf(status: unknown): Handling {
   if (status === "closed") return "resolved";
   return "ai";
 }
+
+/**
+ * Orders CSAT reads against writes: a read that started before the last
+ * successful rating must not put the older value back on screen.
+ */
+export function createWriteClock() {
+  let writes = 0;
+  return {
+    /** Call when a read starts; pass the result to `isCurrent` when it lands. */
+    readStarted: () => writes,
+    isCurrent: (startedAt: number) => startedAt === writes,
+    wrote: () => {
+      writes += 1;
+    },
+  };
+}

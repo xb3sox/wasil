@@ -82,3 +82,19 @@ export function toHostedHistory(body: unknown): HostedHistory | null {
 export function sameMessageIds(a: UIMessage[], b: UIMessage[]): boolean {
   return a.length === b.length && a.every((m, i) => m.id === b[i]?.id);
 }
+
+/**
+ * Orders CSAT reads against writes: a read that started before the last
+ * successful rating must not put the older value back on screen.
+ */
+export function createWriteClock() {
+  let writes = 0;
+  return {
+    /** Call when a read starts; pass the result to `isCurrent` when it lands. */
+    readStarted: () => writes,
+    isCurrent: (startedAt: number) => startedAt === writes,
+    wrote: () => {
+      writes += 1;
+    },
+  };
+}

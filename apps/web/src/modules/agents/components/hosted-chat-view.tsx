@@ -37,7 +37,11 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 
-import { sameMessageIds, toHostedHistory } from "../lib/hosted-chat";
+import {
+  createWriteClock,
+  sameMessageIds,
+  toHostedHistory,
+} from "../lib/hosted-chat";
 
 import type { CitationSource, Csat, Handling } from "../lib/hosted-chat";
 import type { UIMessage } from "ai";
@@ -100,6 +104,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const [csat, setCsat] = useState<Csat | null>(null);
   const [isRating, setIsRating] = useState(false);
   const [csatError, setCsatError] = useState(false);
+  const [csatClock] = useState(createWriteClock);
   // Staff replies that arrive by polling are announced once (screen readers).
   const [staffAnnouncement, setStaffAnnouncement] = useState("");
   const seenHumanIds = useRef<{
@@ -132,6 +137,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       const sentToken =
         (isCurrent() && window.sessionStorage.getItem(tokenStorageKey)) ||
         token;
+      const csatReadAt = csatClock.readStarted();
       const res = await fetch(
         `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(convId)}/messages`,
         {
@@ -159,7 +165,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
 
       setHandling(history.handling);
       setHumanIds(history.humanIds);
-      setCsat(history.csat);
+      if (csatClock.isCurrent(csatReadAt)) setCsat(history.csat);
       // Only replies new to this conversation since the last read; the first
       // read (restored history) announces nothing.
       const seen =
@@ -191,7 +197,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       setSelectedCitation((prev) => prev ?? latestTurnSources[0] ?? null);
       return history.messages;
     },
-    [agent.id, clearSession, storageKey, tokenStorageKey, t],
+    [agent.id, clearSession, csatClock, storageKey, tokenStorageKey, t],
   );
 
   const transport = useMemo(() => {
@@ -471,6 +477,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         return;
       }
       setCsat(rating);
+      csatClock.wrote();
     } catch {
       setCsatError(true);
     } finally {

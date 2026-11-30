@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { contrastRatio, textOn, toTheme } from "./color";
-import { handlingOf } from "./handoff";
+import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS, toLang } from "./i18n";
 import {
   clearSession,
@@ -309,5 +309,17 @@ describe("handoff state", () => {
     expect(handlingOf("active")).toBe("ai");
     expect(handlingOf(undefined)).toBe("ai");
     expect(handlingOf("future_state")).toBe("ai");
+  });
+
+  it("drops a rating read that started before the last rating write", () => {
+    const clock = createWriteClock();
+    let shown: string | null = null;
+    const stale = clock.readStarted(); // poll in flight, server still says null
+    shown = "up"; // the visitor's rating is saved
+    clock.wrote();
+    if (clock.isCurrent(stale)) shown = null; // the held poll lands late
+    expect(shown).toBe("up");
+    const fresh = clock.readStarted();
+    expect(clock.isCurrent(fresh)).toBe(true);
   });
 });

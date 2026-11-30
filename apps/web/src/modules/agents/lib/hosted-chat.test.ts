@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { handlingOf, sameMessageIds, toHostedHistory } from "./hosted-chat";
+import {
+  createWriteClock,
+  handlingOf,
+  sameMessageIds,
+  toHostedHistory,
+} from "./hosted-chat";
 
 const read = (status: string) => ({
   conversationId: "c_1",
@@ -39,6 +44,18 @@ describe("hosted chat history", () => {
     );
     expect(toHostedHistory(read("closed"))?.csat).toBeNull();
     expect(toHostedHistory({ ...read("closed"), csat: 5 })?.csat).toBeNull();
+  });
+
+  it("drops a rating read that started before the last rating write", () => {
+    const clock = createWriteClock();
+    let shown: string | null = null;
+    const stale = clock.readStarted(); // poll in flight, server still says null
+    shown = "up"; // the visitor's rating is saved
+    clock.wrote();
+    if (clock.isCurrent(stale)) shown = null; // the held poll lands late
+    expect(shown).toBe("up");
+    const fresh = clock.readStarted();
+    expect(clock.isCurrent(fresh)).toBe(true);
   });
 
   it("tolerates a status it does not know", () => {

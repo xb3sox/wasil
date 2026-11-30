@@ -5,7 +5,7 @@
  * Build: `pnpm widget:build` (see ../README.md). Do not edit public/widget.js.
  */
 import { isHexColor, textOn, toTheme } from "./color";
-import { handlingOf } from "./handoff";
+import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
 import {
@@ -186,6 +186,7 @@ function boot() {
     let csat: Csat | null = null;
     /** One rating request at a time, so the last click is the stored one. */
     let csatBusy = false;
+    const csatClock = createWriteClock();
     let expired = false;
     let historyLoaded = false;
     let pollDelay = POLL_MIN_MS;
@@ -589,6 +590,7 @@ function boot() {
     async function syncOnce(quiet: boolean): Promise<Msg[] | null> {
       const current = liveSession();
       if (!current || !navigator.onLine) return null;
+      const readAt = csatClock.readStarted();
       try {
         const query = lastId
           ? `?afterMessageId=${encodeURIComponent(lastId)}`
@@ -627,7 +629,9 @@ function boot() {
         const wasLoaded = historyLoaded;
         historyLoaded = true;
         handling = handlingOf(data.status);
-        csat = data.csat === "up" || data.csat === "down" ? data.csat : null;
+        if (csatClock.isCurrent(readAt)) {
+          csat = data.csat === "up" || data.csat === "down" ? data.csat : null;
+        }
         updateBanner();
         const incoming = (
           Array.isArray(data.messages) ? (data.messages as ServerMessage[]) : []
@@ -758,6 +762,7 @@ function boot() {
           return;
         }
         csat = choice;
+        csatClock.wrote();
         updateBanner();
         live.textContent = "";
         setTimeout(() => {
