@@ -1,0 +1,101 @@
+"use client";
+
+import { useTranslation } from "@workspace/i18n";
+import { Progress, ProgressLabel } from "@workspace/ui-web/progress";
+
+import { formatBytes } from "~/modules/agents/lib/knowledge";
+import {
+  SettingsCard,
+  SettingsCardDescription,
+  SettingsCardHeader,
+  SettingsCardTitle,
+} from "~/modules/common/layout/dashboard/settings-card";
+import { formatCount } from "~/modules/overview/lib/format";
+
+export interface WorkspaceUsage {
+  readonly agentsCount: number;
+  readonly monthlyMessagesUsed: number;
+  readonly storageBytesUsed: number;
+}
+
+export interface WorkspaceLimits {
+  readonly maxAgents: number;
+  readonly maxMonthlyMessages: number;
+  readonly maxStorageBytes: number;
+}
+
+/**
+ * Usage against the limits the API enforces (from `/billing/entitlements`,
+ * read on the server). No plan names or prices: those are not decided yet.
+ */
+export const UsageMeters = ({
+  usage,
+  limits,
+}: {
+  usage: WorkspaceUsage;
+  limits: WorkspaceLimits;
+}) => {
+  const { t, i18n } = useTranslation("billing");
+  const locale = i18n.language;
+
+  const meters = [
+    {
+      id: "messages",
+      label: t("settings.usage.messages"),
+      used: usage.monthlyMessagesUsed,
+      limit: limits.maxMonthlyMessages,
+      format: (value: number) => formatCount(value, locale),
+    },
+    {
+      id: "agents",
+      label: t("settings.usage.agents"),
+      used: usage.agentsCount,
+      limit: limits.maxAgents,
+      format: (value: number) => formatCount(value, locale),
+    },
+    {
+      id: "storage",
+      label: t("settings.usage.storage"),
+      used: usage.storageBytesUsed,
+      limit: limits.maxStorageBytes,
+      format: (value: number) => formatBytes(value, locale),
+    },
+  ];
+
+  return (
+    <SettingsCard data-testid="billing-usage">
+      <SettingsCardHeader>
+        <SettingsCardTitle>{t("settings.usage.title")}</SettingsCardTitle>
+        <SettingsCardDescription>
+          {t("settings.usage.description")}
+        </SettingsCardDescription>
+      </SettingsCardHeader>
+
+      <div className="-mt-2 grid gap-5 border-t p-6 sm:grid-cols-3">
+        {meters.map((meter) => {
+          const text = t("settings.usage.value", {
+            used: meter.format(meter.used),
+            limit: meter.format(meter.limit),
+          });
+          return (
+            <Progress
+              key={meter.id}
+              value={Math.min(meter.used, meter.limit)}
+              max={meter.limit}
+              getAriaValueText={() => text}
+              className="gap-2"
+            >
+              <ProgressLabel>{meter.label}</ProgressLabel>
+              <span
+                aria-hidden
+                className="text-muted-foreground ms-auto text-sm tabular-nums"
+              >
+                {text}
+              </span>
+            </Progress>
+          );
+        })}
+      </div>
+    </SettingsCard>
+  );
+};

@@ -45,7 +45,13 @@ const findActivePath = (
         }
       }
 
-      if (isActive(item)) return [item];
+      if (isActive(item)) {
+        // A sub-nav page (Settings -> Team) keeps its own crumb.
+        const page = item.pages?.find(
+          (child) => child.href !== item.href && isActive(child),
+        );
+        return page ? [item, page] : [item];
+      }
     }
   }
 

@@ -29,6 +29,14 @@
       "description": "Visit the link below to manage your billing details. There, you can update your payment method, cancel your subscription, download invoices, and more.",
       "visitPortal": "Visit Billing Portal",
       "reviewInStore": "Review in store"
+    },
+    "usage": {
+      "title": "Usage",
+      "description": "What this workspace uses against its current limits. Agent replies reset at the start of each calendar month (UTC).",
+      "messages": "Agent replies this month",
+      "agents": "Agents",
+      "storage": "Storage",
+      "value": "{{used}} of {{limit}}"
     }
   },
   "additionalUsage": "Additional {{unit}}",
