@@ -62,7 +62,7 @@ export function StuckSendsPanel({
             <Skeleton className="h-16 w-full" />
             <Skeleton className="h-16 w-full" />
           </div>
-        ) : query.isError ? (
+        ) : query.isError && !query.data ? (
           <div className="border-destructive/30 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
             <p className="text-destructive text-sm">
               {t("channels.stuck.loadError")}
