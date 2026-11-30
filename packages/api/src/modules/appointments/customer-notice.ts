@@ -49,6 +49,9 @@ export type NoticeAction = Exclude<AppointmentAction, "complete">;
 const STORED_READ_CHANNELS = new Set(["widget", "hosted", "playground"]);
 
 const SERVICE_MAX_LENGTH = 80;
+const DEFAULT_LOCALE_FALLBACK = "en";
+/** A claimed email send older than this is treated as lost (crash). */
+const EMAIL_CLAIM_TTL_SECONDS = 300;
 
 /** A valid IANA zone id, else the platform default. */
 export function resolveNoticeTimeZone(zone: string | null | undefined): string {
@@ -142,6 +145,10 @@ interface StoredNotice {
   key: string;
   status: string;
   channel: AppointmentNoticeChannel;
+  /** The language the text was resolved in (email locale on a retry). */
+  language?: string;
+  /** Email only: when a send was claimed (see `sendNoticeEmail`). */
+  emailClaimedAt?: string;
   outcome: Omit<AppointmentNoticeOutcome, "repeated">;
 }
 
@@ -184,7 +191,12 @@ export async function notifyCustomerOfAppointment(
   // Only the latest notice counts: confirm(T) → reschedule(T2) → confirm(T)
   // is a real change the customer must hear about.
   const [latest] = await tx
-    .select({ metadata: message.metadata })
+    .select({
+      id: message.id,
+      content: message.content,
+      deliveryStatus: message.deliveryStatus,
+      metadata: message.metadata,
+    })
     .from(message)
     .where(
       and(
@@ -197,7 +209,29 @@ export async function notifyCustomerOfAppointment(
   const previous = latest?.metadata?.appointmentNotice as
     | StoredNotice
     | undefined;
-  if (previous?.key === key) {
+  if (latest && previous?.key === key) {
+    // An email still `pending` was never confirmed sent (a crash after the
+    // commit, or a send still in flight): a retry may try again; the claim
+    // in `sendNoticeEmail` keeps an in-flight send from going out twice.
+    if (previous.channel === "email" && latest.deliveryStatus === "pending") {
+      const to = isEmailConfigured()
+        ? await customerEmail(tx, input.workspaceId, appt)
+        : null;
+      if (to) {
+        return {
+          outcome: { ...outcomeOf("email", null), repeated: true },
+          afterCommit: async () => ({
+            ...(await sendNoticeEmail({
+              messageId: latest.id,
+              to,
+              body: latest.content,
+              locale: previous.language ?? DEFAULT_LOCALE_FALLBACK,
+            })),
+            repeated: true,
+          }),
+        };
+      }
+    }
     return { outcome: { ...previous.outcome, repeated: true } };
   }
 
@@ -254,6 +288,7 @@ export async function notifyCustomerOfAppointment(
     key,
     status: input.status,
     channel: delivery,
+    language,
     outcome: { deliveredTo: delivery, notReached: null },
   };
   const [saved] = await tx
@@ -372,6 +407,23 @@ async function sendNoticeEmail(input: {
   body: string;
   locale: string;
 }): Promise<AppointmentNoticeOutcome> {
+  // Claim the send: only one request sends a still-pending notice; a claim
+  // older than the TTL (the process died mid-send) may be taken again.
+  const claimed = await db
+    .update(message)
+    .set({
+      metadata: sql`jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb(now()::text))`,
+    })
+    .where(
+      and(
+        eq(message.id, input.messageId),
+        eq(message.deliveryStatus, "pending"),
+        sql`coalesce((${message.metadata} -> 'appointmentNotice' ->> 'emailClaimedAt')::timestamptz, '-infinity') < now() - make_interval(secs => ${EMAIL_CLAIM_TTL_SECONDS})`,
+      ),
+    )
+    .returning({ id: message.id });
+  // Another request is sending it right now.
+  if (claimed.length === 0) return outcomeOf("email", null);
   try {
     await sendEmail({
       to: input.to,

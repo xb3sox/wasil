@@ -122,9 +122,19 @@ function ActionDialogBody({
     if (focusSignal > 0 && withTime) inputRef.current?.focus();
   }, [focusSignal, withTime]);
 
+  // The picker still shows the time the API reported as taken: submitting
+  // it is "confirm anyway", for exactly that instant.
+  const overriding =
+    !!target.conflictTime &&
+    value === toZonedInputValue(target.conflictTime, timeZone);
+
   const submit = (event: React.SyntheticEvent) => {
     event.preventDefault();
     if (!withTime) return onSubmit(target, undefined);
+    if (overriding && target.conflictTime) {
+      setError(null);
+      return onSubmit(target, target.conflictTime, true);
+    }
     // An untouched picker keeps the stored instant: a wall time that repeats
     // when clocks go back would otherwise resolve to the earlier hour.
     const iso =
@@ -141,19 +151,10 @@ function ActionDialogBody({
       return;
     }
     setError(null);
-    // "Confirm anyway" only for the time the API reported as taken.
-    onSubmit(
-      target,
-      iso,
-      !!target.conflictTime &&
-        new Date(iso).getTime() === new Date(target.conflictTime).getTime(),
-    );
+    onSubmit(target, iso);
   };
 
   const destructive = action === "reject" || action === "cancel";
-  const overriding =
-    !!target.conflictTime &&
-    value === toZonedInputValue(target.conflictTime, timeZone);
 
   return (
     <DialogContent

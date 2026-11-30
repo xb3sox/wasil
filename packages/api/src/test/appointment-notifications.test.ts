@@ -17,7 +17,7 @@ import {
 } from "vitest";
 
 import { auth } from "@workspace/auth/server";
-import { and, eq, inArray } from "@workspace/db";
+import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   appointmentRequest,
@@ -529,6 +529,50 @@ describe("Issue #145: customer notices on staff actions", () => {
     );
   });
 
+  it("email retry: a notice left pending (crash after commit) is sent once on retry; an in-flight claim is not sent twice", async () => {
+    mail.configured = true;
+    const a = await seed({
+      channel: "api",
+      contactEmail: `p-${RUN_ID}@x.test`,
+    });
+    const time = "2031-07-07T10:00:00+03:00";
+    await json(act(a.id, "reschedule", { time }), 200);
+    expect(mail.sent).toHaveLength(1);
+    const [n] = await notices(a.conversationId);
+
+    // Simulate a crash after the commit: still pending, claim expired.
+    await db
+      .update(message)
+      .set({
+        deliveryStatus: "pending",
+        metadata: sql`jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb((now() - interval '1 hour')::text))`,
+      })
+      .where(eq(message.id, n!.id));
+    const retry = await json<ActionResponse>(
+      act(a.id, "reschedule", { time }),
+      200,
+    );
+    expect(retry.customerNotice).toEqual({
+      deliveredTo: "email",
+      notReached: null,
+      repeated: true,
+    });
+    expect(mail.sent).toHaveLength(2);
+    expect(await notices(a.conversationId)).toHaveLength(1);
+    expect((await notices(a.conversationId))[0]?.deliveryStatus).toBe("sent");
+
+    // A fresh claim (another request is sending): the retry sends nothing.
+    await db
+      .update(message)
+      .set({
+        deliveryStatus: "pending",
+        metadata: sql`jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb(now()::text))`,
+      })
+      .where(eq(message.id, n!.id));
+    await json(act(a.id, "reschedule", { time }), 200);
+    expect(mail.sent).toHaveLength(2);
+  });
+
   it("widget conversations never email, even with an address and a provider", async () => {
     mail.configured = true;
     const a = await seed({ contactEmail: `w-${RUN_ID}@x.test` });
@@ -621,6 +665,25 @@ describe("Issue #145: double-confirm guard", () => {
     expect(results.map((r) => r.status).sort((x, y) => x - y)).toEqual([
       200, 409, 409,
     ]);
+
+    // An override racing an ordinary confirm: the ordinary one either wins
+    // first (then the override still succeeds) or is refused; never both
+    // ordinary confirms.
+    const at2 = new Date("2031-10-11T07:00:00Z");
+    const [p, q, r] = await Promise.all([
+      seed({ requestedAt: at2 }),
+      seed({ requestedAt: at2 }),
+      seed({ requestedAt: at2 }),
+    ]);
+    const raced = await Promise.all([
+      act(p.id, "confirm", { override: true }),
+      act(q.id, "confirm"),
+      act(r.id, "confirm"),
+    ]);
+    expect(raced[0]?.status).toBe(200);
+    expect(
+      raced.slice(1).filter((x) => x.status === 200).length,
+    ).toBeLessThanOrEqual(1);
   });
 });
 

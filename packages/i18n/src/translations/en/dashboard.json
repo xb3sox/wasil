@@ -976,7 +976,7 @@
       "notice": {
         "widget": "The customer will see a message in the chat.",
         "whatsapp": "The customer gets a WhatsApp message if the 24-hour reply window is open.",
-        "other": "The customer is emailed if we have their address; otherwise let them know yourself."
+        "other": "The customer is emailed if we have their address and email sending is set up; otherwise let them know yourself."
       },
       "timeTaken": "Another appointment with this agent is already confirmed at this time. Pick another time, or go ahead if both can run at once.",
       "anyway": {

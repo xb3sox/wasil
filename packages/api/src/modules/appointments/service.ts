@@ -293,12 +293,13 @@ export async function applyAppointmentAction(
       confirmedAt = body.time ?? row.confirmedAt ?? row.requestedAt;
       if (!confirmedAt) throw timeRequired();
     }
-    if ((action === "confirm" || action === "reschedule") && !body.override) {
+    if (action === "confirm" || action === "reschedule") {
       await assertTimeFree(tx, {
         workspaceId: actor.workspaceId,
         agentId: row.agentId,
         appointmentId: row.id,
         at: confirmedAt!,
+        override: body.override === true,
       });
     }
 
@@ -330,6 +331,21 @@ export async function applyAppointmentAction(
       createdAt: sql`clock_timestamp()`,
     });
 
+    // Before the audit event: like every inbox writer, take the conversation
+    // row (the notice bumps it) before the workspace audit lock.
+    const customerNotice =
+      action === "complete"
+        ? null
+        : await notifyCustomerOfAppointment(tx, {
+            workspaceId: actor.workspaceId,
+            staffUserId: actor.userId,
+            appointment: row,
+            action,
+            status: rule.to,
+            at: confirmedAt,
+            requestLocale: options.requestLocale,
+          });
+
     await recordAuditEvent(
       {
         workspaceId: actor.workspaceId,
@@ -349,16 +365,7 @@ export async function applyAppointmentAction(
       tx,
     );
 
-    if (action === "complete") return null;
-    return notifyCustomerOfAppointment(tx, {
-      workspaceId: actor.workspaceId,
-      staffUserId: actor.userId,
-      appointment: row,
-      action,
-      status: rule.to,
-      at: confirmedAt,
-      requestLocale: options.requestLocale,
-    });
+    return customerNotice;
   });
   return {
     appointment: await getAppointment(actor.workspaceId, appointmentId),
@@ -387,6 +394,8 @@ async function assertTimeFree(
     agentId: string;
     appointmentId: string;
     at: Date;
+    /** Skip the check, but still take the slot lock (serialises with it). */
+    override: boolean;
   },
 ) {
   await tx.execute(
@@ -407,7 +416,7 @@ async function assertTimeFree(
       ),
     )
     .limit(1);
-  if (taken) {
+  if (taken && !input.override) {
     throw new HttpException(HttpStatusCode.CONFLICT, {
       code: "appointment.time_taken",
       message:
