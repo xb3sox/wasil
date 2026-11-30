@@ -45,6 +45,18 @@
   "granted": "Granted",
   "getStarted": "Get started",
   "goToDashboard": "Go to dashboard",
+  "shell": {
+    "help": "Help and contact",
+    "palette": {
+      "open": "Search pages and agents (Ctrl K)",
+      "title": "Search",
+      "description": "Jump to a page or an agent.",
+      "placeholder": "Search pages and agents...",
+      "empty": "Nothing matches your search.",
+      "pages": "Pages",
+      "loadingAgents": "Loading agents..."
+    }
+  },
   "home": "Home",
   "inbox": "Inbox",
   "agents": "Agents",

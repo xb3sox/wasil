@@ -7,7 +7,6 @@ import { cn } from "@workspace/ui";
 import { Icons } from "@workspace/ui-web/icons";
 import {
   SidebarGroup,
-  SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenuAction,
   SidebarMenuButton,
@@ -23,12 +22,10 @@ import {
 } from "@workspace/ui-web/sidebar";
 import { Sidebar } from "@workspace/ui-web/sidebar";
 
-import { pathsConfig } from "~/config/paths";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { AccountSwitcher } from "~/modules/organization/account-switcher";
 import { UserNavigation } from "~/modules/user/user-navigation";
 
-import { ROOT_MENU_HREF } from "./types";
 import { useMenu } from "./use-menu";
 
 import type { Menu } from "./types";
@@ -172,44 +169,6 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
                       </SidebarMenu>
                     </SidebarGroup>
                   ))}
-
-                  {href === ROOT_MENU_HREF && (
-                    <SidebarGroup className="mt-auto">
-                      <SidebarGroupContent>
-                        <SidebarMenu>
-                          <SidebarMenuItem>
-                            <SidebarMenuButton
-                              tooltip={t("support")}
-                              onClick={() => setOpenMobile(false)}
-                              render={
-                                <TurboLink
-                                  href={pathsConfig.marketing.contact}
-                                />
-                              }
-                            >
-                              <Icons.LifeBuoy />
-                              <span>{t("support")}</span>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-
-                          <SidebarMenuItem>
-                            <SidebarMenuButton
-                              tooltip={t("feedback")}
-                              onClick={() => setOpenMobile(false)}
-                              render={
-                                <TurboLink
-                                  href={pathsConfig.marketing.contact}
-                                />
-                              }
-                            >
-                              <Icons.MessageCircle />
-                              <span>{t("feedback")}</span>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        </SidebarMenu>
-                      </SidebarGroupContent>
-                    </SidebarGroup>
-                  )}
                 </SidebarContent>
               );
             })}

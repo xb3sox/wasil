@@ -1,0 +1,153 @@
+import { pathsConfig } from "~/config/paths";
+
+import type { MemberRole } from "@workspace/auth";
+import type { Icons } from "@workspace/ui-web/icons";
+
+/**
+ * The organization dashboard's navigation, in one place. Each entry names the
+ * lowest workspace role that can use the page (mirroring what the API allows:
+ * channels are admin and above, everything else any member), and the shell,
+ * the sidebar and the command palette all build from it on the server, so an
+ * item that would lead to a 403 never renders.
+ */
+
+export type NavId =
+  | "home"
+  | "inbox"
+  | "agents"
+  | "customers"
+  | "leads"
+  | "appointments"
+  | "channels"
+  | "settings"
+  | "general"
+  | "members"
+  | "billing";
+
+type OrganizationPaths = ReturnType<typeof pathsConfig.dashboard.organization>;
+
+export interface NavEntry {
+  readonly id: NavId;
+  /** Key in the `common` namespace. */
+  readonly label: string;
+  readonly icon: keyof typeof Icons;
+  /** Lowest role that sees the entry (and the API lets use it). */
+  readonly minRole: MemberRole;
+  readonly href: (paths: OrganizationPaths) => string;
+  /** Active only on this exact path; nested routes keep the item active when false. */
+  readonly exact?: boolean;
+  readonly children?: readonly NavEntry[];
+}
+
+const ROLE_RANK: Record<MemberRole, number> = {
+  member: 0,
+  admin: 1,
+  owner: 2,
+};
+
+export const NAV: readonly NavEntry[] = [
+  {
+    id: "home",
+    label: "home",
+    icon: "Home",
+    minRole: "member",
+    href: (p) => p.index,
+  },
+  {
+    id: "inbox",
+    label: "inbox",
+    icon: "Inbox",
+    minRole: "member",
+    href: (p) => p.inbox.index,
+    exact: false,
+  },
+  {
+    id: "agents",
+    label: "agents",
+    icon: "Brain",
+    minRole: "member",
+    href: (p) => p.agents.index,
+    exact: false,
+  },
+  {
+    id: "customers",
+    label: "customers",
+    icon: "UserRound",
+    minRole: "member",
+    href: (p) => p.leads,
+    children: [
+      {
+        id: "leads",
+        label: "leads",
+        icon: "UserRoundPlus",
+        minRole: "member",
+        href: (p) => p.leads,
+      },
+      {
+        id: "appointments",
+        label: "appointments",
+        icon: "Calendar",
+        minRole: "member",
+        href: (p) => p.appointments,
+      },
+    ],
+  },
+  {
+    id: "channels",
+    label: "channels",
+    icon: "Plug",
+    // The connections API is admin and above (whatsapp router `adminOnly`).
+    minRole: "admin",
+    href: (p) => p.channels,
+  },
+  {
+    id: "settings",
+    label: "settings",
+    icon: "Settings",
+    minRole: "member",
+    href: (p) => p.settings.index,
+    children: [
+      {
+        id: "general",
+        label: "general",
+        icon: "Settings",
+        minRole: "member",
+        href: (p) => p.settings.index,
+      },
+      {
+        id: "members",
+        label: "members",
+        icon: "UsersRound",
+        minRole: "member",
+        href: (p) => p.members,
+      },
+      {
+        id: "billing",
+        label: "billing",
+        icon: "CreditCard",
+        // Every role holds `billing: ["read"]` (packages/auth rbac/roles.ts).
+        minRole: "member",
+        href: (p) => p.settings.billing,
+      },
+    ],
+  },
+];
+
+/** Unknown or missing roles are treated as the plainest member. */
+export const toNavRole = (role: unknown): MemberRole =>
+  role === "owner" || role === "admin" ? role : "member";
+
+export const canUseNav = (minRole: MemberRole, role: MemberRole) =>
+  ROLE_RANK[role] >= ROLE_RANK[minRole];
+
+/** Entries (and children) the role may use; a group with no children left is dropped. */
+export const getVisibleNav = (
+  role: MemberRole,
+  entries: readonly NavEntry[] = NAV,
+): NavEntry[] =>
+  entries.flatMap((entry) => {
+    if (!canUseNav(entry.minRole, role)) return [];
+    if (!entry.children) return [entry];
+    const children = getVisibleNav(role, entry.children);
+    return children.length > 0 ? [{ ...entry, children }] : [];
+  });

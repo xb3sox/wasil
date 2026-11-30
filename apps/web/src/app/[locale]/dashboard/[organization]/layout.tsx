@@ -4,117 +4,30 @@ import { Suspense } from "react";
 
 import { getBillingSummaryResponseSchema } from "@workspace/api/schema";
 import { handle } from "@workspace/api/utils";
-import { Member, toMemberRole } from "@workspace/auth";
-import { Icons } from "@workspace/ui-web/icons";
 import { SidebarInset, SidebarProvider } from "@workspace/ui-web/sidebar";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { api } from "~/lib/api/server";
-import { authClient } from "~/lib/auth/client";
 import {
   getMemberByUserId,
   getOrganization,
   getSession,
 } from "~/lib/auth/server";
 import { getQueryClient } from "~/lib/query/server";
+import { getSidebarDefaultOpen } from "~/lib/sidebar";
 import { billing } from "~/modules/billing/lib/api";
 import { DashboardActionBar } from "~/modules/common/layout/dashboard/action-bar";
 import { DashboardInset } from "~/modules/common/layout/dashboard/inset";
+import { buildOrganizationMenu } from "~/modules/common/layout/dashboard/nav/build-menu";
+import { toNavRole } from "~/modules/common/layout/dashboard/nav/config";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
 import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
+import { SkipLink } from "~/modules/common/skip-link";
 import { ActiveOrganizationProvider } from "~/modules/organization/hooks/active-organization-context";
 import { organization } from "~/modules/organization/lib/api";
 
-import type { Menu } from "~/modules/common/layout/dashboard/sidebar/types";
-
-const menu = ({
-  slug,
-  member,
-}: {
-  slug: string;
-  member: Member | null;
-}): Menu => [
-  {
-    label: "platform",
-    items: [
-      {
-        title: "home",
-        href: pathsConfig.dashboard.organization(slug).index,
-        icon: <Icons.Home />,
-      },
-      {
-        title: "inbox",
-        href: pathsConfig.dashboard.organization(slug).inbox.index,
-        icon: <Icons.Inbox />,
-        exact: false,
-      },
-      {
-        title: "leads",
-        href: pathsConfig.dashboard.organization(slug).leads,
-        icon: <Icons.UserRoundPlus />,
-      },
-      {
-        title: "appointments",
-        href: pathsConfig.dashboard.organization(slug).appointments,
-        icon: <Icons.Calendar />,
-      },
-      {
-        title: "agents",
-        href: pathsConfig.dashboard.organization(slug).agents.index,
-        icon: <Icons.Brain />,
-      },
-      {
-        title: "channels",
-        href: pathsConfig.dashboard.organization(slug).channels,
-        icon: <Icons.Plug />,
-      },
-    ],
-  },
-  {
-    label: "organization",
-    items: [
-      {
-        title: "settings",
-        href: pathsConfig.dashboard.organization(slug).settings.index,
-        icon: <Icons.Settings />,
-        menu: [
-          {
-            items: [
-              {
-                title: "general",
-                href: pathsConfig.dashboard.organization(slug).settings.index,
-                icon: <Icons.Settings />,
-              },
-              ...(authClient.organization.checkRolePermission({
-                permissions: {
-                  billing: ["read"],
-                },
-                role: toMemberRole(member?.role),
-              })
-                ? [
-                    {
-                      title: "billing",
-                      href: pathsConfig.dashboard.organization(slug).settings
-                        .billing,
-                      icon: <Icons.CreditCard />,
-                    },
-                  ]
-                : []),
-            ],
-          },
-        ],
-      },
-      {
-        title: "members",
-        href: pathsConfig.dashboard.organization(slug).members,
-        icon: <Icons.UsersRound />,
-      },
-    ],
-  },
-];
-
-export default function DashboardLayout({
+export default async function DashboardLayout({
   children,
   params,
 }: {
@@ -123,12 +36,15 @@ export default function DashboardLayout({
     organization: string;
   }>;
 }) {
+  const defaultOpen = await getSidebarDefaultOpen();
+
   return (
-    <SidebarProvider>
+    <SidebarProvider defaultOpen={defaultOpen}>
+      <SkipLink />
       <Suspense fallback={<DashboardSidebarSkeleton />}>
         <AuthenticatedOrgSidebar params={params} />
       </Suspense>
-      <SidebarInset>
+      <SidebarInset id="main" tabIndex={-1} className="outline-none">
         <Suspense fallback={<div className="h-14 border-b" />}>
           <AuthenticatedOrgActionBar params={params} />
         </Suspense>
@@ -180,12 +96,13 @@ async function getWorkspace(params: Promise<{ organization: string }>) {
     return redirect(pathsConfig.dashboard.user.index);
   }
 
-  const items = menu({
+  const member = await getMemberByUserId({
+    organizationId: activeOrganization.id,
+    userId: user.id,
+  });
+  const items = buildOrganizationMenu({
     slug: organizationSlug,
-    member: await getMemberByUserId({
-      organizationId: activeOrganization.id,
-      userId: user.id,
-    }),
+    role: toNavRole(member?.role),
   });
 
   return { user, activeOrganization, organizationSlug, items };
@@ -234,6 +151,14 @@ async function AuthenticatedOrgActionBar({
 }: {
   params: Promise<{ organization: string }>;
 }) {
-  const { items } = await getWorkspace(params);
-  return <DashboardActionBar menu={items} />;
+  const { items, activeOrganization } = await getWorkspace(params);
+  return (
+    <DashboardActionBar
+      menu={items}
+      organization={{
+        id: activeOrganization.id,
+        slug: activeOrganization.slug,
+      }}
+    />
+  );
 }

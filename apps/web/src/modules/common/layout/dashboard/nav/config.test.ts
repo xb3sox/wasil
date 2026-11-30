@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+
+import { roles } from "@workspace/auth";
+
+import { pathsConfig } from "~/config/paths";
+
+import { canUseNav, getVisibleNav, NAV, toNavRole } from "./config";
+
+import type { NavEntry } from "./config";
+
+const ids = (entries: readonly NavEntry[]) =>
+  entries.map((entry) => entry.id as string);
+
+const paths = pathsConfig.dashboard.organization("acme");
+
+describe("getVisibleNav", () => {
+  it("shows a plain member everything except channels", () => {
+    const visible = getVisibleNav("member");
+    expect(ids(visible)).toEqual([
+      "home",
+      "inbox",
+      "agents",
+      "customers",
+      "settings",
+    ]);
+  });
+
+  it.each(["admin", "owner"] as const)("shows %s the full nav", (role) => {
+    expect(ids(getVisibleNav(role))).toEqual([
+      "home",
+      "inbox",
+      "agents",
+      "customers",
+      "channels",
+      "settings",
+    ]);
+  });
+
+  it("keeps the primary nav at seven items or fewer", () => {
+    expect(getVisibleNav("owner").length).toBeLessThanOrEqual(7);
+  });
+
+  it("groups Leads and Appointments under Customers, and settings pages under Settings", () => {
+    const owner = getVisibleNav("owner");
+    expect(
+      ids(owner.find((e) => e.id === "customers")?.children ?? []),
+    ).toEqual(["leads", "appointments"]);
+    expect(ids(owner.find((e) => e.id === "settings")?.children ?? [])).toEqual(
+      ["general", "members", "billing"],
+    );
+  });
+
+  it("drops a group whose children are all hidden", () => {
+    const entries: NavEntry[] = [
+      {
+        id: "customers",
+        label: "customers",
+        icon: "UserRound",
+        minRole: "member",
+        href: (p) => p.leads,
+        children: [
+          {
+            id: "leads",
+            label: "leads",
+            icon: "UserRoundPlus",
+            minRole: "admin",
+            href: (p) => p.leads,
+          },
+        ],
+      },
+    ];
+    expect(getVisibleNav("member", entries)).toEqual([]);
+    expect(ids(getVisibleNav("admin", entries))).toEqual(["customers"]);
+  });
+
+  it("builds every href under the workspace", () => {
+    const hrefs = getVisibleNav("owner").flatMap((entry) => [
+      entry.href(paths),
+      ...(entry.children ?? []).map((child) => child.href(paths)),
+    ]);
+    expect(hrefs.length).toBeGreaterThan(0);
+    for (const href of hrefs) {
+      expect(href.startsWith("/dashboard/acme")).toBe(true);
+    }
+  });
+
+  it("has unique ids", () => {
+    const all = NAV.flatMap((entry) => [entry, ...(entry.children ?? [])]);
+    expect(new Set(all.map((e) => e.id)).size).toBe(all.length);
+  });
+});
+
+describe("canUseNav / toNavRole", () => {
+  it("orders member < admin < owner", () => {
+    expect(canUseNav("member", "member")).toBe(true);
+    expect(canUseNav("admin", "member")).toBe(false);
+    expect(canUseNav("admin", "admin")).toBe(true);
+    expect(canUseNav("admin", "owner")).toBe(true);
+    expect(canUseNav("owner", "admin")).toBe(false);
+  });
+
+  it("treats unknown or missing roles as member", () => {
+    expect(toNavRole(undefined)).toBe("member");
+    expect(toNavRole("viewer")).toBe("member");
+    expect(toNavRole("admin")).toBe("admin");
+    expect(toNavRole("owner")).toBe("owner");
+  });
+});
+
+describe("nav config against the role permissions", () => {
+  it("lets every role read billing, the permission the billing page checks", () => {
+    const billing = NAV.flatMap((e) => e.children ?? []).find(
+      (e) => e.id === "billing",
+    );
+    expect(billing?.minRole).toBe("member");
+    for (const role of Object.values(roles)) {
+      expect(role.statements.billing).toContain("read");
+    }
+  });
+});

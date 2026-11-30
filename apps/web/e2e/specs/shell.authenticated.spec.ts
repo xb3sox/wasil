@@ -1,0 +1,254 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { pathsConfig } from "~/config/paths";
+
+import { localized } from "../constants";
+import { deleteOrganization } from "../helpers/organization";
+import { watchPageHealth } from "../helpers/page-health";
+
+import type { PageHealth } from "../helpers/page-health";
+
+const SETTLE_MS = 1_500;
+
+const USER_MENU = '[data-slot="sidebar"] [aria-haspopup="menu"]';
+
+/** A fresh workspace through the API, with one agent so the palette has one. */
+const withWorkspace = async (
+  page: Page,
+  run: (workspace: {
+    slug: string;
+    agentName: string;
+    routes: ReturnType<typeof pathsConfig.dashboard.organization>;
+  }) => Promise<void>,
+) => {
+  await page.goto(localized("/"));
+  const runId = Date.now().toString(36) + Math.floor(Math.random() * 1e3);
+  const slug = `e2e-shell-${runId}`;
+  const origin = new URL(page.url()).origin;
+  const created = await page.request.post("/api/auth/organization/create", {
+    data: { name: `E2E Shell ${runId}`, slug },
+    headers: { origin },
+  });
+  expect(created.ok()).toBe(true);
+  const { id } = (await created.json()) as { id: string };
+  const agentName = `Shell Bot ${runId}`;
+  const agent = await page.request.post(`/api/organizations/${id}/agents`, {
+    data: { name: agentName, slug: `shell-${runId}` },
+    headers: { origin },
+  });
+  expect(agent.status()).toBe(201);
+
+  try {
+    await run({
+      slug,
+      agentName,
+      routes: pathsConfig.dashboard.organization(slug),
+    });
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+};
+
+/**
+ * Opens a workspace page and lets the "set active organization" round trip
+ * (which refreshes the session shortly after load) finish, so menus opened by
+ * a test are not re-rendered under it.
+ */
+const gotoWorkspace = async (page: Page, path: string) => {
+  const settled = page
+    .waitForResponse((response) => response.url().includes("set-active"), {
+      timeout: 5_000,
+    })
+    .catch(() => undefined);
+  await page.goto(localized(path));
+  await settled;
+  await page.waitForLoadState("networkidle");
+};
+
+const expectHealthy = async (page: Page, health: PageHealth) => {
+  await page.waitForTimeout(SETTLE_MS);
+  expect(health.errors).toEqual([]);
+};
+
+test("primary nav lists the owner's destinations in order, with no dead links", async ({
+  page,
+}) => {
+  const health = watchPageHealth(page);
+  await withWorkspace(page, async ({ routes }) => {
+    await gotoWorkspace(page, routes.index);
+    const names = await page
+      .locator('[data-slot="sidebar"] [data-sidebar="menu"] a')
+      .evaluateAll((links) =>
+        links.map((link) => link.textContent?.trim() ?? ""),
+      );
+    expect(names).toEqual([
+      "Home",
+      "Inbox",
+      "Agents",
+      "Customers",
+      "Channels",
+      "Settings",
+    ]);
+    // Help, theme and language moved to the user menu.
+    await expect(page.getByRole("link", { name: "Support" })).toHaveCount(0);
+    await expectHealthy(page, health);
+  });
+});
+
+test("skip link is the first tab stop and moves focus to the main region", async ({
+  page,
+}) => {
+  await withWorkspace(page, async ({ routes }) => {
+    await gotoWorkspace(page, routes.index);
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Skip to content" });
+    await expect(skip).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("main#main")).toBeFocused();
+  });
+});
+
+test("command palette opens with the shortcut, finds an agent and navigates to Inbox", async ({
+  page,
+}) => {
+  const health = watchPageHealth(page);
+  await withWorkspace(page, async ({ routes, agentName }) => {
+    await gotoWorkspace(page, routes.index);
+    await page.waitForLoadState("networkidle");
+
+    // Agents are only requested once the palette opens.
+    const agentRequests: string[] = [];
+    page.on("request", (request) => {
+      if (/\/api\/organizations\/[^/]+\/agents$/.test(request.url())) {
+        agentRequests.push(request.url());
+      }
+    });
+    expect(agentRequests).toHaveLength(0);
+
+    await page.keyboard.press("Control+k");
+    const dialog = page.getByRole("dialog", { name: "Search" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("combobox")).toBeFocused();
+
+    // Agent by name.
+    await dialog.getByRole("combobox").fill(agentName);
+    await expect(dialog.getByRole("option", { name: agentName })).toBeVisible();
+    expect(agentRequests.length).toBeGreaterThan(0);
+
+    // Page by keyboard.
+    await dialog.getByRole("combobox").fill("inbox");
+    await expect(dialog.getByRole("option", { name: "Inbox" })).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/en${routes.inbox.index}$`));
+    await expect(dialog).toBeHidden();
+    await expectHealthy(page, health);
+  });
+});
+
+test("command palette closes on Escape and returns focus to the search button", async ({
+  page,
+}) => {
+  await withWorkspace(page, async ({ routes }) => {
+    await gotoWorkspace(page, routes.index);
+    const button = page.getByRole("button", {
+      name: /^Search pages and agents/,
+    });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Search" });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(button).toBeFocused();
+  });
+});
+
+test("collapsed sidebar survives a reload without hydration errors", async ({
+  page,
+}) => {
+  const health = watchPageHealth(page);
+  await withWorkspace(page, async ({ routes }) => {
+    await gotoWorkspace(page, routes.index);
+    const sidebar = page.locator('[data-slot="sidebar"][data-state]');
+    await expect(sidebar).toHaveAttribute("data-state", "expanded");
+
+    await page.locator('[data-sidebar="trigger"]').click();
+    await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+
+    health.resetDocumentLoads();
+    await page.reload();
+    await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+    expect(health.documentLoads()).toBe(1);
+
+    // Expand again so the cookie does not leak into later tests.
+    await page.locator('[data-sidebar="trigger"]').click();
+    await expect(sidebar).toHaveAttribute("data-state", "expanded");
+    await expectHealthy(page, health);
+  });
+});
+
+test.describe("mobile (375px)", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("the sidebar is a sheet that traps focus and returns it on close", async ({
+    page,
+  }) => {
+    await withWorkspace(page, async ({ routes }) => {
+      await gotoWorkspace(page, routes.index);
+      const trigger = page.locator('[data-sidebar="trigger"]');
+      const box = await trigger.boundingBox();
+      expect(box?.width).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+
+      await trigger.click();
+      const sheet = page.getByRole("dialog");
+      await expect(sheet.getByRole("link", { name: "Inbox" })).toBeVisible();
+
+      // Tabbing cycles inside the sheet and never reaches the page behind it.
+      for (let i = 0; i < 14; i++) {
+        await page.keyboard.press("Tab");
+        const behind = await page.evaluate(() =>
+          Boolean(document.activeElement?.closest("main, header")),
+        );
+        expect(behind).toBe(false);
+      }
+
+      // A focused menu item may own a tooltip that takes the first Escape.
+      await expect(async () => {
+        await page.keyboard.press("Escape");
+        await expect(sheet).toBeHidden({ timeout: 500 });
+      }).toPass({ timeout: 5_000 });
+      await expect(trigger).toBeFocused();
+    });
+  });
+});
+
+test("user menu holds account, language, theme, help and sign out", async ({
+  page,
+}) => {
+  const health = watchPageHealth(page);
+  await withWorkspace(page, async ({ routes }) => {
+    await gotoWorkspace(page, routes.index);
+    await page.locator(USER_MENU).last().click();
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem", { name: "Account" })).toBeVisible();
+    await expect(
+      menu.getByRole("menuitem", { name: "Help and contact" }),
+    ).toHaveAttribute("href", /\/contact$/);
+    await expect(menu.getByRole("menuitem", { name: "Log out" })).toBeVisible();
+
+    // Theme: dark.
+    await menu.getByRole("menuitem", { name: "Theme" }).hover();
+    await page.getByRole("menuitemradio", { name: "Dark" }).click();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+
+    // Language: Arabic keeps the page and swaps the URL prefix.
+    await page.locator(USER_MENU).last().click();
+    await page.getByRole("menuitem", { name: "Language" }).hover();
+    await page.getByRole("menuitemradio", { name: "العربية" }).click();
+    await expect(page).toHaveURL(new RegExp(`/ar${routes.index}$`));
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await expectHealthy(page, health);
+  });
+});
