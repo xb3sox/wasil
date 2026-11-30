@@ -21,6 +21,7 @@ import { generateId } from "@workspace/shared/utils";
 import {
   createPostgresJobQueue,
   reapStaleIngestionJobs,
+  runBillingReconcileLoop,
   runWhatsAppOutboxTick,
   startWorkerLoop,
 } from "../index";
@@ -489,4 +490,54 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       await loop;
     }
   }, 30_000);
+});
+
+const pass = (rateLimited = false) => ({
+  claimed: 1,
+  checked: 1,
+  expired: 0,
+  busy: 0,
+  errors: 0,
+  rateLimited,
+});
+
+describe("billing reconciliation loop", () => {
+  it("is off when no reconciler is configured", async () => {
+    expect(
+      await runBillingReconcileLoop({
+        billingReconcile: null,
+        maxIterations: 3,
+      }),
+    ).toBe(0);
+  });
+
+  it("runs one pass per interval and keeps going after a failed pass", async () => {
+    let calls = 0;
+    const checked = await runBillingReconcileLoop({
+      maxIterations: 3,
+      billingReconcileIntervalMs: 1,
+      billingReconcile: async () => {
+        calls += 1;
+        if (calls === 2) throw new Error("db down");
+        return pass();
+      },
+    });
+    expect(calls).toBe(3);
+    expect(checked).toBe(2);
+  });
+
+  it("waits longer while Moyasar rate-limits (never loops hot)", async () => {
+    const starts: number[] = [];
+    await runBillingReconcileLoop({
+      maxIterations: 3,
+      billingReconcileIntervalMs: 20,
+      billingReconcile: async () => {
+        starts.push(Date.now());
+        return pass(true);
+      },
+    });
+    // 20ms base doubled to 40ms, then 80ms.
+    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(35);
+    expect(starts[2]! - starts[1]!).toBeGreaterThanOrEqual(75);
+  });
 });

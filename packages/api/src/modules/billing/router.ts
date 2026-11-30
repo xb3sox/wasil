@@ -25,6 +25,7 @@ import { extractRequestAuditMeta } from "../audit/service";
 import { auditPaymentEvent, recordBillingAudit } from "./audit";
 import {
   getWorkspaceQuotaUsage,
+  resolveBillingStatus,
   resolveWorkspaceEntitlements,
 } from "./entitlements";
 
@@ -82,11 +83,12 @@ export const billingRouter = new Hono()
     enforceAccessToReference(["read"]),
     async (c) => {
       const workspaceId = c.req.valid("query").referenceId ?? c.var.user.id;
-      const [{ plan, limits }, usage] = await Promise.all([
+      const [{ plan, limits, customers }, usage] = await Promise.all([
         resolveWorkspaceEntitlements(workspaceId),
         getWorkspaceQuotaUsage(workspaceId),
       ]);
-      return c.json({ plan, limits, usage });
+      const billing = await resolveBillingStatus(customers, plan);
+      return c.json({ plan, limits, usage, billing });
     },
   )
   .get(

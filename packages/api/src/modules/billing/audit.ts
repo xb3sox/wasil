@@ -41,13 +41,15 @@ export const recordBillingAudit = async (input: BillingAuditInput) => {
 
 /**
  * Payment state changes: written in the payment's own transaction, so a
- * failed audit write rolls the change back and the webhook is retried.
+ * failed audit write rolls the change back and the webhook (or the
+ * reconciliation pass) is retried. Same actions on both paths; the actor
+ * says which one saw it.
  */
 export const auditPaymentEvent = (event: BillingPaymentEvent, tx: BillingTx) =>
   writeBillingAudit(
     {
       referenceId: event.referenceId,
-      actorType: "webhook",
+      actorType: event.source === "reconcile" ? "system" : "webhook",
       action: `billing.${event.type}`,
       resourceType: "payment_attempt",
       resourceId: event.attemptId,
@@ -57,6 +59,12 @@ export const auditPaymentEvent = (event: BillingPaymentEvent, tx: BillingTx) =>
         variantId: event.variantId,
         amount: event.amount,
         currency: event.currency,
+        ...(event.refundedTotal !== undefined
+          ? { refundedTotal: event.refundedTotal }
+          : {}),
+        ...(event.periodEffect ? { periodEffect: event.periodEffect } : {}),
+        ...(event.occurredAt ? { occurredAt: event.occurredAt } : {}),
+        ...(event.source ? { source: event.source } : {}),
         ...(event.reason ? { reason: event.reason } : {}),
       },
     },

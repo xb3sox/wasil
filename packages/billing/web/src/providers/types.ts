@@ -20,10 +20,14 @@ export interface BillingUser {
   email: string;
 }
 
+/** Which path observed the provider state: a webhook or the reconciliation job. */
+export type PaymentEventSource = "webhook" | "reconcile";
+
 /**
  * Provider-neutral record of a verified payment state change, emitted for
- * audit trails and later billing slices (renewals, reconciliation, invoices).
- * Never carries card data or secrets.
+ * audit trails and later billing slices (renewals, invoices). Emitted once
+ * per new `payment_event` ledger row (plus `payment.expired` for an invoice
+ * that expired unpaid). Never carries card data or secrets.
  */
 export interface BillingPaymentEvent {
   type:
@@ -31,16 +35,25 @@ export interface BillingPaymentEvent {
     | "payment.failed"
     | "payment.refunded"
     | "payment.voided"
-    | "payment.rejected";
+    | "payment.rejected"
+    | "payment.expired";
   provider: BillingProvider;
   referenceId: string;
   attemptId: string;
-  paymentId: string;
+  /** Null only for `payment.expired` (no payment captured). */
+  paymentId: string | null;
   variantId: string;
-  /** Integer minor units (halalas for SAR). */
+  /** Integer minor units (halalas for SAR); a refund carries its own delta. */
   amount: number;
   currency: string;
-  /** Set on `payment.rejected`: which server-side check failed. */
+  /** Cumulative refunded amount of the payment after this event. */
+  refundedTotal?: number;
+  /** What the event did to the plan period. */
+  periodEffect?: "granted" | "ended" | "none";
+  /** Provider timestamp of the event (ISO 8601). */
+  occurredAt?: string;
+  source?: PaymentEventSource;
+  /** Which server-side check failed (`rejected`), or why it expired. */
   reason?: string;
 }
 
