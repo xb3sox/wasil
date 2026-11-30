@@ -26,13 +26,18 @@ export class DashboardPage {
 
   /** Creates an organization from the dashboard and returns its slug. */
   async createOrganization(name: string) {
-    await this.page
+    const open = this.page
       .getByRole("main")
-      .getByRole("button", { name: "Create organization" })
-      .click();
+      .getByRole("button", { name: "Create organization" });
     const dialog = this.page.getByRole("dialog", {
       name: "Create organization",
     });
+    // A click before React hydrates the button is lost (seen on a slow,
+    // CPU-throttled browser): click again until the dialog opens.
+    await expect(async () => {
+      if (!(await dialog.isVisible())) await open.click();
+      await expect(dialog).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
     await dialog.getByLabel("Name").fill(name);
     await dialog.getByRole("button", { name: "Create organization" }).click();
 
@@ -45,8 +50,12 @@ export class DashboardPage {
   }
 
   async signOut(email: string) {
-    // The sidebar user menu trigger shows the user's email.
-    await this.page.getByRole("button", { name: email }).click();
+    // The user menu trigger in the sidebar footer shows the user's email.
+    // Scoped to the footer: the account switcher's name can contain it too.
+    await this.page
+      .locator('[data-sidebar="footer"]')
+      .getByRole("button", { name: email })
+      .click();
     await this.page.getByRole("menuitem", { name: "Log out" }).click();
   }
 }

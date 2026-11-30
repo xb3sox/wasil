@@ -10,6 +10,8 @@ import { preset as monitoring } from "@workspace/monitoring-web/env";
 import { envConfig, NodeEnv } from "@workspace/shared/constants";
 import { preset as storage } from "@workspace/storage/env";
 
+import { preset as zatca } from "./modules/billing/zatca/seller";
+
 import type { Preset } from "envin/types";
 
 export const preset = {
@@ -39,8 +41,29 @@ export const preset = {
     TRUSTED_PROXY_PROVIDER: z
       .enum(["none", "cloudflare", "vercel", "forwarded"])
       .optional(),
+    /**
+     * Test-only: multiplies the global per-IP request limit for E2E runs,
+     * where parallel browser workers share one address. Ignored unless URL
+     * (the app URL) is a localhost URL. Leave unset (1) everywhere else.
+     */
+    IP_RATE_LIMIT_MULTIPLIER: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .optional()
+      .default(1),
   },
-  extends: [auth, billingWeb, billingMobile, db, email, storage, monitoring],
+  extends: [
+    auth,
+    billingWeb,
+    billingMobile,
+    db,
+    email,
+    storage,
+    monitoring,
+    zatca,
+  ],
 } as const satisfies Preset;
 
 export const env = defineEnv({

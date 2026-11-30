@@ -8,6 +8,13 @@
       "users": "The number of personal accounts that have been created.",
       "organizations": "The number of organizations that have been created.",
       "customers": "The number of customers for your SaaS."
+    },
+    "invoicing": {
+      "title": "Tax invoicing is off",
+      "description": "The seller profile is incomplete, so no tax invoices are generated. Payments still work. Set these environment variables (see docs/OPERATIONS.md) and restart:",
+      "enabledTitle": "Tax invoicing is on",
+      "enabledDescription": "A tax invoice (ZATCA phase 1 format) is generated for each confirmed payment. Have an accountant or ZATCA review the invoices before real use.",
+      "reviewNote": "An accountant or ZATCA review is required before real use."
     }
   },
   "users": {

@@ -66,3 +66,61 @@ All AI interactions and vector retrieval operations emit OpenTelemetry (OTEL) st
   1. Automated rate limiter triggers HTTP 429 (`Too Many Requests`) with `Retry-After: 60`.
   2. If flood persists, edge firewall drops requests at the CDN layer.
   3. Operator can temporarily pause the affected agent from the Agent Studio dashboard (`status = 'paused'`).
+
+## 3. Tax invoices (ZATCA phase 1 format)
+
+> **Review required before real use.** This code generates invoices in the
+> ZATCA phase 1 (generation) format. It is not a compliance certification. An
+> accountant or ZATCA must review the invoices, the numbering and the seller
+> details before invoices are issued to real customers.
+
+**Off by default.** Invoicing runs only when the platform seller profile is
+complete. While it is off, payments work as before and nothing is generated.
+The super-admin home page (`/admin`) shows whether invoicing is on and which
+variables are missing; the API and worker also log one warning line.
+
+Set these on the web app **and** the worker (they share the settlement path):
+
+| Variable                      | Required | Rule                                                    |
+| ----------------------------- | -------- | ------------------------------------------------------- |
+| `ZATCA_SELLER_NAME_AR`        | yes      | legal name in Arabic (must contain Arabic)              |
+| `ZATCA_SELLER_VAT_NUMBER`     | yes      | 15 digits                                               |
+| `ZATCA_SELLER_ADDRESS_LINE_1` | yes      | national address in Arabic (building, street, district) |
+| `ZATCA_SELLER_CITY`           | yes      | city                                                    |
+| `ZATCA_SELLER_POSTAL_CODE`    | yes      | 5 digits                                                |
+| `ZATCA_SELLER_NAME_EN`        | no       | English legal name                                      |
+| `ZATCA_SELLER_CR_NUMBER`      | no       | commercial registration, 10 digits                      |
+| `ZATCA_SELLER_ADDRESS_LINE_2` | no       | extra address line                                      |
+| `ZATCA_INVOICE_PREFIX`        | no       | `A-Z 0-9 -`, up to 12 chars; default `INV`              |
+
+How it works:
+
+- **One invoice per confirmed payment**, written in the same database
+  transaction as the payment's `payment_event` (type `confirmed`) row, by the
+  webhook or the reconciliation job, whichever settles it first. Unique on the
+  ledger row id and on the provider payment id.
+- **Prices include VAT.** The configured plan price is the amount charged. Net
+  = round(total / 1.15) to the nearest halala, VAT = total - net
+  (`packages/api/src/modules/billing/zatca/vat.ts`).
+- **Numbering** is gapless and strictly increasing per seller VAT number: a
+  counter row (`tax_invoice_counter`) is incremented under a row lock in the
+  invoice's own transaction, so a rollback never uses a number. Changing the
+  VAT number starts a new sequence; changing the prefix does not.
+- **Immutable.** There is no update or delete path in code, and database
+  triggers reject `UPDATE`/`DELETE` on `tax_invoice` and `tax_invoice_line`,
+  and a line insert for an invoice issued in an earlier transaction.
+  Invoices survive the deletion of the workspace. (`TRUNCATE`, used only by
+  the local `db:reset` script, is not blocked.)
+- **QR**: Base64 of the 5-tag TLV (seller name in Arabic, VAT number, issue
+  time `YYYY-MM-DDTHH:mm:ssZ`, total with VAT, VAT total), checked against
+  ZATCA's published example. Rendered as an SVG image on the invoice page.
+- **Viewing**: Billing settings > Invoices (workspace owners and admins). The
+  invoice page is printable; "print to PDF" from the browser is the PDF path
+  for now.
+
+Not built (follow-ups): credit notes for refunds and voids (#144); phase 2
+Fatoora integration (XML, cryptographic stamp, reporting/clearance) behind the
+`getFatooraReporter` seam in `zatca/phase2.ts`; a generated PDF file; buyer VAT
+number and address fields on the workspace; standard (B2B) tax invoices.
+ZATCA allows a simplified invoice for a B2B sale only below SAR 1,000, so
+business customers paying more need a standard tax invoice (#144 decision).

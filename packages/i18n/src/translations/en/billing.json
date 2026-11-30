@@ -156,5 +156,46 @@
   "model": {
     "one-time": "One-time",
     "recurring": "Recurring"
+  },
+  "invoice": {
+    "list": {
+      "title": "Invoices",
+      "description": "Tax invoices (ZATCA phase 1 format) for confirmed payments. Visible to owners and admins.",
+      "empty": "No invoices yet. An invoice appears here after each confirmed payment.",
+      "number": "Invoice number",
+      "date": "Issue date",
+      "total": "Total (incl. VAT)",
+      "view": "View and print",
+      "viewLabel": "View and print invoice {{number}}"
+    },
+    "document": {
+      "title": "Simplified tax invoice",
+      "formatNote": "Tax invoice (ZATCA phase 1 format)",
+      "number": "Invoice number",
+      "issueDate": "Issue date",
+      "issueTime": "Issue time (Riyadh)",
+      "supplyDate": "Supply date",
+      "seller": "Seller",
+      "buyer": "Buyer",
+      "vatNumber": "VAT registration number",
+      "crNumber": "Commercial registration",
+      "address": "Address",
+      "description": "Description",
+      "quantity": "Quantity",
+      "unitPrice": "Unit price (excl. VAT)",
+      "vatRate": "VAT rate",
+      "vatAmount": "VAT amount",
+      "lineTotal": "Total (incl. VAT)",
+      "subtotal": "Total taxable amount (excl. VAT)",
+      "vatTotal": "Total VAT",
+      "grandTotal": "Total amount due (incl. VAT)",
+      "includesVat": "Amounts include VAT",
+      "currency": "SAR",
+      "qr": "QR code",
+      "qrPayload": "QR payload (Base64 TLV)",
+      "print": "Print or save as PDF",
+      "back": "Back to billing",
+      "notFound": "This invoice does not exist or you cannot view it."
+    }
   }
 }

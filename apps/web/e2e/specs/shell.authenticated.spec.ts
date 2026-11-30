@@ -32,7 +32,10 @@ const withWorkspace = async (
     data: { name: `E2E Shell ${runId}`, slug },
     headers: { origin },
   });
-  expect(created.ok()).toBe(true);
+  expect(
+    created.ok(),
+    `create organization: ${created.status()} ${await created.text()}`,
+  ).toBe(true);
   const { id } = (await created.json()) as { id: string };
   try {
     const agentName = `Shell Bot ${runId}`;
@@ -252,14 +255,62 @@ test.describe("mobile (375px)", () => {
       await trigger.click();
       const sheet = page.getByRole("dialog");
       await expect(sheet.getByRole("link", { name: "Inbox" })).toBeVisible();
+      // Where focus is, for the assertions below: inside the open sheet
+      // (not one of the trap's focus guards), plus a readable description.
+      const focusState = () =>
+        page.evaluate(() => {
+          const element = document.activeElement;
+          const dialog = document.querySelector('[role="dialog"]');
+          const label =
+            element?.getAttribute("aria-label") ??
+            element?.textContent?.trim().slice(0, 30) ??
+            "";
+          return {
+            inside:
+              !!element &&
+              !!dialog &&
+              dialog.contains(element) &&
+              !element.hasAttribute("data-base-ui-focus-guard"),
+            name: `${element?.tagName.toLowerCase() ?? "none"}${
+              element?.getAttribute("data-slot")
+                ? `[${element.getAttribute("data-slot")}]`
+                : ""
+            } "${label}"`,
+          };
+        });
+      const path: string[] = [];
+      // Focus must be on an element inside the open sheet. The wait covers
+      // two hand-offs that happen on a later frame: the sheet moving focus
+      // in once it opens, and the trap's edge guard moving focus to the other
+      // end (WebKit's frame came after the next key press: Safari CI run
+      // 46349853554, guard > body > skip link). It ends inside the sheet or
+      // fails, so a broken trap cannot pass.
+      const expectFocusInSheet = async (step: string) => {
+        let last = "";
+        await expect
+          .poll(
+            async () => {
+              const state = await focusState();
+              last = state.name;
+              return state.inside;
+            },
+            {
+              message: `focus inside the sheet after ${step} (path so far: ${path.join(" > ") || "none"})`,
+            },
+          )
+          .toBe(true);
+        path.push(`${step}: ${last}`);
+      };
 
-      // Tabbing cycles inside the sheet and never reaches the page behind it.
+      await expectFocusInSheet("open");
+      // Forward past the end and back past the start: both wrap in the sheet.
       for (let i = 0; i < 14; i++) {
         await page.keyboard.press("Tab");
-        const behind = await page.evaluate(() =>
-          Boolean(document.activeElement?.closest("main, header")),
-        );
-        expect(behind).toBe(false);
+        await expectFocusInSheet(`Tab ${i + 1}`);
+      }
+      for (let i = 0; i < 6; i++) {
+        await page.keyboard.press("Shift+Tab");
+        await expectFocusInSheet(`Shift+Tab ${i + 1}`);
       }
 
       // A focused menu item may own a tooltip that takes the first Escape.

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 
 import { enforceAdmin, enforceAuth } from "../../middleware";
+import { getSellerProfile } from "../billing/zatca/seller";
 import { getCustomersCount } from "./customers/queries";
 import { customersRouter } from "./customers/router";
 import { getOrganizationsCount } from "./organizations/queries";
@@ -21,5 +22,11 @@ export const adminRouter = new Hono()
       getCustomersCount(),
     ]);
 
-    return c.json({ users, organizations, customers });
+    // Tax invoicing status: env NAMES that are missing/invalid, never values.
+    const seller = getSellerProfile();
+    const invoicing = seller.enabled
+      ? { enabled: true, problems: [] as string[] }
+      : { enabled: false, problems: seller.problems };
+
+    return c.json({ users, organizations, customers, invoicing });
   });
