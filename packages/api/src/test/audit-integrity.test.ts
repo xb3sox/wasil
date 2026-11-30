@@ -306,7 +306,19 @@ describe("retention purge", () => {
 
   it("exports then deletes, and the export verifies after the rows are gone", async () => {
     const workspaceId = await createWorkspace("purge");
-    await seedChain(workspaceId, 4);
+    await seedChain(workspaceId, 3);
+    // A "__proto__" diff key must survive the export round trip.
+    await recordAuditEvent({
+      workspaceId,
+      actorType: "system",
+      action: "test.proto_key",
+      resourceType: "test",
+      resourceId: "res_4",
+      diff: JSON.parse('{"__proto__":{"admin":true},"a":1}') as Record<
+        string,
+        unknown
+      >,
+    });
     await db.delete(organization).where(eq(organization.id, workspaceId));
 
     const uploads: { path: string; body: string }[] = [];

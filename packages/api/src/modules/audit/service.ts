@@ -521,7 +521,11 @@ const auditExportSchema = z.strictObject({
       resourceId: z.string(),
       ipAddress: z.string().nullable(),
       userAgent: z.string().nullable(),
-      diff: z.record(z.string(), z.unknown()).nullable(),
+      // z.custom passes the object through untouched; z.record would rebuild
+      // it and drop a "__proto__" key the MAC covers.
+      diff: z.custom<Record<string, unknown> | null>(
+        (value) => value === null || isPlainRecord(value),
+      ),
       createdAt: isoTimestamp,
     }),
   ),
