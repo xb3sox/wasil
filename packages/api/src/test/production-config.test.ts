@@ -8,6 +8,7 @@ import {
   CI_FIXTURE_SECRETS,
   formatProductionConfigError,
   KNOWN_SAMPLE_SECRETS,
+  LOCAL_STACK_SAMPLES,
   validateProductionConfig,
 } from "../production-config";
 
@@ -148,6 +149,37 @@ describe("validateProductionConfig", () => {
       expect(
         names(withValue({ STRIPE_SECRET_KEY: "<your-stripe-secret-key>" })),
       ).toEqual(["STRIPE_SECRET_KEY"]);
+    });
+  });
+
+  describe("local docker stack credentials", () => {
+    const sample = LOCAL_STACK_SAMPLES[0] ?? "";
+
+    it.each(["S3_SECRET_ACCESS_KEY", "NODEMAILER_PASSWORD"])(
+      "rejects the committed sample in %s outside a local run",
+      (name) => {
+        expect(names(withValue({ [name]: sample }))).toEqual([name]);
+        expect(
+          validateProductionConfig(
+            withValue({
+              ...LOCAL,
+              ALLOW_LOCAL_PRODUCTION: "true",
+              [name]: sample,
+            }),
+            "web",
+          ),
+        ).toEqual([]);
+      },
+    );
+
+    it("rejects it inside DATABASE_URL", () => {
+      expect(
+        names(
+          withValue({
+            DATABASE_URL: `postgresql://wasil:${sample}@db.internal:5432/wasil`,
+          }),
+        ),
+      ).toEqual(["DATABASE_URL"]);
     });
   });
 

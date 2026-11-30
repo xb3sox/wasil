@@ -48,6 +48,13 @@ export const CI_FIXTURE_SECRETS: readonly string[] = [
 ];
 
 /**
+ * Credentials of the local docker stack (docker-compose.yml, copied into the
+ * templates). Anything containing one is a template default, not a deployment
+ * secret, so it is accepted only for a local run.
+ */
+export const LOCAL_STACK_SAMPLES: readonly string[] = ["wasil_local_dev"];
+
+/**
  * "server" is what the API and the worker need; "web" adds the web app's own
  * public settings. The worker must not fail on settings only the web app reads.
  */
@@ -110,6 +117,10 @@ export function validateProductionConfig(
     }
     if (KNOWN_SAMPLE_SECRETS.includes(v)) {
       add(name, "is a public sample value from the templates");
+      return undefined;
+    }
+    if (!localRun && LOCAL_STACK_SAMPLES.some((sample) => v.includes(sample))) {
+      add(name, "contains the local docker stack's sample credential");
       return undefined;
     }
     if (!localRun && CI_FIXTURE_SECRETS.includes(v)) {
