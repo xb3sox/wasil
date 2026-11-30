@@ -22,12 +22,7 @@ import { BillingProvider } from "../types";
 import { fetchInvoice, MoyasarApiError, MoyasarNotFoundError } from "./api";
 import { INVOICE_TTL_MS } from "./checkout";
 import { canExpire, SETTLED_STATUSES } from "./lifecycle";
-import {
-  isAttemptBusy,
-  lockAttempt,
-  processPayment,
-  repairLegacyGrant,
-} from "./payment";
+import { isAttemptBusy, lockAttempt, processPayment } from "./payment";
 
 import type { PaymentEventCallback } from "../types";
 import type { MoyasarInvoice } from "./api";
@@ -304,13 +299,12 @@ const reconcileAttempt = async (
 ) => {
   const settle = { onPaymentEvent, source: "reconcile" as const };
 
-  if ((LEGACY_FINAL as readonly string[]).includes(attempt.status)) {
-    await repairLegacyGrant(attempt.id);
-    return false;
-  }
-
+  // Paid periods, and slice-1 final rows whose grant was never ended: the
+  // paying payment goes through the normal settlement path.
   if (
-    (SETTLED_STATUSES as readonly string[]).includes(attempt.status) &&
+    [...SETTLED_STATUSES, ...LEGACY_FINAL].includes(
+      attempt.status as (typeof SETTLED_STATUSES)[number],
+    ) &&
     attempt.providerPaymentId
   ) {
     await processPayment(attempt.providerPaymentId, settle);
@@ -377,7 +371,9 @@ export const reconcileMoyasarPayments = async (
 ): Promise<ReconcileResult> => {
   const { referenceIds, onPaymentEvent, now: clock, ...overrides } = options;
   const opts = { ...RECONCILE_DEFAULTS, ...overrides };
-  const now = clock?.() ?? new Date();
+  // Read per claim and per completion: a row reached late in a long pass
+  // gets a full lease, and its next check counts from when it finished.
+  const readClock = () => clock?.() ?? new Date();
   const token = randomUUID();
   const result: ReconcileResult = {
     claimed: 0,
@@ -389,16 +385,23 @@ export const reconcileMoyasarPayments = async (
   };
 
   while (result.claimed < opts.batchSize && !result.rateLimited) {
-    const attempt = await claimOne(now, opts, token, referenceIds);
+    const claimedAt = readClock();
+    const attempt = await claimOne(claimedAt, opts, token, referenceIds);
     if (!attempt) break;
     result.claimed += 1;
     try {
-      if (await reconcileAttempt(attempt, now, opts, onPaymentEvent)) {
+      if (await reconcileAttempt(attempt, claimedAt, opts, onPaymentEvent)) {
         result.expired += 1;
       }
       result.checked += 1;
-      await schedule(attempt.id, token, nextCheck(attempt, now, opts), 0);
+      await schedule(
+        attempt.id,
+        token,
+        nextCheck(attempt, readClock(), opts),
+        0,
+      );
     } catch (error) {
+      const now = readClock();
       if (isAttemptBusy(error)) {
         result.busy += 1;
         await schedule(

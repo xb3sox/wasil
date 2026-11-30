@@ -22,8 +22,12 @@ import type { SelectPaymentAttempt } from "@workspace/db/schema";
  * | paid, partially_refunded          | same P, voided                        | voided (final)     | ENDS now                 |
  * | paid, partially_refunded          | same P, failed / unchanged            | unchanged          | unchanged                |
  * | paid, partially_refunded, final   | another payment on the same invoice   | unchanged          | unchanged (recorded)     |
- * | refunded, voided                  | anything                              | unchanged          | unchanged                |
+ * | refunded, voided (grant ended)    | anything                              | unchanged          | unchanged                |
+ * | refunded, voided, grant ACTIVE*   | same P: captured / refunded / voided  | as for paid        | as for paid              |
  * | any                               | refunded not a safe int in 0..amount  | unchanged          | unchanged (`rejected`)   |
+ *
+ * (*) only rows written by slice 1, which marked refunds/voids final without
+ * ending the grant; the reconciliation job finds them.
  *
  * A refund or void only touches the period its own payment paid: older
  * periods are other attempts, so refunding last month never ends this month.
@@ -117,7 +121,10 @@ export interface Transition {
 /**
  * The attempt's next state for one payment's facts; null = nothing changes.
  * `mismatch` is the server-side check that failed (amount, currency, invoice,
- * metadata), if any.
+ * metadata), if any. `grantActive` says whether the subscription/order this
+ * attempt paid for still grants access: only a final (refunded/voided) row
+ * written by slice 1 can be final while its grant is active, and it is then
+ * settled by the same rules as a paid one.
  */
 export const transition = (
   attempt: Pick<
@@ -127,9 +134,41 @@ export const transition = (
   facts: PaymentFacts,
   paymentId: string,
   mismatch: string | null,
+  grantActive = false,
 ): Transition | null => {
   const { status } = attempt;
   if (facts.kind === "invalid") return null;
+
+  if ((status === "refunded" || status === "voided") && grantActive) {
+    // Slice 1 labelled the attempt final but never ended its grant.
+    if (attempt.providerPaymentId !== paymentId || mismatch) return null;
+    switch (facts.kind) {
+      case "captured":
+        // Slice 1 also labelled partial refunds `refunded`: relabel, keep.
+        return {
+          next: facts.refunded > 0 ? "partially_refunded" : "paid",
+          effect: "none",
+          refundedAmount: facts.refunded,
+          reason: null,
+        };
+      case "refunded":
+        return {
+          next: "refunded",
+          effect: "end",
+          refundedAmount: facts.refunded,
+          reason: null,
+        };
+      case "voided":
+        return {
+          next: "voided",
+          effect: "end",
+          refundedAmount: attempt.refundedAmount,
+          reason: null,
+        };
+      case "failed":
+        return null;
+    }
+  }
 
   if (isSettled(status)) {
     // Only the payment that paid this period can change it.
