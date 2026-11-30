@@ -1,6 +1,7 @@
 import { logger } from "@workspace/shared/logger";
 
 import { strategy } from "./providers";
+import { env as providerEnv } from "./providers/nodemailer/env";
 import { getTemplate } from "./templates";
 
 import type { EmailTemplate, EmailVariables } from "./types";
@@ -50,4 +51,19 @@ const sendRawEmail = async ({
   return strategy.send({ to, subject, html, text });
 };
 
-export { sendEmail, sendRawEmail };
+/**
+ * Whether outbound email can be attempted: a sender address and the active
+ * provider's host are set. Features that email customers as a courtesy (not
+ * auth mail) check this and skip email when it is false.
+ */
+const isEmailConfigured = (): boolean => {
+  try {
+    return Boolean(
+      providerEnv.EMAIL_FROM?.trim() && providerEnv.NODEMAILER_HOST?.trim(),
+    );
+  } catch {
+    return false;
+  }
+};
+
+export { isEmailConfigured, sendEmail, sendRawEmail };

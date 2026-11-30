@@ -23,6 +23,7 @@ import {
   toZonedInputValue,
 } from "~/modules/common/records/format";
 
+import { dialogNoticeKey } from "../lib/notice";
 import {
   effectiveTime,
   isAiReadTime,
@@ -38,6 +39,8 @@ export interface DialogTarget {
   action: DialogAction;
   /** Opened because the API said this request has no time yet. */
   timeRequired?: boolean;
+  /** Opened because another appointment holds this time (ISO instant). */
+  conflictTime?: string;
 }
 
 /** Confirm needs a picker only when there is no time yet; the rest always do. */
@@ -56,7 +59,11 @@ export function ActionDialog({
   pending: boolean;
   /** Bumped when the API said a time is missing: refocus the picker. */
   focusSignal: number;
-  onSubmit: (target: DialogTarget, time: string | undefined) => void;
+  onSubmit: (
+    target: DialogTarget,
+    time: string | undefined,
+    override?: boolean,
+  ) => void;
   onClose: () => void;
 }) {
   return (
@@ -85,7 +92,11 @@ function ActionDialogBody({
   target: DialogTarget;
   pending: boolean;
   focusSignal: number;
-  onSubmit: (target: DialogTarget, time: string | undefined) => void;
+  onSubmit: (
+    target: DialogTarget,
+    time: string | undefined,
+    override?: boolean,
+  ) => void;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation("dashboard");
@@ -93,9 +104,10 @@ function ActionDialogBody({
   const timeZone = appointment.timezone;
   const inputRef = useRef<HTMLInputElement>(null);
   const initial = effectiveTime(appointment);
-  const [value, setValue] = useState(
-    initial ? toZonedInputValue(initial, timeZone) : "",
-  );
+  const [value, setValue] = useState(() => {
+    const start = target.conflictTime ?? initial;
+    return start ? toZonedInputValue(start, timeZone) : "";
+  });
   const [error, setError] = useState<string | null>(
     target.timeRequired ? t("appointments.timeRequired") : null,
   );
@@ -114,9 +126,19 @@ function ActionDialogBody({
     if (focusSignal > 0 && withTime) inputRef.current?.focus();
   }, [focusSignal, withTime]);
 
+  // The picker still shows the time the API reported as taken: submitting
+  // it is "confirm anyway", for exactly that instant.
+  const overriding =
+    !!target.conflictTime &&
+    value === toZonedInputValue(target.conflictTime, timeZone);
+
   const submit = (event: React.SyntheticEvent) => {
     event.preventDefault();
     if (!withTime) return onSubmit(target, undefined);
+    if (overriding && target.conflictTime) {
+      setError(null);
+      return onSubmit(target, target.conflictTime, true);
+    }
     // An untouched picker keeps the stored instant: a wall time that repeats
     // when clocks go back would otherwise resolve to the earlier hour.
     const iso =
@@ -149,7 +171,8 @@ function ActionDialogBody({
             {t(`appointments.dialog.${action}.${noun}`)}
           </DialogTitle>
           <DialogDescription>
-            {t(`appointments.dialog.${action}.description`)}
+            {t(`appointments.dialog.${action}.description`)}{" "}
+            {t(`appointments.${dialogNoticeKey(appointment.channel)}`)}
           </DialogDescription>
         </DialogHeader>
 
@@ -204,7 +227,8 @@ function ActionDialogBody({
               role="alert"
               className="text-destructive text-sm"
             >
-              {error}
+              {error ??
+                (overriding ? t("appointments.dialog.timeTaken") : null)}
             </p>
           </div>
         ) : null}
@@ -223,7 +247,11 @@ function ActionDialogBody({
             variant={destructive ? "destructive" : "default"}
             disabled={pending}
           >
-            {t(`appointments.actions.${action}`)}
+            {overriding
+              ? t(
+                  `appointments.dialog.anyway.${action as "confirm" | "reschedule"}`,
+                )
+              : t(`appointments.actions.${action}`)}
           </Button>
         </DialogFooter>
       </form>

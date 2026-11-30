@@ -61,19 +61,25 @@ const mutations = {
       appointmentId,
       action,
       time,
+      override,
     }: {
       organizationId: string;
       appointmentId: string;
       action: AppointmentAction;
       /** ISO instant; required to reschedule, and to confirm with no time. */
       time?: string;
+      /** Confirm even though another appointment holds this exact time. */
+      override?: boolean;
     }) =>
       unwrap(
         api.organizations[":id"].appointments[":appointmentId"][
           ":action"
         ].$post({
           param: { id: organizationId, appointmentId, action },
-          json: time ? { time } : {},
+          json: {
+            ...(time ? { time } : {}),
+            ...(override ? { override: true } : {}),
+          },
         }),
       ),
   }),

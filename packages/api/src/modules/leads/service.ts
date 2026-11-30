@@ -378,6 +378,7 @@ export interface ListLeadsInput {
   workspaceId: string;
   status?: LeadStatus;
   agentId?: string;
+  conversationId?: string;
   from?: Date;
   to?: Date;
   q?: string;
@@ -396,6 +397,9 @@ export async function listLeads(input: ListLeadsInput) {
         eq(lead.workspaceId, input.workspaceId),
         input.status ? eq(lead.status, input.status) : undefined,
         input.agentId ? eq(lead.agentId, input.agentId) : undefined,
+        input.conversationId
+          ? eq(lead.conversationId, input.conversationId)
+          : undefined,
         input.from ? gte(lead.createdAt, input.from) : undefined,
         input.to ? lt(lead.createdAt, input.to) : undefined,
         pattern
