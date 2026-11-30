@@ -70,6 +70,12 @@ await test("an expired allowlist entry blocks again", () => {
   assert.match(r.problems[0], /EXPIRED/);
 });
 
+await test("an expired entry fails even when the report is empty", () => {
+  const r = evaluate({ advisories: {} }, [entry("GHSA-a", "2026-11-01")], now);
+  assert.equal(r.problems.length, 1);
+  assert.match(r.problems[0], /EXPIRED/);
+});
+
 await test("an allowlist entry without reason or expiry is rejected", () => {
   const r = evaluate(report(), [{ ghsa: "GHSA-a" }], now);
   assert.equal(r.problems.length, 1);

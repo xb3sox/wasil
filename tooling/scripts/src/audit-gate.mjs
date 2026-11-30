@@ -40,6 +40,10 @@ export function evaluate(report, allowlist, now = new Date()) {
       problems.push(
         `allowlist entry ${JSON.stringify(e.ghsa ?? e)} needs ghsa, reason and a valid expires date`,
       );
+    } else if (Date.parse(e.expires) < now.getTime()) {
+      problems.push(
+        `EXPIRED allowlist entry ${e.ghsa} (${e.expires}): upgrade and remove it, or re-justify with a new date`,
+      );
     }
   }
 
@@ -52,9 +56,8 @@ export function evaluate(report, allowlist, now = new Date()) {
     const entry = byGhsa.get(a.github_advisory_id);
     if (!entry) {
       problems.push(`NEW ${label}`);
-    } else if (Date.parse(entry.expires) < now.getTime()) {
-      problems.push(`EXPIRED allowlist entry (${entry.expires}) for ${label}`);
-    } else {
+    } else if (Date.parse(entry.expires) >= now.getTime()) {
+      // (an expired entry is already reported by the allowlist loop above)
       accepted.push(label);
     }
   }
