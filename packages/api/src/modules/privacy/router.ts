@@ -12,7 +12,12 @@ import {
   validate,
 } from "../../middleware";
 import { normalizePhone } from "../chat/directives";
-import { eraseSubject, exportSubject, previewSubject } from "./subject";
+import {
+  eraseSubject,
+  exportSubject,
+  previewSubject,
+  SUBJECT_EXPORT_SECTIONS,
+} from "./subject";
 
 import type { PrivacyActor, SubjectLookup } from "./subject";
 import type { User } from "@workspace/auth";
@@ -42,8 +47,8 @@ const exportBodySchema = z.object({
   /** The previous page's `next`, to fetch the following one. */
   continueFrom: z
     .object({
-      messagesAfter: id.nullable().optional(),
-      toolInvocationsAfter: id.nullable().optional(),
+      scope: z.string().min(1).max(128),
+      after: z.partialRecord(z.enum(SUBJECT_EXPORT_SECTIONS), id.nullable()),
     })
     .strict()
     .optional(),

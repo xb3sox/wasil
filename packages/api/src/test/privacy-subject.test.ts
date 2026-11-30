@@ -45,7 +45,6 @@ import { uploadConversationAttachment } from "../modules/chat/attachments";
 import {
   eraseSubject,
   exportSubject,
-  fitExportToBudget,
   idsWithinBudget,
   isWorkspaceObjectKey,
   phoneDigitCandidates,
@@ -629,44 +628,17 @@ describe("phone matching", () => {
 });
 
 describe("export size bound", () => {
-  it("loads only the leading bulk rows that fit the byte budget", () => {
+  it("takes the leading rows that fit the page budget, and one oversized row on an empty page", () => {
     const rows = [
       { id: "a", bytes: 40 },
       { id: "b", bytes: "50" },
       { id: "c", bytes: 20 },
       { id: "d", bytes: null },
     ];
-    expect(idsWithinBudget(rows, 100)).toEqual(["a", "b"]);
-    expect(idsWithinBudget(rows, 1_000)).toEqual(["a", "b", "c", "d"]);
-    expect(idsWithinBudget(rows, 10)).toEqual([]);
-  });
-
-  it("keeps whole rows within the byte budget and names what was cut", () => {
-    const counts = {
-      contacts: 1,
-      conversations: 0,
-      messages: 3,
-      attachments: 0,
-      leads: 0,
-      appointments: 0,
-      feedback: 0,
-      whatsappOptOuts: 0,
-      notifications: 0,
-      toolInvocations: 0,
-      unresolvedInquiries: 0,
-    };
-    const big = { content: "x".repeat(100) };
-    const { data, truncated } = fitExportToBudget(
-      [
-        ["contacts", [{ id: "c" }]],
-        ["messages", [big, big, big]],
-      ],
-      counts,
-      260,
-    );
-    expect(data.contacts).toHaveLength(1);
-    expect(data.messages).toHaveLength(2);
-    expect(truncated).toEqual({ messages: 1 });
+    expect(idsWithinBudget(rows, 100)).toEqual({ ids: ["a", "b"], bytes: 90 });
+    expect(idsWithinBudget(rows, 1_000).ids).toEqual(["a", "b", "c", "d"]);
+    expect(idsWithinBudget(rows, 10).ids).toEqual([]);
+    expect(idsWithinBudget(rows, 10, true)).toEqual({ ids: ["a"], bytes: 40 });
   });
 });
 
@@ -722,11 +694,11 @@ describe("export", () => {
       format: string;
       receiptId: string;
       counts: Record<string, number>;
-      truncated: unknown;
+      next: unknown;
       data: Record<string, Record<string, unknown>[]>;
     }>(res, 200);
     expect(file.format).toBe("wasil-subject-export-v1");
-    expect(file.truncated).toBeNull();
+    expect(file.next).toBeNull();
     expect(file.counts).toMatchObject({
       contacts: 1,
       conversations: 3,
@@ -791,10 +763,11 @@ describe("export", () => {
     const seen = new Set<string>();
     let body: Record<string, unknown> = { lookup };
     let pages = 0;
+    let scopeToken = "";
     for (;;) {
       const page = await json<{
         counts: { messages: number };
-        next: Record<string, string | null> | null;
+        next: { scope: string; after: Record<string, string | null> } | null;
         data: Record<string, { id: string }[]>;
       }>(call(ownerA, privacy(orgA, "export"), body), 200);
       pages += 1;
@@ -805,6 +778,7 @@ describe("export", () => {
         break;
       }
       expect(pages).toBeLessThan(5);
+      scopeToken = page.next.scope;
       body = { lookup, continueFrom: page.next };
     }
     expect(pages).toBe(2);
@@ -818,11 +792,61 @@ describe("export", () => {
     await json(
       call(ownerA, privacy(orgA, "export"), {
         lookup,
-        continueFrom: { messagesAfter: "no-such-message" },
+        continueFrom: {
+          scope: scopeToken,
+          after: { messages: "no-such-message" },
+        },
       }),
       409,
     );
   }, 60_000);
+
+  it("a tiny page budget still delivers every row of every section exactly once", async () => {
+    const s = await seedSubject("tiny-pages");
+    const actorA = { workspaceId: orgA, userId: ownerA.id };
+    const lookup = { type: "contactId" as const, value: s.contactId };
+    const seen: Record<string, Set<string>> = {};
+    let cursor: Parameters<typeof exportSubject>[3];
+    let counts: Record<string, number> = {};
+    let pages = 0;
+    for (;;) {
+      const page = await exportSubject(
+        actorA,
+        lookup,
+        { budgetBytes: 300 },
+        cursor,
+      );
+      pages += 1;
+      counts = page!.counts as unknown as Record<string, number>;
+      for (const [section, rows] of Object.entries(page!.data)) {
+        const ids = (seen[section] ??= new Set<string>());
+        for (const row of rows) {
+          const id = String(row.id);
+          expect(ids.has(id)).toBe(false);
+          ids.add(id);
+        }
+      }
+      if (!page!.next) break;
+      cursor = page!.next;
+      expect(pages).toBeLessThan(200);
+    }
+    expect(pages).toBeGreaterThan(5);
+    for (const [section, n] of Object.entries(counts)) {
+      expect({ section, n: seen[section]?.size ?? 0 }).toEqual({ section, n });
+    }
+  });
+
+  it("refuses a continuation once the subject's records changed", async () => {
+    const s = await seedSubject("cursor-scope");
+    const actorA = { workspaceId: orgA, userId: ownerA.id };
+    const lookup = { type: "contactId" as const, value: s.contactId };
+    const first = await exportSubject(actorA, lookup, { budgetBytes: 300 });
+    expect(first!.next).not.toBeNull();
+    await seedConversation(orgA, agentA, { contactId: s.contactId });
+    await expect(
+      exportSubject(actorA, lookup, { budgetBytes: 300 }, first!.next!),
+    ).rejects.toMatchObject({ code: "privacy.export_changed" });
+  });
 
   it("finds the same person by phone, contact id or conversation id", async () => {
     const s = await seedSubject("lookups");
@@ -1338,13 +1362,11 @@ describe("erase", () => {
     const lookup = { type: "contactId", value: s.contactId };
     const expected = await previewExpectation(ownerA, orgA, lookup);
     // Another person shares the email after the preview was taken.
-    await db
-      .insert(contact)
-      .values({
-        workspaceId: orgA,
-        name: "Sibling",
-        email: s.email.toLowerCase(),
-      });
+    await db.insert(contact).values({
+      workspaceId: orgA,
+      name: "Sibling",
+      email: s.email.toLowerCase(),
+    });
     const before = (await privacyEvents(orgA)).length;
     const res = await json<{ code: string }>(
       erase(ownerA, orgA, { lookup, confirmation: s.contactId, expected }),
@@ -1436,6 +1458,40 @@ describe("erase", () => {
     expect(
       await db.select().from(dataSource).where(eq(dataSource.id, source!.id)),
     ).toHaveLength(1);
+  });
+
+  it("never erases a person who appears after the confirmation", async () => {
+    const s = await seedSubject("late-person");
+    const expected = await previewExpectation(ownerA, orgA, {
+      type: "email",
+      value: s.email,
+    });
+    let sibling: string | undefined;
+    await expect(
+      eraseSubject(
+        { workspaceId: orgA, userId: ownerA.id },
+        { type: "email", value: s.email },
+        {
+          expected,
+          deleteObject: async () => {
+            if (sibling) return;
+            const [row] = await db
+              .insert(contact)
+              .values({
+                workspaceId: orgA,
+                name: "Sibling",
+                email: s.email.toLowerCase(),
+              })
+              .returning();
+            sibling = row!.id;
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "privacy.scope_changed" });
+    expect(
+      await db.select().from(contact).where(eq(contact.id, sibling!)),
+    ).toHaveLength(1);
+    expect(await remaining(s)).toMatchObject({ contacts: 1, conversations: 3 });
   });
 
   it("a storage failure erases nothing, and the attempt is audited", async () => {

@@ -14,7 +14,9 @@
  * never a visitor) and the append-only audit log, which records the erase
  * as a new event instead of having rows rewritten.
  */
-import { and, count, eq, inArray, or, sql } from "@workspace/db";
+import { createHash } from "node:crypto";
+
+import { and, count, eq, gt, inArray, or, sql } from "@workspace/db";
 import {
   appointmentRequest,
   contact,
@@ -40,6 +42,7 @@ import { normalizePhone } from "../chat/directives";
 
 import type { AuditTx } from "../audit/service";
 import type { Column, SQL } from "@workspace/db";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 export const SUBJECT_LOOKUP_TYPES = [
   "email",
@@ -90,12 +93,13 @@ export type StoredObjectDeleter = (path: string) => Promise<void>;
 /** Short-lived download URL for one stored object. */
 export type StoredObjectSigner = (path: string) => Promise<string>;
 
-/** Export caps: the payload names what was cut, never truncates silently. */
-export const SUBJECT_EXPORT_MAX_CONVERSATIONS = 1_000;
+/** Rows per section per export page (bounds the id lists of one page). */
 export const SUBJECT_EXPORT_MAX_MESSAGES = 20_000;
-/** Row cap for every other section (attachments, tool calls, leads, ...). */
 export const SUBJECT_EXPORT_MAX_ROWS = 5_000;
-/** Upper bound of the serialized export (rows only; the envelope is tiny). */
+/**
+ * Byte budget of one export page (rows as stored; the envelope is tiny).
+ * What does not fit continues on the next page.
+ */
 export const SUBJECT_EXPORT_MAX_BYTES = 25 * 1024 * 1024;
 /** Rows per DELETE statement inside the erase transaction. */
 const DELETE_CHUNK = 200;
@@ -580,6 +584,34 @@ async function signStoredObject(path: string): Promise<string> {
   return url;
 }
 
+/** Export sections, in page order: personal records first, bulk last. */
+export const SUBJECT_EXPORT_SECTIONS = [
+  "contacts",
+  "leads",
+  "appointments",
+  "whatsappOptOuts",
+  "conversations",
+  "feedback",
+  "notifications",
+  "unresolvedInquiries",
+  "attachments",
+  "messages",
+  "toolInvocations",
+] as const satisfies readonly (keyof SubjectCounts)[];
+
+export type ExportSection = (typeof SUBJECT_EXPORT_SECTIONS)[number];
+
+/**
+ * Where the next page resumes. `scope` binds the cursor to the records the
+ * first page resolved (a changed scope is refused, never silently skipped);
+ * `after` holds, per unfinished section, the last row id sent (null = from
+ * the start). A section missing from `after` is complete.
+ */
+export interface ExportCursor {
+  scope: string;
+  after: Partial<Record<ExportSection, string | null>>;
+}
+
 export interface SubjectExport {
   format: typeof SUBJECT_EXPORT_FORMAT;
   workspaceId: string;
@@ -587,431 +619,415 @@ export interface SubjectExport {
   exportedAt: string;
   lookupType: SubjectLookupType;
   counts: SubjectCounts;
-  /** Set when a cap cut the payload: rows left out, per section. */
-  truncated: Partial<Record<keyof SubjectCounts, number>> | null;
-  /**
-   * More messages / tool calls remain: send this back as `continueFrom` to
-   * get the next page (bulk sections only). Null: the export is complete.
-   */
-  next: ExportContinuation | null;
-  data: Record<string, Record<string, unknown>[]>;
+  /** Send back as `continueFrom` for the next page; null = export complete. */
+  next: ExportCursor | null;
+  data: Record<ExportSection, Record<string, unknown>[]>;
 }
 
-/**
- * Where a continuation page resumes, per bulk section: an id = after that
- * row, null = from the start; an absent key = that section is done.
- */
-export interface ExportContinuation {
-  messagesAfter?: string | null;
-  toolInvocationsAfter?: string | null;
+interface SectionSpec {
+  name: ExportSection;
+  table: PgTable;
+  id: PgColumn;
+  columns: Record<string, PgColumn>;
+  where: SQL | undefined;
+  /** Stable order, ending in the id. */
+  order: PgColumn[];
+  /** Rows strictly after the anchor row in `order`. */
+  after: (anchor: string) => SQL;
+  /** Row cap per page (keeps id lists bounded). */
+  maxRows: number;
+  /** The anchor row must still exist (order is not by id alone). */
+  anchorRequired: boolean;
 }
 
-interface BulkRows<T> {
-  rows: T[];
-  hasMore: boolean;
+/** A digest of the resolved scope: continuation pages must match it. */
+export function scopeDigest(scope: SubjectScope): string {
+  const hash = createHash("sha256");
+  for (const ids of [
+    scope.contactIds,
+    scope.conversationIds,
+    scope.leadIds,
+    scope.appointmentIds,
+  ]) {
+    hash.update([...ids].sort().join(","));
+    hash.update("|");
+  }
+  return hash.digest("base64url");
 }
 
-const emptyBulk = <T>(): Promise<BulkRows<T>> =>
-  Promise.resolve({ rows: [], hasMore: false });
-
-/** Keeps at least one row, so a page always makes progress. */
-function idsForPage(
-  sizes: { id: string; bytes: number | string | null }[],
-  max: number,
-): BulkRows<string> {
-  const page = sizes.slice(0, max);
-  const ids = idsWithinBudget(page);
-  if (ids.length === 0 && page[0]) ids.push(page[0].id);
-  return { rows: ids, hasMore: ids.length < sizes.length };
-}
-
-function continuationGone(): HttpException {
+function exportChanged(): HttpException {
   return new HttpException(HttpStatusCode.CONFLICT, {
     code: "privacy.export_changed",
     message: "The subject's records changed; start the export again",
   });
 }
 
-type ExportMessageRow = Awaited<
-  ReturnType<typeof loadMessages>
->["rows"][number];
-type ExportToolInvocationRow = Awaited<
-  ReturnType<typeof loadToolInvocations>
->["rows"][number];
+function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
+  const byId = (
+    name: ExportSection,
+    table: PgTable,
+    id: PgColumn,
+    columns: Record<string, PgColumn>,
+    where: SQL | undefined,
+  ): SectionSpec => ({
+    name,
+    table,
+    id,
+    columns,
+    where,
+    order: [id],
+    after: (anchor) => gt(id, anchor),
+    maxRows: SUBJECT_EXPORT_MAX_ROWS,
+    anchorRequired: false,
+  });
+  const conversations = scope.conversationIds;
+  return [
+    byId(
+      "contacts",
+      contact,
+      contact.id,
+      {
+        id: contact.id,
+        name: contact.name,
+        email: contact.email,
+        phone: contact.phone,
+        visitorId: contact.visitorId,
+        channel: contact.channel,
+        createdAt: contact.createdAt,
+        updatedAt: contact.updatedAt,
+      },
+      and(
+        eq(contact.workspaceId, workspaceId),
+        inIds(contact.id, scope.contactIds),
+      ),
+    ),
+    byId(
+      "leads",
+      lead,
+      lead.id,
+      {
+        id: lead.id,
+        conversationId: lead.conversationId,
+        contactId: lead.contactId,
+        name: lead.name,
+        email: lead.email,
+        phone: lead.phone,
+        company: lead.company,
+        status: lead.status,
+        interest: lead.interest,
+        notes: lead.notes,
+        source: lead.source,
+        metadata: lead.metadata,
+        createdAt: lead.createdAt,
+        updatedAt: lead.updatedAt,
+      },
+      and(eq(lead.workspaceId, workspaceId), inIds(lead.id, scope.leadIds)),
+    ),
+    byId(
+      "appointments",
+      appointmentRequest,
+      appointmentRequest.id,
+      {
+        id: appointmentRequest.id,
+        conversationId: appointmentRequest.conversationId,
+        contactId: appointmentRequest.contactId,
+        service: appointmentRequest.service,
+        requestedAt: appointmentRequest.requestedAt,
+        requestedTimeText: appointmentRequest.requestedTimeText,
+        timezone: appointmentRequest.timezone,
+        notes: appointmentRequest.notes,
+        status: appointmentRequest.status,
+        confirmedAt: appointmentRequest.confirmedAt,
+        createdAt: appointmentRequest.createdAt,
+        updatedAt: appointmentRequest.updatedAt,
+      },
+      and(
+        eq(appointmentRequest.workspaceId, workspaceId),
+        inIds(appointmentRequest.id, scope.appointmentIds),
+      ),
+    ),
+    byId(
+      "whatsappOptOuts",
+      whatsappOptOut,
+      whatsappOptOut.id,
+      {
+        id: whatsappOptOut.id,
+        connectionId: whatsappOptOut.connectionId,
+        contactId: whatsappOptOut.contactId,
+        optedOut: whatsappOptOut.optedOut,
+        keyword: whatsappOptOut.keyword,
+        eventAt: whatsappOptOut.eventAt,
+        createdAt: whatsappOptOut.createdAt,
+        updatedAt: whatsappOptOut.updatedAt,
+      },
+      and(
+        eq(whatsappOptOut.workspaceId, workspaceId),
+        inIds(whatsappOptOut.contactId, scope.contactIds),
+      ),
+    ),
+    byId(
+      "conversations",
+      conversation,
+      conversation.id,
+      {
+        id: conversation.id,
+        agentId: conversation.agentId,
+        contactId: conversation.contactId,
+        visitorId: conversation.visitorId,
+        channel: conversation.channel,
+        status: conversation.status,
+        handlingMode: conversation.handlingMode,
+        title: conversation.title,
+        escalationReason: conversation.escalationReason,
+        aiSummary: conversation.aiSummary,
+        csatRating: conversation.csatRating,
+        csatAt: conversation.csatAt,
+        lastMessageAt: conversation.lastMessageAt,
+        createdAt: conversation.createdAt,
+      },
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        inIds(conversation.id, conversations),
+      ),
+    ),
+    byId(
+      "feedback",
+      messageFeedback,
+      messageFeedback.id,
+      {
+        id: messageFeedback.id,
+        conversationId: messageFeedback.conversationId,
+        messageId: messageFeedback.messageId,
+        rating: messageFeedback.rating,
+        comment: messageFeedback.comment,
+        createdAt: messageFeedback.createdAt,
+      },
+      and(
+        eq(messageFeedback.workspaceId, workspaceId),
+        inIds(messageFeedback.conversationId, conversations),
+      ),
+    ),
+    byId(
+      "notifications",
+      notification,
+      notification.id,
+      {
+        id: notification.id,
+        type: notification.type,
+        title: notification.title,
+        body: notification.body,
+        resourceRef: notification.resourceRef,
+        createdAt: notification.createdAt,
+      },
+      and(
+        eq(notification.workspaceId, workspaceId),
+        inIds(notification.resourceRef, notificationRefs(scope)),
+      ),
+    ),
+    byId(
+      "unresolvedInquiries",
+      unresolvedInquiry,
+      unresolvedInquiry.id,
+      {
+        id: unresolvedInquiry.id,
+        lastConversationId: unresolvedInquiry.lastConversationId,
+        sampleQuestion: unresolvedInquiry.sampleQuestion,
+        status: unresolvedInquiry.status,
+        // A Q&A source staff wrote from this question (may quote it).
+        resolvedSourceId: unresolvedInquiry.resolvedSourceId,
+        lastSeenAt: unresolvedInquiry.lastSeenAt,
+      },
+      and(
+        eq(unresolvedInquiry.workspaceId, workspaceId),
+        inIds(unresolvedInquiry.lastConversationId, conversations),
+      ),
+    ),
+    byId(
+      "attachments",
+      messageAttachment,
+      messageAttachment.id,
+      {
+        id: messageAttachment.id,
+        conversationId: messageAttachment.conversationId,
+        messageId: messageAttachment.messageId,
+        filename: messageAttachment.filename,
+        mimeType: messageAttachment.mimeType,
+        sizeBytes: messageAttachment.sizeBytes,
+        sha256: messageAttachment.sha256,
+        // Signed into a download URL below, never sent as is.
+        storagePath: messageAttachment.storagePath,
+        visionSummary: messageAttachment.visionSummary,
+        createdAt: messageAttachment.createdAt,
+      },
+      and(
+        eq(messageAttachment.workspaceId, workspaceId),
+        inIds(messageAttachment.conversationId, conversations),
+      ),
+    ),
+    {
+      name: "messages",
+      table: message,
+      id: message.id,
+      columns: {
+        id: message.id,
+        conversationId: message.conversationId,
+        senderType: message.senderType,
+        content: message.content,
+        deliveryStatus: message.deliveryStatus,
+        metadata: message.metadata,
+        createdAt: message.createdAt,
+      },
+      where: inIds(message.conversationId, conversations),
+      // Chronological per conversation; the anchor is compared as a row
+      // tuple in SQL (no timestamp round trip through JS).
+      order: [message.conversationId, message.createdAt, message.id],
+      after: (anchor) =>
+        sql`(${message.conversationId}, ${message.createdAt}, ${message.id}) > (select a.conversation_id, a.created_at, a.id from message a where a.id = ${anchor})`,
+      maxRows: SUBJECT_EXPORT_MAX_MESSAGES,
+      anchorRequired: true,
+    },
+    {
+      name: "toolInvocations",
+      table: toolInvocation,
+      id: toolInvocation.id,
+      columns: {
+        id: toolInvocation.id,
+        conversationId: toolInvocation.conversationId,
+        status: toolInvocation.status,
+        inputArgs: toolInvocation.inputArgs,
+        outputResult: toolInvocation.outputResult,
+        createdAt: toolInvocation.createdAt,
+      },
+      where: and(
+        eq(toolInvocation.workspaceId, workspaceId),
+        inIds(toolInvocation.conversationId, conversations),
+      ),
+      order: [toolInvocation.createdAt, toolInvocation.id],
+      after: (anchor) =>
+        sql`(${toolInvocation.createdAt}, ${toolInvocation.id}) > (select a.created_at, a.id from tool_invocation a where a.id = ${anchor})`,
+      maxRows: SUBJECT_EXPORT_MAX_ROWS,
+      anchorRequired: true,
+    },
+  ];
+}
 
 /**
- * The subject's messages in a stable order (conversation, time, id), after
- * the `after` row when continuing, sized in SQL first so only rows within
- * the byte budget are ever loaded. The anchor is compared as a row tuple in
- * SQL (no timestamp round trip through JS).
+ * The leading ids that fit the remaining page budget. `mustTake` keeps the
+ * first row even if it alone exceeds the budget (a page must make progress:
+ * a record larger than the budget is delivered on a page of its own).
  */
-async function loadMessages(
-  tx: Executor,
-  conversationIds: string[],
-  after: string | null,
-) {
-  if (after) {
-    const [anchor] = await tx
-      .select({ id: message.id })
-      .from(message)
-      .where(
-        and(
-          eq(message.id, after),
-          inIds(message.conversationId, conversationIds),
-        ),
-      );
-    if (!anchor) throw continuationGone();
+export function idsWithinBudget(
+  rows: { id: string; bytes: number | string | null }[],
+  budgetBytes: number,
+  mustTake = false,
+): { ids: string[]; bytes: number } {
+  const ids: string[] = [];
+  let total = 0;
+  for (const row of rows) {
+    const bytes = Number(row.bytes ?? 0);
+    if (total + bytes > budgetBytes && !(mustTake && ids.length === 0)) break;
+    total += bytes;
+    ids.push(row.id);
   }
-  const afterAnchor = after
-    ? sql`(${message.conversationId}, ${message.createdAt}, ${message.id}) > (select a.conversation_id, a.created_at, a.id from message a where a.id = ${after})`
-    : undefined;
-  const sizes = await tx
-    .select({
-      id: message.id,
-      bytes: sql<number>`octet_length(${message.content}) + coalesce(octet_length(${message.metadata}::text), 0)`,
-    })
-    .from(message)
-    .where(and(inIds(message.conversationId, conversationIds), afterAnchor))
-    .orderBy(message.conversationId, message.createdAt, message.id)
-    .limit(SUBJECT_EXPORT_MAX_MESSAGES + 1);
-  const page = idsForPage(sizes, SUBJECT_EXPORT_MAX_MESSAGES);
-  const rows = await tx
-    .select({
-      id: message.id,
-      conversationId: message.conversationId,
-      senderType: message.senderType,
-      content: message.content,
-      deliveryStatus: message.deliveryStatus,
-      metadata: message.metadata,
-      createdAt: message.createdAt,
-    })
-    .from(message)
-    .where(inIds(message.id, page.rows))
-    .orderBy(message.conversationId, message.createdAt, message.id);
-  return { rows, hasMore: page.hasMore };
-}
-
-/** Same as `loadMessages`, for tool calls (ordered by time, id). */
-async function loadToolInvocations(
-  tx: Executor,
-  workspaceId: string,
-  conversationIds: string[],
-  after: string | null,
-) {
-  const inScope = and(
-    eq(toolInvocation.workspaceId, workspaceId),
-    inIds(toolInvocation.conversationId, conversationIds),
-  );
-  if (after) {
-    const [anchor] = await tx
-      .select({ id: toolInvocation.id })
-      .from(toolInvocation)
-      .where(and(eq(toolInvocation.id, after), inScope));
-    if (!anchor) throw continuationGone();
-  }
-  const afterAnchor = after
-    ? sql`(${toolInvocation.createdAt}, ${toolInvocation.id}) > (select a.created_at, a.id from tool_invocation a where a.id = ${after})`
-    : undefined;
-  const sizes = await tx
-    .select({
-      id: toolInvocation.id,
-      bytes: sql<number>`octet_length(${toolInvocation.inputArgs}::text) + coalesce(octet_length(${toolInvocation.outputResult}::text), 0)`,
-    })
-    .from(toolInvocation)
-    .where(and(inScope, afterAnchor))
-    .orderBy(toolInvocation.createdAt, toolInvocation.id)
-    .limit(SUBJECT_EXPORT_MAX_ROWS + 1);
-  const page = idsForPage(sizes, SUBJECT_EXPORT_MAX_ROWS);
-  const rows = await tx
-    .select({
-      id: toolInvocation.id,
-      conversationId: toolInvocation.conversationId,
-      status: toolInvocation.status,
-      inputArgs: toolInvocation.inputArgs,
-      outputResult: toolInvocation.outputResult,
-      createdAt: toolInvocation.createdAt,
-    })
-    .from(toolInvocation)
-    .where(and(inScope, inIds(toolInvocation.id, page.rows)))
-    .orderBy(toolInvocation.createdAt, toolInvocation.id);
-  return { rows, hasMore: page.hasMore };
+  return { ids, bytes: total };
 }
 
 /**
- * One JSON document with every row the workspace holds about the subject,
- * read from one snapshot. Attachments are listed in a manifest (metadata +
- * a short-lived signed download URL), never inlined. Secrets never appear:
- * the subject tables hold none. Returns null when nothing matches.
+ * One page of everything the workspace holds about the subject, read from
+ * one snapshot. Every section is sized in SQL before it is loaded and the
+ * page stops at the byte budget; whatever did not fit is resumable through
+ * `next` (all sections), so an export is complete exactly when `next` is
+ * null. Attachments are a manifest (metadata + short-lived signed URL),
+ * never inlined. Returns null when nothing matches.
  */
 export async function exportSubject(
   actor: PrivacyActor,
   lookup: SubjectLookup,
-  deps: { signUrl?: StoredObjectSigner } = {},
-  continueFrom?: ExportContinuation,
+  deps: { signUrl?: StoredObjectSigner; budgetBytes?: number } = {},
+  continueFrom?: ExportCursor,
 ): Promise<SubjectExport | null> {
   const { workspaceId } = actor;
   const signUrl = deps.signUrl ?? signStoredObject;
+  const budget = deps.budgetBytes ?? SUBJECT_EXPORT_MAX_BYTES;
 
-  const snapshot = await db.transaction(
+  const page = await db.transaction(
     async (tx) => {
       const scope = await resolveSubject(tx, workspaceId, lookup);
       if (isEmptyScope(scope)) return null;
+      const digest = scopeDigest(scope);
+      if (continueFrom && continueFrom.scope !== digest) throw exportChanged();
       const counts = await countSubject(tx, workspaceId, scope);
 
-      const conversationIds = scope.conversationIds.slice(
-        0,
-        SUBJECT_EXPORT_MAX_CONVERSATIONS,
-      );
-      const inConversations = (column: Column) =>
-        inIds(column, conversationIds);
-
-      const [
-        contacts,
-        conversations,
-        messages,
-        attachments,
-        feedback,
-        leads,
-        appointments,
-        whatsappOptOuts,
-        notifications,
-        toolInvocations,
-        unresolvedInquiries,
-      ] = await Promise.all([
-        tx
+      const data = {} as Record<ExportSection, Record<string, unknown>[]>;
+      const after: ExportCursor["after"] = {};
+      let remaining = budget;
+      let pageEmpty = true;
+      for (const spec of sectionSpecs(workspaceId, scope)) {
+        data[spec.name] = [];
+        if (continueFrom && !(spec.name in continueFrom.after)) continue;
+        const anchor = continueFrom?.after[spec.name] ?? null;
+        if (anchor && spec.anchorRequired) {
+          const [row] = await tx
+            .select({ id: spec.id })
+            .from(spec.table)
+            .where(and(spec.where, eq(spec.id, anchor)));
+          if (!row) throw exportChanged();
+        }
+        if (remaining <= 0) {
+          after[spec.name] = anchor;
+          continue;
+        }
+        const sizes = await tx
           .select({
-            id: contact.id,
-            name: contact.name,
-            email: contact.email,
-            phone: contact.phone,
-            visitorId: contact.visitorId,
-            channel: contact.channel,
-            createdAt: contact.createdAt,
-            updatedAt: contact.updatedAt,
+            id: sql<string>`${spec.id}`,
+            bytes: sql<number>`octet_length(row_to_json(${spec.table})::text)`,
           })
-          .from(contact)
-          .where(
-            and(
-              eq(contact.workspaceId, workspaceId),
-              inIds(contact.id, scope.contactIds),
-            ),
-          )
-          .limit(SUBJECT_EXPORT_MAX_ROWS),
-        tx
-          .select({
-            id: conversation.id,
-            agentId: conversation.agentId,
-            contactId: conversation.contactId,
-            visitorId: conversation.visitorId,
-            channel: conversation.channel,
-            status: conversation.status,
-            handlingMode: conversation.handlingMode,
-            title: conversation.title,
-            escalationReason: conversation.escalationReason,
-            aiSummary: conversation.aiSummary,
-            csatRating: conversation.csatRating,
-            csatAt: conversation.csatAt,
-            lastMessageAt: conversation.lastMessageAt,
-            createdAt: conversation.createdAt,
-          })
-          .from(conversation)
-          .where(
-            and(
-              eq(conversation.workspaceId, workspaceId),
-              inIds(conversation.id, conversationIds),
-            ),
-          )
-          .orderBy(conversation.createdAt, conversation.id),
-        // Bulk sections: every subject conversation, byte-bounded, resumable.
-        continueFrom && !("messagesAfter" in continueFrom)
-          ? emptyBulk<ExportMessageRow>()
-          : loadMessages(
-              tx,
-              scope.conversationIds,
-              continueFrom?.messagesAfter ?? null,
-            ),
-        tx
-          .select({
-            id: messageAttachment.id,
-            conversationId: messageAttachment.conversationId,
-            messageId: messageAttachment.messageId,
-            filename: messageAttachment.filename,
-            mimeType: messageAttachment.mimeType,
-            sizeBytes: messageAttachment.sizeBytes,
-            sha256: messageAttachment.sha256,
-            storagePath: messageAttachment.storagePath,
-            visionSummary: messageAttachment.visionSummary,
-            createdAt: messageAttachment.createdAt,
-          })
-          .from(messageAttachment)
-          .where(
-            and(
-              eq(messageAttachment.workspaceId, workspaceId),
-              inConversations(messageAttachment.conversationId),
-            ),
-          )
-          .limit(SUBJECT_EXPORT_MAX_ROWS),
-        tx
-          .select({
-            id: messageFeedback.id,
-            conversationId: messageFeedback.conversationId,
-            messageId: messageFeedback.messageId,
-            rating: messageFeedback.rating,
-            comment: messageFeedback.comment,
-            createdAt: messageFeedback.createdAt,
-          })
-          .from(messageFeedback)
-          .where(
-            and(
-              eq(messageFeedback.workspaceId, workspaceId),
-              inConversations(messageFeedback.conversationId),
-            ),
-          )
-          .limit(SUBJECT_EXPORT_MAX_ROWS),
-        tx
-          .select({
-            id: lead.id,
-            conversationId: lead.conversationId,
-            contactId: lead.contactId,
-            name: lead.name,
-            email: lead.email,
-            phone: lead.phone,
-            company: lead.company,
-            status: lead.status,
-            interest: lead.interest,
-            notes: lead.notes,
-            source: lead.source,
-            metadata: lead.metadata,
-            createdAt: lead.createdAt,
-            updatedAt: lead.updatedAt,
-          })
-          .from(lead)
-          .where(
-            and(
-              eq(lead.workspaceId, workspaceId),
-              inIds(lead.id, scope.leadIds),
-            ),
-          )
-          .limit(SUBJECT_EXPORT_MAX_ROWS),
-        tx
-          .select({
-            id: appointmentRequest.id,
-            conversationId: appointmentRequest.conversationId,
-            contactId: appointmentRequest.contactId,
-            service: appointmentRequest.service,
-            requestedAt: appointmentRequest.requestedAt,
-            requestedTimeText: appointmentRequest.requestedTimeText,
-            timezone: appointmentRequest.timezone,
-            notes: appointmentRequest.notes,
-            status: appointmentRequest.status,
-            confirmedAt: appointmentRequest.confirmedAt,
-            createdAt: appointmentRequest.createdAt,
-            updatedAt: appointmentRequest.updatedAt,
-          })
-          .from(appointmentRequest)
-          .where(
-            and(
-              eq(appointmentRequest.workspaceId, workspaceId),
-              inIds(appointmentRequest.id, scope.appointmentIds),
-            ),
-          )
-          .limit(SUBJECT_EXPORT_MAX_ROWS),
-        tx
-          .select({
-            id: whatsappOptOut.id,
-            connectionId: whatsappOptOut.connectionId,
-            contactId: whatsappOptOut.contactId,
-            optedOut: whatsappOptOut.optedOut,
-            keyword: whatsappOptOut.keyword,
-            eventAt: whatsappOptOut.eventAt,
-            createdAt: whatsappOptOut.createdAt,
-            updatedAt: whatsappOptOut.updatedAt,
-          })
-          .from(whatsappOptOut)
-          .where(
-            and(
-              eq(whatsappOptOut.workspaceId, workspaceId),
-              inIds(whatsappOptOut.contactId, scope.contactIds),
-            ),
-          )
-          .limit(SUBJECT_EXPORT_MAX_ROWS),
-        tx
-          .select({
-            id: notification.id,
-            type: notification.type,
-            title: notification.title,
-            body: notification.body,
-            resourceRef: notification.resourceRef,
-            createdAt: notification.createdAt,
-          })
-          .from(notification)
-          .where(
-            and(
-              eq(notification.workspaceId, workspaceId),
-              inIds(notification.resourceRef, notificationRefs(scope)),
-            ),
-          )
-          .limit(SUBJECT_EXPORT_MAX_ROWS),
-        continueFrom && !("toolInvocationsAfter" in continueFrom)
-          ? emptyBulk<ExportToolInvocationRow>()
-          : loadToolInvocations(
-              tx,
-              workspaceId,
-              scope.conversationIds,
-              continueFrom?.toolInvocationsAfter ?? null,
-            ),
-        tx
-          .select({
-            id: unresolvedInquiry.id,
-            lastConversationId: unresolvedInquiry.lastConversationId,
-            sampleQuestion: unresolvedInquiry.sampleQuestion,
-            status: unresolvedInquiry.status,
-            // A Q&A source staff wrote from this question (may quote it).
-            resolvedSourceId: unresolvedInquiry.resolvedSourceId,
-            lastSeenAt: unresolvedInquiry.lastSeenAt,
-          })
-          .from(unresolvedInquiry)
-          .where(
-            and(
-              eq(unresolvedInquiry.workspaceId, workspaceId),
-              inConversations(unresolvedInquiry.lastConversationId),
-            ),
-          )
-          .limit(SUBJECT_EXPORT_MAX_ROWS),
-      ]);
-
-      return {
-        counts,
-        contacts,
-        conversations,
-        messages,
-        attachments,
-        feedback,
-        leads,
-        appointments,
-        whatsappOptOuts,
-        notifications,
-        toolInvocations,
-        unresolvedInquiries,
-      };
+          .from(spec.table)
+          .where(and(spec.where, anchor ? spec.after(anchor) : undefined))
+          .orderBy(...spec.order)
+          .limit(spec.maxRows + 1);
+        const fit = idsWithinBudget(
+          sizes.slice(0, spec.maxRows),
+          remaining,
+          pageEmpty,
+        );
+        remaining -= fit.bytes;
+        if (fit.ids.length > 0) {
+          pageEmpty = false;
+          data[spec.name] = await tx
+            .select(spec.columns)
+            .from(spec.table)
+            .where(and(spec.where, inIds(spec.id, fit.ids)))
+            .orderBy(...spec.order);
+        }
+        if (fit.ids.length < sizes.length) {
+          after[spec.name] = fit.ids.at(-1) ?? anchor;
+          // Stop at the first section that did not fit: the next page
+          // resumes in order.
+          if (fit.ids.length < Math.min(sizes.length, spec.maxRows)) {
+            remaining = 0;
+          }
+        }
+      }
+      const next =
+        Object.keys(after).length > 0 ? { scope: digest, after } : null;
+      return { counts, data, next };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
 
-  if (!snapshot) return null;
+  if (!page) return null;
 
-  const { counts, messages, toolInvocations, ...rows } = snapshot;
-  // A continuation page carries only the bulk sections it was asked for.
-  const small = <T>(sectionRows: T[]): T[] => (continueFrom ? [] : sectionRows);
-  const attachments = small(rows.attachments);
-  let manifest: Record<string, unknown>[];
+  const { counts, data, next } = page;
   try {
-    manifest = await Promise.all(
-      attachments.map(async ({ storagePath, ...row }) => ({
+    data.attachments = await Promise.all(
+      data.attachments.map(async ({ storagePath, ...row }) => ({
         ...row,
-        downloadUrl: isWorkspaceObjectKey(workspaceId, storagePath)
-          ? await signUrl(storagePath)
-          : null,
+        downloadUrl:
+          typeof storagePath === "string" &&
+          isWorkspaceObjectKey(workspaceId, storagePath)
+            ? await signUrl(storagePath)
+            : null,
       })),
     );
   } catch {
@@ -1020,53 +1036,6 @@ export async function exportSubject(
       message: "Could not prepare the attachment downloads; try again",
     });
   }
-
-  // Personal records first, bulk history last: if the byte budget runs
-  // out, what is cut is named per section, never dropped silently.
-  const fitted = fitExportToBudget(
-    [
-      ["contacts", small(rows.contacts)],
-      ["leads", small(rows.leads)],
-      ["appointments", small(rows.appointments)],
-      ["whatsappOptOuts", small(rows.whatsappOptOuts)],
-      ["conversations", small(rows.conversations)],
-      ["feedback", small(rows.feedback)],
-      ["notifications", small(rows.notifications)],
-      ["unresolvedInquiries", small(rows.unresolvedInquiries)],
-      ["attachments", manifest],
-      ["messages", messages.rows],
-      ["toolInvocations", toolInvocations.rows],
-    ],
-    counts,
-  );
-  const { data } = fitted;
-  // Bulk sections continue where this page stopped; `next` is the request
-  // body's `continueFrom` for the following page (null: export complete).
-  const next: ExportContinuation = {};
-  const bulk = [
-    ["messages", "messagesAfter", messages, continueFrom?.messagesAfter],
-    [
-      "toolInvocations",
-      "toolInvocationsAfter",
-      toolInvocations,
-      continueFrom?.toolInvocationsAfter,
-    ],
-  ] as const;
-  for (const [section, key, loaded, anchor] of bulk) {
-    const kept = data[section] ?? [];
-    // Always make progress: one oversized row still goes out on its own.
-    if (kept.length === 0 && loaded.rows.length > 0) {
-      kept.push(loaded.rows[0]!);
-      data[section] = kept;
-    }
-    if (kept.length < loaded.rows.length || loaded.hasMore) {
-      const last = kept.at(-1);
-      next[key] = typeof last?.id === "string" ? last.id : (anchor ?? null);
-    }
-  }
-  const hasNext = Object.keys(next).length > 0;
-  // Page one names every section that lost rows; later pages only resume.
-  const truncated = continueFrom ? null : fitted.truncated;
 
   const receiptId = generateId();
   await recordAuditEvent({
@@ -1079,9 +1048,11 @@ export async function exportSubject(
     diff: {
       lookupType: lookup.type,
       counts: { ...counts },
-      truncated: truncated ? { ...truncated } : null,
       continued: continueFrom !== undefined,
-      complete: !hasNext,
+      complete: next === null,
+      rows: Object.fromEntries(
+        SUBJECT_EXPORT_SECTIONS.map((name) => [name, data[name].length]),
+      ),
     },
   });
 
@@ -1092,66 +1063,8 @@ export async function exportSubject(
     exportedAt: new Date().toISOString(),
     lookupType: lookup.type,
     counts,
-    truncated,
-    next: hasNext ? next : null,
+    next,
     data,
-  };
-}
-
-type ExportSection = keyof SubjectCounts;
-
-/**
- * The leading ids whose stored size stays within the export byte budget, so
- * a bulk section never loads more than the export could hold.
- */
-export function idsWithinBudget(
-  rows: { id: string; bytes: number | string | null }[],
-  budgetBytes: number = SUBJECT_EXPORT_MAX_BYTES,
-): string[] {
-  const ids: string[] = [];
-  let total = 0;
-  for (const row of rows) {
-    total += Number(row.bytes ?? 0);
-    if (total > budgetBytes) break;
-    ids.push(row.id);
-  }
-  return ids;
-}
-
-/**
- * Keeps whole rows, in order, while the serialized size stays within the
- * budget. `truncated` names every section that lost rows (to the budget or
- * to a row cap) with how many, measured against the full counts.
- */
-export function fitExportToBudget(
-  sections: [ExportSection, Record<string, unknown>[]][],
-  counts: SubjectCounts,
-  budgetBytes: number = SUBJECT_EXPORT_MAX_BYTES,
-): {
-  data: Record<string, Record<string, unknown>[]>;
-  truncated: Partial<Record<ExportSection, number>> | null;
-} {
-  let remaining = budgetBytes;
-  const data: Record<string, Record<string, unknown>[]> = {};
-  const truncated: Partial<Record<ExportSection, number>> = {};
-  for (const [name, sectionRows] of sections) {
-    const kept: Record<string, unknown>[] = [];
-    for (const row of sectionRows) {
-      const bytes = Buffer.byteLength(JSON.stringify(row), "utf8") + 1;
-      if (bytes > remaining) {
-        remaining = 0;
-        break;
-      }
-      remaining -= bytes;
-      kept.push(row);
-    }
-    data[name] = kept;
-    const leftOut = counts[name] - kept.length;
-    if (leftOut > 0) truncated[name] = leftOut;
-  }
-  return {
-    data,
-    truncated: Object.keys(truncated).length > 0 ? truncated : null,
   };
 }
 
@@ -1409,6 +1322,16 @@ async function eraseSubjectSteps(
           lock: true,
           seed: initial,
         });
+        // The scope may gain records of the confirmed people (a new thread,
+        // a late upload), never a new person: that needs a fresh preview.
+        const confirmed = new Set(initial.contactIds);
+        if (scope.contactIds.some((contactId) => !confirmed.has(contactId))) {
+          throw new HttpException(HttpStatusCode.CONFLICT, {
+            code: "privacy.scope_changed",
+            message:
+              "Another record matching this identifier appeared; preview again before erasing",
+          });
+        }
         const extra = (
           await attachmentPaths(tx, workspaceId, scope.conversationIds)
         ).filter((path) => !deleted.has(path));

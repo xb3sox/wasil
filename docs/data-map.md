@@ -43,24 +43,27 @@ expand the match. Every query is filtered by the route's workspace id.
 | `audit_event`                                                                   | ids and counts only                               | no                                | **kept**: legal record, append-only by trigger; the erase is recorded as a new event |
 | `tax_invoice`                                                                   | buyer = the workspace, never a visitor            | no                                | **kept**: legal record, append-only by trigger                                       |
 
-Export: one JSON document (`wasil-subject-export-v1`) read from one
-repeatable-read snapshot, returned as a direct download
+Export: one JSON document (`wasil-subject-export-v1`) per page, each page
+read from one repeatable-read snapshot, returned as a direct download
 (`content-disposition: attachment`, `cache-control: no-store`), never
-emailed. Caps: 1 000 conversations, 20 000 messages, 5 000 rows per other
-section, 25 MB of rows overall; every section that lost rows is named in
-`truncated`. Messages and tool calls (the bulk sections, covering every
-subject conversation) are resumable: when more remain, the response's
-`next` is sent back as `continueFrom` for the next page (bulk rows only,
-each page audited; 409 if the resume point was deleted). If an attachment
-link cannot be signed the export fails (502). Secrets are never included
-(the subject tables hold none).
+emailed. Every section is sized in the database before it is loaded; a page
+stops at 25 MB (and 20 000 messages / 5 000 rows per other section). What
+did not fit comes on the next page: the response's `next` is sent back as
+`continueFrom`, and the export is complete exactly when `next` is null.
+`next` is bound to the subject's resolved records: if they change between
+pages (or a resume row was deleted) the continuation is refused (409) and
+the export starts again. A single record larger than 25 MB goes out alone
+on its own page. Each page is audited. If an attachment link cannot be
+signed the export fails (502). Secrets are never included (the subject
+tables hold none).
 
 Erase: hard delete, no anonymised remainder. Requires `confirmation` equal
 to the identifier and `expected` = what the preview showed (matched contact
 ids, conversation and lead counts): a family sharing an email shows up as
 two contact ids in the preview, and a mismatch is refused (409) before
 anything is deleted. The rows step keeps every record whose files were
-already deleted in scope, even if an identifier was edited meanwhile. Order: stored objects first (outside any transaction),
+already deleted in scope, even if an identifier was edited meanwhile, and
+refuses (409) if a new person (contact) matched after the confirmation. Order: stored objects first (outside any transaction),
 then all rows in ONE transaction that locks the subject's contacts and
 conversations; if an attachment was added in between, the transaction rolls
 back, deletes the new object and retries. Storage first because the
