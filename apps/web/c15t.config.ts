@@ -1,6 +1,7 @@
 import { policyRulePresets } from "@c15t/core";
 import { defineConsentConfig, offline } from "@c15t/nextjs";
-import { translations as en } from "@c15t/translations/en";
+
+import { consentMessages } from "./src/lib/consent-messages";
 
 const hasHostedBackend = Boolean(process.env.NEXT_PUBLIC_C15T_BACKEND_URL);
 
@@ -22,9 +23,7 @@ export default defineConsentConfig({
     },
     i18n: {
       detectBrowserLanguage: false,
-      messages: {
-        en,
-      },
+      messages: consentMessages,
     },
     theme: {
       slots: {

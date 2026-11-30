@@ -60,3 +60,12 @@ html:root[data-theme] {
   --legal-links-text-decoration: underline;
   --legal-links-text-decoration-hover: none;
 }
+
+/* Below lg the auth form fills the viewport, so a bottom card would cover the
+   submit button: pin the consent card to the top on those pages instead. */
+@media (width < 64rem) {
+  html:has([data-consent-banner="top"])
+    [data-testid="consent-banner-root"][data-variant="floating"] {
+    inset-block: 0 auto;
+  }
+}
