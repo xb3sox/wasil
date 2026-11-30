@@ -129,6 +129,23 @@ const queries = {
       getNextPageParam: (last) => last.nextCursor ?? undefined,
       refetchInterval: 5_000,
     }),
+  /**
+   * Queue counts for the nav badge. Refreshed on a modest poll that TanStack
+   * Query pauses while the tab is hidden (`refetchIntervalInBackground` is
+   * off by default) and on window focus.
+   */
+  counts: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "counts"],
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].inbox.counts.$get({
+            param: { id: organizationId },
+          }),
+        ),
+      refetchInterval: 30_000,
+      staleTime: 10_000,
+    }),
   /** Templates of one WhatsApp connection (any member may read them). */
   templates: (organizationId: string, connectionId: string) =>
     queryOptions({

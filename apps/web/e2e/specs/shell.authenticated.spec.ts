@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { pathsConfig } from "~/config/paths";
 
 import { localized } from "../constants";
+import { seedWaitingConversations } from "../helpers/database";
 import { deleteOrganization } from "../helpers/organization";
 import { watchPageHealth } from "../helpers/page-health";
 
@@ -16,6 +17,8 @@ const USER_MENU = '[data-slot="sidebar"] [aria-haspopup="menu"]';
 const withWorkspace = async (
   page: Page,
   run: (workspace: {
+    id: string;
+    agentId: string;
     slug: string;
     agentName: string;
     routes: ReturnType<typeof pathsConfig.dashboard.organization>;
@@ -38,8 +41,12 @@ const withWorkspace = async (
       headers: { origin },
     });
     expect(agent.status()).toBe(201);
+    const agentId = ((await agent.json()) as { agent: { id: string } }).agent
+      .id;
 
     await run({
+      id,
+      agentId,
       slug,
       agentName,
       routes: pathsConfig.dashboard.organization(slug),
@@ -89,8 +96,42 @@ test("primary nav lists the owner's destinations in order, with no dead links", 
       "Channels",
       "Settings",
     ]);
+    // Empty inbox: no queue badge, and the link reads just "Inbox".
+    await expect(
+      page.locator('[data-slot="sidebar"] [data-sidebar="menu"] a', {
+        hasText: "Inbox",
+      }),
+    ).toHaveAccessibleName("Inbox");
+    await expect(page.locator('[data-slot="inbox-nav-badge"]')).toHaveCount(0);
     // Help, theme and language moved to the user menu.
     await expect(page.getByRole("link", { name: "Support" })).toHaveCount(0);
+    await expectHealthy(page, health);
+  });
+});
+
+test("Inbox shows the waiting queue with a translated accessible name", async ({
+  page,
+}) => {
+  const health = watchPageHealth(page);
+  await withWorkspace(page, async ({ id, agentId, routes }) => {
+    // No public API creates a waiting conversation without a model provider.
+    await seedWaitingConversations({ workspaceId: id, agentId, count: 2 });
+    const inboxLink = page.locator(
+      '[data-slot="sidebar"] [data-sidebar="menu"] a[href$="/inbox"]',
+    );
+
+    // Server-rendered with the count, and it survives hydration.
+    await gotoWorkspace(page, routes.index);
+    await expect(inboxLink).toHaveAccessibleName("Inbox, 2 waiting");
+    await expect(inboxLink.locator('[data-slot="inbox-nav-badge"]')).toHaveText(
+      "2",
+    );
+    await expectHealthy(page, health);
+
+    await page.goto(localized(routes.index, "ar"));
+    await expect(inboxLink).toHaveAccessibleName(
+      "صندوق الوارد، محادثتان بانتظار الرد",
+    );
     await expectHealthy(page, health);
   });
 });
