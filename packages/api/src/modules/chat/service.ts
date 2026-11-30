@@ -1608,14 +1608,14 @@ export async function executeGroundedChatTurn(input: {
       }) => {
         stopWatching();
         // Spend and reply are independent: the tokens were consumed even if
-        // storing the reply fails, and the visitor already has the answer
-        // even if metering fails.
+        // storing the reply fails, and a slow or failing spend write never
+        // holds up storing the reply (or the stream). waitUntil owns it.
         const estimatedCostUsd = gateway.calculateCost(
           modelName,
           promptTokens,
           completionTokens,
         );
-        await db
+        const spendWrite = db
           .insert(aiCostEvent)
           .values({
             workspaceId: input.workspaceId,
@@ -1631,6 +1631,7 @@ export async function executeGroundedChatTurn(input: {
               "Recording chat spend failed",
             );
           });
+        input.waitUntil?.(spendWrite);
 
         // `text` is the raw model output. The stored message is exactly what
         // the visitor was streamed (directives stripped; the acknowledgement
