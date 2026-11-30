@@ -77,15 +77,25 @@ DUMP_FILE="wasil_$(date +%Y%m%d_%H%M%S).dump"
 pg_dump --format=custom --file="$DUMP_FILE" "$DATABASE_URL"
 ```
 
-Timed restore into a **new, empty** database on a server running the same image as production (`pgvector/pgvector:pg18`, see `docker-compose.yml`), never into the live one. `vector` is not a trusted extension, so an admin (superuser) creates the database and the extension first; the dump's own `CREATE EXTENSION IF NOT EXISTS` then does nothing:
+Timed restore into a **new, uniquely named** database on a **separate, isolated restore server** running the same image as production (`pgvector/pgvector:pg18`, see `docker-compose.yml`). Never use the production server for the drill. First create the application role(s) on the restore server with the same names as in production, so the restore keeps the original owners and grants. `vector` is not a trusted extension, so a superuser creates the database and the extension and runs the restore (the dump's own `CREATE EXTENSION IF NOT EXISTS` then does nothing):
 
 ```bash
-createdb --maintenance-db="<admin-connection-url>" wasil_restore
-psql "<admin-connection-url-to-wasil_restore>" -c "CREATE EXTENSION vector;"
-# restore as the same admin role: the dump also sets a comment on the extension, which only its owner may do
-RESTORE_URL="postgresql://<admin-user>:<password>@<restore-host>:5432/wasil_restore"
-time pg_restore --no-owner --no-privileges --exit-on-error \
-  --dbname="$RESTORE_URL" "$DUMP_FILE"
+set -euo pipefail   # stop at the first failure, e.g. when the database name already exists
+ADMIN_URL="postgresql://<superuser>:<password>@<isolated-restore-host>:5432"   # never the production server
+RESTORE_DB="wasil_restore_$(date +%Y%m%d_%H%M%S)"
+RESTORE_URL="$ADMIN_URL/$RESTORE_DB"
+createdb --maintenance-db="$ADMIN_URL/postgres" "$RESTORE_DB"
+psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION vector;"
+# no --no-owner / --no-privileges: production owners and grants are recreated
+time pg_restore --exit-on-error --dbname="$RESTORE_URL" "$DUMP_FILE"
+```
+
+Then confirm the application role can use it (both must succeed while connected **as the application role**, not the superuser):
+
+```bash
+APP_URL="postgresql://<app-role>:<password>@<isolated-restore-host>:5432/$RESTORE_DB"
+psql "$APP_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM organization;"
+DATABASE_URL="$APP_URL" pnpm --filter @workspace/db db:status
 ```
 
 Rules:
@@ -104,17 +114,19 @@ psql "$RESTORE_URL" -c "SELECT tgrelid::regclass AS table_name, tgname, tgenable
 psql "$RESTORE_URL" -c "SELECT (SELECT count(*) FROM organization) AS organizations, (SELECT count(*) FROM tax_invoice) AS invoices, (SELECT count(*) FROM audit_event) AS audit_events;"
 ```
 
-Then start a staging web instance against the restored database, **isolated from production integrations** (no live Moyasar, WhatsApp or email keys; the worker stopped), with the escrowed `SECRETS_ENCRYPTION_KEY` (G7). Sign in, open a conversation and a knowledge source, and, signed in as an owner of a workspace with audit events, call `GET /api/organizations/<workspaceId>/audit/verify`: a valid chain proves the key matches (the audit hashes are keyed from `SECRETS_ENCRYPTION_KEY`, as is the vault for WhatsApp tokens and tool secrets). Record: dump size, restore wall-clock time, total time to a working app.
+Then start a staging web instance against the restored database (`DATABASE_URL="$APP_URL"`), **isolated from production integrations**: no live Moyasar, WhatsApp or email keys, the worker stopped, and **no production S3 credentials**. Before starting it, copy the objects into a separate drill bucket and point `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` at that bucket, with credentials that can reach only that bucket. Use the escrowed `SECRETS_ENCRYPTION_KEY` (G7). Sign in, open a conversation and a knowledge source, and, signed in as an owner of a workspace with audit events, call `GET /api/organizations/<workspaceId>/audit/verify`: a valid chain proves the key matches (the audit hashes are keyed from `SECRETS_ENCRYPTION_KEY`, as is the vault for WhatsApp tokens and tool secrets). Record: dump size, restore wall-clock time, total time to a working app.
 
 ### S3 bucket backup and restore
 
 The app stores uploads (knowledge files, attachments) in the bucket named by `S3_BUCKET`, reached through `S3_ENDPOINT` with `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` (`S3_REGION` optional). The repo has no S3 backup tooling (the compose `s3-init` service only creates the local bucket and sets CORS); use the provider's features:
 
-1. Turn on bucket **versioning** (S3, R2 and most S3-compatible stores support it), or schedule a copy of the bucket to a second bucket or region with the provider's replication or any S3 sync tool.
-2. Drill: upload a test knowledge file on staging, note its checksum, delete its object in the bucket, restore the previous version (or copy it back from the backup bucket), and confirm the restored object's checksum matches and the knowledge source opens in the dashboard.
-3. Record the restore time and the tool used.
+1. Pick a backup method the provider supports. AWS S3 has bucket **versioning** (and replication). Cloudflare R2 does **not** support S3 bucket versioning, so on R2 schedule a copy of the bucket to a second bucket with an S3 sync tool. For any other S3-compatible store, check its documentation before relying on versioning.
+2. Drill only on a **dedicated staging bucket**, never the production bucket. Upload a test knowledge file on staging and note its object key and checksum.
+3. **Before deleting anything**, confirm that exact object is recoverable: its version is listed (versioning), or it is in the backup bucket with the same checksum (scheduled copy). If you cannot confirm it, stop and do not delete.
+4. Delete the object in the staging bucket, restore it (previous version, or copy back from the backup bucket), and confirm the restored object's checksum matches and the knowledge source opens in the dashboard.
+5. Record the restore time, the method and the tool used.
 
-Coordinate the two recovery points. Rows point at object keys: a database newer than the bucket backup can reference objects that are missing, and a bucket newer than the database holds orphan objects (harmless). An object deleted after the database's recovery point is also missing from a newer bucket snapshot, so with versioning restore every object version that existed at the database's recovery point (not just the latest snapshot), then spot-check that knowledge files and attachments referenced by the restored database open before reopening traffic.
+Coordinate the two recovery points. Rows point at object keys: a database newer than the bucket backup can reference objects that are missing, and a bucket newer than the database holds orphan objects (harmless). An object deleted after the database's recovery point is also missing from a newer bucket snapshot, so restore every object as it existed at the database's recovery point (with versioning, those versions; with a scheduled copy, a copy taken at or after that point, which still lacks objects deleted in between), then spot-check that knowledge files and attachments referenced by the restored database open before reopening traffic.
 
 ### Error tracking
 
@@ -186,7 +198,7 @@ gh issue list -R xb3sox/wasil --state open --label security --label severity:P1
 
 ### Accessibility pass
 
-- The E2E suite in `apps/web/e2e` (Arabic RTL smoke test, launch journey) runs in CI on every PR; use the CI run of the release commit as evidence. Running it locally (`pnpm --filter web test:e2e`) needs Playwright browsers and the local services, and it migrates and seeds the configured database, so never point it at a shared or production database.
+- The E2E suite in `apps/web/e2e` (Arabic RTL smoke test, launch journey) runs in CI on every PR; use the CI run of the release commit as evidence. Running it locally (`pnpm with-env pnpm --filter web test:e2e`) needs Playwright browsers and the local services, and it migrates and seeds the configured database, so never point it at a shared or production database.
 - Check by hand, in ar and en, at 375 px and desktop: landing, sign-in, sign-up, dashboard home, inbox, agent setup, knowledge, billing, the widget and the hosted chat page. Keyboard only, screen reader (NVDA or VoiceOver) on sign-in, widget chat and inbox reply, and an automated audit (Lighthouse accessibility in Chrome DevTools, no repo dependency).
 - File each problem as an issue with the `accessibility` label (it exists in the repo), title starting `[P0]` or `[P1]` when it blocks launch: P0 = a core task (sign up, sign in, chat in the widget, reply in the inbox) cannot be done by keyboard or screen-reader users; P1 = it can, with a serious barrier, or primary actions fail WCAG AA contrast. Record the pages, locales, browsers and tools covered in the G13 evidence.
 
@@ -204,7 +216,7 @@ Blocked until the host (#135) and the deploy pipeline (#134) exist; there is no 
 
 1. **Keep the previous release deployable:** tag every image with the commit SHA; keep at least the last 3.
 2. **Code rollback:** redeploy the previous web and worker images together. When the release's migrations were checked as compatible with the previous image (see [Migrations](#migrations)), the database is **not** rolled back.
-3. **Bad or incompatible migration, or data corruption:** put the web app in maintenance (stop traffic at the proxy) and stop the worker so nothing writes; restore into a new database (G5 recipe) and, if needed, the bucket to a matching point (see [S3](#s3-bucket-backup-and-restore)); switch `DATABASE_URL`; start the previous images; reopen traffic. Accept the data loss window (RPO) and say so in the incident note. Never run a destructive migration as a rollback.
+3. **Bad or incompatible migration, or data corruption:** put the web app in maintenance (stop traffic at the proxy) and stop the worker so nothing writes; restore into a new database (G5 recipe, here on the production database server, with the application role present so owners and grants are recreated) and, if needed, the bucket to a matching point (see [S3](#s3-bucket-backup-and-restore)); verify access **as the application role** (the two `APP_URL` checks in G5); switch `DATABASE_URL`; start the previous images; reopen traffic. Accept the data loss window (RPO) and say so in the incident note. Never run a destructive migration as a rollback.
 4. **Feature-level off switch:** leaving the ZATCA seller profile incomplete stops invoice generation (`docs/OPERATIONS.md` section 3). Do not unset `MOYASAR_SECRET_KEY` on the worker to stop reconciliation: the production guard then requires Stripe keys and the worker refuses to start.
 5. Record the rollback time in the G21 evidence.
 
