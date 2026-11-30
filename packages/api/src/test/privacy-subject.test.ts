@@ -39,7 +39,12 @@ import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import { verifyWorkspaceAuditChain } from "../modules/audit/service";
-import { eraseSubject, phoneDigitCandidates } from "../modules/privacy/subject";
+import {
+  eraseSubject,
+  exportSubject,
+  fitExportToBudget,
+  phoneDigitCandidates,
+} from "../modules/privacy/subject";
 
 const storage = vi.hoisted(() => ({
   deleted: [] as string[],
@@ -455,6 +460,9 @@ async function privacyEvents(workspaceId: string) {
 
 /** The serialized event must not carry any of the subject's identifiers. */
 function expectNoPii(event: typeof auditEvent.$inferSelect, s: Subject) {
+  // Request metadata stays out too (a user agent is caller-controlled).
+  expect(event.ipAddress).toBeNull();
+  expect(event.userAgent).toBeNull();
   const serialized = JSON.stringify(event).toLowerCase();
   for (const value of [
     s.email.toLowerCase(),
@@ -561,6 +569,36 @@ describe("phone matching", () => {
     ]);
     expect(phoneDigitCandidates("00966501234567")).toContain("0501234567");
     expect(phoneDigitCandidates("not a phone")).toEqual([]);
+  });
+});
+
+describe("export size bound", () => {
+  it("keeps whole rows within the byte budget and names what was cut", () => {
+    const counts = {
+      contacts: 1,
+      conversations: 0,
+      messages: 3,
+      attachments: 0,
+      leads: 0,
+      appointments: 0,
+      feedback: 0,
+      whatsappOptOuts: 0,
+      notifications: 0,
+      toolInvocations: 0,
+      unresolvedInquiries: 0,
+    };
+    const big = { content: "x".repeat(100) };
+    const { data, truncated } = fitExportToBudget(
+      [
+        ["contacts", [{ id: "c" }]],
+        ["messages", [big, big, big]],
+      ],
+      counts,
+      260,
+    );
+    expect(data.contacts).toHaveLength(1);
+    expect(data.messages).toHaveLength(2);
+    expect(truncated).toEqual({ messages: 1 });
   });
 });
 
@@ -725,6 +763,110 @@ describe("export", () => {
       .from(conversation)
       .where(inArray(conversation.id, [p1.id, p2.id]));
     expect(left.map((r) => r.id)).toEqual([p2.id]);
+  });
+});
+
+describe("same-person closure", () => {
+  it("follows a lead's conversation, a shared email to another contact's phone, and 00-prefixed numbers", async () => {
+    const tag = `closure-${RUN_ID}`;
+    const email = `${tag}@example.com`;
+    // Lead with only an email, linked to a thread that has no contact.
+    const thread = await seedConversation(orgA, agentA);
+    await seedMessage(thread.id, "please call me back");
+    const threadPath = await seedAttachment(thread.id);
+    const [emailLead] = await db
+      .insert(lead)
+      .values({
+        workspaceId: orgA,
+        agentId: agentA,
+        conversationId: thread.id,
+        visitorId: thread.visitorId,
+        email,
+      })
+      .returning();
+    // Contact A (email only) and contact B (same email + a phone).
+    const [a, b] = await db
+      .insert(contact)
+      .values([
+        { workspaceId: orgA, email },
+        { workspaceId: orgA, email, phone: "+966511112222" },
+      ])
+      .returning();
+    // Leads reachable only through B's phone, in local and 00 form.
+    const phoneLeads = await db
+      .insert(lead)
+      .values([
+        {
+          workspaceId: orgA,
+          agentId: agentA,
+          visitorId: "x1",
+          phone: "0511112222",
+        },
+        {
+          workspaceId: orgA,
+          agentId: agentA,
+          visitorId: "x2",
+          phone: "00966511112222",
+        },
+      ])
+      .returning();
+
+    const { counts } = await json<{ counts: Record<string, number> }>(
+      call(ownerA, privacy(orgA, "preview"), {
+        lookup: { type: "contactId", value: a!.id },
+      }),
+      200,
+    );
+    expect(counts).toMatchObject({
+      contacts: 2,
+      conversations: 1,
+      messages: 1,
+      attachments: 1,
+      leads: 3,
+    });
+
+    await json(
+      call(ownerA, privacy(orgA, "erase"), {
+        lookup: { type: "contactId", value: a!.id },
+        confirmation: a!.id,
+      }),
+      200,
+    );
+    expect(storage.deleted).toEqual([threadPath]);
+    const leftLeads = await db
+      .select({ id: lead.id })
+      .from(lead)
+      .where(inArray(lead.id, [emailLead!.id, ...phoneLeads.map((l) => l.id)]));
+    expect(leftLeads).toEqual([]);
+    const leftContacts = await db
+      .select({ id: contact.id })
+      .from(contact)
+      .where(inArray(contact.id, [a!.id, b!.id]));
+    expect(leftContacts).toEqual([]);
+    const leftThread = await db
+      .select({ id: message.id })
+      .from(message)
+      .where(eq(message.conversationId, thread.id));
+    expect(leftThread).toEqual([]);
+  });
+});
+
+describe("export failures", () => {
+  it("fails without an audit event when attachment links cannot be signed", async () => {
+    const s = await seedSubject("sign-fail");
+    const before = (await privacyEvents(orgA)).length;
+    await expect(
+      exportSubject(
+        { workspaceId: orgA, userId: ownerA.id },
+        { type: "contactId", value: s.contactId },
+        {
+          signUrl: async () => {
+            throw new Error("signer down");
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ status: 502 });
+    expect(await privacyEvents(orgA)).toHaveLength(before);
   });
 });
 

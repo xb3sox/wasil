@@ -16,15 +16,15 @@ identifier travels in the JSON body (`{ lookup: { type, value } }`, type =
 `email | phone | contactId | conversationId`), never in the URL, because
 request URLs are logged.
 
-**Who is "the subject".** The lookup finds seed contacts (or one
-conversation). Their emails, phones and widget visitor ids find the same
-person's other contact rows (one step, no fixpoint). Conversations, leads and
-appointments are then those linked to any of these contacts, plus widget /
-hosted threads with the same visitor id, plus leads carrying the same email
-or phone. Phones match by digits, with Saudi local (`05…`) and international
-(`9665…`) forms treated as one. Playground threads (visitor id = staff user
-id) and empty visitor ids never expand the match. Every query is filtered by
-the route's workspace id.
+**Who is "the subject".** The closure of "the same person" over contacts,
+conversations and leads: a contact gives its email / phone / widget visitor
+id, a conversation its contact and widget visitor id, a lead its email /
+phone, contact and conversation; rounds repeat until nothing new is found
+(a still-growing match is refused with 422). Appointments follow the found
+contacts and conversations. Phones match by digits (leading `00` dropped),
+with Saudi local (`05…`) and international (`9665…`) forms treated as one.
+Playground threads (visitor id = staff user id) and empty visitor ids never
+expand the match. Every query is filtered by the route's workspace id.
 
 | Table / store                                                                   | Personal data                                     | Export                            | Erase                                                                                |
 | ------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------ |
@@ -46,8 +46,9 @@ the route's workspace id.
 Export: one JSON document (`wasil-subject-export-v1`) read from one
 repeatable-read snapshot, returned as a direct download
 (`content-disposition: attachment`, `cache-control: no-store`), never
-emailed. Caps: 1 000 conversations, 20 000 messages; anything cut is named in
-`truncated`. Secrets are never included (the subject tables hold none).
+emailed. Caps: 1 000 conversations, 20 000 messages, 5 000 rows per other
+section, 25 MB of rows overall; every section that lost rows is named in
+`truncated`. If an attachment link cannot be signed the export fails (502). Secrets are never included (the subject tables hold none).
 
 Erase: hard delete, no anonymised remainder. Requires `confirmation` equal
 to the identifier. Order: stored objects first (outside any transaction),
@@ -62,7 +63,7 @@ already-erased subject succeeds with zero counts.
 Audit: `privacy.subject_exported` / `privacy.subject_erased`, resource type
 `data_subject`, resource id = a random receipt id returned to the caller.
 The diff holds the lookup type and row counts only: no email, phone, name or
-contact id.
+contact id, and no request IP or user agent.
 
 Not covered by slice 1:
 

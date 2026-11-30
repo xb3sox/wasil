@@ -11,7 +11,6 @@ import {
   enforceVerifiedUser,
   validate,
 } from "../../middleware";
-import { extractRequestAuditMeta } from "../audit/service";
 import { normalizePhone } from "../chat/directives";
 import { eraseSubject, exportSubject, previewSubject } from "./subject";
 
@@ -58,7 +57,6 @@ function actorOf(c: Context<{ Variables: { user: User } }>): PrivacyActor {
   return {
     workspaceId: c.req.param("id") ?? "",
     userId: c.var.user.id,
-    ...extractRequestAuditMeta(c),
   };
 }
 

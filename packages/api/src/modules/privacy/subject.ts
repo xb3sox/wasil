@@ -52,12 +52,13 @@ export interface SubjectLookup {
   value: string;
 }
 
-/** Who asks, plus request metadata for the audit trail. */
+/**
+ * Who asks. The request IP and user agent stay out of these audit events:
+ * they carry no PII by design (who = actor id; what = type and counts).
+ */
 export interface PrivacyActor {
   workspaceId: string;
   userId: string;
-  ipAddress?: string | null;
-  userAgent?: string | null;
 }
 
 /** Ids of every row that belongs to the subject, in one workspace. */
@@ -90,6 +91,10 @@ export type StoredObjectSigner = (path: string) => Promise<string>;
 /** Export caps: the payload names what was cut, never truncates silently. */
 export const SUBJECT_EXPORT_MAX_CONVERSATIONS = 1_000;
 export const SUBJECT_EXPORT_MAX_MESSAGES = 20_000;
+/** Row cap for every other section (attachments, tool calls, leads, ...). */
+export const SUBJECT_EXPORT_MAX_ROWS = 5_000;
+/** Upper bound of the serialized export (rows only; the envelope is tiny). */
+export const SUBJECT_EXPORT_MAX_BYTES = 25 * 1024 * 1024;
 /** Rows per DELETE statement inside the erase transaction. */
 const DELETE_CHUNK = 200;
 /** Object deletes in flight at once. */
@@ -113,9 +118,10 @@ export function normalizeSubjectEmail(value: string): string {
 }
 
 /**
- * Digit-only forms a stored phone may take. Stored numbers come in E.164
- * (`+9665…`, WhatsApp) and as typed in chat (`05…`), so a Saudi local number
- * and its international form match each other.
+ * Digit-only forms a phone may take. Stored numbers come in E.164 (`+9665…`,
+ * WhatsApp), with a `00` prefix, and as typed in chat (`05…`), so a Saudi
+ * local number and its international form match each other. Stored values
+ * are compared through `digitsOf`, which applies the same digit rules.
  */
 export function phoneDigitCandidates(value: string): string[] {
   const normalized = normalizePhone(value);
@@ -128,30 +134,35 @@ export function phoneDigitCandidates(value: string): string[] {
   return [...out];
 }
 
-function digitsOf(column: SQL | typeof contact.phone | typeof lead.phone) {
-  return sql<string>`regexp_replace(coalesce(${column}, ''), '\\D', '', 'g')`;
-}
-
-function phoneSqlCandidates(phones: Iterable<string>): string[] {
-  const out = new Set<string>();
-  for (const phone of phones) {
-    for (const candidate of phoneDigitCandidates(phone)) out.add(candidate);
-  }
-  return [...out];
+/** A stored phone as digits, without a leading `00` (see above). */
+function digitsOf(column: typeof contact.phone | typeof lead.phone) {
+  return sql<string>`regexp_replace(regexp_replace(coalesce(${column}, ''), '\\D', '', 'g'), '^00', '')`;
 }
 
 // ---------------------------------------------------------------------------
 // Resolution
 // ---------------------------------------------------------------------------
 
+/** Rounds before a still-growing match is refused as too broad. */
+const MAX_RESOLVE_ROUNDS = 6;
+
+const isVisitorKeyed = (channel: string | null) =>
+  channel !== null &&
+  (VISITOR_KEYED_CHANNELS as readonly string[]).includes(channel);
+
 /**
- * Finds the subject's rows. One expansion step, no fixpoint: the lookup
- * (or one conversation) finds seed contacts; their emails / phones / widget
- * visitor ids find the same person's other contact rows; all of these find
- * the conversations, leads and appointments. With `lock`, the contact and
- * conversation rows are locked FOR UPDATE: no attachment, message, lead or
- * appointment can be added to them (each insert's FK check needs a KEY
- * SHARE lock) until the transaction ends.
+ * Finds the subject's rows: the closure of "the same person" over contacts,
+ * conversations and leads. A contact gives its email / phone / widget
+ * visitor id; a conversation its contact and widget visitor id; a lead its
+ * email / phone, contact and conversation. Rounds repeat until nothing new
+ * is found (a few in practice); a match that keeps growing is refused
+ * rather than erased half-way. Only rows found by a workspace-filtered query
+ * enter the scope, so an id from another workspace matches nothing.
+ *
+ * With `lock`, the found contact and conversation rows are then locked FOR
+ * UPDATE: no attachment, message, lead or appointment can be added to them
+ * (each insert's FK check needs a KEY SHARE lock) until the transaction
+ * ends.
  */
 export async function resolveSubject(
   exec: Executor,
@@ -162,148 +173,184 @@ export async function resolveSubject(
   const emails = new Set<string>();
   const phones = new Set<string>();
   const visitorIds = new Set<string>();
-  const seedContactIds = new Set<string>();
-  let seedConversationId: string | null = null;
+  const contactIds = new Set<string>();
+  const conversationIds = new Set<string>();
+  const leadIds = new Set<string>();
+  // Raw ids from the request only match; found rows fill the scope.
+  const seedContactIds = lookup.type === "contactId" ? [lookup.value] : [];
+  const seedConversationIds =
+    lookup.type === "conversationId" ? [lookup.value] : [];
 
+  const addPhone = (raw: string | null) => {
+    if (!raw) return;
+    for (const candidate of phoneDigitCandidates(raw)) phones.add(candidate);
+  };
   if (lookup.type === "email") emails.add(normalizeSubjectEmail(lookup.value));
-  if (lookup.type === "phone") phones.add(lookup.value);
-  if (lookup.type === "contactId") seedContactIds.add(lookup.value);
+  if (lookup.type === "phone") addPhone(lookup.value);
 
-  if (lookup.type === "conversationId") {
-    const [seed] = await exec
-      .select({
-        id: conversation.id,
-        contactId: conversation.contactId,
-        visitorId: conversation.visitorId,
-        channel: conversation.channel,
-      })
-      .from(conversation)
-      .where(
-        and(
-          eq(conversation.workspaceId, workspaceId),
-          eq(conversation.id, lookup.value),
-        ),
-      );
-    if (!seed) return emptyScope();
-    seedConversationId = seed.id;
-    if (seed.contactId) seedContactIds.add(seed.contactId);
-    if (
-      seed.visitorId &&
-      (VISITOR_KEYED_CHANNELS as readonly string[]).includes(seed.channel)
-    ) {
-      visitorIds.add(seed.visitorId);
+  const size = () =>
+    emails.size +
+    phones.size +
+    visitorIds.size +
+    contactIds.size +
+    conversationIds.size +
+    leadIds.size;
+
+  for (let round = 0; ; round += 1) {
+    if (round >= MAX_RESOLVE_ROUNDS) {
+      throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+        code: "privacy.subject_too_broad",
+        message: "This identifier links too many records; use a narrower one",
+      });
     }
-  }
+    const before = size();
 
-  const contactMatch = () => {
-    const phoneDigits = phoneSqlCandidates(phones);
-    return or(
-      seedContactIds.size > 0
-        ? inArray(contact.id, [...seedContactIds])
+    const contactMatch = or(
+      contactIds.size + seedContactIds.length > 0
+        ? inArray(contact.id, [...contactIds, ...seedContactIds])
         : undefined,
       emails.size > 0
         ? inArray(sql`lower(${contact.email})`, [...emails])
         : undefined,
-      phoneDigits.length > 0
-        ? inArray(digitsOf(contact.phone), phoneDigits)
+      phones.size > 0
+        ? inArray(digitsOf(contact.phone), [...phones])
         : undefined,
       visitorIds.size > 0
         ? inArray(contact.visitorId, [...visitorIds])
         : undefined,
     );
-  };
-
-  // Seed contacts give their identifiers to the expansion: the email
-  // lookup's contact may hold the phone a lead was captured with.
-  const seedMatch = contactMatch();
-  if (seedMatch) {
-    const seeds = await exec
-      .select({
-        email: contact.email,
-        phone: contact.phone,
-        visitorId: contact.visitorId,
-      })
-      .from(contact)
-      .where(and(eq(contact.workspaceId, workspaceId), seedMatch));
-    for (const row of seeds) {
-      if (row.email) emails.add(normalizeSubjectEmail(row.email));
-      if (row.phone) phones.add(row.phone);
-      if (row.visitorId) visitorIds.add(row.visitorId);
-    }
-  }
-
-  const finalMatch = contactMatch();
-  const contactQuery = finalMatch
-    ? exec
-        .select({ id: contact.id, visitorId: contact.visitorId })
+    if (contactMatch) {
+      const rows = await exec
+        .select({
+          id: contact.id,
+          email: contact.email,
+          phone: contact.phone,
+          visitorId: contact.visitorId,
+        })
         .from(contact)
-        .where(and(eq(contact.workspaceId, workspaceId), finalMatch))
-    : null;
-  const contacts = contactQuery
-    ? await (options.lock ? contactQuery.for("update") : contactQuery)
-    : [];
-  const contactIds = contacts.map((row) => row.id);
-  for (const row of contacts) {
-    if (row.visitorId) visitorIds.add(row.visitorId);
-  }
-  const phoneDigits = phoneSqlCandidates(phones);
+        .where(and(eq(contact.workspaceId, workspaceId), contactMatch));
+      for (const row of rows) {
+        contactIds.add(row.id);
+        if (row.email) emails.add(normalizeSubjectEmail(row.email));
+        addPhone(row.phone);
+        if (row.visitorId) visitorIds.add(row.visitorId);
+      }
+    }
 
-  const conversationMatch = or(
-    contactIds.length > 0
-      ? inArray(conversation.contactId, contactIds)
-      : undefined,
-    visitorIds.size > 0
-      ? and(
-          inArray(conversation.visitorId, [...visitorIds]),
-          inArray(conversation.channel, [...VISITOR_KEYED_CHANNELS]),
-        )
-      : undefined,
-    seedConversationId ? eq(conversation.id, seedConversationId) : undefined,
-  );
-  const conversationQuery = conversationMatch
-    ? exec
-        .select({ id: conversation.id })
+    const conversationMatch = or(
+      conversationIds.size + seedConversationIds.length > 0
+        ? inArray(conversation.id, [...conversationIds, ...seedConversationIds])
+        : undefined,
+      contactIds.size > 0
+        ? inArray(conversation.contactId, [...contactIds])
+        : undefined,
+      visitorIds.size > 0
+        ? and(
+            inArray(conversation.visitorId, [...visitorIds]),
+            inArray(conversation.channel, [...VISITOR_KEYED_CHANNELS]),
+          )
+        : undefined,
+    );
+    if (conversationMatch) {
+      const rows = await exec
+        .select({
+          id: conversation.id,
+          contactId: conversation.contactId,
+          visitorId: conversation.visitorId,
+          channel: conversation.channel,
+        })
         .from(conversation)
         .where(
           and(eq(conversation.workspaceId, workspaceId), conversationMatch),
-        )
-    : null;
-  const conversations = conversationQuery
-    ? await (options.lock ? conversationQuery.for("update") : conversationQuery)
-    : [];
-  const conversationIds = conversations.map((row) => row.id);
+        );
+      for (const row of rows) {
+        conversationIds.add(row.id);
+        if (row.contactId) contactIds.add(row.contactId);
+        if (row.visitorId && isVisitorKeyed(row.channel)) {
+          visitorIds.add(row.visitorId);
+        }
+      }
+    }
 
-  const leadMatch = or(
-    contactIds.length > 0 ? inArray(lead.contactId, contactIds) : undefined,
-    conversationIds.length > 0
-      ? inArray(lead.conversationId, conversationIds)
-      : undefined,
-    emails.size > 0
-      ? inArray(sql`lower(${lead.email})`, [...emails])
-      : undefined,
-    phoneDigits.length > 0
-      ? inArray(digitsOf(lead.phone), phoneDigits)
-      : undefined,
-    visitorIds.size > 0
-      ? and(
-          inArray(lead.visitorId, [...visitorIds]),
-          inArray(lead.source, [...VISITOR_KEYED_CHANNELS]),
-        )
-      : undefined,
-  );
-  const leads = leadMatch
-    ? await exec
-        .select({ id: lead.id })
+    const leadMatch = or(
+      contactIds.size > 0
+        ? inArray(lead.contactId, [...contactIds])
+        : undefined,
+      conversationIds.size > 0
+        ? inArray(lead.conversationId, [...conversationIds])
+        : undefined,
+      emails.size > 0
+        ? inArray(sql`lower(${lead.email})`, [...emails])
+        : undefined,
+      phones.size > 0 ? inArray(digitsOf(lead.phone), [...phones]) : undefined,
+      visitorIds.size > 0
+        ? and(
+            inArray(lead.visitorId, [...visitorIds]),
+            inArray(lead.source, [...VISITOR_KEYED_CHANNELS]),
+          )
+        : undefined,
+    );
+    if (leadMatch) {
+      const rows = await exec
+        .select({
+          id: lead.id,
+          contactId: lead.contactId,
+          conversationId: lead.conversationId,
+          email: lead.email,
+          phone: lead.phone,
+          visitorId: lead.visitorId,
+          source: lead.source,
+        })
         .from(lead)
-        .where(and(eq(lead.workspaceId, workspaceId), leadMatch))
-    : [];
+        .where(and(eq(lead.workspaceId, workspaceId), leadMatch));
+      for (const row of rows) {
+        leadIds.add(row.id);
+        if (row.contactId) contactIds.add(row.contactId);
+        if (row.conversationId) conversationIds.add(row.conversationId);
+        if (row.email) emails.add(normalizeSubjectEmail(row.email));
+        addPhone(row.phone);
+        if (row.visitorId && isVisitorKeyed(row.source)) {
+          visitorIds.add(row.visitorId);
+        }
+      }
+    }
+
+    if (size() === before) break;
+  }
+
+  if (options.lock) {
+    if (contactIds.size > 0) {
+      await exec
+        .select({ id: contact.id })
+        .from(contact)
+        .where(
+          and(
+            eq(contact.workspaceId, workspaceId),
+            inArray(contact.id, [...contactIds]),
+          ),
+        )
+        .for("update");
+    }
+    if (conversationIds.size > 0) {
+      await exec
+        .select({ id: conversation.id })
+        .from(conversation)
+        .where(
+          and(
+            eq(conversation.workspaceId, workspaceId),
+            inArray(conversation.id, [...conversationIds]),
+          ),
+        )
+        .for("update");
+    }
+  }
 
   const appointmentMatch = or(
-    contactIds.length > 0
-      ? inArray(appointmentRequest.contactId, contactIds)
+    contactIds.size > 0
+      ? inArray(appointmentRequest.contactId, [...contactIds])
       : undefined,
-    conversationIds.length > 0
-      ? inArray(appointmentRequest.conversationId, conversationIds)
+    conversationIds.size > 0
+      ? inArray(appointmentRequest.conversationId, [...conversationIds])
       : undefined,
   );
   const appointments = appointmentMatch
@@ -319,19 +366,10 @@ export async function resolveSubject(
     : [];
 
   return {
-    contactIds,
-    conversationIds,
-    leadIds: leads.map((row) => row.id),
+    contactIds: [...contactIds],
+    conversationIds: [...conversationIds],
+    leadIds: [...leadIds],
     appointmentIds: appointments.map((row) => row.id),
-  };
-}
-
-function emptyScope(): SubjectScope {
-  return {
-    contactIds: [],
-    conversationIds: [],
-    leadIds: [],
-    appointmentIds: [],
   };
 }
 
@@ -495,9 +533,9 @@ export interface SubjectExport {
   exportedAt: string;
   lookupType: SubjectLookupType;
   counts: SubjectCounts;
-  /** Set when a cap cut the payload: what was left out, and how much. */
-  truncated: { conversations?: number; messages?: number } | null;
-  data: Record<string, unknown[]>;
+  /** Set when a cap cut the payload: rows left out, per section. */
+  truncated: Partial<Record<keyof SubjectCounts, number>> | null;
+  data: Record<string, Record<string, unknown>[]>;
 }
 
 /**
@@ -557,7 +595,8 @@ export async function exportSubject(
               eq(contact.workspaceId, workspaceId),
               inIds(contact.id, scope.contactIds),
             ),
-          ),
+          )
+          .limit(SUBJECT_EXPORT_MAX_ROWS),
         tx
           .select({
             id: conversation.id,
@@ -616,7 +655,8 @@ export async function exportSubject(
               eq(messageAttachment.workspaceId, workspaceId),
               inConversations(messageAttachment.conversationId),
             ),
-          ),
+          )
+          .limit(SUBJECT_EXPORT_MAX_ROWS),
         tx
           .select({
             id: messageFeedback.id,
@@ -632,7 +672,8 @@ export async function exportSubject(
               eq(messageFeedback.workspaceId, workspaceId),
               inConversations(messageFeedback.conversationId),
             ),
-          ),
+          )
+          .limit(SUBJECT_EXPORT_MAX_ROWS),
         tx
           .select({
             id: lead.id,
@@ -656,7 +697,8 @@ export async function exportSubject(
               eq(lead.workspaceId, workspaceId),
               inIds(lead.id, scope.leadIds),
             ),
-          ),
+          )
+          .limit(SUBJECT_EXPORT_MAX_ROWS),
         tx
           .select({
             id: appointmentRequest.id,
@@ -678,7 +720,8 @@ export async function exportSubject(
               eq(appointmentRequest.workspaceId, workspaceId),
               inIds(appointmentRequest.id, scope.appointmentIds),
             ),
-          ),
+          )
+          .limit(SUBJECT_EXPORT_MAX_ROWS),
         tx
           .select({
             id: whatsappOptOut.id,
@@ -696,7 +739,8 @@ export async function exportSubject(
               eq(whatsappOptOut.workspaceId, workspaceId),
               inIds(whatsappOptOut.contactId, scope.contactIds),
             ),
-          ),
+          )
+          .limit(SUBJECT_EXPORT_MAX_ROWS),
         tx
           .select({
             id: notification.id,
@@ -712,7 +756,8 @@ export async function exportSubject(
               eq(notification.workspaceId, workspaceId),
               inIds(notification.resourceRef, notificationRefs(scope)),
             ),
-          ),
+          )
+          .limit(SUBJECT_EXPORT_MAX_ROWS),
         tx
           .select({
             id: toolInvocation.id,
@@ -728,7 +773,8 @@ export async function exportSubject(
               eq(toolInvocation.workspaceId, workspaceId),
               inConversations(toolInvocation.conversationId),
             ),
-          ),
+          )
+          .limit(SUBJECT_EXPORT_MAX_ROWS),
         tx
           .select({
             id: unresolvedInquiry.id,
@@ -742,13 +788,12 @@ export async function exportSubject(
               eq(unresolvedInquiry.workspaceId, workspaceId),
               inConversations(unresolvedInquiry.lastConversationId),
             ),
-          ),
+          )
+          .limit(SUBJECT_EXPORT_MAX_ROWS),
       ]);
 
       return {
         counts,
-        conversationsLeftOut:
-          scope.conversationIds.length - conversationIds.length,
         contacts,
         conversations,
         messages,
@@ -767,13 +812,39 @@ export async function exportSubject(
 
   if (!snapshot) return null;
 
-  const { attachments, conversationsLeftOut, counts, ...rest } = snapshot;
-  const messagesLeftOut = Math.max(0, counts.messages - rest.messages.length);
-  const attachmentManifest = await Promise.all(
-    attachments.map(async ({ storagePath, ...row }) => ({
-      ...row,
-      downloadUrl: await signUrl(storagePath).catch(() => null),
-    })),
+  const { counts, attachments, ...rows } = snapshot;
+  let manifest: Record<string, unknown>[];
+  try {
+    manifest = await Promise.all(
+      attachments.map(async ({ storagePath, ...row }) => ({
+        ...row,
+        downloadUrl: await signUrl(storagePath),
+      })),
+    );
+  } catch {
+    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+      code: "privacy.export_sign_failed",
+      message: "Could not prepare the attachment downloads; try again",
+    });
+  }
+
+  // Personal records first, bulk history last: if the byte budget runs
+  // out, what is cut is named per section, never dropped silently.
+  const { data, truncated } = fitExportToBudget(
+    [
+      ["contacts", rows.contacts],
+      ["leads", rows.leads],
+      ["appointments", rows.appointments],
+      ["whatsappOptOuts", rows.whatsappOptOuts],
+      ["conversations", rows.conversations],
+      ["feedback", rows.feedback],
+      ["notifications", rows.notifications],
+      ["unresolvedInquiries", rows.unresolvedInquiries],
+      ["attachments", manifest],
+      ["messages", rows.messages],
+      ["toolInvocations", rows.toolInvocations],
+    ],
+    counts,
   );
 
   const receiptId = generateId();
@@ -784,9 +855,11 @@ export async function exportSubject(
     action: "privacy.subject_exported",
     resourceType: "data_subject",
     resourceId: receiptId,
-    ipAddress: actor.ipAddress,
-    userAgent: actor.userAgent,
-    diff: { lookupType: lookup.type, counts: { ...counts } },
+    diff: {
+      lookupType: lookup.type,
+      counts: { ...counts },
+      truncated: truncated ? { ...truncated } : null,
+    },
   });
 
   return {
@@ -796,28 +869,47 @@ export async function exportSubject(
     exportedAt: new Date().toISOString(),
     lookupType: lookup.type,
     counts,
-    truncated:
-      conversationsLeftOut > 0 || messagesLeftOut > 0
-        ? {
-            ...(conversationsLeftOut > 0
-              ? { conversations: conversationsLeftOut }
-              : {}),
-            ...(messagesLeftOut > 0 ? { messages: messagesLeftOut } : {}),
-          }
-        : null,
-    data: {
-      contacts: rest.contacts,
-      conversations: rest.conversations,
-      messages: rest.messages,
-      attachments: attachmentManifest,
-      feedback: rest.feedback,
-      leads: rest.leads,
-      appointments: rest.appointments,
-      whatsappOptOuts: rest.whatsappOptOuts,
-      notifications: rest.notifications,
-      toolInvocations: rest.toolInvocations,
-      unresolvedInquiries: rest.unresolvedInquiries,
-    },
+    truncated,
+    data,
+  };
+}
+
+type ExportSection = keyof SubjectCounts;
+
+/**
+ * Keeps whole rows, in order, while the serialized size stays within the
+ * budget. `truncated` names every section that lost rows (to the budget or
+ * to a row cap) with how many, measured against the full counts.
+ */
+export function fitExportToBudget(
+  sections: [ExportSection, Record<string, unknown>[]][],
+  counts: SubjectCounts,
+  budgetBytes: number = SUBJECT_EXPORT_MAX_BYTES,
+): {
+  data: Record<string, Record<string, unknown>[]>;
+  truncated: Partial<Record<ExportSection, number>> | null;
+} {
+  let remaining = budgetBytes;
+  const data: Record<string, Record<string, unknown>[]> = {};
+  const truncated: Partial<Record<ExportSection, number>> = {};
+  for (const [name, sectionRows] of sections) {
+    const kept: Record<string, unknown>[] = [];
+    for (const row of sectionRows) {
+      const bytes = Buffer.byteLength(JSON.stringify(row), "utf8") + 1;
+      if (bytes > remaining) {
+        remaining = 0;
+        break;
+      }
+      remaining -= bytes;
+      kept.push(row);
+    }
+    data[name] = kept;
+    const leftOut = counts[name] - kept.length;
+    if (leftOut > 0) truncated[name] = leftOut;
+  }
+  return {
+    data,
+    truncated: Object.keys(truncated).length > 0 ? truncated : null,
   };
 }
 
@@ -959,8 +1051,6 @@ export async function eraseSubject(
             action: "privacy.subject_erased",
             resourceType: "data_subject",
             resourceId: receiptId,
-            ipAddress: actor.ipAddress,
-            userAgent: actor.userAgent,
             diff: { lookupType: lookup.type, counts: { ...counts } },
           },
           tx,
