@@ -482,6 +482,23 @@ describe("live gateway settles and meters every exit path", () => {
     15_000,
   );
 
+  it.each(["throw", "part", "finish-error", "truncated"] as const)(
+    "errored (%s): the usage write is handed to waitUntil",
+    async (kind) => {
+      const waitUntil = vi.fn<(task: Promise<unknown>) => void>();
+      const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+      const out = await createVercelModelGateway(() =>
+        slowModel(kind),
+      ).streamText(baseInput({ onIncomplete, waitUntil }));
+      await drain(out.toUIMessageStreamResponse());
+      expect(waitUntil).toHaveBeenCalledTimes(1);
+      await waitUntil.mock.calls[0]![0];
+      expect(onIncomplete).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "errored" }),
+      );
+    },
+  );
+
   it("a usage write that never settles does not hold the response open", async () => {
     const out = await createVercelModelGateway(() =>
       slowModel("throw"),

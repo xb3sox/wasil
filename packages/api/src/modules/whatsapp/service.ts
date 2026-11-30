@@ -652,6 +652,9 @@ export async function runAiTurnForStoredMessage(
     .limit(1);
   if (!foundAgent) return;
 
+  // Work that outlives the stream (an incomplete generation's usage write)
+  // stays inside this turn's lifetime.
+  const pending: Array<Promise<unknown>> = [];
   const res = await executeGroundedChatTurn({
     foundAgent,
     workspaceId: conn.workspaceId,
@@ -660,9 +663,16 @@ export async function runAiTurnForStoredMessage(
     conversationId: stored.conversationId,
     recordedVisitorMessage: stored.recorded,
     messages: [{ role: "user", content: stored.aiText }],
+    waitUntil: (task) => {
+      pending.push(task);
+    },
   });
-  // The reply is persisted when the stream completes; nothing is sent here.
-  await res.text();
+  try {
+    // The reply is persisted when the stream completes; nothing is sent here.
+    await res.text();
+  } finally {
+    await Promise.allSettled(pending);
+  }
 }
 
 // ---------------------------------------------------------------------------
