@@ -340,6 +340,66 @@ describe("validateProductionConfig", () => {
     });
   });
 
+  describe("model prices (issue #228)", () => {
+    it("rejects a live chat or utility model without a price, naming settings only", () => {
+      const issues = validateProductionConfig(
+        withValue({
+          AI_CHAT_MODEL: "private-model-name-1",
+          AI_UTILITY_MODEL: "private-model-name-2",
+        }),
+      );
+      expect(issues.map((i) => i.name)).toEqual(["AI_MODEL_PRICES"]);
+      expect(issues[0]!.problem).toContain("AI_CHAT_MODEL");
+      expect(issues[0]!.problem).toContain("AI_UTILITY_MODEL");
+      expect(issues[0]!.problem).not.toContain("private-model-name");
+      // A utility model alone (the chat model is priced) is caught too.
+      expect(
+        names(withValue({ AI_UTILITY_MODEL: "private-model-name-2" })),
+      ).toEqual(["AI_MODEL_PRICES"]);
+    });
+
+    it("accepts a built-in or operator-priced model", () => {
+      expect(names(withValue({ AI_CHAT_MODEL: "gpt-4o" }))).toEqual([]);
+      expect(
+        names(
+          withValue({
+            AI_CHAT_MODEL: "qwen3:8b",
+            AI_UTILITY_MODEL: "gpt-4.1-nano",
+            AI_MODEL_PRICES: "qwen3:8b=0.05/0.2",
+          }),
+        ),
+      ).toEqual([]);
+    });
+
+    it("does not ask for a price when chat is offline", () => {
+      expect(
+        names(
+          withValue({ AI_CHAT_PROVIDER: "offline", AI_CHAT_MODEL: "qwen3:8b" }),
+        ),
+      ).toEqual([]);
+    });
+
+    it("fails the production boot", () => {
+      expect(() =>
+        assertProductionConfig(withValue({ AI_CHAT_MODEL: "qwen3:8b" })),
+      ).toThrow(/AI_MODEL_PRICES: must price the model in AI_CHAT_MODEL/);
+    });
+
+    it("rejects malformed prices", () => {
+      for (const raw of [
+        "qwen3:8b",
+        "qwen3:8b=0.05",
+        "=1/2",
+        "m=a/b",
+        "m=1/2/3",
+      ]) {
+        expect(names(withValue({ AI_MODEL_PRICES: raw }))).toEqual([
+          "AI_MODEL_PRICES",
+        ]);
+      }
+    });
+  });
+
   describe("billing provider groups", () => {
     const moyasar = {
       MOYASAR_SECRET_KEY: "sk_live_abc123",
@@ -510,6 +570,9 @@ describe("parity with the env presets", () => {
       "AI_CHAT_PROVIDER",
       "AI_EMBEDDING_PROVIDER",
       "AI_BASE_URL",
+      "AI_CHAT_MODEL",
+      "AI_UTILITY_MODEL",
+      "AI_MODEL_PRICES",
       "STRIPE_SECRET_KEY",
       "STRIPE_WEBHOOK_SECRET",
       "WHATSAPP_SIMULATOR_ENABLED",

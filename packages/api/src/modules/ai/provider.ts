@@ -4,7 +4,11 @@ import { HttpStatusCode, NodeEnv } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { env } from "../../env";
-import { builtInModelPrice, DEFAULT_CHAT_MODEL, parseModelPrices } from "./pricing";
+import {
+  builtInModelPrice,
+  DEFAULT_CHAT_MODEL,
+  parseModelPrices,
+} from "./pricing";
 
 import type { ModelPrice } from "./pricing";
 import type { EmbeddingModel, LanguageModel } from "ai";
