@@ -614,6 +614,8 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
         method: "POST",
         headers: {
           "content-type": "application/json",
+          // The default locale is Arabic; this assertion checks the English copy.
+          "accept-language": "en",
           origin: "https://app.customer.example.com",
           "x-visitor-token": offlineToken,
         },
