@@ -112,22 +112,35 @@ export function estimateTokens(text: string): number {
 
 /**
  * Passes `stream` through, reporting a read error (`onError`) or a consumer
- * cancel (`onCancel`). A normal end reports nothing.
+ * cancel (`onCancel`). The stream ends (closes or errors) only after
+ * `beforeEnd` settles, so a consumer that reads to the end also waits for
+ * pending usage writes.
  */
 function watchStream<T>(
   stream: ReadableStream<T>,
-  handlers: { onError: () => void; onCancel: () => void },
+  handlers: {
+    onError: () => void;
+    onCancel: () => void;
+    beforeEnd: () => Promise<void>;
+  },
 ): ReadableStream<T> {
   const reader = stream.getReader();
   return new ReadableStream<T>({
     async pull(controller) {
+      let result: ReadableStreamReadResult<T>;
       try {
-        const { done, value } = await reader.read();
-        if (done) controller.close();
-        else controller.enqueue(value);
+        result = await reader.read();
       } catch (error) {
         handlers.onError();
+        await handlers.beforeEnd();
         controller.error(error);
+        return;
+      }
+      if (result.done) {
+        await handlers.beforeEnd();
+        controller.close();
+      } else {
+        controller.enqueue(result.value);
       }
     },
     async cancel(reason) {
@@ -336,11 +349,16 @@ export function createVercelModelGateway(
           });
         }
       };
+      // The usage write of an aborted / errored generation. Projections end
+      // only after it (consumers reading to the end keep it alive); a
+      // disconnected visitor's is handed to the runtime's waitUntil.
+      let incompleteWrite: Promise<void> = Promise.resolve();
       const settleIncomplete = (status: "aborted" | "errored") => {
-        const task = settle(status).catch((error: unknown) => {
+        if (settled) return;
+        incompleteWrite = settle(status).catch((error: unknown) => {
           logger.error({ error, status }, "Recording incomplete usage failed");
         });
-        input.waitUntil?.(task);
+        input.waitUntil?.(incompleteWrite);
       };
 
       const result = streamText({
@@ -388,6 +406,7 @@ export function createVercelModelGateway(
       const watch = <T>(stream: ReadableStream<T>) =>
         watchStream(stream, {
           onError: () => settleIncomplete("errored"),
+          beforeEnd: () => incompleteWrite,
           onCancel: () => {
             cancelled.abort();
             settleIncomplete("aborted");

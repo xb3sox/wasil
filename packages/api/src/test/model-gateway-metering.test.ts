@@ -356,6 +356,26 @@ describe("live gateway settles and meters every exit path", () => {
     },
   );
 
+  it.each(["throw", "part"] as const)(
+    "provider failure (%s): reading to the end waits for the usage write",
+    async (fail) => {
+      let written = false;
+      const out = await createVercelModelGateway(() =>
+        slowModel(fail),
+      ).streamText(
+        baseInput({
+          onIncomplete: async () => {
+            await new Promise((r) => setTimeout(r, 200));
+            written = true;
+          },
+        }),
+      );
+      // A consumer like the WhatsApp turn: the body's end bounds its work.
+      await drain(out.toUIMessageStreamResponse());
+      expect(written).toBe(true);
+    },
+  );
+
   it("a failing onFinish still settles getMetrics", async () => {
     const out = await createVercelModelGateway(() => slowModel()).streamText(
       baseInput({
