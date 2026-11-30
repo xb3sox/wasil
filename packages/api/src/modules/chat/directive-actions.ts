@@ -197,10 +197,11 @@ function contradictsVisitor(
     const hour = (Number(h) % 12) + (half!.toLowerCase() === "p" ? 12 : 0);
     return iso.hour !== hour || iso.minute !== Number(m ?? 0);
   }
-  // "17:30" is exact; "5:30" may be morning or afternoon.
+  // "17:30" and "00:30" are exact; "5:30" may be morning or afternoon.
   const h = Number(clock[0]![1]);
   const m = Number(clock[0]![2]);
-  const hourMatches = iso.hour === h || (h < 12 && iso.hour === h + 12);
+  const hourMatches =
+    iso.hour === h || (h >= 1 && h < 12 && iso.hour === h + 12);
   return !hourMatches || iso.minute !== m;
 }
 

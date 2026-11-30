@@ -208,6 +208,10 @@ describe("Issue #201: appointment grounding", () => {
       iso("2026-12-01T17:00:00+03:00", "Can I come today at 17:30?"),
     ).toBeNull();
     expect(iso("2026-12-02T17:30:00+03:00", "tomorrow at 5:30")).not.toBeNull();
+    expect(
+      iso("2026-12-02T00:30:00+03:00", "tomorrow at 00:30"),
+    ).not.toBeNull();
+    expect(iso("2026-12-02T12:30:00+03:00", "tomorrow at 00:30")).toBeNull();
     // Two clock times named: not checked.
     expect(
       iso(
