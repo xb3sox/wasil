@@ -27,6 +27,8 @@ export const preset = {
     AI_EMBEDDING_PROVIDER: z.enum(["openai", "offline"]).optional(),
     AI_EMBEDDING_MODEL: z.string().trim().min(1).optional(),
     AI_EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().optional(),
+    // "model=input/output,..." USD per 1M tokens (issue #228).
+    AI_MODEL_PRICES: z.string().trim().min(1).optional(),
     URL: z.string().url().optional(),
     CHATWOOT_WEBHOOK_SECRET: z.string().optional(),
     CHATWOOT_BASE_URL: z.string().url().optional(),

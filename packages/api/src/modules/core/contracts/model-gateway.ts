@@ -62,8 +62,15 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
    * stream's usage write runs after the response has ended.
    */
   waitUntil?: (task: Promise<unknown>) => void;
+  /**
+   * What the visitor reads when the model stops responding and the turn
+   * deadline ends it (issue #229), in the turn's language.
+   */
+  timeoutMessage?: string;
   onIncomplete?: (usage: {
     status: "aborted" | "errored";
+    /** The turn deadline ended it (status is then errored). */
+    timedOut?: boolean;
     promptTokens: number;
     completionTokens: number;
     durationMs: number;

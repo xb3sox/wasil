@@ -4,8 +4,12 @@ import { HttpStatusCode, NodeEnv } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { env } from "../../env";
+import { builtInModelPrice, DEFAULT_CHAT_MODEL, parseModelPrices } from "./pricing";
 
+import type { ModelPrice } from "./pricing";
 import type { EmbeddingModel, LanguageModel } from "ai";
+
+export { DEFAULT_CHAT_MODEL } from "./pricing";
 
 /**
  * The one place that knows which model provider the platform talks to.
@@ -21,7 +25,6 @@ import type { EmbeddingModel, LanguageModel } from "ai";
 export type AiProviderMode = "openai" | "offline" | "unconfigured";
 
 export const OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1";
-export const DEFAULT_CHAT_MODEL = "gpt-4o-mini";
 export const DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";
 /** `document_chunk.embedding` is `vector(1536)`; changing it is a data migration. */
 export const STORED_EMBEDDING_DIMENSIONS = 1536;
@@ -43,6 +46,7 @@ export interface AiEnvInput {
   AI_EMBEDDING_PROVIDER?: string;
   AI_EMBEDDING_MODEL?: string;
   AI_EMBEDDING_DIMENSIONS?: string | number;
+  AI_MODEL_PRICES?: string;
 }
 
 export interface AiConfig {
@@ -58,6 +62,11 @@ export interface AiConfig {
   embeddingProvider: AiProviderMode;
   embeddingModel: string;
   embeddingDimensions: number;
+  production: boolean;
+  /** Operator prices (AI_MODEL_PRICES); they win over the built-in table. */
+  modelPrices: ReadonlyMap<string, ModelPrice>;
+  /** AI_MODEL_PRICES is set but malformed. */
+  modelPricesInvalid: boolean;
 }
 
 const trimmed = (value: string | undefined) => {
@@ -90,6 +99,7 @@ export function resolveAiConfig(source: AiEnvInput): AiConfig {
     rawDims === undefined || String(rawDims).trim() === ""
       ? STORED_EMBEDDING_DIMENSIONS
       : Number(rawDims);
+  const modelPrices = parseModelPrices(source.AI_MODEL_PRICES);
   return {
     baseURL,
     compatibleEndpoint: baseURL !== OPENAI_DEFAULT_BASE_URL,
@@ -106,12 +116,20 @@ export function resolveAiConfig(source: AiEnvInput): AiConfig {
     embeddingModel:
       trimmed(source.AI_EMBEDDING_MODEL) ?? DEFAULT_EMBEDDING_MODEL,
     embeddingDimensions,
+    production,
+    modelPrices: modelPrices ?? new Map(),
+    modelPricesInvalid: modelPrices === null,
   };
 }
 
 /** Contradictions that must stop the process before any request is served. */
 export function validateAiConfig(config: AiConfig): string[] {
   const errors: string[] = [];
+  if (config.modelPricesInvalid) {
+    errors.push(
+      "AI_MODEL_PRICES must be comma-separated model=input/output entries (USD per 1M tokens).",
+    );
+  }
   if (config.chatProvider === "openai" && !config.apiKey) {
     errors.push(
       "AI_CHAT_PROVIDER=openai needs OPENAI_API_KEY (any non-empty value for a local OpenAI-compatible server).",
@@ -220,7 +238,21 @@ export function resolveChatModel(
   if (config.chatModelPinned || config.compatibleEndpoint || !storedModel) {
     return config.chatModel;
   }
+  // Production never meters a turn at cost 0 (issue #228): a stored model
+  // without a price gives way to the platform model, whose price the
+  // startup guard checked.
+  if (config.production && !modelPrice(storedModel, config)) {
+    return config.chatModel;
+  }
   return storedModel;
+}
+
+/** A model's price: the operator's (AI_MODEL_PRICES) first, else built in. */
+export function modelPrice(
+  model: string,
+  config: AiConfig = aiConfig,
+): ModelPrice | undefined {
+  return config.modelPrices.get(model) ?? builtInModelPrice(model);
 }
 
 export const isChatLive = (config: AiConfig = aiConfig) =>

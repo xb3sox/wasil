@@ -11,6 +11,7 @@ import {
   aiConfig,
   assertChatConfigured,
   isChatLive,
+  modelPrice,
   resolveLanguageModel,
 } from "../ai/provider";
 import {
@@ -34,21 +35,16 @@ import type {
   LanguageModel,
   StreamTextTransform,
   ToolSet,
+  UIMessageChunk,
 } from "ai";
 
-const MODEL_PRICING_PER_1M: Record<
-  string,
-  { inputUsd: number; outputUsd: number }
-> = {
-  "gpt-4o-mini": { inputUsd: 0.15, outputUsd: 0.6 },
-  "gpt-4.1-nano": { inputUsd: 0.1, outputUsd: 0.4 },
-  "gpt-4o": { inputUsd: 2.5, outputUsd: 10.0 },
-  "deterministic-test": { inputUsd: 0.15, outputUsd: 0.6 },
-};
-
-/** Whether a model has a known price; unknown models are metered at cost 0. */
+/**
+ * Whether a model has a price (AI_MODEL_PRICES, else built in). Unknown
+ * models are metered at cost 0; production refuses to start with one
+ * configured (issue #228).
+ */
 export function isPricedModel(model: string): boolean {
-  return Object.hasOwn(MODEL_PRICING_PER_1M, model);
+  return modelPrice(model) !== undefined;
 }
 
 const warnedUnpricedModels = new Set<string>();
@@ -97,9 +93,7 @@ export function calculateModelCostUsd(
   promptTokens: number,
   completionTokens: number,
 ): number {
-  const pricing = isPricedModel(model)
-    ? MODEL_PRICING_PER_1M[model]
-    : undefined;
+  const pricing = modelPrice(model);
   if (!pricing) {
     // Tokens are still recorded by the caller; no price is guessed.
     warnUnpriced(model);
@@ -175,13 +169,33 @@ export function keepAlive(
 export const ABORT_DRAIN_MS = 1000;
 
 /**
+ * Turn deadline (issue #229): a provider that goes silent this long (before
+ * the first chunk or between two) ends the turn as errored, even with the
+ * visitor still connected. Generous: first tokens of a long prompt can be
+ * slow.
+ */
+export const TURN_IDLE_TIMEOUT_MS = 45_000;
+/** The longest a whole generation may stream, however steadily (#229). */
+export const TURN_TOTAL_TIMEOUT_MS = 180_000;
+
+export interface TurnDeadline {
+  idleMs: number;
+  totalMs: number;
+}
+
+/** Fallback for callers that pass no localized `timeoutMessage`. */
+export const TURN_TIMEOUT_MESSAGE =
+  "The assistant took too long to reply. Please send your message again.";
+
+/**
  * Re-exposes `stream` with the turn's outcome independent of the consumer.
  *
  * Pump (one loop, started with the wrapper), a small state machine:
  * - `running`: reads the provider (each read raced against the turn's
  *   abort `signal`) and queues every chunk. End -> `terminal` (done; the
  *   SDK's onFinish settles it); a thrown read -> `onError`, `terminal`
- *   (error); abort -> `onAbort` (settled once, right away) and `draining`.
+ *   (error); abort -> `onAbort` (settled once, right away; a chunk it
+ *   returns, the deadline's error frame, is queued) and `draining`.
  * - `draining`: keeps queueing what the provider still sends (the SDK's
  *   abort and [DONE] frames) until it closes, or cuts it off after
  *   ABORT_DRAIN_MS -> `terminal` (done).
@@ -199,7 +213,7 @@ function pumpStream<T>(
   stream: ReadableStream<T>,
   handlers: {
     onError: () => void;
-    onAbort: () => void;
+    onAbort: () => T | undefined;
     onCancel: () => void;
     beforeEnd: () => Promise<void>;
   },
@@ -256,7 +270,11 @@ function pumpStream<T>(
         return;
       }
       if (next === "aborted") {
-        handlers.onAbort();
+        const frame = handlers.onAbort();
+        if (frame !== undefined && output !== "cancelled") {
+          queue.push(frame);
+          notify();
+        }
         phase = "draining";
         cutoff = new Promise((resolve) => {
           cutoffTimer = setTimeout(() => resolve("cutoff"), ABORT_DRAIN_MS);
@@ -443,9 +461,20 @@ export function createDirectiveStreamTransform(
   };
 }
 
+/** One UI message stream chunk as the SSE frame the SDK writes. */
+function sseFrame(chunk: UIMessageChunk): Uint8Array {
+  return new TextEncoder().encode(`data: ${JSON.stringify(chunk)}
+
+`);
+}
+
 export function createVercelModelGateway(
   resolveModel: (modelName: string) => LanguageModel = (name) =>
     resolveLanguageModel(name),
+  deadline: TurnDeadline = {
+    idleMs: TURN_IDLE_TIMEOUT_MS,
+    totalMs: TURN_TOTAL_TIMEOUT_MS,
+  },
 ): IModelGateway {
   const calculateCost: IModelGateway["calculateCost"] = (
     model,
@@ -480,6 +509,25 @@ export function createVercelModelGateway(
       const abortSignal = input.abortSignal
         ? AbortSignal.any([input.abortSignal, cancelled.signal])
         : cancelled.signal;
+      // Turn deadline (#229): it aborts the same signal, so the abort path
+      // ends the turn, but the outcome is errored, not aborted.
+      let timedOut = false;
+      const expire = () => {
+        if (abortSignal.aborted) return;
+        timedOut = true;
+        logger.warn(
+          { model: parsed.model, ...deadline },
+          "Chat generation hit the turn deadline",
+        );
+        cancelled.abort();
+      };
+      let idleTimer: ReturnType<typeof setTimeout> | undefined;
+      let totalTimer: ReturnType<typeof setTimeout> | undefined;
+      const stopDeadline = () => {
+        clearTimeout(idleTimer);
+        clearTimeout(totalTimer);
+      };
+      const abortStatus = () => (timedOut ? "errored" : "aborted");
 
       // Every exit path (finish, abort, error, broken stream) settles once:
       // getMetrics() resolves (before the caller's callback, so a slow or
@@ -491,6 +539,7 @@ export function createVercelModelGateway(
       ) => {
         if (settled) return;
         settled = true;
+        stopDeadline();
         const durationMs = Date.now() - start;
         const promptTokens =
           usage?.promptTokens ??
@@ -525,6 +574,7 @@ export function createVercelModelGateway(
         } else {
           await input.onIncomplete?.({
             status,
+            ...(timedOut ? { timedOut } : {}),
             promptTokens,
             completionTokens,
             durationMs,
@@ -571,6 +621,11 @@ export function createVercelModelGateway(
           },
         ),
         onChunk: () => {
+          // Any provider part restarts the idle bound.
+          if (!settled) {
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(expire, deadline.idleMs);
+          }
           if (firstChunkMs === undefined) {
             firstChunkMs = Math.max(1, Date.now() - start);
           }
@@ -598,7 +653,7 @@ export function createVercelModelGateway(
           await settle("completed", reported);
         },
         onAbort: () => {
-          void settleIncomplete("aborted");
+          void settleIncomplete(abortStatus());
         },
         // An error part; onFinish may follow, but the turn is settled here.
         onError: ({ error }) => {
@@ -608,14 +663,21 @@ export function createVercelModelGateway(
         },
       });
 
+      idleTimer = setTimeout(expire, deadline.idleMs);
+      totalTimer = setTimeout(expire, deadline.totalMs);
+
       // A provider stream that throws reaches neither onError nor onFinish,
       // and a cancelled body reaches nothing: pump the outgoing streams.
-      const watch = <T>(stream: ReadableStream<T>) =>
+      // `timeoutFrame`: what a projection tells the visitor on the deadline.
+      const watch = <T>(stream: ReadableStream<T>, timeoutFrame?: () => T) =>
         pumpStream(
           stream,
           {
             onError: () => void settleIncomplete("errored"),
-            onAbort: () => void settleIncomplete("aborted"),
+            onAbort: () => {
+              void settleIncomplete(abortStatus());
+              return timedOut ? timeoutFrame?.() : undefined;
+            },
             beforeEnd: () => incompleteWrite,
             // The consumer left: abort the turn (the pump settles it).
             onCancel: () => cancelled.abort(),
@@ -626,7 +688,14 @@ export function createVercelModelGateway(
       return {
         toUIMessageStreamResponse: () => {
           const res = result.toUIMessageStreamResponse();
-          return new Response(res.body ? watch(res.body) : null, {
+          // useChat shows an error frame's text; the widget shows its own
+          // error copy for it.
+          const timeoutFrame = () =>
+            sseFrame({
+              type: "error",
+              errorText: input.timeoutMessage ?? TURN_TIMEOUT_MESSAGE,
+            });
+          return new Response(res.body ? watch(res.body, timeoutFrame) : null, {
             status: res.status,
             statusText: res.statusText,
             headers: res.headers,

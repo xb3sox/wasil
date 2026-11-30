@@ -225,6 +225,21 @@ async function directiveAcknowledgements(
   };
 }
 
+/**
+ * What the visitor reads when the model stops responding (issue #229), by
+ * the same language rule as the directive acknowledgements.
+ */
+async function turnTimeoutText(
+  agentLanguage: string | undefined,
+  requestLocale: string | undefined,
+): Promise<string> {
+  const { t } = await getTranslation({
+    locale: agentLanguage ?? requestLocale,
+    ns: "common",
+  });
+  return t("chatTurn.timedOut");
+}
+
 /** Reply while a human owns the conversation: no model, same stream contract. */
 async function createHumanHandledResponse(input: {
   conversationId: string;
@@ -1386,6 +1401,10 @@ export async function executeGroundedChatTurn(input: {
 
   const modelName = resolveChatModel(activeVersion?.modelName);
   const gateway = createDefaultModelGateway();
+  const timeoutMessage = await turnTimeoutText(
+    input.foundAgent.branding?.language,
+    input.locale,
+  );
   const visionSummaries = matchedAttachments
     .filter(
       (att) =>
@@ -1436,6 +1455,7 @@ export async function executeGroundedChatTurn(input: {
       ],
       abortSignal: generationSignal,
       waitUntil: input.waitUntil,
+      timeoutMessage,
       resolveReply,
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's
@@ -1448,6 +1468,7 @@ export async function executeGroundedChatTurn(input: {
       // acted on, but the tokens the provider processed are metered.
       onIncomplete: async ({
         status,
+        timedOut,
         promptTokens,
         completionTokens,
         durationMs,
@@ -1475,9 +1496,24 @@ export async function executeGroundedChatTurn(input: {
           model: modelName,
           tokenCount: { prompt: promptTokens, completion: completionTokens },
           input: { query: latestUserMessage.content },
-          output: { status, estimatedCostUsd, estimatedUsage: true },
+          output: { status, timedOut, estimatedCostUsd, estimatedUsage: true },
           durationMs,
         });
+        // WhatsApp has no stream to carry the timeout notice: send it.
+        if (timedOut && input.channel === "whatsapp") {
+          await withAiTurnGuard(aiTurn, async (tx) => {
+            const [saved] = await tx
+              .insert(message)
+              .values({
+                conversationId: convId,
+                senderType: "agent",
+                content: timeoutMessage,
+                deliveryStatus: agentReplyDelivery,
+              })
+              .returning({ id: message.id });
+            await queueChannelReply(tx, input, saved?.id);
+          });
+        }
       },
       onFinish: async ({
         text,

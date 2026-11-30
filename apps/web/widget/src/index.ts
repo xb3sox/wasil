@@ -761,6 +761,9 @@ function boot() {
         updateBanner();
 
         let broken = false;
+        // The server reported a failed turn (provider error, turn deadline):
+        // not a dropped connection.
+        let failed = false;
         let complete = false;
         let frame = 0;
         const parse = createSseParser((event) => {
@@ -774,6 +777,7 @@ function boot() {
             });
           } else if (event.type === "error") {
             broken = true;
+            failed = true;
           } else if (event.type === "done") {
             complete = true;
           }
@@ -803,7 +807,7 @@ function boot() {
         const others = added.filter((m) => m.role === "human" && m !== done);
         if (!done) {
           // No stored answer to this turn: offer to send it again.
-          fail("network");
+          fail(failed ? "generic" : "network");
         }
         announce(done ? [done, ...others] : others);
         schedulePoll(true);
