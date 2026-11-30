@@ -122,26 +122,20 @@ const COMPLETED_FINISH_REASONS: ReadonlySet<FinishReason> =
 
 /**
  * The one decision on how a generation ended (issue #38). It is
- * `completed` only without any error part, with a normal finish reason and
- * with the provider's usage; anything else (error part, reason error /
- * other, a stream that ended without usage) is `errored`. Directive
- * acknowledgement, directive side effects, reply storage and the cost
- * status all follow it.
+ * `completed` only without any error part and with a normal finish reason;
+ * anything else (error part, reason error / other, a stream that ended
+ * without a finish) is `errored`. Directive acknowledgement, directive side
+ * effects, reply storage and the cost status all follow it. Whether the
+ * provider reported usage does not matter (many OpenAI-compatible
+ * endpoints stream without it): missing usage is estimated.
  */
 export function generationOutcome(input: {
   failed: boolean;
   finishReason?: FinishReason;
-  usage?: { inputTokens?: number; outputTokens?: number };
 }): "completed" | "errored" {
   if (input.failed) return "errored";
   if (!input.finishReason || !COMPLETED_FINISH_REASONS.has(input.finishReason))
     return "errored";
-  if (
-    input.usage?.inputTokens === undefined ||
-    input.usage.outputTokens === undefined
-  ) {
-    return "errored";
-  }
   return "completed";
 }
 
@@ -298,7 +292,6 @@ export function createDirectiveStreamTransform(
           const outcome = generationOutcome({
             failed: failure.failed,
             finishReason: part.finishReason,
-            usage: part.type === "finish-step" ? part.usage : part.totalUsage,
           });
           if (outcome !== "completed") {
             held = "";
@@ -471,15 +464,12 @@ export function createVercelModelGateway(
             promptTokens: usage.inputTokens,
             completionTokens: usage.outputTokens,
           };
-          // Not completed (error part, reason error / other, no usage):
-          // metered as errored (missing usage estimated); the output is
-          // never stored or acted on.
+          // Not completed (error part, reason error / other): metered as
+          // errored; the output is never stored or acted on. Either way,
+          // usage the provider did not report is estimated.
           if (
-            generationOutcome({
-              failed: failure.failed,
-              finishReason,
-              usage,
-            }) !== "completed"
+            generationOutcome({ failed: failure.failed, finishReason }) !==
+            "completed"
           ) {
             // Never awaited here: the SDK would hold the stream open on it.
             // The wrapper bounds the wait (METERING_WAIT_MS); waitUntil
