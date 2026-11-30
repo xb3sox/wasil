@@ -3,16 +3,18 @@ import { expect, test } from "@playwright/test";
 import {
   classifyErrors,
   isAbortFailure,
+  watchPageHealth,
+  type NavigationLog,
   type RecordedRequest,
 } from "../helpers/page-health";
 
-// Pure checks of the page-health guard's classification; no browser.
+// Checks of the page-health guard's classification.
 
 const ORIGIN = "http://localhost:3000";
 const LIST = `${ORIGIN}/api/auth/organization/list`;
 const MEMBERS = `${ORIGIN}/api/auth/organization/list-members?organizationId=o1&filterField=userId&filterValue=u1&filterOperator=eq`;
 
-// Verbatim shape from Safari CI (runs 46329980457, 46337754075): WebKit logs
+// Verbatim shape from Safari CI (runs 46329980457, 46340678551): WebKit logs
 // "Fetch API cannot load http://… due to access control checks." and
 // Playwright splits it into name "Fetch API cannot load http" and message
 // "/localhost:3000/…".
@@ -31,12 +33,27 @@ const request = (
   frameId: "frame-1",
   startedAt: 1_000,
   outcome,
-  endedAt: outcome === "pending" ? null : 1_400,
+  endedAt: outcome === "failed" || outcome === "finished" ? 1_400 : null,
   errorText,
   ...overrides,
 });
 
-const navigationAt = (at: number, frameId = "frame-1") => ({ frameId, at });
+const navigation = (
+  starts: number[],
+  mainFrameCommits: number[] = [],
+  frameId = "frame-1",
+): NavigationLog => ({
+  starts: starts.map((at) => ({ frameId, at })),
+  mainFrameCommits,
+  mainFrameId: "frame-1",
+});
+
+const classify = (
+  errors: Parameters<typeof classifyErrors>[0],
+  requests: RecordedRequest[],
+  log: NavigationLog,
+  browserName = "webkit",
+) => classifyErrors(errors, requests, log, browserName);
 
 test.describe("page-health classification", () => {
   test("abort error texts: Chromium, Firefox, WebKit", () => {
@@ -53,127 +70,148 @@ test.describe("page-health classification", () => {
   });
 
   test("ignores a WebKit load error for a fetch cancelled by the test's navigation", () => {
-    const { reported, ignored } = classifyErrors(
+    const { reported, ignored } = classify(
       [webkitLoadError(LIST)],
       [request(LIST, "failed", "Load request cancelled")],
-      [navigationAt(1_200)],
+      navigation([1_200]),
     );
     expect(reported).toEqual([]);
-    expect(ignored).toHaveLength(1);
-    expect(ignored[0]).toContain("navigation in flight: yes");
+    expect(ignored[0]).toContain("cancelled by navigation: yes");
   });
 
-  test("ignores it when WebKit sent no requestfailed for the cancelled fetch", () => {
-    const { reported } = classifyErrors(
-      [webkitLoadError(MEMBERS)],
-      [request(MEMBERS, "pending")],
-      [navigationAt(1_300)],
-    );
-    expect(reported).toEqual([]);
-  });
-
-  test("tolerates the navigation event arriving just after the failure", () => {
-    const { reported } = classifyErrors(
+  test("tolerates the navigation event arriving just after the cancellation", () => {
+    const { reported } = classify(
       [webkitLoadError(MEMBERS)],
       [request(MEMBERS, "failed", "Load request cancelled")],
-      [navigationAt(1_900)],
+      navigation([1_900]),
     );
     expect(reported).toEqual([]);
-  });
-
-  test("reports a real CORS or credential failure with the same wording", () => {
-    // WebKit's CORS error text below is an unverified example; any text
-    // that is not a cancellation must be reported, navigation or not.
-    const { reported, ignored } = classifyErrors(
-      [webkitLoadError(LIST)],
-      [
-        request(
-          LIST,
-          "failed",
-          `Origin ${ORIGIN} is not allowed by Access-Control-Allow-Origin. Status code: 200`,
-        ),
-        request(LIST, "pending", "", { startedAt: 1_100 }),
-      ],
-      [navigationAt(1_200)],
-    );
-    expect(ignored).toEqual([]);
-    expect(reported).toHaveLength(1);
-    expect(reported[0]).toContain("failed: Origin");
-  });
-
-  test("reports a cancelled or unfinished request when no navigation of its frame was in flight", () => {
-    for (const outcome of ["failed", "pending"] as const) {
-      const entry = request(
-        LIST,
-        outcome,
-        outcome === "failed" ? "Load request cancelled" : "",
-      );
-      // Navigation before the request started.
-      expect(
-        classifyErrors([webkitLoadError(LIST)], [entry], [navigationAt(500)])
-          .reported,
-      ).toHaveLength(1);
-      // Another frame navigated.
-      expect(
-        classifyErrors(
-          [webkitLoadError(LIST)],
-          [entry],
-          [navigationAt(1_200, "frame-2")],
-        ).reported,
-      ).toHaveLength(1);
-      // Navigation long after the request ended / the error.
-      expect(
-        classifyErrors([webkitLoadError(LIST)], [entry], [navigationAt(10_000)])
-          .reported,
-      ).toHaveLength(1);
-    }
-  });
-
-  test("does not excuse a request that got a response around the error", () => {
-    for (const endedAt of [1_400, 1_600]) {
-      const { reported } = classifyErrors(
-        [webkitLoadError(LIST)],
-        [request(LIST, "finished", "", { endedAt })],
-        [navigationAt(1_200)],
-      );
-      expect(reported).toHaveLength(1);
-    }
   });
 
   test("ignores a fetch WebKit refused while the page was navigating away", () => {
     // Safari CI run 46340678551: no request for the URL reached the network;
-    // the main frame started navigating 535 ms before the error. Earlier
-    // completed requests and later ones for the same URL do not count.
-    const { reported, ignored } = classifyErrors(
+    // the main frame started navigating 535 ms before the error and had not
+    // committed. Earlier completed and later requests for the URL don't count.
+    const { reported, ignored } = classify(
       [webkitLoadError(MEMBERS, 10_000)],
       [
         request(MEMBERS, "finished", "", { startedAt: 1_000, endedAt: 1_200 }),
         request(MEMBERS, "failed", "net::ERR_FAILED", { startedAt: 10_700 }),
       ],
-      [navigationAt(9_465)],
+      navigation([9_465], [10_050]),
     );
     expect(reported).toEqual([]);
     expect(ignored[0]).toContain(
-      "no request recorded; main-frame navigation just before: yes",
+      "no request recorded; page navigating away: yes",
     );
   });
 
-  test("reports a load error with no request and no navigation around it", () => {
-    for (const navigations of [
-      [],
-      [navigationAt(1_200, "frame-2")],
-      [navigationAt(10_000)],
+  test("ignores an unanswered request while the page was navigating away", () => {
+    const { reported } = classify(
+      [webkitLoadError(LIST)],
+      [request(LIST, "pending")],
+      navigation([1_200]),
+    );
+    expect(reported).toEqual([]);
+  });
+
+  test("reports a failure from the new document after the navigation committed", () => {
+    for (const requests of [[], [request(LIST, "pending")]]) {
+      const { reported } = classify(
+        [webkitLoadError(LIST, 3_000)],
+        requests,
+        navigation([1_200], [1_800]),
+      );
+      expect(reported).toHaveLength(1);
+      expect(reported[0]).toContain("page navigating away: no");
+    }
+  });
+
+  test("reports a real CORS or credential failure with the same wording", () => {
+    // A failure text that is not a cancellation, or a response, means the
+    // request reached the server: report it even while navigating. (WebKit's
+    // CORS error text below is an unverified example.)
+    for (const real of [
+      request(
+        LIST,
+        "failed",
+        `Origin ${ORIGIN} is not allowed by Access-Control-Allow-Origin. Status code: 200`,
+      ),
+      request(LIST, "responded"),
+      request(LIST, "finished", "", { endedAt: 1_450 }),
     ]) {
-      const { reported } = classifyErrors(
+      const { reported, ignored } = classify(
+        [webkitLoadError(LIST)],
+        [real],
+        navigation([1_200]),
+      );
+      expect(ignored).toEqual([]);
+      expect(reported).toHaveLength(1);
+    }
+    // A cancelled request does not hide a real failure of the same URL.
+    const both = classify(
+      [webkitLoadError(LIST)],
+      [
+        request(LIST, "failed", "Load request cancelled"),
+        request(LIST, "failed", "net::ERR_FAILED", { startedAt: 1_100 }),
+      ],
+      navigation([1_200]),
+    );
+    expect(both.reported).toHaveLength(1);
+  });
+
+  test("reports a cancelled request when no navigation of its frame was starting", () => {
+    const cancelled = request(LIST, "failed", "Load request cancelled");
+    for (const log of [
+      navigation([500], [600]), // before the request started
+      navigation([1_200], [], "frame-2"), // another frame
+      navigation([10_000]), // long after it failed
+    ]) {
+      expect(
+        classify([webkitLoadError(LIST)], [cancelled], log).reported,
+      ).toHaveLength(1);
+    }
+  });
+
+  test("reports a load error with no request and no navigation around it", () => {
+    for (const log of [
+      navigation([]),
+      navigation([1_200], [], "frame-2"),
+      navigation([1_600]), // started after the error
+      navigation([-6_000]), // too long before it
+    ]) {
+      const { reported } = classify(
         [webkitLoadError(LIST)],
         // A cancelled list-members request does not explain a failed list
         // request.
         [request(MEMBERS, "failed", "Load request cancelled")],
-        navigations,
+        log,
       );
       expect(reported).toHaveLength(1);
       expect(reported[0]).toContain("no request recorded");
     }
+  });
+
+  test("only WebKit's exact diagnostic can be ignored", () => {
+    const cancelled = [request(LIST, "failed", "Load request cancelled")];
+    for (const browserName of ["chromium", "firefox"]) {
+      expect(
+        classify(
+          [webkitLoadError(LIST)],
+          cancelled,
+          navigation([1_200]),
+          browserName,
+        ).reported,
+      ).toHaveLength(1);
+    }
+    // An uncaught Error with the same words is recorded with its name.
+    const thrown = {
+      text: `pageerror: Error: Fetch API cannot load ${LIST} due to access control checks. (at ${ORIGIN}/en/dashboard)`,
+      at: 1_500,
+    };
+    expect(
+      classify([thrown], cancelled, navigation([1_200])).reported,
+    ).toHaveLength(1);
   });
 
   test("never ignores React or uncaught errors", () => {
@@ -181,11 +219,28 @@ test.describe("page-health classification", () => {
       text: `pageerror: Error: Minified React error #418; visit https://react.dev/errors/418 (at ${ORIGIN}/en/dashboard/x/agents/new)`,
       at: 1_500,
     };
-    const { reported } = classifyErrors(
+    const { reported } = classify(
       [hydration],
       [request(LIST, "failed", "Load request cancelled")],
-      [navigationAt(1_200)],
+      navigation([1_200]),
     );
     expect(reported).toEqual([hydration.text]);
   });
+});
+
+test("watchPageHealth reports an uncaught error that uses the WebKit wording", async ({
+  page,
+}) => {
+  const health = watchPageHealth(page);
+  await page.setContent("<p>page-health</p>");
+  await page.evaluate(() => {
+    setTimeout(() => {
+      throw new Error(
+        "Fetch API cannot load http://localhost:3000/api/x due to access control checks.",
+      );
+    });
+  });
+  await expect.poll(() => health.errors.length).toBe(1);
+  expect(health.errors[0]).toContain("pageerror: Error: Fetch API");
+  expect(health.ignored).toEqual([]);
 });

@@ -22,14 +22,16 @@ export const isAbortFailure = (errorText: string) =>
   errorText.toLowerCase().includes("cancelled");
 
 /**
- * WebKit reports a failed fetch/XHR as a page error that names the URL:
- * "Fetch API cannot load http://host/path due to access control checks."
- * (Playwright splits it at the first ":", so the message part starts at
- * "/host/path"). WebKit uses that wording both for a real CORS or credential
- * failure and for a request it cancelled because the page navigated.
+ * WebKit's load-failure diagnostic, as the guard records it: "Fetch API
+ * cannot load http://host/path due to access control checks." arrives as a
+ * page error that Playwright splits at the first ":" (name "Fetch API cannot
+ * load http", message "/host/path …"). WebKit uses the wording both for a
+ * real CORS or credential failure and for a request it cancelled or refused
+ * because the page navigated. Only WebKit's exact shape matches: an uncaught
+ * Error with this text is recorded as "pageerror: Error: …" and never does.
  */
-const LOAD_FAILURE =
-  /(?:Fetch API|XMLHttpRequest) cannot load|due to access control checks/i;
+const WEBKIT_LOAD_FAILURE =
+  /^pageerror: (?:Fetch API|XMLHttpRequest) cannot load https?:\s?\/{1,2}\S+ due to access control checks\.(?: \(at |$)/;
 
 /** Browser events arrive out of order; allow this much around an event. */
 const NAVIGATION_SLACK_MS = 2_000;
@@ -46,51 +48,76 @@ export interface RecordedRequest {
   readonly url: string;
   readonly frameId: string;
   readonly startedAt: number;
-  /** "pending": neither `requestfinished` nor `requestfailed` arrived. */
-  outcome: "pending" | "finished" | "failed";
+  /**
+   * "pending": nothing after the request was sent; "responded": response
+   * headers arrived, body not yet finished.
+   */
+  outcome: "pending" | "responded" | "finished" | "failed";
   endedAt: number | null;
   errorText: string;
 }
 
+/** A document navigation of a frame: its request started, or it committed. */
 export interface RecordedNavigation {
   readonly frameId: string;
   readonly at: number;
+}
+
+export interface NavigationLog {
+  /** Document (navigation) requests, by frame. */
+  readonly starts: readonly RecordedNavigation[];
+  /** `framenavigated` events of the main frame (commits). */
+  readonly mainFrameCommits: readonly number[];
+  readonly mainFrameId: string;
 }
 
 const withoutScheme = (url: string) =>
   url.replace(/^[a-z][a-z0-9+.-]*:\/*/i, "");
 
 /**
- * A document navigation of the request's frame started after the request
- * and before it ended (or, while it never ended, before `until`). Only
- * document requests count: `framenavigated` also fires for same-document
+ * Cancellation evidence: the request failed with a cancellation error text
+ * while a document navigation of its frame was starting (after the request
+ * began, no later than shortly after it failed). Only document requests
+ * count as navigations: `framenavigated` also fires for same-document
  * (history API) changes, which cancel nothing.
- */
-const navigationDuring = (
-  request: RecordedRequest,
-  navigations: readonly RecordedNavigation[],
-  until: number,
-) =>
-  navigations.some(
-    (navigation) =>
-      navigation.frameId === request.frameId &&
-      navigation.at >= request.startedAt &&
-      navigation.at <= (request.endedAt ?? until) + NAVIGATION_SLACK_MS,
-  );
-
-/**
- * The browser cancelled the request because its frame navigated: it failed
- * with a cancellation error text, or (WebKit drops some of these events)
- * it never finished, while a navigation of its frame was starting.
  */
 export const wasAbortedByNavigation = (
   request: RecordedRequest,
-  navigations: readonly RecordedNavigation[],
+  starts: readonly RecordedNavigation[],
+) => {
+  const { endedAt } = request;
+  return (
+    request.outcome === "failed" &&
+    isAbortFailure(request.errorText) &&
+    endedAt !== null &&
+    starts.some(
+      (start) =>
+        start.frameId === request.frameId &&
+        start.at >= request.startedAt &&
+        start.at <= endedAt + NAVIGATION_SLACK_MS,
+    )
+  );
+};
+
+/**
+ * The main frame was navigating away when the error was logged: a document
+ * request started before the error (and after `notBefore`) and the new
+ * document had not committed yet.
+ */
+const leavingDocumentAt = (
   errorAt: number,
+  notBefore: number,
+  navigation: NavigationLog,
 ) =>
-  (request.outcome === "pending" ||
-    (request.outcome === "failed" && isAbortFailure(request.errorText))) &&
-  navigationDuring(request, navigations, errorAt);
+  navigation.starts.some(
+    (start) =>
+      start.frameId === navigation.mainFrameId &&
+      start.at <= errorAt &&
+      start.at >= Math.max(notBefore, errorAt - REFUSED_WINDOW_MS) &&
+      !navigation.mainFrameCommits.some(
+        (commit) => commit > start.at && commit < errorAt,
+      ),
+  );
 
 /** A real failure: anything but a cancellation. */
 const failedForReal = (request: RecordedRequest) =>
@@ -118,76 +145,73 @@ const candidatesFor = (
     return named && request.startedAt <= error.at && !completedBefore;
   });
 
-/**
- * A main-frame document navigation started shortly before the error (or
- * just after it: events arrive out of order). WebKit refuses a fetch that a
- * document starts while it is being navigated away and logs the same "access
- * control checks" error without any network event (seen in Safari CI run
- * 46340678551: no request for the URL, navigation 535 ms before the error).
- */
-const navigationJustBefore = (
-  errorAt: number,
-  navigations: readonly RecordedNavigation[],
-  mainFrameId: string,
-) =>
-  navigations.some(
-    (navigation) =>
-      navigation.frameId === mainFrameId &&
-      navigation.at >= errorAt - REFUSED_WINDOW_MS &&
-      navigation.at <= errorAt + NAVIGATION_SLACK_MS,
-  );
-
 const describe = (
   candidates: readonly RecordedRequest[],
-  navigations: readonly RecordedNavigation[],
   error: RecordedError,
-  mainFrameId: string,
-) =>
-  candidates.length === 0
-    ? `no request recorded; main-frame navigation just before: ${
-        navigationJustBefore(error.at, navigations, mainFrameId) ? "yes" : "no"
-      }`
-    : candidates
-        .map(
-          (request) =>
-            `${request.outcome}${request.errorText ? `: ${request.errorText}` : ""}; navigation in flight: ${
-              navigationDuring(request, navigations, error.at) ? "yes" : "no"
-            }`,
-        )
-        .join(" | ");
+  navigation: NavigationLog,
+) => {
+  const requests =
+    candidates.length === 0
+      ? "no request recorded"
+      : candidates
+          .map(
+            (request) =>
+              `${request.outcome}${request.errorText ? `: ${request.errorText}` : ""}; cancelled by navigation: ${
+                wasAbortedByNavigation(request, navigation.starts)
+                  ? "yes"
+                  : "no"
+              }`,
+          )
+          .join(" | ");
+  const leaving = leavingDocumentAt(
+    error.at,
+    Math.max(0, ...candidates.map((request) => request.startedAt)),
+    navigation,
+  );
+  return `${requests}; page navigating away: ${leaving ? "yes" : "no"}`;
+};
 
 /**
  * Splits recorded errors into those that fail the test and those that are a
- * side effect of the test's own navigation. A load-failure error is ignored
- * only when no request it names failed for a real reason and either one of
- * them was cancelled by a navigation of its frame, or none reached the
- * network and a main-frame navigation had just started. A CORS or credential
- * failure (a request that failed with another error text), or a load failure
- * with no navigation around it, is reported with the request context.
+ * side effect of the test's own navigation. Only WebKit's load-failure
+ * diagnostic can be ignored, and only when no request it names failed for a
+ * real reason and either
+ * - one of them failed with a cancellation error while a navigation of its
+ *   frame was starting, or
+ * - none of them got a response (no request at all: WebKit refuses a fetch a
+ *   document starts while it is being navigated away, with no network event;
+ *   seen in Safari CI run 46340678551) and the main frame was navigating away
+ *   when the error was logged.
+ * A CORS or credential failure (another error text, or a response), or a
+ * load failure with no navigation in flight, is reported with the context.
  */
 export const classifyErrors = (
   errors: readonly RecordedError[],
   requests: readonly RecordedRequest[],
-  navigations: readonly RecordedNavigation[],
-  mainFrameId = "frame-1",
+  navigation: NavigationLog,
+  browserName: string,
 ) => {
   const reported: string[] = [];
   const ignored: string[] = [];
 
   for (const error of errors) {
-    if (!LOAD_FAILURE.test(error.text)) {
+    if (browserName !== "webkit" || !WEBKIT_LOAD_FAILURE.test(error.text)) {
       reported.push(error.text);
       continue;
     }
     const candidates = candidatesFor(error, requests);
-    const entry = `${error.text} [${describe(candidates, navigations, error, mainFrameId)}]`;
-    const explained =
-      !candidates.some(failedForReal) &&
-      (candidates.length === 0
-        ? navigationJustBefore(error.at, navigations, mainFrameId)
-        : candidates.some((request) =>
-            wasAbortedByNavigation(request, navigations, error.at),
-          ));
+    const entry = `${error.text} [${describe(candidates, error, navigation)}]`;
+    const cancelled = candidates.some((request) =>
+      wasAbortedByNavigation(request, navigation.starts),
+    );
+    const refused =
+      candidates.every((request) => request.outcome === "pending") &&
+      leavingDocumentAt(
+        error.at,
+        Math.max(0, ...candidates.map((request) => request.startedAt)),
+        navigation,
+      );
+    const explained = !candidates.some(failedForReal) && (cancelled || refused);
     (explained ? ignored : reported).push(entry);
   }
 
@@ -215,7 +239,8 @@ export interface PageHealth {
 export const watchPageHealth = (page: Page): PageHealth => {
   const recorded: RecordedError[] = [];
   const requests: RecordedRequest[] = [];
-  const navigations: RecordedNavigation[] = [];
+  const starts: RecordedNavigation[] = [];
+  const mainFrameCommits: number[] = [];
   const byRequest = new WeakMap<Request, RecordedRequest>();
   const frameIds = new WeakMap<Frame, string>();
   let frameCount = 0;
@@ -238,6 +263,8 @@ export const watchPageHealth = (page: Page): PageHealth => {
       return "no-frame";
     }
   };
+  const mainFrameId = frameId(page.mainFrame());
+  const browserName = page.context().browser()?.browserType().name() ?? "";
 
   page.on("pageerror", (error) => {
     const text = error.name ? `${error.name}: ${error.message}` : error.message;
@@ -264,9 +291,13 @@ export const watchPageHealth = (page: Page): PageHealth => {
     byRequest.set(request, entry);
     requests.push(entry);
     if (request.isNavigationRequest()) {
-      navigations.push({ frameId: entry.frameId, at: now });
+      starts.push({ frameId: entry.frameId, at: now });
       if (request.frame() === page.mainFrame()) loads += 1;
     }
+  });
+  page.on("response", (response) => {
+    const entry = byRequest.get(response.request());
+    if (entry?.outcome === "pending") entry.outcome = "responded";
   });
   page.on("requestfinished", (request) => {
     const entry = byRequest.get(request);
@@ -283,10 +314,17 @@ export const watchPageHealth = (page: Page): PageHealth => {
       entry.errorText = request.failure()?.errorText ?? "";
     }
   });
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) mainFrameCommits.push(Date.now());
+  });
 
-  const mainFrameId = frameId(page.mainFrame());
   const classify = () =>
-    classifyErrors(recorded, requests, navigations, mainFrameId);
+    classifyErrors(
+      recorded,
+      requests,
+      { starts, mainFrameCommits, mainFrameId },
+      browserName,
+    );
 
   return {
     get errors() {

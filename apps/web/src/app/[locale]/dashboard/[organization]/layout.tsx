@@ -204,6 +204,9 @@ async function OrganizationWorkspace({
     organization.queries.get({ id: activeOrganization.id }).queryKey,
     activeOrganization,
   );
+  // Awaited on purpose: a streamed (pending) summary can resolve before the
+  // client hydrates, so the account switcher would render the plan where the
+  // server rendered its skeleton.
   await queryClient.query({
     ...billing.queries.summary.get(activeOrganization.id),
     queryFn: () =>

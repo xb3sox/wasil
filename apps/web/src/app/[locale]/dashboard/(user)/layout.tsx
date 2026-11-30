@@ -106,6 +106,9 @@ async function UserWorkspace({ children }: { children: React.ReactNode }) {
   const { user } = session;
 
   const queryClient = getQueryClient();
+  // Awaited on purpose: a streamed (pending) summary can resolve before the
+  // client hydrates, so the account switcher would render the plan where the
+  // server rendered its skeleton.
   await queryClient.query({
     ...billing.queries.summary.get(user.id),
     queryFn: () =>

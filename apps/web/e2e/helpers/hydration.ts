@@ -52,6 +52,11 @@ export const fillPasswordWhenHydrated = async (
   page.on("framenavigated", onNavigated);
   try {
     await expect(async () => {
+      // Clear first: a fill before hydration leaves the value in the DOM,
+      // React's input tracker adopts it on hydration, and refilling the same
+      // value then fires no change, so React state stays empty (seen in
+      // WebKit, which hydrates later: the toggle never enabled).
+      await field.clear();
       await field.fill(value);
       await expect(toggle).toBeEnabled({ timeout: 1_000 });
     }).toPass({ timeout: 20_000 });
