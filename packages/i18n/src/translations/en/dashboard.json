@@ -167,6 +167,45 @@
     "inquiryResolveError": "Failed to add answer to knowledge.",
     "analyticsError": "Failed to load operational analytics.",
     "inquiriesError": "Failed to load unresolved inquiries.",
+    "preChat": {
+      "title": "Pre-chat form",
+      "description": "Ask visitors for their details before the first message, in the widget and the hosted chat page. Off by default.",
+      "enable": "Ask for details before the chat",
+      "fieldsLegend": "Fields to ask for",
+      "required": "Required",
+      "requiredFor": "{{field}}: required",
+      "optional": " (optional)",
+      "noField": "Choose at least one field, or turn the form off.",
+      "privacyHint": "Only the fields you choose are collected. Visitors see a short note with a link to the privacy policy.",
+      "save": "Save form",
+      "saving": "Saving…",
+      "saved": "Pre-chat form saved",
+      "saveError": "The form was not saved. Try again.",
+      "fields": {
+        "name": "Name",
+        "email": "Email",
+        "phone": "Phone"
+      },
+      "visitorTitle": "Before we start",
+      "visitorDescription": "Share your details so our team can follow up with you.",
+      "consent": "We use these details only to reply to you.",
+      "privacyLink": "Privacy policy",
+      "start": "Start chat",
+      "errors": {
+        "name": {
+          "required": "Enter your name.",
+          "invalid": "Enter your name."
+        },
+        "email": {
+          "required": "Enter your email.",
+          "invalid": "Enter a valid email, like name@example.com."
+        },
+        "phone": {
+          "required": "Enter your phone number.",
+          "invalid": "Enter a valid phone number, like 0501234567 or +966501234567."
+        }
+      }
+    },
     "deploy": {
       "nav": "Deploy",
       "title": "Put the agent on your website",
@@ -735,6 +774,7 @@
       "started": "Conversation started",
       "lastActivity": "Last activity",
       "notProvided": "Not provided",
+      "phoneFromVisitor": "Shared by the visitor, not verified",
       "noDetails": "This customer has not shared any contact details yet.",
       "optedOutTitle": "Opted out of WhatsApp",
       "optedOutDescription": "This customer asked not to receive WhatsApp messages from your business. Templates will not be sent to them.",

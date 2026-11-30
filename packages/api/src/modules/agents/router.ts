@@ -68,6 +68,7 @@ import { knowledgeRouter } from "../knowledge/router";
 import { getLastWidgetConversationAt } from "../overview/service";
 import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
 import { toolsRouter } from "../tools/router";
+import { agentPreChatFormSchema } from "../widget/pre-chat";
 import {
   agentLanguageSchema,
   detectAgentLanguage,
@@ -213,6 +214,7 @@ const updateAgentSchema = z.object({
   businessHours: agentBusinessHoursSchema.optional(),
   promptVariables: promptVariablesRecordSchema.optional(),
   visionEnabled: z.boolean().optional(),
+  preChatForm: agentPreChatFormSchema.optional(),
   /**
    * Switches the agent's language: instructions, refusal phrase and suggested
    * questions not given in the same request reset to that language's defaults.
@@ -774,6 +776,10 @@ export const agentsRouter = new Hono()
               body.visionEnabled !== undefined
                 ? body.visionEnabled
                 : base.visionEnabled,
+            preChatForm:
+              body.preChatForm !== undefined
+                ? body.preChatForm
+                : base.preChatForm,
           })
           .where(eq(agent.id, found.id))
           .returning();

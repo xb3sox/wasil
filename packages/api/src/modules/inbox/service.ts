@@ -606,7 +606,7 @@ async function conversationRecords(
 ) {
   const [leadRows, appointmentRows] = await Promise.all([
     db
-      .select({ id: lead.id })
+      .select({ id: lead.id, phone: lead.phone })
       .from(lead)
       .where(
         and(
@@ -634,6 +634,9 @@ async function conversationRecords(
   ]);
   return {
     leadId: leadRows[0]?.id ?? null,
+    // The phone the visitor typed (pre-chat form or chat). Kept on the lead,
+    // never on the contact: it is unverified (see leads/service.ts).
+    leadPhone: leadRows[0]?.phone ?? null,
     openAppointmentIds: appointmentRows.map((row) => row.id),
   };
 }

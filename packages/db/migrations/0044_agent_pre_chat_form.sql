@@ -1,0 +1,1 @@
+ALTER TABLE "agent" ADD COLUMN "pre_chat_form" jsonb;
