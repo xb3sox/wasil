@@ -11,6 +11,7 @@ import {
   buildQaContent,
   charCounter,
   failureReasonKey,
+  lastRefreshFailure,
   checkKnowledgeFile,
   findDuplicateWebsite,
   formatBytes,
@@ -124,6 +125,18 @@ describe("nextPollDelay", () => {
       nextPollDelay([processing], attempt, NOW),
     );
     expect(delays).toEqual([3000, 5000, 8000, 15000, 30000, 30000, 30000]);
+  });
+
+  it("keeps polling while a ready source is being read again", () => {
+    const refreshing = {
+      ...ready,
+      id: "r",
+      latestJob: { status: "queued" },
+    };
+    expect(nextPollDelay([refreshing], 0, NOW)).toBe(3000);
+    expect(processingKey([refreshing], NOW)).toBe("r");
+    const done = { ...refreshing, latestJob: { status: "failed" } };
+    expect(nextPollDelay([done], 0, NOW)).toBe(false);
   });
 
   it("does not poll for a source stuck in processing", () => {
@@ -261,6 +274,27 @@ describe("failureReasonKey", () => {
     expect(failureReasonKey("File exceeds 25MB limit")).toBe("tooLarge");
     expect(failureReasonKey("Document parsing timed out")).toBe("timeout");
     expect(
+      failureReasonKey("No crawlable text content extracted from target URL"),
+    ).toBe("crawlEmpty");
+    expect(failureReasonKey("Website address could not be found")).toBe(
+      "siteNotFound",
+    );
+    expect(failureReasonKey("Website did not respond in time")).toBe(
+      "siteTimeout",
+    );
+    expect(failureReasonKey("Website address is not allowed")).toBe(
+      "siteBlocked",
+    );
+    expect(failureReasonKey("Website could not be read")).toBe(
+      "siteUnreadable",
+    );
+    expect(failureReasonKey("Workspace storage quota exceeded")).toBe(
+      "storageQuota",
+    );
+    expect(failureReasonKey("Workspace monthly AI spend limit reached")).toBe(
+      "spendCap",
+    );
+    expect(
       failureReasonKey(
         "Processing failed. Try again, or delete the source and add it again.",
       ),
@@ -271,5 +305,37 @@ describe("failureReasonKey", () => {
     expect(failureReasonKey("Something new")).toBeNull();
     expect(failureReasonKey("")).toBeNull();
     expect(failureReasonKey(null)).toBeNull();
+  });
+});
+
+describe("lastRefreshFailure", () => {
+  it("shows the failure only when the server says the refresh failed", () => {
+    expect(
+      lastRefreshFailure({
+        refreshFailed: true,
+        latestJob: {
+          status: "failed",
+          error: "No crawlable text content extracted from target URL",
+        },
+      }),
+    ).toEqual({
+      reason: "No crawlable text content extracted from target URL",
+    });
+    expect(
+      lastRefreshFailure({
+        refreshFailed: true,
+        latestJob: { status: "failed", error: null },
+      }),
+    ).toEqual({ reason: "" });
+  });
+
+  it("shows nothing once the source changed after the failed run (a purge)", () => {
+    expect(
+      lastRefreshFailure({
+        refreshFailed: false,
+        latestJob: { status: "failed", error: "Website could not be read" },
+      }),
+    ).toBeNull();
+    expect(lastRefreshFailure({ latestJob: null })).toBeNull();
   });
 });

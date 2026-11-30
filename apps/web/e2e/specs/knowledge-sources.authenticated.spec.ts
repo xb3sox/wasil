@@ -11,9 +11,10 @@ import type { Page } from "@playwright/test";
 /**
  * The Add sources sheet on an agent's knowledge page. Text needs no S3 and no
  * network (the API falls back to a local embedder), so that path runs for
- * real. File uploads go through a mocked storage URL and process call, which
- * keeps the browser states (progress, cancel, retry) deterministic; the real
- * upload allocation is covered by the API tests.
+ * real. File uploads go through a mocked storage URL, process call and source
+ * status (the worker indexes files; it does not run here), which keeps the
+ * browser states (progress, cancel, retry) deterministic; the real upload
+ * allocation and worker run are covered by the API tests.
  */
 
 const noop = (): void => undefined;
@@ -231,26 +232,54 @@ test("agent knowledge files: a failed processing step retries without uploading 
     await storageGate;
     await route.fulfill({ status: 200, body: "" });
   });
+  // Processing is queued (202); the worker's result is read from the source.
   await page.route("**/agents/*/sources/mock-*/process", async (route) => {
     processCalls += 1;
-    if (processCalls === 1) {
+    const sourceId = new URL(route.request().url()).pathname.split("/").at(-2)!;
+    await route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify({
+        jobId: `job-${processCalls}`,
+        sourceId,
+        status: "queued",
+      }),
+    });
+  });
+  await page.route("**/agents/*/sources/mock-*", async (route) => {
+    if (route.request().method() === "GET") {
+      // The first processing run fails with a reason; later ones succeed.
+      const failed = processCalls === 1;
+      const now = new Date().toISOString();
       await route.fulfill({
-        status: 422,
+        status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          status: "failed",
-          errorMessage: "Unsupported content type: Invalid PDF signature",
+          source: {
+            id: new URL(route.request().url()).pathname.split("/").at(-1),
+            name: "mock",
+            type: "file",
+            status: failed ? "failed" : "ready",
+            totalChunks: failed ? 0 : 1,
+            totalTokens: failed ? 0 : 10,
+            createdAt: now,
+            updatedAt: now,
+            metadata: null,
+            lastError: failed
+              ? "Unsupported content type: Invalid PDF signature"
+              : null,
+          },
+          job: {
+            id: `job-${processCalls}`,
+            status: failed ? "failed" : "completed",
+            error: failed
+              ? "Unsupported content type: Invalid PDF signature"
+              : null,
+          },
         }),
       });
       return;
     }
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ status: "ready" }),
-    });
-  });
-  await page.route("**/agents/*/sources/mock-*", async (route) => {
     if (route.request().method() === "DELETE") {
       await deleteGate;
       deleted.push(new URL(route.request().url()).pathname.split("/").at(-1)!);

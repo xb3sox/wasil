@@ -71,14 +71,20 @@ export function useKnowledgeUploads(orgId: string, agentId: string) {
     async (item: UploadItem, run: AbortController) => {
       if (!item.sourceId) return;
       try {
-        await processSource(orgId, agentId, item.sourceId);
+        // The server queues the file and the worker indexes it; this waits
+        // until the source is ready or failed.
+        await processSource(orgId, agentId, item.sourceId, run.signal);
         // Release before the state change, so a retry clicked right after is
         // not skipped as "already running".
         release(item.id, run);
         dispatch({ type: "ready", id: item.id });
       } catch (error) {
         release(item.id, run);
-        dispatch({ type: "fail", id: item.id, error: processFailure(error) });
+        // Stopped waiting (canceled, or the page went away): the source keeps
+        // its own status in the list.
+        if (!run.signal.aborted) {
+          dispatch({ type: "fail", id: item.id, error: processFailure(error) });
+        }
       }
       void refreshSources();
     },

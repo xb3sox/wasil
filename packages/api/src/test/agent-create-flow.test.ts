@@ -10,44 +10,100 @@ import {
 import * as z from "zod";
 
 import { auth } from "@workspace/auth/server";
-import { eq, inArray } from "@workspace/db";
+import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent as agentTable,
+  aiCostEvent,
+  auditEvent,
   customer,
+  dataSource,
+  ingestionJob,
   organization,
   user,
+  workspaceAbuseConfig,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { HttpException } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
+import { resetAbuseServiceCaches } from "../modules/abuse/service";
 import { AGENT_SLUG_PATTERN } from "../modules/agents/slug";
+import { resolveWorkspaceEntitlements } from "../modules/billing/entitlements";
+import {
+  claimAndProcessNextJob,
+  INGEST_REFUSED,
+} from "../modules/knowledge/indexer";
 
-// The URL-first flow reads the site through the existing crawl endpoint.
-// No outbound network in tests: the crawler is replaced with fixed pages.
-vi.mock("../modules/knowledge/crawler", () => ({
-  crawlWebsite: async ({ seedUrl }: { seedUrl: string }) => ({
-    seedUrl,
-    origin: new URL(seedUrl).origin,
-    skippedCount: 1,
-    pages: [
-      {
-        url: seedUrl,
-        depth: 0,
-        title: "Acme Dental | Riyadh clinic",
-        textContent:
-          "Acme Dental is open Sunday to Thursday from 9am to 9pm. Cleaning costs 250 SAR.",
-        contentType: "text/html",
-      },
-      {
-        url: `${seedUrl}pricing`,
-        depth: 1,
-        title: "Pricing",
-        textContent: "Whitening starts at 900 SAR.",
-        contentType: "text/html",
-      },
-    ],
-  }),
+// The URL-first flow queues the site through the crawl endpoint and the
+// worker reads it. No outbound network in tests: the seed check skips DNS and
+// the crawler is replaced with fixed pages (an unreachable site times out).
+const crawlCalls = vi.hoisted(() => ({
+  count: 0,
+  lastSeed: "",
+  lastMaxPages: undefined as number | undefined,
+  /** Makes every reading of this seed time out. */
+  failSeed: "",
 }));
+// Live (billable) embedding is switched on only for the spend-cap case.
+const embeddingLive = vi.hoisted(() => ({ value: false }));
+vi.mock("../modules/ai/provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../modules/ai/provider")>()),
+  isEmbeddingLive: () => embeddingLive.value,
+}));
+vi.mock("../modules/knowledge/crawler", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../modules/knowledge/crawler")>();
+  return {
+    ...actual,
+    resolveCrawlSeed: async (seedUrl: string) => ({
+      seedUrl: actual.canonicalizeUrl(seedUrl),
+      origin: new URL(seedUrl).origin,
+    }),
+    crawlWebsite: async ({
+      seedUrl,
+      maxPages,
+    }: {
+      seedUrl: string;
+      maxPages?: number;
+    }) => {
+      crawlCalls.count += 1;
+      crawlCalls.lastSeed = seedUrl;
+      crawlCalls.lastMaxPages = maxPages;
+      if (
+        seedUrl.includes("down.example") ||
+        (crawlCalls.failSeed !== "" && seedUrl === crawlCalls.failSeed)
+      ) {
+        throw new HttpException(HttpStatusCode.GATEWAY_TIMEOUT, {
+          code: "http.timeout",
+          message: "Request timed out",
+        });
+      }
+      return {
+        seedUrl,
+        origin: new URL(seedUrl).origin,
+        skippedCount: 1,
+        pages: [
+          {
+            url: seedUrl,
+            depth: 0,
+            title: "Acme Dental | Riyadh clinic",
+            textContent:
+              "Acme Dental is open Sunday to Thursday from 9am to 9pm. Cleaning costs 250 SAR.",
+            contentType: "text/html",
+          },
+          {
+            url: `${seedUrl}pricing`,
+            depth: 1,
+            title: "Pricing",
+            textContent: "Whitening starts at 900 SAR.",
+            contentType: "text/html",
+          },
+        ],
+      };
+    },
+  };
+});
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -345,36 +401,130 @@ describe("URL-first agent creation API", () => {
     expect(after.agent.name).toBe("Mine");
   });
 
-  it("reads the website through the crawl endpoint and returns the site title", async () => {
+  const queuedSchema = z.object({
+    jobId: z.string(),
+    sourceId: z.string(),
+    status: z.literal("queued"),
+  });
+
+  const jobViewSchema = z.object({
+    source: z.object({ status: z.string() }),
+    job: z
+      .object({
+        id: z.string(),
+        status: z.string(),
+        error: z.string().nullable(),
+      })
+      .nullable(),
+  });
+
+  const sourceSchema = z.object({
+    source: z.object({
+      type: z.string(),
+      status: z.string(),
+      lastError: z.string().nullable(),
+      metadata: z.record(z.string(), z.unknown()).nullable(),
+    }),
+  });
+
+  it("queues the website reading without crawling in the request; the worker reads it", async () => {
     const { agent } = await create({ name: "acme.example", language: "en" });
+    const crawlsBefore = crawlCalls.count;
     const res = await call(
       owner.cookie,
       `/${orgId}/agents/${agent.id}/sources/crawl`,
       { body: { url: "https://acme.example/" } },
     );
-    expect(res.status).toBe(201);
-    const body = z
-      .object({
-        pagesCount: z.number(),
-        skippedCount: z.number(),
-        siteTitle: z.string().nullable(),
-        status: z.string(),
-      })
-      .parse(await res.json());
-    expect(body).toMatchObject({
-      pagesCount: 2,
-      skippedCount: 1,
-      siteTitle: "Acme Dental | Riyadh clinic",
-      status: "ready",
+    expect(res.status).toBe(202);
+    const queued = queuedSchema.parse(await res.json());
+    expect(crawlCalls.count).toBe(crawlsBefore);
+
+    const sourceUrl = `/${orgId}/agents/${agent.id}/sources/${queued.sourceId}`;
+    const pending = sourceSchema.parse(
+      await (await call(owner.cookie, sourceUrl, { method: "GET" })).json(),
+    );
+    expect(pending.source).toMatchObject({
+      type: "url",
+      status: "pending",
+      metadata: { seedUrl: "https://acme.example/" },
     });
 
-    const sources = z
+    const outcome = await claimAndProcessNextJob({}, { workspaceId: orgId });
+    expect(outcome).toMatchObject({
+      sourceId: queued.sourceId,
+      status: "ready",
+    });
+    expect(crawlCalls.count).toBe(crawlsBefore + 1);
+
+    const ready = sourceSchema.parse(
+      await (await call(owner.cookie, sourceUrl, { method: "GET" })).json(),
+    );
+    expect(ready.source).toMatchObject({
+      status: "ready",
+      lastError: null,
+      metadata: {
+        seedUrl: "https://acme.example/",
+        pagesCount: 2,
+        skippedCount: 1,
+        siteTitle: "Acme Dental | Riyadh clinic",
+      },
+    });
+    const [job] = await db
+      .select({ status: ingestionJob.status })
+      .from(ingestionJob)
+      .where(eq(ingestionJob.id, queued.jobId));
+    expect(job?.status).toBe("completed");
+    // The outcome is audited when the worker completes the reading.
+    const audits = await db
+      .select({ diff: auditEvent.diff, actorType: auditEvent.actorType })
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, orgId),
+          eq(auditEvent.action, "knowledge.website_crawled"),
+          eq(auditEvent.resourceId, queued.sourceId),
+        ),
+      );
+    expect(audits).toEqual([
+      {
+        actorType: "system",
+        diff: {
+          seedUrl: "https://acme.example/",
+          pagesCount: 2,
+          totalChunks: expect.any(Number),
+        },
+      },
+    ]);
+
+    // Reading the same site again refreshes the one source, once at a time.
+    const again = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://acme.example" } },
+    );
+    expect(again.status).toBe(202);
+    const refresh = queuedSchema.parse(await again.json());
+    expect(refresh.sourceId).toBe(queued.sourceId);
+    // The source keeps serving (ready) while its new job waits: a caller
+    // waiting on the refresh reads the job, not the source status.
+    const refreshing = jobViewSchema.parse(
+      await (await call(owner.cookie, sourceUrl, { method: "GET" })).json(),
+    );
+    expect(refreshing.source.status).toBe("ready");
+    expect(refreshing.job).toEqual({
+      id: refresh.jobId,
+      status: "queued",
+      error: null,
+    });
+    const listed = z
       .object({
         sources: z.array(
           z.object({
-            type: z.string(),
+            id: z.string(),
             status: z.string(),
-            metadata: z.object({ pagesCount: z.number() }).passthrough(),
+            latestJob: z
+              .object({ status: z.string(), error: z.string().nullable() })
+              .nullable(),
           }),
         ),
       })
@@ -385,10 +535,521 @@ describe("URL-first agent creation API", () => {
           })
         ).json(),
       );
-    expect(sources.sources[0]).toMatchObject({
-      type: "url",
+    expect(listed.sources).toEqual([
+      {
+        id: queued.sourceId,
+        status: "ready",
+        latestJob: { status: "queued", error: null },
+      },
+    ]);
+    // Asking again while it is queued answers with the same run.
+    const joined = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://acme.example/" } },
+    );
+    expect(joined.status).toBe(202);
+    expect(queuedSchema.parse(await joined.json())).toEqual(refresh);
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+    const refreshed = jobViewSchema.parse(
+      await (await call(owner.cookie, sourceUrl, { method: "GET" })).json(),
+    );
+    expect(refreshed.job?.status).toBe("completed");
+
+    // A tab still polling the first reading (job A) after the refresh (job
+    // B) also finished: the source now shows B's reading, so A is reported
+    // superseded instead of passing B's counts and title off as its own.
+    const supersededSchema = jobViewSchema.extend({ superseded: z.boolean() });
+    const pollFirst = supersededSchema.parse(
+      await (
+        await call(owner.cookie, `${sourceUrl}?jobId=${queued.jobId}`, {
+          method: "GET",
+        })
+      ).json(),
+    );
+    expect(pollFirst.job).toMatchObject({
+      id: queued.jobId,
+      status: "completed",
+    });
+    expect(pollFirst.superseded).toBe(true);
+    const pollRefresh = supersededSchema.parse(
+      await (
+        await call(owner.cookie, `${sourceUrl}?jobId=${refresh.jobId}`, {
+          method: "GET",
+        })
+      ).json(),
+    );
+    expect(pollRefresh.superseded).toBe(false);
+  });
+
+  it("adds a site once when the same reading is requested twice at the same time", async () => {
+    const { agent } = await create({ name: "twice.example", language: "en" });
+    const crawl = async () => {
+      const res = await call(
+        owner.cookie,
+        `/${orgId}/agents/${agent.id}/sources/crawl`,
+        { body: { url: "https://twice.example/" } },
+      );
+      expect(res.status).toBe(202);
+      return queuedSchema.parse(await res.json());
+    };
+    const [first, second] = await Promise.all([crawl(), crawl()]);
+    expect(second).toEqual(first);
+    const rows = await db
+      .select({ id: dataSource.id })
+      .from(dataSource)
+      .where(eq(dataSource.agentId, agent.id));
+    expect(rows).toHaveLength(1);
+    const jobs = await db
+      .select({ id: ingestionJob.id })
+      .from(ingestionJob)
+      .where(eq(ingestionJob.sourceId, first.sourceId));
+    expect(jobs).toHaveLength(1);
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+  });
+
+  it("gives a retried reading its queued run back even once storage is full", async () => {
+    const { agent } = await create({ name: "retry.example", language: "en" });
+    const crawl = () =>
+      call(owner.cookie, `/${orgId}/agents/${agent.id}/sources/crawl`, {
+        body: { url: "https://retry.example/" },
+      });
+    const first = await crawl();
+    expect(first.status).toBe(202);
+    const queued = queuedSchema.parse(await first.json());
+
+    // Storage fills up while the reading waits for the worker.
+    const fillerId = `cf_full_${RUN_ID}_${Date.now().toString(36)}`;
+    await db.insert(dataSource).values({
+      id: fillerId,
+      workspaceId: orgId,
+      agentId: agent.id,
+      type: "text",
+      name: "huge.txt",
       status: "ready",
-      metadata: { pagesCount: 2 },
+      contentHash: `huge_${fillerId}`,
+      metadata: { sizeBytes: 10 * 1024 ** 4 },
+    });
+
+    const retried = await crawl();
+    expect(retried.status).toBe(202);
+    expect(queuedSchema.parse(await retried.json())).toEqual(queued);
+    // A new site is still refused.
+    const other = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://other.example/" } },
+    );
+    expect(other.status).toBe(402);
+    await db.delete(dataSource).where(eq(dataSource.id, fillerId));
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+  });
+
+  it("refuses a website reading in the worker once it would overfill storage", async () => {
+    const { agent } = await create({ name: "full.example", language: "en" });
+    const res = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://full.example/" } },
+    );
+    expect(res.status).toBe(202);
+    const queued = queuedSchema.parse(await res.json());
+    // Another source filled the workspace after this one was queued: alone,
+    // the reading fits the plan; with today's usage it does not. The worker
+    // reads the plan limit and the usage live.
+    const {
+      limits: { maxStorageBytes },
+    } = await resolveWorkspaceEntitlements(orgId);
+    const [usage] = await db
+      .select({
+        bytes: sql<number>`COALESCE(SUM((${dataSource.metadata}->>'sizeBytes')::bigint), 0)::float8`,
+      })
+      .from(dataSource)
+      .where(eq(dataSource.workspaceId, orgId));
+    await db.insert(dataSource).values({
+      id: `cf_fill_${RUN_ID}_${Date.now().toString(36)}`,
+      workspaceId: orgId,
+      agentId: agent.id,
+      type: "text",
+      name: "filler.txt",
+      status: "ready",
+      contentHash: `fill_${queued.sourceId}`,
+      metadata: { sizeBytes: maxStorageBytes - (usage?.bytes ?? 0) - 20 },
+    });
+
+    const outcome = await claimAndProcessNextJob({}, { workspaceId: orgId });
+    expect(outcome).toMatchObject({ status: "failed" });
+    const [job] = await db
+      .select({
+        status: ingestionJob.status,
+        attempts: ingestionJob.attempts,
+        errorMessage: ingestionJob.errorMessage,
+      })
+      .from(ingestionJob)
+      .where(eq(ingestionJob.id, queued.jobId));
+    // A refusal is final (no retry storm); the person retries from the list.
+    expect(job).toEqual({
+      status: "failed",
+      attempts: 1,
+      errorMessage: INGEST_REFUSED.storage,
+    });
+  });
+
+  it("refuses billable embedding in the worker once the spend cap was reached after queueing", async () => {
+    const { agent } = await create({ name: "spend.example", language: "en" });
+    await db
+      .insert(workspaceAbuseConfig)
+      .values({ workspaceId: orgId, monthlySpendCapUsd: "1" })
+      .onConflictDoUpdate({
+        target: workspaceAbuseConfig.workspaceId,
+        set: { monthlySpendCapUsd: "1" },
+      });
+    resetAbuseServiceCaches();
+    embeddingLive.value = true;
+    try {
+      // Under the cap: the request queues the reading.
+      const res = await call(
+        owner.cookie,
+        `/${orgId}/agents/${agent.id}/sources/crawl`,
+        { body: { url: "https://spend.example/" } },
+      );
+      expect(res.status).toBe(202);
+      const queued = queuedSchema.parse(await res.json());
+
+      // While it waits, another job spends the rest of the month's budget.
+      await db.insert(aiCostEvent).values({
+        workspaceId: orgId,
+        agentId: agent.id,
+        model: "text-embedding-3-small",
+        promptTokens: 1,
+        completionTokens: 0,
+        estimatedCostUsd: "5",
+      });
+
+      let embedCalls = 0;
+      const outcome = await claimAndProcessNextJob(
+        {
+          embedder: {
+            getDimensions: () => 1536,
+            async generateEmbeddings() {
+              embedCalls += 1;
+              throw new Error("billable embedding must not start");
+            },
+          },
+        },
+        { workspaceId: orgId },
+      );
+      expect(outcome).toMatchObject({ status: "failed" });
+      expect(embedCalls).toBe(0);
+
+      const [job] = await db
+        .select({
+          status: ingestionJob.status,
+          attempts: ingestionJob.attempts,
+          errorMessage: ingestionJob.errorMessage,
+        })
+        .from(ingestionJob)
+        .where(eq(ingestionJob.id, queued.jobId));
+      expect(job).toEqual({
+        status: "failed",
+        attempts: 1,
+        errorMessage: INGEST_REFUSED.spendCap,
+      });
+      const failed = sourceSchema.parse(
+        await (
+          await call(
+            owner.cookie,
+            `/${orgId}/agents/${agent.id}/sources/${queued.sourceId}`,
+            { method: "GET" },
+          )
+        ).json(),
+      );
+      expect(failed.source).toMatchObject({
+        status: "failed",
+        lastError: INGEST_REFUSED.spendCap,
+      });
+    } finally {
+      embeddingLive.value = false;
+      await db.delete(aiCostEvent).where(eq(aiCostEvent.agentId, agent.id));
+      await db
+        .delete(workspaceAbuseConfig)
+        .where(eq(workspaceAbuseConfig.workspaceId, orgId));
+      resetAbuseServiceCaches();
+    }
+  });
+
+  it("has the worker fetch the address as asked for, not its stored canonical form", async () => {
+    const { agent } = await create({ name: "slash.example", language: "en" });
+    const res = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://slash.example/docs//" } },
+    );
+    expect(res.status).toBe(202);
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+    expect(crawlCalls.lastSeed).toBe("https://slash.example/docs//");
+  });
+
+  it("reads a website again within today's plan page limit, not the saved one", async () => {
+    const { agent } = await create({ name: "pages.example", language: "en" });
+    const res = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://pages.example/" } },
+    );
+    expect(res.status).toBe(202);
+    const queued = queuedSchema.parse(await res.json());
+    // The request keeps what was asked for (50 by default), not the plan
+    // limit of the moment: the worker applies the plan when it reads, so an
+    // upgrade while the job waits is honoured, and a downgrade too.
+    const [row] = await db
+      .select({ metadata: dataSource.metadata })
+      .from(dataSource)
+      .where(eq(dataSource.id, queued.sourceId));
+    expect(row?.metadata).toMatchObject({ maxPages: 50 });
+    await db
+      .update(dataSource)
+      .set({ metadata: { ...row?.metadata, maxPages: 50 } })
+      .where(eq(dataSource.id, queued.sourceId));
+    const {
+      limits: { maxCrawlPages },
+    } = await resolveWorkspaceEntitlements(orgId);
+    expect(maxCrawlPages).toBeLessThan(50);
+
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+    expect(crawlCalls.lastMaxPages).toBe(maxCrawlPages);
+
+    // A legacy source saved no limit: today's plan still applies.
+    const { maxPages: _saved, ...legacy } = {
+      ...row?.metadata,
+      maxPages: 0,
+    };
+    await db
+      .update(dataSource)
+      .set({ metadata: legacy })
+      .where(eq(dataSource.id, queued.sourceId));
+    const again = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/${queued.sourceId}/process`,
+    );
+    expect(again.status).toBe(202);
+    crawlCalls.lastMaxPages = undefined;
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+    expect(crawlCalls.lastMaxPages).toBe(maxCrawlPages);
+  });
+
+  it("flags a failed refresh of a ready site until something changes the source", async () => {
+    const { agent } = await create({ name: "flaky.example", language: "en" });
+    const listUrl = `/${orgId}/agents/${agent.id}/sources`;
+    const first = await call(owner.cookie, `${listUrl}/crawl`, {
+      body: { url: "https://flaky.example/" },
+    });
+    const queued = queuedSchema.parse(await first.json());
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+
+    // The refresh fails for good (every attempt times out).
+    crawlCalls.failSeed = "https://flaky.example/";
+    try {
+      const refresh = await call(
+        owner.cookie,
+        `${listUrl}/${queued.sourceId}/process`,
+      );
+      const refreshJob = queuedSchema.parse(await refresh.json());
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        await db
+          .update(ingestionJob)
+          .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+          .where(eq(ingestionJob.id, refreshJob.jobId));
+        await claimAndProcessNextJob({}, { workspaceId: orgId });
+      }
+    } finally {
+      crawlCalls.failSeed = "";
+    }
+
+    const listSchema = z.object({
+      sources: z.array(
+        z.object({
+          status: z.string(),
+          totalChunks: z.number(),
+          refreshFailed: z.boolean(),
+        }),
+      ),
+    });
+    const list = async () =>
+      listSchema.parse(
+        await (await call(owner.cookie, listUrl, { method: "GET" })).json(),
+      ).sources[0];
+    // Failed refresh and nothing else: the source still serves, flagged.
+    expect(await list()).toMatchObject({
+      status: "ready",
+      refreshFailed: true,
+    });
+
+    // A purge changes the source after the failed run: no longer flagged.
+    const purge = await call(
+      owner.cookie,
+      `${listUrl}/${queued.sourceId}/resync`,
+      { body: { purged: true } },
+    );
+    expect(purge.status).toBe(200);
+    expect(await list()).toEqual({
+      status: "ready",
+      totalChunks: 0,
+      refreshFailed: false,
+    });
+
+    // Even if the purge's write were stamped before the failed run ended
+    // (transaction ordering), an empty source is never flagged.
+    await db
+      .update(dataSource)
+      .set({ updatedAt: new Date(0) })
+      .where(eq(dataSource.id, queued.sourceId));
+    expect(await list()).toEqual({
+      status: "ready",
+      totalChunks: 0,
+      refreshFailed: false,
+    });
+  });
+
+  it("retries a failed website reading with backoff and keeps the reason of the last failure", async () => {
+    const { agent } = await create({ name: "down.example", language: "en" });
+    const res = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://down.example/" } },
+    );
+    expect(res.status).toBe(202);
+    const queued = queuedSchema.parse(await res.json());
+
+    const before = Date.now();
+    const outcome = await claimAndProcessNextJob({}, { workspaceId: orgId });
+    expect(outcome).toMatchObject({ status: "failed" });
+
+    const readJob = async () => {
+      const [row] = await db
+        .select()
+        .from(ingestionJob)
+        .where(eq(ingestionJob.id, queued.jobId));
+      return row;
+    };
+    const retry = await readJob();
+    expect(retry).toMatchObject({
+      status: "queued",
+      attempts: 1,
+      errorMessage: "Website did not respond in time",
+    });
+    expect(retry?.nextAttemptAt?.getTime() ?? 0).toBeGreaterThan(
+      before + 20_000,
+    );
+    // Backoff: nothing is claimable until the retry is due.
+    expect(await claimAndProcessNextJob({}, { workspaceId: orgId })).toBeNull();
+    const [source] = await db
+      .select({ status: dataSource.status })
+      .from(dataSource)
+      .where(eq(dataSource.id, queued.sourceId));
+    expect(source?.status).toBe("pending");
+
+    // The last attempt fails for good, with a reason the UI can show.
+    for (let attempt = 2; attempt <= 3; attempt += 1) {
+      await db
+        .update(ingestionJob)
+        .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+        .where(eq(ingestionJob.id, queued.jobId));
+      await claimAndProcessNextJob({}, { workspaceId: orgId });
+    }
+    expect(await readJob()).toMatchObject({ status: "failed", attempts: 3 });
+    const failed = sourceSchema.parse(
+      await (
+        await call(
+          owner.cookie,
+          `/${orgId}/agents/${agent.id}/sources/${queued.sourceId}`,
+          { method: "GET" },
+        )
+      ).json(),
+    );
+    expect(failed.source).toMatchObject({
+      status: "failed",
+      lastError: "Website did not respond in time",
+    });
+
+    // Retrying queues it again and shows it as pending.
+    const retried = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/${queued.sourceId}/process`,
+    );
+    expect(retried.status).toBe(202);
+    const [requeued] = await db
+      .select({ status: dataSource.status })
+      .from(dataSource)
+      .where(
+        and(
+          eq(dataSource.id, queued.sourceId),
+          eq(dataSource.workspaceId, orgId),
+        ),
+      );
+    expect(requeued?.status).toBe("pending");
+  });
+
+  it("queues an uploaded file for the worker instead of parsing it in the request", async () => {
+    const { agent } = await create({ name: "Files", language: "en" });
+    const sourceId = `cf_file_${RUN_ID}_${Date.now().toString(36)}`;
+    await db.insert(dataSource).values({
+      id: sourceId,
+      workspaceId: orgId,
+      agentId: agent.id,
+      type: "file",
+      name: "hours.txt",
+      status: "pending",
+      storagePath: `${orgId}/sources/${agent.id}/${sourceId}-hours.txt`,
+      contentHash: `placeholder_${sourceId}`,
+      metadata: { contentType: "text/plain", sizeBytes: 40 },
+    });
+
+    const res = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/${sourceId}/process`,
+    );
+    expect(res.status).toBe(202);
+    const queued = queuedSchema.parse(await res.json());
+    const [job] = await db
+      .select({ status: ingestionJob.status, attempts: ingestionJob.attempts })
+      .from(ingestionJob)
+      .where(eq(ingestionJob.id, queued.jobId));
+    expect(job).toEqual({ status: "queued", attempts: 0 });
+
+    let parsed = 0;
+    const outcome = await claimAndProcessNextJob(
+      {
+        parser: {
+          supportsContentType: () => true,
+          async parse() {
+            parsed += 1;
+            const text = "We are open from 9am to 9pm.";
+            return {
+              text,
+              totalPages: 1,
+              extractedTablesCount: 0,
+              contentHash: `hours_${sourceId}`,
+              executionDurationMs: 1,
+              chunks: [
+                {
+                  content: text,
+                  pageNumber: 1,
+                  heading: "Hours",
+                  metadata: { chunkIndex: 0, tokenCount: 8 },
+                },
+              ],
+            };
+          },
+        },
+      },
+      { workspaceId: orgId },
+    );
+    expect(parsed).toBe(1);
+    expect(outcome).toMatchObject({
+      sourceId,
+      status: "ready",
+      totalChunks: 1,
     });
   });
 
@@ -425,6 +1086,13 @@ describe("URL-first agent creation API", () => {
       { body: { url: "https://acme.example/" } },
     );
     expect(crawl.status).toBe(403);
+
+    const source = await call(
+      outsider.cookie,
+      `/${orgId}/agents/${agent.id}/sources/unknown-source`,
+      { method: "GET" },
+    );
+    expect(source.status).toBe(403);
   });
 
   it("blocks unverified users from creating agents in their own workspace", async () => {

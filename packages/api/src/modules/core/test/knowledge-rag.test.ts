@@ -18,7 +18,10 @@ import { getDeleteUrl } from "@workspace/storage/server";
 
 import { appRouter } from "../../../index";
 import { calculateModelCostUsd } from "../../chat/model-gateway";
-import { processSourceIngestion } from "../../knowledge/indexer";
+import {
+  claimAndProcessNextJob,
+  processSourceIngestion,
+} from "../../knowledge/indexer";
 import { retrieveWorkspaceChunks } from "../../retrieval/retrieval-service";
 import { scrubPii, scrubRecord } from "../adapters/trace-adapter";
 
@@ -290,12 +293,15 @@ describe("P1-04..10: Knowledge Ingestion, pgvector Retrieval, Streaming Chat, Re
         headers: { origin: ORIGIN, cookie: adminA.cookie },
       },
     );
-    expect(procRes.status).toBe(200);
+    // The request only queues the file; the worker reads it from storage.
+    expect(procRes.status).toBe(202);
     const procJson = z
-      .object({ status: z.string(), totalChunks: z.number() })
+      .object({ status: z.literal("queued"), sourceId: z.string() })
       .parse(await procRes.json());
-    expect(procJson.status).toBe("ready");
-    expect(procJson.totalChunks).toBeGreaterThan(0);
+    expect(procJson.sourceId).toBe(sourceId);
+    const processed = await claimAndProcessNextJob({}, { workspaceId: orgAId });
+    expect(processed?.status).toBe("ready");
+    expect(processed?.totalChunks).toBeGreaterThan(0);
 
     // Duplicate upload should deduplicate cleanly
     const dupInit = await appRouter.request(
