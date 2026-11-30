@@ -15,7 +15,7 @@
     "lint:ws": "pnpm dlx sherif@latest -r packages-without-package-json",
     "services:logs": "docker compose logs -f",
     "services:setup": "pnpm services:start && pnpm with-env turbo run setup",
-    "services:start": "docker compose up -d --wait",
+    "services:start": "docker compose up -d --wait db mailpit s3 && docker compose run --rm s3-init",
     "services:status": "docker compose ps",
     "services:stop": "docker compose down",
     "test": "turbo run test",

@@ -51,10 +51,11 @@ To guarantee code quality and security, specialized review perspectives are appl
 ## 4. Local Development Commands
 
 ```bash
-# Start local infrastructure (PostgreSQL & Mailpit)
-pnpm services:start
+# First time: cp .env.example .env && cp apps/web/.env.example apps/web/.env.local
+# Start local infrastructure (PostgreSQL, S3 storage + bucket, Mailpit), migrate and seed
+pnpm services:setup
 
-# Run database migrations
+# Run database migrations only
 pnpm with-env pnpm -F @workspace/db db:migrate
 
 # Start monorepo development server

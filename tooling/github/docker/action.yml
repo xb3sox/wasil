@@ -27,4 +27,4 @@ runs:
       shell: bash
       run: |
         mkdir -p /tmp/docker-image-cache
-        docker save pgvector/pgvector:pg18 axllent/mailpit:latest rustfs/rustfs:1.0.6 -o /tmp/docker-image-cache/images.tar
+        docker save pgvector/pgvector:pg18 axllent/mailpit:v1.34.0 rustfs/rustfs:1.0.7 curlimages/curl:8.10.1 -o /tmp/docker-image-cache/images.tar
