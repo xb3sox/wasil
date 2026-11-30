@@ -183,6 +183,10 @@ describe("widget CSAT on a resolved conversation", () => {
   });
 
   it("rejects a bad rating, a bad token and another agent's route", async () => {
+    await db
+      .update(conversation)
+      .set({ status: "closed", csatRating: "down" })
+      .where(eq(conversation.id, conversationId));
     expect((await rate("5")).status).toBe(422);
     expect((await rate("up", { token: "v1.0.x.y" })).status).toBe(401);
     // The conversation belongs to another agent of the same workspace.

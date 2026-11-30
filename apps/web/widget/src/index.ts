@@ -184,6 +184,8 @@ function boot() {
     let handling: Handling = "ai";
     /** The visitor's rating of the resolved conversation, as stored. */
     let csat: Csat | null = null;
+    /** One rating request at a time, so the last click is the stored one. */
+    let csatBusy = false;
     let expired = false;
     let historyLoaded = false;
     let pollDelay = POLL_MIN_MS;
@@ -721,11 +723,14 @@ function boot() {
     window.addEventListener("offline", updateBanner);
 
     // ── Rating a resolved conversation ──
-    async function sendCsat(rating: Csat) {
+    async function sendCsat(choice: Csat) {
       const current = liveSession();
-      if (!current || rating === csat) return;
+      if (!current || choice === csat || csatBusy) return;
+      // Further clicks wait for this answer (buttons stay enabled so focus
+      // is not lost); the shown choice is always the stored one.
+      csatBusy = true;
       showError(null);
-      const retry = () => void sendCsat(rating);
+      const retry = () => void sendCsat(choice);
       try {
         const res = await fetch(
           `${api}/conversations/${encodeURIComponent(current.conversationId)}/csat`,
@@ -736,7 +741,7 @@ function boot() {
               "Content-Type": "application/json",
               "X-Visitor-Token": current.token,
             },
-            body: JSON.stringify({ rating }),
+            body: JSON.stringify({ rating: choice }),
           },
         );
         if (res.status === 401 || res.status === 404) {
@@ -752,7 +757,7 @@ function boot() {
           showError(res.status === 429 ? "rate" : "generic", retry);
           return;
         }
-        csat = rating;
+        csat = choice;
         updateBanner();
         live.textContent = "";
         setTimeout(() => {
@@ -760,6 +765,8 @@ function boot() {
         }, 50);
       } catch {
         showError("network", retry);
+      } finally {
+        csatBusy = false;
       }
     }
 
