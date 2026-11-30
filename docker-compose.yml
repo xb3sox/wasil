@@ -3,6 +3,7 @@ name: wasil
 # Local development stack. Everything here is for development and CI only.
 # Host ports are env-configurable (set them in the root .env) and default to
 # values that do not collide with the usual 5432 / 1025 / 8025 / 9000 services.
+# All ports are published on loopback only (these services use dev credentials).
 #
 #   service   host port (default)          env var
 #   db        54329 -> 5432                 POSTGRES_PORT
@@ -20,7 +21,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wasil_local_dev}
       POSTGRES_DB: ${POSTGRES_DB:-wasil}
     ports:
-      - "${POSTGRES_PORT:-54329}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-54329}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
@@ -36,8 +37,8 @@ services:
       MP_SMTP_AUTH: "${MAILPIT_SMTP_USER:-wasil}:${MAILPIT_SMTP_PASSWORD:-wasil_local_dev}"
       MP_SMTP_AUTH_ALLOW_INSECURE: "true"
     ports:
-      - "${MAILPIT_SMTP_PORT:-11025}:1025"
-      - "${MAILPIT_WEB_PORT:-18025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-11025}:1025"
+      - "127.0.0.1:${MAILPIT_WEB_PORT:-18025}:8025"
     healthcheck:
       test:
         [
@@ -59,8 +60,8 @@ services:
       RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-wasil}
       RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-wasil_local_dev}
     ports:
-      - "${S3_PORT:-19000}:9000"
-      - "${S3_CONSOLE_PORT:-19001}:9001"
+      - "127.0.0.1:${S3_PORT:-19000}:9000"
+      - "127.0.0.1:${S3_CONSOLE_PORT:-19001}:9001"
     volumes:
       - s3_data:/data
     healthcheck:
@@ -95,14 +96,13 @@ services:
     command:
       - |
         url="http://s3:9000/$${S3_BUCKET}"
-        sign="--aws-sigv4 aws:amz:$${S3_REGION}:s3 --user $${S3_ACCESS_KEY_ID}:$${S3_SECRET_ACCESS_KEY}"
-        if curl -sf -o /dev/null -I $$sign "$$url"; then
+        if curl -sf -o /dev/null -I --aws-sigv4 "aws:amz:$${S3_REGION}:s3" --user "$${S3_ACCESS_KEY_ID}:$${S3_SECRET_ACCESS_KEY}" "$$url"; then
           echo "bucket $${S3_BUCKET} already exists"
         else
-          curl -sSf -o /dev/null -X PUT $$sign "$$url"
+          curl -sSf -o /dev/null -X PUT --aws-sigv4 "aws:amz:$${S3_REGION}:s3" --user "$${S3_ACCESS_KEY_ID}:$${S3_SECRET_ACCESS_KEY}" "$$url"
           echo "bucket $${S3_BUCKET} created"
         fi
-        curl -sSf -o /dev/null -X PUT $$sign -H "Content-Type: application/xml" --data-binary "$$CORS_XML" "$$url?cors"
+        curl -sSf -o /dev/null -X PUT --aws-sigv4 "aws:amz:$${S3_REGION}:s3" --user "$${S3_ACCESS_KEY_ID}:$${S3_SECRET_ACCESS_KEY}" -H "Content-Type: application/xml" --data-binary "$$CORS_XML" "$$url?cors"
         echo "bucket $${S3_BUCKET} CORS applied"
 
 volumes:

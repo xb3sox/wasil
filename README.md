@@ -49,6 +49,10 @@ Defaults avoid the common 5432 / 1025 / 8025 / 9000 so they do not collide with 
 
 Local credentials are throwaway dev values from the templates (database and user `wasil`, S3 bucket `wasil-local`). The Mailpit inbox is at http://localhost:18025.
 
+### Coming from the old `turbostarter` stack
+
+The compose project is now `wasil`, so containers and volumes are named `wasil-*` / `wasil_*`. Volumes of an older checkout (`turbostarter_postgres_data`, `turbostarter_s3_data`) are not reused: the new stack starts empty. Dev data is disposable (`pnpm services:setup` migrates and seeds again); to keep a database, dump it from the old container before stopping it and restore it into the new one.
+
 ### Troubleshooting
 
 - A port is already allocated: set another one in `.env`, re-run `pnpm services:start`, and update the matching URL.
