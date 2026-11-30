@@ -6,6 +6,8 @@ import {
 
 import { api } from "~/lib/api/client";
 
+import { NOTIFICATION_PAGE } from "./notifications";
+
 import type { InboxView } from "./state";
 
 const KEY = "inbox";
@@ -52,6 +54,7 @@ interface ListParams {
   view: InboxView;
   userId: string;
   search: string;
+  labelId?: string;
 }
 
 /** Maps a saved-view chip to the inbox API's filters. */
@@ -80,9 +83,10 @@ const queries = {
     organizationId,
     view,
     search,
+    labelId,
   }: Omit<ListParams, "userId"> & { organizationId: string }) =>
     infiniteQueryOptions({
-      queryKey: [KEY, organizationId, "conversations", view, search],
+      queryKey: [KEY, organizationId, "conversations", view, search, labelId],
       initialPageParam: undefined as string | undefined,
       queryFn: ({ pageParam }) =>
         unwrap(
@@ -91,6 +95,7 @@ const queries = {
             query: {
               ...viewQuery(view),
               ...(search ? { q: search } : {}),
+              ...(labelId ? { labelId } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
               limit: String(LIST_LIMIT),
             },
@@ -141,6 +146,46 @@ const queries = {
         unwrap(
           api.organizations[":id"].inbox.counts.$get({
             param: { id: organizationId },
+          }),
+        ),
+      refetchInterval: 30_000,
+      staleTime: 10_000,
+    }),
+  labels: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "labels"],
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].inbox.labels.$get({
+            param: { id: organizationId },
+          }),
+        ),
+      staleTime: 60_000,
+    }),
+  cannedResponses: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "canned"],
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].inbox["canned-responses"].$get({
+            param: { id: organizationId },
+          }),
+        ),
+      staleTime: 60_000,
+    }),
+  /**
+   * The newest notifications with this user's read state. The bell badge is
+   * the unread count among them. Same modest poll as the nav badge, paused
+   * while the tab is hidden; the dashboard layout seeds the first value.
+   */
+  notifications: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "notifications"],
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].inbox.notifications.$get({
+            param: { id: organizationId },
+            query: { limit: String(NOTIFICATION_PAGE) },
           }),
         ),
       refetchInterval: 30_000,
@@ -299,8 +344,197 @@ const deliveryMutations = {
   }),
 };
 
+const labelsRoute = () => api.organizations[":id"].inbox.labels;
+const cannedRoute = () => api.organizations[":id"].inbox["canned-responses"];
+
+const manageMutations = {
+  addLabel: mutationOptions({
+    mutationKey: [KEY, "add-label"],
+    mutationFn: ({
+      organizationId,
+      conversationId,
+      labelId,
+    }: {
+      organizationId: string;
+      conversationId: string;
+      labelId: string;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.conversations[
+          ":conversationId"
+        ].labels.$post({
+          param: conversationParam(organizationId, conversationId),
+          json: { labelId },
+        }),
+      ),
+  }),
+  removeLabel: mutationOptions({
+    mutationKey: [KEY, "remove-label"],
+    mutationFn: ({
+      organizationId,
+      conversationId,
+      labelId,
+    }: {
+      organizationId: string;
+      conversationId: string;
+      labelId: string;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.conversations[":conversationId"].labels[
+          ":labelId"
+        ].$delete({ param: { id: organizationId, conversationId, labelId } }),
+      ),
+  }),
+  createLabel: mutationOptions({
+    mutationKey: [KEY, "create-label"],
+    mutationFn: ({
+      organizationId,
+      ...json
+    }: {
+      organizationId: string;
+      name: string;
+      color: string;
+    }) => unwrap(labelsRoute().$post({ param: { id: organizationId }, json })),
+  }),
+  updateLabel: mutationOptions({
+    mutationKey: [KEY, "update-label"],
+    mutationFn: ({
+      organizationId,
+      labelId,
+      ...json
+    }: {
+      organizationId: string;
+      labelId: string;
+      name?: string;
+      color?: string;
+    }) =>
+      unwrap(
+        labelsRoute()[":labelId"].$patch({
+          param: { id: organizationId, labelId },
+          json,
+        }),
+      ),
+  }),
+  deleteLabel: mutationOptions({
+    mutationKey: [KEY, "delete-label"],
+    mutationFn: ({
+      organizationId,
+      labelId,
+    }: {
+      organizationId: string;
+      labelId: string;
+    }) =>
+      unwrap(
+        labelsRoute()[":labelId"].$delete({
+          param: { id: organizationId, labelId },
+        }),
+      ),
+  }),
+  createCanned: mutationOptions({
+    mutationKey: [KEY, "create-canned"],
+    mutationFn: ({
+      organizationId,
+      ...json
+    }: {
+      organizationId: string;
+      title: string;
+      body: string;
+    }) => unwrap(cannedRoute().$post({ param: { id: organizationId }, json })),
+  }),
+  updateCanned: mutationOptions({
+    mutationKey: [KEY, "update-canned"],
+    mutationFn: ({
+      organizationId,
+      cannedResponseId,
+      ...json
+    }: {
+      organizationId: string;
+      cannedResponseId: string;
+      title?: string;
+      body?: string;
+    }) =>
+      unwrap(
+        cannedRoute()[":cannedResponseId"].$patch({
+          param: { id: organizationId, cannedResponseId },
+          json,
+        }),
+      ),
+  }),
+  deleteCanned: mutationOptions({
+    mutationKey: [KEY, "delete-canned"],
+    mutationFn: ({
+      organizationId,
+      cannedResponseId,
+    }: {
+      organizationId: string;
+      cannedResponseId: string;
+    }) =>
+      unwrap(
+        cannedRoute()[":cannedResponseId"].$delete({
+          param: { id: organizationId, cannedResponseId },
+        }),
+      ),
+  }),
+  /** One notification, or every unread one when no id is given. */
+  markNotificationsRead: mutationOptions({
+    mutationKey: [KEY, "notifications-read"],
+    mutationFn: ({
+      organizationId,
+      notificationId,
+    }: {
+      organizationId: string;
+      notificationId?: string;
+    }) => {
+      const route = api.organizations[":id"].inbox.notifications;
+      return notificationId
+        ? unwrap(
+            route[":notificationId"].read.$post({
+              param: { id: organizationId, notificationId },
+            }),
+          )
+        : unwrap(route.read.$post({ param: { id: organizationId } }));
+    },
+  }),
+  exportConversation: mutationOptions({
+    mutationKey: [KEY, "export"],
+    mutationFn: async ({
+      organizationId,
+      conversationId,
+      format,
+      notes,
+    }: {
+      organizationId: string;
+      conversationId: string;
+      format: "json" | "csv";
+      notes: boolean;
+    }) => {
+      const res = await api.organizations[":id"].inbox.conversations[
+        ":conversationId"
+      ].export.$get({
+        param: conversationParam(organizationId, conversationId),
+        query: { format, notes: String(notes) },
+      });
+      if (!res.ok) {
+        const error = ((await res.json().catch(() => null)) ?? {}) as {
+          code?: string;
+          message?: string;
+        };
+        throw new InboxApiError(
+          res.status,
+          error.code,
+          error.message ?? `Request failed (${res.status})`,
+        );
+      }
+      return {
+        blob: await res.blob(),
+        filename: `conversation-${conversationId}.${format}`,
+      };
+    },
+  }),
+};
+
 export const inbox = {
   queries,
-  mutations: { ...mutations, ...deliveryMutations },
+  mutations: { ...mutations, ...deliveryMutations, ...manageMutations },
   key: (organizationId: string) => [KEY, organizationId],
 };

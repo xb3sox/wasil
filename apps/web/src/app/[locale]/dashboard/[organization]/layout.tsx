@@ -25,6 +25,7 @@ import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/inde
 import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
 import { SkipLink } from "~/modules/common/skip-link";
 import { inbox } from "~/modules/inbox/lib/api";
+import { NOTIFICATION_PAGE } from "~/modules/inbox/lib/notifications";
 import { ActiveOrganizationProvider } from "~/modules/organization/hooks/active-organization-context";
 import { organization } from "~/modules/organization/lib/api";
 
@@ -143,6 +144,21 @@ async function OrganizationWorkspace({
     queryClient.setQueryData(
       inbox.queries.counts(activeOrganization.id).queryKey,
       counts,
+    );
+  }
+
+  // First paint of the notification bell, the same way.
+  const notifications = await api.organizations[":id"].inbox.notifications
+    .$get({
+      param: { id: activeOrganization.id },
+      query: { limit: String(NOTIFICATION_PAGE) },
+    })
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null);
+  if (notifications) {
+    queryClient.setQueryData(
+      inbox.queries.notifications(activeOrganization.id).queryKey,
+      notifications,
     );
   }
 

@@ -1,0 +1,245 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { useTranslation } from "@workspace/i18n";
+import { Avatar, AvatarFallback } from "@workspace/ui-web/avatar";
+import { Button } from "@workspace/ui-web/button";
+import { Icons } from "@workspace/ui-web/icons";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@workspace/ui-web/sheet";
+import { Skeleton } from "@workspace/ui-web/skeleton";
+
+import { CopyValue } from "~/modules/common/records/copy-value";
+
+import { inbox } from "../lib/api";
+import { formatDateTime } from "../lib/format";
+import { contactLabel } from "../lib/state";
+import { ChannelIcon } from "./conversation-meta";
+import { ExportDialog } from "./export-dialog";
+import { Notice } from "./notice";
+
+export const CONTACT_PANEL_ID = "inbox-contact-panel";
+
+/** Contact, channel and activity of the open conversation. */
+function ContactDetails({
+  organizationId,
+  conversationId,
+}: {
+  organizationId: string;
+  conversationId: string;
+}) {
+  const { t, i18n } = useTranslation("dashboard");
+  const [exportOpen, setExportOpen] = useState(false);
+  const query = useQuery(
+    inbox.queries.conversation(organizationId, conversationId),
+  );
+  const conversation = query.data?.conversation;
+
+  if (query.isPending) {
+    return (
+      <div
+        role="status"
+        aria-label={t("inbox.contact.title")}
+        className="flex flex-col gap-3 p-4"
+      >
+        <Skeleton className="size-10 rounded-full" />
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-4 w-3/4" />
+      </div>
+    );
+  }
+  if (!conversation) {
+    return (
+      <Notice
+        title={t("inbox.contact.loadError")}
+        action={
+          <Button variant="outline" onClick={() => void query.refetch()}>
+            {t("inbox.retry")}
+          </Button>
+        }
+      />
+    );
+  }
+
+  const contact = conversation.contact;
+  const name = contactLabel(conversation, t("inbox.guest"));
+  const hasDetails = Boolean(contact?.name || contact?.phone || contact?.email);
+  const missing = (
+    <span className="text-muted-foreground">
+      {t("inbox.contact.notProvided")}
+    </span>
+  );
+
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      <div className="flex items-center gap-3">
+        <Avatar>
+          <AvatarFallback>{Array.from(name)[0]?.toUpperCase()}</AvatarFallback>
+        </Avatar>
+        <p
+          dir="auto"
+          className="min-w-0 flex-1 text-base font-semibold break-words"
+        >
+          {name}
+        </p>
+      </div>
+
+      {conversation.whatsapp?.optedOut ? (
+        <div
+          role="note"
+          className="bg-warning/10 border-warning/50 flex flex-col gap-1 rounded-md border p-3 text-sm"
+        >
+          <p className="font-medium">{t("inbox.contact.optedOutTitle")}</p>
+          <p className="text-muted-foreground">
+            {t("inbox.contact.optedOutDescription")}
+          </p>
+        </div>
+      ) : null}
+
+      {hasDetails ? null : (
+        <p className="text-muted-foreground text-sm">
+          {t("inbox.contact.noDetails")}
+        </p>
+      )}
+
+      <dl className="flex flex-col gap-3 text-sm">
+        <Field label={t("inbox.contact.name")}>
+          {contact?.name ? <span dir="auto">{contact.name}</span> : missing}
+        </Field>
+        <Field label={t("inbox.contact.phone")}>
+          {contact?.phone ? (
+            <CopyValue value={contact.phone} label={t("inbox.contact.phone")} />
+          ) : (
+            missing
+          )}
+        </Field>
+        <Field label={t("inbox.contact.email")}>
+          {contact?.email ? (
+            <CopyValue value={contact.email} label={t("inbox.contact.email")} />
+          ) : (
+            missing
+          )}
+        </Field>
+        <Field label={t("inbox.contact.channel")}>
+          <span className="inline-flex items-center gap-1.5">
+            <ChannelIcon channel={conversation.channel} />
+            <span aria-hidden>
+              {t(`inbox.channels.${conversation.channel}`)}
+            </span>
+          </span>
+        </Field>
+        <Field label={t("inbox.contact.agent")}>
+          <span dir="auto">{conversation.agentName}</span>
+        </Field>
+        <Field label={t("inbox.contact.assignee")}>
+          {conversation.assignee?.id ? (
+            <span dir="auto">
+              {conversation.assignee.name ?? conversation.assignee.email}
+            </span>
+          ) : (
+            t("inbox.unassigned")
+          )}
+        </Field>
+        <Field label={t("inbox.contact.started")}>
+          <time dateTime={conversation.createdAt}>
+            {formatDateTime(conversation.createdAt, i18n.language)}
+          </time>
+        </Field>
+        <Field label={t("inbox.contact.lastActivity")}>
+          <time dateTime={conversation.lastMessageAt}>
+            {formatDateTime(conversation.lastMessageAt, i18n.language)}
+          </time>
+        </Field>
+      </dl>
+
+      <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}>
+        <Icons.Download aria-hidden />
+        {t("inbox.export.open")}
+      </Button>
+      <ExportDialog
+        organizationId={organizationId}
+        conversationId={conversationId}
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+      />
+    </div>
+  );
+}
+
+function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-muted-foreground text-xs">{label}</dt>
+      <dd className="min-w-0 break-words">{children}</dd>
+    </div>
+  );
+}
+
+/** The inline-end column on wide screens (the parent decides when it shows). */
+export function ContactPanel({
+  organizationId,
+  conversationId,
+}: {
+  organizationId: string;
+  conversationId: string;
+}) {
+  const { t } = useTranslation("dashboard");
+  return (
+    <aside
+      id={CONTACT_PANEL_ID}
+      aria-label={t("inbox.contact.title")}
+      className="hidden w-72 shrink-0 flex-col overflow-y-auto border-s xl:flex"
+    >
+      <ContactDetails
+        organizationId={organizationId}
+        conversationId={conversationId}
+      />
+    </aside>
+  );
+}
+
+/**
+ * The same details in a sheet below `xl`. The sheet traps focus and gives it
+ * back to the button that opened it; Escape closes it.
+ */
+export function ContactSheet({
+  organizationId,
+  conversationId,
+  open,
+  onOpenChange,
+}: {
+  organizationId: string;
+  conversationId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-sm xl:hidden">
+        <SheetHeader>
+          <SheetTitle>{t("inbox.contact.title")}</SheetTitle>
+          <SheetDescription>{t("inbox.contact.description")}</SheetDescription>
+        </SheetHeader>
+        <ContactDetails
+          organizationId={organizationId}
+          conversationId={conversationId}
+        />
+      </SheetContent>
+    </Sheet>
+  );
+}

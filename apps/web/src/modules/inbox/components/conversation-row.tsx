@@ -8,8 +8,11 @@ import { TurboLink as Link } from "~/modules/common/turbo-link";
 import { formatRelativeTime } from "../lib/format";
 import { contactLabel } from "../lib/state";
 import { ChannelIcon, HandlingBadge } from "./conversation-meta";
+import { LabelChip } from "./label-chip";
 
 import type { ConversationSummary } from "../lib/types";
+
+const MAX_ROW_LABELS = 2;
 
 export function ConversationRow({
   conversation,
@@ -30,6 +33,7 @@ export function ConversationRow({
       <Link
         href={href}
         data-conversation-id={conversation.id}
+        data-conversation-name={name}
         aria-current={selected ? "page" : undefined}
         className={cn(
           "hover:bg-accent/60 focus-visible:outline-ring flex min-h-16 gap-3 border-b px-3 py-3 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2",
@@ -78,6 +82,23 @@ export function ConversationRow({
               </Badge>
             ) : null}
           </div>
+          {conversation.labels.length > 0 ? (
+            <ul
+              aria-label={t("inbox.labels.heading")}
+              className="flex flex-wrap items-center gap-1"
+            >
+              {conversation.labels.slice(0, MAX_ROW_LABELS).map((label) => (
+                <li key={label.id} className="flex min-w-0">
+                  <LabelChip name={label.name} color={label.color} />
+                </li>
+              ))}
+              {conversation.labels.length > MAX_ROW_LABELS ? (
+                <li className="text-muted-foreground text-xs">
+                  +{conversation.labels.length - MAX_ROW_LABELS}
+                </li>
+              ) : null}
+            </ul>
+          ) : null}
         </div>
       </Link>
     </li>

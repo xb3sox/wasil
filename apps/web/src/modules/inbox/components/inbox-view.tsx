@@ -1,6 +1,7 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
@@ -10,35 +11,130 @@ import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
+import { canManageInbox } from "../lib/labels";
+import { contactPanelCookieString } from "../lib/panel-state";
+import { ContactPanel, ContactSheet } from "./contact-panel";
 import { ConversationList } from "./conversation-list";
 import { Notice } from "./notice";
+import {
+  AnnouncerProvider,
+  ShortcutsDialog,
+  useAnnounce,
+  useInboxShortcuts,
+} from "./shortcuts";
 import { Thread } from "./thread";
 
 /**
  * Two-pane inbox: conversation list on the inline-start side, the selected
- * thread beside it. The selected conversation is the `[conversationId]` route
- * segment, so it is deep-linkable and back/forward move between threads. Below
- * `lg` only one pane shows at a time (list, or thread with a back control).
+ * thread beside it, and on wide screens the contact panel on the inline-end
+ * side. The selected conversation is the `[conversationId]` route segment, so
+ * it is deep-linkable and back/forward move between threads. Below `lg` only
+ * one pane shows at a time (list, or thread with a back control), and the
+ * contact details open in a sheet below `xl`.
  */
-export function InboxView() {
+export function InboxView({
+  defaultPanelOpen,
+  panelCookieName,
+}: {
+  /** From the user's cookie on the server, so the first paint already agrees. */
+  defaultPanelOpen: boolean;
+  panelCookieName: string;
+}) {
+  return (
+    <AnnouncerProvider>
+      <InboxShell
+        defaultPanelOpen={defaultPanelOpen}
+        panelCookieName={panelCookieName}
+      />
+    </AnnouncerProvider>
+  );
+}
+
+const WIDE_PANEL = "(min-width: 1280px)";
+
+function InboxShell({
+  defaultPanelOpen,
+  panelCookieName,
+}: {
+  defaultPanelOpen: boolean;
+  panelCookieName: string;
+}) {
   const { t } = useTranslation("dashboard");
   const params = useParams<{ conversationId?: string }>();
+  const router = useRouter();
+  const announce = useAnnounce();
   const selectedId = params.conversationId;
-  const { activeOrganization } = useActiveOrganization();
+  const { activeOrganization, activeMember } = useActiveOrganization();
   const session = authClient.useSession();
+  const [panelOpen, setPanelOpen] = useState(defaultPanelOpen);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  // The sheet is for narrower screens; close it when the window grows wide.
+  useEffect(() => {
+    const query = window.matchMedia(WIDE_PANEL);
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setSheetOpen(false);
+    };
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+
+  const togglePanel = () => {
+    const next = !panelOpen;
+    setPanelOpen(next);
+    document.cookie = contactPanelCookieString(panelCookieName, next);
+  };
+
+  // j / k walk the conversations the list shows, in its order.
+  const move = (step: 1 | -1) => {
+    const links = Array.from(
+      document.querySelectorAll<HTMLAnchorElement>("a[data-conversation-id]"),
+    );
+    const index = links.findIndex(
+      (link) => link.dataset.conversationId === selectedId,
+    );
+    const next =
+      index === -1
+        ? step === 1
+          ? links[0]
+          : links.at(-1)
+        : links[index + step];
+    if (!next) {
+      announce(t("inbox.shortcuts.announceNoMore"));
+      return;
+    }
+    next.scrollIntoView({ block: "nearest" });
+    // Keep keyboard focus in the list when it is on screen.
+    if (next.offsetParent !== null) next.focus({ preventScroll: true });
+    router.push(next.getAttribute("href") ?? "");
+    announce(
+      t("inbox.shortcuts.announceMoved", {
+        position: links.indexOf(next) + 1,
+        total: links.length,
+        name: next.dataset.conversationName ?? "",
+      }),
+    );
+  };
+  useInboxShortcuts({
+    next: () => move(1),
+    previous: () => move(-1),
+    help: () => setHelpOpen(true),
+  });
 
   if (!activeOrganization) {
     return <Skeleton className="h-[32rem] w-full" />;
   }
 
   const paths = pathsConfig.dashboard.organization(activeOrganization.slug);
+  const canManage = canManageInbox(activeMember?.role);
 
   return (
     <div className="bg-card relative flex h-[calc(100dvh-10rem)] min-h-[32rem] w-full overflow-hidden rounded-xl border lg:h-[calc(100dvh-9rem)]">
       <aside
         aria-label={t("inbox.listLabel")}
         className={cn(
-          "min-w-0 flex-col lg:flex lg:w-80 lg:shrink-0 lg:border-e xl:w-96",
+          "min-w-0 flex-col lg:flex lg:w-80 lg:shrink-0 lg:border-e",
           selectedId ? "hidden" : "flex w-full",
         )}
       >
@@ -46,6 +142,8 @@ export function InboxView() {
           organizationId={activeOrganization.id}
           organizationSlug={activeOrganization.slug}
           selectedId={selectedId}
+          canManage={canManage}
+          onOpenHelp={() => setHelpOpen(true)}
         />
       </aside>
       <section
@@ -61,6 +159,10 @@ export function InboxView() {
             conversationId={selectedId}
             currentUserId={session.data?.user.id}
             backHref={paths.inbox.index}
+            canManage={canManage}
+            panelOpen={panelOpen}
+            onTogglePanel={togglePanel}
+            onOpenSheet={() => setSheetOpen(true)}
           />
         ) : (
           <div className="flex flex-1 items-center justify-center">
@@ -71,6 +173,22 @@ export function InboxView() {
           </div>
         )}
       </section>
+      {selectedId && panelOpen ? (
+        <ContactPanel
+          key={selectedId}
+          organizationId={activeOrganization.id}
+          conversationId={selectedId}
+        />
+      ) : null}
+      {selectedId ? (
+        <ContactSheet
+          organizationId={activeOrganization.id}
+          conversationId={selectedId}
+          open={sheetOpen}
+          onOpenChange={setSheetOpen}
+        />
+      ) : null}
+      <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </div>
   );
 }

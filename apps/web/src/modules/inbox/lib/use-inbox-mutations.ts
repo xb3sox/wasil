@@ -1,0 +1,154 @@
+"use client";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+
+import { useTranslation } from "@workspace/i18n";
+import { toast } from "@workspace/ui-web/toast";
+
+import { inbox, InboxApiError } from "./api";
+import { errorKeyFor } from "./state";
+
+/** Translated message for a failed inbox call (409 conflicts keep their own text). */
+export function useErrorMessage() {
+  const { t } = useTranslation("dashboard");
+  return (error: unknown) =>
+    t(
+      `inbox.${errorKeyFor(
+        error instanceof InboxApiError
+          ? { status: error.status, code: error.code }
+          : {},
+      )}`,
+    );
+}
+
+const done = (title: string) => () => {
+  toast.add({ title, type: "success" });
+};
+
+/** Saves a downloaded blob through a temporary link. */
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/**
+ * Label, canned-reply, notification and export mutations of one workspace.
+ * Dialogs show a failure inline (`mutation.error`); the others toast it.
+ */
+export function useInboxMutations(organizationId: string) {
+  const { t } = useTranslation("dashboard");
+  const queryClient = useQueryClient();
+  const message = useErrorMessage();
+  const key = inbox.key(organizationId);
+
+  const refreshConversations = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: [...key, "conversations"] }),
+      queryClient.invalidateQueries({ queryKey: [...key, "conversation"] }),
+    ]);
+  const refreshLabels = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: [...key, "labels"] }),
+      refreshConversations(),
+    ]);
+  const refreshCanned = () =>
+    queryClient.invalidateQueries({ queryKey: [...key, "canned"] });
+
+  const toastError = (error: Error) =>
+    toast.add({ title: message(error), type: "error" });
+
+  const addLabel = useMutation({
+    ...inbox.mutations.addLabel,
+    onSuccess: async () => {
+      await refreshConversations();
+    },
+    onError: toastError,
+  });
+  const removeLabel = useMutation({
+    ...inbox.mutations.removeLabel,
+    onSuccess: async () => {
+      await refreshConversations();
+    },
+    onError: toastError,
+  });
+  const createLabel = useMutation({
+    ...inbox.mutations.createLabel,
+    onSuccess: async () => {
+      await refreshLabels();
+      done(t("inbox.labels.created"))();
+    },
+  });
+  const updateLabel = useMutation({
+    ...inbox.mutations.updateLabel,
+    onSuccess: async () => {
+      await refreshLabels();
+      done(t("inbox.labels.updated"))();
+    },
+  });
+  const deleteLabel = useMutation({
+    ...inbox.mutations.deleteLabel,
+    onSuccess: async () => {
+      await refreshLabels();
+      done(t("inbox.labels.deleted"))();
+    },
+  });
+  const createCanned = useMutation({
+    ...inbox.mutations.createCanned,
+    onSuccess: async () => {
+      await refreshCanned();
+      done(t("inbox.canned.created"))();
+    },
+  });
+  const updateCanned = useMutation({
+    ...inbox.mutations.updateCanned,
+    onSuccess: async () => {
+      await refreshCanned();
+      done(t("inbox.canned.updated"))();
+    },
+  });
+  const deleteCanned = useMutation({
+    ...inbox.mutations.deleteCanned,
+    onSuccess: async () => {
+      await refreshCanned();
+      done(t("inbox.canned.deleted"))();
+    },
+  });
+  const markNotificationsRead = useMutation({
+    ...inbox.mutations.markNotificationsRead,
+    onSuccess: async (_data, variables) => {
+      await queryClient.invalidateQueries({
+        queryKey: [...key, "notifications"],
+      });
+      if (!variables.notificationId) {
+        done(t("inbox.notifications.markedAll"))();
+      }
+    },
+    onError: toastError,
+  });
+  const exportConversation = useMutation({
+    ...inbox.mutations.exportConversation,
+    onSuccess: async ({ blob, filename }) => {
+      saveBlob(blob, filename);
+      done(t("inbox.export.done"))();
+    },
+  });
+
+  return {
+    addLabel,
+    removeLabel,
+    createLabel,
+    updateLabel,
+    deleteLabel,
+    createCanned,
+    updateCanned,
+    deleteCanned,
+    markNotificationsRead,
+    exportConversation,
+  };
+}
