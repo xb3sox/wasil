@@ -69,14 +69,10 @@ describe("splitOversized", () => {
     ]);
   });
 
-  it("overlaps consecutive pieces from a word start", () => {
+  it("overlaps consecutive pieces only from a word start", () => {
     const pieces = splitOversized("one two three. four five six. seven", 16, 6);
-    expect(pieces).toEqual([
-      "one two three.",
-      "three. four",
-      "four five six.",
-      "six. seven",
-    ]);
+    // "three." has no word start inside the 6-char window: no overlap.
+    expect(pieces).toEqual(["one two three.", "four five six.", "six. seven"]);
     for (const piece of pieces) expect(piece.length).toBeLessThanOrEqual(16);
   });
 

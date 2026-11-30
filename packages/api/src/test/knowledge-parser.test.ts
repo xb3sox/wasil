@@ -175,9 +175,10 @@ describe("ingestion deadline kills the PDF parse", () => {
       })
       .returning({ id: ingestionJob.id });
 
-    // Big enough that the parse is still running when the deadline fires
-    // (a cold worker alone takes about a second to start pdf.js).
-    const hugePdf = buildPdf(3000);
+    // The deadline leaves time for a cold thread to start pdf.js (about a
+    // second); the PDF takes far longer than that to extract.
+    const hugePdf = buildPdf(12_000);
+    const emit = vi.spyOn(Worker.prototype, "emit");
     const terminate = vi.spyOn(Worker.prototype, "terminate");
     const real = createUnpdfDocumentParser();
     let parseResult: "pending" | "parsed" | "rejected" = "pending";
@@ -211,7 +212,7 @@ describe("ingestion deadline kills the PDF parse", () => {
 
     const outcome = await claimAndProcessNextJob(deps, {
       workspaceId: ORG_ID,
-      maxAttemptMs: 1_000,
+      maxAttemptMs: 2_500,
     });
     expect(outcome?.status).toBe("failed");
     expect(outcome?.errorMessage).toBe(
@@ -224,7 +225,16 @@ describe("ingestion deadline kills the PDF parse", () => {
       timeout: 5_000,
     });
     expect(parseResult).toBe("rejected");
-    expect(terminate).toHaveBeenCalled();
+    // The thread was up and running, then terminated, and it did stop.
+    const online = emit.mock.calls.findIndex(([event]) => event === "online");
+    expect(online).toBeGreaterThanOrEqual(0);
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(emit.mock.invocationCallOrder[online]).toBeLessThan(
+      terminate.mock.invocationCallOrder[0] ?? 0,
+    );
+    await expect(terminate.mock.results[0]?.value).resolves.toBeTypeOf(
+      "number",
+    );
     expect(embedded).toBe(false);
 
     const [row] = await db

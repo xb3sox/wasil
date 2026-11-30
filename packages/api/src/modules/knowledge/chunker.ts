@@ -92,9 +92,9 @@ export function splitOversized(
     let next = cut;
     if (overlap > 0 && cut > overlap) {
       const from = cut - overlap;
+      // Only from a word start: no overlap rather than half a word.
       const wordGap = rest.slice(from, cut).search(/\s/);
-      next = wordGap >= 0 ? from + wordGap : from;
-      if (isHighSurrogate(rest, next - 1)) next++;
+      if (wordGap >= 0) next = from + wordGap;
     }
     rest = rest.slice(next).trim();
   }
