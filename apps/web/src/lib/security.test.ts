@@ -110,6 +110,7 @@ describe("buildCsp", () => {
       "https://s3.example.com",
       "https://uploads.s3.example.com",
       "https://eu.i.posthog.com",
+      "https://eu-assets.i.posthog.com",
       "https://o1.ingest.sentry.io",
       "https://consent.example.com",
       "https://accounts.google.com/gsi/",
@@ -118,6 +119,78 @@ describe("buildCsp", () => {
     expect(csp.get("style-src")).toContain("https://accounts.google.com/gsi/");
     // Host allowlists are ignored under 'strict-dynamic'; none are added.
     expect(csp.get("script-src")).toHaveLength(3);
+  });
+
+  it("allows PostHog's ingest and assets hosts only when PostHog is on", () => {
+    const connect = (env: Record<string, string>) =>
+      build({ env }).get("connect-src");
+    const key = { NEXT_PUBLIC_POSTHOG_KEY: "phc_test" };
+
+    // Default host (US Cloud): events and the remote config.
+    expect(connect(key)).toEqual([
+      "'self'",
+      "https://us.i.posthog.com",
+      "https://us-assets.i.posthog.com",
+    ]);
+    // Flags go to the configured host itself, events and config to Cloud.
+    const at = (host: string) =>
+      connect({ ...key, NEXT_PUBLIC_POSTHOG_HOST: host });
+    expect(at(" https://eu.i.posthog.com/ ")).toEqual([
+      "'self'",
+      "https://eu.i.posthog.com",
+      "https://eu-assets.i.posthog.com",
+    ]);
+    expect(at("https://eu-assets.i.posthog.com")).toEqual([
+      "'self'",
+      "https://eu-assets.i.posthog.com",
+      "https://eu.i.posthog.com",
+    ]);
+    expect(at("https://eu.posthog.com")).toEqual([
+      "'self'",
+      "https://eu.posthog.com",
+      "https://eu.i.posthog.com",
+      "https://eu-assets.i.posthog.com",
+    ]);
+    // posthog-js rewrites exactly this legacy host to US ingest; any other
+    // spelling of it is used as is.
+    expect(at("https://app.posthog.com/")).toEqual([
+      "'self'",
+      "https://us.i.posthog.com",
+      "https://us-assets.i.posthog.com",
+    ]);
+    expect(at("https://app.posthog.com:443")).toEqual([
+      "'self'",
+      "https://app.posthog.com",
+      "https://us.i.posthog.com",
+      "https://us-assets.i.posthog.com",
+    ]);
+    // The SDK matches the region unanchored: a look-alike host still sends
+    // events and config to Cloud.
+    expect(at("https://us.i.posthog.com.example.com")).toEqual([
+      "'self'",
+      "https://us.i.posthog.com.example.com",
+      "https://us.i.posthog.com",
+      "https://us-assets.i.posthog.com",
+    ]);
+    // A reverse proxy or self-hosted instance serves everything; plain http
+    // is never PostHog Cloud.
+    expect(at("https://ph.example.com/ingest")).toEqual([
+      "'self'",
+      "https://ph.example.com",
+    ]);
+    expect(at("http://us.i.posthog.com")).toEqual([
+      "'self'",
+      "http://us.i.posthog.com",
+    ]);
+    // An empty host makes the SDK send to the page's own origin.
+    expect(at("")).toEqual(["'self'"]);
+    // Off without a key (or with a placeholder), whatever the host.
+    expect(connect({})).toEqual(["'self'"]);
+    expect(connect({ NEXT_PUBLIC_POSTHOG_KEY: "<your-posthog-key>" })).toEqual([
+      "'self'",
+    ]);
+    // Scripts never come from PostHog (external loading is disabled).
+    expect(build({ env: key }).get("script-src")).toHaveLength(3);
   });
 
   it("ignores placeholders, a PostHog host without a key, and bad URLs", () => {

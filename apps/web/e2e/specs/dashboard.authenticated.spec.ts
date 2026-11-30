@@ -22,6 +22,7 @@ test("dashboard loads with a persisted session", async ({ page }) => {
 });
 
 test("user can open account settings", async ({ page }) => {
+  const health = watchPageHealth(page);
   const settings = new SettingsPage(page);
 
   await settings.goto();
@@ -29,6 +30,11 @@ test("user can open account settings", async ({ page }) => {
 
   const expectedName = e2eUser.email.split("@")[0] ?? "";
   await expect(page.locator("#user-edit-name")).toHaveValue(expectedName);
+
+  // Settle: late hydration errors and reload loops surface after first paint.
+  await page.waitForTimeout(3_000);
+  expect(health.documentLoads()).toBe(1);
+  expect(health.errors).toEqual([]);
 });
 
 test("user creates an organization and an agent, and opens the inbox", async ({
