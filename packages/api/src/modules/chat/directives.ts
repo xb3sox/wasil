@@ -469,11 +469,11 @@ export interface DirectiveAcknowledgements {
 
 /**
  * Nothing a visitor can read: empty, whitespace, punctuation or invisible
- * characters (zero-width, bidi marks). Symbols and emoji ("👍") count as a
- * reply.
+ * characters (zero-width, bidi marks, variation selectors, stray combining
+ * marks). Symbols and emoji ("👍") count as a reply.
  */
 export function isBlankReply(text: string): boolean {
-  return /^[\s\p{P}\p{Z}\p{Cf}\p{Cc}]*$/u.test(text);
+  return /^[\s\p{P}\p{Z}\p{Cf}\p{Cc}\p{M}]*$/u.test(text);
 }
 
 /**

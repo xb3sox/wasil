@@ -182,19 +182,23 @@ function contradictsVisitor(
     return true;
   }
   const digits = toAsciiDigits(message);
+  // am/pm in English ("5pm", "9:30 a.m.") or Arabic ("٥:٣٠ م", "5 صباحا").
   const halfDay = [
-    ...digits.matchAll(/(?<![\d:])(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b/gi),
+    ...digits.matchAll(
+      /(?<![\d:])(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?\s?m\b|(صباحا|مساء|ص|م)(?!\p{L}))/giu,
+    ),
   ];
   const clock = [
     ...digits.matchAll(
-      /(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])(?!\s*[ap]\.?\s?m\b)/gi,
+      /(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])(?!\s*(?:[ap]\.?\s?m\b|(?:صباحا|مساء|ص|م)(?!\p{L})))/giu,
     ),
   ];
   // Only one clock time in the message (either format) is checked.
   if (halfDay.length + clock.length !== 1) return false;
   if (halfDay.length === 1) {
-    const [, h, m, half] = halfDay[0]!;
-    const hour = (Number(h) % 12) + (half!.toLowerCase() === "p" ? 12 : 0);
+    const [, h, m, en, ar] = halfDay[0]!;
+    const pm = en ? en.toLowerCase() === "p" : ar!.startsWith("م");
+    const hour = (Number(h) % 12) + (pm ? 12 : 0);
     return iso.hour !== hour || iso.minute !== Number(m ?? 0);
   }
   // "17:30" and "00:30" are exact; "5:30" may be morning or afternoon.

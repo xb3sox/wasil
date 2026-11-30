@@ -212,6 +212,13 @@ describe("Issue #201: appointment grounding", () => {
       iso("2026-12-02T00:30:00+03:00", "tomorrow at 00:30"),
     ).not.toBeNull();
     expect(iso("2026-12-02T12:30:00+03:00", "tomorrow at 00:30")).toBeNull();
+    // Arabic am/pm markers.
+    expect(
+      iso("2026-12-02T17:30:00+03:00", "بكرة الساعة ٥:٣٠ م"),
+    ).not.toBeNull();
+    expect(iso("2026-12-02T05:30:00+03:00", "بكرة الساعة ٥:٣٠ م")).toBeNull();
+    expect(iso("2026-12-02T09:00:00+03:00", "بكرة ٩ صباحا")).not.toBeNull();
+    expect(iso("2026-12-02T21:00:00+03:00", "بكرة ٩ صباحا")).toBeNull();
     // Two clock times named: not checked.
     expect(
       iso(
@@ -290,6 +297,7 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
   it("blank, punctuation-only or invisible visible text counts as empty; emoji do not", () => {
     expect(resolve(" .\n[[LEAD]] Sara")).toBe("LEAD-ACK");
     expect(resolve("​‏\n[[LEAD]] Sara")).toBe("LEAD-ACK");
+    expect(resolve("️\n[[LEAD]] Sara")).toBe("LEAD-ACK");
     expect(resolve("👍\n[[LEAD]] Sara")).toBeNull();
     expect(isBlankReply(" ...\n!")).toBe(true);
     expect(isBlankReply("ok")).toBe(false);
@@ -354,6 +362,12 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
     ]);
     expect(text).toBe("LEAD-ACK");
     expect(stored).toBe(text);
+    // A stray variation selector is held back too, never streamed alone.
+    const selector = await streamThrough([
+      ...textPart("v", "️\n[[LEAD]] Sara"),
+      ...end,
+    ]);
+    expect(selector.text).toBe("LEAD-ACK");
     const types = seen.map((p) => p.type);
     expect(types.slice(-5)).toEqual([
       "text-start",
