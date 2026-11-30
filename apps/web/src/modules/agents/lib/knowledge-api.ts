@@ -1,6 +1,7 @@
 import * as z from "zod";
 
-import { toApiError } from "./api-error";
+import { ApiError, toApiError } from "./api-error";
+import { sourceStatus } from "./knowledge";
 
 import type { KnowledgeUploadType } from "@workspace/shared/constants";
 
@@ -17,16 +18,39 @@ export const sourceSchema = z.object({
   updatedAt: z.string(),
   metadata: z.record(z.string(), z.unknown()).nullable(),
   lastError: z.string().nullable().optional(),
+  /** The latest run (a ready source keeps "ready" while a refresh runs or after it fails). */
+  latestJob: z
+    .object({ status: z.string(), error: z.string().nullable() })
+    .nullable()
+    .optional(),
+  /**
+   * The server's verdict: the latest run failed and nothing changed the
+   * source since, so it still serves its previous reading.
+   */
+  refreshFailed: z.boolean().optional(),
 });
 
 export type KnowledgeSource = z.infer<typeof sourceSchema>;
 
 const sourcesSchema = z.object({ sources: z.array(sourceSchema) });
 
-const crawlResultSchema = z.object({
-  pagesCount: z.number(),
-  skippedCount: z.number(),
+const singleSourceSchema = z.object({
+  source: sourceSchema,
+  /** The source's latest ingestion job. */
+  job: z
+    .object({
+      id: z.string(),
+      status: z.string(),
+      error: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
+  /** A newer run of the source started after the asked-for job. */
+  superseded: z.boolean().optional(),
 });
+
+/** Crawl and process only queue the work; the worker does it. */
+const queuedSchema = z.object({ sourceId: z.string(), jobId: z.string() });
 
 const uploadUrlSchema = z.object({
   sourceId: z.string(),
@@ -52,18 +76,153 @@ export async function fetchSources(orgId: string, agentId: string) {
   return sourcesSchema.parse(await res.json()).sources;
 }
 
+/** One raw status request; use fetchSourceStatus, which retries. */
+async function requestSourceStatus(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+  options: { jobId?: string; signal?: AbortSignal } = {},
+) {
+  const query = options.jobId
+    ? `?${new URLSearchParams({ jobId: options.jobId })}`
+    : "";
+  const res = await fetch(`${base(orgId, agentId)}/${sourceId}${query}`, {
+    credentials: "include",
+    signal: options.signal,
+  });
+  if (!res.ok) throw await toApiError(res);
+  return singleSourceSchema.parse(await res.json());
+}
+
+const WAIT_DELAYS_MS = [1_000, 2_000, 3_000, 5_000] as const;
+
+const waitFor = (attempt: number) =>
+  WAIT_DELAYS_MS[Math.min(attempt, WAIT_DELAYS_MS.length - 1)] ?? 5_000;
+
+/**
+ * The one way to read a source's status (every status request in this file
+ * goes through it). A dropped connection or a 5xx says nothing about the
+ * source: it asks again with backoff. A 4xx (source deleted, access removed)
+ * and an abort end it.
+ */
+export async function fetchSourceStatus(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+  options: { jobId?: string; signal?: AbortSignal } = {},
+) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await requestSourceStatus(orgId, agentId, sourceId, options);
+    } catch (error) {
+      const transient =
+        !options.signal?.aborted &&
+        (!(error instanceof ApiError) || error.status >= 500);
+      if (!transient) throw error;
+      await delay(waitFor(attempt), options.signal);
+    }
+  }
+}
+
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * Asks for the source until the worker has finished the queued job, and
+ * throws ApiError 422 with the failure reason unless it completed. The job,
+ * not the source, decides: a source being read again stays "ready" while it
+ * runs. A queued job keeps being waited on (the worker retries with backoff).
+ * `superseded`: the job ended but a newer run of the source started since,
+ * so the source shows that run's reading, not this job's result.
+ */
+export async function waitForJob(
+  orgId: string,
+  agentId: string,
+  queued: { sourceId: string; jobId: string },
+  signal?: AbortSignal,
+): Promise<{ source: KnowledgeSource; superseded: boolean }> {
+  for (let attempt = 0; ; attempt += 1) {
+    const state = await fetchSourceStatus(orgId, agentId, queued.sourceId, {
+      jobId: queued.jobId,
+      signal,
+    });
+    const { source, job } = state;
+    const ended = job?.status === "completed" || job?.status === "failed";
+    if (ended && state.superseded) return { source, superseded: true };
+    if (job) {
+      if (job.status === "completed") return { source, superseded: false };
+      if (job.status === "failed") {
+        throw new ApiError(422, undefined, job.error ?? "");
+      }
+    } else if (sourceStatus(source.status) !== "processing") {
+      // The job no longer exists: the source shows where things ended.
+      if (source.status === "ready") return { source, superseded: false };
+      throw new ApiError(422, undefined, source.lastError ?? "");
+    }
+    await delay(waitFor(attempt), signal);
+  }
+}
+
+function metaValue(source: KnowledgeSource, key: string): unknown {
+  return source.metadata?.[key];
+}
+
+export type CrawlResult =
+  | {
+      superseded: false;
+      pagesCount: number;
+      skippedCount: number;
+      siteTitle: string | null;
+    }
+  /** A newer reading of the site took over: this one has no result to show. */
+  | { superseded: true };
+
+/** Queues a website reading and waits until the worker has read it. */
 export async function crawlWebsite(
   orgId: string,
   agentId: string,
   url: string,
-) {
+  signal?: AbortSignal,
+): Promise<CrawlResult> {
   const res = await fetch(`${base(orgId, agentId)}/crawl`, {
     ...json,
     method: "POST",
     body: JSON.stringify({ url }),
+    signal,
   });
   if (!res.ok) throw await toApiError(res);
-  return crawlResultSchema.parse(await res.json());
+  const queued = queuedSchema.parse(await res.json());
+  const { source, superseded } = await waitForJob(
+    orgId,
+    agentId,
+    queued,
+    signal,
+  );
+  if (superseded) return { superseded: true };
+  const pagesCount = metaValue(source, "pagesCount");
+  const skippedCount = metaValue(source, "skippedCount");
+  const siteTitle = metaValue(source, "siteTitle");
+  return {
+    superseded: false,
+    pagesCount: typeof pagesCount === "number" ? pagesCount : 0,
+    skippedCount: typeof skippedCount === "number" ? skippedCount : 0,
+    siteTitle: typeof siteTitle === "string" ? siteTitle : null,
+  };
 }
 
 export interface InlineSourceInput {
@@ -175,17 +334,42 @@ export function putFile(
 
 const canceledUpload = () => new DOMException("Upload canceled", "AbortError");
 
-/** Reads and indexes an uploaded file; answers when it is done. */
-export async function processSource(
+/** Queues a source to be read again (a retry); answers right away. */
+export async function requestProcessing(
   orgId: string,
   agentId: string,
   sourceId: string,
+  signal?: AbortSignal,
 ) {
   const res = await fetch(`${base(orgId, agentId)}/${sourceId}/process`, {
     method: "POST",
     credentials: "include",
+    signal,
   });
   if (!res.ok) throw await toApiError(res);
+  return queuedSchema.parse(await res.json());
+}
+
+/** Queues an uploaded file and waits until the worker has indexed it. */
+export async function processSource(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+  signal?: AbortSignal,
+) {
+  // A source that is already queued answers with that run's job.
+  let target = await requestProcessing(orgId, agentId, sourceId, signal);
+  // A newer run (a retry from another tab) took over: its outcome is the
+  // file's outcome, so wait on that run instead.
+  for (;;) {
+    const { superseded } = await waitForJob(orgId, agentId, target, signal);
+    if (!superseded) return;
+    const { job } = await fetchSourceStatus(orgId, agentId, sourceId, {
+      signal,
+    });
+    if (!job || job.id === target.jobId) return;
+    target = { sourceId, jobId: job.id };
+  }
 }
 
 export async function deleteSource(

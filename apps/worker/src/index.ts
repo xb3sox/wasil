@@ -12,7 +12,7 @@ import {
   RETRY_MAX_DELAY_MS,
 } from "@workspace/api/worker";
 import { and, eq, gte, inArray, isNull, lt, or, sql } from "@workspace/db";
-import { dataSource, ingestionJob } from "@workspace/db/schema";
+import { dataSource, dbClockUtc, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
@@ -137,7 +137,8 @@ export async function reapStaleIngestionJobs(
       .update(ingestionJob)
       .set({
         status: "failed",
-        completedAt: new Date(),
+        // The database clock, like a source's updatedAt (failed-refresh check).
+        completedAt: dbClockUtc(),
         heartbeatAt: null,
         errorMessage:
           "Exceeded maximum attempts after stale processing timeout",

@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, ne, sql } from "@workspace/db";
 import {
   aiCostEvent,
   dataSource,
+  dbClockUtc,
   documentChunk,
   ingestionJob,
 } from "@workspace/db/schema";
@@ -15,14 +16,18 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import { isEmbeddingLive, resolveSourceEmbeddingModel } from "../ai/provider";
+import { recordAuditEvent } from "../audit/service";
+import { workspaceStorageBytes } from "../billing/storage-usage";
 import {
   calculateEmbeddingCostUsd,
   isMeteredEmbedding,
 } from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
+import { crawlWebsite } from "./crawler";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { createUnpdfDocumentParser } from "./parser";
 
+import type { StorageExecutor } from "../billing/storage-usage";
 import type {
   IDocumentParser,
   IEmbeddingProvider,
@@ -58,6 +63,268 @@ export interface IndexerDependencies {
   parser?: IDocumentParser;
   embedder?: IEmbeddingProvider;
   vectorStore?: IVectorStore;
+}
+
+/** Failure messages of a website reading; failure-reason.ts passes them on. */
+export const CRAWL_FAILURE = {
+  empty: "No crawlable text content extracted from target URL",
+  notFound: "Website address could not be found",
+  noResponse: "Website did not respond in time",
+  blocked: "Website address is not allowed",
+  unreadable: "Website could not be read",
+} as const;
+
+/** A website source is read by the worker from its seed URL. */
+export function isCrawlSource(source: {
+  type: string;
+  storagePath: string | null;
+  metadata: Record<string, unknown> | null;
+}): boolean {
+  return (
+    source.type === "url" &&
+    !source.storagePath &&
+    typeof source.metadata?.seedUrl === "string"
+  );
+}
+
+function metaNumber(
+  metadata: Record<string, unknown> | null,
+  key: string,
+): number | undefined {
+  const value = metadata?.[key];
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+/** A crawler failure as one of the stable messages a person can act on. */
+function crawlFailureMessage(error: unknown): string {
+  const code = error instanceof HttpException ? (error.code ?? "") : "";
+  if (code === "ssrf.dns_resolution_failed") return CRAWL_FAILURE.notFound;
+  if (code === "http.timeout") return CRAWL_FAILURE.noResponse;
+  if (code.startsWith("ssrf.")) return CRAWL_FAILURE.blocked;
+  return CRAWL_FAILURE.unreadable;
+}
+
+/** The worker's own refusal reasons (public, see failure-reason.ts). */
+export const INGEST_REFUSED = {
+  spendCap: "Workspace monthly AI spend limit reached",
+  storage: "Workspace storage quota exceeded",
+} as const;
+
+/**
+ * A workspace gate said no. Trying again cannot help until the workspace
+ * changes (next month, a larger plan, freed space), so it is not retried:
+ * the source fails with the reason and the person retries it from the list.
+ */
+class IngestionRefusedError extends Error {
+  override name = "IngestionRefusedError";
+}
+
+/**
+ * A completed website reading, in the workspace audit log. The request only
+ * logs that it queued the reading; the outcome (pages, chunks) is known here.
+ */
+async function recordWebsiteCrawled(
+  tx: Transaction,
+  source: { id: string; workspaceId: string },
+  metadata: Record<string, unknown> | null,
+  totalChunks: number,
+): Promise<void> {
+  await recordAuditEvent(
+    {
+      workspaceId: source.workspaceId,
+      actorType: "system",
+      action: "knowledge.website_crawled",
+      resourceType: "data_source",
+      resourceId: source.id,
+      diff: {
+        seedUrl: metadata?.seedUrl ?? null,
+        pagesCount: metaNumber(metadata, "pagesCount") ?? 0,
+        totalChunks,
+      },
+    },
+    tx,
+  );
+}
+
+/** Today's plan limits. Billing loads lazily so the worker starts light. */
+async function livePlanLimits(workspaceId: string) {
+  const { resolveWorkspaceEntitlements } =
+    await import("../billing/entitlements");
+  return (await resolveWorkspaceEntitlements(workspaceId)).limits;
+}
+
+/**
+ * Prices embedding batches so the recorded costs always add up to the price
+ * of the combined usage: each batch is charged the combined price so far
+ * minus what was already recorded, so per-batch rounding never understates
+ * spend.
+ */
+export function createEmbeddingMeter(): (
+  model: string,
+  tokens: number,
+) => number {
+  const metered = new Map<string, { tokens: number; usd: number }>();
+  return (model, tokens) => {
+    const before = metered.get(model) ?? { tokens: 0, usd: 0 };
+    const total = before.tokens + tokens;
+    const usd = calculateEmbeddingCostUsd(model, total);
+    metered.set(model, { tokens: total, usd });
+    return Math.max(0, Number((usd - before.usd).toFixed(6)));
+  };
+}
+
+/**
+ * The gates a request checks before it queues work, checked again by the
+ * worker with live state right before the work they guard: the spend cap
+ * before every billable embedding batch, and storage (today's plan limit and
+ * usage) before a website reading is saved. (The crawl page limit is read
+ * live in crawlSourceContent.) A request may sit in the queue
+ * while either changes. Billing modules load lazily so the worker starts light.
+ */
+async function assertWorkspaceCanIngest(input: {
+  workspaceId: string;
+  agentId: string;
+  spend?: boolean;
+  storage?: {
+    executor: StorageExecutor;
+    /** This source's current size (already counted in usage). */
+    previousBytes: number;
+    newBytes: number;
+  };
+}): Promise<void> {
+  if (input.spend && isEmbeddingLive()) {
+    const { assertWorkspaceSpendCap } = await import("../abuse/service");
+    try {
+      await assertWorkspaceSpendCap({
+        workspaceId: input.workspaceId,
+        agentId: input.agentId,
+        channel: "knowledge_worker",
+      });
+    } catch (error) {
+      if (
+        error instanceof HttpException &&
+        error.code === "abuse.spend_cap_exceeded"
+      ) {
+        throw new IngestionRefusedError(INGEST_REFUSED.spendCap);
+      }
+      throw error;
+    }
+  }
+  if (input.storage) {
+    const [limits, used] = await Promise.all([
+      livePlanLimits(input.workspaceId),
+      workspaceStorageBytes(input.workspaceId, input.storage.executor),
+    ]);
+    const after = used - input.storage.previousBytes + input.storage.newBytes;
+    if (after > limits.maxStorageBytes) {
+      throw new IngestionRefusedError(INGEST_REFUSED.storage);
+    }
+  }
+}
+
+/**
+ * The authoritative storage check for a website reading, inside its result
+ * transaction. A per-workspace lock makes concurrent readings check and
+ * commit one at a time, so two workers cannot both fit the same headroom.
+ */
+async function assertReadingFitsStorage(
+  tx: Transaction,
+  source: {
+    workspaceId: string;
+    agentId: string;
+    metadata: Record<string, unknown> | null;
+  },
+  sizeBytes: number,
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-storage:${source.workspaceId}`}))`,
+  );
+  await assertWorkspaceCanIngest({
+    workspaceId: source.workspaceId,
+    agentId: source.agentId,
+    storage: {
+      executor: tx,
+      previousBytes: metaNumber(source.metadata, "sizeBytes") ?? 0,
+      newBytes: sizeBytes,
+    },
+  });
+}
+
+/**
+ * Reads the source's website and returns it as one markdown document plus the
+ * metadata the UI shows (pages read, pages skipped, the site's title).
+ */
+async function crawlSourceContent(
+  source: {
+    workspaceId: string;
+    agentId: string;
+    metadata: Record<string, unknown> | null;
+  },
+  signal: AbortSignal | undefined,
+): Promise<{ buffer: Buffer; metadata: Record<string, unknown> }> {
+  // The address as asked for (the stored seedUrl is its canonical form, and
+  // canonicalizing twice could fetch a different path).
+  const requestUrl = source.metadata?.requestUrl;
+  const seedUrl =
+    typeof requestUrl === "string"
+      ? requestUrl
+      : String(source.metadata?.seedUrl);
+  let result: Awaited<ReturnType<typeof crawlWebsite>>;
+  try {
+    result = await crawlWebsite({
+      seedUrl,
+      maxDepth: metaNumber(source.metadata, "maxDepth"),
+      // Today's plan decides how far a reading may go, not the plan the
+      // source was first read under (a legacy source saved no limit).
+      maxPages: Math.min(
+        metaNumber(source.metadata, "maxPages") ?? Number.POSITIVE_INFINITY,
+        (await livePlanLimits(source.workspaceId)).maxCrawlPages,
+      ),
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error(crawlFailureMessage(error), { cause: error });
+  }
+  if (result.pages.length === 0) throw new Error(CRAWL_FAILURE.empty);
+
+  const markdown = result.pages
+    .map(
+      (page) => `# ${page.title}\nSource: ${page.url}\n\n${page.textContent}`,
+    )
+    .join("\n\n---\n\n");
+  const buffer = Buffer.from(markdown, "utf8");
+
+  // Early check, before any embedding is paid for; the result transaction
+  // checks again under a lock (assertReadingFitsStorage).
+  await assertWorkspaceCanIngest({
+    workspaceId: source.workspaceId,
+    agentId: source.agentId,
+    storage: {
+      executor: db,
+      previousBytes: metaNumber(source.metadata, "sizeBytes") ?? 0,
+      newBytes: buffer.byteLength,
+    },
+  });
+
+  const firstPage = result.pages[0];
+  return {
+    buffer,
+    metadata: {
+      contentType: "text/markdown",
+      sizeBytes: buffer.byteLength,
+      origin: result.origin,
+      pagesCount: result.pages.length,
+      skippedCount: result.skippedCount,
+      // The crawler falls back to the URL when a page has no <title>.
+      siteTitle:
+        firstPage && !/^https?:\/\//i.test(firstPage.title)
+          ? firstPage.title.slice(0, 200)
+          : null,
+    },
+  };
 }
 
 export interface IngestionOutcome {
@@ -250,7 +517,7 @@ export async function processSourceIngestion(
     };
   }
 
-  const effectiveSource = input.overrideMeta
+  let effectiveSource = input.overrideMeta
     ? {
         ...source,
         name: input.overrideMeta.name,
@@ -274,8 +541,21 @@ export async function processSourceIngestion(
       });
     }
 
+    let fileBuffer = input.fileBuffer;
+    /** Size of a fresh website reading; checked again when it is saved. */
+    let crawledBytes: number | undefined;
+    if (!fileBuffer && isCrawlSource(source)) {
+      const crawled = await crawlSourceContent(source, input.signal);
+      fileBuffer = crawled.buffer;
+      crawledBytes = crawled.buffer.byteLength;
+      effectiveSource = {
+        ...effectiveSource,
+        metadata: { ...effectiveSource.metadata, ...crawled.metadata },
+      };
+    }
+
     let storageUrl: string | undefined;
-    if (!input.fileBuffer) {
+    if (!fileBuffer) {
       if (!source.storagePath) {
         throw new Error("Source has neither fileBuffer nor storagePath");
       }
@@ -286,7 +566,7 @@ export async function processSourceIngestion(
     const parsed = await parser.parse({
       workspaceId,
       sourceId: source.id,
-      fileBuffer: input.fileBuffer,
+      fileBuffer,
       storageUrl,
       contentType: resolveSourceContentType(effectiveSource),
       filename: effectiveSource.name,
@@ -308,7 +588,13 @@ export async function processSourceIngestion(
       await leasedTransaction(input, async (tx) => {
         await tx
           .update(dataSource)
-          .set({ status: "ready", lastSyncedAt: new Date() })
+          // Unchanged text can still come with new reading details (a
+          // website's skipped pages or title).
+          .set({
+            status: "ready",
+            metadata: effectiveSource.metadata,
+            lastSyncedAt: new Date(),
+          })
           .where(eq(dataSource.id, source.id));
 
         if (input.jobId) {
@@ -316,6 +602,14 @@ export async function processSourceIngestion(
             .update(ingestionJob)
             .set({ status: "completed", completedAt: new Date() })
             .where(eq(ingestionJob.id, input.jobId));
+        }
+        if (crawledBytes !== undefined) {
+          await recordWebsiteCrawled(
+            tx,
+            source,
+            effectiveSource.metadata,
+            source.totalChunks,
+          );
         }
       });
 
@@ -346,6 +640,9 @@ export async function processSourceIngestion(
 
     if (duplicate) {
       const clonedCount = await leasedTransaction(input, async (tx) => {
+        if (crawledBytes !== undefined) {
+          await assertReadingFitsStorage(tx, source, crawledBytes);
+        }
         const existingChunks = await tx
           .select()
           .from(documentChunk)
@@ -412,6 +709,14 @@ export async function processSourceIngestion(
             .set({ status: "completed", completedAt: new Date() })
             .where(eq(ingestionJob.id, input.jobId));
         }
+        if (crawledBytes !== undefined) {
+          await recordWebsiteCrawled(
+            tx,
+            source,
+            effectiveSource.metadata,
+            existingChunks.length,
+          );
+        }
 
         return existingChunks.length;
       });
@@ -443,6 +748,7 @@ export async function processSourceIngestion(
       [];
     let embeddingModelName = source.embeddingModel;
     let totalTokens = 0;
+    const meterBatch = createEmbeddingMeter();
 
     for (
       let offset = 0;
@@ -450,6 +756,12 @@ export async function processSourceIngestion(
       offset += EMBEDDING_BATCH_SIZE
     ) {
       await assertLeaseLive(input);
+      // Spend may have reached the cap since the request (other jobs, chat).
+      await assertWorkspaceCanIngest({
+        workspaceId,
+        agentId: source.agentId,
+        spend: true,
+      });
       const batchTexts = parsed.chunks
         .slice(offset, offset + EMBEDDING_BATCH_SIZE)
         .map((c) => c.content);
@@ -463,6 +775,22 @@ export async function processSourceIngestion(
             }
           : { dimensions: expectedDims }),
       });
+      // The provider has charged for this batch whatever happens next (a
+      // refusal before the next batch, a storage refusal, a lost lease), so
+      // its spend is recorded now and later spend-cap checks see it.
+      if (isMeteredEmbedding(batchOutput.model, batchOutput.totalTokens)) {
+        await db.insert(aiCostEvent).values({
+          workspaceId,
+          agentId: source.agentId,
+          model: batchOutput.model,
+          promptTokens: batchOutput.totalTokens,
+          completionTokens: 0,
+          estimatedCostUsd: meterBatch(
+            batchOutput.model,
+            batchOutput.totalTokens,
+          ).toFixed(6),
+        });
+      }
       if (batchOutput.embeddings.length !== batchTexts.length) {
         throw new Error(
           `Embedding count mismatch: expected ${batchTexts.length}, got ${batchOutput.embeddings.length}`,
@@ -495,6 +823,9 @@ export async function processSourceIngestion(
 
     // Re-index rule: replace previous chunks atomically only after new embeddings succeed.
     const totalInserted = await leasedTransaction(input, async (tx) => {
+      if (crawledBytes !== undefined) {
+        await assertReadingFitsStorage(tx, source, crawledBytes);
+      }
       await tx
         .delete(documentChunk)
         .where(
@@ -540,20 +871,13 @@ export async function processSourceIngestion(
           .set({ status: "completed", completedAt: new Date() })
           .where(eq(ingestionJob.id, input.jobId));
       }
-
-      const embeddingCostUsd = calculateEmbeddingCostUsd(
-        embeddingModelName,
-        totalTokens,
-      );
-      if (isMeteredEmbedding(embeddingModelName, totalTokens)) {
-        await tx.insert(aiCostEvent).values({
-          workspaceId,
-          agentId: source.agentId,
-          model: embeddingModelName,
-          promptTokens: totalTokens,
-          completionTokens: 0,
-          estimatedCostUsd: embeddingCostUsd.toFixed(6),
-        });
+      if (crawledBytes !== undefined) {
+        await recordWebsiteCrawled(
+          tx,
+          source,
+          effectiveSource.metadata,
+          insertedCount,
+        );
       }
 
       return insertedCount;
@@ -599,7 +923,8 @@ export async function processSourceIngestion(
       source.id,
       input.jobId,
       errMsg,
-      retryOnFailure,
+      // A workspace gate's refusal does not go away on its own: no retries.
+      retryOnFailure && !(error instanceof IngestionRefusedError),
       wasAlreadyReady,
       input.leaseAttempt,
       workspaceId,
@@ -659,7 +984,9 @@ async function markFailed(
         .set({
           status: canRetry ? "queued" : "failed",
           errorMessage,
-          completedAt: canRetry ? null : new Date(),
+          // The database clock, like the source's updatedAt it is compared
+          // with (see isRefreshFailed).
+          completedAt: canRetry ? null : dbClockUtc(),
           heartbeatAt: null,
           nextAttemptAt: canRetry
             ? new Date(Date.now() + retryDelayMs(job.attempts))

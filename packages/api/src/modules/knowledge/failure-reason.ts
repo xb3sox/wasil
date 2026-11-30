@@ -15,6 +15,15 @@ const SAFE_REASONS: readonly RegExp[] = [
   /^File exceeds \d+MB limit$/,
   /^Document exceeds safe uncompressed size limit$/,
   /^Document parsing timed out$/,
+  // Website readings (CRAWL_FAILURE in indexer.ts).
+  /^No crawlable text content extracted from target URL$/,
+  /^Website address could not be found$/,
+  /^Website did not respond in time$/,
+  /^Website address is not allowed$/,
+  /^Website could not be read$/,
+  /^Workspace storage quota exceeded$/,
+  // Refusals by the worker's workspace gates (INGEST_REFUSED in indexer.ts).
+  /^Workspace monthly AI spend limit reached$/,
 ];
 
 export const GENERIC_FAILURE_REASON =

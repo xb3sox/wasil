@@ -18,11 +18,17 @@ import {
 } from "@workspace/shared/constants";
 
 import { appRouter } from "../index";
+import { calculateEmbeddingCostUsd } from "../modules/chat/model-gateway";
 import {
   GENERIC_FAILURE_REASON,
   publicFailureReason,
   withPublicReason,
 } from "../modules/knowledge/failure-reason";
+import {
+  CRAWL_FAILURE,
+  createEmbeddingMeter,
+  INGEST_REFUSED,
+} from "../modules/knowledge/indexer";
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -215,6 +221,18 @@ describe("knowledge sources API used by the Add sources sheet", () => {
     ).toBe("Document parsing timed out");
   });
 
+  it("meters embedding batches so their sum is the price of the combined usage", () => {
+    const model = "text-embedding-3-small";
+    const meter = createEmbeddingMeter();
+    const batches = [meter(model, 10_020), meter(model, 20)];
+    const combined = calculateEmbeddingCostUsd(model, 10_040);
+    expect(combined).toBe(0.000201);
+    // Pricing each batch alone would record 0.000200 in total.
+    expect(Number(batches.reduce((sum, usd) => sum + usd, 0).toFixed(6))).toBe(
+      combined,
+    );
+  });
+
   it("only passes on failure reasons a person can act on", () => {
     expect(publicFailureReason(null)).toBeNull();
     expect(publicFailureReason("  ")).toBeNull();
@@ -226,6 +244,8 @@ describe("knowledge sources API used by the Add sources sheet", () => {
       "No extractable text found in document",
       "File exceeds 25MB limit",
       "Document parsing timed out",
+      ...Object.values(CRAWL_FAILURE),
+      ...Object.values(INGEST_REFUSED),
     ]) {
       expect(publicFailureReason(safe)).toBe(safe);
     }
