@@ -157,10 +157,13 @@ test("owner connects a sandbox WhatsApp number, sees the one-time token, and dis
     const agentLink = page.getByRole("link", { name: /Channels Bot/ }).first();
     await expect(agentLink).toBeVisible();
     await agentLink.click();
+    // The agent nav renders its links as buttons. (Before #95 this matched the
+    // sidebar's Channels link, which has moved under Settings.)
     await page
-      .getByRole("link", { name: "Channels", exact: true })
-      .last()
+      .getByRole("navigation", { name: "Agent sections" })
+      .getByRole("button", { name: "Channels", exact: true })
       .click();
+    await expect(page).toHaveURL(/\/channels$/);
     await expect(page.getByText(phoneNumberId)).toBeVisible();
 
     expect(health.errors).toEqual([]);
