@@ -41,6 +41,11 @@ const request = (
   errorText,
   ...overrides,
   startSeq: overrides.startSeq ?? overrides.startedAt ?? 1_000,
+  endSeq:
+    overrides.endSeq ??
+    (outcome === "failed" || outcome === "finished"
+      ? (overrides.endedAt ?? 1_400)
+      : null),
 });
 
 const event = (value: number | RecordedEvent): RecordedEvent =>
@@ -167,7 +172,8 @@ test.describe("page-health classification", () => {
         `Origin ${ORIGIN} is not allowed by Access-Control-Allow-Origin. Status code: 200`,
       ),
       request(LIST, "responded"),
-      request(LIST, "finished", "", { endedAt: 1_450 }),
+      // Finished, but only after the error arrived.
+      request(LIST, "finished", "", { endedAt: 1_600 }),
     ]) {
       const { reported, ignored } = classify(
         [webkitLoadError(LIST)],
@@ -187,6 +193,17 @@ test.describe("page-health classification", () => {
       navigation([1_200]),
     );
     expect(both.reported).toHaveLength(1);
+  });
+
+  test("a request that finished before the error is not its subject", () => {
+    // Safari CI run 46345205000: get-session finished, then the leaving
+    // document's next get-session was refused with no network event.
+    const { reported } = classify(
+      [webkitLoadError(LIST)],
+      [request(LIST, "finished", "", { endedAt: 1_450 })],
+      navigation([1_200]),
+    );
+    expect(reported).toEqual([]);
   });
 
   test("a cancelled request does not excuse a response for the same URL", () => {

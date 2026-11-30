@@ -66,6 +66,8 @@ export interface RecordedRequest {
   /** Response headers arrived at some point, whatever the outcome. */
   responded: boolean;
   endedAt: number | null;
+  /** Arrival of `requestfinished` / `requestfailed`. */
+  endSeq: number | null;
   errorText: string;
 }
 
@@ -129,7 +131,9 @@ export const wasAbortedByNavigation = (
 
 /**
  * The requests a load-failure error can be about: same URL, started before
- * the error, and not ended well before it.
+ * the error, not ended well before it, and not completed successfully before
+ * it arrived (a finished request cannot fail afterwards; WebKit reports a
+ * CORS block as a failure, not a finish).
  */
 const candidatesFor = (
   error: RecordedError,
@@ -144,7 +148,13 @@ const candidatesFor = (
     const endedBefore =
       request.endedAt !== null &&
       request.endedAt < error.at - NAVIGATION_SLACK_MS;
-    return named && request.startSeq < error.seq && !endedBefore;
+    const finishedBefore =
+      request.outcome === "finished" &&
+      request.endSeq !== null &&
+      request.endSeq < error.seq;
+    return (
+      named && request.startSeq < error.seq && !endedBefore && !finishedBefore
+    );
   });
 
 /** It reached the server: a response, or a failure that is not a cancel. */
@@ -299,6 +309,7 @@ export const watchPageHealth = (page: Page): PageHealth => {
       outcome: "pending",
       responded: false,
       endedAt: null,
+      endSeq: null,
       errorText: "",
     };
     byRequest.set(request, entry);
@@ -324,14 +335,18 @@ export const watchPageHealth = (page: Page): PageHealth => {
     const entry = byRequest.get(request);
     if (entry) {
       entry.outcome = "finished";
-      entry.endedAt = Date.now();
+      const end = stamp();
+      entry.endedAt = end.at;
+      entry.endSeq = end.seq;
     }
   });
   page.on("requestfailed", (request) => {
     const entry = byRequest.get(request);
     if (entry) {
       entry.outcome = "failed";
-      entry.endedAt = Date.now();
+      const end = stamp();
+      entry.endedAt = end.at;
+      entry.endSeq = end.seq;
       entry.errorText = request.failure()?.errorText ?? "";
     }
     const start = startOf.get(request);
