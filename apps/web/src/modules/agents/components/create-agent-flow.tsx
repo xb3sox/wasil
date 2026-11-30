@@ -96,14 +96,23 @@ function useFlowParams() {
   );
 }
 
-export function CreateAgentFlow() {
+export function CreateAgentFlow({
+  organization,
+}: {
+  /**
+   * Resolved on the server. Without it, SSR and hydration could disagree on
+   * whether the organization query is cached yet (skeleton vs flow), which
+   * React reports as a hydration mismatch.
+   */
+  organization?: { id: string; slug: string } | null;
+}) {
   const { t } = useTranslation("dashboard");
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const { activeOrganization } = useActiveOrganization();
-  const orgId = activeOrganization?.id ?? "";
-  const orgSlug = activeOrganization?.slug ?? "";
+  const orgId = organization?.id ?? activeOrganization?.id ?? "";
+  const orgSlug = organization?.slug ?? activeOrganization?.slug ?? "";
   const params = useFlowParams();
   const [crawlState, dispatch] = useReducer(crawlReducer, { status: "idle" });
   const currentCrawlKey =
