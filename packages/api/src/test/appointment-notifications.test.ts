@@ -965,6 +965,38 @@ describe("Issue #211: durable email outbox for appointment notices", () => {
     expect((await outboxRow(n.id)).deliveryStatus).toBe("sent");
   });
 
+  it("a lease renewal never cuts a retry's backoff short", async () => {
+    mail.configured = true;
+    const a = await seed({
+      channel: "api",
+      contactEmail: `hb-${RUN_ID}@x.test`,
+    });
+    const n = await crashAfterCommit(a);
+    // Second attempt: its backoff (4 min) is longer than the lease (2 min).
+    await db
+      .update(message)
+      .set({ deliveryAttempts: 1 })
+      .where(eq(message.id, n.id));
+    const outcome = await processNextNoticeEmail(
+      { messageId: n.id },
+      {
+        isConfigured: () => true,
+        heartbeatMs: 5,
+        send: () =>
+          new Promise<void>((_, reject) =>
+            setTimeout(() => reject(new Error("smtp down")), 60),
+          ),
+      },
+    );
+    expect(outcome?.result).toBe("retry");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const [wait] = await db.execute<{ ms: string }>(
+      sql`select extract(epoch from (${message.nextAttemptAt} - (now() at time zone 'utc'))) * 1000 as ms from ${message} where ${message.id} = ${n.id}`,
+    );
+    expect(Number(wait!.ms)).toBeGreaterThan(noticeEmailBackoffMs(2) - 10_000);
+    await settle(n.id);
+  });
+
   it("a notice stored by an older API instance (no next_attempt_at) is sent, unless its own claim is fresh", async () => {
     mail.configured = true;
     const to = `legacy-${RUN_ID}@x.test`;

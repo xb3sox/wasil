@@ -159,28 +159,43 @@ export async function processNextNoticeEmail(
     eq(message.deliveryAttempts, email.attempt),
   );
   // Keep the lease while the send runs: a slow server never lets another
-  // claim send the same notice in parallel.
+  // claim send the same notice in parallel. A renewal never shortens the
+  // row's wait, and the last one has landed before the result is recorded.
+  let renewing: Promise<void> = Promise.resolve();
   const heartbeat = setInterval(() => {
-    db.update(message)
+    renewing = db
+      .update(message)
       .set({
-        nextAttemptAt: leaseUntil(EMAIL_LEASE_MS),
+        nextAttemptAt: sql`greatest(${message.nextAttemptAt}, ${leaseUntil(EMAIL_LEASE_MS)})`,
         metadata: markClaimed(),
       })
       .where(owned)
-      .catch((error: unknown) => {
-        logger.warn(
-          {
-            errorName: error instanceof Error ? error.name : "Error",
-            messageId: email.messageId,
-          },
-          "Appointment notice email lease renewal failed",
-        );
-      });
+      .then(
+        () => undefined,
+        (error: unknown) => {
+          logger.warn(
+            {
+              errorName: error instanceof Error ? error.name : "Error",
+              messageId: email.messageId,
+            },
+            "Appointment notice email lease renewal failed",
+          );
+        },
+      );
   }, deps.heartbeatMs ?? EMAIL_HEARTBEAT_MS);
+  let sendError: { error: unknown } | null = null;
   try {
     await (deps.send ?? sendNoticeTemplate)(email);
   } catch (error) {
+    sendError = { error };
+  } finally {
+    clearInterval(heartbeat);
+    await renewing;
+  }
+
+  if (sendError) {
     const last = email.attempt >= MAX_EMAIL_ATTEMPTS;
+    const { error } = sendError;
     logger.warn(
       {
         errorName: error instanceof Error ? error.name : "Error",
@@ -201,8 +216,6 @@ export async function processNextNoticeEmail(
       })
       .where(owned);
     return { messageId: email.messageId, result: "retry" };
-  } finally {
-    clearInterval(heartbeat);
   }
 
   // Sent stays sent: a late success still wins over a newer claim.
