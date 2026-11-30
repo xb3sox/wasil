@@ -25,19 +25,22 @@ const cases = [
 ] as const;
 
 for (const { locale, dir, h1, cta, faq, answer } of cases) {
+  // Own test without the shared beforeEach: the watcher must see the first
+  // document load of a fresh context.
+  test(`signed out: /${locale} landing hydrates without errors or reloads`, async ({
+    page,
+  }) => {
+    const health = watchPageHealth(page);
+    await page.goto(localized(pathsConfig.index, locale));
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(h1);
+    await page.waitForLoadState("networkidle");
+    expect(health.documentLoads()).toBe(1);
+    expect(health.errors).toEqual([]);
+  });
+
   test.describe(`landing page (${locale})`, () => {
     test.beforeEach(async ({ page }) => {
       await page.goto(localized(pathsConfig.index, locale));
-    });
-
-    test("signed out: hydrates without errors or reloads", async ({ page }) => {
-      const health = watchPageHealth(page);
-      await page.goto(localized(pathsConfig.index, locale));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText(h1);
-      // The hero motion and lazy client islands settle within this window.
-      await page.waitForTimeout(1_500);
-      expect(health.documentLoads()).toBe(1);
-      expect(health.errors).toEqual([]);
     });
 
     test("renders the localized hero with a sign-up CTA", async ({ page }) => {

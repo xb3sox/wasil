@@ -27,7 +27,7 @@ for (const { locale, h1 } of cases) {
       localized(pathsConfig.dashboard.user.index, locale),
     );
 
-    await page.waitForTimeout(1_500);
+    await page.waitForLoadState("networkidle");
     expect(health.documentLoads()).toBe(1);
     expect(health.errors).toEqual([]);
   });
