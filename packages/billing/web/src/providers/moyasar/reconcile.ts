@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
+
 import {
   and,
   asc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -11,7 +14,7 @@ import {
   or,
   sql,
 } from "@workspace/db";
-import { paymentAttempt } from "@workspace/db/schema";
+import { order, paymentAttempt, subscription } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
@@ -19,7 +22,12 @@ import { BillingProvider } from "../types";
 import { fetchInvoice, MoyasarApiError, MoyasarNotFoundError } from "./api";
 import { INVOICE_TTL_MS } from "./checkout";
 import { canExpire, SETTLED_STATUSES } from "./lifecycle";
-import { isAttemptBusy, lockAttempt, processPayment } from "./payment";
+import {
+  isAttemptBusy,
+  lockAttempt,
+  processPayment,
+  repairLegacyGrant,
+} from "./payment";
 
 import type { PaymentEventCallback } from "../types";
 import type { MoyasarInvoice } from "./api";
@@ -27,18 +35,26 @@ import type { SelectPaymentAttempt } from "@workspace/db/schema";
 
 /** Defaults; every one can be overridden per call (tests, ops tuning). */
 export const RECONCILE_DEFAULTS = {
-  /** Rows claimed per pass. */
+  /** Rows processed per pass (each claimed just before it is processed). */
   batchSize: 25,
   /** A checkout younger than this is left to its webhook. */
   pendingAfterMs: 10 * 60 * 1000,
   /** Unpaid invoices are re-checked this often until they expire. */
   pendingRecheckMs: 15 * 60 * 1000,
-  /** Paid attempts are re-checked for missed refunds/voids this often... */
+  /**
+   * A paid attempt is re-checked for missed refunds/voids for as long as its
+   * subscription or order still grants access: every `paidRecheckMs` while
+   * it was paid within `recentPaidMs`, then every `paidLateRecheckMs`.
+   */
   paidRecheckMs: 12 * 60 * 60 * 1000,
-  /** ...but only while paid within this window. */
-  paidLookbackMs: 45 * 24 * 60 * 60 * 1000,
-  /** A claimed row is invisible to other workers this long (crash safety). */
-  leaseMs: 5 * 60 * 1000,
+  recentPaidMs: 45 * 24 * 60 * 60 * 1000,
+  paidLateRecheckMs: 7 * 24 * 60 * 60 * 1000,
+  /**
+   * A claimed row is invisible to other workers this long. One row takes at
+   * most a few provider calls (10 s timeout each); if it still outlives the
+   * lease, the claim token fences the stale worker's schedule write.
+   */
+  leaseMs: 10 * 60 * 1000,
   /** Backoff after a provider error: base * 2^failures, capped. */
   backoffBaseMs: 5 * 60 * 1000,
   backoffMaxMs: 6 * 60 * 60 * 1000,
@@ -77,16 +93,48 @@ const PAYMENT_STATES_WORTH_FETCHING = new Set([
 ]);
 
 const UNPAID_RECHECK = ["pending", "failed", "rejected"] as const;
+const LEGACY_FINAL = ["refunded", "voided"] as const;
+
+/** The subscription or order this attempt paid for still grants access. */
+const grantActive = (now: Date) =>
+  or(
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(subscription)
+        .where(
+          and(
+            eq(subscription.id, paymentAttempt.subscriptionId),
+            inArray(subscription.status, ["active", "trialing"]),
+            gt(subscription.periodEndsAt, now),
+          ),
+        ),
+    ),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(order)
+        .where(
+          and(
+            eq(order.id, paymentAttempt.orderId),
+            eq(order.status, "succeeded"),
+          ),
+        ),
+    ),
+  );
 
 /**
- * Claims due rows with `FOR UPDATE SKIP LOCKED` and leases them by moving
- * `next_reconcile_at` forward in the same statement: a second worker either
- * skips the locked rows or, once committed, sees them as not due. A crashed
- * worker's lease simply runs out.
+ * Claims ONE due row, just before it is processed: `FOR UPDATE SKIP LOCKED`
+ * picks it, and the same statement leases it (`next_reconcile_at` moves
+ * forward) and stamps this pass's claim token. A second worker skips the
+ * locked row or, once committed, sees it as not due. A crashed or slow
+ * worker's lease runs out and another may claim it; the token then fences
+ * the old worker's write (see `schedule`).
  */
-const claimDue = async (
+const claimOne = async (
   now: Date,
   opts: typeof RECONCILE_DEFAULTS,
+  token: string,
   referenceIds?: string[],
 ) => {
   const due = and(
@@ -97,6 +145,7 @@ const claimDue = async (
       lte(paymentAttempt.nextReconcileAt, now),
     ),
     or(
+      // (a) unpaid invoices, until they are paid or expire
       and(
         inArray(paymentAttempt.status, [...UNPAID_RECHECK]),
         lt(
@@ -104,13 +153,12 @@ const claimDue = async (
           new Date(now.getTime() - opts.pendingAfterMs),
         ),
       ),
+      // (b) paid periods, while their grant lasts; plus slice-1 final rows
+      // (refunded/voided) whose grant was never ended
       and(
-        inArray(paymentAttempt.status, [...SETTLED_STATUSES]),
+        inArray(paymentAttempt.status, [...SETTLED_STATUSES, ...LEGACY_FINAL]),
         isNotNull(paymentAttempt.providerPaymentId),
-        gt(
-          paymentAttempt.paidAt,
-          new Date(now.getTime() - opts.paidLookbackMs),
-        ),
+        grantActive(now),
       ),
     ),
     referenceIds
@@ -118,7 +166,7 @@ const claimDue = async (
       : undefined,
   );
 
-  const candidates = db
+  const candidate = db
     .select({ id: paymentAttempt.id })
     .from(paymentAttempt)
     .where(due)
@@ -126,21 +174,46 @@ const claimDue = async (
       sql`${paymentAttempt.nextReconcileAt} asc nulls first`,
       asc(paymentAttempt.createdAt),
     )
-    .limit(opts.batchSize)
+    .limit(1)
     .for("update", { skipLocked: true });
 
-  return db
+  const [row] = await db
     .update(paymentAttempt)
-    .set({ nextReconcileAt: new Date(now.getTime() + opts.leaseMs) })
-    .where(inArray(paymentAttempt.id, candidates))
+    .set({
+      nextReconcileAt: new Date(now.getTime() + opts.leaseMs),
+      reconcileClaim: token,
+    })
+    .where(inArray(paymentAttempt.id, candidate))
     .returning();
+  return row ?? null;
 };
 
-const schedule = (id: string, at: Date, failures: number) =>
-  db
+/**
+ * Writes the next check and releases the claim, but only while this pass
+ * still owns it: a worker whose lease ran out and was re-claimed writes
+ * nothing, so it can never overwrite the newer lease or backoff.
+ */
+const schedule = async (
+  id: string,
+  token: string,
+  at: Date,
+  failures: number,
+) => {
+  const rows = await db
     .update(paymentAttempt)
-    .set({ nextReconcileAt: at, reconcileFailures: failures })
-    .where(eq(paymentAttempt.id, id));
+    .set({
+      nextReconcileAt: at,
+      reconcileFailures: failures,
+      reconcileClaim: null,
+    })
+    .where(
+      and(eq(paymentAttempt.id, id), eq(paymentAttempt.reconcileClaim, token)),
+    )
+    .returning({ id: paymentAttempt.id });
+  if (!rows.length) {
+    logger.warn(`[moyasar] reconcile ${id}: lease lost, schedule skipped`);
+  }
+};
 
 /** Moyasar's word first; our own deadline (+ grace) if it never flips. */
 const invoiceHasExpired = (
@@ -231,6 +304,11 @@ const reconcileAttempt = async (
 ) => {
   const settle = { onPaymentEvent, source: "reconcile" as const };
 
+  if ((LEGACY_FINAL as readonly string[]).includes(attempt.status)) {
+    await repairLegacyGrant(attempt.id);
+    return false;
+  }
+
   if (
     (SETTLED_STATUSES as readonly string[]).includes(attempt.status) &&
     attempt.providerPaymentId
@@ -270,11 +348,29 @@ const errorLabel = (error: unknown) =>
       ? error.name
       : "error";
 
+/** When a successfully checked row is looked at next. */
+const nextCheck = (
+  attempt: SelectPaymentAttempt,
+  now: Date,
+  opts: typeof RECONCILE_DEFAULTS,
+) => {
+  if (!(SETTLED_STATUSES as readonly string[]).includes(attempt.status)) {
+    return new Date(now.getTime() + opts.pendingRecheckMs);
+  }
+  const recent =
+    attempt.paidAt !== null &&
+    attempt.paidAt.getTime() > now.getTime() - opts.recentPaidMs;
+  return new Date(
+    now.getTime() + (recent ? opts.paidRecheckMs : opts.paidLateRecheckMs),
+  );
+};
+
 /**
- * One reconciliation pass over Moyasar payment attempts. Safe to run from
- * several workers at once (rows are claimed with SKIP LOCKED and leased) and
- * alongside webhooks (each settlement takes the attempt's row lock NOWAIT; a
- * busy row is retried shortly). Logs counts and ids only.
+ * One reconciliation pass over Moyasar payment attempts: up to `batchSize`
+ * rows, each claimed right before it is processed. Safe to run from several
+ * workers at once (SKIP LOCKED claim + lease + fenced writes) and alongside
+ * webhooks (each settlement takes the attempt's row lock NOWAIT; a busy row
+ * is retried shortly). Logs counts and ids only.
  */
 export const reconcileMoyasarPayments = async (
   options: ReconcileOptions = {},
@@ -282,6 +378,7 @@ export const reconcileMoyasarPayments = async (
   const { referenceIds, onPaymentEvent, now: clock, ...overrides } = options;
   const opts = { ...RECONCILE_DEFAULTS, ...overrides };
   const now = clock?.() ?? new Date();
+  const token = randomUUID();
   const result: ReconcileResult = {
     claimed: 0,
     checked: 0,
@@ -291,51 +388,33 @@ export const reconcileMoyasarPayments = async (
     rateLimited: false,
   };
 
-  const claimed = await claimDue(now, opts, referenceIds);
-  result.claimed = claimed.length;
-
-  for (const attempt of claimed) {
-    if (result.rateLimited) {
-      // Leave the rest leased; they come back after the backoff.
-      await schedule(
-        attempt.id,
-        new Date(now.getTime() + opts.backoffBaseMs),
-        attempt.reconcileFailures,
-      );
-      continue;
-    }
+  while (result.claimed < opts.batchSize && !result.rateLimited) {
+    const attempt = await claimOne(now, opts, token, referenceIds);
+    if (!attempt) break;
+    result.claimed += 1;
     try {
       if (await reconcileAttempt(attempt, now, opts, onPaymentEvent)) {
         result.expired += 1;
       }
       result.checked += 1;
-      const settled = (SETTLED_STATUSES as readonly string[]).includes(
-        attempt.status,
-      );
-      await schedule(
-        attempt.id,
-        new Date(
-          now.getTime() +
-            (settled ? opts.paidRecheckMs : opts.pendingRecheckMs),
-        ),
-        0,
-      );
+      await schedule(attempt.id, token, nextCheck(attempt, now, opts), 0);
     } catch (error) {
       if (isAttemptBusy(error)) {
         result.busy += 1;
         await schedule(
           attempt.id,
+          token,
           new Date(now.getTime() + opts.busyRetryMs),
           attempt.reconcileFailures,
         );
         continue;
       }
       if (error instanceof MoyasarApiError && error.upstreamStatus === 429) {
+        // Stop the pass: nothing more is claimed until the caller waits.
         result.rateLimited = true;
       }
       if (error instanceof MoyasarNotFoundError) {
-        // The invoice is gone at Moyasar: nothing to settle; check rarely.
-        logger.warn(`[moyasar] reconcile ${attempt.id}: invoice not found`);
+        logger.warn(`[moyasar] reconcile ${attempt.id}: not found at Moyasar`);
       }
       result.errors += 1;
       const failures = attempt.reconcileFailures + 1;
@@ -346,7 +425,12 @@ export const reconcileMoyasarPayments = async (
       logger.warn(
         `[moyasar] reconcile ${attempt.id} failed (${errorLabel(error)}); retry in ${Math.round(delay / 1000)}s`,
       );
-      await schedule(attempt.id, new Date(now.getTime() + delay), failures);
+      await schedule(
+        attempt.id,
+        token,
+        new Date(now.getTime() + delay),
+        failures,
+      );
     }
   }
 

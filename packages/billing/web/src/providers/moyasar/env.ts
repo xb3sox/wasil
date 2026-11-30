@@ -23,6 +23,12 @@ export const preset = {
       .optional(),
     // The `secret_token` set on the Moyasar dashboard webhook.
     MOYASAR_WEBHOOK_SECRET: z.string().min(16),
+    // Set to "true" only while verifying the dashboard webhook: the 6-digit
+    // verification code is then logged once so the owner can enter it.
+    MOYASAR_LOG_WEBHOOK_VERIFICATION_CODE: z
+      .enum(["true", "false"])
+      .optional()
+      .default("false"),
   },
 } as const satisfies Preset;
 

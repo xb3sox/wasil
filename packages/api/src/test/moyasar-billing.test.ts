@@ -14,6 +14,7 @@ import {
   user,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { logger } from "@workspace/shared/logger";
 
 import { createMoyasarSimulator } from "./moyasar-simulator";
 
@@ -440,7 +441,10 @@ describe("moyasar webhook", () => {
   it("never activates a payment that is already refunded (out of order)", async () => {
     const referenceId = await createOrg(owner, "ooo");
     const attempt = await startCheckout(owner, referenceId);
-    const payment = sim.pay(attempt.providerInvoiceId!, { status: "refunded" });
+    const payment = sim.pay(attempt.providerInvoiceId!, {
+      status: "refunded",
+      refunded: 9_900,
+    });
 
     // payment_paid arrives late, after the refund: the re-fetch wins.
     expect((await webhook(payment.id, "payment_paid")).status).toBe(200);
@@ -692,7 +696,8 @@ describe("moyasar webhook", () => {
     ).toHaveLength(1);
   });
 
-  it("answers webhook verification without touching any payment", async () => {
+  it("answers webhook verification without touching any payment or logging the code", async () => {
+    const info = vi.spyOn(logger, "info");
     const before = sim.requests.length;
     const res = await appRouter.request(
       `${ORIGIN}/api/billing/webhook/moyasar`,
@@ -708,6 +713,11 @@ describe("moyasar webhook", () => {
     );
     expect(res.status).toBe(200);
     expect(sim.requests.length).toBe(before);
+    // Off by default: the credential-like code never reaches the logs.
+    const logged = info.mock.calls.flat().map(String).join(" ");
+    expect(logged).toContain("verification request received");
+    expect(logged).not.toContain("123456");
+    info.mockRestore();
   });
 });
 
@@ -948,7 +958,10 @@ describe("moyasar lifecycle table", () => {
     ["paid", 1_000, "refunded"],
     ["refunded", 300, "captured"],
     ["refunded", 1_000, "refunded"],
-    ["refunded", undefined, "refunded"],
+    ["refunded", undefined, "invalid"],
+    ["refunded", 0, "invalid"],
+    ["paid", 1_001, "invalid"],
+    ["paid", -1, "invalid"],
     ["voided", 0, "voided"],
     ["failed", 0, "failed"],
     ["expired", 0, "failed"],
@@ -981,7 +994,13 @@ describe("moyasar lifecycle table", () => {
     }
     expect(
       classifyPayment({ id: "p", status: "paid", amount: 1, currency: "SAR" }),
+    ).toEqual({ kind: "invalid" });
+    expect(
+      transition(attempt("paid"), { kind: "invalid" }, "p1", null),
     ).toBeNull();
+    expect(ledgerEventsFor({ kind: "invalid" }, null)).toEqual([
+      { type: "rejected", refundedTotal: 0, reason: "refund_amount" },
+    ]);
   });
 
   it("encodes every documented transition", () => {
@@ -1263,7 +1282,8 @@ describe("moyasar reconciliation", () => {
     const second = await reconcile([referenceId], {
       now: () => new Date(later),
     });
-    expect(second).toMatchObject({ claimed: 2, errors: 1, rateLimited: true });
+    // One row at a time: the 429 stops the pass before the second claim.
+    expect(second).toMatchObject({ claimed: 1, errors: 1, rateLimited: true });
     expect(sim.requests.length - before).toBe(1);
     const failed = [await attemptById(a.id), await attemptById(b.id)].find(
       (row) => row.reconcileFailures === 2,
@@ -1286,6 +1306,201 @@ describe("moyasar reconciliation", () => {
     const result = await reconcile([mine]);
     expect(result.claimed).toBe(0);
     expect((await attemptById(attemptB.id)).status).toBe("pending");
+  });
+  it("re-checks a paid period for as long as it still grants (annual plans)", async () => {
+    const referenceId = await createOrg(owner, "annual");
+    const { attempt, payment } = await paidPeriod(referenceId, PREMIUM);
+    const longAgo = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000);
+    await db
+      .update(paymentAttempt)
+      .set({ paidAt: longAgo, nextReconcileAt: null })
+      .where(eq(paymentAttempt.id, attempt.id));
+    await db
+      .update(subscription)
+      .set({ periodEndsAt: new Date(Date.now() + 160 * 24 * 60 * 60 * 1000) })
+      .where(eq(subscription.externalId, attempt.id));
+
+    // Nothing new: checked at the slow cadence (weekly) past the first 45 days.
+    const now = Date.now() + 60_000;
+    expect(
+      (await reconcile([referenceId], { now: () => new Date(now) })).checked,
+    ).toBe(1);
+    expect((await attemptById(attempt.id)).nextReconcileAt!.getTime()).toBe(
+      now + 7 * 24 * 60 * 60 * 1000,
+    );
+
+    // A refund long after the first 45 days is still caught.
+    sim.refund(payment.id, 19_900);
+    await makeDue(referenceId);
+    await reconcile([referenceId]);
+    expect((await attemptById(attempt.id)).status).toBe("refunded");
+    expect((await subscriptionsOf(referenceId))[0]!.status).toBe("canceled");
+  });
+
+  it("stops re-checking a paid period once its grant has ended", async () => {
+    const referenceId = await createOrg(owner, "ended");
+    const { attempt } = await paidPeriod(referenceId);
+    await db
+      .update(subscription)
+      .set({ periodEndsAt: new Date(Date.now() - 1000) })
+      .where(eq(subscription.externalId, attempt.id));
+    expect((await reconcile([referenceId])).claimed).toBe(0);
+  });
+
+  it("a lease that runs out mid-processing: the stale worker cannot overwrite the new schedule", async () => {
+    const referenceId = await createOrg(owner, "lease");
+    const attempt = await startCheckout(owner, referenceId);
+    sim.pay(attempt.providerInvoiceId!);
+
+    const t = Date.now() + 60_000;
+    // Worker A claims at t, then stalls on its first provider call.
+    const stalled = sim.pauseNext(`/invoices/${attempt.providerInvoiceId}`);
+    const workerA = reconcile([referenceId], { now: () => new Date(t) });
+    await stalled.reached;
+
+    // Past A's lease, worker B claims the same row and finishes it.
+    const tB = t + 10 * 60 * 1000 + 1000;
+    const workerB = await reconcile([referenceId], { now: () => new Date(tB) });
+    expect(workerB).toMatchObject({ claimed: 1, checked: 1 });
+    const afterB = await attemptById(attempt.id);
+    expect(afterB.status).toBe("paid");
+    expect(afterB.nextReconcileAt!.getTime()).toBe(tB + 15 * 60 * 1000);
+    expect(afterB.reconcileClaim).toBeNull();
+
+    // A finishes late: its settlement is a no-op and its write is fenced.
+    stalled.release();
+    expect((await workerA).errors).toBe(0);
+    const afterA = await attemptById(attempt.id);
+    expect(afterA.nextReconcileAt!.getTime()).toBe(
+      afterB.nextReconcileAt!.getTime(),
+    );
+    expect(await subscriptionsOf(referenceId)).toHaveLength(1);
+    expect(
+      await auditsOf(referenceId, "billing.payment.confirmed"),
+    ).toHaveLength(1);
+  });
+
+  it("repairs slice-1 refunded/voided rows that kept their grant, and only that grant", async () => {
+    const referenceId = await createOrg(owner, "legacy");
+    const full = await paidPeriod(referenceId, PREMIUM);
+    const partial = await paidPeriod(referenceId, PREMIUM);
+    const untouched = await paidPeriod(referenceId, PREMIUM);
+    // Slice 1: the attempt was marked final, the grant stayed active, and
+    // there was no ledger.
+    for (const { attempt } of [full, partial]) {
+      await db
+        .update(paymentAttempt)
+        .set({ status: "refunded" })
+        .where(eq(paymentAttempt.id, attempt.id));
+      await db
+        .delete(paymentEvent)
+        .where(eq(paymentEvent.attemptId, attempt.id));
+    }
+    sim.refund(full.payment.id, 19_900);
+    sim.refund(partial.payment.id, 500); // slice 1 labelled this "refunded" too
+    const refundAudits = (
+      await auditsOf(referenceId, "billing.payment.refunded")
+    ).length;
+
+    await reconcile([referenceId]);
+    const subs = await subscriptionsOf(referenceId);
+    const subOf = (id: string) => subs.find((s) => s.externalId === id)!;
+    expect(subOf(full.attempt.id).status).toBe("canceled");
+    expect(subOf(partial.attempt.id).status).toBe("active");
+    expect(subOf(untouched.attempt.id).status).toBe("active");
+    expect(await attemptById(partial.attempt.id)).toMatchObject({
+      status: "partially_refunded",
+      refundedAmount: 500,
+    });
+    // Imported into the ledger, not audited a second time.
+    const ledger = await ledgerOf(full.attempt.id);
+    expect(ledger.map((e) => [e.type, e.reason])).toEqual([
+      ["confirmed", "backfill"],
+      ["refunded", "backfill"],
+    ]);
+    expect(
+      (await auditsOf(referenceId, "billing.payment.refunded")).length,
+    ).toBe(refundAudits);
+
+    // Idempotent: a second pass finds nothing left to repair.
+    await makeDue(referenceId);
+    expect((await reconcile([referenceId])).errors).toBe(0);
+    const again = await subscriptionsOf(referenceId);
+    expect(again.find((s) => s.externalId === full.attempt.id)!.status).toBe(
+      "canceled",
+    );
+    expect(await ledgerOf(full.attempt.id)).toHaveLength(2);
+  });
+
+  it("imports a pre-ledger confirmation without auditing it again", async () => {
+    const referenceId = await createOrg(owner, "import");
+    const { attempt } = await paidPeriod(referenceId);
+    await db.delete(paymentEvent).where(eq(paymentEvent.attemptId, attempt.id));
+
+    await reconcile([referenceId]);
+    expect((await ledgerOf(attempt.id)).map((e) => [e.type, e.reason])).toEqual(
+      [["confirmed", "backfill"]],
+    );
+    expect(
+      await auditsOf(referenceId, "billing.payment.confirmed"),
+    ).toHaveLength(1);
+  });
+});
+
+describe("moyasar refund amount validation", () => {
+  it.each([
+    ["missing", undefined],
+    ["NaN", Number.NaN],
+    ["a string", "500"],
+    ["zero", 0],
+    ["negative", -5],
+    ["above the charge", 9_901],
+    ["fractional", 12.5],
+  ])(
+    "a refunded snapshot with a %s total changes nothing and is rejected",
+    async (label, value) => {
+      const referenceId = await createOrg(
+        owner,
+        `bad-${label.replace(/\W/g, "")}`,
+      );
+      const { attempt, payment } = await paidPeriod(referenceId);
+      sim.setPayment(payment.id, {
+        status: "refunded",
+        refunded: value as number,
+      });
+      await webhook(payment.id, "payment_refunded");
+      await webhook(payment.id, "payment_refunded");
+      expect(await attemptById(attempt.id)).toMatchObject({
+        status: "paid",
+        refundedAmount: 0,
+      });
+      expect((await subscriptionsOf(referenceId))[0]!.status).toBe("active");
+      const rejected = await auditsOf(referenceId, "billing.payment.rejected");
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0]!.diff).toMatchObject({ reason: "refund_amount" });
+      expect(
+        await auditsOf(referenceId, "billing.payment.refunded"),
+      ).toHaveLength(0);
+    },
+  );
+
+  it("refund ledger rows are monotonic: a lower total later adds nothing", async () => {
+    const referenceId = await createOrg(owner, "mono");
+    const { attempt, payment } = await paidPeriod(referenceId);
+    // Two refunds between reads land as one row with their sum.
+    sim.refund(payment.id, 1_000);
+    sim.refund(payment.id, 2_000);
+    await webhook(payment.id, "payment_refunded");
+    // A stale, lower total read later: no row, no zero delta, no change.
+    sim.setPayment(payment.id, { status: "paid", refunded: 2_000 });
+    await webhook(payment.id, "payment_refunded");
+    const refunds = (await ledgerOf(attempt.id)).filter(
+      (e) => e.type === "refunded",
+    );
+    expect(refunds.map((e) => [e.amount, e.refundedTotal])).toEqual([
+      [3_000, 3_000],
+    ]);
+    expect((await attemptById(attempt.id)).refundedAmount).toBe(3_000);
   });
 });
 

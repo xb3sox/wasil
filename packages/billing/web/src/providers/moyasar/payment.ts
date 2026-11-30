@@ -278,18 +278,56 @@ const periodEffectOf = (
 };
 
 /**
+ * Whether a ledger row only imports history the attempt already reflected
+ * before the ledger existed (rows written by slice 1, which had no ledger):
+ * the capture of the payment that paid it, or the refund/void that made it
+ * final. Those rows are recorded (reason `backfill`) but never re-audited,
+ * because slice 1 already wrote their audit.
+ */
+const isHistorical = (
+  attempt: SelectPaymentAttempt,
+  payment: MoyasarPayment,
+  event: LedgerEvent,
+  decision: Transition | null,
+) => {
+  if (attempt.providerPaymentId !== payment.id) return false;
+  if (event.type === "confirmed") {
+    const held = attempt.status;
+    return (
+      held === "paid" ||
+      held === "partially_refunded" ||
+      held === "refunded" ||
+      held === "voided"
+    );
+  }
+  // No state change for the payment the attempt already points at: with a
+  // ledger in place its rows would exist, so a new one is imported history.
+  // An unusable refund total is new information and is always audited.
+  return !decision && event.reason !== "refund_amount";
+};
+
+/**
  * Appends the payment's ledger rows and returns only the new ones. The unique
  * key (payment, type, refundedTotal) makes a retry, a duplicate, or the same
  * event seen again by the reconciliation job a no-op.
+ *
+ * Refund rows are monotonic. Moyasar's payment object exposes only the
+ * cumulative `refunded` (and the latest `refunded_at`), with no per-refund
+ * records (https://docs.moyasar.com/api/payments/05-refund-payment). So each
+ * row is one observed total. A total at or below the highest one already
+ * recorded is never written, so no zero or negative delta can appear. Two
+ * refunds made between two reads land as one row holding their sum.
  */
 const recordLedger = async (
   tx: Tx,
   attempt: SelectPaymentAttempt,
   payment: MoyasarPayment,
   events: LedgerEvent[],
-  effect: PeriodEffect,
+  decision: Transition | null,
+  allHistorical = false,
 ) => {
-  const inserted: SelectPaymentEvent[] = [];
+  const effect: PeriodEffect = decision?.effect ?? "none";
+  const inserted: (SelectPaymentEvent & { historical: boolean })[] = [];
   for (const event of events) {
     let amount = safeAmount(payment.amount);
     if (event.type === "refunded") {
@@ -304,8 +342,11 @@ const recordLedger = async (
             eq(paymentEvent.type, "refunded"),
           ),
         );
-      amount = Math.max(0, event.refundedTotal - (previous?.total ?? 0));
+      amount = event.refundedTotal - (previous?.total ?? 0);
+      if (amount <= 0) continue;
     }
+    const historical =
+      allHistorical || isHistorical(attempt, payment, event, decision);
     const [row] = await tx
       .insert(paymentEvent)
       .values({
@@ -318,12 +359,12 @@ const recordLedger = async (
         refundedTotal: event.refundedTotal,
         currency: attempt.currency,
         periodEffect: periodEffectOf(event, effect),
-        reason: event.reason,
+        reason: historical ? "backfill" : event.reason,
         occurredAt: occurredAt(event, payment),
       })
       .onConflictDoNothing()
       .returning();
-    if (row) inserted.push(row);
+    if (row) inserted.push({ ...row, historical });
   }
   return inserted;
 };
@@ -412,6 +453,11 @@ export const processPayment = async (
       logger.info(`[moyasar] payment ${paymentId}: nothing to record`);
       return;
     }
+    if (facts.kind === "invalid") {
+      logger.warn(
+        `[moyasar] payment ${payment.id} has an unusable amount/refunded total; recorded as rejected`,
+      );
+    }
     const invoice = await fetchInvoiceOrEmpty(invoiceId);
     const mismatch = findMismatch(attempt, payment, invoice);
     if (mismatch) {
@@ -426,7 +472,7 @@ export const processPayment = async (
       attempt,
       payment,
       ledgerEventsFor(facts, mismatch),
-      decision?.effect ?? "none",
+      decision,
     );
     if (!decision && !recorded.length) {
       logger.info(`[moyasar] payment ${payment.id}: no change`);
@@ -447,6 +493,7 @@ export const processPayment = async (
     // One audit row per new ledger row: a re-delivery that adds nothing to
     // the ledger is never audited twice.
     for (const row of recorded) {
+      if (row.historical) continue;
       await onPaymentEvent?.(
         {
           type: `payment.${row.type}`,
@@ -468,3 +515,87 @@ export const processPayment = async (
     }
   });
 };
+
+/** Whether the subscription or order this attempt paid for still grants. */
+const grantIsActive = async (tx: Tx, attempt: SelectPaymentAttempt) => {
+  const now = new Date();
+  if (attempt.subscriptionId) {
+    const [row] = await tx
+      .select({ status: subscription.status, end: subscription.periodEndsAt })
+      .from(subscription)
+      .where(eq(subscription.id, attempt.subscriptionId));
+    if (
+      row &&
+      (row.status === "active" || row.status === "trialing") &&
+      row.end > now
+    ) {
+      return true;
+    }
+  }
+  if (attempt.orderId) {
+    const [row] = await tx
+      .select({ status: order.status })
+      .from(order)
+      .where(eq(order.id, attempt.orderId));
+    if (row?.status === "succeeded") return true;
+  }
+  return false;
+};
+
+/**
+ * Repairs one attempt left by slice 1, which marked refunds and voids final
+ * on the attempt but never ended the grant. It re-fetches the paying payment
+ * and applies what it says to ONLY this attempt's subscription/order. A full
+ * refund or void ends the grant now. A partial refund (which slice 1 also
+ * labelled `refunded`) goes back to `partially_refunded` and keeps the
+ * period. Idempotent: once the grant is ended or the label corrected, the
+ * attempt no longer qualifies. Ledger rows are imported as `backfill` without
+ * a new audit (slice 1 audited the refund already). Returns whether it
+ * changed anything.
+ */
+export const repairLegacyGrant = async (attemptId: string) =>
+  db.transaction(async (tx) => {
+    const attempt = await lockAttempt(tx, attemptId);
+    if (
+      !attempt?.providerPaymentId ||
+      (attempt.status !== "refunded" && attempt.status !== "voided") ||
+      !(await grantIsActive(tx, attempt))
+    ) {
+      return false;
+    }
+    const payment = await fetchPayment(attempt.providerPaymentId);
+    const facts = classifyPayment(payment);
+    let decision: Transition;
+    if (facts?.kind === "refunded" || facts?.kind === "voided") {
+      decision = {
+        next: facts.kind,
+        effect: "end",
+        refundedAmount:
+          facts.kind === "refunded" ? facts.refunded : attempt.refundedAmount,
+        reason: null,
+      };
+    } else if (facts?.kind === "captured") {
+      decision = {
+        next: facts.refunded > 0 ? "partially_refunded" : "paid",
+        effect: "none",
+        refundedAmount: facts.refunded,
+        reason: null,
+      };
+    } else {
+      logger.warn(
+        `[moyasar] legacy attempt ${attempt.id}: payment state unusable, left as is`,
+      );
+      return false;
+    }
+    await applyTransition(tx, attempt, decision, payment.id);
+    await recordLedger(
+      tx,
+      attempt,
+      payment,
+      ledgerEventsFor(facts, null),
+      decision,
+      true,
+    );
+    logger.info(`[moyasar] legacy attempt ${attempt.id} repaired`);
+    return true;
+  });

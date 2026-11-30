@@ -155,6 +155,8 @@ export const paymentAttempt = pgTable(
     nextReconcileAt: timestamp(),
     /** Consecutive provider errors while reconciling; drives the backoff. */
     reconcileFailures: integer().notNull().default(0),
+    /** Token of the worker that holds the current lease; fences its writes. */
+    reconcileClaim: text(),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()

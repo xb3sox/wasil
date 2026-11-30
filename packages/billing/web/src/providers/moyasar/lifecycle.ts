@@ -23,6 +23,7 @@ import type { SelectPaymentAttempt } from "@workspace/db/schema";
  * | paid, partially_refunded          | same P, failed / unchanged            | unchanged          | unchanged                |
  * | paid, partially_refunded, final   | another payment on the same invoice   | unchanged          | unchanged (recorded)     |
  * | refunded, voided                  | anything                              | unchanged          | unchanged                |
+ * | any                               | refunded not a safe int in 0..amount  | unchanged          | unchanged (`rejected`)   |
  *
  * A refund or void only touches the period its own payment paid: older
  * periods are other attempts, so refunding last month never ends this month.
@@ -57,18 +58,23 @@ export type PaymentFacts =
   | { kind: "captured"; refunded: number }
   | { kind: "refunded"; refunded: number }
   | { kind: "voided" }
-  | { kind: "failed" };
+  | { kind: "failed" }
+  /** Unusable amounts (refunded outside 0..amount, missing, not an integer). */
+  | { kind: "invalid" };
 
 const isAmount = (value: unknown): value is number =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0;
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 /**
  * Moyasar payment → facts; null = not a final money movement (initiated,
  * authorized, captured, verified) or unreadable. Hosted invoices are captured
  * automatically, so `paid` is the captured state. Whether a partially refunded
  * payment reports `paid` or `refunded` is not documented, so both are read by
- * the `refunded` amount: below `amount` is a partial refund, at or above it is
- * a full one. A `paid` payment with a missing/malformed `refunded` is ignored.
+ * the `refunded` amount: below `amount` is a partial refund, equal to it is a
+ * full one. A refund is only ever applied from a safe integer in 1..amount
+ * (`paid` may also carry 0); a missing, non-integer, negative or above-charge
+ * value — or a `refunded` status without a positive total — is `invalid`:
+ * recorded as `rejected`, and it changes nothing.
  */
 export const classifyPayment = (
   payment: MoyasarPayment,
@@ -76,18 +82,19 @@ export const classifyPayment = (
   const { amount, refunded } = payment;
   switch (payment.status) {
     case "paid":
-      if (!isAmount(refunded) || !isAmount(amount)) return null;
-      return refunded >= amount
+    case "refunded":
+      if (
+        !isAmount(amount) ||
+        amount === 0 ||
+        !isAmount(refunded) ||
+        refunded > amount ||
+        (payment.status === "refunded" && refunded === 0)
+      ) {
+        return { kind: "invalid" };
+      }
+      return refunded === amount
         ? { kind: "refunded", refunded }
         : { kind: "captured", refunded };
-    case "refunded":
-      if (isAmount(refunded) && isAmount(amount) && refunded > 0) {
-        return refunded >= amount
-          ? { kind: "refunded", refunded }
-          : { kind: "captured", refunded };
-      }
-      // Status says refunded but no usable amount: a full refund.
-      return { kind: "refunded", refunded: isAmount(amount) ? amount : 0 };
     case "voided":
       return { kind: "voided" };
     case "failed":
@@ -122,6 +129,7 @@ export const transition = (
   mismatch: string | null,
 ): Transition | null => {
   const { status } = attempt;
+  if (facts.kind === "invalid") return null;
 
   if (isSettled(status)) {
     // Only the payment that paid this period can change it.
@@ -220,6 +228,9 @@ export const ledgerEventsFor = (
   facts: PaymentFacts,
   mismatch: string | null,
 ): LedgerEvent[] => {
+  if (facts.kind === "invalid") {
+    return [{ type: "rejected", refundedTotal: 0, reason: "refund_amount" }];
+  }
   if (mismatch)
     return [{ type: "rejected", refundedTotal: 0, reason: mismatch }];
   switch (facts.kind) {
