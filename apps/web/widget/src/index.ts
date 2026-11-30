@@ -476,7 +476,9 @@ function boot() {
       banner.hidden = !text;
       csatBox.hidden = handling !== "resolved";
       // Needs a conversation to hand over, and none already handed over.
-      humanBtn.hidden = handling !== "ai" || !session;
+      // Only once the server has said who handles it (a restored session
+      // starts as "ai" until its history read lands).
+      humanBtn.hidden = handling !== "ai" || !session || !historyLoaded;
       humanBtn.disabled = humanBusy;
       humanBtn.textContent = humanBusy ? t.humanBusy : t.human;
       csatText.textContent = csat ? t.csatThanks : t.csatAsk;
@@ -761,6 +763,7 @@ function boot() {
             credentials: "omit",
             headers: {
               "content-type": "application/json",
+              "Accept-Language": lang,
               "X-Visitor-Token": current.token,
             },
             body: JSON.stringify({ reason: "user_request" }),
