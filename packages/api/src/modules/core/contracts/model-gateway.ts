@@ -69,6 +69,11 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
   timeoutMessage?: string;
   /** The text of any other error frame the visitor gets, localized. */
   errorMessage?: string;
+  /**
+   * The turn deadline fired (once), whatever the metering outcome: channels
+   * without a stream (WhatsApp) send the visitor the notice here.
+   */
+  onTimeout?: () => Promise<void>;
   onIncomplete?: (usage: {
     status: "aborted" | "errored";
     /** The turn deadline ended it (status is then errored). */

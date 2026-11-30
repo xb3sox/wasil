@@ -1623,21 +1623,22 @@ export async function executeGroundedChatTurn(input: {
           output: { status, timedOut, estimatedCostUsd, estimatedUsage: true },
           durationMs,
         });
-        // WhatsApp has no stream to carry the timeout notice: send it.
-        if (timedOut && input.channel === "whatsapp") {
-          await withAiTurnGuard(aiTurn, async (tx) => {
-            const [saved] = await tx
-              .insert(message)
-              .values({
-                conversationId: convId,
-                senderType: "agent",
-                content: timeoutMessage,
-                deliveryStatus: agentReplyDelivery,
-              })
-              .returning({ id: message.id });
-            await queueChannelReply(tx, input, saved?.id);
-          });
-        }
+      },
+      // WhatsApp has no stream to carry the timeout notice: send it.
+      onTimeout: async () => {
+        if (input.channel !== "whatsapp") return;
+        await withAiTurnGuard(aiTurn, async (tx) => {
+          const [saved] = await tx
+            .insert(message)
+            .values({
+              conversationId: convId,
+              senderType: "agent",
+              content: timeoutMessage,
+              deliveryStatus: agentReplyDelivery,
+            })
+            .returning({ id: message.id });
+          await queueChannelReply(tx, input, saved?.id);
+        });
       },
       onFinish: async ({
         text,

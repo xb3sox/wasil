@@ -70,8 +70,11 @@ const spy = vi.hoisted(() => ({
    * (an OpenAI-compatible endpoint that reports none). null: slow model.
    */
   noUsageText: null as string[] | null,
-  /** The chat model sends one delta, then stalls (ignoring the abort). */
-  stall: false,
+  /**
+   * The chat model sends one delta (and with "error" an error part), then
+   * stalls, ignoring the abort.
+   */
+  stall: false as false | "stall" | "error",
   /** Turn deadline of `createDefaultModelGateway` (small bounds). */
   deadline: null as TurnDeadline | null,
 }));
@@ -370,7 +373,9 @@ vi.mock("../modules/ai/provider", async (importOriginal) => {
       spy.rewrite !== null
         ? rewriteModel()
         : spy.stall
-          ? stalledModel()
+          ? spy.stall === "error"
+            ? errorThenStallModel()
+            : stalledModel()
           : spy.noUsageText
             ? noUsageModel(spy.noUsageText)
             : slowModel(),
@@ -1454,7 +1459,7 @@ describe("chat turn metering (real Postgres)", () => {
 
   it("a stalled provider with the visitor still connected: one errored cost row, localized notice, stream closes", async () => {
     spy.live = true;
-    spy.stall = true;
+    spy.stall = "stall";
     spy.deadline = { idleMs: 300, totalMs: 10_000 };
     try {
       const res = await executeGroundedChatTurn({
@@ -1491,72 +1496,76 @@ describe("chat turn metering (real Postgres)", () => {
     }
   }, 30_000);
 
-  it("WhatsApp: the stalled turn ends, is metered once, and the notice is queued for sending", async () => {
-    spy.live = true;
-    spy.stall = true;
-    spy.deadline = { idleMs: 300, totalMs: 10_000 };
-    try {
-      const [conv] = await db
-        .insert(conversation)
-        .values({
-          workspaceId: orgId,
-          agentId,
-          visitorId: `wa:meter:${run}`,
-          channel: "whatsapp",
-        })
-        .returning({ id: conversation.id });
-      const recorded = await recordVisitorMessage({
-        workspaceId: orgId,
-        conversationId: conv!.id,
-        content: "When are you open?",
-      });
-      const res = await executeGroundedChatTurn({
-        foundAgent,
-        workspaceId: orgId,
-        visitorId: "",
-        channel: "whatsapp",
-        conversationId: conv!.id,
-        recordedVisitorMessage: recorded,
-        messages: [{ role: "user", content: "When are you open?" }],
-      });
-      // What the WhatsApp webhook turn does: it must not hang.
-      await withTimeout(res.text(), 10_000);
-      const rows = await costRows("errored", conv!.id);
-      expect(rows).toHaveLength(1);
-      let notices: Array<{
-        id: string;
-        content: string;
-        deliveryStatus: string | null;
-      }> = [];
-      for (let i = 0; i < 50 && notices.length === 0; i++) {
-        notices = await db
-          .select({
-            id: message.id,
-            content: message.content,
-            deliveryStatus: message.deliveryStatus,
+  it.each(["stall", "error"] as const)(
+    "WhatsApp (%s): the stalled turn ends, is metered once, and the notice is queued for sending",
+    async (kind) => {
+      spy.live = true;
+      spy.stall = kind;
+      spy.deadline = { idleMs: 300, totalMs: 10_000 };
+      try {
+        const [conv] = await db
+          .insert(conversation)
+          .values({
+            workspaceId: orgId,
+            agentId,
+            visitorId: `wa:meter:${run}`,
+            channel: "whatsapp",
           })
-          .from(message)
-          .where(
-            and(
-              eq(message.conversationId, conv!.id),
-              eq(message.senderType, "agent"),
-            ),
-          );
-        if (notices.length === 0) await new Promise((r) => setTimeout(r, 50));
+          .returning({ id: conversation.id });
+        const recorded = await recordVisitorMessage({
+          workspaceId: orgId,
+          conversationId: conv!.id,
+          content: "When are you open?",
+        });
+        const res = await executeGroundedChatTurn({
+          foundAgent,
+          workspaceId: orgId,
+          visitorId: "",
+          channel: "whatsapp",
+          conversationId: conv!.id,
+          recordedVisitorMessage: recorded,
+          messages: [{ role: "user", content: "When are you open?" }],
+        });
+        // What the WhatsApp webhook turn does: it must not hang.
+        await withTimeout(res.text(), 10_000);
+        const rows = await costRows("errored", conv!.id);
+        expect(rows).toHaveLength(1);
+        let notices: Array<{
+          id: string;
+          content: string;
+          deliveryStatus: string | null;
+        }> = [];
+        for (let i = 0; i < 50 && notices.length === 0; i++) {
+          notices = await db
+            .select({
+              id: message.id,
+              content: message.content,
+              deliveryStatus: message.deliveryStatus,
+            })
+            .from(message)
+            .where(
+              and(
+                eq(message.conversationId, conv!.id),
+                eq(message.senderType, "agent"),
+              ),
+            );
+          if (notices.length === 0) await new Promise((r) => setTimeout(r, 50));
+        }
+        // The agent has no language set: the platform default locale (ar).
+        expect(notices).toHaveLength(1);
+        expect(notices[0]!.content).toContain("تأخر");
+        // In the outbox: pending, with its send job (the window is open).
+        expect(notices[0]!.deliveryStatus).toBe("pending");
+        const jobs = await db
+          .select({ status: whatsappSendJob.status })
+          .from(whatsappSendJob)
+          .where(eq(whatsappSendJob.messageId, notices[0]!.id));
+        expect(jobs).toEqual([{ status: "queued" }]);
+      } finally {
+        spy.stall = false;
+        spy.deadline = null;
       }
-      // The agent has no language set: the platform default locale (ar).
-      expect(notices).toHaveLength(1);
-      expect(notices[0]!.content).toContain("تأخر");
-      // In the outbox: pending, with its send job (the window is open).
-      expect(notices[0]!.deliveryStatus).toBe("pending");
-      const jobs = await db
-        .select({ status: whatsappSendJob.status })
-        .from(whatsappSendJob)
-        .where(eq(whatsappSendJob.messageId, notices[0]!.id));
-      expect(jobs).toEqual([{ status: "queued" }]);
-    } finally {
-      spy.stall = false;
-      spy.deadline = null;
-    }
-  }, 30_000);
+    },
+    30_000,
+  );
 });

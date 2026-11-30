@@ -527,6 +527,9 @@ export function createVercelModelGateway(
       // Turn deadline (#229): it aborts the same signal, so the abort path
       // ends the turn, but the outcome is errored, not aborted.
       let timedOut = false;
+      // The caller's deadline work (the WhatsApp notice): independent of
+      // metering, which may already be settled (an error part, then a stall).
+      let timeoutWrite: Promise<void> = Promise.resolve();
       const expire = () => {
         if (deadlineStopped || abortSignal.aborted) return;
         timedOut = true;
@@ -534,6 +537,12 @@ export function createVercelModelGateway(
           { model: parsed.model, ...deadline },
           "Chat generation hit the turn deadline",
         );
+        timeoutWrite = Promise.resolve()
+          .then(() => input.onTimeout?.())
+          .catch((error: unknown) => {
+            logger.error({ error }, "Handling the turn deadline failed");
+          });
+        keepAlive(input.waitUntil, timeoutWrite);
         cancelled.abort();
       };
       let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -704,7 +713,10 @@ export function createVercelModelGateway(
                 ? { frame: timeoutFrame() }
                 : { error: new Error("The model stopped responding") };
             },
-            beforeEnd: () => incompleteWrite,
+            beforeEnd: () =>
+              Promise.all([incompleteWrite, timeoutWrite]).then(
+                () => undefined,
+              ),
             onEnd: stopDeadline,
             // The consumer left: abort the turn (the pump settles it).
             onCancel: () => cancelled.abort(),
