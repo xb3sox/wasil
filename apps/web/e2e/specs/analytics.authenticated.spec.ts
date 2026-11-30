@@ -28,13 +28,16 @@ test("Analytics guides an empty workspace, then shows real numbers with deltas",
 
   try {
     await page.goto(localized(routes.analytics));
+    // Scoped to the page region: while a streamed segment is revealed, its
+    // not-yet-moved copy can still sit in a hidden node at the end of <body>.
+    const main = page.getByRole("main");
     await expect(
-      page.getByRole("heading", { level: 1, name: "Analytics" }),
+      main.getByRole("heading", { level: 1, name: "Analytics" }),
     ).toBeVisible();
-    const empty = page.getByTestId("analytics-empty");
+    const empty = main.getByTestId("analytics-empty");
     await expect(empty).toContainText("Analytics start with your agent");
     // Guidance, not zero charts.
-    await expect(page.locator(".recharts-wrapper")).toHaveCount(0);
+    await expect(main.locator(".recharts-wrapper")).toHaveCount(0);
 
     const agent = await page.request.post(`/api/organizations/${id}/agents`, {
       data: { name: "Analytics Bot", slug: `analytics-${runId}` },
@@ -51,18 +54,17 @@ test("Analytics guides an empty workspace, then shows real numbers with deltas",
     await seedConversations({ workspaceId: id, agentId, daysAgo: [0, 1, 9] });
     await page.reload();
     await expect(empty).toHaveCount(0);
-    const conversations = page
-      .getByRole("main")
+    const conversations = main
       .locator("dt", { hasText: "Conversations started" })
       .locator("..");
     await expect(conversations.locator("dd").first()).toHaveText("2");
     await expect(conversations).toContainText("+100% vs the previous 7 days");
     await expect(
-      page.getByTestId("analytics-channels").locator('[data-channel="widget"]'),
+      main.getByTestId("analytics-channels").locator('[data-channel="widget"]'),
     ).toContainText("Website chat");
-    await expect(page.locator(".recharts-wrapper")).toBeVisible();
+    await expect(main.locator(".recharts-wrapper")).toBeVisible();
 
-    await page.getByRole("link", { name: "Last 90 days" }).click();
+    await main.getByRole("link", { name: "Last 90 days" }).click();
     await expect(page).toHaveURL(/\?period=90$/);
     await expect(conversations.locator("dd").first()).toHaveText("3");
 
@@ -71,13 +73,11 @@ test("Analytics guides an empty workspace, then shows real numbers with deltas",
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(localized(routes.analytics, "ar"));
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-    await expect(page.getByRole("main")).toContainText(
-      "مقارنة بالأيام الـ7 السابقة",
-    );
+    await expect(main).toContainText("مقارنة بالأيام الـ7 السابقة");
     await expect(
-      page.getByTestId("analytics-channels").locator('[data-channel="widget"]'),
+      main.getByTestId("analytics-channels").locator('[data-channel="widget"]'),
     ).toContainText("دردشة الموقع");
-    const ticks = page.locator(
+    const ticks = main.locator(
       ".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value",
     );
     await expect.poll(() => ticks.count()).toBeGreaterThan(1);
