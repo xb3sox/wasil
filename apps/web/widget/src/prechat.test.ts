@@ -28,10 +28,11 @@ describe("widget pre-chat form", () => {
       "+966 50 123 4567",
       "٠٥٠١٢٣٤٥٦٧",
       "+44 20 7946 0958",
+      "011 234 5678",
     ]) {
       expect(isPhone(ok)).toBe(true);
     }
-    for (const bad of ["12345", "0401234567", "+1", "phone"]) {
+    for (const bad of ["12345", "0401234567", "0181234567", "+1", "phone"]) {
       expect(isPhone(bad)).toBe(false);
     }
   });

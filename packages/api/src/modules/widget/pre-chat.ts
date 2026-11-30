@@ -69,14 +69,17 @@ export function normalizeVisitorEmail(raw: string): string | null {
 }
 
 /**
- * E.164 (`+` and 8 to 15 digits, `00` accepted for `+`), or a Saudi mobile
- * in local form (05XXXXXXXX, 5XXXXXXXX, 9665XXXXXXXX), stored as +9665...
- * Arabic-Indic digits and common separators are accepted.
+ * E.164 (`+` and 8 to 15 digits, `00` accepted for `+`), or a Saudi number
+ * in local form: mobile 05XXXXXXXX / 5XXXXXXXX / 9665XXXXXXXX, landline
+ * 01XXXXXXXX (area 11 to 17). Stored as +966... Arabic-Indic digits and
+ * common separators are accepted.
  */
 export function normalizeVisitorPhone(raw: string): string | null {
   const compact = toAsciiDigits(raw.trim()).replace(/[\s\-().]/g, "");
-  const saudi = /^(?:\+?966|00966|0)?(5\d{8})$/.exec(compact);
-  if (saudi) return `+966${saudi[1]}`;
+  const mobile = /^(?:\+?966|00966|0)?(5\d{8})$/.exec(compact);
+  if (mobile) return `+966${mobile[1]}`;
+  const landline = /^(?:\+?966|00966|0)(1[1-7]\d{7})$/.exec(compact);
+  if (landline) return `+966${landline[1]}`;
   const intl = /^(?:\+|00)([1-9]\d{7,14})$/.exec(compact);
   return intl ? `+${intl[1]}` : null;
 }
@@ -95,16 +98,26 @@ function invalid(field: PreChatFieldKey, reason: "required" | "invalid") {
 }
 
 /**
- * The visitor's details for a NEW conversation: only enabled fields are
- * kept (others are dropped, never stored), required ones must be present,
- * email and phone must be valid. Null when the form is off or empty.
+ * The visitor's details: only enabled fields are kept (others are dropped,
+ * never stored), email and phone must be valid. For a NEW conversation
+ * (`strict`) a required field must be present and a problem is a 422. On a
+ * later turn (a retry after a failed save) a problem means "nothing to
+ * store", never an error. Null when the form is off or empty.
  */
 export function parsePreChatSubmission(
   setting: AgentPreChatForm | null | undefined,
   submission: PreChatSubmission,
+  { strict = true }: { strict?: boolean } = {},
 ): PreChatDetails | null {
   const form = publicPreChatForm(setting);
-  if (!form) return null;
+  if (!form || (!strict && !submission)) return null;
+  if (!strict) {
+    try {
+      return parsePreChatSubmission(setting, submission, { strict: true });
+    } catch {
+      return null;
+    }
+  }
   const details: PreChatDetails = {};
   for (const { key, required } of form.fields) {
     const raw = submission?.[key]?.trim() ?? "";
@@ -130,13 +143,16 @@ export function parsePreChatSubmission(
 /**
  * Stores the details on the conversation's contact and lead. Runs after the
  * turn created the conversation; a failure is logged, never thrown, so the
- * visitor's reply still streams.
+ * visitor's reply still streams. Clients send their answers with every turn,
+ * so a failed save is retried on the next one (`onlyIfNoLead`: a
+ * conversation that already has its lead is left alone).
  */
 export async function savePreChatDetails(input: {
   workspaceId: string;
   agentId: string;
   conversationId: string;
   details: PreChatDetails;
+  onlyIfNoLead?: boolean;
 }): Promise<void> {
   try {
     await db.transaction(async (tx) => {
@@ -144,6 +160,7 @@ export async function savePreChatDetails(input: {
         .select({
           visitorId: conversation.visitorId,
           channel: conversation.channel,
+          leadCaptured: conversation.leadCaptured,
         })
         .from(conversation)
         .where(
@@ -153,8 +170,9 @@ export async function savePreChatDetails(input: {
             eq(conversation.agentId, input.agentId),
           ),
         )
-        .limit(1);
-      if (!conv) return;
+        .limit(1)
+        .for("update");
+      if (!conv || (input.onlyIfNoLead && conv.leadCaptured)) return;
       await captureLeadFromDirective(tx, {
         workspaceId: input.workspaceId,
         agentId: input.agentId,

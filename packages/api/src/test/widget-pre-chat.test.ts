@@ -114,10 +114,21 @@ describe("visitor detail normalisation", () => {
     expect(normalizeVisitorPhone("٠٥٠١٢٣٤٥٦٧")).toBe("+966501234567");
     expect(normalizeVisitorPhone("+44 20 7946 0958")).toBe("+442079460958");
     expect(normalizeVisitorPhone("0044 20 7946 0958")).toBe("+442079460958");
+    // Saudi landlines in local form (Riyadh 011, Jeddah 012).
+    expect(normalizeVisitorPhone("011 234 5678")).toBe("+966112345678");
+    expect(normalizeVisitorPhone("012-345-6789")).toBe("+966123456789");
   });
 
   it("rejects what is not a phone number", () => {
-    for (const bad of ["12345", "0401234567", "phone", "+0123456789", "+1"]) {
+    for (const bad of [
+      "12345",
+      "0401234567",
+      "0181234567",
+      "112345678",
+      "phone",
+      "+0123456789",
+      "+1",
+    ]) {
       expect(normalizeVisitorPhone(bad)).toBeNull();
     }
   });
@@ -390,20 +401,67 @@ describe("pre-chat form through the widget routes", () => {
         .parse(await detail.json()).conversation.leadPhone,
     ).toBe("+966501234567");
 
-    // A later turn in the same conversation ignores `visitor`.
+    // Once the lead is stored, later answers do not overwrite it.
     const token = issueVisitorToken(
       { workspaceId, agentId, conversationId },
       visitorId,
     );
     const next = await startTurn(
-      { conversationId, visitor: { name: "Someone Else", phone: "12" } },
+      {
+        conversationId,
+        visitor: { name: "Someone Else", phone: "0551234567" },
+      },
       token,
     );
     expect(next.status).toBe(200);
     await next.text();
     const after = await leadsOf(conversationId);
     expect(after).toHaveLength(1);
-    expect(after[0]?.name).toBe("Sara");
+    expect(after[0]).toMatchObject({ name: "Sara", phone: "+966501234567" });
+  });
+
+  it("a later turn stores answers whose first save did not land, once", async () => {
+    // A conversation started while the form was off: no lead yet.
+    await patchForm({
+      enabled: false,
+      fields: { name: field(true), email: field(false), phone: field(true) },
+    });
+    const visitorId = `vis_retry${RUN_ID}`;
+    const first = await startTurn({ visitorId });
+    expect(first.status).toBe(200);
+    await first.text();
+    const conversationId = first.headers.get("x-conversation-id") ?? "";
+    expect(await leadsOf(conversationId)).toHaveLength(0);
+
+    await patchForm({
+      enabled: true,
+      fields: {
+        name: field(true, true),
+        email: field(false),
+        phone: field(true),
+      },
+    });
+    const token = issueVisitorToken(
+      { workspaceId, agentId, conversationId },
+      visitorId,
+    );
+    // Invalid answers on a later turn are not an error; nothing is stored.
+    const invalid = await startTurn(
+      { conversationId, visitor: { name: "Omar", phone: "12" } },
+      token,
+    );
+    expect(invalid.status).toBe(200);
+    await invalid.text();
+    expect(await leadsOf(conversationId)).toHaveLength(0);
+
+    const retry = await startTurn(
+      { conversationId, visitor: { name: "Omar", phone: "011 234 5678" } },
+      token,
+    );
+    expect(retry.status).toBe(200);
+    await retry.text();
+    const [stored] = await leadsOf(conversationId);
+    expect(stored).toMatchObject({ name: "Omar", phone: "+966112345678" });
   });
 
   it("rejects an owner setting with an unknown shape", async () => {

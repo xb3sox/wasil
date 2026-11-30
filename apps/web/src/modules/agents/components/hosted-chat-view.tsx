@@ -46,6 +46,7 @@ import {
 } from "../lib/hosted-chat";
 import {
   createPreChatStore,
+  mergeErrorFields,
   preChatErrorFromResponse,
   preChatPayload,
   publicPreChatFormSchema,
@@ -53,7 +54,11 @@ import {
 import { HostedPreChatForm } from "./hosted-pre-chat-form";
 
 import type { CitationSource, Csat, Handling } from "../lib/hosted-chat";
-import type { PreChatErrors, PreChatValues } from "../lib/pre-chat";
+import type {
+  PreChatErrors,
+  PreChatField,
+  PreChatValues,
+} from "../lib/pre-chat";
 import type { UIMessage } from "ai";
 import type { KeyboardEvent } from "react";
 
@@ -100,7 +105,9 @@ function getOrCreateVisitorId(visitorStorageKey: string): string {
 }
 
 function HostedChatSession({ agent }: { agent: HostedAgent }) {
-  const { t } = useTranslation("dashboard");
+  const { t, i18n } = useTranslation("dashboard");
+  // Server notices (a timed-out turn) follow this page's language.
+  const locale = i18n.language;
   const storageKey = `relluma:hosted:${agent.id}`;
   const tokenStorageKey = `relluma:hosted:tok:${agent.id}`;
   const visitorStorageKey = `relluma:hosted:vis:${agent.id}`;
@@ -132,8 +139,17 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     useState<CitationSource | null>(null);
   // Pre-chat form: the visitor's answers, sent with the first message of
   // each new conversation (kept in memory only).
-  const preChatFields = agent.preChatForm?.fields ?? [];
+  // A field the owner enabled after this page loaded joins when the server
+  // asks for it.
+  const [addedFields, setAddedFields] = useState<PreChatField[]>([]);
+  const agentFields = agent.preChatForm?.fields ?? [];
+  const preChatFields = [
+    ...agentFields,
+    ...addedFields.filter((f) => !agentFields.some((a) => a.key === f.key)),
+  ];
   const [preChat, setPreChat] = useState<PreChatValues | null>(null);
+  // What the visitor typed last, so a reopened form is not blank.
+  const [preChatDraft, setPreChatDraft] = useState<PreChatValues>({});
   // Read by the transport's fetch, so not React state.
   const [preChatBox] = useState(createPreChatStore);
   const [preChatErrors, setPreChatErrors] = useState<PreChatErrors>({});
@@ -276,10 +292,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
               conversationId: currentConvId ?? undefined,
               visitorId: getOrCreateVisitorId(visitorStorageKey),
               channel: "hosted",
-              // Only a new conversation carries the pre-chat answers.
-              visitor: currentConvId
-                ? undefined
-                : (preChatBox.get() ?? undefined),
+              // Pre-chat answers: stored when the conversation starts (resent
+              // so a failed save is retried; ignored once stored).
+              visitor: preChatBox.get() ?? undefined,
             }),
           };
         } catch {
@@ -296,6 +311,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
             .catch(() => null),
         );
         if (fieldError) {
+          setAddedFields((prev) => mergeErrorFields(prev, fieldError));
           preChatBox.set(null);
           setPreChat(null);
           setPreChatErrors(fieldError);
@@ -334,15 +350,17 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       fetch: customFetch,
       body: {
         channel: "hosted",
+        locale,
       },
     });
   }, [
     agent.id,
     clearSession,
-    preChatBox,
     storageKey,
     tokenStorageKey,
     visitorStorageKey,
+    locale,
+    preChatBox,
   ]);
 
   const { messages, setMessages, sendMessage, status, error, regenerate } =
@@ -568,6 +586,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     const payload = preChatPayload(preChatFields, values);
     preChatBox.set(payload);
     setPreChat(payload);
+    setPreChatDraft(values);
     setPreChatErrors({});
     if (resendAfterForm) {
       setResendAfterForm(false);
@@ -658,7 +677,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       {needsPreChat ? (
         <HostedPreChatForm
           fields={preChatFields}
-          initial={{}}
+          initial={preChatDraft}
           serverErrors={preChatErrors}
           privacyHref={pathsConfig.marketing.legal("privacy-policy")}
           onSubmit={submitPreChat}

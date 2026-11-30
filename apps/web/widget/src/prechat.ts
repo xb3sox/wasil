@@ -31,11 +31,13 @@ const ascii = (value: string) =>
     return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
   });
 
-/** E.164, or a Saudi mobile in local form (05…, 5…, 9665…). */
+/** E.164, or a Saudi number in local form (05…, 5…, 9665…, 011…). */
 export function isPhone(raw: string): boolean {
   const c = ascii(raw.trim()).replace(/[\s\-().]/g, "");
   return (
-    /^(?:\+?966|00966|0)?5\d{8}$/.test(c) || /^(?:\+|00)[1-9]\d{7,14}$/.test(c)
+    /^(?:\+?966|00966|0)?5\d{8}$/.test(c) ||
+    /^(?:\+?966|00966|0)1[1-7]\d{7}$/.test(c) ||
+    /^(?:\+|00)[1-9]\d{7,14}$/.test(c)
   );
 }
 

@@ -47,6 +47,13 @@ import {
   savePreChatDetails,
 } from "./pre-chat";
 import {
+  serializePublicAttachment,
+  serializePublicConversationRead,
+  serializePublicLead,
+  serializePublicMessageFeedback,
+  toPublicChatResponse,
+} from "./public-serializers";
+import {
   issueVisitorToken,
   shouldRefreshVisitorToken,
   verifyIssuedVisitorToken,
@@ -77,7 +84,10 @@ const widgetChatStreamSchema = z.object({
       return [latest.data];
     }),
   attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
-  // Pre-chat form answers; read only when this turn starts a conversation.
+  /** The page's UI language (the locale cookie may be another tab's). */
+  locale: z.enum(["ar", "en"]).optional().catch(undefined),
+  // Pre-chat form answers: checked when this turn starts a conversation,
+  // stored then (or on a later turn if that save failed).
   visitor: preChatSubmissionSchema,
 });
 
@@ -529,19 +539,10 @@ export const widgetRouter = new Hono()
       afterMessageId: afterMessageId ?? undefined,
     });
 
-    return c.json({
-      conversationId: conv.id,
-      status: conv.status,
-      // The visitor's own satisfaction answer, so a reload shows it selected.
-      csat: conv.csatRating ?? null,
-      // Visitors get `replyTo` (the turn a reply answers), never the raw
-      // metadata (directive outcomes, delivery errors are internal).
-      messages: messages.map(({ metadata, ...rest }) => ({
-        ...rest,
-        replyTo:
-          typeof metadata?.replyTo === "string" ? metadata.replyTo : null,
-      })),
-    });
+    // Allowlisted fields only: no staff ids, token counts or raw metadata.
+    return c.json(
+      serializePublicConversationRead({ conversation: conv, messages }),
+    );
   })
   .post(
     "/:agentId/chat/stream",
@@ -585,14 +586,15 @@ export const widgetRouter = new Hono()
         sessionKey: verifiedSessionKey,
       });
       const rateLimitHeaders = mergeRateLimitHeaders(ipHeaders, sessionHeaders);
-      // A new conversation on an agent with a pre-chat form: 422 on a missing
-      // required or invalid field, before anything is stored.
-      const preChat = body.conversationId
-        ? null
-        : parsePreChatSubmission(found.preChatForm, body.visitor);
+      // Pre-chat answers. A new conversation: 422 on a missing required or
+      // invalid field, before anything is stored. A later turn: a retry for a
+      // conversation whose save failed (never an error).
+      const preChat = parsePreChatSubmission(found.preChatForm, body.visitor, {
+        strict: !body.conversationId,
+      });
 
       let visitorMessageId: string | undefined;
-      const response = await executeGroundedChatTurn({
+      const turnResponse = await executeGroundedChatTurn({
         foundAgent: found,
         workspaceId: found.workspaceId,
         visitorId: body.visitorId ?? "",
@@ -604,23 +606,26 @@ export const widgetRouter = new Hono()
         messages: body.messages,
         abortSignal: c.req.raw.signal,
         waitUntil: requestWaitUntil(c),
-        locale: c.var.locale,
+        locale: body.locale ?? c.var.locale,
         onVisitorMessageStored: (id) => {
           visitorMessageId = id;
         },
       });
+      // Text parts only: reasoning, tool and metadata parts stay server-side.
+      const response = toPublicChatResponse(turnResponse);
 
       for (const [header, value] of Object.entries(rateLimitHeaders)) {
         response.headers.set(header, value);
       }
       reissueVisitorTokenHeader(response, found);
-      const startedConversationId = response.headers.get("X-Conversation-Id");
-      if (preChat && startedConversationId) {
+      const turnConversationId = response.headers.get("X-Conversation-Id");
+      if (preChat && turnConversationId) {
         await savePreChatDetails({
           workspaceId: found.workspaceId,
           agentId: found.id,
-          conversationId: startedConversationId,
+          conversationId: turnConversationId,
           details: preChat,
+          onlyIfNoLead: !!body.conversationId,
         });
       }
       // Lets the widget tell whether this exact turn was stored and answered
@@ -661,7 +666,10 @@ export const widgetRouter = new Hono()
       c.header(header, value);
     }
 
-    return c.json(result, 201);
+    return c.json(
+      { attachment: serializePublicAttachment(result.attachment) },
+      201,
+    );
   })
   .post(
     "/:agentId/conversations/:conversationId/escalate",
@@ -821,7 +829,17 @@ export const widgetRouter = new Hono()
         c.header(header, value);
       }
 
-      return c.json({ lead: savedLead }, isUpdate ? 200 : 201);
+      if (!savedLead) {
+        throw new HttpException(HttpStatusCode.INTERNAL_SERVER_ERROR, {
+          code: "error.general",
+          message: "Lead was not saved",
+        });
+      }
+
+      return c.json(
+        { lead: serializePublicLead(savedLead) },
+        isUpdate ? 200 : 201,
+      );
     },
   )
   .post(
@@ -899,6 +917,13 @@ export const widgetRouter = new Hono()
         c.header(header, value);
       }
 
-      return c.json({ feedback: saved }, 200);
+      if (!saved) {
+        throw new HttpException(HttpStatusCode.INTERNAL_SERVER_ERROR, {
+          code: "error.general",
+          message: "Feedback was not saved",
+        });
+      }
+
+      return c.json({ feedback: serializePublicMessageFeedback(saved) }, 200);
     },
   );

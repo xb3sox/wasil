@@ -70,6 +70,9 @@ interface Msg {
 
 type ErrorKind = "network" | "rate" | "unavailable" | "generic";
 
+/** A history read that takes longer is abandoned, so the sync queue moves on. */
+const HISTORY_READ_TIMEOUT_MS = 10_000;
+
 // Must match PUBLIC_MESSAGE_MAX_CHARS in packages/api chat/service.ts.
 const MAX_CHARS = 4000;
 const COUNTER_FROM = 3600;
@@ -177,7 +180,9 @@ function boot() {
           .filter((p): p is string => typeof p === "string" && !!p.trim())
           .slice(0, 6)
       : [];
-    const preFields = preFieldsOf(agent.preChatForm);
+    // `let`: a field the owner enabled after this page loaded is added when
+    // the server asks for it.
+    let preFields = preFieldsOf(agent.preChatForm);
     /** Pre-chat answers: in memory only, sent when a conversation starts. */
     let pre: PreValues | null = null;
     /** A message the server refused for a form field, resent after the form. */
@@ -296,6 +301,8 @@ function boot() {
         });
         const err = h("p", "ferr", { id: `${id}-e` });
         err.hidden = true;
+        // A rebuilt form (a field added) keeps what was typed.
+        field.value = preInputs[key]?.value ?? "";
         field.addEventListener("input", () => setPreError(key, null));
         preInputs[key] = field;
         preErrs[key] = err;
@@ -604,11 +611,16 @@ function boot() {
       }
     }
 
-    function showError(kind: ErrorKind | null, action?: () => void) {
+    /** `text`: the server's own (localized) words for the failure. */
+    function showError(
+      kind: ErrorKind | null,
+      action?: () => void,
+      text?: string,
+    ) {
       retryAction = action ?? null;
       errRow.hidden = !kind;
       retryBtn.hidden = !action;
-      errText.textContent = kind ? t[kind] : "";
+      errText.textContent = kind ? (text ?? t[kind]) : "";
     }
 
     function scrollDown() {
@@ -732,6 +744,7 @@ function boot() {
           {
             headers: { "X-Visitor-Token": current.token },
             credentials: "omit",
+            signal: AbortSignal.timeout(HISTORY_READ_TIMEOUT_MS),
           },
         );
         if (res.status === 401 || res.status === 404) {
@@ -928,8 +941,9 @@ function boot() {
             ).join(""),
           ),
           channel: "widget",
-          // Pre-chat answers start a conversation; never sent after that.
-          visitor: current ? undefined : (pre ?? undefined),
+          // Pre-chat answers: stored when the conversation starts (resent so a
+          // failed save is retried; the server ignores them once stored).
+          visitor: pre ?? undefined,
           // The server keeps the history: send only the new turn.
           messages: [{ role: "user", content: text }],
         }),
@@ -960,9 +974,13 @@ function boot() {
         add(userMsg);
       }
       userMsg.el?.classList.remove("failed");
-      const fail = (kind: ErrorKind, canRetry = true) => {
+      const fail = (kind: ErrorKind, canRetry = true, message?: string) => {
         userMsg.el?.classList.add("failed");
-        showError(kind, canRetry ? () => void send(text, userMsg) : undefined);
+        showError(
+          kind,
+          canRetry ? () => void send(text, userMsg) : undefined,
+          message,
+        );
       };
       setBusy(true);
       let reply = null as Msg | null;
@@ -991,6 +1009,14 @@ function boot() {
           const refused = preErrorOf(await res.json().catch(() => null));
           if (refused) {
             // Back to the form with the field marked; the text waits there.
+            if (!preFields.some((f) => f.key === refused.key)) {
+              preFields = [
+                ...preFields,
+                { key: refused.key, required: refused.error === "required" },
+              ];
+              preForm?.remove();
+              preForm = null;
+            }
             pre = null;
             held = { text, msg: userMsg };
             userMsg.el?.remove();
@@ -1017,6 +1043,9 @@ function boot() {
         updateBanner();
 
         let broken = false;
+        // The server reported a failed turn (provider error, turn deadline),
+        // in its own words: not a dropped connection.
+        let failed: string | null = null;
         let complete = false;
         let frame = 0;
         const parse = createSseParser((event) => {
@@ -1030,6 +1059,9 @@ function boot() {
             });
           } else if (event.type === "error") {
             broken = true;
+            const said =
+              typeof event.errorText === "string" ? event.errorText.trim() : "";
+            failed = said ? said.slice(0, 300) : t.generic;
           } else if (event.type === "done") {
             complete = true;
           }
@@ -1052,6 +1084,9 @@ function boot() {
         if (reply) render(reply);
         // Still busy while reconciling, so a second send cannot interleave.
         typing.hidden = true;
+        // A failure the server reported is shown now, not after the history
+        // read (bounded by HISTORY_READ_TIMEOUT_MS).
+        if (failed) fail("generic", true, failed);
         const added = (await sync(true)) ?? [];
         // This turn's stored answer, whichever read (this one or a poll) fetched it.
         const answer = findAnswer(messages, userMsg.storedId);
@@ -1059,7 +1094,10 @@ function boot() {
         const others = added.filter((m) => m.role === "human" && m !== done);
         if (!done) {
           // No stored answer to this turn: offer to send it again.
-          fail("network");
+          if (failed) fail("generic", true, failed);
+          else fail("network");
+        } else if (failed) {
+          showError(null);
         }
         announce(done ? [done, ...others] : others);
         schedulePoll(true);

@@ -58,11 +58,12 @@ function toAsciiDigits(value: string): string {
   });
 }
 
-/** Same shapes the server accepts: E.164, or a Saudi mobile in local form. */
+/** Same shapes the server accepts: E.164, or a Saudi mobile or landline in local form. */
 export function isValidVisitorPhone(raw: string): boolean {
   const compact = toAsciiDigits(raw.trim()).replace(/[\s\-().]/g, "");
   return (
     /^(?:\+?966|00966|0)?5\d{8}$/.test(compact) ||
+    /^(?:\+?966|00966|0)1[1-7]\d{7}$/.test(compact) ||
     /^(?:\+|00)[1-9]\d{7,14}$/.test(compact)
   );
 }
@@ -163,4 +164,15 @@ export function createPreChatStore() {
       values = next;
     },
   };
+}
+
+/** Fields the server reported that the page does not show yet, added. */
+export function mergeErrorFields(
+  fields: PreChatField[],
+  errors: PreChatErrors,
+): PreChatField[] {
+  const added = PRE_CHAT_KEYS.filter(
+    (key) => errors[key] && !fields.some((f) => f.key === key),
+  ).map((key) => ({ key, required: errors[key] === "required" }));
+  return added.length > 0 ? [...fields, ...added] : fields;
 }

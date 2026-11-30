@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PRE_CHAT_SETTING,
   hasEnabledField,
+  mergeErrorFields,
   preChatErrorFromResponse,
   preChatPayload,
   preChatSettingSchema,
@@ -63,5 +64,28 @@ describe("hosted pre-chat form", () => {
     expect(DEFAULT_PRE_CHAT_SETTING.enabled).toBe(false);
     expect(hasEnabledField(DEFAULT_PRE_CHAT_SETTING)).toBe(true);
     expect(preChatSettingSchema.parse({ enabled: "yes" })).toBeNull();
+  });
+});
+
+describe("pre-chat fields the server asks for", () => {
+  it("adds a field the page did not show; keeps known ones", () => {
+    expect(
+      mergeErrorFields([{ key: "name", required: true }], {
+        email: "required",
+      }),
+    ).toEqual([
+      { key: "name", required: true },
+      { key: "email", required: true },
+    ]);
+    const same = [{ key: "name" as const, required: true }];
+    expect(mergeErrorFields(same, { name: "required" })).toBe(same);
+  });
+
+  it("accepts Saudi landlines in local form", () => {
+    expect(
+      validatePreChat([{ key: "phone", required: true }], {
+        phone: "011 234 5678",
+      }),
+    ).toEqual({});
   });
 });
