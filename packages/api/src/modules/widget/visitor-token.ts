@@ -77,7 +77,8 @@ export function verifyIssuedVisitorToken(
   token: string | undefined,
   now: number = Date.now(),
 ): { visitorId: string; exp: number } | null {
-  if (!token || token.length > 512) return null;
+  // Covers any accepted visitor id (128 UTF-16 units, at most 384 UTF-8 bytes).
+  if (!token || token.length > 1024) return null;
   const parts = token.split(".");
   if (parts.length !== 4 || parts[0] !== TOKEN_VERSION) return null;
   const [, rawExp = "", rawId = "", rawSig = ""] = parts;

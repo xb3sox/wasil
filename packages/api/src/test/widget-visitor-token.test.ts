@@ -44,10 +44,19 @@ describe("visitor token (unit)", () => {
       visitorId: "vis_abc:with.punct",
       exp: now / 1000 + VISITOR_TOKEN_TTL_SECONDS,
     });
-    // A 128-char visitor id still fits the widget's 512-char storage limit.
+    // The widget's ASCII visitor ids fit its 512-char storage limit.
     expect(issueVisitorToken(scopeA, "v".repeat(128), now).length).toBeLessThan(
       512,
     );
+    // The longest id the routes accept still verifies.
+    const wide = "界".repeat(128);
+    expect(
+      verifyIssuedVisitorToken(
+        scopeA,
+        issueVisitorToken(scopeA, wide, now),
+        now,
+      )?.visitorId,
+    ).toBe(wide);
   });
 
   it("rejects an expired token", () => {
