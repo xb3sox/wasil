@@ -40,6 +40,9 @@ const pathsConfig = {
     updatePassword: `${AUTH_PREFIX}/password/update`,
     error: `${AUTH_PREFIX}/error`,
   },
+  /** Printable tax invoice (outside the dashboard shell, for printing). */
+  invoice: (organizationSlug: string, invoiceId: string) =>
+    `/invoice/${organizationSlug}/${invoiceId}`,
   dashboard: {
     user: {
       index: DASHBOARD_PREFIX,

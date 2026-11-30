@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
+import * as z from "zod";
 
 import { Permissions, User } from "@workspace/auth";
 import * as mobile from "@workspace/billing-mobile/server";
@@ -14,6 +15,8 @@ import {
   getCustomersByReferenceId,
   getCustomersWithPurchasesByReferenceId,
 } from "@workspace/billing/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { HttpException } from "@workspace/shared/utils";
 
 import {
   enforceAuth,
@@ -22,12 +25,14 @@ import {
   validate,
 } from "../../middleware";
 import { extractRequestAuditMeta } from "../audit/service";
-import { auditPaymentEvent, recordBillingAudit } from "./audit";
+import { recordBillingAudit } from "./audit";
 import {
   getWorkspaceQuotaUsage,
   resolveBillingStatus,
   resolveWorkspaceEntitlements,
 } from "./entitlements";
+import { onPaymentEvent } from "./payment-events";
+import { getTaxInvoice, listTaxInvoices } from "./zatca/invoice";
 
 const enforceAccessToReference = (permissions: Permissions["billing"]) =>
   createMiddleware<
@@ -89,6 +94,41 @@ export const billingRouter = new Hono()
       ]);
       const billing = await resolveBillingStatus(customers, plan);
       return c.json({ plan, limits, usage, billing });
+    },
+  )
+  // Tax invoices: owner/admin only (billing `create`, which members lack),
+  // tenant from the query checked against membership; never cached.
+  .get(
+    "/invoices",
+    validate("query", getSummarySchema),
+    enforceAuth,
+    enforceAccessToReference(["create"]),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      const referenceId = c.req.valid("query").referenceId ?? c.var.user.id;
+      return c.json(await listTaxInvoices(referenceId));
+    },
+  )
+  .get(
+    "/invoices/:invoiceId",
+    validate("param", z.object({ invoiceId: z.string().min(1).max(64) })),
+    validate("query", getSummarySchema),
+    enforceAuth,
+    enforceAccessToReference(["create"]),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      const referenceId = c.req.valid("query").referenceId ?? c.var.user.id;
+      const detail = await getTaxInvoice(
+        referenceId,
+        c.req.valid("param").invoiceId,
+      );
+      if (!detail) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Invoice not found",
+        });
+      }
+      return c.json(detail);
     },
   )
   .get(
@@ -155,6 +195,6 @@ export const billingRouter = new Hono()
       ),
   )
   .post(`/webhook/${web.provider}`, (c) =>
-    web.webhookHandler(c.req.raw, { onPaymentEvent: auditPaymentEvent }),
+    web.webhookHandler(c.req.raw, { onPaymentEvent }),
   )
   .post(`/webhook/${mobile.provider}`, (c) => mobile.webhookHandler(c.req.raw));

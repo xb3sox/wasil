@@ -35,6 +35,13 @@ test("workspace billing settings show no template plans or prices", async ({
       await expect(page.getByText(limit)).toBeVisible();
     }
 
+    // The owner sees the (empty) tax invoices list; no payments exist here.
+    const invoices = page.getByTestId("billing-invoices");
+    await expect(invoices.getByText("Invoices", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("billing-invoices-empty")).toHaveText(
+      "No invoices yet. An invoice appears here after each confirmed payment.",
+    );
+
     // Whole page, sidebar included: no template catalog copy anywhere.
     const text = await page.locator("body").innerText();
     expect(text).not.toMatch(CURRENCY_AMOUNT);

@@ -10,6 +10,8 @@ import { preset as monitoring } from "@workspace/monitoring-web/env";
 import { envConfig, NodeEnv } from "@workspace/shared/constants";
 import { preset as storage } from "@workspace/storage/env";
 
+import { preset as zatca } from "./modules/billing/zatca/seller";
+
 import type { Preset } from "envin/types";
 
 export const preset = {
@@ -31,7 +33,16 @@ export const preset = {
       .enum(["none", "cloudflare", "vercel", "forwarded"])
       .optional(),
   },
-  extends: [auth, billingWeb, billingMobile, db, email, storage, monitoring],
+  extends: [
+    auth,
+    billingWeb,
+    billingMobile,
+    db,
+    email,
+    storage,
+    monitoring,
+    zatca,
+  ],
 } as const satisfies Preset;
 
 export const env = defineEnv({
