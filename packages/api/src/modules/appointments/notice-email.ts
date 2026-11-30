@@ -11,9 +11,8 @@
  *    too old, superseded by a newer notice or has no address any more;
  *    otherwise bump `delivery_attempts`, move `next_attempt_at` ahead by
  *    `EMAIL_LEASE_MS` (the attempt's lease) and commit;
- * 2. send, outside any transaction, renewing the lease every
- *    `EMAIL_HEARTBEAT_MS` until the send settles, so a slow send is never
- *    claimed again while it runs (like the ingestion job heartbeat);
+ * 2. send, outside any transaction; the SMTP transport's timeouts end a
+ *    send well within the lease, so it is never claimed again while it runs;
  * 3. record: `sent`; or, after the last attempt, `failed` (staff see it in
  *    the inbox); a failure before that stays `pending`, due again after the
  *    backoff. Lease and retry writes are fenced by the attempt number.
@@ -21,12 +20,6 @@
  * Delivery is at least once: if the process dies after the mail server
  * accepted the message but before `sent` is written, the lease ends and the
  * next claim sends it again.
- *
- * Rolling deploy: a notice stored by an older API instance has no
- * `next_attempt_at` and is due at once. Both versions honour each other's
- * claim: a claim here also stamps the older `emailClaimedAt` (renewed by the
- * heartbeat), and a fresh `emailClaimedAt` stamped by an older instance
- * (held for `LEGACY_CLAIM_TTL_SECONDS`) keeps the row from being claimed.
  */
 import { and, desc, eq, sql } from "@workspace/db";
 import {
@@ -47,13 +40,13 @@ export const MAX_EMAIL_ATTEMPTS = 5;
 /** Wait before the second attempt after a failed send; doubles after. */
 export const EMAIL_RETRY_BASE_MS = 2 * 60_000;
 const EMAIL_RETRY_MAX_MS = 60 * 60_000;
-/** An attempt owns its row this long past its last heartbeat. */
+/**
+ * An attempt owns its row this long. The nodemailer transport times out a
+ * stalled connection, greeting or socket well before this.
+ */
 export const EMAIL_LEASE_MS = 2 * 60_000;
-const EMAIL_HEARTBEAT_MS = 30_000;
 /** A notice older than this is not emailed any more: it would arrive stale. */
 export const EMAIL_MAX_AGE_MS = 24 * 60 * 60_000;
-/** The pre-outbox send claim's TTL (rolling deploy only). */
-const LEGACY_CLAIM_TTL_SECONDS = 300;
 const SWEEP_BATCH = 20;
 const DEFAULT_LOCALE = "en";
 
@@ -64,8 +57,6 @@ export interface NoticeEmailDependencies {
   send?: (email: { to: string; locale: string; body: string }) => Promise<void>;
   /** Defaults to `isEmailConfigured`. */
   isConfigured?: () => boolean;
-  /** Lease renewal interval while a send runs (tests). */
-  heartbeatMs?: number;
 }
 
 export type NoticeEmailResult = "sent" | "retry" | "failed";
@@ -158,42 +149,11 @@ export async function processNextNoticeEmail(
     eq(message.deliveryStatus, "pending"),
     eq(message.deliveryAttempts, email.attempt),
   );
-  // Keep the lease while the send runs: a slow server never lets another
-  // claim send the same notice in parallel. A renewal never shortens the
-  // row's wait, and every one has landed before the result is recorded.
-  let renewing: Promise<void> = Promise.resolve();
-  const heartbeat = setInterval(() => {
-    // Chained: renewals land in order and all have landed once awaited.
-    renewing = renewing.then(() =>
-      db
-        .update(message)
-        .set({
-          nextAttemptAt: sql`greatest(${message.nextAttemptAt}, ${leaseUntil(EMAIL_LEASE_MS)})`,
-          metadata: markClaimed(),
-        })
-        .where(owned)
-        .then(
-          () => undefined,
-          (error: unknown) => {
-            logger.warn(
-              {
-                errorName: error instanceof Error ? error.name : "Error",
-                messageId: email.messageId,
-              },
-              "Appointment notice email lease renewal failed",
-            );
-          },
-        ),
-    );
-  }, deps.heartbeatMs ?? EMAIL_HEARTBEAT_MS);
   let sendError: { error: unknown } | null = null;
   try {
     await (deps.send ?? sendNoticeTemplate)(email);
   } catch (error) {
     sendError = { error };
-  } finally {
-    clearInterval(heartbeat);
-    await renewing;
   }
 
   if (sendError) {
@@ -216,7 +176,6 @@ export async function processNextNoticeEmail(
       .update(message)
       .set({
         nextAttemptAt: leaseUntil(noticeEmailBackoffMs(email.attempt)),
-        metadata: markClaimed(noticeEmailBackoffMs(email.attempt)),
       })
       .where(owned);
     return { messageId: email.messageId, result: "retry" };
@@ -281,19 +240,14 @@ async function claimNoticeEmail(options: {
       .where(
         and(
           eq(message.deliveryStatus, "pending"),
-          sql`(${message.nextAttemptAt} <= ${dbClockUtc()} or (${message.nextAttemptAt} is null and ${message.metadata} -> 'appointmentNotice' ->> 'channel' = 'email'))`,
-          // An older API instance's send claim (rolling deploy) is honoured.
-          sql`(coalesce((${message.metadata} -> 'appointmentNotice' ->> 'emailClaimedAt')::timestamptz, '-infinity') < now() - make_interval(secs => ${LEGACY_CLAIM_TTL_SECONDS}) or ${message.metadata} -> 'appointmentNotice' ->> 'emailClaimedAt' = ${message.metadata} -> 'appointmentNotice' ->> 'outboxClaimedAt')`,
+          sql`${message.nextAttemptAt} <= ${dbClockUtc()}`,
           options.messageId ? eq(message.id, options.messageId) : undefined,
           options.workspaceId
             ? eq(conversation.workspaceId, options.workspaceId)
             : undefined,
         ),
       )
-      .orderBy(
-        sql`coalesce(${message.nextAttemptAt}, ${message.createdAt})`,
-        message.id,
-      )
+      .orderBy(message.nextAttemptAt, message.id)
       .limit(1)
       .for("update", { of: message, skipLocked: true });
     if (!row) return null;
@@ -375,7 +329,6 @@ async function claimNoticeEmail(options: {
       .set({
         deliveryAttempts: attempt,
         nextAttemptAt: leaseUntil(EMAIL_LEASE_MS),
-        metadata: markClaimed(),
       })
       .where(eq(message.id, row.id));
     return {
@@ -426,16 +379,6 @@ async function failNotice(
       ),
     );
 }
-
-/**
- * Stamps the legacy claim field too, so an older API instance (rolling
- * deploy) sees the row as being sent; `outboxClaimedAt` holds the same value,
- * which is how this outbox tells its own stamp from an older instance's.
- * A retry stamps the end of its backoff, so an older instance does not send
- * (or fail) the notice early either.
- */
-const markClaimed = (aheadMs = 0) =>
-  sql`jsonb_set(jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb((now() + make_interval(secs => ${aheadMs / 1000}))::text)), '{appointmentNotice,outboxClaimedAt}', to_jsonb((now() + make_interval(secs => ${aheadMs / 1000}))::text))`;
 
 /** The database clock (UTC) `ms` from now. */
 const leaseUntil = (ms: number) =>

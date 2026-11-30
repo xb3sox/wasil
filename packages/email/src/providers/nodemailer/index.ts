@@ -15,6 +15,12 @@ export const strategy = {
         user: env.NODEMAILER_USER,
         pass: env.NODEMAILER_PASSWORD,
       },
+      // A stalled server fails the send instead of hanging it (minutes by
+      // default): queued sends, e.g. the appointment notice outbox (2-minute
+      // lease), rely on a send ending well within its lease.
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 30_000,
     });
 
     await transporter.sendMail({
