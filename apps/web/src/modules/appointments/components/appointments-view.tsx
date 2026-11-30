@@ -182,8 +182,11 @@ function Appointments({
     name: AppointmentAction,
   ) => {
     if (name === "complete") return run(appointment.id, name);
-    if (name === "confirm" && effectiveTime(appointment)) {
-      return run(appointment.id, name);
+    const shown = effectiveTime(appointment);
+    if (name === "confirm" && shown) {
+      // Confirm the time staff see: the double-confirm check and any
+      // "confirm anyway" then refer to exactly this instant.
+      return run(appointment.id, name, new Date(shown).toISOString());
     }
     setDialog({ appointment, action: name });
   };

@@ -422,8 +422,17 @@ async function sendNoticeEmail(input: {
       ),
     )
     .returning({ id: message.id });
-  // Another request is sending it right now.
-  if (claimed.length === 0) return outcomeOf("email", null);
+  if (claimed.length === 0) {
+    // Another request sent it, failed, or is sending it right now.
+    const [current] = await db
+      .select({ deliveryStatus: message.deliveryStatus })
+      .from(message)
+      .where(eq(message.id, input.messageId))
+      .limit(1);
+    return current?.deliveryStatus === "failed"
+      ? outcomeOf(null, "send_failed")
+      : outcomeOf("email", null);
+  }
   try {
     await sendEmail({
       to: input.to,
