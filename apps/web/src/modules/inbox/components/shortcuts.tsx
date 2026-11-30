@@ -77,25 +77,36 @@ export function useInboxShortcuts(handlers: Handlers) {
     latest.current = handlers;
   });
   useEffect(() => {
+    // The keys apply where the user last worked: focus or a click inside the
+    // inbox, or a fresh page. A click on other parts of the dashboard turns
+    // them off until the user is back in the inbox (WCAG 2.1.4).
+    let inside = true;
+    const track = (event: Event) => {
+      const root = document.querySelector(INBOX_ROOT);
+      inside = event.target instanceof Node && !!root?.contains(event.target);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
-      // Only while focus is on the page itself or inside the inbox, so a key
-      // pressed on a sidebar or header control is never taken (WCAG 2.1.4).
       const root = document.querySelector(INBOX_ROOT);
       const target = event.target as Node | null;
-      const inScope =
+      const atPage =
         !target ||
         target === document.body ||
-        target === document.documentElement ||
-        (root?.contains(target) ?? false);
-      if (!inScope) return;
+        target === document.documentElement;
+      if (!(atPage ? inside : root?.contains(target))) return;
       const id = resolveShortcut(event, isOverlayOpen());
       const handler = id ? latest.current[id] : undefined;
       if (!handler) return;
       event.preventDefault();
       handler();
     };
+    document.addEventListener("pointerdown", track, true);
+    document.addEventListener("focusin", track, true);
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", track, true);
+      document.removeEventListener("focusin", track, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 }
 

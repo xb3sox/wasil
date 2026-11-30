@@ -124,6 +124,28 @@ test("inbox thread: contact panel, labels, canned reply, shortcuts and a phone-w
     await expect(reply).toHaveValue("We are open daily from 9 to 5.");
     await expect(page.getByRole("option")).toHaveCount(0);
 
+    // The toolbar button browses the replies without touching the draft...
+    const draftText = "We are open daily from 9 to 5.";
+    await page.getByRole("button", { name: "Canned replies" }).click();
+    await expect(page.getByRole("option")).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("option")).toHaveCount(0);
+    await expect(reply).toHaveValue(draftText);
+    // ...and saving a canned reply with an unsent draft must not send it.
+    await page.getByRole("button", { name: "Canned replies" }).click();
+    await page.getByRole("button", { name: "Manage replies" }).click();
+    const manageCanned = page.getByRole("dialog", {
+      name: "Manage canned replies",
+    });
+    await manageCanned.getByLabel("Title").fill("Greeting");
+    await manageCanned.getByLabel("Reply text").fill("Hello there");
+    await manageCanned.getByRole("button", { name: "Add reply" }).click();
+    await expect(manageCanned.getByText("Hello there")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(manageCanned).toBeHidden();
+    await expect(reply).toHaveValue(draftText);
+    await expect(page.getByRole("log").getByText(draftText)).toHaveCount(0);
+
     // Shortcuts: "r" focuses the reply box from the page; "?" lists them.
     await page.getByRole("heading", { name: CONTACT.name, level: 2 }).focus();
     await page.keyboard.press("r");

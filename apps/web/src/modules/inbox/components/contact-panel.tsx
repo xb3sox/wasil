@@ -21,7 +21,6 @@ import { CopyValue } from "~/modules/common/records/copy-value";
 import { inbox } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { contactLabel } from "../lib/state";
-import { ChannelIcon } from "./conversation-meta";
 import { ExportDialog } from "./export-dialog";
 import { Notice } from "./notice";
 
@@ -129,12 +128,7 @@ function ContactDetails({
           )}
         </Field>
         <Field label={t("inbox.contact.channel")}>
-          <span className="inline-flex items-center gap-1.5">
-            <ChannelIcon channel={conversation.channel} />
-            <span aria-hidden>
-              {t(`inbox.channels.${conversation.channel}`)}
-            </span>
-          </span>
+          {t(`inbox.channels.${conversation.channel}`)}
         </Field>
         <Field label={t("inbox.contact.agent")}>
           <span dir="auto">{conversation.agentName}</span>

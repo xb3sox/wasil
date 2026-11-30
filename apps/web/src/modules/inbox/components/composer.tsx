@@ -98,12 +98,16 @@ export function Composer({
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [active, setActive] = useState(0);
   const [manageOpen, setManageOpen] = useState(false);
+  // The picker opened from its toolbar button: nothing is written to the
+  // draft, so closing it leaves the draft exactly as it was.
+  const [browsing, setBrowsing] = useState(false);
   const pendingCaret = useRef<number | null>(null);
+  const canPick = !disabled && !templateOnly && !isSending;
+  const slash = canPick ? slashTokenAt(draft, caret) : null;
   const token =
-    !disabled && !templateOnly && !isSending
-      ? slashTokenAt(draft, caret)
-      : null;
-  const pickerOpen = token !== null && dismissedAt !== token.start;
+    slash ?? (canPick && browsing ? { start: caret, query: "" } : null);
+  const pickerOpen =
+    token !== null && (slash === null || dismissedAt !== token.start);
   const cannedQuery = useQuery({
     ...inbox.queries.cannedResponses(organizationId),
     enabled: pickerOpen,
@@ -132,12 +136,19 @@ export function Composer({
     setDrafts((d) => ({ ...d, [mode]: value }));
     setCaret(nextCaret);
     setActive(0);
+    setBrowsing(false);
     if (slashTokenAt(value, nextCaret) === null) setDismissedAt(null);
   };
 
   const pick = (reply: CannedReply) => {
     if (!token) return;
-    const next = insertCannedReply(draft, token, caret, reply.body);
+    // Browsing inserts at the caret, apart from the words before it.
+    const before = draft.slice(0, caret);
+    const body =
+      slash === null && before && !/\s$/.test(before)
+        ? ` ${reply.body}`
+        : reply.body;
+    const next = insertCannedReply(draft, token, caret, body);
     // Never cut the draft: say why nothing was inserted and keep it as is.
     if (next.value.length > MAX_LENGTH) {
       toast.add({ title: t("inbox.canned.tooLong"), type: "error" });
@@ -175,9 +186,8 @@ export function Composer({
 
   // For people without a `/` key at hand (touch keyboards, other layouts).
   const openPicker = () => {
-    const spaced = draft && !/\s$/.test(draft) ? `${draft} /` : `${draft}/`;
-    pendingCaret.current = spaced.length;
-    setDraft(spaced.slice(0, MAX_LENGTH), spaced.length);
+    setCaret(textareaRef.current?.selectionStart ?? draft.length);
+    setBrowsing(true);
     textareaRef.current?.focus();
   };
 
@@ -221,7 +231,8 @@ export function Composer({
         // Closes only the picker, not whatever contains the composer.
         e.preventDefault();
         e.stopPropagation();
-        if (token) setDismissedAt(token.start);
+        setBrowsing(false);
+        if (slash) setDismissedAt(slash.start);
         return;
       }
     }
@@ -236,136 +247,146 @@ export function Composer({
   const Container = templateOnly ? "div" : "form";
 
   return (
-    <Container
-      onSubmit={
-        templateOnly
-          ? undefined
-          : (e) => {
-              e.preventDefault();
-              void submit();
-            }
-      }
-      className={cn(
-        "flex flex-col gap-2 border-t p-3",
-        note && "bg-warning/10 border-warning/50 border-t-2",
-      )}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <Label htmlFor={toggleId} className="cursor-pointer gap-2">
-          <Icons.StickyNote
-            aria-hidden
-            className={cn(
-              "size-4",
-              note ? "text-warning" : "text-muted-foreground",
-            )}
-          />
-          {t("inbox.composer.noteToggle")}
-        </Label>
-        <Switch
-          id={toggleId}
-          size="sm"
-          checked={note}
-          onCheckedChange={setNote}
-        />
-      </div>
-      {whatsapp?.optedOut && !note ? (
-        <p role="note" className="text-muted-foreground text-xs">
-          {t("inbox.composer.optedOut")}
-        </p>
-      ) : null}
-      {templateOnly ? (
-        templateComposer
-      ) : (
-        <>
-          {pickerOpen && token ? (
-            <CannedPicker
-              listId={listId}
-              status={
-                cannedQuery.isError
-                  ? "error"
-                  : cannedQuery.isPending
-                    ? "loading"
-                    : "ready"
+    <>
+      <Container
+        onSubmit={
+          templateOnly
+            ? undefined
+            : (e) => {
+                e.preventDefault();
+                void submit();
               }
-              replies={matches}
-              query={token.query}
-              activeIndex={activeIndex}
-              canManage={canManage}
-              onPick={pick}
-              onRetry={() => void cannedQuery.refetch()}
-              onManage={() => {
-                setDismissedAt(token.start);
-                setManageOpen(true);
-              }}
-            />
-          ) : null}
-          <Textarea
-            ref={textareaRef}
-            dir="auto"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value, e.target.selectionStart)}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-            readOnly={isSending}
-            onKeyDown={onKeyDown}
-            disabled={disabled}
-            maxLength={MAX_LENGTH}
-            role={pickerOpen ? "combobox" : undefined}
-            aria-expanded={pickerOpen ? showList : undefined}
-            aria-controls={showList ? listId : undefined}
-            aria-autocomplete={pickerOpen ? "list" : undefined}
-            aria-activedescendant={
-              showList ? cannedOptionId(listId, activeIndex) : undefined
-            }
-            aria-label={
-              note
-                ? t("inbox.composer.noteLabel")
-                : t("inbox.composer.replyLabel")
-            }
-            aria-describedby={hint ? hintId : undefined}
-            placeholder={
-              note
-                ? t("inbox.composer.notePlaceholder")
-                : t("inbox.composer.replyPlaceholder")
-            }
-            className={cn(
-              "max-h-40 min-h-16",
-              note && "border-warning/60 border-dashed",
-            )}
-          />
-          <div className="flex items-start justify-between gap-3">
-            <p
-              id={hintId}
+        }
+        className={cn(
+          "flex flex-col gap-2 border-t p-3",
+          note && "bg-warning/10 border-warning/50 border-t-2",
+        )}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor={toggleId} className="cursor-pointer gap-2">
+            <Icons.StickyNote
+              aria-hidden
               className={cn(
-                "min-w-0 flex-1 text-xs",
-                blocked && !note ? "text-foreground" : "text-muted-foreground",
+                "size-4",
+                note ? "text-warning" : "text-muted-foreground",
               )}
-            >
-              {hint}
-            </p>
-            <div className="flex shrink-0 items-center gap-1">
-              {note ? null : (
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  disabled={disabled || isSending}
-                  aria-label={t("inbox.canned.open")}
-                  onClick={openPicker}
-                >
-                  <Icons.Slash aria-hidden />
+            />
+            {t("inbox.composer.noteToggle")}
+          </Label>
+          <Switch
+            id={toggleId}
+            size="sm"
+            checked={note}
+            onCheckedChange={setNote}
+          />
+        </div>
+        {whatsapp?.optedOut && !note ? (
+          <p role="note" className="text-muted-foreground text-xs">
+            {t("inbox.composer.optedOut")}
+          </p>
+        ) : null}
+        {templateOnly ? (
+          templateComposer
+        ) : (
+          <>
+            {pickerOpen && token ? (
+              <CannedPicker
+                listId={listId}
+                status={
+                  cannedQuery.isError
+                    ? "error"
+                    : cannedQuery.isPending
+                      ? "loading"
+                      : "ready"
+                }
+                replies={matches}
+                query={token.query}
+                activeIndex={activeIndex}
+                canManage={canManage}
+                onPick={pick}
+                onRetry={() => void cannedQuery.refetch()}
+                onManage={() => {
+                  setBrowsing(false);
+                  if (slash) setDismissedAt(slash.start);
+                  setManageOpen(true);
+                }}
+              />
+            ) : null}
+            <Textarea
+              ref={textareaRef}
+              dir="auto"
+              value={draft}
+              onChange={(e) =>
+                setDraft(e.target.value, e.target.selectionStart)
+              }
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+              onBlur={() => setBrowsing(false)}
+              readOnly={isSending}
+              onKeyDown={onKeyDown}
+              disabled={disabled}
+              maxLength={MAX_LENGTH}
+              role={pickerOpen ? "combobox" : undefined}
+              aria-expanded={pickerOpen ? showList : undefined}
+              aria-controls={showList ? listId : undefined}
+              aria-autocomplete={pickerOpen ? "list" : undefined}
+              aria-activedescendant={
+                showList ? cannedOptionId(listId, activeIndex) : undefined
+              }
+              aria-label={
+                note
+                  ? t("inbox.composer.noteLabel")
+                  : t("inbox.composer.replyLabel")
+              }
+              aria-describedby={hint ? hintId : undefined}
+              placeholder={
+                note
+                  ? t("inbox.composer.notePlaceholder")
+                  : t("inbox.composer.replyPlaceholder")
+              }
+              className={cn(
+                "max-h-40 min-h-16",
+                note && "border-warning/60 border-dashed",
+              )}
+            />
+            <div className="flex items-start justify-between gap-3">
+              <p
+                id={hintId}
+                className={cn(
+                  "min-w-0 flex-1 text-xs",
+                  blocked && !note
+                    ? "text-foreground"
+                    : "text-muted-foreground",
+                )}
+              >
+                {hint}
+              </p>
+              <div className="flex shrink-0 items-center gap-1">
+                {note ? null : (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    disabled={disabled || isSending}
+                    aria-label={t("inbox.canned.open")}
+                    onClick={openPicker}
+                  >
+                    <Icons.Slash aria-hidden />
+                  </Button>
+                )}
+                <Button type="submit" size="sm" disabled={!canSend}>
+                  <Icons.SendHorizontal
+                    aria-hidden
+                    className="rtl:-scale-x-100"
+                  />
+                  {note
+                    ? t("inbox.composer.addNote")
+                    : t("inbox.composer.send")}
                 </Button>
-              )}
-              <Button type="submit" size="sm" disabled={!canSend}>
-                <Icons.SendHorizontal
-                  aria-hidden
-                  className="rtl:-scale-x-100"
-                />
-                {note ? t("inbox.composer.addNote") : t("inbox.composer.send")}
-              </Button>
+              </div>
             </div>
-          </div>
-        </>
-      )}
+          </>
+        )}
+      </Container>
       {canManage ? (
         <ManageCannedDialog
           organizationId={organizationId}
@@ -373,6 +394,6 @@ export function Composer({
           onOpenChange={setManageOpen}
         />
       ) : null}
-    </Container>
+    </>
   );
 }
