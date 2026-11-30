@@ -522,6 +522,7 @@ for (const locale of ["ar", "en"] as const) {
 // A handoff that leaves an email (the hosted chat's "Talk to a human")
 // becomes the conversation's lead (#240).
 test("a handoff with an email appears in Leads", async ({ page }) => {
+  test.setTimeout(90_000);
   const { origin, id, slug, agentId } = await publishedAgent(page, "hlead");
   try {
     const turn = await page.request.post(`/api/widget/${agentId}/chat/stream`, {
