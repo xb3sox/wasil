@@ -64,9 +64,11 @@ export function classifyOptKeyword(
 /**
  * Applies an opt keyword from an inbound message. Consent follows Meta's
  * timestamp of the keyword (`eventAt`), not delivery order: a keyword older
- * than the stored one is ignored, so a late START never undoes a newer STOP.
- * Idempotent, so a redelivered keyword is safe. Returns the transition that
- * happened, or null.
+ * than the stored one is ignored, so a late START never undoes a newer STOP
+ * (and an opt-in is recorded even with nothing to lift, so a late older STOP
+ * cannot win either). Meta's timestamps have second precision: on a tie the
+ * opt-out wins, whatever the delivery order. Idempotent, so a redelivered
+ * keyword is safe. Returns the transition that happened, or null.
  */
 export async function applyOptKeyword(input: {
   workspaceId: string;
@@ -96,11 +98,11 @@ export async function applyOptKeyword(input: {
       .where(scope)
       .limit(1)
       .for("update");
-    if (previous && previous.eventAt.getTime() > input.eventAt.getTime()) {
-      return null;
+    if (previous) {
+      const stored = previous.eventAt.getTime();
+      const incoming = input.eventAt.getTime();
+      if (stored > incoming || (stored === incoming && !optedOut)) return null;
     }
-    // No record means opted in: an opt-in keyword then changes nothing.
-    if (!previous && !optedOut) return null;
 
     const written = await tx
       .insert(whatsappOptOut)
@@ -121,8 +123,8 @@ export async function applyOptKeyword(input: {
           keyword,
           sourceMessageId: input.messageId,
         },
-        // A concurrent newer keyword wins.
-        setWhere: sql`${whatsappOptOut.eventAt} <= ${input.eventAt.toISOString()}::timestamp and ${whatsappOptOut.workspaceId} = ${input.workspaceId}`,
+        // Same ordering rule against a concurrent writer.
+        setWhere: sql`(${whatsappOptOut.eventAt} < ${input.eventAt.toISOString()}::timestamp or (${whatsappOptOut.eventAt} = ${input.eventAt.toISOString()}::timestamp and ${optedOut})) and ${whatsappOptOut.workspaceId} = ${input.workspaceId}`,
       })
       .returning({ id: whatsappOptOut.id });
     const changed = (previous?.optedOut ?? false) !== optedOut;

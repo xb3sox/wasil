@@ -537,10 +537,15 @@ async function claimJob(
     kind: template ? "template" : "text",
   });
   if (policy) return fail(permanent(policy, POLICY_MESSAGES[policy]));
-  // The template must still exist, be approved and belong to this number.
+  // The template must still exist, be approved, belong to this number and
+  // match what was queued (name, language, number of values).
   if (template) {
     const [current] = await tx
-      .select({ id: whatsappTemplate.id })
+      .select({
+        name: whatsappTemplate.name,
+        languageCode: whatsappTemplate.languageCode,
+        variableCount: whatsappTemplate.variableCount,
+      })
       .from(whatsappTemplate)
       .where(
         and(
@@ -551,11 +556,16 @@ async function claimJob(
         ),
       )
       .limit(1);
-    if (!current) {
+    if (
+      !current ||
+      current.name !== template.name ||
+      current.languageCode !== template.languageCode ||
+      current.variableCount !== template.parameters.length
+    ) {
       return fail(
         permanent(
           "template_unavailable",
-          "The template was removed or is no longer approved",
+          "The template was changed, removed or is no longer approved",
         ),
       );
     }

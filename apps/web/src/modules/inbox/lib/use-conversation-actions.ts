@@ -127,7 +127,13 @@ export function useConversationActions({
       toast.add({ title: t("inbox.template.sent"), type: "success" });
       await refresh();
     },
-    onError,
+    onError: (error) => {
+      // The template may have been edited or removed: reload the picker.
+      void queryClient.invalidateQueries({
+        queryKey: [...inbox.key(organizationId), "templates"],
+      });
+      onError(error);
+    },
   });
 
   return { action, assign, markRead, send, retry, sendTemplate, refresh };

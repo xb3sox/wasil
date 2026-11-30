@@ -882,6 +882,41 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       expect(sim.sent).toHaveLength(0);
     });
 
+    it("the worker refuses a template renamed after it was queued", async () => {
+      const template = await createTemplate({
+        name: `renamed_${RUN_ID}`,
+        bodyText: "Hi",
+      });
+      const thread = await seedThread(null);
+      const { message: saved } = await json<{ message: { id: string } }>(
+        call(
+          owner,
+          "POST",
+          `${inboxPath(orgA, thread.conversationId)}/template-messages`,
+          { templateId: template.id },
+        ),
+        201,
+      );
+      await json(
+        call(
+          owner,
+          "PATCH",
+          `${templatesPath(orgA, connA.id)}/${template.id}`,
+          {
+            name: `renamed_v2_${RUN_ID}`,
+          },
+        ),
+        200,
+      );
+      const sim = createSimulatorProvider();
+      const outcome = await processNextWhatsAppSendJob(
+        { resolveProvider: () => sim },
+        { workspaceId: orgA, jobId: (await jobFor(saved.id))!.id },
+      );
+      expect(outcome).toMatchObject({ code: "template_unavailable" });
+      expect(sim.sent).toHaveLength(0);
+    });
+
     it("refuses unapproved templates and templates of another connection", async () => {
       const paused = await createTemplate({
         name: `paused_${RUN_ID}`,
@@ -1025,7 +1060,10 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
         name: `optout_${RUN_ID}`,
         bodyText: "Hi",
       });
-      await postInbound(connA.phoneNumberId, from, "STOP");
+      // Two minutes before the START below (Meta timestamps are in seconds).
+      await postInbound(connA.phoneNumberId, from, "STOP", {
+        sentAt: new Date(Date.now() - 120_000),
+      });
       const [c] = await db
         .select({ id: contact.id })
         .from(contact)
@@ -1143,6 +1181,70 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
           eventAt: new Date(t0 + 120_000),
         }),
       ).toBe("opted_in");
+    });
+
+    it("a first START is kept, so an older STOP delivered later loses", async () => {
+      const thread = await seedThread(60_000);
+      const base = {
+        workspaceId: orgA,
+        connectionId: connA.id,
+        contactId: thread.contactId,
+        messageId: "m",
+      };
+      const t0 = Date.now() - 10 * 60_000;
+      expect(
+        await applyOptKeyword({
+          ...base,
+          text: "START",
+          eventAt: new Date(t0 + 60_000),
+        }),
+      ).toBeNull();
+      expect(
+        await applyOptKeyword({ ...base, text: "STOP", eventAt: new Date(t0) }),
+      ).toBeNull();
+      const [state] = await db
+        .select({ optedOut: whatsappOptOut.optedOut })
+        .from(whatsappOptOut)
+        .where(eq(whatsappOptOut.contactId, thread.contactId));
+      expect(state?.optedOut).toBe(false);
+    });
+
+    it("on a same-second tie the opt-out wins in either delivery order", async () => {
+      const at = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000);
+      for (const order of [
+        ["STOP", "START"],
+        ["START", "STOP"],
+      ]) {
+        const thread = await seedThread(60_000);
+        const base = {
+          workspaceId: orgA,
+          connectionId: connA.id,
+          contactId: thread.contactId,
+          messageId: "m",
+          eventAt: at,
+        };
+        // Delivered, then both redelivered.
+        for (const text of [...order, ...order]) {
+          await applyOptKeyword({ ...base, text });
+        }
+        const [state] = await db
+          .select({ optedOut: whatsappOptOut.optedOut })
+          .from(whatsappOptOut)
+          .where(eq(whatsappOptOut.contactId, thread.contactId));
+        expect(state?.optedOut).toBe(true);
+        const transitions = await db
+          .select({ action: auditEvent.action })
+          .from(auditEvent)
+          .where(
+            and(
+              eq(auditEvent.workspaceId, orgA),
+              eq(auditEvent.resourceId, thread.contactId),
+            ),
+          );
+        expect(transitions.map((a) => a.action)).toEqual([
+          "whatsapp.contact_opted_out",
+        ]);
+      }
     });
 
     it("a STOP whose consent write was lost is applied on Meta's redelivery", async () => {
