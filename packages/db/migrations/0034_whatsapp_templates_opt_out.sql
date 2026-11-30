@@ -5,9 +5,12 @@ CREATE TABLE "whatsapp_opt_out" (
 	"workspace_id" text NOT NULL,
 	"connection_id" text NOT NULL,
 	"contact_id" text NOT NULL,
+	"opted_out" boolean DEFAULT true NOT NULL,
+	"event_at" timestamp NOT NULL,
 	"keyword" text,
 	"source_message_id" text,
-	"created_at" timestamp DEFAULT now() NOT NULL
+	"created_at" timestamp DEFAULT now() NOT NULL,
+	"updated_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "whatsapp_template" (

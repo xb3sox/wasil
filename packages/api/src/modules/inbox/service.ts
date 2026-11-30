@@ -858,10 +858,12 @@ export async function sendStaffReply(
       .returning();
     if (!saved) throw new Error("Failed to store staff reply");
     if (row.channel === "whatsapp") {
-      await sendWhatsAppMessage(tx, {
+      const queued = await sendWhatsAppMessage(tx, {
         workspaceId: actor.workspaceId,
         messageId: saved.id,
       });
+      // The window closed since the check above: refuse, store nothing.
+      if (!queued.queued) throw policyConflict(queued.code);
     }
 
     await tx

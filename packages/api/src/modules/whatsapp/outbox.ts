@@ -43,6 +43,7 @@ import {
   message,
   notification,
   whatsappSendJob,
+  whatsappTemplate,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
@@ -536,6 +537,29 @@ async function claimJob(
     kind: template ? "template" : "text",
   });
   if (policy) return fail(permanent(policy, POLICY_MESSAGES[policy]));
+  // The template must still exist, be approved and belong to this number.
+  if (template) {
+    const [current] = await tx
+      .select({ id: whatsappTemplate.id })
+      .from(whatsappTemplate)
+      .where(
+        and(
+          eq(whatsappTemplate.id, template.templateId),
+          eq(whatsappTemplate.workspaceId, conv.workspaceId),
+          eq(whatsappTemplate.connectionId, conn.id),
+          eq(whatsappTemplate.status, "approved"),
+        ),
+      )
+      .limit(1);
+    if (!current) {
+      return fail(
+        permanent(
+          "template_unavailable",
+          "The template was removed or is no longer approved",
+        ),
+      );
+    }
+  }
 
   const provider = (
     deps.resolveProvider ??

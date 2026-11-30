@@ -196,6 +196,11 @@ export function toInboundMessage(
   const type = asString(msg.type, 64) ?? "unknown";
   const body = asRecord(msg[type]);
   const metadata: Record<string, unknown> = { channel: "whatsapp", type };
+  // Meta's send time (unix seconds): the 24h window and consent order use it.
+  const sentAt = Number(asString(msg.timestamp, 16));
+  if (Number.isInteger(sentAt) && sentAt > 0) {
+    metadata.providerSentAt = new Date(sentAt * 1000).toISOString();
+  }
   let text: string | null = null;
   let content: string;
 
@@ -508,6 +513,31 @@ async function findOrCreateConversation(
   });
 }
 
+/** Applies an opt-out / opt-in keyword; true when `msg` is one. */
+async function applyKeywordOf(
+  conn: ConnectionRow,
+  msg: InboundWhatsAppMessage,
+  contactId: string,
+  messageId: string,
+): Promise<boolean> {
+  if (msg.type !== "text" || !msg.aiText || !classifyOptKeyword(msg.aiText)) {
+    return false;
+  }
+  const sentAt =
+    typeof msg.metadata.providerSentAt === "string"
+      ? new Date(msg.metadata.providerSentAt)
+      : new Date();
+  await applyOptKeyword({
+    workspaceId: conn.workspaceId,
+    connectionId: conn.id,
+    contactId,
+    messageId,
+    text: msg.aiText,
+    eventAt: sentAt,
+  });
+  return true;
+}
+
 export interface StoredInboundMessage {
   conversationId: string;
   recorded: RecordedVisitorMessage;
@@ -523,11 +553,26 @@ export async function storeInboundMessage(
   msg: InboundWhatsAppMessage,
 ): Promise<StoredInboundMessage | null> {
   const [dupe] = await db
-    .select({ id: message.id })
+    .select({
+      id: message.id,
+      contactId: conversation.contactId,
+      visitorId: conversation.visitorId,
+    })
     .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
     .where(eq(message.providerMessageId, msg.providerMessageId))
     .limit(1);
-  if (dupe) return null;
+  if (dupe) {
+    // Meta redelivers when the consent write failed after the message was
+    // stored: apply it now (idempotent, ordered by Meta's timestamp).
+    if (
+      dupe.contactId &&
+      dupe.visitorId === whatsappThreadKey(conn.id, dupe.contactId)
+    ) {
+      await applyKeywordOf(conn, msg, dupe.contactId, dupe.id);
+    }
+    return null;
+  }
 
   const contactId = await findOrCreateContact(conn.workspaceId, msg);
   const conversationId = await findOrCreateConversation(conn, contactId);
@@ -540,19 +585,12 @@ export async function storeInboundMessage(
       metadata: msg.metadata,
     });
     // An opt keyword is recorded, never answered by the AI (see opt-out.ts).
-    const isKeyword =
-      msg.type === "text" &&
-      msg.aiText !== null &&
-      classifyOptKeyword(msg.aiText) !== null;
-    if (isKeyword && msg.aiText) {
-      await applyOptKeyword({
-        workspaceId: conn.workspaceId,
-        connectionId: conn.id,
-        contactId,
-        messageId: recorded.messageId,
-        text: msg.aiText,
-      });
-    }
+    const isKeyword = await applyKeywordOf(
+      conn,
+      msg,
+      contactId,
+      recorded.messageId,
+    );
     return {
       conversationId,
       recorded,

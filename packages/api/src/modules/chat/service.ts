@@ -1734,11 +1734,14 @@ export async function executeConversationEscalation(input: {
     };
   }
 
-  const statusText = isAvailable
-    ? "Connecting you with a human support agent. Our team has received your conversation history."
-    : hasEmail
-      ? "Our support team is currently offline. We have queued your request and will follow up via email as soon as an agent is available."
-      : "Our support team is currently offline. Your request has been queued for the next available agent.";
+  const { t } = await getTranslation({ locale: input.locale, ns: "common" });
+  const statusText = t(
+    isAvailable
+      ? "handoff.connecting"
+      : hasEmail
+        ? "handoff.offlineEmail"
+        : "handoff.offlineQueued",
+  );
 
   const accountId = env.CHATWOOT_ACCOUNT_ID ?? "acct_default";
 

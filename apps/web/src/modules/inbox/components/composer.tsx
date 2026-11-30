@@ -77,15 +77,20 @@ export function Composer({
     }
   };
 
-  // The template picker is its own form: never nest it in the reply form.
+  // The template picker is its own form: never nest it in the reply form,
+  // and never let its submit reach the reply handler.
   const Container = templateOnly ? "div" : "form";
 
   return (
     <Container
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
+      onSubmit={
+        templateOnly
+          ? undefined
+          : (e) => {
+              e.preventDefault();
+              void submit();
+            }
+      }
       className={cn(
         "flex flex-col gap-2 border-t p-3",
         note && "bg-warning/10 border-warning/50 border-t-2",

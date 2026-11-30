@@ -3,14 +3,14 @@
  *
  * Rule: an inbound message that is exactly an opt-out keyword (after
  * trimming, lower-casing and Arabic letter normalisation) records an opt-out
- * for that contact on that connection; an opt-in keyword removes it. Any
+ * for that contact on that connection; an opt-in keyword lifts it. Any
  * other message changes nothing. An opt-out only blocks business-initiated
  * (template) sends: a later customer message still opens the 24h window for
  * free-form replies, but templates stay refused until the customer sends an
  * opt-in keyword. Both transitions are audited. A keyword message does not
  * start an AI turn (no bot answer to "STOP").
  */
-import { and, eq } from "@workspace/db";
+import { and, eq, sql } from "@workspace/db";
 import { whatsappOptOut } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
@@ -62,8 +62,11 @@ export function classifyOptKeyword(
 }
 
 /**
- * Applies an opt keyword from an inbound message. Returns the transition
- * that happened, or null (not a keyword, or already in that state).
+ * Applies an opt keyword from an inbound message. Consent follows Meta's
+ * timestamp of the keyword (`eventAt`), not delivery order: a keyword older
+ * than the stored one is ignored, so a late START never undoes a newer STOP.
+ * Idempotent, so a redelivered keyword is safe. Returns the transition that
+ * happened, or null.
  */
 export async function applyOptKeyword(input: {
   workspaceId: string;
@@ -71,47 +74,67 @@ export async function applyOptKeyword(input: {
   contactId: string;
   messageId: string;
   text: string;
+  eventAt: Date;
 }): Promise<"opted_out" | "opted_in" | null> {
   const kind = classifyOptKeyword(input.text);
   if (!kind) return null;
   const keyword = normalizeKeyword(input.text);
+  const optedOut = kind === "opt_out";
 
   return db.transaction(async (tx) => {
-    const changed =
-      kind === "opt_out"
-        ? await tx
-            .insert(whatsappOptOut)
-            .values({
-              workspaceId: input.workspaceId,
-              connectionId: input.connectionId,
-              contactId: input.contactId,
-              keyword,
-              sourceMessageId: input.messageId,
-            })
-            .onConflictDoNothing({
-              target: [whatsappOptOut.connectionId, whatsappOptOut.contactId],
-            })
-            .returning({ id: whatsappOptOut.id })
-        : await tx
-            .delete(whatsappOptOut)
-            .where(
-              and(
-                eq(whatsappOptOut.workspaceId, input.workspaceId),
-                eq(whatsappOptOut.connectionId, input.connectionId),
-                eq(whatsappOptOut.contactId, input.contactId),
-              ),
-            )
-            .returning({ id: whatsappOptOut.id });
-    if (changed.length === 0) return null;
+    const scope = and(
+      eq(whatsappOptOut.workspaceId, input.workspaceId),
+      eq(whatsappOptOut.connectionId, input.connectionId),
+      eq(whatsappOptOut.contactId, input.contactId),
+    );
+    const [previous] = await tx
+      .select({
+        optedOut: whatsappOptOut.optedOut,
+        eventAt: whatsappOptOut.eventAt,
+      })
+      .from(whatsappOptOut)
+      .where(scope)
+      .limit(1)
+      .for("update");
+    if (previous && previous.eventAt.getTime() > input.eventAt.getTime()) {
+      return null;
+    }
+    // No record means opted in: an opt-in keyword then changes nothing.
+    if (!previous && !optedOut) return null;
+
+    const written = await tx
+      .insert(whatsappOptOut)
+      .values({
+        workspaceId: input.workspaceId,
+        connectionId: input.connectionId,
+        contactId: input.contactId,
+        optedOut,
+        eventAt: input.eventAt,
+        keyword,
+        sourceMessageId: input.messageId,
+      })
+      .onConflictDoUpdate({
+        target: [whatsappOptOut.connectionId, whatsappOptOut.contactId],
+        set: {
+          optedOut,
+          eventAt: input.eventAt,
+          keyword,
+          sourceMessageId: input.messageId,
+        },
+        // A concurrent newer keyword wins.
+        setWhere: sql`${whatsappOptOut.eventAt} <= ${input.eventAt.toISOString()}::timestamp and ${whatsappOptOut.workspaceId} = ${input.workspaceId}`,
+      })
+      .returning({ id: whatsappOptOut.id });
+    const changed = (previous?.optedOut ?? false) !== optedOut;
+    if (written.length === 0 || !changed) return null;
 
     await recordAuditEvent(
       {
         workspaceId: input.workspaceId,
         actorType: "webhook",
-        action:
-          kind === "opt_out"
-            ? "whatsapp.contact_opted_out"
-            : "whatsapp.contact_opted_in",
+        action: optedOut
+          ? "whatsapp.contact_opted_out"
+          : "whatsapp.contact_opted_in",
         resourceType: "contact",
         resourceId: input.contactId,
         diff: {
@@ -122,6 +145,6 @@ export async function applyOptKeyword(input: {
       },
       tx,
     );
-    return kind === "opt_out" ? "opted_out" : "opted_in";
+    return optedOut ? "opted_out" : "opted_in";
   });
 }

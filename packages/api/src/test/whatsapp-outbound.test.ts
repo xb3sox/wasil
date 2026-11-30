@@ -518,7 +518,7 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
                     {
                       from: from.slice(1),
                       id: `wamid.in.${RUN_ID}.${nextSeq()}`,
-                      timestamp: "1",
+                      timestamp: String(Math.floor(Date.now() / 1000)),
                       type: "text",
                       text: { body: "When do you open?" },
                     },

@@ -195,9 +195,10 @@ export const whatsappTemplate = pgTable(
 );
 
 /**
- * A contact that opted out of business-initiated (template) messages on one
- * connection. The row's presence is the opt-out; an opt-in keyword deletes
- * it. Both transitions are audited.
+ * A contact's consent to business-initiated (template) messages on one
+ * connection, from their latest opt-out / opt-in keyword. `eventAt` is
+ * Meta's timestamp of that message: an older keyword delivered late never
+ * overrides a newer one. Both transitions are audited.
  */
 export const whatsappOptOut = pgTable(
   "whatsapp_opt_out",
@@ -212,9 +213,15 @@ export const whatsappOptOut = pgTable(
     contactId: text()
       .notNull()
       .references(() => contact.id, { onDelete: "cascade" }),
+    optedOut: boolean().notNull().default(true),
+    eventAt: timestamp().notNull(),
     keyword: text(),
     sourceMessageId: text(),
     createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
   },
   (t) => [
     uniqueIndex("whatsapp_opt_out_connection_contact_idx").on(

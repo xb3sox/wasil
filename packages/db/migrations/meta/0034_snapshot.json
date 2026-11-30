@@ -1,5 +1,5 @@
 {
-  "id": "58adbc21-3481-4118-ad61-10e0f09c8202",
+  "id": "d8cf6af4-6480-4c77-acbd-c81d9c56a653",
   "prevId": "7cea0e81-7496-4643-93f9-06dc7733a008",
   "version": "7",
   "dialect": "postgresql",
@@ -2410,6 +2410,19 @@
           "primaryKey": false,
           "notNull": true
         },
+        "opted_out": {
+          "name": "opted_out",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "event_at": {
+          "name": "event_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
         "keyword": {
           "name": "keyword",
           "type": "text",
@@ -2424,6 +2437,13 @@
         },
         "created_at": {
           "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
           "type": "timestamp",
           "primaryKey": false,
           "notNull": true,

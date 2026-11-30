@@ -21,6 +21,7 @@ import {
   user,
   whatsappOptOut,
   whatsappSendJob,
+  whatsappTemplate,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
@@ -32,7 +33,10 @@ import {
   classifyGraphError,
   createGraphProvider,
 } from "../modules/whatsapp/graph-provider";
-import { classifyOptKeyword } from "../modules/whatsapp/opt-out";
+import {
+  applyOptKeyword,
+  classifyOptKeyword,
+} from "../modules/whatsapp/opt-out";
 import {
   processNextWhatsAppSendJob,
   sendWhatsAppMessage,
@@ -196,7 +200,12 @@ const inboxPath = (orgId: string, conversationId: string) =>
 const templatesPath = (orgId: string, connectionId: string) =>
   `/api/organizations/${orgId}/whatsapp/connections/${connectionId}/templates`;
 
-async function postInbound(phoneId: string, from: string, text: string) {
+async function postInbound(
+  phoneId: string,
+  from: string,
+  text: string,
+  options: { id?: string; sentAt?: Date } = {},
+) {
   const raw = JSON.stringify({
     object: "whatsapp_business_account",
     entry: [
@@ -211,8 +220,10 @@ async function postInbound(phoneId: string, from: string, text: string) {
               messages: [
                 {
                   from: from.slice(1),
-                  id: `wamid.win.${RUN_ID}.${nextSeq()}`,
-                  timestamp: "1",
+                  id: options.id ?? `wamid.win.${RUN_ID}.${nextSeq()}`,
+                  timestamp: String(
+                    Math.floor((options.sentAt ?? new Date()).getTime() / 1000),
+                  ),
                   type: "text",
                   text: { body: text },
                 },
@@ -407,11 +418,11 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       expect(
         isServiceWindowOpen(
           lateNight,
-          new Date("2026-01-11T23:57:29Z"), // 23h57m59s later
+          new Date("2026-01-11T23:58:29Z"), // 23h58m59s later
         ),
       ).toBe(true);
       expect(
-        isServiceWindowOpen(lateNight, new Date("2026-01-11T23:57:31Z")),
+        isServiceWindowOpen(lateNight, new Date("2026-01-11T23:58:31Z")),
       ).toBe(false);
     });
   });
@@ -452,6 +463,32 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       expect(res.code).toBe("whatsapp.outside_service_window");
       const msgs = await messagesOf(thread.conversationId);
       expect(msgs.map((m) => m.senderType)).toEqual(["visitor"]);
+    });
+
+    it("counts from Meta's timestamp: a webhook delivered late does not reopen the window", async () => {
+      const thread = await seedThread(null);
+      await db.insert(message).values({
+        conversationId: thread.conversationId,
+        senderType: "visitor",
+        content: "sent yesterday, delivered now",
+        metadata: {
+          providerSentAt: new Date(
+            Date.now() - SERVICE_WINDOW_MS - 60_000,
+          ).toISOString(),
+        },
+      });
+      const res = await json<{ code: string }>(
+        call(
+          owner,
+          "POST",
+          `${inboxPath(orgA, thread.conversationId)}/messages`,
+          {
+            content: "Too late",
+          },
+        ),
+        409,
+      );
+      expect(res.code).toBe("whatsapp.outside_service_window");
     });
 
     it("the thread view reports the window and opt-out state", async () => {
@@ -814,6 +851,37 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       expect(audit?.diff).toMatchObject({ templateId: template.id });
     });
 
+    it("the worker refuses a template paused after it was queued", async () => {
+      const template = await createTemplate({
+        name: `revoked_${RUN_ID}`,
+        bodyText: "Hi",
+      });
+      const thread = await seedThread(null);
+      const { message: saved } = await json<{ message: { id: string } }>(
+        call(
+          owner,
+          "POST",
+          `${inboxPath(orgA, thread.conversationId)}/template-messages`,
+          { templateId: template.id },
+        ),
+        201,
+      );
+      await db
+        .update(whatsappTemplate)
+        .set({ status: "paused" })
+        .where(eq(whatsappTemplate.id, template.id));
+      const sim = createSimulatorProvider();
+      const outcome = await processNextWhatsAppSendJob(
+        { resolveProvider: () => sim },
+        { workspaceId: orgA, jobId: (await jobFor(saved.id))!.id },
+      );
+      expect(outcome).toMatchObject({
+        result: "failed",
+        code: "template_unavailable",
+      });
+      expect(sim.sent).toHaveLength(0);
+    });
+
     it("refuses unapproved templates and templates of another connection", async () => {
       const paused = await createTemplate({
         name: `paused_${RUN_ID}`,
@@ -1006,9 +1074,9 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       // Another message does not clear the opt-out...
       await postInbound(connA.phoneNumberId, from, "thanks");
       expect(await optOuts()).toHaveLength(1);
-      // ...an opt-in keyword does.
+      // ...an opt-in keyword does (the record keeps the latest consent).
       await postInbound(connA.phoneNumberId, from, "START");
-      expect(await optOuts()).toHaveLength(0);
+      expect((await optOuts()).map((r) => r.optedOut)).toEqual([false]);
       await json(call(owner, "POST", path, { templateId: template.id }), 201);
 
       const audits = await db
@@ -1026,12 +1094,83 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       ]);
     });
 
+    it("consent follows Meta's timestamps, not delivery order", async () => {
+      const thread = await seedThread(60_000);
+      const base = {
+        workspaceId: orgA,
+        connectionId: connA.id,
+        contactId: thread.contactId,
+        messageId: "m",
+      };
+      const t0 = Date.now() - 10 * 60_000;
+      expect(
+        await applyOptKeyword({
+          ...base,
+          text: "STOP",
+          eventAt: new Date(t0 + 60_000),
+        }),
+      ).toBe("opted_out");
+      // An older START delivered late changes nothing.
+      expect(
+        await applyOptKeyword({
+          ...base,
+          text: "START",
+          eventAt: new Date(t0),
+        }),
+      ).toBeNull();
+      // A repeated STOP is idempotent.
+      expect(
+        await applyOptKeyword({
+          ...base,
+          text: "stop",
+          eventAt: new Date(t0 + 60_000),
+        }),
+      ).toBeNull();
+      const [row] = await db
+        .select()
+        .from(whatsappOptOut)
+        .where(
+          and(
+            eq(whatsappOptOut.connectionId, connA.id),
+            eq(whatsappOptOut.contactId, thread.contactId),
+          ),
+        );
+      expect(row?.optedOut).toBe(true);
+      expect(
+        await applyOptKeyword({
+          ...base,
+          text: "START",
+          eventAt: new Date(t0 + 120_000),
+        }),
+      ).toBe("opted_in");
+    });
+
+    it("a STOP whose consent write was lost is applied on Meta's redelivery", async () => {
+      const from = phone();
+      const id = `wamid.win.redeliver.${RUN_ID}`;
+      await postInbound(connA.phoneNumberId, from, "STOP", { id });
+      const [c] = await db
+        .select({ id: contact.id })
+        .from(contact)
+        .where(and(eq(contact.workspaceId, orgA), eq(contact.phone, from)));
+      const scope = and(
+        eq(whatsappOptOut.connectionId, connA.id),
+        eq(whatsappOptOut.contactId, c!.id),
+      );
+      // Simulate the consent transaction failing after the message stored.
+      await db.delete(whatsappOptOut).where(scope);
+      await postInbound(connA.phoneNumberId, from, "STOP", { id });
+      const rows = await db.select().from(whatsappOptOut).where(scope);
+      expect(rows.map((r) => r.optedOut)).toEqual([true]);
+    });
+
     it("an opt-out is per connection", async () => {
       const thread = await seedThread(60_000);
       await db.insert(whatsappOptOut).values({
         workspaceId: orgA,
         connectionId: connA2.id,
         contactId: thread.contactId,
+        eventAt: new Date(),
       });
       const { conversation: conv } = await json<{
         conversation: { whatsapp: { optedOut: boolean } };
