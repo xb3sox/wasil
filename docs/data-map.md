@@ -48,10 +48,19 @@ repeatable-read snapshot, returned as a direct download
 (`content-disposition: attachment`, `cache-control: no-store`), never
 emailed. Caps: 1 000 conversations, 20 000 messages, 5 000 rows per other
 section, 25 MB of rows overall; every section that lost rows is named in
-`truncated`. If an attachment link cannot be signed the export fails (502). Secrets are never included (the subject tables hold none).
+`truncated`. Messages and tool calls (the bulk sections, covering every
+subject conversation) are resumable: when more remain, the response's
+`next` is sent back as `continueFrom` for the next page (bulk rows only,
+each page audited; 409 if the resume point was deleted). If an attachment
+link cannot be signed the export fails (502). Secrets are never included
+(the subject tables hold none).
 
 Erase: hard delete, no anonymised remainder. Requires `confirmation` equal
-to the identifier. Order: stored objects first (outside any transaction),
+to the identifier and `expected` = what the preview showed (matched contact
+ids, conversation and lead counts): a family sharing an email shows up as
+two contact ids in the preview, and a mismatch is refused (409) before
+anything is deleted. The rows step keeps every record whose files were
+already deleted in scope, even if an identifier was edited meanwhile. Order: stored objects first (outside any transaction),
 then all rows in ONE transaction that locks the subject's contacts and
 conversations; if an attachment was added in between, the transaction rolls
 back, deletes the new object and retries. Storage first because the
@@ -92,6 +101,10 @@ Not covered by slice 1:
   Chatwoot.
 - Earlier audit events about the subject's leads or conversations stay
   (they hold ids, not contact details).
+- Knowledge (Q&A) sources staff wrote from the subject's question: kept
+  (workspace content). Export shows their id on the question; erase returns
+  them as `knowledgeSourcesToReview` (also in the audit event) for the owner
+  to edit or delete.
 - `unresolved_inquiry` rows where a later visitor asked the same question
   keep that visitor's wording.
 - Backups: erased rows persist until the backup rotation drops them.

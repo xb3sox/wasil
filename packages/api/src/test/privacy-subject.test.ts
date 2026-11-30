@@ -25,6 +25,7 @@ import {
   chatwootMapping,
   contact,
   conversation,
+  dataSource,
   lead,
   message,
   messageAttachment,
@@ -48,6 +49,7 @@ import {
   idsWithinBudget,
   isWorkspaceObjectKey,
   phoneDigitCandidates,
+  SUBJECT_EXPORT_MAX_MESSAGES,
 } from "../modules/privacy/subject";
 
 const storage = vi.hoisted(() => ({
@@ -151,6 +153,46 @@ function pgCode(error: unknown): string {
 
 const privacy = (orgId: string, action: string) =>
   `/api/organizations/${orgId}/privacy/subject/${action}`;
+
+interface EraseExpectation {
+  contactIds: string[];
+  conversations: number;
+  leads: number;
+}
+
+/** What the owner sees in the preview and confirms (empty if refused). */
+async function previewExpectation(
+  actor: Actor,
+  orgId: string,
+  lookup: { type: string; value: string },
+): Promise<EraseExpectation> {
+  const res = await call(actor, privacy(orgId, "preview"), { lookup });
+  if (res.status !== 200) return { contactIds: [], conversations: 0, leads: 0 };
+  const body = (await res.json()) as {
+    contactIds: string[];
+    counts: { conversations: number; leads: number };
+  };
+  return {
+    contactIds: body.contactIds,
+    conversations: body.counts.conversations,
+    leads: body.counts.leads,
+  };
+}
+
+/** The erase route, confirming the current preview unless told otherwise. */
+async function erase(
+  actor: Actor,
+  orgId: string,
+  body: {
+    lookup: { type: string; value: string };
+    confirmation?: string;
+    expected?: EraseExpectation;
+  },
+) {
+  const expected =
+    body.expected ?? (await previewExpectation(actor, orgId, body.lookup));
+  return call(actor, privacy(orgId, "erase"), { ...body, expected });
+}
 
 let ownerA: Actor;
 let adminA: Actor;
@@ -635,7 +677,7 @@ describe("access", () => {
     await json(call(memberA, privacy(orgA, "preview"), body), 403);
     await json(call(memberA, privacy(orgA, "export"), body), 403);
     await json(
-      call(memberA, privacy(orgA, "erase"), {
+      erase(memberA, orgA, {
         ...body,
         confirmation: "x@example.com",
       }),
@@ -644,7 +686,7 @@ describe("access", () => {
     // Workspace B's owner cannot use A's routes.
     await json(call(ownerB, privacy(orgA, "export"), body), 403);
     await json(
-      call(ownerB, privacy(orgA, "erase"), {
+      erase(ownerB, orgA, {
         ...body,
         confirmation: "x@example.com",
       }),
@@ -735,6 +777,53 @@ describe("export", () => {
     expect(await remaining(s)).toEqual(FULL);
   });
 
+  it("continues past the message cap page by page until complete, each page audited", async () => {
+    const s = await seedSubject("paged");
+    const conv = s.conversationIds[0]!;
+    await db.execute(sql`
+      INSERT INTO message (id, conversation_id, sender_type, content, created_at)
+      SELECT 'pg-' || ${RUN_ID} || '-' || g, ${conv}, 'visitor', 'm' || g,
+             now() + make_interval(secs => g / 1000.0)
+      FROM generate_series(1, ${SUBJECT_EXPORT_MAX_MESSAGES}) AS g
+    `);
+    const lookup = { type: "contactId", value: s.contactId };
+    const before = (await privacyEvents(orgA)).length;
+    const seen = new Set<string>();
+    let body: Record<string, unknown> = { lookup };
+    let pages = 0;
+    for (;;) {
+      const page = await json<{
+        counts: { messages: number };
+        next: Record<string, string | null> | null;
+        data: Record<string, { id: string }[]>;
+      }>(call(ownerA, privacy(orgA, "export"), body), 200);
+      pages += 1;
+      for (const row of page.data.messages ?? []) seen.add(row.id);
+      if (pages > 1) expect(page.data.contacts).toEqual([]);
+      if (!page.next) {
+        expect(seen.size).toBe(page.counts.messages);
+        break;
+      }
+      expect(pages).toBeLessThan(5);
+      body = { lookup, continueFrom: page.next };
+    }
+    expect(pages).toBe(2);
+    expect(seen.size).toBe(SUBJECT_EXPORT_MAX_MESSAGES + 3);
+    const events = (await privacyEvents(orgA)).slice(before);
+    expect(events.map((e) => e.diff)).toMatchObject([
+      { continued: false, complete: false },
+      { continued: true, complete: true },
+    ]);
+    // A continuation whose anchor is gone is refused, never silently empty.
+    await json(
+      call(ownerA, privacy(orgA, "export"), {
+        lookup,
+        continueFrom: { messagesAfter: "no-such-message" },
+      }),
+      409,
+    );
+  }, 60_000);
+
   it("finds the same person by phone, contact id or conversation id", async () => {
     const s = await seedSubject("lookups");
     for (const lookup of [
@@ -778,7 +867,7 @@ describe("export", () => {
     );
     expect(counts.conversations).toBe(1);
     await json(
-      call(ownerA, privacy(orgA, "erase"), {
+      erase(ownerA, orgA, {
         lookup: { type: "conversationId", value: p1.id },
         confirmation: p1.id,
       }),
@@ -852,7 +941,7 @@ describe("same-person closure", () => {
     });
 
     await json(
-      call(ownerA, privacy(orgA, "erase"), {
+      erase(ownerA, orgA, {
         lookup: { type: "contactId", value: a!.id },
         confirmation: a!.id,
       }),
@@ -1094,11 +1183,11 @@ describe("tenant isolation", () => {
 
     for (const lookup of [
       { type: "contactId", value: s.contactId },
-      { type: "conversationId", value: s.conversationIds[0] },
+      { type: "conversationId", value: s.conversationIds[0]! },
     ]) {
       await json(call(ownerB, privacy(orgB, "export"), { lookup }), 404);
       const erased = await json<{ counts: Record<string, number> }>(
-        call(ownerB, privacy(orgB, "erase"), {
+        erase(ownerB, orgB, {
           lookup,
           confirmation: lookup.value,
         }),
@@ -1111,7 +1200,7 @@ describe("tenant isolation", () => {
 
     // A erases its subject; B's same-email lead survives.
     await json(
-      call(ownerA, privacy(orgA, "erase"), {
+      erase(ownerA, orgA, {
         lookup: { type: "email", value: s.email },
         confirmation: s.email,
       }),
@@ -1131,10 +1220,12 @@ describe("erase", () => {
     const s = await seedSubject("confirm");
     const lookup = { type: "email", value: s.email };
     await json(call(ownerA, privacy(orgA, "erase"), { lookup }), 422);
+    // No `expected` (the confirmed preview): refused by validation.
     await json(
-      call(ownerA, privacy(orgA, "erase"), { lookup, confirmation: "yes" }),
-      400,
+      call(ownerA, privacy(orgA, "erase"), { lookup, confirmation: s.email }),
+      422,
     );
+    await json(erase(ownerA, orgA, { lookup, confirmation: "yes" }), 400);
     expect(await remaining(s)).toEqual(FULL);
     expect(storage.deleted).toEqual([]);
   });
@@ -1165,7 +1256,7 @@ describe("erase", () => {
       receiptId: string;
       counts: Record<string, number>;
     }>(
-      call(ownerA, privacy(orgA, "erase"), {
+      erase(ownerA, orgA, {
         lookup: { type: "phone", value: s.phone },
         confirmation: ` ${s.phone} `,
       }),
@@ -1227,7 +1318,7 @@ describe("erase", () => {
       receiptId: string;
       counts: Record<string, number>;
     }>(
-      call(ownerA, privacy(orgA, "erase"), {
+      erase(ownerA, orgA, {
         lookup: { type: "phone", value: s.phone },
         confirmation: s.phone,
       }),
@@ -1242,12 +1333,117 @@ describe("erase", () => {
     ]);
   });
 
+  it("refuses, before deleting anything, when the records differ from the confirmed preview", async () => {
+    const s = await seedSubject("scope-changed");
+    const lookup = { type: "contactId", value: s.contactId };
+    const expected = await previewExpectation(ownerA, orgA, lookup);
+    // Another person shares the email after the preview was taken.
+    await db
+      .insert(contact)
+      .values({
+        workspaceId: orgA,
+        name: "Sibling",
+        email: s.email.toLowerCase(),
+      });
+    const before = (await privacyEvents(orgA)).length;
+    const res = await json<{ code: string }>(
+      erase(ownerA, orgA, { lookup, confirmation: s.contactId, expected }),
+      409,
+    );
+    expect(res.code).toBe("privacy.scope_changed");
+    expect(await remaining(s)).toEqual(FULL);
+    expect(storage.deleted).toEqual([]);
+    expect(await privacyEvents(orgA)).toHaveLength(before);
+  });
+
+  it("keeps every record whose files it deleted in scope, even if the identifier is edited meanwhile", async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const email = `edited-${tag}-${RUN_ID}@example.com`;
+    const conv = await seedConversation(orgA, agentA);
+    await seedMessage(conv.id, "hello");
+    const path = await seedAttachment(conv.id);
+    const [l] = await db
+      .insert(lead)
+      .values({
+        workspaceId: orgA,
+        agentId: agentA,
+        visitorId: `v-${tag}`,
+        email,
+        conversationId: conv.id,
+      })
+      .returning();
+    const result = await eraseSubject(
+      { workspaceId: orgA, userId: ownerA.id },
+      { type: "email", value: email },
+      {
+        deleteObject: async () => {
+          // Staff correct the lead's email while files are being deleted.
+          await db
+            .update(lead)
+            .set({ email: `fixed-${tag}@example.com` })
+            .where(eq(lead.id, l!.id));
+        },
+      },
+    );
+    expect(result.counts).toMatchObject({
+      conversations: 1,
+      leads: 1,
+      attachments: 1,
+      messages: 1,
+    });
+    expect(
+      await db.select().from(conversation).where(eq(conversation.id, conv.id)),
+    ).toEqual([]);
+    expect(await db.select().from(lead).where(eq(lead.id, l!.id))).toEqual([]);
+    expect(path).toContain(conv.id);
+  });
+
+  it("reports, and keeps, a knowledge source staff wrote from the subject's question", async () => {
+    const s = await seedSubject("knowledge");
+    const [source] = await db
+      .insert(dataSource)
+      .values({
+        workspaceId: orgA,
+        agentId: agentA,
+        type: "qa",
+        name: "Refunds",
+        contentHash: `h-${RUN_ID}-${crypto.randomUUID()}`,
+      })
+      .returning();
+    await db
+      .update(unresolvedInquiry)
+      .set({ status: "resolved", resolvedSourceId: source!.id })
+      .where(eq(unresolvedInquiry.id, s.inquiryId));
+    const file = await json<{
+      data: Record<string, Record<string, unknown>[]>;
+    }>(
+      call(ownerA, privacy(orgA, "export"), {
+        lookup: { type: "contactId", value: s.contactId },
+      }),
+      200,
+    );
+    expect(file.data.unresolvedInquiries![0]).toMatchObject({
+      resolvedSourceId: source!.id,
+    });
+    const result = await json<{ knowledgeSourcesToReview: string[] }>(
+      erase(ownerA, orgA, {
+        lookup: { type: "contactId", value: s.contactId },
+        confirmation: s.contactId,
+      }),
+      200,
+    );
+    expect(result.knowledgeSourcesToReview).toEqual([source!.id]);
+    expect(
+      await db.select().from(dataSource).where(eq(dataSource.id, source!.id)),
+    ).toHaveLength(1);
+  });
+
   it("a storage failure erases nothing, and the attempt is audited", async () => {
     const s = await seedSubject("storage-fail");
     storage.failDeletes = true;
     const before = (await privacyEvents(orgA)).length;
     await json(
-      call(ownerA, privacy(orgA, "erase"), {
+      erase(ownerA, orgA, {
         lookup: { type: "contactId", value: s.contactId },
         confirmation: s.contactId,
       }),

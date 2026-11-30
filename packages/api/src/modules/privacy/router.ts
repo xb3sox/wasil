@@ -37,10 +37,32 @@ const lookupSchema = z.discriminatedUnion("type", [
 
 const lookupBodySchema = z.object({ lookup: lookupSchema });
 
+const exportBodySchema = z.object({
+  lookup: lookupSchema,
+  /** The previous page's `next`, to fetch the following one. */
+  continueFrom: z
+    .object({
+      messagesAfter: id.nullable().optional(),
+      toolInvocationsAfter: id.nullable().optional(),
+    })
+    .strict()
+    .optional(),
+});
+
 const eraseBodySchema = z.object({
   lookup: lookupSchema,
   /** Must repeat the identifier exactly: an explicit, subject-bound "yes". */
   confirmation: z.string().max(254),
+  /**
+   * What the preview showed and the owner agreed to erase: the matched
+   * contact ids and record counts. A mismatch (another person shares an
+   * identifier, or records changed) is refused before anything is deleted.
+   */
+  expected: z.object({
+    contactIds: z.array(id).max(1_000),
+    conversations: z.number().int().min(0),
+    leads: z.number().int().min(0),
+  }),
 });
 
 /** Owners and admins only: these routes read or destroy a person's data. */
@@ -77,11 +99,14 @@ export const privacyRouter = new Hono<{ Variables: { user: User } }>()
   .post(
     "/subject/export",
     adminOf,
-    validate("json", lookupBodySchema),
+    validate("json", exportBodySchema),
     async (c) => {
+      const { lookup, continueFrom } = c.req.valid("json");
       const result = await exportSubject(
         actorOf(c),
-        c.req.valid("json").lookup as SubjectLookup,
+        lookup as SubjectLookup,
+        {},
+        continueFrom,
       );
       if (!result) {
         throw new HttpException(HttpStatusCode.NOT_FOUND, {
@@ -102,13 +127,15 @@ export const privacyRouter = new Hono<{ Variables: { user: User } }>()
     adminOf,
     validate("json", eraseBodySchema),
     async (c) => {
-      const { lookup, confirmation } = c.req.valid("json");
+      const { lookup, confirmation, expected } = c.req.valid("json");
       if (confirmation.trim() !== lookup.value.trim()) {
         throw new HttpException(HttpStatusCode.BAD_REQUEST, {
           code: "privacy.confirmation_mismatch",
           message: "Type the identifier again to confirm",
         });
       }
-      return c.json(await eraseSubject(actorOf(c), lookup as SubjectLookup));
+      return c.json(
+        await eraseSubject(actorOf(c), lookup as SubjectLookup, { expected }),
+      );
     },
   );

@@ -170,14 +170,22 @@ export async function resolveSubject(
   exec: Executor,
   workspaceId: string,
   lookup: SubjectLookup,
-  options: { lock?: boolean } = {},
+  options: {
+    lock?: boolean;
+    /**
+     * Ids that must stay in scope even if the identifier no longer reaches
+     * them (the erase's earlier scope, whose files are already deleted).
+     * Workspace-filtered like every other id.
+     */
+    seed?: Pick<SubjectScope, "contactIds" | "conversationIds" | "leadIds">;
+  } = {},
 ): Promise<SubjectScope> {
   const emails = new Set<string>();
   const phones = new Set<string>();
   const visitorIds = new Set<string>();
-  const contactIds = new Set<string>();
-  const conversationIds = new Set<string>();
-  const leadIds = new Set<string>();
+  const contactIds = new Set<string>(options.seed?.contactIds);
+  const conversationIds = new Set<string>(options.seed?.conversationIds);
+  const leadIds = new Set<string>(options.seed?.leadIds);
   // Raw ids from the request only match; found rows fill the scope.
   const seedContactIds = lookup.type === "contactId" ? [lookup.value] : [];
   // A lead's conversation id only matches the workspace-filtered
@@ -542,13 +550,19 @@ export async function countSubject(
 export async function previewSubject(
   workspaceId: string,
   lookup: SubjectLookup,
-): Promise<{ found: boolean; counts: SubjectCounts }> {
+): Promise<{
+  found: boolean;
+  counts: SubjectCounts;
+  /** Ids only (no contact details): echo them back to erase. */
+  contactIds: string[];
+}> {
   return db.transaction(
     async (tx) => {
       const scope = await resolveSubject(tx, workspaceId, lookup);
       return {
         found: !isEmptyScope(scope),
         counts: await countSubject(tx, workspaceId, scope),
+        contactIds: [...scope.contactIds].sort(),
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -575,7 +589,152 @@ export interface SubjectExport {
   counts: SubjectCounts;
   /** Set when a cap cut the payload: rows left out, per section. */
   truncated: Partial<Record<keyof SubjectCounts, number>> | null;
+  /**
+   * More messages / tool calls remain: send this back as `continueFrom` to
+   * get the next page (bulk sections only). Null: the export is complete.
+   */
+  next: ExportContinuation | null;
   data: Record<string, Record<string, unknown>[]>;
+}
+
+/**
+ * Where a continuation page resumes, per bulk section: an id = after that
+ * row, null = from the start; an absent key = that section is done.
+ */
+export interface ExportContinuation {
+  messagesAfter?: string | null;
+  toolInvocationsAfter?: string | null;
+}
+
+interface BulkRows<T> {
+  rows: T[];
+  hasMore: boolean;
+}
+
+const emptyBulk = <T>(): Promise<BulkRows<T>> =>
+  Promise.resolve({ rows: [], hasMore: false });
+
+/** Keeps at least one row, so a page always makes progress. */
+function idsForPage(
+  sizes: { id: string; bytes: number | string | null }[],
+  max: number,
+): BulkRows<string> {
+  const page = sizes.slice(0, max);
+  const ids = idsWithinBudget(page);
+  if (ids.length === 0 && page[0]) ids.push(page[0].id);
+  return { rows: ids, hasMore: ids.length < sizes.length };
+}
+
+function continuationGone(): HttpException {
+  return new HttpException(HttpStatusCode.CONFLICT, {
+    code: "privacy.export_changed",
+    message: "The subject's records changed; start the export again",
+  });
+}
+
+type ExportMessageRow = Awaited<
+  ReturnType<typeof loadMessages>
+>["rows"][number];
+type ExportToolInvocationRow = Awaited<
+  ReturnType<typeof loadToolInvocations>
+>["rows"][number];
+
+/**
+ * The subject's messages in a stable order (conversation, time, id), after
+ * the `after` row when continuing, sized in SQL first so only rows within
+ * the byte budget are ever loaded. The anchor is compared as a row tuple in
+ * SQL (no timestamp round trip through JS).
+ */
+async function loadMessages(
+  tx: Executor,
+  conversationIds: string[],
+  after: string | null,
+) {
+  if (after) {
+    const [anchor] = await tx
+      .select({ id: message.id })
+      .from(message)
+      .where(
+        and(
+          eq(message.id, after),
+          inIds(message.conversationId, conversationIds),
+        ),
+      );
+    if (!anchor) throw continuationGone();
+  }
+  const afterAnchor = after
+    ? sql`(${message.conversationId}, ${message.createdAt}, ${message.id}) > (select a.conversation_id, a.created_at, a.id from message a where a.id = ${after})`
+    : undefined;
+  const sizes = await tx
+    .select({
+      id: message.id,
+      bytes: sql<number>`octet_length(${message.content}) + coalesce(octet_length(${message.metadata}::text), 0)`,
+    })
+    .from(message)
+    .where(and(inIds(message.conversationId, conversationIds), afterAnchor))
+    .orderBy(message.conversationId, message.createdAt, message.id)
+    .limit(SUBJECT_EXPORT_MAX_MESSAGES + 1);
+  const page = idsForPage(sizes, SUBJECT_EXPORT_MAX_MESSAGES);
+  const rows = await tx
+    .select({
+      id: message.id,
+      conversationId: message.conversationId,
+      senderType: message.senderType,
+      content: message.content,
+      deliveryStatus: message.deliveryStatus,
+      metadata: message.metadata,
+      createdAt: message.createdAt,
+    })
+    .from(message)
+    .where(inIds(message.id, page.rows))
+    .orderBy(message.conversationId, message.createdAt, message.id);
+  return { rows, hasMore: page.hasMore };
+}
+
+/** Same as `loadMessages`, for tool calls (ordered by time, id). */
+async function loadToolInvocations(
+  tx: Executor,
+  workspaceId: string,
+  conversationIds: string[],
+  after: string | null,
+) {
+  const inScope = and(
+    eq(toolInvocation.workspaceId, workspaceId),
+    inIds(toolInvocation.conversationId, conversationIds),
+  );
+  if (after) {
+    const [anchor] = await tx
+      .select({ id: toolInvocation.id })
+      .from(toolInvocation)
+      .where(and(eq(toolInvocation.id, after), inScope));
+    if (!anchor) throw continuationGone();
+  }
+  const afterAnchor = after
+    ? sql`(${toolInvocation.createdAt}, ${toolInvocation.id}) > (select a.created_at, a.id from tool_invocation a where a.id = ${after})`
+    : undefined;
+  const sizes = await tx
+    .select({
+      id: toolInvocation.id,
+      bytes: sql<number>`octet_length(${toolInvocation.inputArgs}::text) + coalesce(octet_length(${toolInvocation.outputResult}::text), 0)`,
+    })
+    .from(toolInvocation)
+    .where(and(inScope, afterAnchor))
+    .orderBy(toolInvocation.createdAt, toolInvocation.id)
+    .limit(SUBJECT_EXPORT_MAX_ROWS + 1);
+  const page = idsForPage(sizes, SUBJECT_EXPORT_MAX_ROWS);
+  const rows = await tx
+    .select({
+      id: toolInvocation.id,
+      conversationId: toolInvocation.conversationId,
+      status: toolInvocation.status,
+      inputArgs: toolInvocation.inputArgs,
+      outputResult: toolInvocation.outputResult,
+      createdAt: toolInvocation.createdAt,
+    })
+    .from(toolInvocation)
+    .where(and(inScope, inIds(toolInvocation.id, page.rows)))
+    .orderBy(toolInvocation.createdAt, toolInvocation.id);
+  return { rows, hasMore: page.hasMore };
 }
 
 /**
@@ -588,6 +747,7 @@ export async function exportSubject(
   actor: PrivacyActor,
   lookup: SubjectLookup,
   deps: { signUrl?: StoredObjectSigner } = {},
+  continueFrom?: ExportContinuation,
 ): Promise<SubjectExport | null> {
   const { workspaceId } = actor;
   const signUrl = deps.signUrl ?? signStoredObject;
@@ -662,32 +822,14 @@ export async function exportSubject(
             ),
           )
           .orderBy(conversation.createdAt, conversation.id),
-        // Bulk sections are byte-bounded before their rows are loaded:
-        // sizes first, then only the rows that fit the budget.
-        tx
-          .select({
-            id: message.id,
-            bytes: sql<number>`octet_length(${message.content}) + coalesce(octet_length(${message.metadata}::text), 0)`,
-          })
-          .from(message)
-          .where(inConversations(message.conversationId))
-          .orderBy(message.conversationId, message.createdAt, message.id)
-          .limit(SUBJECT_EXPORT_MAX_MESSAGES)
-          .then((sizes) =>
-            tx
-              .select({
-                id: message.id,
-                conversationId: message.conversationId,
-                senderType: message.senderType,
-                content: message.content,
-                deliveryStatus: message.deliveryStatus,
-                metadata: message.metadata,
-                createdAt: message.createdAt,
-              })
-              .from(message)
-              .where(inIds(message.id, idsWithinBudget(sizes)))
-              .orderBy(message.conversationId, message.createdAt, message.id),
-          ),
+        // Bulk sections: every subject conversation, byte-bounded, resumable.
+        continueFrom && !("messagesAfter" in continueFrom)
+          ? emptyBulk<ExportMessageRow>()
+          : loadMessages(
+              tx,
+              scope.conversationIds,
+              continueFrom?.messagesAfter ?? null,
+            ),
         tx
           .select({
             id: messageAttachment.id,
@@ -810,44 +952,22 @@ export async function exportSubject(
             ),
           )
           .limit(SUBJECT_EXPORT_MAX_ROWS),
-        tx
-          .select({
-            id: toolInvocation.id,
-            bytes: sql<number>`octet_length(${toolInvocation.inputArgs}::text) + coalesce(octet_length(${toolInvocation.outputResult}::text), 0)`,
-          })
-          .from(toolInvocation)
-          .where(
-            and(
-              eq(toolInvocation.workspaceId, workspaceId),
-              inConversations(toolInvocation.conversationId),
+        continueFrom && !("toolInvocationsAfter" in continueFrom)
+          ? emptyBulk<ExportToolInvocationRow>()
+          : loadToolInvocations(
+              tx,
+              workspaceId,
+              scope.conversationIds,
+              continueFrom?.toolInvocationsAfter ?? null,
             ),
-          )
-          .orderBy(toolInvocation.createdAt, toolInvocation.id)
-          .limit(SUBJECT_EXPORT_MAX_ROWS)
-          .then((sizes) =>
-            tx
-              .select({
-                id: toolInvocation.id,
-                conversationId: toolInvocation.conversationId,
-                status: toolInvocation.status,
-                inputArgs: toolInvocation.inputArgs,
-                outputResult: toolInvocation.outputResult,
-                createdAt: toolInvocation.createdAt,
-              })
-              .from(toolInvocation)
-              .where(
-                and(
-                  eq(toolInvocation.workspaceId, workspaceId),
-                  inIds(toolInvocation.id, idsWithinBudget(sizes)),
-                ),
-              )
-              .orderBy(toolInvocation.createdAt, toolInvocation.id),
-          ),
         tx
           .select({
             id: unresolvedInquiry.id,
             lastConversationId: unresolvedInquiry.lastConversationId,
             sampleQuestion: unresolvedInquiry.sampleQuestion,
+            status: unresolvedInquiry.status,
+            // A Q&A source staff wrote from this question (may quote it).
+            resolvedSourceId: unresolvedInquiry.resolvedSourceId,
             lastSeenAt: unresolvedInquiry.lastSeenAt,
           })
           .from(unresolvedInquiry)
@@ -880,7 +1000,10 @@ export async function exportSubject(
 
   if (!snapshot) return null;
 
-  const { counts, attachments, ...rows } = snapshot;
+  const { counts, messages, toolInvocations, ...rows } = snapshot;
+  // A continuation page carries only the bulk sections it was asked for.
+  const small = <T>(sectionRows: T[]): T[] => (continueFrom ? [] : sectionRows);
+  const attachments = small(rows.attachments);
   let manifest: Record<string, unknown>[];
   try {
     manifest = await Promise.all(
@@ -900,22 +1023,50 @@ export async function exportSubject(
 
   // Personal records first, bulk history last: if the byte budget runs
   // out, what is cut is named per section, never dropped silently.
-  const { data, truncated } = fitExportToBudget(
+  const fitted = fitExportToBudget(
     [
-      ["contacts", rows.contacts],
-      ["leads", rows.leads],
-      ["appointments", rows.appointments],
-      ["whatsappOptOuts", rows.whatsappOptOuts],
-      ["conversations", rows.conversations],
-      ["feedback", rows.feedback],
-      ["notifications", rows.notifications],
-      ["unresolvedInquiries", rows.unresolvedInquiries],
+      ["contacts", small(rows.contacts)],
+      ["leads", small(rows.leads)],
+      ["appointments", small(rows.appointments)],
+      ["whatsappOptOuts", small(rows.whatsappOptOuts)],
+      ["conversations", small(rows.conversations)],
+      ["feedback", small(rows.feedback)],
+      ["notifications", small(rows.notifications)],
+      ["unresolvedInquiries", small(rows.unresolvedInquiries)],
       ["attachments", manifest],
-      ["messages", rows.messages],
-      ["toolInvocations", rows.toolInvocations],
+      ["messages", messages.rows],
+      ["toolInvocations", toolInvocations.rows],
     ],
     counts,
   );
+  const { data } = fitted;
+  // Bulk sections continue where this page stopped; `next` is the request
+  // body's `continueFrom` for the following page (null: export complete).
+  const next: ExportContinuation = {};
+  const bulk = [
+    ["messages", "messagesAfter", messages, continueFrom?.messagesAfter],
+    [
+      "toolInvocations",
+      "toolInvocationsAfter",
+      toolInvocations,
+      continueFrom?.toolInvocationsAfter,
+    ],
+  ] as const;
+  for (const [section, key, loaded, anchor] of bulk) {
+    const kept = data[section] ?? [];
+    // Always make progress: one oversized row still goes out on its own.
+    if (kept.length === 0 && loaded.rows.length > 0) {
+      kept.push(loaded.rows[0]!);
+      data[section] = kept;
+    }
+    if (kept.length < loaded.rows.length || loaded.hasMore) {
+      const last = kept.at(-1);
+      next[key] = typeof last?.id === "string" ? last.id : (anchor ?? null);
+    }
+  }
+  const hasNext = Object.keys(next).length > 0;
+  // Page one names every section that lost rows; later pages only resume.
+  const truncated = continueFrom ? null : fitted.truncated;
 
   const receiptId = generateId();
   await recordAuditEvent({
@@ -929,6 +1080,8 @@ export async function exportSubject(
       lookupType: lookup.type,
       counts: { ...counts },
       truncated: truncated ? { ...truncated } : null,
+      continued: continueFrom !== undefined,
+      complete: !hasNext,
     },
   });
 
@@ -940,6 +1093,7 @@ export async function exportSubject(
     lookupType: lookup.type,
     counts,
     truncated,
+    next: hasNext ? next : null,
     data,
   };
 }
@@ -1099,6 +1253,32 @@ class NewAttachmentsDuringErase extends Error {
 export interface SubjectEraseResult {
   receiptId: string;
   counts: SubjectCounts;
+  /**
+   * Knowledge (Q&A) sources staff wrote from this subject's questions. They
+   * are workspace content and are NOT deleted; the owner should review them,
+   * since they may quote the subject.
+   */
+  knowledgeSourcesToReview: string[];
+}
+
+/** What the owner saw in the preview and agreed to erase. */
+export interface SubjectEraseExpectation {
+  contactIds: string[];
+  conversations: number;
+  leads: number;
+}
+
+function matchesExpectation(
+  scope: SubjectScope,
+  expected: SubjectEraseExpectation,
+): boolean {
+  const ids = new Set(scope.contactIds);
+  return (
+    ids.size === new Set(expected.contactIds).size &&
+    expected.contactIds.every((contactId) => ids.has(contactId)) &&
+    scope.conversationIds.length === expected.conversations &&
+    scope.leadIds.length === expected.leads
+  );
 }
 
 /**
@@ -1127,11 +1307,26 @@ export interface SubjectEraseResult {
 export async function eraseSubject(
   actor: PrivacyActor,
   lookup: SubjectLookup,
-  deps: { deleteObject?: StoredObjectDeleter } = {},
+  deps: {
+    deleteObject?: StoredObjectDeleter;
+    /** The route always passes the preview the owner confirmed. */
+    expected?: SubjectEraseExpectation;
+  } = {},
 ): Promise<SubjectEraseResult> {
   const { workspaceId } = actor;
   const deleteObject = deps.deleteObject ?? deleteStoredObject;
   const receiptId = generateId();
+
+  // Checked once, before anything irreversible: the scope may only grow
+  // later (seeded), never be second-guessed after files are gone.
+  const initial = await resolveSubject(db, workspaceId, lookup);
+  if (deps.expected && !matchesExpectation(initial, deps.expected)) {
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "privacy.scope_changed",
+      message:
+        "The records found for this identifier differ from the preview; preview again before erasing",
+    });
+  }
   const audit = (action: string, diff: Record<string, unknown>, tx?: AuditTx) =>
     recordAuditEvent(
       {
@@ -1150,7 +1345,7 @@ export async function eraseSubject(
   const progress = { deleted: 0 };
   try {
     return await eraseSubjectSteps(
-      { actor, lookup, receiptId, audit },
+      { actor, lookup, receiptId, audit, initial },
       deleteObject,
       progress,
     );
@@ -1187,6 +1382,7 @@ async function eraseSubjectSteps(
     actor: PrivacyActor;
     lookup: SubjectLookup;
     receiptId: string;
+    initial: SubjectScope;
     audit: (
       action: string,
       diff: Record<string, unknown>,
@@ -1196,10 +1392,9 @@ async function eraseSubjectSteps(
   deleteObject: StoredObjectDeleter,
   progress: { deleted: number },
 ): Promise<SubjectEraseResult> {
-  const { actor, lookup, receiptId } = ctx;
+  const { actor, lookup, receiptId, initial } = ctx;
   const { workspaceId } = actor;
 
-  const initial = await resolveSubject(db, workspaceId, lookup);
   const deleted = new Set(
     await attachmentPaths(db, workspaceId, initial.conversationIds),
   );
@@ -1208,8 +1403,11 @@ async function eraseSubjectSteps(
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await db.transaction(async (tx) => {
+        // Seeded with the scope whose files were deleted: an identifier
+        // edited meanwhile can never leave those records behind.
         const scope = await resolveSubject(tx, workspaceId, lookup, {
           lock: true,
+          seed: initial,
         });
         const extra = (
           await attachmentPaths(tx, workspaceId, scope.conversationIds)
@@ -1217,16 +1415,20 @@ async function eraseSubjectSteps(
         if (extra.length > 0) throw new NewAttachmentsDuringErase(extra);
 
         const counts = await countSubject(tx, workspaceId, scope);
-        await deleteSubjectRows(tx, workspaceId, scope);
+        const knowledgeSourcesToReview = await deleteSubjectRows(
+          tx,
+          workspaceId,
+          scope,
+        );
 
         // Last statement: the audit lock is workspace-wide, so hold it for
         // as short a time as possible.
         await ctx.audit(
           "privacy.subject_erased",
-          { counts: { ...counts } },
+          { counts: { ...counts }, knowledgeSourcesToReview },
           tx,
         );
-        return { receiptId, counts };
+        return { receiptId, counts, knowledgeSourcesToReview };
       });
     } catch (error) {
       const retryable =
@@ -1259,7 +1461,8 @@ async function deleteSubjectRows(
   tx: AuditTx,
   workspaceId: string,
   scope: SubjectScope,
-): Promise<void> {
+): Promise<string[]> {
+  const sourceIds = new Set<string>();
   for (const ids of chunks(notificationRefs(scope), DELETE_CHUNK)) {
     await tx
       .delete(notification)
@@ -1279,15 +1482,20 @@ async function deleteSubjectRows(
           inArray(toolInvocation.conversationId, ids),
         ),
       );
-    // The sample question is this subject's own words.
-    await tx
+    // The sample question is this subject's own words. A Q&A source staff
+    // wrote from it is workspace content: kept, but reported for review.
+    const removed = await tx
       .delete(unresolvedInquiry)
       .where(
         and(
           eq(unresolvedInquiry.workspaceId, workspaceId),
           inArray(unresolvedInquiry.lastConversationId, ids),
         ),
-      );
+      )
+      .returning({ resolvedSourceId: unresolvedInquiry.resolvedSourceId });
+    for (const row of removed) {
+      if (row.resolvedSourceId) sourceIds.add(row.resolvedSourceId);
+    }
   }
   for (const ids of chunks(scope.leadIds, DELETE_CHUNK)) {
     await tx
@@ -1321,4 +1529,5 @@ async function deleteSubjectRows(
         and(eq(contact.workspaceId, workspaceId), inArray(contact.id, ids)),
       );
   }
+  return [...sourceIds].sort();
 }
