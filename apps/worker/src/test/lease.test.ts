@@ -12,7 +12,7 @@ import {
   ingestionJob,
   organization,
 } from "@workspace/db/schema";
-import { db } from "@workspace/db/server";
+import { createDatabase, db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
 import {
@@ -345,6 +345,12 @@ describe("worker lease, backoff and shutdown", () => {
       heartbeatIntervalMs: 10,
     });
     let waiting = Number.POSITIVE_INFINITY;
+    // Its own connection with a timeout: piled-up heartbeats could exhaust
+    // the shared pool, and the probe must not wait on them.
+    const probe = createDatabase(undefined, {
+      max: 1,
+      connection: { statement_timeout: 5_000 },
+    });
     try {
       await waitFor(() => stall.state.started);
       await db.transaction(async (tx) => {
@@ -354,7 +360,7 @@ describe("worker lease, backoff and shutdown", () => {
           .where(eq(ingestionJob.id, jobId))
           .for("update");
         await new Promise((r) => setTimeout(r, 300));
-        const rows = await db.execute(sql`
+        const rows = await probe.execute(sql`
           SELECT count(*)::int AS n FROM pg_stat_activity
           WHERE wait_event_type = 'Lock' AND query ILIKE '%"heartbeat_at"%'
         `);
@@ -363,8 +369,10 @@ describe("worker lease, backoff and shutdown", () => {
     } finally {
       stall.release();
       await run;
+      await probe.$client.end({ timeout: 5 });
     }
-    expect(waiting).toBeLessThanOrEqual(1);
+    // Exactly one: a renewal did reach the lock, and no more piled up.
+    expect(waiting).toBe(1);
     await retire([jobId]);
   }, 30_000);
 
