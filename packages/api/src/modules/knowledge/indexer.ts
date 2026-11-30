@@ -15,6 +15,7 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import { isEmbeddingLive, resolveSourceEmbeddingModel } from "../ai/provider";
+import { recordAuditEvent } from "../audit/service";
 import { workspaceStorageBytes } from "../billing/storage-usage";
 import {
   calculateEmbeddingCostUsd,
@@ -117,6 +118,33 @@ export const INGEST_REFUSED = {
  */
 class IngestionRefusedError extends Error {
   override name = "IngestionRefusedError";
+}
+
+/**
+ * A completed website reading, in the workspace audit log. The request only
+ * logs that it queued the reading; the outcome (pages, chunks) is known here.
+ */
+async function recordWebsiteCrawled(
+  tx: Transaction,
+  source: { id: string; workspaceId: string },
+  metadata: Record<string, unknown> | null,
+  totalChunks: number,
+): Promise<void> {
+  await recordAuditEvent(
+    {
+      workspaceId: source.workspaceId,
+      actorType: "system",
+      action: "knowledge.website_crawled",
+      resourceType: "data_source",
+      resourceId: source.id,
+      diff: {
+        seedUrl: metadata?.seedUrl ?? null,
+        pagesCount: metaNumber(metadata, "pagesCount") ?? 0,
+        totalChunks,
+      },
+    },
+    tx,
+  );
 }
 
 /** Today's plan limits. Billing loads lazily so the worker starts light. */
@@ -574,6 +602,14 @@ export async function processSourceIngestion(
             .set({ status: "completed", completedAt: new Date() })
             .where(eq(ingestionJob.id, input.jobId));
         }
+        if (crawledBytes !== undefined) {
+          await recordWebsiteCrawled(
+            tx,
+            source,
+            effectiveSource.metadata,
+            source.totalChunks,
+          );
+        }
       });
 
       return {
@@ -671,6 +707,14 @@ export async function processSourceIngestion(
             .update(ingestionJob)
             .set({ status: "completed", completedAt: new Date() })
             .where(eq(ingestionJob.id, input.jobId));
+        }
+        if (crawledBytes !== undefined) {
+          await recordWebsiteCrawled(
+            tx,
+            source,
+            effectiveSource.metadata,
+            existingChunks.length,
+          );
         }
 
         return existingChunks.length;
@@ -825,6 +869,14 @@ export async function processSourceIngestion(
           .update(ingestionJob)
           .set({ status: "completed", completedAt: new Date() })
           .where(eq(ingestionJob.id, input.jobId));
+      }
+      if (crawledBytes !== undefined) {
+        await recordWebsiteCrawled(
+          tx,
+          source,
+          effectiveSource.metadata,
+          insertedCount,
+        );
       }
 
       return insertedCount;

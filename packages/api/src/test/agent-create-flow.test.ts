@@ -14,6 +14,7 @@ import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent as agentTable,
   aiCostEvent,
+  auditEvent,
   customer,
   dataSource,
   ingestionJob,
@@ -468,6 +469,27 @@ describe("URL-first agent creation API", () => {
       .from(ingestionJob)
       .where(eq(ingestionJob.id, queued.jobId));
     expect(job?.status).toBe("completed");
+    // The outcome is audited when the worker completes the reading.
+    const audits = await db
+      .select({ diff: auditEvent.diff, actorType: auditEvent.actorType })
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, orgId),
+          eq(auditEvent.action, "knowledge.website_crawled"),
+          eq(auditEvent.resourceId, queued.sourceId),
+        ),
+      );
+    expect(audits).toEqual([
+      {
+        actorType: "system",
+        diff: {
+          seedUrl: "https://acme.example/",
+          pagesCount: 2,
+          totalChunks: expect.any(Number),
+        },
+      },
+    ]);
 
     // Reading the same site again refreshes the one source, once at a time.
     const again = await call(
