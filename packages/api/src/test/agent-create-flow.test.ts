@@ -376,6 +376,17 @@ describe("URL-first agent creation API", () => {
     status: z.literal("queued"),
   });
 
+  const jobViewSchema = z.object({
+    source: z.object({ status: z.string() }),
+    job: z
+      .object({
+        id: z.string(),
+        status: z.string(),
+        error: z.string().nullable(),
+      })
+      .nullable(),
+  });
+
   const sourceSchema = z.object({
     source: z.object({
       type: z.string(),
@@ -440,9 +451,19 @@ describe("URL-first agent creation API", () => {
       { body: { url: "https://acme.example" } },
     );
     expect(again.status).toBe(202);
-    expect(queuedSchema.parse(await again.json()).sourceId).toBe(
-      queued.sourceId,
+    const refresh = queuedSchema.parse(await again.json());
+    expect(refresh.sourceId).toBe(queued.sourceId);
+    // The source keeps serving (ready) while its new job waits: a caller
+    // waiting on the refresh reads the job, not the source status.
+    const refreshing = jobViewSchema.parse(
+      await (await call(owner.cookie, sourceUrl, { method: "GET" })).json(),
     );
+    expect(refreshing.source.status).toBe("ready");
+    expect(refreshing.job).toEqual({
+      id: refresh.jobId,
+      status: "queued",
+      error: null,
+    });
     const conflict = await call(
       owner.cookie,
       `/${orgId}/agents/${agent.id}/sources/crawl`,
@@ -450,6 +471,56 @@ describe("URL-first agent creation API", () => {
     );
     expect(conflict.status).toBe(409);
     await claimAndProcessNextJob({}, { workspaceId: orgId });
+    const refreshed = jobViewSchema.parse(
+      await (await call(owner.cookie, sourceUrl, { method: "GET" })).json(),
+    );
+    expect(refreshed.job?.status).toBe("completed");
+  });
+
+  it("adds a site once when the same reading is requested twice at the same time", async () => {
+    const { agent } = await create({ name: "twice.example", language: "en" });
+    const crawl = () =>
+      call(owner.cookie, `/${orgId}/agents/${agent.id}/sources/crawl`, {
+        body: { url: "https://twice.example/" },
+      });
+    const statuses = (await Promise.all([crawl(), crawl()]))
+      .map((res) => res.status)
+      .sort();
+    expect(statuses).toEqual([202, 409]);
+    const rows = await db
+      .select({ id: dataSource.id })
+      .from(dataSource)
+      .where(eq(dataSource.agentId, agent.id));
+    expect(rows).toHaveLength(1);
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+  });
+
+  it("refuses a website reading in the worker once it would overfill storage", async () => {
+    const { agent } = await create({ name: "full.example", language: "en" });
+    const res = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://full.example/" } },
+    );
+    expect(res.status).toBe(202);
+    const queued = queuedSchema.parse(await res.json());
+    // Another reading filled the workspace after this one was queued.
+    const [row] = await db
+      .select({ metadata: dataSource.metadata })
+      .from(dataSource)
+      .where(eq(dataSource.id, queued.sourceId));
+    await db
+      .update(dataSource)
+      .set({ metadata: { ...row?.metadata, maxStorageBytes: 50 } })
+      .where(eq(dataSource.id, queued.sourceId));
+
+    const outcome = await claimAndProcessNextJob({}, { workspaceId: orgId });
+    expect(outcome).toMatchObject({ status: "failed" });
+    const [job] = await db
+      .select({ errorMessage: ingestionJob.errorMessage })
+      .from(ingestionJob)
+      .where(eq(ingestionJob.id, queued.jobId));
+    expect(job?.errorMessage).toBe("Workspace storage quota exceeded");
   });
 
   it("retries a failed website reading with backoff and keeps the reason of the last failure", async () => {

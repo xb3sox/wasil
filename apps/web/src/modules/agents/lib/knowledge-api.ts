@@ -1,7 +1,7 @@
 import * as z from "zod";
 
 import { ApiError, toApiError } from "./api-error";
-import { isStalled, sourceStatus } from "./knowledge";
+import { sourceStatus } from "./knowledge";
 
 import type { KnowledgeUploadType } from "@workspace/shared/constants";
 
@@ -24,10 +24,21 @@ export type KnowledgeSource = z.infer<typeof sourceSchema>;
 
 const sourcesSchema = z.object({ sources: z.array(sourceSchema) });
 
-const singleSourceSchema = z.object({ source: sourceSchema });
+const singleSourceSchema = z.object({
+  source: sourceSchema,
+  /** The source's latest ingestion job. */
+  job: z
+    .object({
+      id: z.string(),
+      status: z.string(),
+      error: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
+});
 
 /** Crawl and process only queue the work; the worker does it. */
-const queuedSchema = z.object({ sourceId: z.string() });
+const queuedSchema = z.object({ sourceId: z.string(), jobId: z.string() });
 
 const uploadUrlSchema = z.object({
   sourceId: z.string(),
@@ -64,7 +75,7 @@ export async function fetchSource(
     signal,
   });
   if (!res.ok) throw await toApiError(res);
-  return singleSourceSchema.parse(await res.json()).source;
+  return singleSourceSchema.parse(await res.json());
 }
 
 const WAIT_DELAYS_MS = [1_000, 2_000, 3_000, 5_000] as const;
@@ -88,21 +99,32 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
- * Asks for the source until the worker is done with it, and throws ApiError
- * 422 with the failure reason unless it became ready. A source the worker
- * never finishes (stalled) counts as failed, so callers never wait forever.
+ * Asks for the source until the worker has finished the queued job, and
+ * throws ApiError 422 with the failure reason unless it completed. The job,
+ * not the source, decides: a source being read again stays "ready" while it
+ * runs. A queued job keeps being waited on (the worker retries with backoff).
  */
-export async function waitForReadySource(
+export async function waitForJob(
   orgId: string,
   agentId: string,
-  sourceId: string,
+  queued: { sourceId: string; jobId: string },
   signal?: AbortSignal,
 ): Promise<KnowledgeSource> {
   for (let attempt = 0; ; attempt += 1) {
-    const source = await fetchSource(orgId, agentId, sourceId, signal);
-    const status = sourceStatus(source.status);
-    if (status === "ready") return source;
-    if (status === "failed" || isStalled(source, Date.now())) {
+    const { source, job } = await fetchSource(
+      orgId,
+      agentId,
+      queued.sourceId,
+      signal,
+    );
+    if (job?.id === queued.jobId) {
+      if (job.status === "completed") return source;
+      if (job.status === "failed") {
+        throw new ApiError(422, undefined, job.error ?? "");
+      }
+    } else if (sourceStatus(source.status) !== "processing") {
+      // A newer run replaced ours: the source shows where things ended.
+      if (source.status === "ready") return source;
       throw new ApiError(422, undefined, source.lastError ?? "");
     }
     const wait = WAIT_DELAYS_MS[Math.min(attempt, WAIT_DELAYS_MS.length - 1)];
@@ -128,8 +150,8 @@ export async function crawlWebsite(
     signal,
   });
   if (!res.ok) throw await toApiError(res);
-  const { sourceId } = queuedSchema.parse(await res.json());
-  const source = await waitForReadySource(orgId, agentId, sourceId, signal);
+  const queued = queuedSchema.parse(await res.json());
+  const source = await waitForJob(orgId, agentId, queued, signal);
   const pagesCount = metaValue(source, "pagesCount");
   const skippedCount = metaValue(source, "skippedCount");
   const siteTitle = metaValue(source, "siteTitle");
@@ -262,6 +284,7 @@ export async function requestProcessing(
     signal,
   });
   if (!res.ok) throw await toApiError(res);
+  return queuedSchema.parse(await res.json());
 }
 
 /** Queues an uploaded file and waits until the worker has indexed it. */
@@ -271,8 +294,8 @@ export async function processSource(
   sourceId: string,
   signal?: AbortSignal,
 ) {
-  await requestProcessing(orgId, agentId, sourceId, signal);
-  await waitForReadySource(orgId, agentId, sourceId, signal);
+  const queued = await requestProcessing(orgId, agentId, sourceId, signal);
+  await waitForJob(orgId, agentId, queued, signal);
 }
 
 export async function deleteSource(

@@ -9,14 +9,14 @@ import { and, eq, gte, inArray, sql } from "@workspace/db";
 import {
   agent,
   conversation,
-  dataSource,
   message,
-  messageAttachment,
   paymentAttempt,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
+
+import { workspaceStorageBytes } from "./storage-usage";
 
 export const QUOTA_EXCEEDED_NOTICE =
   "Monthly message limit reached for your current plan. Please upgrade your workspace plan to continue.";
@@ -137,36 +137,21 @@ export async function getMonthlyMessageQuota(workspaceId: string) {
 export async function getWorkspaceQuotaUsage(
   workspaceId: string,
 ): Promise<WorkspaceQuotaUsage> {
-  const [
-    [agentAgg],
-    monthlyMessagesUsed,
-    [sourceStorageAgg],
-    [attachmentStorageAgg],
-  ] = await Promise.all([
-    db
-      .select({ count: sql<number>`COUNT(*)::int` })
-      .from(agent)
-      .where(eq(agent.workspaceId, workspaceId)),
-    countMonthlyAgentMessages(workspaceId),
-    db
-      .select({
-        bytes: sql<number>`COALESCE(SUM(CASE WHEN (${dataSource.metadata}->>'sizeBytes') ~ '^[0-9]+$' THEN (${dataSource.metadata}->>'sizeBytes')::bigint ELSE 0 END), 0)::float8`,
-      })
-      .from(dataSource)
-      .where(eq(dataSource.workspaceId, workspaceId)),
-    db
-      .select({
-        bytes: sql<number>`COALESCE(SUM(${messageAttachment.sizeBytes}), 0)::float8`,
-      })
-      .from(messageAttachment)
-      .where(eq(messageAttachment.workspaceId, workspaceId)),
-  ]);
+  const [[agentAgg], monthlyMessagesUsed, storageBytesUsed] = await Promise.all(
+    [
+      db
+        .select({ count: sql<number>`COUNT(*)::int` })
+        .from(agent)
+        .where(eq(agent.workspaceId, workspaceId)),
+      countMonthlyAgentMessages(workspaceId),
+      workspaceStorageBytes(workspaceId),
+    ],
+  );
 
   return {
     agentsCount: agentAgg?.count ?? 0,
     monthlyMessagesUsed,
-    storageBytesUsed:
-      (sourceStorageAgg?.bytes ?? 0) + (attachmentStorageAgg?.bytes ?? 0),
+    storageBytesUsed,
   };
 }
 

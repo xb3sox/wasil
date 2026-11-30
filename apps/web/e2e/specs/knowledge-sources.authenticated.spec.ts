@@ -269,6 +269,13 @@ test("agent knowledge files: a failed processing step retries without uploading 
               ? "Unsupported content type: Invalid PDF signature"
               : null,
           },
+          job: {
+            id: `job-${processCalls}`,
+            status: failed ? "failed" : "completed",
+            error: failed
+              ? "Unsupported content type: Invalid PDF signature"
+              : null,
+          },
         }),
       });
       return;

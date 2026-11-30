@@ -15,6 +15,7 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import { isEmbeddingLive, resolveSourceEmbeddingModel } from "../ai/provider";
+import { workspaceStorageBytes } from "../billing/storage-usage";
 import {
   calculateEmbeddingCostUsd,
   isMeteredEmbedding,
@@ -108,7 +109,7 @@ function crawlFailureMessage(error: unknown): string {
  * metadata the UI shows (pages read, pages skipped, the site's title).
  */
 async function crawlSourceContent(
-  source: { metadata: Record<string, unknown> | null },
+  source: { workspaceId: string; metadata: Record<string, unknown> | null },
   signal: AbortSignal | undefined,
 ): Promise<{ buffer: Buffer; metadata: Record<string, unknown> }> {
   const seedUrl = String(source.metadata?.seedUrl);
@@ -133,11 +134,16 @@ async function crawlSourceContent(
     .join("\n\n---\n\n");
   const buffer = Buffer.from(markdown, "utf8");
 
-  // The request recorded how much storage was left; only growth counts.
-  const budget = metaNumber(source.metadata, "storageBudgetBytes");
-  const previous = metaNumber(source.metadata, "sizeBytes") ?? 0;
-  if (budget !== undefined && buffer.byteLength - previous > budget) {
-    throw new Error(CRAWL_FAILURE.storage);
+  // The request recorded the plan's storage limit; today's usage is read
+  // now, so readings queued together cannot each spend the same headroom.
+  // Usage already counts this source's previous size, so only growth counts.
+  const limit = metaNumber(source.metadata, "maxStorageBytes");
+  if (limit !== undefined) {
+    const used = await workspaceStorageBytes(source.workspaceId);
+    const previous = metaNumber(source.metadata, "sizeBytes") ?? 0;
+    if (used - previous + buffer.byteLength > limit) {
+      throw new Error(CRAWL_FAILURE.storage);
+    }
   }
 
   const firstPage = result.pages[0];

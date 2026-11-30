@@ -28,7 +28,6 @@ import { isEmbeddingLive } from "../ai/provider";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
   assertWorkspaceStorageQuota,
-  getWorkspaceQuotaUsage,
   resolveWorkspaceEntitlements,
 } from "../billing/entitlements";
 import { assertAgentInWorkspace } from "../chat/service";
@@ -129,15 +128,6 @@ async function lastFailureReasons(
     }
   }
   return lastErrors;
-}
-
-/** Storage the workspace has left, recorded for the worker's crawl check. */
-async function storageBudgetBytes(workspaceId: string): Promise<number> {
-  const [{ limits }, usage] = await Promise.all([
-    resolveWorkspaceEntitlements(workspaceId),
-    getWorkspaceQuotaUsage(workspaceId),
-  ]);
-  return Math.max(0, limits.maxStorageBytes - usage.storageBytesUsed);
 }
 
 /**
@@ -256,7 +246,10 @@ async function queueExistingSource(input: {
 
   // A website is read again, so its storage check needs today's headroom.
   const metadataPatch = isCrawlSource(source)
-    ? { storageBudgetBytes: await storageBudgetBytes(input.workspaceId) }
+    ? {
+        maxStorageBytes: (await resolveWorkspaceEntitlements(input.workspaceId))
+          .limits.maxStorageBytes,
+      }
     : undefined;
 
   const queued = await db.transaction(async (tx) => {
@@ -352,9 +345,38 @@ export const knowledgeRouter = new Hono()
         });
       }
 
-      const lastErrors = await lastFailureReasons(workspaceId, [source]);
+      const [lastErrors, [latestJob]] = await Promise.all([
+        lastFailureReasons(workspaceId, [source]),
+        db
+          .select({
+            id: ingestionJob.id,
+            status: ingestionJob.status,
+            errorMessage: ingestionJob.errorMessage,
+          })
+          .from(ingestionJob)
+          .where(
+            and(
+              eq(ingestionJob.workspaceId, workspaceId),
+              eq(ingestionJob.sourceId, source.id),
+            ),
+          )
+          .orderBy(desc(ingestionJob.createdAt))
+          .limit(1),
+      ]);
+      // The latest job tells a caller waiting on a queued run how it ended,
+      // even when a refreshed source stays "ready" throughout.
       return c.json({
         source: { ...source, lastError: lastErrors.get(source.id) ?? null },
+        job: latestJob
+          ? {
+              id: latestJob.id,
+              status: latestJob.status,
+              error:
+                latestJob.status === "failed"
+                  ? publicFailureReason(latestJob.errorMessage)
+                  : null,
+            }
+          : null,
       });
     },
   )
@@ -532,9 +554,23 @@ export const knowledgeRouter = new Hono()
       // site (and checks every page again) after this request has answered.
       const seed = await resolveCrawlSeed(body.url);
 
-      const [{ limits }, existingSources, budgetBytes] = await Promise.all([
-        resolveWorkspaceEntitlements(workspaceId),
-        db
+      const { limits } = await resolveWorkspaceEntitlements(workspaceId);
+      const crawlMetadata = {
+        seedUrl: seed.seedUrl,
+        origin: seed.origin,
+        maxDepth: body.maxDepth,
+        maxPages: Math.min(body.maxPages, limits.maxCrawlPages),
+        // The worker checks the reading against this limit and today's usage.
+        maxStorageBytes: limits.maxStorageBytes,
+      };
+
+      const queued = await db.transaction(async (tx) => {
+        // One source-adding request per agent at a time, so parallel requests
+        // cannot both pass the source limit or add the same site twice.
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-sources:${agentId}`}))`,
+        );
+        const existingSources = await tx
           .select({
             id: dataSource.id,
             seedUrl: sql<string | null>`${dataSource.metadata}->>'seedUrl'`,
@@ -545,33 +581,20 @@ export const knowledgeRouter = new Hono()
               eq(dataSource.workspaceId, workspaceId),
               eq(dataSource.agentId, agentId),
             ),
-          ),
-        storageBudgetBytes(workspaceId),
-      ]);
+          );
 
-      // Reading the same site again refreshes its source instead of adding a
-      // second copy (a failed reading stays listed until it is retried).
-      const existing = existingSources.find(
-        (source) => source.seedUrl === seed.seedUrl,
-      );
-      if (!existing && existingSources.length >= limits.maxSourcesPerAgent) {
-        throw new HttpException(HttpStatusCode.BAD_REQUEST, {
-          code: "knowledge.source_limit_reached",
-          message: `Maximum ${limits.maxSourcesPerAgent} sources per agent for current plan`,
-        });
-      }
-
-      const crawlMetadata = {
-        seedUrl: seed.seedUrl,
-        origin: seed.origin,
-        maxDepth: body.maxDepth,
-        maxPages: Math.min(body.maxPages, limits.maxCrawlPages),
-        storageBudgetBytes: budgetBytes,
-      };
-
-      const queued = await db.transaction(async (tx) => {
-        let sourceId = existing?.id;
+        // Reading the same site again refreshes its source instead of adding
+        // a second copy (a failed reading stays listed until it is retried).
+        let sourceId = existingSources.find(
+          (source) => source.seedUrl === seed.seedUrl,
+        )?.id;
         if (!sourceId) {
+          if (existingSources.length >= limits.maxSourcesPerAgent) {
+            throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+              code: "knowledge.source_limit_reached",
+              message: `Maximum ${limits.maxSourcesPerAgent} sources per agent for current plan`,
+            });
+          }
           sourceId = generateId();
           await tx.insert(dataSource).values({
             id: sourceId,
