@@ -152,15 +152,16 @@ function localParts(at: Date, timeZone: string) {
 
 // Relative days the visitor may name, longest phrases first (normalised).
 const RELATIVE_DAYS: Array<[RegExp, number]> = [
-  [/ (day after tomorrow|بعد بكره|بعد بكرا|بعد غد|بعد الغد) /, 2],
-  [/ (tomorrow|بكره|بكرا|باكر|غدا) /, 1],
-  [/ (today|tonight|اليوم|الليله) /, 0],
+  [/(?<= )(day after tomorrow|بعد بكره|بعد بكرا|بعد غد|بعد الغد)(?= )/g, 2],
+  [/(?<= )(tomorrow|بكره|بكرا|باكر|غدا)(?= )/g, 1],
+  [/(?<= )(today|tonight|اليوم|الليله)(?= )/g, 0],
 ];
 
 /**
- * The model's ISO time contradicts what the visitor wrote: a relative day
- * ("tomorrow", "بكرة", "today") that is not the ISO's local date, or a
- * single English clock time ("5pm", "9:30 am") that is not its local time.
+ * The model's ISO time contradicts what the visitor wrote: the one relative
+ * day the visitor named ("tomorrow", "بكرة", "today") is not the ISO's local
+ * date, or the one English clock time ("5pm", "9:30 am") is not its local
+ * time. A message naming several days or times is not checked.
  */
 function contradictsVisitor(
   at: Date,
@@ -169,9 +170,15 @@ function contradictsVisitor(
   timeZone: string,
 ): boolean {
   const iso = localParts(at, timeZone);
-  const text = ` ${normalizeForMatch(message)} `;
-  const relative = RELATIVE_DAYS.find(([re]) => re.test(text));
-  if (relative && iso.day - localParts(now, timeZone).day !== relative[1]) {
+  let text = ` ${normalizeForMatch(message)} `;
+  const named = new Set<number>();
+  for (const [re, offset] of RELATIVE_DAYS) {
+    // Longest phrases first: "day after tomorrow" is not also "tomorrow".
+    if (text.search(re) >= 0) named.add(offset);
+    text = text.replace(re, "_");
+  }
+  const [day] = [...named];
+  if (named.size === 1 && iso.day - localParts(now, timeZone).day !== day) {
     return true;
   }
   const clocks = [
@@ -192,9 +199,10 @@ function contradictsVisitor(
  * it mirrors `leadFieldsFromVisitor`: the model may only pass on what the
  * visitor (or the business) actually said.
  *
- * - `requestedTimeText`: the model's words are kept only when they occur in
- *   the visitor's recent messages (`visitorText`, the same window the lead
- *   check uses; case, digits and Arabic letter variants are normalised).
+ * - `requestedTimeText`: the model's words are kept only when they occur
+ *   within one line of the visitor's recent messages (`visitorText`, the
+ *   same window the lead check uses; case, digits and Arabic letter
+ *   variants are normalised).
  *   Otherwise, or when the model sent none, the visitor's latest message
  *   (trimmed, max 200 chars) is stored instead, so staff read the visitor's
  *   own request, never a paraphrase or a copied example.
@@ -208,9 +216,10 @@ function contradictsVisitor(
  * - `requestedAt`: kept only when it is after `now` (the workspace clock the
  *   prompt was given) and at most 12 calendar months ahead; otherwise null,
  *   with the free text kept. It is also null when it contradicts the
- *   visitor's latest message (a named relative day such as "tomorrow" /
- *   "بكرة" / "today" on another local date, or a single English clock time
- *   such as "5pm" at another hour); then the model's reading of the time is
+ *   visitor's latest message (the one relative day it names, such as
+ *   "tomorrow" / "بكرة" / "today", on another local date, or the one English
+ *   clock time, such as "5pm", at another hour; a message naming several is
+ *   not checked); then the model's reading of the time is
  *   not trusted at all and the time text is the visitor's latest message.
  *   Staff confirm every request either way.
  * - Any prompt example value or `<placeholder>` in any field is rejected.
@@ -227,10 +236,16 @@ export function appointmentFromVisitor(
   },
 ): AppointmentDirective {
   const latest = context.latestVisitorMessage.trim().slice(0, 200) || undefined;
-  const visitor = normalizeForMatch(context.visitorText);
+  // Within ONE visitor message line: never stitched across messages.
+  const visitorLines = context.visitorText
+    .split("\n")
+    .map((line) => ` ${normalizeForMatch(line)} `);
   const occursInVisitorText = (value: string) => {
     const needle = normalizeForMatch(value);
-    return needle.length > 0 && ` ${visitor} `.includes(` ${needle} `);
+    return (
+      needle.length > 0 &&
+      visitorLines.some((line) => line.includes(` ${needle} `))
+    );
   };
 
   const modelText = appt.requestedTimeText;

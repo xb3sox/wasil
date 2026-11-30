@@ -149,9 +149,10 @@ export function createDirectiveStreamTransform(
           return;
         }
         if (part.type === "text-end") {
-          // A text part ends its line: the stored text (parsed from `raw`)
-          // must not let a directive swallow the next part the stream shows.
-          if (raw && !raw.endsWith("\n")) {
+          // The stream ends a directive (or held "[[") at a part boundary;
+          // the raw text the stored message is parsed from must too, or a
+          // directive would swallow the next part the stream shows.
+          if (scrubber.pending() && !raw.endsWith("\n")) {
             raw += "\n";
             onRawText(raw);
           }

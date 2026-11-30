@@ -201,6 +201,22 @@ describe("Issue #201: appointment grounding", () => {
       iso("2026-12-03T17:00:00+03:00", "ابي موعد بعد بكرة العصر"),
     ).not.toBeNull();
     expect(iso("2026-12-01T18:00:00+03:00", "اليوم الساعة ٦")).not.toBeNull();
+    // Several days named: not checked, so the visitor's actual choice stays.
+    expect(
+      iso(
+        "2026-12-01T17:00:00+03:00",
+        "Tomorrow won't work. Can I come today at 5pm?",
+      ),
+    ).toEqual(new Date("2026-12-01T14:00:00Z"));
+  });
+
+  it("never stitches the time text across separate visitor messages", () => {
+    expect(
+      ground(
+        "[[APPT]] cleaning | | tomorrow at 5pm",
+        "book a cleaning for tomorrow\nat 5pm",
+      ).requestedTimeText,
+    ).toBe("at 5pm");
   });
 
   it("never stitches a service across lines (adjacent sources)", () => {
@@ -327,6 +343,15 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
     ]);
     expect(run.text).toBe("Thanks Sara!");
     expect(run.stored).toBe(run.text);
+
+    // Two readable parts: stored exactly as streamed (no inserted newline).
+    const plain = await streamThrough([
+      ...textPart("a", "Thank"),
+      ...textPart("b", " you"),
+      ...end,
+    ]);
+    expect(plain.text).toBe("Thank you");
+    expect(plain.stored).toBe("Thank you");
 
     const blank = await streamThrough([
       ...textPart("a", "[[LEAD]] Sara"),
