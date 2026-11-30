@@ -29,6 +29,7 @@ import { ConnectSheet } from "./connect-sheet";
 import { ModeBadge, StatusBadge } from "./connection-badges";
 import { ConnectionSheet } from "./connection-sheet";
 import { SimulatorPanel } from "./simulator-panel";
+import { StuckSendsPanel } from "./stuck-sends-panel";
 
 import type { Connection } from "../lib/api";
 
@@ -213,6 +214,14 @@ function Channels({
           )}
         </CardContent>
       </Card>
+
+      {canManage && connections.length > 0 ? (
+        <StuckSendsPanel
+          organizationId={organizationId}
+          organizationSlug={organizationSlug}
+          connections={connections}
+        />
+      ) : null}
 
       {canManage && query.data?.simulatorEnabled ? (
         <SimulatorPanel

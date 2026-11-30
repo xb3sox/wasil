@@ -27,6 +27,7 @@ import {
   hashVerifyToken,
   simulateInboundMessage,
 } from "./service";
+import { listStuckWhatsAppSends } from "./stuck-sends";
 import {
   createTemplate,
   createTemplateSchema,
@@ -473,6 +474,12 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
       );
       return c.json({ success: true });
     },
+  )
+  // Sends that did not complete; replayed through the inbox retry endpoint.
+  .get("/stuck-sends", adminOnly, async (c) =>
+    c.json({
+      sends: await listStuckWhatsAppSends(c.req.param("id") ?? ""),
+    }),
   )
   .post(
     "/simulate",

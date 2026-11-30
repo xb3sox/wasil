@@ -1316,6 +1316,27 @@
       "enabled": "Connection enabled. It shows Connected again once Meta verifies the webhook.",
       "noDelete": "Connections cannot be deleted yet. Disable one to stop it."
     },
+    "stuck": {
+      "title": "Failed or stuck WhatsApp sends",
+      "description": "WhatsApp replies from the last 7 days that failed or are still waiting. Send one again only when it is safe.",
+      "listLabel": "Failed or stuck WhatsApp sends",
+      "empty": "No failed or stuck WhatsApp replies right now. Replies from the last couple of minutes are not checked yet.",
+      "loadError": "Unable to load stuck WhatsApp messages.",
+      "via": "via",
+      "open": "Open conversation",
+      "state": {
+        "failed": "Failed",
+        "unconfirmed": "Not confirmed",
+        "retrying": "Retrying",
+        "awaitingConfirmation": "Waiting for WhatsApp",
+        "queued": "Queued"
+      },
+      "hint": {
+        "retrying": "WhatsApp refused it for now; it is sent again automatically.",
+        "awaitingConfirmation": "The send got no clear answer, so it may or may not have reached the customer. It is never sent again automatically; WhatsApp's status update settles it.",
+        "queued": "Waiting to be sent."
+      }
+    },
     "simulator": {
       "title": "WhatsApp simulator",
       "testTool": "Test tool",
