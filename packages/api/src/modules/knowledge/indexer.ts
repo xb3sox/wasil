@@ -14,8 +14,11 @@ import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
-import { env } from "../../env";
-import { calculateEmbeddingCostUsd } from "../chat/model-gateway";
+import { isEmbeddingLive, resolveSourceEmbeddingModel } from "../ai/provider";
+import {
+  calculateEmbeddingCostUsd,
+  isMeteredEmbedding,
+} from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { createUnpdfDocumentParser } from "./parser";
@@ -182,8 +185,8 @@ export async function processSourceIngestion(
     });
 
     const expectedModel = !deps.embedder
-      ? env.OPENAI_API_KEY
-        ? source.embeddingModel || "text-embedding-3-small"
+      ? isEmbeddingLive()
+        ? resolveSourceEmbeddingModel(source.embeddingModel)
         : "deterministic-test-1536"
       : source.embeddingModel;
 
@@ -341,8 +344,11 @@ export async function processSourceIngestion(
       const batchOutput = await embedder.generateEmbeddings({
         workspaceId,
         texts: batchTexts,
-        ...(env.OPENAI_API_KEY && source.embeddingModel
-          ? { model: source.embeddingModel, dimensions: expectedDims }
+        ...(isEmbeddingLive() && source.embeddingModel
+          ? {
+              model: resolveSourceEmbeddingModel(source.embeddingModel),
+              dimensions: expectedDims,
+            }
           : { dimensions: expectedDims }),
       });
       if (batchOutput.embeddings.length !== batchTexts.length) {
@@ -427,7 +433,7 @@ export async function processSourceIngestion(
         embeddingModelName,
         totalTokens,
       );
-      if (embeddingCostUsd > 0) {
+      if (isMeteredEmbedding(embeddingModelName, totalTokens)) {
         await tx.insert(aiCostEvent).values({
           workspaceId,
           agentId: source.agentId,

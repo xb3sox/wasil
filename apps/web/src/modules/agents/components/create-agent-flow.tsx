@@ -771,14 +771,28 @@ function PreviewStep({
         </Alert>
       ) : (
         <>
-          {agent.modelConfigured === false && (
-            <Alert>
+          {agent.modelMode === "unconfigured" ? (
+            <Alert variant="destructive">
               <Icons.Info />
-              <AlertTitle>{t("agents.create.preview.offlineTitle")}</AlertTitle>
+              <AlertTitle>
+                {t("agents.create.preview.notConfiguredTitle")}
+              </AlertTitle>
               <AlertDescription>
-                {t("agents.create.preview.offlineBody")}
+                {t("agents.create.preview.notConfiguredBody")}
               </AlertDescription>
             </Alert>
+          ) : (
+            agent.modelConfigured === false && (
+              <Alert>
+                <Icons.Info />
+                <AlertTitle>
+                  {t("agents.create.preview.offlineTitle")}
+                </AlertTitle>
+                <AlertDescription>
+                  {t("agents.create.preview.offlineBody")}
+                </AlertDescription>
+              </Alert>
+            )
           )}
           <PlaygroundView
             key={`${orgId}:${agent.agent.id}`}

@@ -1,8 +1,13 @@
-import { openai } from "@ai-sdk/openai";
 import { embedMany } from "ai";
 import { createHash } from "node:crypto";
 
-import { env } from "../../env";
+import {
+  aiConfig,
+  isEmbeddingLive,
+  resolveEmbeddingModel,
+  STORED_EMBEDDING_DIMENSIONS,
+  supportsDimensionsOption,
+} from "../ai/provider";
 import {
   assertWorkspaceId,
   EmbeddingProviderError,
@@ -15,13 +20,13 @@ import type {
   GenerateEmbeddingOutput,
   IEmbeddingProvider,
 } from "../core/contracts";
+import type { EmbeddingModel } from "ai";
 
-const DEFAULT_MODEL = "text-embedding-3-small";
-const DEFAULT_DIMENSIONS = 1536;
+const DEFAULT_DIMENSIONS = STORED_EMBEDDING_DIMENSIONS;
 const EMBED_TIMEOUT_MS = 10_000;
 
 export type OpenAIEmbedManyFn = (options: {
-  model: ReturnType<typeof openai.embedding>;
+  model: EmbeddingModel;
   values: string[];
   providerOptions?: { openai: { dimensions: number } };
   abortSignal?: AbortSignal;
@@ -31,7 +36,7 @@ export type OpenAIEmbedManyFn = (options: {
 }>;
 
 export function createOpenAIEmbeddingProvider(
-  modelName = DEFAULT_MODEL,
+  modelName = aiConfig.embeddingModel,
   dimensions = DEFAULT_DIMENSIONS,
   deps: { embedManyFn?: OpenAIEmbedManyFn } = {},
 ): IEmbeddingProvider {
@@ -53,11 +58,13 @@ export function createOpenAIEmbeddingProvider(
 
       const model = parsed.model ?? modelName;
       const targetDimensions = parsed.dimensions ?? dimensions;
-      const includeDimensionsOption = model !== "text-embedding-ada-002";
+      // OpenAI-compatible servers reject or ignore `dimensions`; the vector
+      // length check below is what guarantees the stored size.
+      const includeDimensionsOption = supportsDimensionsOption(model);
 
       try {
         const result = await embedManyImpl({
-          model: openai.embedding(model),
+          model: resolveEmbeddingModel(model),
           values: parsed.texts,
           ...(includeDimensionsOption
             ? { providerOptions: { openai: { dimensions: targetDimensions } } }
@@ -177,9 +184,25 @@ export function createDeterministicEmbeddingProvider(
   };
 }
 
+/** Production without an embedding provider: fail loudly, never fake vectors. */
+export function createUnconfiguredEmbeddingProvider(): IEmbeddingProvider {
+  return {
+    getDimensions: () => DEFAULT_DIMENSIONS,
+    generateEmbeddings: () =>
+      Promise.reject(
+        new EmbeddingProviderError(
+          "No embedding provider is configured: set OPENAI_API_KEY (and AI_EMBEDDING_MODEL), or AI_EMBEDDING_PROVIDER=offline for lexical embeddings.",
+        ),
+      ),
+  };
+}
+
 export function createDefaultEmbeddingProvider(): IEmbeddingProvider {
-  if (env.OPENAI_API_KEY) {
+  if (isEmbeddingLive()) {
     return createOpenAIEmbeddingProvider();
+  }
+  if (aiConfig.embeddingProvider === "unconfigured") {
+    return createUnconfiguredEmbeddingProvider();
   }
   return createDeterministicEmbeddingProvider();
 }

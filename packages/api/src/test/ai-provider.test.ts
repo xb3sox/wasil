@@ -1,0 +1,491 @@
+import { generateText } from "ai";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { NodeEnv } from "@workspace/shared/constants";
+
+import {
+  OPENAI_DEFAULT_BASE_URL,
+  resolveAiConfig,
+  resolveChatModel,
+  resolveEmbeddingModel,
+  resolveLanguageModel,
+  resolveSourceEmbeddingModel,
+  validateAiConfig,
+} from "../modules/ai/provider";
+import {
+  calculateEmbeddingCostUsd,
+  calculateModelCostUsd,
+  isMeteredEmbedding,
+  isPricedModel,
+} from "../modules/chat/model-gateway";
+import { EmbeddingProviderError } from "../modules/core/contracts";
+import { createOpenAIEmbeddingProvider } from "../modules/knowledge/embeddings";
+
+const WORKSPACE_ID = "org_ai_provider_test";
+
+/** Records each provider request; answers 500 so no real call is needed. */
+function capture() {
+  const urls: string[] = [];
+  const headers: string[] = [];
+  const fetchSpy = vi.fn<typeof fetch>((input, init) => {
+    urls.push(String(input instanceof Request ? input.url : input));
+    headers.push(new Headers(init?.headers).get("authorization") ?? "");
+    return Promise.resolve(new Response("{}", { status: 500 }));
+  });
+  return { urls, headers, fetch: fetchSpy };
+}
+
+/** Imports a module graph fresh against the given env values. */
+async function loadWithEnv<T>(
+  path: string,
+  values: Record<string, unknown>,
+): Promise<T> {
+  vi.resetModules();
+  vi.doMock("../env", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../env")>();
+    return {
+      env: {
+        ...actual.env,
+        // Only the values under test decide the provider.
+        OPENAI_API_KEY: undefined,
+        AI_BASE_URL: undefined,
+        AI_CHAT_PROVIDER: undefined,
+        AI_CHAT_MODEL: undefined,
+        AI_UTILITY_MODEL: undefined,
+        AI_EMBEDDING_PROVIDER: undefined,
+        AI_EMBEDDING_MODEL: undefined,
+        AI_EMBEDDING_DIMENSIONS: undefined,
+        TRUSTED_PROXY_PROVIDER: "none",
+        ...values,
+      },
+    };
+  });
+  return (await import(path)) as T;
+}
+
+describe("resolveAiConfig", () => {
+  it("defaults to OpenAI names and the offline path without a key outside production", () => {
+    const config = resolveAiConfig({ NODE_ENV: NodeEnv.DEVELOPMENT });
+    expect(config).toMatchObject({
+      baseURL: OPENAI_DEFAULT_BASE_URL,
+      compatibleEndpoint: false,
+      chatProvider: "offline",
+      chatModel: "gpt-4o-mini",
+      utilityModel: "gpt-4o-mini",
+      embeddingProvider: "offline",
+      embeddingModel: "text-embedding-3-small",
+      embeddingDimensions: 1536,
+    });
+    expect(validateAiConfig(config)).toEqual([]);
+  });
+
+  it("goes live for both with a key, and never falls back silently in production", () => {
+    expect(
+      resolveAiConfig({ NODE_ENV: NodeEnv.TEST, OPENAI_API_KEY: "sk-test" }),
+    ).toMatchObject({ chatProvider: "openai", embeddingProvider: "openai" });
+    expect(resolveAiConfig({ NODE_ENV: NodeEnv.PRODUCTION })).toMatchObject({
+      chatProvider: "unconfigured",
+      embeddingProvider: "unconfigured",
+    });
+  });
+
+  it("honours explicit providers, a compatible base URL and separate models", () => {
+    const config = resolveAiConfig({
+      NODE_ENV: NodeEnv.PRODUCTION,
+      OPENAI_API_KEY: "ollama",
+      AI_BASE_URL: "http://localhost:11434/v1/",
+      AI_CHAT_MODEL: "qwen3:4b",
+      AI_UTILITY_MODEL: "qwen2.5:3b",
+      AI_EMBEDDING_PROVIDER: "offline",
+      AI_EMBEDDING_DIMENSIONS: "1536",
+    });
+    expect(config).toMatchObject({
+      baseURL: "http://localhost:11434/v1",
+      compatibleEndpoint: true,
+      chatProvider: "openai",
+      chatModel: "qwen3:4b",
+      utilityModel: "qwen2.5:3b",
+      embeddingProvider: "offline",
+      embeddingDimensions: 1536,
+    });
+    expect(validateAiConfig(config)).toEqual([]);
+    // Explicit offline in production is allowed: the operator declared it.
+    expect(
+      resolveAiConfig({
+        NODE_ENV: NodeEnv.PRODUCTION,
+        AI_CHAT_PROVIDER: "offline",
+      }).chatProvider,
+    ).toBe("offline");
+  });
+
+  it("rejects a stored-dimension mismatch and a live provider without a key", () => {
+    const mismatch = validateAiConfig(
+      resolveAiConfig({
+        OPENAI_API_KEY: "k",
+        AI_EMBEDDING_MODEL: "qwen3-embedding:0.6b",
+        AI_EMBEDDING_DIMENSIONS: 1024,
+      }),
+    );
+    expect(mismatch).toHaveLength(1);
+    expect(mismatch[0]).toMatch(/AI_EMBEDDING_DIMENSIONS=1024.*vector\(1536\)/);
+
+    expect(
+      validateAiConfig(
+        resolveAiConfig({
+          AI_CHAT_PROVIDER: "openai",
+          AI_EMBEDDING_PROVIDER: "openai",
+        }),
+      ),
+    ).toEqual([
+      expect.stringMatching(/AI_CHAT_PROVIDER=openai needs OPENAI_API_KEY/),
+      expect.stringMatching(
+        /AI_EMBEDDING_PROVIDER=openai needs OPENAI_API_KEY/,
+      ),
+    ]);
+  });
+
+  it("keeps migrated OpenAI embedding models only on api.openai.com", () => {
+    const openai = resolveAiConfig({ OPENAI_API_KEY: "k" });
+    const local = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_BASE_URL: "http://localhost:11434/v1",
+      AI_EMBEDDING_MODEL: "local-1536",
+    });
+    expect(resolveSourceEmbeddingModel("text-embedding-3-large", openai)).toBe(
+      "text-embedding-3-large",
+    );
+    expect(resolveSourceEmbeddingModel("text-embedding-3-small", local)).toBe(
+      "local-1536",
+    );
+    expect(resolveSourceEmbeddingModel("text-embedding-3-large", local)).toBe(
+      "local-1536",
+    );
+    expect(resolveSourceEmbeddingModel(null, openai)).toBe(
+      "text-embedding-3-small",
+    );
+  });
+});
+
+describe("resolveChatModel", () => {
+  it("keeps a stored OpenAI model on OpenAI until a platform model is pinned", () => {
+    const openai = resolveAiConfig({ OPENAI_API_KEY: "k" });
+    expect(resolveChatModel("gpt-4o", openai)).toBe("gpt-4o");
+    expect(resolveChatModel(undefined, openai)).toBe("gpt-4o-mini");
+    const pinned = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_CHAT_MODEL: "gpt-4.1-nano",
+    });
+    expect(resolveChatModel("gpt-4o", pinned)).toBe("gpt-4.1-nano");
+    // A stored OpenAI name means nothing to another endpoint.
+    const local = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_BASE_URL: "http://localhost:11434/v1",
+    });
+    expect(resolveChatModel("gpt-4o-mini", local)).toBe("gpt-4o-mini");
+    const localPinned = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_BASE_URL: "http://localhost:11434/v1",
+      AI_CHAT_MODEL: "qwen3:4b",
+    });
+    expect(resolveChatModel("gpt-4o", localPinned)).toBe("qwen3:4b");
+  });
+});
+
+describe("provider factory requests", () => {
+  it("sends chat to Chat Completions at a compatible base URL with the key", async () => {
+    const spy = capture();
+    const config = resolveAiConfig({
+      OPENAI_API_KEY: "local-key",
+      AI_BASE_URL: "http://localhost:11434/v1",
+    });
+    await expect(
+      generateText({
+        model: resolveLanguageModel("qwen3:4b", config, { fetch: spy.fetch }),
+        prompt: "hi",
+        maxRetries: 0,
+      }),
+    ).rejects.toBeInstanceOf(Error);
+    expect(spy.urls).toEqual(["http://localhost:11434/v1/chat/completions"]);
+    expect(spy.headers).toEqual(["Bearer local-key"]);
+  });
+
+  it("keeps the Responses API on OpenAI itself", async () => {
+    const spy = capture();
+    const config = resolveAiConfig({ OPENAI_API_KEY: "sk-test" });
+    await expect(
+      generateText({
+        model: resolveLanguageModel("gpt-4o-mini", config, {
+          fetch: spy.fetch,
+        }),
+        prompt: "hi",
+        maxRetries: 0,
+      }),
+    ).rejects.toBeInstanceOf(Error);
+    expect(spy.urls).toEqual([`${OPENAI_DEFAULT_BASE_URL}/responses`]);
+  });
+
+  it("sends embeddings to the configured base URL", async () => {
+    const spy = capture();
+    const config = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_BASE_URL: "https://gateway.example/v1",
+    });
+    const model = resolveEmbeddingModel("local-1536", config, {
+      fetch: spy.fetch,
+    });
+    if (typeof model === "string") throw new Error("expected a model object");
+    await expect(
+      model.doEmbed({ values: ["hello"], abortSignal: undefined }),
+    ).rejects.toBeInstanceOf(Error);
+    expect(spy.urls).toEqual(["https://gateway.example/v1/embeddings"]);
+  });
+});
+
+describe("embedding dimension safety", () => {
+  it("never stores a wrong-sized vector and sends `dimensions` only to text-embedding-3", async () => {
+    const calls: Array<{ providerOptions?: unknown }> = [];
+    const provider = createOpenAIEmbeddingProvider("local-model", 1536, {
+      embedManyFn: (options) => {
+        calls.push({ providerOptions: options.providerOptions });
+        return Promise.resolve({ embeddings: [[0.1, 0.2, 0.3]] });
+      },
+    });
+    await expect(
+      provider.generateEmbeddings({
+        workspaceId: WORKSPACE_ID,
+        texts: ["hello"],
+      }),
+    ).rejects.toThrow(EmbeddingProviderError);
+    expect(calls).toEqual([{ providerOptions: undefined }]);
+  });
+});
+
+describe("unknown-model metering", () => {
+  it("records unknown models at cost 0 instead of guessing a price", () => {
+    expect(isPricedModel("qwen3:4b-instruct-2507-q4_K_M")).toBe(false);
+    expect(
+      calculateModelCostUsd("qwen3:4b-instruct-2507-q4_K_M", 1000, 500),
+    ).toBe(0);
+    expect(isPricedModel("constructor")).toBe(false);
+    expect(calculateModelCostUsd("constructor", 10, 10)).toBe(0);
+    expect(calculateEmbeddingCostUsd("toString", 10)).toBe(0);
+    expect(isPricedModel("gpt-4o-mini")).toBe(true);
+    expect(calculateModelCostUsd("gpt-4o-mini", 1000, 500)).toBe(0.00045);
+    // Embeddings: live usage is always recorded, unknown models at cost 0.
+    expect(calculateEmbeddingCostUsd("qwen3-embedding:0.6b", 1000)).toBe(0);
+    expect(isMeteredEmbedding("qwen3-embedding:0.6b", 1000)).toBe(true);
+    expect(isMeteredEmbedding("deterministic-test-1536", 1000)).toBe(false);
+    expect(isMeteredEmbedding("deterministic-gateway-model", 1000)).toBe(true);
+    expect(calculateEmbeddingCostUsd("text-embedding-3-small", 1_000_000)).toBe(
+      0.02,
+    );
+  });
+});
+
+describe("startup and production behaviour", () => {
+  afterEach(() => {
+    vi.doUnmock("../env");
+    vi.resetModules();
+  });
+
+  it("refuses to start with an embedding model of another dimension", async () => {
+    await expect(
+      loadWithEnv("../modules/ai/provider", {
+        NODE_ENV: NodeEnv.PRODUCTION,
+        OPENAI_API_KEY: "k",
+        AI_EMBEDDING_MODEL: "qwen3-embedding:0.6b",
+        AI_EMBEDDING_DIMENSIONS: 1024,
+      }),
+    ).rejects.toThrow(/Invalid AI provider configuration[\s\S]*vector\(1536\)/);
+  });
+
+  it("answers a translated 503 instead of a canned reply in production without a provider", async () => {
+    const gateway = await loadWithEnv<
+      typeof import("../modules/chat/model-gateway")
+    >("../modules/chat/model-gateway", { NODE_ENV: NodeEnv.PRODUCTION });
+    let thrown: unknown;
+    try {
+      gateway.createDefaultModelGateway();
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toMatchObject({
+      status: 503,
+      code: "common:error.assistantNotConfigured",
+    });
+
+    const embeddings = await import("../modules/knowledge/embeddings");
+    await expect(
+      embeddings.createDefaultEmbeddingProvider().generateEmbeddings({
+        workspaceId: WORKSPACE_ID,
+        texts: ["hello"],
+      }),
+    ).rejects.toThrow(/No embedding provider is configured/);
+  });
+
+  it("refuses AI turns without storing them, but still lets handoff messages reach staff", async () => {
+    const service = await loadWithEnv<typeof import("../modules/chat/service")>(
+      "../modules/chat/service",
+      { NODE_ENV: NodeEnv.PRODUCTION },
+    );
+    const { db } = await import("@workspace/db/server");
+    const { and, eq } = await import("@workspace/db");
+    const { agent, conversation, message, organization } =
+      await import("@workspace/db/schema");
+    const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
+    const orgId = `org_ainc_${run}`;
+    const agentId = `agt_ainc_${run}`;
+    await db.insert(organization).values({
+      id: orgId,
+      name: `AI not configured ${run}`,
+      slug: `ai-nc-${run}`,
+      createdAt: new Date(),
+    });
+    try {
+      await db.insert(agent).values({
+        id: agentId,
+        workspaceId: orgId,
+        name: "Unconfigured",
+        slug: `unconfigured-${run}`,
+        status: "active",
+      });
+      const [foundAgent] = await db
+        .select()
+        .from(agent)
+        .where(eq(agent.id, agentId));
+      if (!foundAgent) throw new Error("agent not seeded");
+      const turn = (conversationId?: string) =>
+        service.executeGroundedChatTurn({
+          foundAgent,
+          workspaceId: orgId,
+          visitorId: "vis_ainc",
+          channel: "playground",
+          conversationId,
+          messages: [{ role: "user", content: "hello" }],
+        });
+      const notConfigured = {
+        status: 503,
+        code: "common:error.assistantNotConfigured",
+      };
+
+      // New conversation: nothing is created.
+      await expect(turn()).rejects.toMatchObject(notConfigured);
+      const created = await db
+        .select({ id: conversation.id })
+        .from(conversation)
+        .where(eq(conversation.agentId, agentId));
+      expect(created).toHaveLength(0);
+
+      // Active (AI) conversation: refused before the visitor message is stored.
+      const activeId = `conv_ainc_a_${run}`;
+      const waitingId = `conv_ainc_w_${run}`;
+      await db.insert(conversation).values([
+        {
+          id: activeId,
+          workspaceId: orgId,
+          agentId,
+          visitorId: "vis_ainc",
+          channel: "playground",
+          status: "active",
+        },
+        {
+          id: waitingId,
+          workspaceId: orgId,
+          agentId,
+          visitorId: "vis_ainc",
+          channel: "playground",
+          status: "waiting",
+        },
+      ]);
+      await expect(turn(activeId)).rejects.toMatchObject(notConfigured);
+
+      // Waiting for a teammate: the message is stored for staff, no AI work.
+      const res = await turn(waitingId);
+      expect(res.status).toBe(200);
+      await res.text();
+      const stored = await db
+        .select({ conversationId: message.conversationId })
+        .from(message)
+        .where(
+          and(eq(message.senderType, "visitor"), eq(message.content, "hello")),
+        );
+      const mine = stored.map((m) => m.conversationId);
+      expect(mine).toContain(waitingId);
+      expect(mine).not.toContain(activeId);
+    } finally {
+      await db.delete(organization).where(eq(organization.id, orgId));
+    }
+  }, 60_000);
+
+  it("rejects an embedding migration that retrieval would not query with", async () => {
+    const migration = await loadWithEnv<
+      typeof import("../modules/knowledge/embedding-migration")
+    >("../modules/knowledge/embedding-migration", {
+      NODE_ENV: NodeEnv.PRODUCTION,
+      OPENAI_API_KEY: "k",
+      AI_BASE_URL: "http://localhost:11434/v1",
+      AI_EMBEDDING_MODEL: "local-1536",
+    });
+    await expect(
+      migration.migrateAgentEmbeddings({
+        workspaceId: WORKSPACE_ID,
+        agentId: "agt_x",
+        targetModel: "text-embedding-3-large",
+        targetDimensions: 1536,
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: "knowledge.unsupported_embedding_model",
+    });
+
+    // The configured model is a valid target (no sources: nothing to do).
+    const { createDeterministicEmbeddingProvider } =
+      await import("../modules/knowledge/embeddings");
+    const { db } = await import("@workspace/db/server");
+    const { eq } = await import("@workspace/db");
+    const { organization } = await import("@workspace/db/schema");
+    const orgId = `org_aimig_${Date.now().toString(36)}`;
+    await db.insert(organization).values({
+      id: orgId,
+      name: `AI migration ${orgId}`,
+      slug: orgId.replaceAll("_", "-"),
+      createdAt: new Date(),
+    });
+    try {
+      await expect(
+        migration.migrateAgentEmbeddings(
+          {
+            workspaceId: orgId,
+            agentId: "agt_none",
+            targetModel: "local-1536",
+            targetDimensions: 1536,
+          },
+          { embedder: createDeterministicEmbeddingProvider() },
+        ),
+      ).resolves.toMatchObject({
+        migratedChunks: 0,
+        targetModel: "local-1536",
+      });
+    } finally {
+      await db.delete(organization).where(eq(organization.id, orgId));
+    }
+  }, 60_000);
+
+  it("keeps the deterministic gateway in development without a key", async () => {
+    const gateway = await loadWithEnv<
+      typeof import("../modules/chat/model-gateway")
+    >("../modules/chat/model-gateway", { NODE_ENV: NodeEnv.DEVELOPMENT });
+    const stream = await gateway.createDefaultModelGateway().streamText({
+      workspaceId: WORKSPACE_ID,
+      agentId: "agt_x",
+      model: "gpt-4o-mini",
+      temperature: 0.2,
+      maxTokens: 100,
+      systemInstructions: "none",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    let text = "";
+    for await (const delta of stream.textStream) text += delta;
+    expect(text).toBe("I could not verify that from the available sources.");
+  });
+});

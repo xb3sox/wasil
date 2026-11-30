@@ -11,6 +11,8 @@ export const flowAgentSchema = z.object({
   }),
   latestVersion: z.object({ systemPrompt: z.string() }).nullable(),
   modelConfigured: z.boolean().optional(),
+  /** "unconfigured": production without a provider, chat answers 503. */
+  modelMode: z.enum(["openai", "offline", "unconfigured"]).optional(),
   /** Detected by the API from the agent's content; null when unclear. */
   language: z.enum(["ar", "en"]).nullable().optional(),
 });

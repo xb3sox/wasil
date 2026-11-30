@@ -733,7 +733,7 @@ function boot() {
           fail(
             res.status === 429
               ? "rate"
-              : res.status === 403 || res.status === 404
+              : res.status === 403 || res.status === 404 || res.status === 503
                 ? "unavailable"
                 : "generic",
             res.status !== 403,

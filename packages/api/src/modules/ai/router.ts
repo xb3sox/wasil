@@ -1,4 +1,3 @@
-import { openai } from "@ai-sdk/openai";
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
@@ -31,11 +30,16 @@ import {
 } from "../abuse/service";
 import { calculateModelCostUsd } from "../chat/model-gateway";
 import { incomingMessageSchema } from "../chat/service";
+import {
+  aiConfig,
+  assistantNotConfiguredError,
+  isChatLive,
+  resolveLanguageModel,
+} from "./provider";
 
 import type { RateLimitBucketSpec } from "../abuse/rate-limiter";
 import type { UIMessage } from "ai";
 
-const AI_CHAT_MODEL = "gpt-4.1-nano";
 const AI_CHAT_REQUESTS_PER_MINUTE = 20;
 
 const aiChatMessageSchema = incomingMessageSchema.extend({
@@ -163,8 +167,14 @@ export const aiRouter = new Hono().post(
       });
     }
 
+    // No offline stand-in here: without a live provider this route refuses.
+    if (!isChatLive()) {
+      throw assistantNotConfiguredError();
+    }
+    const modelName = aiConfig.utilityModel;
+
     const result = streamText({
-      model: openai.responses(AI_CHAT_MODEL),
+      model: resolveLanguageModel(modelName),
       messages: await convertToModelMessages(messages),
       abortSignal: c.req.raw.signal,
       onFinish: async ({ usage }) => {
@@ -174,7 +184,7 @@ export const aiRouter = new Hono().post(
           return;
         }
         const estimatedCostUsd = calculateModelCostUsd(
-          AI_CHAT_MODEL,
+          modelName,
           promptTokens,
           completionTokens,
         );
@@ -182,7 +192,7 @@ export const aiRouter = new Hono().post(
           await db.insert(aiCostEvent).values({
             workspaceId: activeOrganizationId,
             agentId: null,
-            model: AI_CHAT_MODEL,
+            model: modelName,
             promptTokens,
             completionTokens,
             estimatedCostUsd: estimatedCostUsd.toFixed(6),
@@ -191,7 +201,7 @@ export const aiRouter = new Hono().post(
           logger.warn(
             {
               workspaceId: activeOrganizationId,
-              model: AI_CHAT_MODEL,
+              model: modelName,
               error: error instanceof Error ? error.message : String(error),
             },
             "Failed to record /api/ai/chat cost event",

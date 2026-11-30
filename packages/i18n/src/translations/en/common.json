@@ -262,6 +262,7 @@
     "resourceDoesNotExist": "The resource you are looking for does not exist.",
     "unauthorized": "You need to be logged in to access this feature!",
     "forbidden": "You don't have permission to access this feature!",
+    "assistantNotConfigured": "The assistant is not configured yet: no AI model is connected.",
     "file": {
       "image": "Please select an image file.",
       "size": "File size must be less than {{size}}.",

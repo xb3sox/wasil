@@ -4,8 +4,16 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
+import {
+  aiConfig,
+  isEmbeddingLive,
+  resolveSourceEmbeddingModel,
+} from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
-import { calculateEmbeddingCostUsd } from "../chat/model-gateway";
+import {
+  calculateEmbeddingCostUsd,
+  isMeteredEmbedding,
+} from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { DEFAULT_VECTOR_DIMENSIONS } from "./vector-store";
@@ -43,10 +51,26 @@ export async function migrateAgentEmbeddings(
   const start = Date.now();
   const workspaceId = assertWorkspaceId(input.workspaceId);
 
-  if (!SUPPORTED_EMBEDDING_MODELS.has(input.targetModel)) {
+  if (
+    !SUPPORTED_EMBEDDING_MODELS.has(input.targetModel) &&
+    input.targetModel !== aiConfig.embeddingModel
+  ) {
     throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
       code: "knowledge.unsupported_embedding_model",
       message: `Unsupported embedding model "${input.targetModel}"`,
+    });
+  }
+
+  // Retrieval queries with resolveSourceEmbeddingModel; a target it would
+  // not honour (any OpenAI name on a compatible endpoint, for example) would
+  // store vectors from one model and query them with another.
+  if (
+    isEmbeddingLive() &&
+    resolveSourceEmbeddingModel(input.targetModel) !== input.targetModel
+  ) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "knowledge.unsupported_embedding_model",
+      message: `Embedding model "${input.targetModel}" is not served by the configured provider`,
     });
   }
 
@@ -213,7 +237,7 @@ export async function migrateAgentEmbeddings(
       input.targetModel,
       totalTokensUsed,
     );
-    if (migrationCostUsd > 0) {
+    if (isMeteredEmbedding(input.targetModel, totalTokensUsed)) {
       await tx.insert(aiCostEvent).values({
         workspaceId,
         agentId: input.agentId,

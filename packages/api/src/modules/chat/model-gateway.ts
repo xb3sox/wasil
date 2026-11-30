@@ -1,4 +1,3 @@
-import { openai } from "@ai-sdk/openai";
 import {
   createUIMessageStream,
   createUIMessageStreamResponse,
@@ -6,7 +5,14 @@ import {
   streamText,
 } from "ai";
 
-import { env } from "../../env";
+import { logger } from "@workspace/shared/logger";
+
+import {
+  aiConfig,
+  assertChatConfigured,
+  isChatLive,
+  resolveLanguageModel,
+} from "../ai/provider";
 import {
   assertWorkspaceId,
   streamGenerationInputSchema,
@@ -31,19 +37,49 @@ const MODEL_PRICING_PER_1M: Record<
   "deterministic-test": { inputUsd: 0.15, outputUsd: 0.6 },
 };
 
+/** Whether a model has a known price; unknown models are metered at cost 0. */
+export function isPricedModel(model: string): boolean {
+  return Object.hasOwn(MODEL_PRICING_PER_1M, model);
+}
+
+const warnedUnpricedModels = new Set<string>();
+function warnUnpriced(model: string) {
+  if (warnedUnpricedModels.has(model)) return;
+  warnedUnpricedModels.add(model);
+  logger.warn(
+    { model },
+    "No price known for this model: usage is recorded with cost 0",
+  );
+}
+
+/** The model id the offline deterministic embedder reports. */
+export const OFFLINE_EMBEDDING_MODEL = "deterministic-test-1536";
+
+const EMBEDDING_PRICING_PER_1M: Record<string, number> = {
+  "text-embedding-3-small": 0.02,
+  "text-embedding-3-large": 0.13,
+  "text-embedding-ada-002": 0.1,
+};
+
+/** Live embedding usage is recorded (even at cost 0); offline usage is not. */
+export function isMeteredEmbedding(model: string, totalTokens: number) {
+  return model !== OFFLINE_EMBEDDING_MODEL && totalTokens > 0;
+}
+
 export function calculateEmbeddingCostUsd(
   model: string,
   totalTokens: number,
 ): number {
-  if (model.startsWith("deterministic-") || totalTokens <= 0) {
+  if (!isMeteredEmbedding(model, totalTokens)) {
     return 0;
   }
-  const per1M =
-    model === "text-embedding-3-large"
-      ? 0.13
-      : model === "text-embedding-ada-002"
-        ? 0.1
-        : 0.02;
+  const per1M = Object.hasOwn(EMBEDDING_PRICING_PER_1M, model)
+    ? EMBEDDING_PRICING_PER_1M[model]
+    : undefined;
+  if (per1M === undefined) {
+    warnUnpriced(model);
+    return 0;
+  }
   return Number(((totalTokens / 1_000_000) * per1M).toFixed(6));
 }
 
@@ -52,10 +88,14 @@ export function calculateModelCostUsd(
   promptTokens: number,
   completionTokens: number,
 ): number {
-  const pricing = MODEL_PRICING_PER_1M[model] ?? {
-    inputUsd: 0.15,
-    outputUsd: 0.6,
-  };
+  const pricing = isPricedModel(model)
+    ? MODEL_PRICING_PER_1M[model]
+    : undefined;
+  if (!pricing) {
+    // Tokens are still recorded by the caller; no price is guessed.
+    warnUnpriced(model);
+    return 0;
+  }
   const inputCost = (promptTokens / 1_000_000) * pricing.inputUsd;
   const outputCost = (completionTokens / 1_000_000) * pricing.outputUsd;
   return Number((inputCost + outputCost).toFixed(6));
@@ -102,7 +142,8 @@ export function createDirectiveStreamTransform(
 }
 
 export function createVercelModelGateway(
-  resolveModel: (modelName: string) => LanguageModel = (name) => openai(name),
+  resolveModel: (modelName: string) => LanguageModel = (name) =>
+    resolveLanguageModel(name),
 ): IModelGateway {
   const calculateCost: IModelGateway["calculateCost"] = (
     model,
@@ -314,16 +355,16 @@ export async function rewriteMultiTurnQuery(input: {
     .slice(-2)
     .map((m) => m.content);
 
-  if (!env.OPENAI_API_KEY) {
+  if (!isChatLive()) {
     // Offline/deterministic fallback: combine prior user turn context for pronoun resolution
     const prev = recentUserTurns[recentUserTurns.length - 1];
     return prev ? `${prev} ${input.latestQuery}` : input.latestQuery;
   }
 
   try {
-    const modelName = "gpt-4o-mini";
+    const modelName = aiConfig.utilityModel;
     const res = await generateText({
-      model: openai(modelName),
+      model: resolveLanguageModel(modelName),
       system:
         "Rewrite the follow-up user question into a standalone search query using the conversation context. Output only the rewritten query.",
       prompt: `Context:\n${input.history
@@ -352,8 +393,14 @@ export async function rewriteMultiTurnQuery(input: {
   }
 }
 
+/**
+ * The platform gateway: live when a provider is configured, the offline
+ * deterministic gateway in development/tests (or when declared), and a
+ * translated 503 in production without a provider.
+ */
 export function createDefaultModelGateway(): IModelGateway {
-  if (env.OPENAI_API_KEY) {
+  assertChatConfigured();
+  if (isChatLive()) {
     return createVercelModelGateway();
   }
   return createDeterministicModelGateway();

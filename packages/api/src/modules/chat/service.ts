@@ -27,6 +27,12 @@ import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
+import {
+  aiConfig,
+  assertChatConfigured,
+  assistantNotConfiguredError,
+  resolveChatModel,
+} from "../ai/provider";
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
 import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
@@ -55,6 +61,7 @@ import {
 import {
   createDefaultModelGateway,
   createStaticStreamResponse,
+  isPricedModel,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
 import { buildGroundedSystemPrompt, escapeXmlText } from "./prompt-builder";
@@ -892,7 +899,17 @@ export async function executeGroundedChatTurn(input: {
   // For an existing conversation the rejection is applied under the ingest
   // row lock, so a takeover that commits meanwhile still gets the message.
   let spendCapError: unknown = null;
-  if (aiExpected) {
+  // Production without a model provider: a translated 503 whenever the AI
+  // would answer, never a canned reply. Handoff conversations (waiting /
+  // human_handling) still store the visitor message for staff.
+  const providerError =
+    aiConfig.chatProvider === "unconfigured"
+      ? assistantNotConfiguredError()
+      : null;
+  if (aiExpected && providerError) {
+    if (!input.conversationId) throw providerError;
+    spendCapError = providerError;
+  } else if (aiExpected) {
     try {
       await assertWorkspaceSpendCap({
         workspaceId: input.workspaceId,
@@ -925,7 +942,9 @@ export async function executeGroundedChatTurn(input: {
 
   // Stores the message and decides, under the conversation row lock, whether
   // the AI answers (handoff state machine; reopens a closed conversation).
-  if (recorded?.aiAnswers && spendCapError) throw spendCapError;
+  if (recorded?.aiAnswers && (providerError ?? spendCapError)) {
+    throw providerError ?? spendCapError;
+  }
   const ingest =
     recorded ??
     (await recordVisitorMessage({
@@ -933,6 +952,8 @@ export async function executeGroundedChatTurn(input: {
       conversationId: convId,
       content: latestUserMessage.content,
       beforeAiTurn: () => {
+        // Under the row lock: also covers an AI resume since the pre-read.
+        if (providerError) throw providerError;
         if (spendCapError) throw spendCapError;
       },
     }));
@@ -980,6 +1001,7 @@ export async function executeGroundedChatTurn(input: {
   if (ingest.aiAnswers) {
     if (!aiExpected) {
       // Resumed between the pre-read and the locked decision.
+      assertChatConfigured();
       await assertWorkspaceSpendCap({
         workspaceId: input.workspaceId,
         agentId: input.foundAgent.id,
@@ -1300,7 +1322,7 @@ export async function executeGroundedChatTurn(input: {
     latestUserMessage.content,
   ].join("\n");
 
-  const modelName = activeVersion?.modelName ?? "gpt-4o-mini";
+  const modelName = resolveChatModel(activeVersion?.modelName);
   const gateway = createDefaultModelGateway();
   const visionSummaries = matchedAttachments
     .filter(
@@ -1462,6 +1484,8 @@ export async function executeGroundedChatTurn(input: {
           output: {
             citedIndices: cited,
             estimatedCostUsd,
+            // false: no price known, the cost event carries tokens at cost 0.
+            pricedModel: isPricedModel(modelName),
             ttftMs,
           },
           durationMs,

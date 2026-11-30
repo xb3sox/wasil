@@ -17,7 +17,16 @@ import type { Preset } from "envin/types";
 export const preset = {
   id: "api",
   server: {
-    OPENAI_API_KEY: z.string().optional(), // change it to your provider API key (e.g. ANTHROPIC_API_KEY if you use Anthropic)
+    // Model provider (any OpenAI-compatible API). Defaults and the startup
+    // checks live in modules/ai/provider.ts.
+    OPENAI_API_KEY: z.string().optional(),
+    AI_BASE_URL: z.string().url().optional(),
+    AI_CHAT_PROVIDER: z.enum(["openai", "offline"]).optional(),
+    AI_CHAT_MODEL: z.string().trim().min(1).optional(),
+    AI_UTILITY_MODEL: z.string().trim().min(1).optional(),
+    AI_EMBEDDING_PROVIDER: z.enum(["openai", "offline"]).optional(),
+    AI_EMBEDDING_MODEL: z.string().trim().min(1).optional(),
+    AI_EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().optional(),
     URL: z.string().url().optional(),
     CHATWOOT_WEBHOOK_SECRET: z.string().optional(),
     CHATWOOT_BASE_URL: z.string().url().optional(),

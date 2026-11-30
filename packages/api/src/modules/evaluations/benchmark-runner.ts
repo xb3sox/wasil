@@ -13,7 +13,7 @@ import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 import { generateId } from "@workspace/shared/utils";
 
-import { env } from "../../env";
+import { aiConfig, isChatLive } from "../ai/provider";
 import { createDefaultModelGateway } from "../chat/model-gateway";
 import { buildGroundedSystemPrompt } from "../chat/prompt-builder";
 import {
@@ -284,7 +284,7 @@ export async function runGoldenSetBenchmark(
         const stream = await gateway.streamText({
           workspaceId: orgId,
           agentId,
-          model: "gpt-4o-mini",
+          model: aiConfig.chatModel,
           temperature: 0.2,
           maxTokens: 300,
           systemInstructions: prompt,
@@ -431,7 +431,7 @@ export async function runGoldenSetBenchmark(
       datasetVersion: golden.version,
       commitSha,
       timestamp: new Date().toISOString(),
-      generationMode: env.OPENAI_API_KEY ? "live-openai" : "deterministic",
+      generationMode: isChatLive() ? "live-openai" : "deterministic",
       evaluatorMode: "heuristic-ragas",
       summary,
       fixtures,

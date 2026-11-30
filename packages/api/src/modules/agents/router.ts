@@ -21,7 +21,6 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
-import { env } from "../../env";
 import {
   enforceAuth,
   enforceVerifiedUserOnWrites,
@@ -34,6 +33,12 @@ import {
   assertWorkspaceSpendCap,
   enforceWorkspaceRateLimits,
 } from "../abuse/service";
+import {
+  aiConfig,
+  isChatLive,
+  isEmbeddingLive,
+  resolveChatModel,
+} from "../ai/provider";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
   assertWorkspaceAgentQuota,
@@ -488,7 +493,7 @@ export const agentsRouter = new Hono()
           const stream = await createDefaultModelGateway().streamText({
             workspaceId,
             agentId: createdAgent.id,
-            model: firstVersion.modelName,
+            model: resolveChatModel(firstVersion.modelName),
             temperature: firstVersion.temperature,
             maxTokens: firstVersion.maxTokens,
             systemInstructions: buildGroundedSystemPrompt({
@@ -521,7 +526,7 @@ export const agentsRouter = new Hono()
           await tx.insert(aiCostEvent).values({
             workspaceId,
             agentId: createdAgent.id,
-            model: firstVersion.modelName,
+            model: resolveChatModel(firstVersion.modelName),
             promptTokens: costMetrics.promptTokens,
             completionTokens: costMetrics.completionTokens,
             estimatedCostUsd: String(costMetrics.estimatedCostUsd),
@@ -611,9 +616,10 @@ export const agentsRouter = new Hono()
             refusalPhrase: latestVersion?.refusalPhrase ?? null,
             suggestedPrompts: found.suggestedPrompts,
           }),
-        // Without a provider key the chat runs its offline fallback; the
-        // preview says so instead of passing quotes off as AI answers.
-        modelConfigured: Boolean(env.OPENAI_API_KEY),
+        // Without a provider the chat runs its offline fallback (dev/test)
+        // or refuses (production); the preview says which.
+        modelConfigured: isChatLive(),
+        modelMode: aiConfig.chatProvider,
       });
     },
   )
@@ -766,7 +772,8 @@ export const agentsRouter = new Hono()
                 body.systemPrompt ??
                 latest?.systemPrompt ??
                 "You are a helpful support assistant.",
-              modelName: body.modelName ?? latest?.modelName ?? "gpt-4o-mini",
+              modelName:
+                body.modelName ?? latest?.modelName ?? aiConfig.chatModel,
               temperature: body.temperature ?? latest?.temperature ?? 0.2,
               refusalPhrase:
                 body.refusalPhrase ??
@@ -870,7 +877,7 @@ export const agentsRouter = new Hono()
       let groundingScore: number | null = null;
 
       if (samples.length > 0) {
-        if (env.OPENAI_API_KEY) {
+        if (isEmbeddingLive()) {
           await assertWorkspaceSpendCap({
             workspaceId,
             agentId: found.id,
