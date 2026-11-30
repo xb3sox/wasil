@@ -6,6 +6,7 @@ import { getBillingSummaryResponseSchema } from "@workspace/api/schema";
 import { handle } from "@workspace/api/utils";
 import { Icons } from "@workspace/ui-web/icons";
 import { SidebarInset, SidebarProvider } from "@workspace/ui-web/sidebar";
+import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { api } from "~/lib/api/server";
@@ -68,18 +69,34 @@ export default function DashboardLayout({
 }) {
   return (
     <SidebarProvider>
-      <Suspense fallback={<DashboardSidebarSkeleton />}>
-        <AuthenticatedSidebar />
+      <Suspense fallback={<WorkspaceSkeleton />}>
+        <UserWorkspace>{children}</UserWorkspace>
       </Suspense>
-      <SidebarInset>
-        <DashboardActionBar menu={menu} />
-        <DashboardInset>{children}</DashboardInset>
-      </SidebarInset>
     </SidebarProvider>
   );
 }
 
-async function AuthenticatedSidebar() {
+function WorkspaceSkeleton() {
+  return (
+    <>
+      <DashboardSidebarSkeleton />
+      <SidebarInset>
+        <div className="h-14 border-b" />
+        <DashboardInset>
+          <Skeleton className="h-96 w-full" />
+        </DashboardInset>
+      </SidebarInset>
+    </>
+  );
+}
+
+/**
+ * The sidebar and the page stream as one Suspense boundary so they hydrate
+ * together. As separate boundaries the page could hydrate first and open a
+ * modal (which marks the rest of the page aria-hidden) or navigate before
+ * the sidebar hydrated, and the sidebar no longer matched the server HTML.
+ */
+async function UserWorkspace({ children }: { children: React.ReactNode }) {
   const session = await getSession();
 
   if (!session?.user) {
@@ -104,6 +121,10 @@ async function AuthenticatedSidebar() {
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
       <DashboardSidebar user={user} menu={menu} />
+      <SidebarInset>
+        <DashboardActionBar menu={menu} />
+        <DashboardInset>{children}</DashboardInset>
+      </SidebarInset>
     </HydrationBoundary>
   );
 }

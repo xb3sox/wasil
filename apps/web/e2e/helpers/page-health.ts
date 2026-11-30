@@ -34,6 +34,9 @@ const LOAD_FAILURE =
 /** Browser events arrive out of order; allow this much around an event. */
 const NAVIGATION_SLACK_MS = 2_000;
 
+/** How long before a refused fetch's error its navigation may have started. */
+const REFUSED_WINDOW_MS = 5_000;
+
 export interface RecordedError {
   readonly text: string;
   readonly at: number;
@@ -52,7 +55,6 @@ export interface RecordedRequest {
 export interface RecordedNavigation {
   readonly frameId: string;
   readonly at: number;
-  readonly url?: string;
 }
 
 const withoutScheme = (url: string) =>
@@ -94,51 +96,80 @@ export const wasAbortedByNavigation = (
 const failedForReal = (request: RecordedRequest) =>
   request.outcome === "failed" && !isAbortFailure(request.errorText);
 
-/** The requests whose URL a load-failure error names. */
-const requestsNamedBy = (text: string, requests: readonly RecordedRequest[]) =>
+/**
+ * The requests a load-failure error can be about: same URL, started before
+ * the error, and not completed well before it (a response just before the
+ * error, as with a CORS block, keeps the request a candidate).
+ */
+const candidatesFor = (
+  error: RecordedError,
+  requests: readonly RecordedRequest[],
+) =>
   requests.filter((request) => {
     const target = withoutScheme(request.url);
-    return (
-      text.includes(`${target} due to`) ||
-      text.includes(`${target}. `) ||
-      text.endsWith(target)
-    );
+    const named =
+      error.text.includes(`${target} due to`) ||
+      error.text.includes(`${target}. `) ||
+      error.text.endsWith(target);
+    const completedBefore =
+      request.outcome === "finished" &&
+      request.endedAt !== null &&
+      request.endedAt < error.at - NAVIGATION_SLACK_MS;
+    return named && request.startedAt <= error.at && !completedBefore;
   });
 
-const describe = (
-  matches: readonly RecordedRequest[],
-  navigations: readonly RecordedNavigation[],
+/**
+ * A main-frame document navigation started shortly before the error (or
+ * just after it: events arrive out of order). WebKit refuses a fetch that a
+ * document starts while it is being navigated away and logs the same "access
+ * control checks" error without any network event (seen in Safari CI run
+ * 46340678551: no request for the URL, navigation 535 ms before the error).
+ */
+const navigationJustBefore = (
   errorAt: number,
+  navigations: readonly RecordedNavigation[],
+  mainFrameId: string,
 ) =>
-  matches.length === 0
-    ? "no matching request"
-    : matches
+  navigations.some(
+    (navigation) =>
+      navigation.frameId === mainFrameId &&
+      navigation.at >= errorAt - REFUSED_WINDOW_MS &&
+      navigation.at <= errorAt + NAVIGATION_SLACK_MS,
+  );
+
+const describe = (
+  candidates: readonly RecordedRequest[],
+  navigations: readonly RecordedNavigation[],
+  error: RecordedError,
+  mainFrameId: string,
+) =>
+  candidates.length === 0
+    ? `no request recorded; main-frame navigation just before: ${
+        navigationJustBefore(error.at, navigations, mainFrameId) ? "yes" : "no"
+      }`
+    : candidates
         .map(
           (request) =>
             `${request.outcome}${request.errorText ? `: ${request.errorText}` : ""}; navigation in flight: ${
-              navigationDuring(request, navigations, errorAt) ? "yes" : "no"
-            }; DIAG started ${errorAt - request.startedAt}ms before error, navs after start at ${navigations
-              .filter(
-                (n) =>
-                  n.frameId === request.frameId && n.at >= request.startedAt,
-              )
-              .map((n) => `${n.at - errorAt}ms`)
-              .join(",")}`,
+              navigationDuring(request, navigations, error.at) ? "yes" : "no"
+            }`,
         )
         .join(" | ");
 
 /**
  * Splits recorded errors into those that fail the test and those that are a
  * side effect of the test's own navigation. A load-failure error is ignored
- * only when a request it names was cancelled by a navigation of that
- * request's frame and none of them failed for another reason; a CORS or
- * credential failure, or an error with no matching request, is reported
- * with the request context.
+ * only when no request it names failed for a real reason and either one of
+ * them was cancelled by a navigation of its frame, or none reached the
+ * network and a main-frame navigation had just started. A CORS or credential
+ * failure (a request that failed with another error text), or a load failure
+ * with no navigation around it, is reported with the request context.
  */
 export const classifyErrors = (
   errors: readonly RecordedError[],
   requests: readonly RecordedRequest[],
   navigations: readonly RecordedNavigation[],
+  mainFrameId = "frame-1",
 ) => {
   const reported: string[] = [];
   const ignored: string[] = [];
@@ -148,12 +179,15 @@ export const classifyErrors = (
       reported.push(error.text);
       continue;
     }
-    const matches = requestsNamedBy(error.text, requests);
-    const entry = `${error.text} [${describe(matches, navigations, error.at)}]`;
+    const candidates = candidatesFor(error, requests);
+    const entry = `${error.text} [${describe(candidates, navigations, error, mainFrameId)}]`;
     const explained =
-      matches.some((request) =>
-        wasAbortedByNavigation(request, navigations, error.at),
-      ) && !matches.some(failedForReal);
+      !candidates.some(failedForReal) &&
+      (candidates.length === 0
+        ? navigationJustBefore(error.at, navigations, mainFrameId)
+        : candidates.some((request) =>
+            wasAbortedByNavigation(request, navigations, error.at),
+          ));
     (explained ? ignored : reported).push(entry);
   }
 
@@ -230,7 +264,7 @@ export const watchPageHealth = (page: Page): PageHealth => {
     byRequest.set(request, entry);
     requests.push(entry);
     if (request.isNavigationRequest()) {
-      navigations.push({ frameId: entry.frameId, at: now, url: entry.url });
+      navigations.push({ frameId: entry.frameId, at: now });
       if (request.frame() === page.mainFrame()) loads += 1;
     }
   });
@@ -250,23 +284,13 @@ export const watchPageHealth = (page: Page): PageHealth => {
     }
   });
 
-  const classify = () => classifyErrors(recorded, requests, navigations);
+  const mainFrameId = frameId(page.mainFrame());
+  const classify = () =>
+    classifyErrors(recorded, requests, navigations, mainFrameId);
 
   return {
     get errors() {
-      // TEMPORARY diagnostic (issue 191): surface ignored entries with context.
-      const { reported, ignored } = classify();
-      const all = [
-        ...reported,
-        ...ignored.map((entry) => `DIAG-ignored: ${entry}`),
-      ];
-      if (all.length > 0) {
-        const t0 = recorded[0]?.at ?? 0;
-        all.push(
-          `DIAG navigations: ${navigations.map((n) => `${n.frameId} ${n.url} @${n.at - t0}ms`).join(" ; ")} | errors @${recorded.map((e) => e.at - t0).join(",")}`,
-        );
-      }
-      return all;
+      return classify().reported;
     },
     get ignored() {
       return classify().ignored;

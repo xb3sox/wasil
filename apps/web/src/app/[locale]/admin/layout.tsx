@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { hasAdminPermission } from "@workspace/auth";
 import { Icons } from "@workspace/ui-web/icons";
 import { SidebarInset, SidebarProvider } from "@workspace/ui-web/sidebar";
+import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
@@ -51,18 +52,33 @@ export default function AdminLayout({
 }) {
   return (
     <SidebarProvider>
-      <Suspense fallback={<DashboardSidebarSkeleton />}>
-        <AuthenticatedAdminSidebar />
+      <Suspense fallback={<WorkspaceSkeleton />}>
+        <AdminWorkspace>{children}</AdminWorkspace>
       </Suspense>
-      <SidebarInset>
-        <DashboardActionBar menu={menu} />
-        <DashboardInset>{children}</DashboardInset>
-      </SidebarInset>
     </SidebarProvider>
   );
 }
 
-async function AuthenticatedAdminSidebar() {
+function WorkspaceSkeleton() {
+  return (
+    <>
+      <DashboardSidebarSkeleton />
+      <SidebarInset>
+        <div className="h-14 border-b" />
+        <DashboardInset>
+          <Skeleton className="h-96 w-full" />
+        </DashboardInset>
+      </SidebarInset>
+    </>
+  );
+}
+
+/**
+ * The sidebar and the page stream as one Suspense boundary so they hydrate
+ * together; as separate boundaries the page could hydrate and navigate
+ * before the sidebar, which then no longer matched the server HTML.
+ */
+async function AdminWorkspace({ children }: { children: React.ReactNode }) {
   const session = await getSession();
 
   if (!session?.user) {
@@ -76,18 +92,24 @@ async function AuthenticatedAdminSidebar() {
   }
 
   return (
-    <DashboardSidebar
-      user={user}
-      menu={menu}
-      header={
-        <TurboLink
-          href={pathsConfig.index}
-          className="flex items-center gap-3 p-2 transition-[padding] group-data-[collapsible=icon]:p-0.5"
-        >
-          <Icons.Logo className="text-primary h-8 transition-[width,height]" />
-          <Icons.LogoText className="text-foreground h-4 group-data-[collapsible=icon]:hidden" />
-        </TurboLink>
-      }
-    />
+    <>
+      <DashboardSidebar
+        user={user}
+        menu={menu}
+        header={
+          <TurboLink
+            href={pathsConfig.index}
+            className="flex items-center gap-3 p-2 transition-[padding] group-data-[collapsible=icon]:p-0.5"
+          >
+            <Icons.Logo className="text-primary h-8 transition-[width,height]" />
+            <Icons.LogoText className="text-foreground h-4 group-data-[collapsible=icon]:hidden" />
+          </TurboLink>
+        }
+      />
+      <SidebarInset>
+        <DashboardActionBar menu={menu} />
+        <DashboardInset>{children}</DashboardInset>
+      </SidebarInset>
+    </>
   );
 }

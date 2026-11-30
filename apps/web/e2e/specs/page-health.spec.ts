@@ -129,24 +129,51 @@ test.describe("page-health classification", () => {
     }
   });
 
-  test("does not excuse a request that completed", () => {
-    const { reported } = classifyErrors(
-      [webkitLoadError(LIST)],
-      [request(LIST, "finished")],
-      [navigationAt(1_200)],
-    );
-    expect(reported).toHaveLength(1);
+  test("does not excuse a request that got a response around the error", () => {
+    for (const endedAt of [1_400, 1_600]) {
+      const { reported } = classifyErrors(
+        [webkitLoadError(LIST)],
+        [request(LIST, "finished", "", { endedAt })],
+        [navigationAt(1_200)],
+      );
+      expect(reported).toHaveLength(1);
+    }
   });
 
-  test("reports a load error with no matching request", () => {
-    const { reported } = classifyErrors(
-      [webkitLoadError(LIST)],
-      [request(MEMBERS, "failed", "Load request cancelled")],
-      [navigationAt(1_200)],
+  test("ignores a fetch WebKit refused while the page was navigating away", () => {
+    // Safari CI run 46340678551: no request for the URL reached the network;
+    // the main frame started navigating 535 ms before the error. Earlier
+    // completed requests and later ones for the same URL do not count.
+    const { reported, ignored } = classifyErrors(
+      [webkitLoadError(MEMBERS, 10_000)],
+      [
+        request(MEMBERS, "finished", "", { startedAt: 1_000, endedAt: 1_200 }),
+        request(MEMBERS, "failed", "net::ERR_FAILED", { startedAt: 10_700 }),
+      ],
+      [navigationAt(9_465)],
     );
-    // A cancelled list-members request does not explain a failed list request.
-    expect(reported).toHaveLength(1);
-    expect(reported[0]).toContain("no matching request");
+    expect(reported).toEqual([]);
+    expect(ignored[0]).toContain(
+      "no request recorded; main-frame navigation just before: yes",
+    );
+  });
+
+  test("reports a load error with no request and no navigation around it", () => {
+    for (const navigations of [
+      [],
+      [navigationAt(1_200, "frame-2")],
+      [navigationAt(10_000)],
+    ]) {
+      const { reported } = classifyErrors(
+        [webkitLoadError(LIST)],
+        // A cancelled list-members request does not explain a failed list
+        // request.
+        [request(MEMBERS, "failed", "Load request cancelled")],
+        navigations,
+      );
+      expect(reported).toHaveLength(1);
+      expect(reported[0]).toContain("no request recorded");
+    }
   });
 
   test("never ignores React or uncaught errors", () => {
