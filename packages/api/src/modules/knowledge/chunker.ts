@@ -42,9 +42,14 @@ function detectHeading(paragraph: string): string | undefined {
 const SENTENCE_BREAKS = new Set([".", "!", "?", "؟", "۔", "\n"]);
 const CLAUSE_BREAKS = new Set(["،", "؛", ",", ";", ":"]);
 
+// Arabic marks never occur inside a number or a URL, and Arabic text often
+// runs on without a space after them.
+const ALWAYS_BREAKS = new Set(["؟", "۔", "،", "؛", "\n"]);
+
 /** A break character that ends a word (so "3.50" is not a sentence end). */
 const endsAt = (breaks: Set<string>) => (ch: string, next?: string) =>
-  breaks.has(ch) && (next === undefined || /\s/.test(next));
+  breaks.has(ch) &&
+  (next === undefined || /\s/.test(next) || ALWAYS_BREAKS.has(ch));
 
 function isHighSurrogate(text: string, index: number): boolean {
   const code = text.charCodeAt(index);
@@ -115,7 +120,7 @@ export function splitOversized(
   const limit = Math.max(1, Math.floor(maxChars));
   const body = text.trim();
   if (!body) return [];
-  const whole = lead ? `${lead}\n\n${body}` : body;
+  const whole = (lead ? `${lead}\n\n${body}` : body).trim();
   if (whole.length <= limit) return [whole];
 
   // Room for a prefix (shorter than `room`) and its separator (2 at most).

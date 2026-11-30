@@ -100,6 +100,27 @@ describe("splitOversized", () => {
     ]);
   });
 
+  it("keeps normal chunks as before: overlap from the previous chunk, trimmed", () => {
+    const chunks = chunkPages(
+      [{ pageNumber: 1, text: "abcdefgh xyz\n\nend" }],
+      {
+        targetChars: 12,
+        overlapChars: 4,
+      },
+    );
+    expect(chunks.map((c) => c.content)).toEqual([
+      "abcdefgh xyz",
+      "xyz\n\nend",
+    ]);
+  });
+
+  it("breaks after Arabic marks even without a following space", () => {
+    expect(splitOversized("نعم؟هذا جواب طويل جدًا", 12)[0]).toBe("نعم؟");
+    expect(splitOversized("Visit x.com/?q=1 now please", 18)[0]).toBe(
+      "Visit x.com/?q=1",
+    );
+  });
+
   it("never emits the overlap between paragraphs as a chunk of its own", () => {
     const chunks = chunkPages(
       [{ pageNumber: 1, text: "aaaa bbbb ccc. dd.\n\nabcdefghijklmnopqrstuv" }],
