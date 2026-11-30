@@ -588,7 +588,8 @@
       "blockedClosed": "This conversation is resolved. Reopen it to reply.",
       "blockedExternal": "This conversation is handled in the external support inbox.",
       "blockedNoteOnly": "You can still leave an internal note.",
-      "noteAdded": "Note added"
+      "noteAdded": "Note added",
+      "optedOut": "This customer opted out of WhatsApp messages from your business. You can still reply while they message you, but templates will not be sent."
     },
     "systemEvents": {
       "handoff": "Handoff requested: waiting for a teammate. AI replies paused.",
@@ -604,7 +605,39 @@
     "errorNotHumanHandled": "Take over the conversation before replying.",
     "errorNotFound": "This conversation no longer exists.",
     "errorInvalidAssignee": "That person cannot be assigned to this conversation.",
-    "errorGeneric": "Something went wrong. Please try again."
+    "errorGeneric": "Something went wrong. Please try again.",
+    "failure": {
+      "retry": "Retry",
+      "retried": "Queued for delivery again",
+      "confirmTitle": "Send this message again?",
+      "confirmDescription": "WhatsApp never confirmed this message, so the customer may already have it. Sending again could deliver it twice.",
+      "confirmRetry": "Send again",
+      "reasons": {
+        "outsideWindow": "Not sent: the 24-hour reply window had closed. Send an approved template instead.",
+        "optedOut": "Not sent: the customer opted out of WhatsApp messages.",
+        "unconfirmed": "WhatsApp did not confirm delivery. Check before sending again.",
+        "invalidRecipient": "Not sent: this number cannot receive WhatsApp messages.",
+        "credentials": "Not sent: the WhatsApp connection credentials need attention.",
+        "connection": "Not sent: the WhatsApp connection is unavailable.",
+        "rateLimited": "Not sent: WhatsApp is limiting messages right now.",
+        "stale": "Not sent: it was queued too long ago.",
+        "generic": "WhatsApp could not deliver this message."
+      }
+    },
+    "template": {
+      "windowClosed": "The 24-hour reply window has closed. Send an approved template to reach the customer; free-form replies open again once they reply.",
+      "loadError": "Unable to load templates",
+      "empty": "No approved templates for this number yet. Ask a workspace admin to add the templates approved in Meta.",
+      "pick": "Template",
+      "pickPlaceholder": "Choose a template",
+      "variable": "Value {{n}}",
+      "preview": "Preview",
+      "send": "Send template",
+      "sent": "Template queued for delivery"
+    },
+    "errorWindowClosed": "The 24-hour reply window has closed. Send an approved template instead.",
+    "errorOptedOut": "This customer opted out of WhatsApp messages from your business.",
+    "errorTemplate": "This template cannot be sent. Check it is approved and every value is filled."
   },
   "records": {
     "all": "All",

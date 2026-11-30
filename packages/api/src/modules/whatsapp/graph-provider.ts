@@ -23,6 +23,9 @@ const SEND_TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const MAX_ERROR_DETAIL_CHARS = 300;
 
+/** Meta's outside-window error ("re-engagement message"). */
+export const META_OUTSIDE_WINDOW_CODE = 131047;
+
 // Meta error codes that mean "throttled or temporarily unavailable".
 const RETRYABLE_META_CODES = new Set([
   1, 2, 4, 17, 341, 80007, 130429, 131000, 131016, 131048, 131056, 133004,
@@ -98,8 +101,8 @@ export function classifyGraphError(
     (providerCode && PERMISSION_META_CODES.has(providerCode))
   )
     return { ...base, kind: "permanent", code: "permission_denied" };
-  if (providerCode === 131047)
-    return { ...base, kind: "permanent", code: "outside_customer_window" };
+  if (providerCode === META_OUTSIDE_WINDOW_CODE)
+    return { ...base, kind: "permanent", code: "outside_service_window" };
   if (providerCode && RECIPIENT_META_CODES.has(providerCode))
     return { ...base, kind: "permanent", code: "invalid_recipient" };
   return { ...base, kind: "permanent", code: "provider_rejected" };
@@ -148,67 +151,114 @@ export function classifyTransportError(error: unknown): WhatsAppSendFailure {
   };
 }
 
+type GraphMessageBody =
+  | { type: "text"; text: { body: string; preview_url: false } }
+  | {
+      type: "template";
+      template: {
+        name: string;
+        language: { code: string };
+        components?: Array<{
+          type: "body";
+          parameters: Array<{ type: "text"; text: string }>;
+        }>;
+      };
+    };
+
 export function createGraphProvider(deps: SafeHttpDeps = {}): WhatsAppProvider {
+  const post = async (
+    input: Pick<
+      WhatsAppTextSend,
+      "phoneNumberId" | "accessToken" | "to" | "callbackData"
+    >,
+    content: GraphMessageBody,
+  ): Promise<WhatsAppSendResult> => {
+    const url = `https://${GRAPH_HOST}/${META_GRAPH_API_VERSION}/${encodeURIComponent(input.phoneNumberId)}/messages`;
+    let response: Awaited<ReturnType<typeof safeHttpRequest>>;
+    try {
+      response = await safeHttpRequest(
+        {
+          url,
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${input.accessToken}`,
+            "content-type": "application/json",
+            accept: "application/json",
+          },
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            recipient_type: "individual",
+            to: input.to.replace(/^\+/, ""),
+            ...content,
+            biz_opaque_callback_data: input.callbackData,
+          }),
+          timeoutMs: SEND_TIMEOUT_MS,
+          maxBytes: MAX_RESPONSE_BYTES,
+          maxRedirects: 0,
+          requireHttps: true,
+          allowedHosts: [GRAPH_HOST],
+        },
+        deps,
+      );
+    } catch (error) {
+      return classifyTransportError(error);
+    }
+
+    let body: unknown = null;
+    try {
+      body = JSON.parse(response.bodyBuffer.toString("utf8"));
+    } catch {
+      // Non-JSON body: classified by status below.
+    }
+
+    if (response.status >= 200 && response.status < 300) {
+      const first = asRecord(
+        (asRecord(body)?.messages as unknown[] | undefined)?.[0],
+      );
+      const id = typeof first?.id === "string" ? first.id.slice(0, 256) : "";
+      if (id) return { ok: true, providerMessageId: id };
+      return {
+        ok: false,
+        kind: "ambiguous",
+        code: "malformed_response",
+        message: "The WhatsApp API accepted the request without a message id",
+      };
+    }
+    return classifyGraphError(
+      response.status,
+      body,
+      parseRetryAfterMs(response.headers["retry-after"]),
+    );
+  };
+
   return {
     name: "graph",
-    async sendText(input: WhatsAppTextSend): Promise<WhatsAppSendResult> {
-      const url = `https://${GRAPH_HOST}/${META_GRAPH_API_VERSION}/${encodeURIComponent(input.phoneNumberId)}/messages`;
-      let response: Awaited<ReturnType<typeof safeHttpRequest>>;
-      try {
-        response = await safeHttpRequest(
-          {
-            url,
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${input.accessToken}`,
-              "content-type": "application/json",
-              accept: "application/json",
-            },
-            body: JSON.stringify({
-              messaging_product: "whatsapp",
-              recipient_type: "individual",
-              to: input.to.replace(/^\+/, ""),
-              type: "text",
-              text: { body: input.text, preview_url: false },
-              biz_opaque_callback_data: input.callbackData,
-            }),
-            timeoutMs: SEND_TIMEOUT_MS,
-            maxBytes: MAX_RESPONSE_BYTES,
-            maxRedirects: 0,
-            requireHttps: true,
-            allowedHosts: [GRAPH_HOST],
-          },
-          deps,
-        );
-      } catch (error) {
-        return classifyTransportError(error);
-      }
-
-      let body: unknown = null;
-      try {
-        body = JSON.parse(response.bodyBuffer.toString("utf8"));
-      } catch {
-        // Non-JSON body: classified by status below.
-      }
-
-      if (response.status >= 200 && response.status < 300) {
-        const first = asRecord(
-          (asRecord(body)?.messages as unknown[] | undefined)?.[0],
-        );
-        const id = typeof first?.id === "string" ? first.id.slice(0, 256) : "";
-        if (id) return { ok: true, providerMessageId: id };
-        return {
-          ok: false,
-          kind: "ambiguous",
-          code: "malformed_response",
-          message: "The WhatsApp API accepted the request without a message id",
-        };
-      }
-      return classifyGraphError(
-        response.status,
-        body,
-        parseRetryAfterMs(response.headers["retry-after"]),
-      );
-    },
+    sendText: (input) =>
+      post(input, {
+        type: "text",
+        text: { body: input.text, preview_url: false },
+      }),
+    // https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview
+    sendTemplate: (input) =>
+      post(input, {
+        type: "template",
+        template: {
+          name: input.name,
+          language: { code: input.languageCode },
+          ...(input.parameters.length > 0
+            ? {
+                components: [
+                  {
+                    type: "body" as const,
+                    parameters: input.parameters.map((text) => ({
+                      type: "text" as const,
+                      text,
+                    })),
+                  },
+                ],
+              }
+            : {}),
+        },
+      }),
   };
 }

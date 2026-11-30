@@ -686,7 +686,8 @@ export async function submitMessageFeedback(input: {
 
 /**
  * Queues a stored `pending` reply for its channel sender in the same
- * transaction. Only WhatsApp has an outbound sender today.
+ * transaction. Only WhatsApp has an outbound sender today; a send its rules
+ * refuse (24h window closed) is stored `failed` with the reason instead.
  */
 async function queueChannelReply(
   tx: AuditTx,
@@ -1498,6 +1499,32 @@ export async function executeGroundedChatTurn(input: {
   return response;
 }
 
+/**
+ * Stores the visitor-facing escalation notice. On WhatsApp it goes through
+ * the outbox in the same transaction (one message, one send job: a retried
+ * request re-uses neither), elsewhere the visitor reads it from the thread.
+ */
+async function storeEscalationNotice(
+  tx: AuditTx,
+  conv: { id: string; channel: string },
+  workspaceId: string,
+  content: string,
+) {
+  const onWhatsApp = conv.channel === "whatsapp";
+  const [saved] = await tx
+    .insert(message)
+    .values({
+      conversationId: conv.id,
+      senderType: "agent",
+      content,
+      ...(onWhatsApp ? { deliveryStatus: "pending" as const } : {}),
+    })
+    .returning({ id: message.id });
+  if (onWhatsApp && saved) {
+    await sendWhatsAppMessage(tx, { workspaceId, messageId: saved.id });
+  }
+}
+
 export async function executeConversationEscalation(input: {
   workspaceId: string;
   agentId: string;
@@ -1688,11 +1715,7 @@ export async function executeConversationEscalation(input: {
         },
         tx,
       );
-      await tx.insert(message).values({
-        conversationId: conv.id,
-        senderType: "agent",
-        content: statusText,
-      });
+      await storeEscalationNotice(tx, conv, input.workspaceId, statusText);
       await tx.insert(notification).values({
         workspaceId: input.workspaceId,
         type: "escalation",
@@ -1711,11 +1734,14 @@ export async function executeConversationEscalation(input: {
     };
   }
 
-  const statusText = isAvailable
-    ? "Connecting you with a human support agent. Our team has received your conversation history."
-    : hasEmail
-      ? "Our support team is currently offline. We have queued your request and will follow up via email as soon as an agent is available."
-      : "Our support team is currently offline. Your request has been queued for the next available agent.";
+  const { t } = await getTranslation({ locale: input.locale, ns: "common" });
+  const statusText = t(
+    isAvailable
+      ? "handoff.connecting"
+      : hasEmail
+        ? "handoff.offlineEmail"
+        : "handoff.offlineQueued",
+  );
 
   const accountId = env.CHATWOOT_ACCOUNT_ID ?? "acct_default";
 
@@ -1738,6 +1764,7 @@ export async function executeConversationEscalation(input: {
         },
       });
 
+    let alreadyEscalated = false;
     try {
       await transitionConversation(
         {
@@ -1758,6 +1785,7 @@ export async function executeConversationEscalation(input: {
       ) {
         throw error;
       }
+      alreadyEscalated = true;
       // Add contact details this request brings, merged against the locked
       // row: only fill an empty escalated_to (keeps an existing address and
       // its ":unsubscribed" marker), never clear anything.
@@ -1776,11 +1804,11 @@ export async function executeConversationEscalation(input: {
       }
     }
 
-    await tx.insert(message).values({
-      conversationId: conv.id,
-      senderType: "agent",
-      content: statusText,
-    });
+    // The request that escalated stored (and, on WhatsApp, sent) the
+    // acknowledgement; a concurrent duplicate must not send it again.
+    if (!alreadyEscalated || conv.channel !== "whatsapp") {
+      await storeEscalationNotice(tx, conv, input.workspaceId, statusText);
+    }
 
     if (unforwardedAttachments.length > 0) {
       await tx

@@ -38,6 +38,7 @@ import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
 } from "../tools/secrets-vault";
+import { applyOptKeyword, classifyOptKeyword } from "./opt-out";
 import { applyWhatsAppStatus } from "./outbox";
 import { whatsappSecretAad } from "./provider";
 
@@ -195,6 +196,11 @@ export function toInboundMessage(
   const type = asString(msg.type, 64) ?? "unknown";
   const body = asRecord(msg[type]);
   const metadata: Record<string, unknown> = { channel: "whatsapp", type };
+  // Meta's send time (unix seconds): the 24h window and consent order use it.
+  const sentAt = Number(asString(msg.timestamp, 16));
+  if (Number.isInteger(sentAt) && sentAt > 0) {
+    metadata.providerSentAt = new Date(sentAt * 1000).toISOString();
+  }
   let text: string | null = null;
   let content: string;
 
@@ -507,6 +513,57 @@ async function findOrCreateConversation(
   });
 }
 
+/**
+ * Consent time of a stored inbound message, decided once when it was first
+ * stored: Meta's timestamp from that delivery (`providerSentAt`), else our
+ * receipt time. Redeliveries never change it.
+ */
+export function consentTimeOf(stored: {
+  metadata: Record<string, unknown> | null;
+  createdAt: Date;
+}): Date {
+  const raw = stored.metadata?.providerSentAt;
+  const at = typeof raw === "string" ? new Date(raw) : null;
+  return at && !Number.isNaN(at.getTime()) ? at : stored.createdAt;
+}
+
+/**
+ * Applies the opt-out / opt-in keyword of a STORED message (its stored text
+ * and consent time, never the delivery payload); true when it is one.
+ * Idempotent, so every delivery of the same provider message may call it.
+ */
+async function applyStoredKeyword(
+  conn: ConnectionRow,
+  contactId: string,
+  messageId: string,
+): Promise<boolean> {
+  const [stored] = await db
+    .select({
+      content: message.content,
+      metadata: message.metadata,
+      createdAt: message.createdAt,
+    })
+    .from(message)
+    .where(eq(message.id, messageId))
+    .limit(1);
+  if (
+    !stored ||
+    stored.metadata?.type !== "text" ||
+    !classifyOptKeyword(stored.content)
+  ) {
+    return false;
+  }
+  await applyOptKeyword({
+    workspaceId: conn.workspaceId,
+    connectionId: conn.id,
+    contactId,
+    messageId,
+    text: stored.content,
+    eventAt: consentTimeOf(stored),
+  });
+  return true;
+}
+
 export interface StoredInboundMessage {
   conversationId: string;
   recorded: RecordedVisitorMessage;
@@ -522,11 +579,27 @@ export async function storeInboundMessage(
   msg: InboundWhatsAppMessage,
 ): Promise<StoredInboundMessage | null> {
   const [dupe] = await db
-    .select({ id: message.id })
+    .select({
+      id: message.id,
+      contactId: conversation.contactId,
+      visitorId: conversation.visitorId,
+    })
     .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
     .where(eq(message.providerMessageId, msg.providerMessageId))
     .limit(1);
-  if (dupe) return null;
+  if (dupe) {
+    // Meta redelivers when the consent write failed after the message was
+    // stored: re-apply it from the stored message and its original consent
+    // time (a no-op when it already applied). The retry payload is ignored.
+    if (
+      dupe.contactId &&
+      dupe.visitorId === whatsappThreadKey(conn.id, dupe.contactId)
+    ) {
+      await applyStoredKeyword(conn, dupe.contactId, dupe.id);
+    }
+    return null;
+  }
 
   const contactId = await findOrCreateContact(conn.workspaceId, msg);
   const conversationId = await findOrCreateConversation(conn, contactId);
@@ -538,7 +611,17 @@ export async function storeInboundMessage(
       providerMessageId: msg.providerMessageId,
       metadata: msg.metadata,
     });
-    return { conversationId, recorded, aiText: msg.aiText };
+    // An opt keyword is recorded, never answered by the AI (see opt-out.ts).
+    const isKeyword = await applyStoredKeyword(
+      conn,
+      contactId,
+      recorded.messageId,
+    );
+    return {
+      conversationId,
+      recorded,
+      aiText: isKeyword ? null : msg.aiText,
+    };
   } catch (error) {
     // A concurrent redelivery of the same message won the unique index.
     if (isUniqueViolation(error)) return null;

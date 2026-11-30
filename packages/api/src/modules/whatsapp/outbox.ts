@@ -43,6 +43,7 @@ import {
   message,
   notification,
   whatsappSendJob,
+  whatsappTemplate,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
@@ -50,7 +51,9 @@ import { generateId } from "@workspace/shared/utils";
 
 import { env } from "../../env";
 import { decryptWorkspaceSecret } from "../tools/secrets-vault";
+import { META_OUTSIDE_WINDOW_CODE } from "./graph-provider";
 import { selectWhatsAppProvider, whatsappSecretAad } from "./provider";
+import { getWhatsAppThreadState } from "./window";
 
 import type { AuditTx } from "../audit/service";
 import type {
@@ -88,17 +91,130 @@ export interface WhatsAppDeliveryError {
 // Entry point
 // ---------------------------------------------------------------------------
 
+/** Stored on `message.metadata.whatsappTemplate` for a template send. */
+export interface WhatsAppTemplatePayload {
+  templateId: string;
+  name: string;
+  languageCode: string;
+  parameters: string[];
+}
+
+export function templatePayloadOf(
+  metadata: Record<string, unknown> | null | undefined,
+): WhatsAppTemplatePayload | null {
+  const raw = metadata?.whatsappTemplate as
+    | Partial<WhatsAppTemplatePayload>
+    | undefined;
+  if (
+    !raw ||
+    typeof raw.name !== "string" ||
+    typeof raw.languageCode !== "string" ||
+    !Array.isArray(raw.parameters) ||
+    !raw.parameters.every((p) => typeof p === "string")
+  )
+    return null;
+  return {
+    templateId: typeof raw.templateId === "string" ? raw.templateId : "",
+    name: raw.name,
+    languageCode: raw.languageCode,
+    parameters: raw.parameters,
+  };
+}
+
+/** Why a send is refused before it reaches the provider. */
+export type WhatsAppPolicyCode = "outside_service_window" | "contact_opted_out";
+
+export const POLICY_MESSAGES: Record<WhatsAppPolicyCode, string> = {
+  outside_service_window:
+    "The 24-hour WhatsApp reply window has closed; send an approved template",
+  contact_opted_out:
+    "The contact opted out of business-initiated WhatsApp messages",
+};
+
+/**
+ * Meta's messaging rules for one send: free-form text only inside the 24h
+ * customer service window; templates (allowed any time) never to a contact
+ * who opted out. Null when the send may go ahead (or the thread is not a
+ * WhatsApp thread: the worker reports that itself).
+ */
+export async function checkWhatsAppSendPolicy(
+  executor: AuditTx | typeof db,
+  input: {
+    workspaceId: string;
+    conversationId: string;
+    kind: "text" | "template";
+    now?: Date;
+  },
+): Promise<WhatsAppPolicyCode | null> {
+  const state = await getWhatsAppThreadState(
+    executor,
+    input.workspaceId,
+    input.conversationId,
+    input.now,
+  );
+  if (!state) return null;
+  if (input.kind === "template") {
+    return state.optedOut ? "contact_opted_out" : null;
+  }
+  return state.windowOpen ? null : "outside_service_window";
+}
+
+export type WhatsAppEnqueueResult =
+  | { queued: true }
+  | { queued: false; code: WhatsAppPolicyCode };
+
 /**
  * The single outbound entry point: queues a stored `pending` agent or staff
  * message for the worker, in the caller's transaction, so a message never
  * exists without its job (nor a job without its message). Re-queues a
  * settled job (`failed`/`done`) for a retry; never touches one that is
- * queued or in flight. Slice 2 routes this through the 24h-window check.
+ * queued or in flight.
+ *
+ * A send Meta would refuse is not queued: free-form text outside the 24h
+ * window (`outside_service_window`) or a template to an opted-out contact
+ * (`contact_opted_out`). The message is then stored `failed` with that
+ * reason (staff are notified) and the result says so, so a caller that can
+ * still answer its client (the inbox) refuses instead. The worker checks
+ * again at send time (a job can wait in backoff past the window).
  */
 export async function sendWhatsAppMessage(
   tx: AuditTx,
   input: { workspaceId: string; messageId: string },
-): Promise<void> {
+): Promise<WhatsAppEnqueueResult> {
+  const [msg] = await tx
+    .select({
+      conversationId: message.conversationId,
+      metadata: message.metadata,
+    })
+    .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
+    .where(
+      and(
+        eq(message.id, input.messageId),
+        eq(conversation.workspaceId, input.workspaceId),
+      ),
+    )
+    .limit(1);
+  if (msg) {
+    const code = await checkWhatsAppSendPolicy(tx, {
+      workspaceId: input.workspaceId,
+      conversationId: msg.conversationId,
+      kind: templatePayloadOf(msg.metadata) ? "template" : "text",
+    });
+    if (code) {
+      await failMessage(
+        tx,
+        {
+          workspaceId: input.workspaceId,
+          conversationId: msg.conversationId,
+          messageId: input.messageId,
+        },
+        deliveryError(permanent(code, POLICY_MESSAGES[code]), "system"),
+      );
+      return { queued: false, code };
+    }
+  }
+
   await tx
     .insert(whatsappSendJob)
     .values({ workspaceId: input.workspaceId, messageId: input.messageId })
@@ -115,6 +231,7 @@ export async function sendWhatsAppMessage(
       },
       setWhere: sql`${whatsappSendJob.status} in ('failed', 'done') and ${whatsappSendJob.workspaceId} = ${input.workspaceId}`,
     });
+  return { queued: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -218,6 +335,8 @@ export interface WhatsAppOutboxDependencies {
   ) => WhatsAppProvider | WhatsAppSendFailure;
   /** Per-connection send limiter; defaults to the shared Postgres one. */
   consumeSendRateLimit?: (connectionId: string) => Promise<SendRateLimitResult>;
+  /** Test hook: runs after the claim commits, before the policy recheck. */
+  afterClaim?: () => Promise<void>;
 }
 
 /**
@@ -276,6 +395,7 @@ interface ClaimedSend {
   accessToken: string;
   to: string;
   text: string;
+  template: WhatsAppTemplatePayload | null;
 }
 
 type ClaimResult =
@@ -298,6 +418,7 @@ async function claimJob(
       msg: {
         id: message.id,
         content: message.content,
+        metadata: message.metadata,
         senderType: message.senderType,
         deliveryStatus: message.deliveryStatus,
         providerMessageId: message.providerMessageId,
@@ -410,6 +531,48 @@ async function claimJob(
     );
   }
 
+  // Meta's window and opt-out rules, re-checked at send time.
+  const template = templatePayloadOf(msg.metadata);
+  const policy = await checkWhatsAppSendPolicy(tx, {
+    workspaceId: conv.workspaceId,
+    conversationId: conv.id,
+    kind: template ? "template" : "text",
+  });
+  if (policy) return fail(permanent(policy, POLICY_MESSAGES[policy]));
+  // The template must still exist, be approved, belong to this number and
+  // match what was queued (name, language, number of values).
+  if (template) {
+    const [current] = await tx
+      .select({
+        name: whatsappTemplate.name,
+        languageCode: whatsappTemplate.languageCode,
+        variableCount: whatsappTemplate.variableCount,
+      })
+      .from(whatsappTemplate)
+      .where(
+        and(
+          eq(whatsappTemplate.id, template.templateId),
+          eq(whatsappTemplate.workspaceId, conv.workspaceId),
+          eq(whatsappTemplate.connectionId, conn.id),
+          eq(whatsappTemplate.status, "approved"),
+        ),
+      )
+      .limit(1);
+    if (
+      !current ||
+      current.name !== template.name ||
+      current.languageCode !== template.languageCode ||
+      current.variableCount !== template.parameters.length
+    ) {
+      return fail(
+        permanent(
+          "template_unavailable",
+          "The template was changed, removed or is no longer approved",
+        ),
+      );
+    }
+  }
+
   const provider = (
     deps.resolveProvider ??
     ((c: ConnectionRow) => selectWhatsAppProvider(c, env.NODE_ENV))
@@ -464,6 +627,7 @@ async function claimJob(
       accessToken: accessToken ?? "",
       to: recipient.phone,
       text: msg.content,
+      template,
     },
   };
 }
@@ -579,22 +743,27 @@ export async function processNextWhatsAppSendJob(
   if (claim.kind === "settled") return claim.outcome;
 
   const { send } = claim;
+  await deps.afterClaim?.();
+  // A STOP (or the window closing) may have committed since the claim: check
+  // once more right before the request. Only a change that lands while the
+  // request itself is in flight can still miss it.
   let result: WhatsAppSendResult;
   try {
-    result = await send.provider.sendText({
-      phoneNumberId: send.phoneNumberId,
-      accessToken: send.accessToken,
-      to: send.to,
-      text: send.text,
-      callbackData: send.callbackId,
+    const policy = await checkWhatsAppSendPolicy(db, {
+      workspaceId: send.workspaceId,
+      conversationId: send.conversationId,
+      kind: send.template ? "template" : "text",
     });
+    result = policy
+      ? permanent(policy, POLICY_MESSAGES[policy])
+      : await dispatch(send);
   } catch {
-    // A provider bug: the request may have left, so treat it as ambiguous.
+    // Nothing was sent (dispatch never throws): back off and try again.
     result = {
       ok: false,
-      kind: "ambiguous",
-      code: "provider_error",
-      message: "The WhatsApp provider failed unexpectedly",
+      kind: "retryable",
+      code: "policy_check_failed",
+      message: "Could not check the WhatsApp send rules; will retry",
     };
   }
   const outcome = await recordSendResult(send, result);
@@ -611,6 +780,33 @@ export async function processNextWhatsAppSendJob(
     );
   }
   return outcome;
+}
+
+async function dispatch(send: ClaimedSend): Promise<WhatsAppSendResult> {
+  try {
+    const target = {
+      phoneNumberId: send.phoneNumberId,
+      accessToken: send.accessToken,
+      to: send.to,
+      callbackData: send.callbackId,
+    };
+    return send.template
+      ? await send.provider.sendTemplate({
+          ...target,
+          name: send.template.name,
+          languageCode: send.template.languageCode,
+          parameters: send.template.parameters,
+        })
+      : await send.provider.sendText({ ...target, text: send.text });
+  } catch {
+    // A provider bug: the request may have left, so treat it as ambiguous.
+    return {
+      ok: false,
+      kind: "ambiguous",
+      code: "provider_error",
+      message: "The WhatsApp provider failed unexpectedly",
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -873,7 +1069,11 @@ export async function applyWhatsAppStatus(
 
     if (next === "failed") {
       const error: WhatsAppDeliveryError = {
-        code: "provider_failed",
+        // Same reason as a refused send, so both paths agree.
+        code:
+          event.error?.code === META_OUTSIDE_WINDOW_CODE
+            ? "outside_service_window"
+            : "provider_failed",
         message: event.error?.title || "WhatsApp reported the message failed",
         providerCode: event.error?.code ?? null,
         source: "webhook",
