@@ -1,3 +1,4 @@
+import "@workspace/api/startup-guard";
 import { logger } from "@workspace/shared/logger";
 
 import { startWorkerLoop } from "./index";

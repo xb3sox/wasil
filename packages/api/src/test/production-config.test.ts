@@ -1,0 +1,432 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { preset as api } from "../env";
+import {
+  assertProductionConfig,
+  formatProductionConfigError,
+  KNOWN_SAMPLE_SECRETS,
+  validateProductionConfig,
+} from "../production-config";
+
+import type { EnvSource } from "../production-config";
+
+/** A complete, valid production configuration (all values are fake). */
+const GOOD: Record<string, string> = {
+  NODE_ENV: "production",
+  DATABASE_URL: "postgresql://wasil:pw@db.internal:5432/wasil",
+  BETTER_AUTH_SECRET: "a-production-auth-secret-of-32-chars-or-more",
+  URL: "https://app.wasil.example",
+  NEXT_PUBLIC_URL: "https://app.wasil.example",
+  NEXT_PUBLIC_PRODUCT_NAME: "Wasil",
+  CONTACT_EMAIL: "hello@wasil.example",
+  TRUSTED_PROXY_PROVIDER: "cloudflare",
+  SECRETS_ENCRYPTION_KEY: "a-production-vault-key-of-32-chars-or-more",
+  S3_BUCKET: "wasil-prod",
+  S3_ENDPOINT: "https://s3.example",
+  S3_ACCESS_KEY_ID: "AKIAEXAMPLE",
+  S3_SECRET_ACCESS_KEY: "s3-secret",
+  EMAIL_FROM: "noreply@wasil.example",
+  NODEMAILER_HOST: "smtp.wasil.example",
+  NODEMAILER_PORT: "587",
+  NODEMAILER_USER: "mailer",
+  NODEMAILER_PASSWORD: "mailer-pw",
+  OPENAI_API_KEY: "sk-test-fake",
+  AI_CHAT_PROVIDER: "openai",
+  AI_EMBEDDING_PROVIDER: "openai",
+  STRIPE_SECRET_KEY: "sk_live_fake",
+  STRIPE_WEBHOOK_SECRET: "whsec_fake",
+};
+
+const names = (source: EnvSource) =>
+  validateProductionConfig(source)
+    .map((i) => i.name)
+    .sort();
+const without = (...keys: string[]) =>
+  Object.fromEntries(Object.entries(GOOD).filter(([k]) => !keys.includes(k)));
+const withValue = (extra: Record<string, string>) => ({ ...GOOD, ...extra });
+
+const LOCAL = {
+  URL: "http://localhost:3000",
+  NEXT_PUBLIC_URL: "http://localhost:3000",
+};
+
+describe("validateProductionConfig", () => {
+  it("accepts a complete production configuration", () => {
+    expect(validateProductionConfig(GOOD)).toEqual([]);
+  });
+
+  it("reports every missing required setting at once, by name", () => {
+    const required = [
+      "DATABASE_URL",
+      "BETTER_AUTH_SECRET",
+      "URL",
+      "NEXT_PUBLIC_URL",
+      "NEXT_PUBLIC_PRODUCT_NAME",
+      "CONTACT_EMAIL",
+      "TRUSTED_PROXY_PROVIDER",
+      "SECRETS_ENCRYPTION_KEY",
+      "S3_BUCKET",
+      "S3_ENDPOINT",
+      "S3_ACCESS_KEY_ID",
+      "S3_SECRET_ACCESS_KEY",
+      "EMAIL_FROM",
+      "NODEMAILER_HOST",
+      "NODEMAILER_PORT",
+      "NODEMAILER_USER",
+      "NODEMAILER_PASSWORD",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_WEBHOOK_SECRET",
+    ];
+    for (const name of required) {
+      expect(names(without(name))).toEqual([name]);
+    }
+    expect(names(without(...required))).toEqual([...required].sort());
+  });
+
+  it("treats an empty value as missing", () => {
+    expect(names(withValue({ DATABASE_URL: "  " }))).toEqual(["DATABASE_URL"]);
+  });
+
+  describe("secrets", () => {
+    it.each(KNOWN_SAMPLE_SECRETS)("rejects the public sample %s", (sample) => {
+      expect(names(withValue({ BETTER_AUTH_SECRET: sample }))).toEqual([
+        "BETTER_AUTH_SECRET",
+      ]);
+      expect(names(withValue({ SECRETS_ENCRYPTION_KEY: sample }))).toEqual([
+        "SECRETS_ENCRYPTION_KEY",
+      ]);
+    });
+
+    it("rejects short auth and vault keys", () => {
+      expect(names(withValue({ BETTER_AUTH_SECRET: "short" }))).toEqual([
+        "BETTER_AUTH_SECRET",
+      ]);
+      expect(
+        names(withValue({ SECRETS_ENCRYPTION_KEY: "x".repeat(31) })),
+      ).toEqual(["SECRETS_ENCRYPTION_KEY"]);
+      expect(
+        validateProductionConfig(
+          withValue({ SECRETS_ENCRYPTION_KEY: "x".repeat(32) }),
+        ),
+      ).toEqual([]);
+    });
+
+    it("rejects an unfilled template placeholder", () => {
+      expect(
+        names(withValue({ STRIPE_SECRET_KEY: "<your-stripe-secret-key>" })),
+      ).toEqual(["STRIPE_SECRET_KEY"]);
+    });
+  });
+
+  describe("public URL", () => {
+    it("rejects http", () => {
+      expect(names(withValue({ URL: "http://app.wasil.example" }))).toEqual([
+        "URL",
+      ]);
+      expect(
+        names(withValue({ NEXT_PUBLIC_URL: "http://app.wasil.example" })),
+      ).toEqual(["NEXT_PUBLIC_URL"]);
+    });
+
+    it("rejects localhost even over https", () => {
+      expect(names(withValue({ URL: "https://localhost:3000" }))).toEqual([
+        "URL",
+      ]);
+      expect(
+        names(withValue({ NEXT_PUBLIC_URL: "https://127.0.0.1" })),
+      ).toEqual(["NEXT_PUBLIC_URL"]);
+    });
+
+    it("rejects a URL that does not parse", () => {
+      expect(names(withValue({ URL: "not a url" }))).toEqual(["URL"]);
+    });
+
+    it("checks BETTER_AUTH_URL when set", () => {
+      expect(
+        names(withValue({ BETTER_AUTH_URL: "http://localhost:3000" })),
+      ).toEqual(["BETTER_AUTH_URL"]);
+    });
+
+    it("allows a local URL only with ALLOW_LOCAL_PRODUCTION", () => {
+      expect(names(withValue(LOCAL))).toEqual(["NEXT_PUBLIC_URL", "URL"]);
+      expect(
+        validateProductionConfig(
+          withValue({ ...LOCAL, ALLOW_LOCAL_PRODUCTION: "true" }),
+        ),
+      ).toEqual([]);
+    });
+
+    it("never relaxes a public URL", () => {
+      expect(
+        names(
+          withValue({
+            ALLOW_LOCAL_PRODUCTION: "true",
+            NEXT_PUBLIC_URL: "http://app.wasil.example",
+          }),
+        ),
+      ).toEqual(["NEXT_PUBLIC_URL"]);
+    });
+  });
+
+  describe("proxy trust", () => {
+    it("rejects an unknown provider", () => {
+      expect(names(withValue({ TRUSTED_PROXY_PROVIDER: "nginx" }))).toEqual([
+        "TRUSTED_PROXY_PROVIDER",
+      ]);
+    });
+
+    it.each(["none", "cloudflare", "vercel", "forwarded"])(
+      "accepts %s",
+      (provider) => {
+        expect(
+          validateProductionConfig(
+            withValue({ TRUSTED_PROXY_PROVIDER: provider }),
+          ),
+        ).toEqual([]);
+      },
+    );
+  });
+
+  describe("AI provider", () => {
+    it("requires a declared provider when there is no key", () => {
+      expect(
+        names(
+          without(
+            "OPENAI_API_KEY",
+            "AI_CHAT_PROVIDER",
+            "AI_EMBEDDING_PROVIDER",
+          ),
+        ),
+      ).toEqual(["AI_CHAT_PROVIDER", "AI_EMBEDDING_PROVIDER"]);
+    });
+
+    it("accepts a key alone, and an explicit offline without a key", () => {
+      expect(
+        validateProductionConfig(
+          without("AI_CHAT_PROVIDER", "AI_EMBEDDING_PROVIDER"),
+        ),
+      ).toEqual([]);
+      expect(
+        validateProductionConfig(
+          withValue({
+            AI_CHAT_PROVIDER: "offline",
+            AI_EMBEDDING_PROVIDER: "offline",
+            OPENAI_API_KEY: "",
+          }),
+        ),
+      ).toEqual([]);
+    });
+
+    it("rejects openai without a key, and unknown modes", () => {
+      expect(names(withValue({ OPENAI_API_KEY: "" }))).toEqual([
+        "OPENAI_API_KEY",
+      ]);
+      expect(names(withValue({ AI_CHAT_PROVIDER: "gemini" }))).toEqual([
+        "AI_CHAT_PROVIDER",
+      ]);
+    });
+
+    it("rejects an invalid AI_BASE_URL", () => {
+      expect(names(withValue({ AI_BASE_URL: "nope" }))).toEqual([
+        "AI_BASE_URL",
+      ]);
+    });
+  });
+
+  describe("billing provider groups", () => {
+    const moyasar = {
+      MOYASAR_SECRET_KEY: "sk_live_abc123",
+      MOYASAR_WEBHOOK_SECRET: "0123456789abcdef",
+    };
+
+    it("needs Stripe only when Moyasar is not selected", () => {
+      expect(
+        validateProductionConfig({
+          ...without("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"),
+          ...moyasar,
+        }),
+      ).toEqual([]);
+    });
+
+    it("validates the Moyasar group once selected", () => {
+      expect(
+        names({
+          ...GOOD,
+          ...moyasar,
+          MOYASAR_WEBHOOK_SECRET: "short",
+          MOYASAR_PUBLISHABLE_KEY: "nope",
+        }),
+      ).toEqual(["MOYASAR_PUBLISHABLE_KEY", "MOYASAR_WEBHOOK_SECRET"]);
+      expect(names({ ...GOOD, ...moyasar, MOYASAR_SECRET_KEY: "abc" })).toEqual(
+        ["MOYASAR_SECRET_KEY"],
+      );
+    });
+  });
+
+  describe("test-only knobs", () => {
+    it("rejects the WhatsApp simulator being on", () => {
+      expect(names(withValue({ WHATSAPP_SIMULATOR_ENABLED: "true" }))).toEqual([
+        "WHATSAPP_SIMULATOR_ENABLED",
+      ]);
+      expect(
+        validateProductionConfig(
+          withValue({ WHATSAPP_SIMULATOR_ENABLED: "false" }),
+        ),
+      ).toEqual([]);
+    });
+
+    it("rejects rate-limit multipliers above 1", () => {
+      expect(
+        names(
+          withValue({
+            AUTH_RATE_LIMIT_MULTIPLIER: "10",
+            IP_RATE_LIMIT_MULTIPLIER: "2",
+          }),
+        ),
+      ).toEqual(["AUTH_RATE_LIMIT_MULTIPLIER", "IP_RATE_LIMIT_MULTIPLIER"]);
+      expect(
+        validateProductionConfig(
+          withValue({
+            AUTH_RATE_LIMIT_MULTIPLIER: "1",
+            IP_RATE_LIMIT_MULTIPLIER: "1",
+          }),
+        ),
+      ).toEqual([]);
+    });
+
+    it("allows multipliers only for a local run", () => {
+      const local = withValue({
+        ...LOCAL,
+        ALLOW_LOCAL_PRODUCTION: "true",
+        AUTH_RATE_LIMIT_MULTIPLIER: "10",
+        IP_RATE_LIMIT_MULTIPLIER: "10",
+      });
+      expect(validateProductionConfig(local)).toEqual([]);
+      expect(
+        names({
+          ...local,
+          URL: "https://app.wasil.example",
+          NEXT_PUBLIC_URL: "https://app.wasil.example",
+        }),
+      ).toEqual(["AUTH_RATE_LIMIT_MULTIPLIER", "IP_RATE_LIMIT_MULTIPLIER"]);
+    });
+
+    it("allows CSP_REPORT_ONLY", () => {
+      expect(
+        validateProductionConfig(withValue({ CSP_REPORT_ONLY: "true" })),
+      ).toEqual([]);
+    });
+  });
+});
+
+describe("assertProductionConfig", () => {
+  it("is a no-op outside production", () => {
+    expect(() =>
+      assertProductionConfig({ NODE_ENV: "development" }),
+    ).not.toThrow();
+    expect(() => assertProductionConfig({ NODE_ENV: "test" })).not.toThrow();
+    expect(() => assertProductionConfig({})).not.toThrow();
+  });
+
+  it("is not disabled by SKIP_ENV_VALIDATION", () => {
+    expect(() =>
+      assertProductionConfig({
+        NODE_ENV: "production",
+        SKIP_ENV_VALIDATION: "1",
+      }),
+    ).toThrow(/Invalid production configuration/);
+  });
+
+  it("passes a good production configuration", () => {
+    expect(() => assertProductionConfig(GOOD)).not.toThrow();
+  });
+
+  it("lists names only, never values", () => {
+    const secret = "super-private-value-that-must-not-leak";
+    let message = "";
+    try {
+      assertProductionConfig({
+        ...GOOD,
+        BETTER_AUTH_SECRET: "short",
+        STRIPE_SECRET_KEY: secret,
+        URL: `http://${secret}.example`,
+        TRUSTED_PROXY_PROVIDER: secret,
+      });
+    } catch (error) {
+      message = error instanceof Error ? error.message : "";
+    }
+    expect(message).toContain("BETTER_AUTH_SECRET");
+    expect(message).toContain("TRUSTED_PROXY_PROVIDER");
+    expect(message).not.toContain(secret);
+  });
+
+  it("formats a single readable error", () => {
+    const text = formatProductionConfigError([
+      { name: "A", problem: "is required in production" },
+      { name: "B", problem: "must use https in production" },
+    ]);
+    expect(text).toMatch(/\(2 problems\)/);
+    expect(text).toContain("  - A: is required in production");
+    expect(text).toContain("  - B: must use https in production");
+  });
+});
+
+describe("parity with the env presets", () => {
+  it("every setting the guard reads that a preset owns is declared by the api preset tree", () => {
+    const declared = new Set<string>();
+    const walk = (p: { server?: object; extends?: readonly unknown[] }) => {
+      for (const k of Object.keys(p.server ?? {})) declared.add(k);
+      for (const e of p.extends ?? []) walk(e as typeof p);
+    };
+    walk(api as never);
+    for (const name of [
+      "DATABASE_URL",
+      "BETTER_AUTH_SECRET",
+      "URL",
+      "TRUSTED_PROXY_PROVIDER",
+      "SECRETS_ENCRYPTION_KEY",
+      "S3_BUCKET",
+      "S3_ENDPOINT",
+      "S3_ACCESS_KEY_ID",
+      "S3_SECRET_ACCESS_KEY",
+      "EMAIL_FROM",
+      "NODEMAILER_HOST",
+      "NODEMAILER_PORT",
+      "NODEMAILER_USER",
+      "NODEMAILER_PASSWORD",
+      "OPENAI_API_KEY",
+      "AI_CHAT_PROVIDER",
+      "AI_EMBEDDING_PROVIDER",
+      "AI_BASE_URL",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_WEBHOOK_SECRET",
+      "WHATSAPP_SIMULATOR_ENABLED",
+      "AUTH_RATE_LIMIT_MULTIPLIER",
+      "IP_RATE_LIMIT_MULTIPLIER",
+    ]) {
+      expect([...declared]).toContain(name);
+    }
+  });
+});
+
+describe("startup guard (import side effect)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("stops the process boot in production, even with SKIP_ENV_VALIDATION", async () => {
+    vi.resetModules();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SKIP_ENV_VALIDATION", "1");
+    await expect(import("../startup-guard")).rejects.toThrow(
+      /Invalid production configuration/,
+    );
+  });
+
+  it("does nothing outside production", async () => {
+    vi.resetModules();
+    vi.stubEnv("NODE_ENV", "test");
+    await expect(import("../startup-guard")).resolves.toBeDefined();
+  });
+});

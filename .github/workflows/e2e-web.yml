@@ -24,6 +24,18 @@ env:
   # Test-only key for the secrets vault (WhatsApp credentials are stored
   # encrypted); the CI database is thrown away after the run.
   SECRETS_ENCRYPTION_KEY: ci-e2e-only-not-a-real-secret-key-0123456789
+  # Production-mode configuration is validated at build and boot (issue #30,
+  # packages/api/src/production-config.ts), and SKIP_ENV_VALIDATION does not switch it
+  # off. The templates intentionally ship no real secrets and sample values are
+  # rejected, so CI supplies explicit NON-SECRET test values for what a production
+  # build requires. ALLOW_LOCAL_PRODUCTION only relaxes the https/non-localhost URL and
+  # rate-limit-multiplier rules, and only while URL itself points at localhost.
+  ALLOW_LOCAL_PRODUCTION: "true"
+  BETTER_AUTH_SECRET: ci-only-not-a-real-auth-secret-0123456789
+  AI_CHAT_PROVIDER: offline
+  AI_EMBEDDING_PROVIDER: offline
+  STRIPE_SECRET_KEY: sk_test_ci_not_a_real_key
+  STRIPE_WEBHOOK_SECRET: whsec_ci_not_a_real_secret
   TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 

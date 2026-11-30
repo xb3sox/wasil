@@ -1,0 +1,249 @@
+import * as z from "zod";
+
+import { NodeEnv } from "@workspace/shared/constants";
+
+/**
+ * The one place that decides whether a PRODUCTION configuration is safe to boot.
+ *
+ * The envin presets stay lenient for development (optional keys, sample defaults);
+ * this layer adds the production-only rules on top and reports every problem in a
+ * single error, by variable NAME only (never a value). It reads `process.env`
+ * directly and does not look at SKIP_ENV_VALIDATION, which only switches off
+ * envin's schema parsing: a production boot is always checked.
+ *
+ * It is a pure function over a plain object so each rule has a unit test, and it
+ * imports no preset (those validate on import, which would throw one variable at a
+ * time before this ran). `production-config.test.ts` asserts every name checked
+ * here is declared by the presets or the web env.
+ */
+
+export type EnvSource = Readonly<Record<string, string | undefined>>;
+
+export interface ProductionConfigIssue {
+  name: string;
+  problem: string;
+}
+
+/**
+ * Public fixtures shipped in the env templates or documentation. They protect
+ * nothing, so production must never run on them.
+ */
+export const KNOWN_SAMPLE_SECRETS: readonly string[] = [
+  "lT4GdPj3OSx00OcTRUdwywn1DNgBBuvK", // apps/web/.env.example
+  "dev-secret-change-in-production-32bytes", // .env.example
+];
+
+const PROXY_PROVIDERS = ["none", "cloudflare", "vercel", "forwarded"] as const;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+const urlSchema = z.url();
+const emailSchema = z.email();
+
+function value(source: EnvSource, name: string): string | undefined {
+  // envin treats an empty string as unset; so does this layer.
+  const v = source[name]?.trim();
+  return v ? v : undefined;
+}
+
+function isLocalHost(hostname: string): boolean {
+  return LOCAL_HOSTS.has(hostname) || hostname.endsWith(".localhost");
+}
+
+function parseUrl(raw: string): URL | null {
+  if (!urlSchema.safeParse(raw).success) return null;
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+const isPlaceholder = (v: string) => /^<.*>$/.test(v);
+
+export function validateProductionConfig(
+  source: EnvSource,
+): ProductionConfigIssue[] {
+  const issues: ProductionConfigIssue[] = [];
+  const add = (name: string, problem: string) => {
+    // One entry per variable: several problems with it are joined.
+    const existing = issues.find((i) => i.name === name);
+    if (existing) existing.problem += `; ${problem}`;
+    else issues.push({ name, problem });
+  };
+
+  /** Present, not a template placeholder, not a public sample. */
+  const need = (
+    name: string,
+    opts: { min?: number; schema?: z.ZodType; hint?: string } = {},
+  ): string | undefined => {
+    const v = value(source, name);
+    if (v === undefined) {
+      add(name, "is required in production");
+      return undefined;
+    }
+    if (isPlaceholder(v)) {
+      add(name, "is still the unfilled template placeholder");
+      return undefined;
+    }
+    if (KNOWN_SAMPLE_SECRETS.includes(v)) {
+      add(name, "is a public sample value from the templates");
+      return undefined;
+    }
+    if (opts.min !== undefined && v.length < opts.min) {
+      add(name, `must be at least ${opts.min} characters`);
+      return undefined;
+    }
+    if (opts.schema && !opts.schema.safeParse(v).success) {
+      add(name, opts.hint ?? "has an invalid format");
+      return undefined;
+    }
+    return v;
+  };
+
+  // Local relaxation: only for CI and local runs of a production build, and only
+  // when the public URL really is local. It never applies to a public domain.
+  const publicUrl = parseUrl(value(source, "URL") ?? "");
+  const localRun =
+    value(source, "ALLOW_LOCAL_PRODUCTION") === "true" &&
+    publicUrl !== null &&
+    isLocalHost(publicUrl.hostname);
+
+  const checkPublicUrl = (name: string, raw: string | undefined) => {
+    if (raw === undefined) return;
+    const url = parseUrl(raw);
+    if (!url) {
+      add(name, "must be a valid URL");
+      return;
+    }
+    if (localRun && isLocalHost(url.hostname)) return;
+    if (url.protocol !== "https:") add(name, "must use https in production");
+    if (isLocalHost(url.hostname)) add(name, "must not point at localhost");
+  };
+
+  // Core
+  need("DATABASE_URL", {
+    schema: urlSchema,
+    hint: "must be a valid connection URL",
+  });
+  need("BETTER_AUTH_SECRET", { min: 32 });
+  checkPublicUrl("URL", need("URL"));
+  checkPublicUrl("NEXT_PUBLIC_URL", need("NEXT_PUBLIC_URL"));
+  // Optional, but when set it is the auth base URL and obeys the same rules.
+  checkPublicUrl("BETTER_AUTH_URL", value(source, "BETTER_AUTH_URL"));
+  need("NEXT_PUBLIC_PRODUCT_NAME");
+  need("CONTACT_EMAIL", {
+    schema: emailSchema,
+    hint: "must be an email address",
+  });
+
+  // Proxy trust and secrets vault
+  const proxy = value(source, "TRUSTED_PROXY_PROVIDER");
+  if (proxy === undefined) {
+    add("TRUSTED_PROXY_PROVIDER", "is required in production");
+  } else if (!(PROXY_PROVIDERS as readonly string[]).includes(proxy)) {
+    add(
+      "TRUSTED_PROXY_PROVIDER",
+      `must be one of ${PROXY_PROVIDERS.join(", ")}`,
+    );
+  }
+  need("SECRETS_ENCRYPTION_KEY", { min: 32 });
+
+  // Storage
+  need("S3_BUCKET");
+  need("S3_ENDPOINT", { schema: urlSchema, hint: "must be a valid URL" });
+  need("S3_ACCESS_KEY_ID");
+  need("S3_SECRET_ACCESS_KEY");
+
+  // Email (verification and password reset depend on it; Nodemailer is the
+  // wired provider).
+  need("EMAIL_FROM");
+  need("NODEMAILER_HOST");
+  need("NODEMAILER_PORT", {
+    schema: z.coerce.number().int().positive(),
+    hint: "must be a port number",
+  });
+  need("NODEMAILER_USER");
+  need("NODEMAILER_PASSWORD");
+
+  // AI: declare a provider, or say "offline" out loud. Silence means the chat
+  // would refuse every request.
+  const aiKey = value(source, "OPENAI_API_KEY");
+  for (const name of ["AI_CHAT_PROVIDER", "AI_EMBEDDING_PROVIDER"] as const) {
+    const mode = value(source, name);
+    if (mode === undefined) {
+      if (aiKey === undefined) {
+        add(
+          name,
+          'must be set to "openai" (with OPENAI_API_KEY) or "offline" in production',
+        );
+      }
+    } else if (mode !== "openai" && mode !== "offline") {
+      add(name, 'must be "openai" or "offline"');
+    } else if (mode === "openai" && aiKey === undefined) {
+      add("OPENAI_API_KEY", `is required when ${name}=openai`);
+    }
+  }
+  const aiBase = value(source, "AI_BASE_URL");
+  if (aiBase !== undefined && !urlSchema.safeParse(aiBase).success) {
+    add("AI_BASE_URL", "must be a valid URL");
+  }
+
+  // Billing: the selected provider's group only. Moyasar when its key is set.
+  if (value(source, "MOYASAR_SECRET_KEY") !== undefined) {
+    need("MOYASAR_SECRET_KEY", {
+      schema: z.string().regex(/^sk_(test|live)_\S+$/),
+      hint: "must look like sk_test_... or sk_live_...",
+    });
+    need("MOYASAR_WEBHOOK_SECRET", { min: 16 });
+    const pub = value(source, "MOYASAR_PUBLISHABLE_KEY");
+    if (pub !== undefined && !/^pk_(test|live)_\S+$/.test(pub)) {
+      add(
+        "MOYASAR_PUBLISHABLE_KEY",
+        "must look like pk_test_... or pk_live_...",
+      );
+    }
+  } else {
+    need("STRIPE_SECRET_KEY");
+    need("STRIPE_WEBHOOK_SECRET");
+  }
+
+  // Test-only knobs that must never reach a real deployment.
+  const simulator = value(source, "WHATSAPP_SIMULATOR_ENABLED");
+  if (
+    simulator !== undefined &&
+    !["false", "0", "off", "no"].includes(simulator.toLowerCase())
+  ) {
+    add("WHATSAPP_SIMULATOR_ENABLED", "must be off in production");
+  }
+  for (const name of [
+    "AUTH_RATE_LIMIT_MULTIPLIER",
+    "IP_RATE_LIMIT_MULTIPLIER",
+  ] as const) {
+    const m = value(source, name);
+    if (m !== undefined && m !== "1" && !localRun) {
+      add(name, "must be 1 or unset in production");
+    }
+  }
+
+  return issues;
+}
+
+export function formatProductionConfigError(
+  issues: readonly ProductionConfigIssue[],
+): string {
+  const lines = issues.map((i) => `  - ${i.name}: ${i.problem}`);
+  return [
+    `Invalid production configuration (${issues.length} problem${issues.length === 1 ? "" : "s"}). Values are never printed; fix these settings and restart:`,
+    ...lines,
+    "See docs/OPERATIONS.md, section 'Production configuration'.",
+  ].join("\n");
+}
+
+/** Throws one readable error when NODE_ENV=production and anything is wrong. */
+export function assertProductionConfig(source: EnvSource = process.env): void {
+  if (source.NODE_ENV !== NodeEnv.PRODUCTION) return;
+  const issues = validateProductionConfig(source);
+  if (issues.length > 0) {
+    throw new Error(formatProductionConfigError(issues));
+  }
+}
