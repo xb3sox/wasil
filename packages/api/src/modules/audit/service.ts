@@ -554,16 +554,22 @@ const auditExportSchema = z.strictObject({
  * corrupted file is reported as "malformed", never thrown.
  */
 export function verifyAuditExport(input: unknown): AuditExportVerification {
-  let file: z.infer<typeof auditExportSchema>;
+  // Anything that throws (e.g. a stack overflow on absurd nesting, in the
+  // schema or in canonicalization) is a malformed file, not a crash.
   try {
-    // safeParse can still throw (e.g. stack overflow on absurd nesting).
     const parsed = auditExportSchema.safeParse(input);
-    if (!parsed.success) throw parsed.error;
-    file = parsed.data;
+    if (!parsed.success) {
+      return { valid: false, reason: "malformed", firstFailure: null };
+    }
+    return verifyParsedAuditExport(parsed.data);
   } catch {
     return { valid: false, reason: "malformed", firstFailure: null };
   }
+}
 
+function verifyParsedAuditExport(
+  file: z.infer<typeof auditExportSchema>,
+): AuditExportVerification {
   const head = file.events[file.events.length - 1];
   if (
     !macEquals(file.manifestMac, computeManifestMac(file)) ||
