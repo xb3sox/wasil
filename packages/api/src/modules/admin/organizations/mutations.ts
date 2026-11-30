@@ -3,15 +3,33 @@ import { and, eq } from "@workspace/db";
 import { invitation, member, organization } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
+
+import { purgeWorkspaceAuditEvents } from "../../audit/service";
 
 import type {
   UpdateMemberPayload,
   UpdateOrganizationPayload,
 } from "@workspace/auth";
 
-export const deleteOrganization = async ({ id }: { id: string }) =>
-  db.delete(organization).where(eq(organization.id, id));
+export const deleteOrganization = async ({ id }: { id: string }) => {
+  const result = await db.delete(organization).where(eq(organization.id, id));
+  // Audit rows outlive the workspace (#48): export them to object storage,
+  // then purge. If that fails they stay in the append-only table.
+  try {
+    await purgeWorkspaceAuditEvents(id);
+  } catch (error) {
+    logger.warn(
+      {
+        workspaceId: id,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      "Audit export/purge after workspace deletion failed; rows retained",
+    );
+  }
+  return result;
+};
 
 export const updateOrganization = async ({
   id,

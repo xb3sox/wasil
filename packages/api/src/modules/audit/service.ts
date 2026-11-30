@@ -93,7 +93,13 @@ function canonicalizeRecord(
   for (const key of Object.keys(record).sort()) {
     const entry = record[key];
     if (entry !== undefined) {
-      sorted[key] = canonicalizeJsonValue(entry);
+      // defineProperty, not assignment: a "__proto__" key stays data.
+      Object.defineProperty(sorted, key, {
+        value: canonicalizeJsonValue(entry),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
   }
   return sorted;
@@ -480,17 +486,18 @@ export function verifyAuditExport(file: AuditExport): AuditExportVerification {
 
   let expectedPrevHash = GENESIS_AUDIT_HASH;
   for (const [index, event] of file.events.entries()) {
-    // The workspace id is inside each MAC, so a row from another workspace
-    // fails here as an entry hash mismatch.
-    const failure = checkAuditChainRow(
-      {
-        ...event,
-        workspaceId: file.workspaceId,
-        createdAt: new Date(event.createdAt),
-      },
-      index + 1,
-      expectedPrevHash,
-    );
+    const failure: AuditChainFailure | null =
+      event.workspaceId === file.workspaceId
+        ? checkAuditChainRow(
+            { ...event, createdAt: new Date(event.createdAt) },
+            index + 1,
+            expectedPrevHash,
+          )
+        : {
+            eventId: event.id,
+            sequenceNumber: event.sequenceNumber,
+            reason: "entry_hash_mismatch",
+          };
     if (failure) {
       return { valid: false, reason: failure.reason, firstFailure: failure };
     }

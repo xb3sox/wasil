@@ -5,6 +5,7 @@ import { eq, sql } from "@workspace/db";
 import { auditEvent, organization, user } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
+import { getDeleteUrl, getSignedUrl } from "@workspace/storage/server";
 
 import {
   computeAuditEntryHash,
@@ -148,16 +149,25 @@ describe("append-only trigger", () => {
     expect(await appendOnlyError(db.delete(auditEvent).where(where))).toBe(
       REFUSED,
     );
-    // The purge flag opens DELETE only, never UPDATE.
-    expect(
-      await appendOnlyError(
+    // The purge flag never opens UPDATE, nor DELETE while the workspace lives.
+    const withPurgeFlag = (
+      fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => unknown,
+    ) =>
+      appendOnlyError(
         db.transaction(async (tx) => {
           await tx.execute(
             sql`SELECT set_config('wasil.audit_purge', 'on', true)`,
           );
-          await tx.update(auditEvent).set({ action: "tampered" }).where(where);
+          await fn(tx);
         }),
+      );
+    expect(
+      await withPurgeFlag((tx) =>
+        tx.update(auditEvent).set({ action: "tampered" }).where(where),
       ),
+    ).toBe(REFUSED);
+    expect(
+      await withPurgeFlag((tx) => tx.delete(auditEvent).where(where)),
     ).toBe(REFUSED);
 
     const result = await verifyWorkspaceAuditChain(workspaceId);
@@ -255,6 +265,9 @@ describe("retention purge", () => {
       valid: false,
       reason: "entry_hash_mismatch",
     });
+    const moved = structuredClone(file);
+    moved.events[0]!.workspaceId = "another_workspace";
+    expect(verifyAuditExport(moved).valid).toBe(false);
 
     // Cutting the tail is detected (the manifest MAC pins count and head).
     const truncated = structuredClone(file);
@@ -267,5 +280,49 @@ describe("retention purge", () => {
       valid: false,
       reason: "manifest_mismatch",
     });
+  });
+
+  it("stores the export in object storage before deleting (real S3 upload)", async () => {
+    const workspaceId = await createWorkspace("purge-s3");
+    await seedChain(workspaceId, 2);
+    await db.delete(organization).where(eq(organization.id, workspaceId));
+
+    const result = await purgeWorkspaceAuditEvents(workspaceId);
+    expect(result.eventCount).toBe(2);
+    const path = result.exportPath ?? "";
+    try {
+      const { url } = await getSignedUrl({ path });
+      const stored = await fetch(url);
+      expect(stored.ok).toBe(true);
+      const file = (await stored.json()) as AuditExport;
+      expect(file.eventCount).toBe(2);
+      expect(verifyAuditExport(file).valid).toBe(true);
+    } finally {
+      const { url } = await getDeleteUrl({ path });
+      await fetch(url, { method: "DELETE" });
+    }
+  });
+});
+
+describe("canonical form", () => {
+  it("keeps a __proto__ key in the hashed diff", () => {
+    const entry = {
+      id: "evt_1",
+      workspaceId: "ws_1",
+      sequenceNumber: 1,
+      prevHash: "0".repeat(64),
+      actorType: "system" as const,
+      action: "test",
+      resourceType: "test",
+      resourceId: "r",
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    };
+    const withProto = JSON.parse(
+      '{"__proto__":{"admin":true},"a":1}',
+    ) as Record<string, unknown>;
+    const without = { a: 1 };
+    expect(computeAuditEntryHash({ ...entry, diff: withProto })).not.toBe(
+      computeAuditEntryHash({ ...entry, diff: without }),
+    );
   });
 });
