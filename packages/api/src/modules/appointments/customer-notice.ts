@@ -17,8 +17,9 @@
  *
  * Idempotent: the latest notice for the appointment carries a key of
  * (appointment id, resulting status, appointment time). The same key again
- * (a repeated reschedule, a client retry) stores and sends nothing and
- * returns the first outcome.
+ * (a repeated reschedule, a client retry) stores nothing and reports the
+ * stored notice's current delivery state; only an email that never left
+ * `pending` is sent again, under a claim.
  */
 import { and, desc, eq, sql } from "@workspace/db";
 import {
