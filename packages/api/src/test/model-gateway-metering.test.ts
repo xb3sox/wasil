@@ -1484,18 +1484,23 @@ describe("chat turn metering (real Postgres)", () => {
     spy.deadline = { idleMs: 300, totalMs: 10_000 };
     try {
       const res = await executeGroundedChatTurn({
-        foundAgent,
+        // An Arabic agent embedded in an English widget: the notice sits in
+        // the widget's UI, so it follows the request locale.
+        foundAgent: {
+          ...foundAgent,
+          branding: { ...foundAgent.branding, language: "ar" },
+        },
         workspaceId: orgId,
         visitorId: "vis_meter_stall",
         requireVisitorToken: true,
         channel: "widget",
-        locale: "ar",
+        locale: "en",
         messages: [{ role: "user", content: "When are you open?" }],
       });
       const convId = res.headers.get("X-Conversation-Id") ?? "";
       const body = await withTimeout(drain(res), 10_000);
       expect(body.text).toContain('"type":"error"');
-      expect(body.text).toContain("تأخر المساعد");
+      expect(body.text).toContain("The assistant took too long to reply.");
       const rows = await costRows("errored", convId);
       expect(rows).toHaveLength(1);
       expect(rows[0]!.promptTokens).toBeGreaterThan(0);

@@ -233,14 +233,16 @@ async function directiveAcknowledgements(
 
 /**
  * What the visitor reads when the model stops responding (issue #229) or
- * the turn fails, by the same language rule as the acknowledgements.
+ * the turn fails. Unlike replies, an error notice sits in the client's own
+ * UI, so the request locale (the widget's or page's language) comes first;
+ * WhatsApp turns carry none and get the agent language.
  */
 async function turnErrorTexts(
   agentLanguage: string | undefined,
   requestLocale: string | undefined,
 ): Promise<{ timeoutMessage: string; errorMessage: string }> {
   const { t } = await getTranslation({
-    locale: agentLanguage ?? requestLocale,
+    locale: requestLocale ?? agentLanguage,
     ns: "common",
   });
   return {
