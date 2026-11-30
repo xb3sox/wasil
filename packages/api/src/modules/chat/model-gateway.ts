@@ -110,10 +110,13 @@ export function calculateModelCostUsd(
  * visitor receives, buffering at token boundaries so a partial "[[LE" never
  * leaves the server. `onRawText` receives the unscrubbed model text.
  *
- * With `resolveBlankReply`, leading text with nothing readable in it
- * (whitespace, punctuation) is held back until a readable character
- * arrives; if the text part ends with none, the resolver's acknowledgement
- * is streamed instead, before `text-end` (issue #200).
+ * With `resolveBlankReply`, visible text with nothing readable in it yet
+ * (whitespace, punctuation, invisible characters) is held back until a
+ * readable character arrives, in any text part. The decision is made once
+ * per generation, at the end of the (single) step, against the whole raw text (the
+ * same input the caller's stored message is decided on): the resolver's
+ * acknowledgement, if any, goes out as its own text part, else the held
+ * text. An aborted stream (no `finish`) never gets one (issue #200).
  */
 export function createDirectiveStreamTransform(
   onRawText: (text: string) => void,
@@ -135,14 +138,6 @@ export function createDirectiveStreamTransform(
       held = "";
       return out;
     };
-    /** End of a text part: the held text, or the acknowledgement. */
-    const settle = (): string => {
-      if (released) return "";
-      released = true;
-      const out = resolveBlankReply?.(raw) ?? held;
-      held = "";
-      return out;
-    };
     return new TransformStream({
       transform(part, controller) {
         if (part.type === "text-delta") {
@@ -154,9 +149,30 @@ export function createDirectiveStreamTransform(
           return;
         }
         if (part.type === "text-end") {
-          const tail = visible(scrubber.flush()) + settle();
+          // A text part ends its line: the stored text (parsed from `raw`)
+          // must not let a directive swallow the next part the stream shows.
+          if (raw && !raw.endsWith("\n")) {
+            raw += "\n";
+            onRawText(raw);
+          }
+          const tail = visible(scrubber.flush());
           if (tail) {
             controller.enqueue({ type: "text-delta", id: part.id, text: tail });
+          }
+        }
+        // Chat turns are one step (no tools): its end is the generation's.
+        if (
+          (part.type === "finish-step" || part.type === "finish") &&
+          !released
+        ) {
+          released = true;
+          const text = resolveBlankReply?.(raw) ?? held;
+          held = "";
+          if (text) {
+            const id = `${lastId ?? "txt"}-reply`;
+            controller.enqueue({ type: "text-start", id });
+            controller.enqueue({ type: "text-delta", id, text });
+            controller.enqueue({ type: "text-end", id });
           }
         }
         controller.enqueue(part);

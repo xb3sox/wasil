@@ -50,6 +50,8 @@ import {
 const spy = vi.hoisted(() => ({
   /** Text chunks the mock model streams for the next turn. */
   chunks: [] as string[],
+  /** When set: several text parts, each a list of chunks. */
+  parts: null as string[][] | null,
   /** Prompts the mock model received. */
   prompts: [] as unknown[],
   /** Retrieval finds nothing (refusal-guard path). */
@@ -67,17 +69,24 @@ vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
           new MockLanguageModelV4({
             doStream: async (options) => {
               spy.prompts.push(options.prompt);
-              const id = "t1";
-              return {
-                stream: simulateReadableStream({
-                  chunks: [
-                    { type: "text-start", id },
-                    ...spy.chunks.map((delta) => ({
+              const textParts = (spy.parts ?? [spy.chunks]).flatMap(
+                (chunks, i) => {
+                  const id = `t${i + 1}`;
+                  return [
+                    { type: "text-start" as const, id },
+                    ...chunks.map((delta) => ({
                       type: "text-delta" as const,
                       id,
                       delta,
                     })),
-                    { type: "text-end", id },
+                    { type: "text-end" as const, id },
+                  ];
+                },
+              );
+              return {
+                stream: simulateReadableStream({
+                  chunks: [
+                    ...textParts,
                     {
                       type: "finish",
                       finishReason: { unified: "stop", raw: undefined },
@@ -378,6 +387,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   spy.chunks = [];
+  spy.parts = null;
   spy.prompts = [];
 });
 
@@ -831,6 +841,23 @@ describe("Issues #200 and #201: directive-only replies, grounded appointments", 
     expect(streamed).toBe(`${EN.lead} ${EN.appointment}`);
     const [stored] = await agentMessages(conv.id);
     expect(stored!.content).toBe(streamed);
+  });
+
+  it("several text parts: decided once per generation, stream and storage agree", async () => {
+    const conv = await seedConversation();
+    spy.parts = [["[[LEAD]] Sara | 0551112222"], ["Thanks Sara!"]];
+    const { streamed } = await turn(conv.id, "Sara 0551112222", []);
+    expect(streamed).toBe("Thanks Sara!");
+    const [stored] = await agentMessages(conv.id);
+    expect(stored!.content).toBe("Thanks Sara!");
+    expect(await rowsFor(lead, conv.id)).toHaveLength(1);
+
+    const conv2 = await seedConversation();
+    spy.parts = [["[[LEAD]] Sara | 0551112222"], [" ."]];
+    const second = await turn(conv2.id, "Sara 0551112222", []);
+    expect(second.streamed).toBe(EN.lead);
+    const [stored2] = await agentMessages(conv2.id);
+    expect(stored2!.content).toBe(EN.lead);
   });
 
   it("a directive with nothing usable gets the generic acknowledgement; text + directive is unchanged", async () => {

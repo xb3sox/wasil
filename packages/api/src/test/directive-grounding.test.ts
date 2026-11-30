@@ -14,12 +14,21 @@ import {
   isBlankReply,
   isPromptExampleValue,
   parseDirectives,
+  scrubDirectives,
   zoneOffsetLabel,
 } from "../modules/chat/directives";
+import { createDirectiveStreamTransform } from "../modules/chat/model-gateway";
 import { buildDirectiveInstructions } from "../modules/chat/prompt-builder";
 
 const TZ = "Asia/Riyadh";
 const NOW = new Date("2026-12-01T09:00:00Z");
+
+const textPart = (id: string, ...texts: string[]) => [
+  { type: "text-start", id },
+  ...texts.map((text) => ({ type: "text-delta", id, text })),
+  { type: "text-end", id },
+];
+const end = [{ type: "finish-step" }, { type: "finish" }];
 
 function ground(
   directive: string,
@@ -94,6 +103,19 @@ describe("Issue #201: appointment grounding", () => {
     ).toBeUndefined();
   });
 
+  it("never stitches a service together from different sources", () => {
+    expect(
+      ground(
+        "[[APPT]] Teeth whitening | | tomorrow",
+        "teeth tomorrow",
+        "whitening",
+      ).service,
+    ).toBeUndefined();
+    expect(
+      ground("[[APPT]] whitening teeth | | x", "x", "teeth whitening").service,
+    ).toBeUndefined();
+  });
+
   it("rejects every prompt example value and any <placeholder>", () => {
     const visitor = "book cleaning tomorrow 5pm";
     for (const set of Object.values(DIRECTIVE_EXAMPLES)) {
@@ -125,6 +147,8 @@ describe("Issue #201: appointment grounding", () => {
       new Date("2027-11-30T13:00:00Z"),
     );
     expect(at("2028-01-05T16:00:00+03:00")).toBeNull(); // > 12 months
+    expect(at("2027-12-01T09:00:00Z")).toEqual(new Date("2027-12-01T09:00Z"));
+    expect(at("2027-12-01T09:01:00Z")).toBeNull();
     expect(at("YYYY-MM-DDTHH:mm:00+03:00")).toBeNull();
   });
 
@@ -167,8 +191,10 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
     expect(resolve("[[LEAD]] Sara\n[[ESCALATE]]")).toBe("ESC-ACK");
   });
 
-  it("blank or punctuation-only visible text counts as empty", () => {
+  it("blank, punctuation-only or invisible visible text counts as empty; emoji do not", () => {
     expect(resolve(" .\n[[LEAD]] Sara")).toBe("LEAD-ACK");
+    expect(resolve("​‏\n[[LEAD]] Sara")).toBe("LEAD-ACK");
+    expect(resolve("👍\n[[LEAD]] Sara")).toBeNull();
     expect(isBlankReply(" ...\n!")).toBe(true);
     expect(isBlankReply("ok")).toBe(false);
     expect(isBlankReply("تم")).toBe(false);
@@ -183,5 +209,77 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
     expect(resolve("Thanks Sara!\n[[LEAD]] Sara")).toBeNull();
     expect(resolve("")).toBeNull();
     expect(resolve("   ")).toBeNull();
+  });
+
+  /** Runs model parts through the directive stream transform. */
+  async function streamThrough(parts: Array<Record<string, unknown>>) {
+    let raw = "";
+    const transform = createDirectiveStreamTransform((text) => {
+      raw = text;
+    }, resolve)({
+      tools: {},
+      stopStream: () => {},
+    } as never);
+    const out = new ReadableStream({
+      start(controller) {
+        for (const part of parts) controller.enqueue(part);
+        controller.close();
+      },
+    }).pipeThrough(transform as never);
+    const seen: Array<{ type: string; text?: string; id?: string }> = [];
+    for await (const part of out as AsyncIterable<(typeof seen)[number]>) {
+      seen.push(part);
+    }
+    return {
+      seen,
+      text: seen
+        .filter((p) => p.type === "text-delta")
+        .map((p) => p.text)
+        .join(""),
+      stored: resolve(raw) ?? scrubDirectives(raw).trim(),
+    };
+  }
+
+  it("stream transform: the acknowledgement is its own text part before the step ends", async () => {
+    const { seen, text, stored } = await streamThrough([
+      ...textPart("a", " .\n[[LE", "AD]] Sara | 0551112222"),
+      ...end,
+    ]);
+    expect(text).toBe("LEAD-ACK");
+    expect(stored).toBe(text);
+    const types = seen.map((p) => p.type);
+    expect(types.slice(-5)).toEqual([
+      "text-start",
+      "text-delta",
+      "text-end",
+      "finish-step",
+      "finish",
+    ]);
+  });
+
+  it("stream transform: decided per generation, so a later readable part wins", async () => {
+    const run = await streamThrough([
+      ...textPart("a", "[[LEAD]] Sara | 0551112222"),
+      ...textPart("b", "Thanks Sara!"),
+      ...end,
+    ]);
+    expect(run.text).toBe("Thanks Sara!");
+    expect(run.stored).toBe(run.text);
+
+    const blank = await streamThrough([
+      ...textPart("a", "[[LEAD]] Sara"),
+      ...textPart("b", " ."),
+      ...end,
+    ]);
+    expect(blank.text).toBe("LEAD-ACK");
+    expect(blank.stored).toBe(blank.text);
+  });
+
+  it("stream transform: an aborted stream (no finish) gets no acknowledgement", async () => {
+    const { text } = await streamThrough([
+      { type: "text-start", id: "a" },
+      { type: "text-delta", id: "a", text: "[[ESCALATE]]" },
+    ]);
+    expect(text).toBe("");
   });
 });

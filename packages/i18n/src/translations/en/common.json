@@ -273,7 +273,7 @@
   "directiveAck": {
     "lead": "Thanks, we have your details and the team will contact you.",
     "appointment": "Your appointment request is received. The team will confirm the time with you.",
-    "generic": "Thanks, the team will follow up with you here."
+    "generic": "Thanks for your message."
   },
   "handoff": {
     "teammateWillReply": "Thanks! A teammate will reply here shortly.",

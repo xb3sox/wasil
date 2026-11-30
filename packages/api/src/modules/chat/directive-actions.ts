@@ -106,7 +106,26 @@ function wordStem(word: string): string {
   return word;
 }
 
-const MAX_APPOINTMENT_AHEAD_MS = 365 * 24 * 60 * 60 * 1000;
+/** Stemmed words of `text`, in order. */
+function stemmedWords(text: string): string[] {
+  return normalizeForMatch(text).split(" ").filter(Boolean).map(wordStem);
+}
+
+/** `needle` occurs as a contiguous run of words in `haystack`. */
+function containsWordRun(haystack: string[], needle: string[]): boolean {
+  if (needle.length === 0) return false;
+  for (let i = 0; i + needle.length <= haystack.length; i++) {
+    if (needle.every((word, j) => haystack[i + j] === word)) return true;
+  }
+  return false;
+}
+
+/** `now` plus 12 calendar months. */
+function twelveMonthsAfter(now: Date): Date {
+  const limit = new Date(now);
+  limit.setUTCFullYear(limit.getUTCFullYear() + 1);
+  return limit;
+}
 
 /**
  * Appointment grounding (issue #201). This is the one place the rule lives;
@@ -119,14 +138,17 @@ const MAX_APPOINTMENT_AHEAD_MS = 365 * 24 * 60 * 60 * 1000;
  *   Otherwise, or when the model sent none, the visitor's latest message
  *   (trimmed, max 200 chars) is stored instead, so staff read the visitor's
  *   own request, never a paraphrase or a copied example.
- * - `service`: kept only when every word of it appears in the visitor's
+ * - `service`: kept only when its words occur, in order, in the visitor's
  *   messages or in `knowledgeText` (the agent's instructions plus the
- *   retrieved sources the model saw this turn). Directive turns usually
+ *   retrieved sources the model saw this turn); case, digits, Arabic letter
+ *   variants, the Arabic article and English plural "s" are normalised. Directive turns usually
  *   retrieve nothing, so in practice this is the visitor's words or the
  *   agent's instructions; otherwise the service is dropped (null).
  * - `requestedAt`: kept only when it is after `now` (the workspace clock the
- *   prompt was given) and at most 365 days ahead; otherwise null, with the
- *   free text kept.
+ *   prompt was given) and at most 12 calendar months ahead; otherwise null,
+ *   with the free text kept. The server cannot check the model's ISO
+ *   against free-text words; staff confirm every request, and the visitor's
+ *   words are always stored beside it.
  * - Any prompt example value or `<placeholder>` in any field is rejected.
  */
 export function appointmentFromVisitor(
@@ -154,25 +176,20 @@ export function appointmentFromVisitor(
 
   let service: string | undefined;
   if (appt.service && !isPromptExampleValue(appt.service)) {
-    const grounded = new Set(
-      `${visitor} ${normalizeForMatch(context.knowledgeText)}`
-        .split(" ")
-        .filter(Boolean)
-        .map(wordStem),
-    );
-    const words = normalizeForMatch(appt.service)
-      .split(" ")
-      .filter(Boolean)
-      .map(wordStem);
-    if (words.length > 0 && words.every((w) => grounded.has(w))) {
+    // The service's words, in order, in ONE source (the visitor's messages
+    // or the agent's knowledge), never stitched together across them.
+    const words = stemmedWords(appt.service);
+    if (
+      containsWordRun(stemmedWords(context.visitorText), words) ||
+      containsWordRun(stemmedWords(context.knowledgeText), words)
+    ) {
       service = appt.service;
     }
   }
 
   const at = appt.requestedAt;
-  const ahead = at ? at.getTime() - context.now.getTime() : -1;
   const requestedAt =
-    at && ahead > 0 && ahead <= MAX_APPOINTMENT_AHEAD_MS ? at : null;
+    at && at > context.now && at <= twelveMonthsAfter(context.now) ? at : null;
 
   return {
     service,
