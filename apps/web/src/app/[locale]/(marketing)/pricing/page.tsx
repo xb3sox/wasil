@@ -6,20 +6,14 @@ import { getMetadata } from "~/lib/metadata";
 import { Container, Eyebrow } from "~/modules/marketing/home/primitives";
 import { CtaButton } from "~/modules/marketing/layout/cta-button";
 
-import type { Metadata } from "next";
-
 /**
  * Prices are an open owner decision: no plans, prices or feature lists are
  * published. Keep this out of search results until prices exist.
  */
-export const generateMetadata = async (
-  props: Parameters<ReturnType<typeof getMetadata>>[0],
-): Promise<Metadata> => ({
-  ...(await getMetadata({
-    title: "marketing:landing.pricing.title",
-    description: "marketing:landing.pricing.body",
-  })(props)),
-  robots: { index: false, follow: true },
+export const generateMetadata = getMetadata({
+  title: "marketing:landing.pricing.title",
+  description: "marketing:landing.pricing.body",
+  robots: "noindex-follow",
 });
 
 const PricingPage = async () => {

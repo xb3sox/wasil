@@ -13,6 +13,7 @@ import {
 } from "@workspace/ui-web/card";
 
 import { pathsConfig } from "~/config/paths";
+import { getContentLocales } from "~/lib/content-locales";
 import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
 import { TurboLink } from "~/modules/common/turbo-link";
@@ -29,11 +30,27 @@ import type { ContentTag } from "@workspace/cms";
 
 dayjs.extend(duration);
 
-export const generateMetadata = getMetadata({
-  title: "marketing:blog.label",
-  description: "marketing:blog.description",
-  canonical: pathsConfig.marketing.blog.index,
-});
+/** An empty blog is a thin page: indexable only once it has posts. */
+export const generateMetadata = async ({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) => {
+  const { locale } = await params;
+  const { items } = getContentItems({
+    collection: CollectionType.BLOG,
+    status: ContentStatus.PUBLISHED,
+    locale,
+  });
+
+  return getMetadata({
+    title: "marketing:blog.label",
+    description: "marketing:blog.description",
+    canonical: pathsConfig.marketing.blog.index,
+    availableIn: getContentLocales(CollectionType.BLOG),
+    robots: items.length ? undefined : "noindex-follow",
+  })({ params });
+};
 
 export default async function BlogPage({
   searchParams,

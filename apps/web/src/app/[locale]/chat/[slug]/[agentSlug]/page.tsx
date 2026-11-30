@@ -12,18 +12,11 @@ export async function generateMetadata({
 }: {
   params: Promise<{ locale: string; slug: string; agentSlug: string }>;
 }): Promise<Metadata> {
-  const base = await getMetadata({
+  return getMetadata({
     title: "common:support",
     description: "dashboard:agents.hostedEmpty",
+    robots: "noindex",
   })({ params });
-
-  return {
-    ...base,
-    robots: {
-      index: false,
-      follow: false,
-    },
-  };
 }
 
 export default async function WorkspaceHostedAgentChatPage({
