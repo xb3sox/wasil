@@ -22,6 +22,7 @@ import { appRouter } from "../index";
 import { getWorkspaceQuotaUsage } from "../modules/billing/entitlements";
 import { uploadConversationAttachment } from "../modules/chat/attachments";
 import {
+  createVisitorToken,
   executeConversationEscalation,
   executeGroundedChatTurn,
   getEnrichedConversationMessages,
@@ -43,6 +44,7 @@ import {
   encryptWorkspaceSecret,
   redactSecretValuesDeep,
 } from "../modules/tools/secrets-vault";
+import { verifyIssuedVisitorToken } from "../modules/widget/visitor-token";
 
 import type { SafeHttpRequestDispatchInput } from "../modules/core/safe-http";
 
@@ -755,11 +757,18 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
       throw new Error("Expected test agent row to exist");
     }
 
+    // The chat service takes its internal token; the widget router swaps the
+    // visitor's issued token for it after verifying it.
+    const issued = verifyIssuedVisitorToken(
+      { workspaceId: orgAId, agentId: agentAId, conversationId: convId },
+      visitorToken,
+    );
+    expect(issued).not.toBeNull();
     const escalTurnRes = await executeGroundedChatTurn({
       foundAgent,
       workspaceId: orgAId,
       visitorId: "vis",
-      visitorToken,
+      visitorToken: createVisitorToken(agentAId, convId, issued!.visitorId),
       requireVisitorToken: true,
       channel: "widget",
       conversationId: convId,

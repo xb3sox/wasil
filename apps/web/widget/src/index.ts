@@ -556,10 +556,24 @@ function boot() {
           },
         );
         if (res.status === 401 || res.status === 404) {
-          expire();
+          // Only if these credentials are still stored: a send may have
+          // replaced them while this read was in flight.
+          if (session?.token === current.token) expire();
           return null;
         }
         if (!res.ok) return null;
+        // The server re-issues an ageing token on reads; an open, polling
+        // widget is not idle, so the stored session restarts its clock too.
+        const fresh = res.headers.get("X-Visitor-Token");
+        if (fresh && session?.conversationId === current.conversationId) {
+          session =
+            writeSession(
+              store,
+              agentId,
+              { conversationId: current.conversationId, token: fresh },
+              Date.now(),
+            ) ?? session;
+        }
         const data = (await res.json()) as {
           status?: unknown;
           messages?: unknown;
@@ -711,13 +725,14 @@ function boot() {
       let reply = null as Msg | null;
       try {
         let res: Response;
+        // Whether this request carried a session, even if a poll drops it meanwhile.
+        const hadSession = !!liveSession();
         try {
           res = await post(text);
         } catch {
           fail("network");
           return;
         }
-        const hadSession = !!liveSession();
         if (
           (res.status === 401 || res.status === 404) &&
           hadSession &&
