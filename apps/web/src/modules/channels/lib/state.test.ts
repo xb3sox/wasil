@@ -4,6 +4,7 @@ import {
   buildCreateBody,
   buildRotateBody,
   buildWebhookUrl,
+  canGoLive,
   canManageChannels,
   channelsErrorKey,
   connectionsForAgent,
@@ -61,6 +62,16 @@ describe("roles, status and mode", () => {
     expect(statusKey("weird")).toBe("pending");
     expect(modeKey(true)).toBe("sandbox");
     expect(modeKey(false)).toBe("live");
+  });
+
+  it("allows going live only with both credentials saved", () => {
+    expect(canGoLive({ hasAccessToken: true, hasAppSecret: true })).toBe(true);
+    expect(canGoLive({ hasAccessToken: true, hasAppSecret: false })).toBe(
+      false,
+    );
+    expect(canGoLive({ hasAccessToken: false, hasAppSecret: true })).toBe(
+      false,
+    );
   });
 
   it("toggles between disabled and pending", () => {

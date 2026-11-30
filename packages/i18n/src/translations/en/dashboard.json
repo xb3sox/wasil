@@ -774,6 +774,7 @@
       "goLive": "Switch to live",
       "goLiveTitle": "Switch to live mode?",
       "goLiveBody": "Live mode answers real customers on this number. Make sure the access token and app secret are set and your business is verified by Meta.",
+      "goLiveNeedsCredentials": "Save both the access token and the app secret below before switching to live.",
       "goSandbox": "Switch to sandbox",
       "modeSaved": "Mode updated",
       "rotateTitle": "Rotate credentials",

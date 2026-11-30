@@ -33,6 +33,7 @@ import { Notice } from "~/modules/inbox/components/notice";
 import { channels } from "../lib/api";
 import {
   buildRotateBody,
+  canGoLive,
   hasErrors,
   toggleStatusPatch,
   validateRotateDraft,
@@ -403,11 +404,21 @@ function ManageForm({
               ? t("channels.fields.sandboxOnHint")
               : t("channels.fields.sandboxOffHint")}
           </p>
+          {connection.sandbox && !canGoLive(connection) ? (
+            <p className="text-muted-foreground text-xs">
+              {t("channels.manage.goLiveNeedsCredentials")}
+            </p>
+          ) : null}
           <div>
             {connection.sandbox ? (
               <ConfirmAction
                 trigger={
-                  <Button type="button" size="sm" variant="outline">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!canGoLive(connection)}
+                  >
                     {t("channels.manage.goLive")}
                   </Button>
                 }

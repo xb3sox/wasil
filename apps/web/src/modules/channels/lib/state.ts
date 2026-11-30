@@ -37,6 +37,14 @@ export function isPublicHttpsUrl(url: string): boolean {
   }
 }
 
+/** Live mode needs the app secret (signatures) and the access token (replies). */
+export function canGoLive(connection: {
+  hasAccessToken: boolean;
+  hasAppSecret: boolean;
+}): boolean {
+  return connection.hasAccessToken && connection.hasAppSecret;
+}
+
 export function statusKey(status: string): ConnectionStatus {
   return status === "connected" || status === "disabled" ? status : "pending";
 }
