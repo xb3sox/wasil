@@ -274,6 +274,9 @@
     "appointment": "Your appointment request is received. The team will confirm the time with you.",
     "generic": "Thanks for your message."
   },
+  "chatTurn": {
+    "timedOut": "The assistant took too long to reply. Please send your message again."
+  },
   "handoff": {
     "teammateWillReply": "Thanks! A teammate will reply here shortly.",
     "connecting": "Connecting you with a human support agent. Our team has received your conversation history.",

@@ -55,6 +55,7 @@ async function loadWithEnv<T>(
         AI_EMBEDDING_PROVIDER: undefined,
         AI_EMBEDDING_MODEL: undefined,
         AI_EMBEDDING_DIMENSIONS: undefined,
+        AI_MODEL_PRICES: undefined,
         TRUSTED_PROXY_PROVIDER: "none",
         ...values,
       },
@@ -279,6 +280,97 @@ describe("unknown-model metering", () => {
     expect(calculateEmbeddingCostUsd("text-embedding-3-small", 1_000_000)).toBe(
       0.02,
     );
+  });
+});
+
+describe("operator model prices (issue #228)", () => {
+  afterEach(() => {
+    vi.doUnmock("../env");
+    vi.resetModules();
+  });
+
+  it("meters a model with the operator's price, which wins over the table", async () => {
+    const gateway = await loadWithEnv<
+      typeof import("../modules/chat/model-gateway")
+    >("../modules/chat/model-gateway", {
+      NODE_ENV: NodeEnv.DEVELOPMENT,
+      OPENAI_API_KEY: "k",
+      AI_CHAT_MODEL: "qwen3:8b",
+      AI_MODEL_PRICES: "qwen3:8b=1/2, gpt-4o-mini=0.5/0.5",
+    });
+    expect(gateway.isPricedModel("qwen3:8b")).toBe(true);
+    expect(gateway.calculateModelCostUsd("qwen3:8b", 1_000_000, 500_000)).toBe(
+      2,
+    );
+    expect(
+      gateway.calculateModelCostUsd("gpt-4o-mini", 1_000_000, 1_000_000),
+    ).toBe(1);
+  });
+
+  it("a tiny positive price never records a paid turn at 0 (rounded up to 0.000001)", async () => {
+    const gateway = await loadWithEnv<
+      typeof import("../modules/chat/model-gateway")
+    >("../modules/chat/model-gateway", {
+      NODE_ENV: NodeEnv.DEVELOPMENT,
+      OPENAI_API_KEY: "k",
+      AI_MODEL_PRICES: "gpt-4o-mini=0.001/0.001",
+    });
+    expect(gateway.calculateModelCostUsd("gpt-4o-mini", 100, 50)).toBe(
+      0.000001,
+    );
+    expect(gateway.calculateModelCostUsd("gpt-4o-mini", 0, 0)).toBe(0);
+    // The smallest price the parser accepts still records a unit.
+    const tiny = await loadWithEnv<
+      typeof import("../modules/chat/model-gateway")
+    >("../modules/chat/model-gateway", {
+      NODE_ENV: NodeEnv.DEVELOPMENT,
+      OPENAI_API_KEY: "k",
+      AI_MODEL_PRICES: "gpt-4o-mini=0.000001/0.000001",
+    });
+    expect(tiny.calculateModelCostUsd("gpt-4o-mini", 100, 50)).toBe(0.000001);
+    // A denormal price underflows the product to 0: still one unit.
+    const denormal = await loadWithEnv<
+      typeof import("../modules/chat/model-gateway")
+    >("../modules/chat/model-gateway", {
+      NODE_ENV: NodeEnv.DEVELOPMENT,
+      OPENAI_API_KEY: "k",
+      AI_MODEL_PRICES: `gpt-4o-mini=0.${"0".repeat(322)}5/0`,
+    });
+    expect(denormal.calculateModelCostUsd("gpt-4o-mini", 100, 50)).toBe(
+      0.000001,
+    );
+    // Output-only tokens at an output price of 0 are free.
+    expect(denormal.calculateModelCostUsd("gpt-4o-mini", 0, 50)).toBe(0);
+    // Exact amounts are not pushed up by float noise.
+    expect(gateway.roundUpToMicroUsd(0.02)).toBe(0.02);
+    expect(gateway.roundUpToMicroUsd(0.00045)).toBe(0.00045);
+    expect(gateway.roundUpToMicroUsd(0.0000011)).toBe(0.000002);
+    expect(gateway.roundUpToMicroUsd(1.5e-10)).toBe(0.000001);
+    expect(gateway.roundUpToMicroUsd(0)).toBe(0);
+  });
+
+  it("rejects malformed prices at startup", () => {
+    expect(
+      validateAiConfig(resolveAiConfig({ AI_MODEL_PRICES: "qwen3:8b=1" })),
+    ).toEqual([expect.stringContaining("AI_MODEL_PRICES")]);
+  });
+
+  it("production never answers with an unpriced stored model", () => {
+    const production = resolveAiConfig({
+      NODE_ENV: NodeEnv.PRODUCTION,
+      OPENAI_API_KEY: "k",
+    });
+    expect(resolveChatModel("gpt-4o", production)).toBe("gpt-4o");
+    expect(resolveChatModel("unpriced-model", production)).toBe("gpt-4o-mini");
+    const priced = resolveAiConfig({
+      NODE_ENV: NodeEnv.PRODUCTION,
+      OPENAI_API_KEY: "k",
+      AI_MODEL_PRICES: "unpriced-model=1/1",
+    });
+    expect(resolveChatModel("unpriced-model", priced)).toBe("unpriced-model");
+    // Development keeps it (metered at cost 0, with a warning).
+    const dev = resolveAiConfig({ OPENAI_API_KEY: "k" });
+    expect(resolveChatModel("unpriced-model", dev)).toBe("unpriced-model");
   });
 });
 

@@ -481,14 +481,12 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
           id: z.string(),
           mimeType: z.literal("image/png"),
           sizeBytes: z.number(),
-          visionSummary: z.string().nullable(),
           downloadUrl: z.string().url(),
         }),
       })
       .parse(await uploadRes.json());
 
     expect(uploadBody.attachment.sizeBytes).toBe(VALID_PNG_BYTES.byteLength);
-    expect(uploadBody.attachment.visionSummary).toContain("damage-photo.png");
 
     const [attRow] = await db
       .select()
@@ -496,6 +494,8 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
       .where(eq(messageAttachment.id, uploadBody.attachment.id))
       .limit(1);
     expect(attRow).toBeDefined();
+    // The model's summary is stored, never echoed to the visitor (#236).
+    expect(attRow?.visionSummary).toContain("damage-photo.png");
     if (attRow) {
       uploadedAttachmentPaths.push(attRow.storagePath);
     }

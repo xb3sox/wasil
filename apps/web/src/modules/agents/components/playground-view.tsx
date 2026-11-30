@@ -74,7 +74,9 @@ export function PlaygroundView({
   suggestions?: string[];
   className?: string;
 }) {
-  const { t } = useTranslation("dashboard");
+  const { t, i18n } = useTranslation("dashboard");
+  // Server notices (a timed-out turn) follow this page's language.
+  const locale = i18n.language;
   const { activeOrganization } = useActiveOrganization();
   const orgId = activeOrganization?.id ?? "";
   const storageKey = `relluma:playground:${orgId}:${agentId}`;
@@ -157,9 +159,10 @@ export function PlaygroundView({
       fetch: customFetch,
       body: {
         minScoreThreshold: strictGrounding ? 0.75 : 0.25,
+        locale,
       },
     });
-  }, [orgId, agentId, strictGrounding, storageKey, conversationId]);
+  }, [orgId, agentId, strictGrounding, storageKey, conversationId, locale]);
 
   const { messages, setMessages, sendMessage, status, error, regenerate } =
     useChat({
