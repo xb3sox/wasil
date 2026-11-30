@@ -234,7 +234,12 @@ export function createDirectiveStreamTransform(
           settled = true;
           const streamed = released;
           released = true;
-          const decided = resolveReply?.(raw, streamed) ?? null;
+          // A failed generation (finish reason error) gets no acknowledgement:
+          // its directives are never applied.
+          const decided =
+            part.finishReason === "error"
+              ? null
+              : (resolveReply?.(raw, streamed) ?? null);
           const text = streamed
             ? decided && `${shown.endsWith("\n") ? "\n" : "\n\n"}${decided}`
             : (decided ?? held);

@@ -397,6 +397,25 @@ describe("live gateway settles and meters every exit path", () => {
     );
   });
 
+  it.each([
+    ["stop", true],
+    ["finish-error", false],
+  ] as const)(
+    "acknowledgement only for a successful finish (%s)",
+    async (kind, acknowledged) => {
+      const out = await createVercelModelGateway(() =>
+        slowModel(kind === "stop" ? undefined : kind),
+      ).streamText(
+        baseInput({
+          resolveReply: () => "ACK_APPOINTMENT_RECEIVED",
+          holdReplyUntilEnd: true,
+        }),
+      );
+      const body = await drain(out.toUIMessageStreamResponse());
+      expect(body.text.includes("ACK_APPOINTMENT_RECEIVED")).toBe(acknowledged);
+    },
+  );
+
   it("a failing onFinish still settles getMetrics", async () => {
     const out = await createVercelModelGateway(() => slowModel()).streamText(
       baseInput({
