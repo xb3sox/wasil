@@ -1,15 +1,5 @@
 [
   {
-    "file": "apps/web/src/modules/billing/pricing/plans/plan/plan.tsx",
-    "class": "left-1/2",
-    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
-  },
-  {
-    "file": "apps/web/src/modules/billing/pricing/plans/plan/plan.tsx",
-    "class": "-translate-x-1/2",
-    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
-  },
-  {
     "file": "apps/web/src/modules/common/layout/dashboard/action-bar.tsx",
     "class": "left-1/2",
     "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
