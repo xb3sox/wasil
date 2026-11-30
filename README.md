@@ -37,7 +37,7 @@ The commands are identical in Git Bash, PowerShell, macOS and Linux. Docker Comp
 
 ### Ports
 
-Defaults avoid the common 5432 / 1025 / 8025 / 9000 so they do not collide with other local services. Change any of them in the root `.env` (and keep the matching URL variable in step).
+Defaults avoid the common 5432 / 1025 / 8025 / 9000 so they do not collide with other local services. Change any of them in the root `.env` (and keep the matching URL variable in step). `apps/web/.env.local` repeats the `NODEMAILER_*` and `S3_*` values, so change them there too if you run `pnpm --filter web test:e2e` or the web app directly.
 
 | Service                 | Host port default | Variable            | Keep in step with             |
 | ----------------------- | ----------------- | ------------------- | ----------------------------- |
