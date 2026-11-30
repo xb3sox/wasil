@@ -47,13 +47,10 @@ import {
 } from "../lib/hosted-chat";
 import {
   createPreChatStore,
-  fetchPreChatFields,
   preChatPayload,
-  prepareConversationStart,
-  mergeErrorFields,
-  preChatErrorFromResponse,
+  preChatRefusalFromResponse,
   publicPreChatFormSchema,
-  resolvePreChatSubmit,
+  validatePreChat,
 } from "../lib/pre-chat";
 import { HostedPreChatForm } from "./hosted-pre-chat-form";
 
@@ -144,17 +141,10 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const [selectedCitation, setSelectedCitation] =
     useState<CitationSource | null>(null);
   // Pre-chat form: the visitor's answers, sent with the first message of
-  // each new conversation (kept in memory only).
-  // A field the owner enabled after this page loaded joins when the server
-  // asks for it.
-  const [addedFields, setAddedFields] = useState<PreChatField[]>([]);
-  // The owner's fields as last read from the server (submit re-reads them).
-  const [liveFields, setLiveFields] = useState<PreChatField[] | null>(null);
-  const agentFields = liveFields ?? agent.preChatForm?.fields ?? [];
-  const preChatFields = [
-    ...agentFields,
-    ...addedFields.filter((f) => !agentFields.some((a) => a.key === f.key)),
-  ];
+  // each new conversation (kept in memory only). The server's 422 carries
+  // the owner's current form, which then replaces the one loaded here.
+  const [serverFields, setServerFields] = useState<PreChatField[] | null>(null);
+  const preChatFields = serverFields ?? agent.preChatForm?.fields ?? [];
   const [preChat, setPreChat] = useState<PreChatValues | null>(null);
   // What the visitor typed last, so a reopened form is not blank.
   const [preChatDraft, setPreChatDraft] = useState<PreChatValues>({});
@@ -292,31 +282,6 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         ...init,
         headers: nextHeaders,
       };
-      if (!currentConvId) {
-        // A conversation starts: the owner's form as it is now decides.
-        const step = prepareConversationStart(
-          preChatBox.answers(),
-          await fetchPreChatFields(agent.id),
-        );
-        if (step.kind === "review") {
-          // The form changed: show it again; the message is resent after.
-          setLiveFields(step.fields);
-          setAddedFields([]);
-          preChatBox.setAnswers(null);
-          setPreChat(null);
-          setResendAfterForm(true);
-          return new Response(
-            JSON.stringify({ code: "widget.prechat_review" }),
-            { status: 422, headers: { "content-type": "application/json" } },
-          );
-        }
-        preChatBox.setPending(step.payload);
-      } else if (preChatBox.pending()) {
-        // A retry of an unconfirmed save: still only fields asked for now.
-        const pending = preChatBox.pending() ?? {};
-        const fresh = await fetchPreChatFields(agent.id);
-        preChatBox.setPending(fresh ? preChatPayload(fresh, pending) : null);
-      }
       if (init?.body && typeof init.body === "string") {
         try {
           const parsedBody = z
@@ -335,7 +300,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
               channel: "hosted",
               // Pre-chat answers until the server confirms them (a failed
               // save is retried on the next turn).
-              visitor: preChatBox.pending() ?? undefined,
+              visitor: preChatBox.toSend() ?? undefined,
             }),
           };
         } catch {
@@ -345,27 +310,28 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
 
       const res = await fetch(url, nextInit);
       if (res.status === 422) {
-        const fieldError = preChatErrorFromResponse(
+        const refused = preChatRefusalFromResponse(
           await res
             .clone()
             .json()
             .catch(() => null),
         );
-        if (fieldError) {
-          setAddedFields((prev) => mergeErrorFields(prev, fieldError));
-          preChatBox.setAnswers(null);
+        if (refused) {
+          setServerFields(refused.fields);
+          preChatBox.set(null);
           setPreChat(null);
-          setPreChatErrors(fieldError);
+          setPreChatErrors(refused.errors);
           setResendAfterForm(true);
           return res;
         }
       }
       if (res.headers.get("X-Pre-Chat-Stored") === "true") {
-        preChatBox.setPending(null);
+        preChatBox.markStored();
       }
       if (res.status === 401 && currentConvId) {
         // Expired or pre-rotation token: start a new conversation once.
         clearSession();
+        preChatBox.resend();
         return customFetch(url, init);
       }
       const headerConvId = res.headers.get("X-Conversation-Id");
@@ -420,7 +386,10 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
             ? window.sessionStorage.getItem(tokenStorageKey)
             : null;
         if (activeConvId && activeToken) {
-          const hydrated = await fetchHistory(activeConvId, activeToken);
+          // A failed read keeps what is shown; the next poll restores it.
+          const hydrated = await fetchHistory(activeConvId, activeToken).catch(
+            () => [],
+          );
           if (hydrated.length > 0) {
             setMessages(hydrated);
           }
@@ -436,16 +405,22 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
 
     let cancelled = false;
     async function hydrate(convId: string, token: string) {
-      const hydrated = await fetchHistory(convId, token).finally(() => {
+      let hydrated: UIMessage[] | null = null;
+      try {
+        hydrated = await fetchHistory(convId, token);
+      } catch {
+        // Slow or offline: keep the stored conversation so polling restores
+        // it later.
+      } finally {
         if (!cancelled) setIsRestoring(false);
-      });
+      }
       if (cancelled) return;
-      if (hydrated.length > 0) {
+      if (hydrated === null || hydrated.length > 0) {
         setConversationId(convId);
         setVisitorToken(
           window.sessionStorage.getItem(tokenStorageKey) ?? token,
         );
-        setMessages(hydrated);
+        if (hydrated) setMessages(hydrated);
       }
     }
     void hydrate(savedConv, savedToken);
@@ -626,22 +601,12 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const needsPreChat =
     preChatFields.length > 0 && !preChat && !conversationId && !isRestoring;
 
-  const submitPreChat = async (
-    values: PreChatValues,
-  ): Promise<PreChatErrors | null> => {
-    // The owner may have changed the form since this page loaded: nothing
-    // they turned off is sent; changed fields are shown to fill again.
-    const fresh = await fetchPreChatFields(agent.id);
+  const submitPreChat = (values: PreChatValues): PreChatErrors | null => {
     setPreChatDraft(values);
-    if (fresh) {
-      setAddedFields([]);
-      setLiveFields(fresh);
-    }
-    const step = resolvePreChatSubmit(preChatFields, fresh, values);
-    if (step.kind === "stay") return {};
-    if (step.kind === "errors") return step.errors;
-    const { payload } = step;
-    preChatBox.setAnswers({ fields: step.fields, values: payload });
+    const errors = validatePreChat(preChatFields, values);
+    if (Object.keys(errors).length > 0) return errors;
+    const payload = preChatPayload(preChatFields, values);
+    preChatBox.set(payload);
     setPreChat(payload);
     setPreChatErrors({});
     if (resendAfterForm) {

@@ -41,7 +41,7 @@ import {
   verifyVisitorToken,
 } from "../chat/service";
 import {
-  parsePreChatSubmission,
+  checkPreChatSubmission,
   preChatSubmissionSchema,
   publicPreChatForm,
   savePreChatDetails,
@@ -587,12 +587,24 @@ export const widgetRouter = new Hono()
         sessionKey: verifiedSessionKey,
       });
       const rateLimitHeaders = mergeRateLimitHeaders(ipHeaders, sessionHeaders);
-      // Pre-chat answers. A new conversation: 422 on a missing required or
-      // invalid field, before anything is stored. A later turn: a retry for a
-      // conversation whose save failed (never an error).
-      const preChat = parsePreChatSubmission(found.preChatForm, body.visitor, {
-        strict: !body.conversationId,
-      });
+      // Pre-chat answers, checked against the owner's current form. A new
+      // conversation with a problem: 422 before anything is stored, carrying
+      // the current form so the client shows exactly that. A later turn (a
+      // retry for a save that failed) is never refused; problems store nothing.
+      const check = checkPreChatSubmission(found.preChatForm, body.visitor);
+      const hasErrors = Object.keys(check.errors).length > 0;
+      if (hasErrors && !body.conversationId) {
+        return c.json(
+          {
+            code: "widget.prechat_invalid",
+            message: "The pre-chat form needs attention",
+            form: check.form,
+            errors: check.errors,
+          },
+          422,
+        );
+      }
+      const preChat = hasErrors ? null : check.details;
 
       let visitorMessageId: string | undefined;
       const turnResponse = await executeGroundedChatTurn({

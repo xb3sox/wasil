@@ -9,9 +9,7 @@ import * as z from "zod";
 import { and, eq } from "@workspace/db";
 import { conversation } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
-import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
-import { HttpException } from "@workspace/shared/utils";
 
 import { toAsciiDigits } from "../chat/directives";
 import { captureLeadFromDirective } from "../leads/service";
@@ -93,54 +91,46 @@ export interface PreChatDetails {
   phone?: string;
 }
 
-function invalid(field: PreChatFieldKey, reason: "required" | "invalid") {
-  return new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
-    code: `widget.prechat_${reason}`,
-    message: field,
-  });
+export type PreChatFieldError = "required" | "invalid";
+
+export interface PreChatCheck {
+  /** The owner's form as it is now (null when off). */
+  form: PublicPreChatForm | null;
+  /** What may be stored: enabled fields only, normalised. */
+  details: PreChatDetails | null;
+  /** Per-field problems against the current form. */
+  errors: Partial<Record<PreChatFieldKey, PreChatFieldError>>;
 }
 
 /**
- * The visitor's details: only enabled fields are kept (others are dropped,
- * never stored), email and phone must be valid. For a NEW conversation
- * (`strict`) a required field must be present and a problem is a 422. On a
- * later turn (a retry after a failed save) a problem means "nothing to
- * store", never an error. Null when the form is off or empty.
+ * Checks the visitor's answers against the owner's CURRENT form. Answers
+ * for fields that are not enabled are dropped (never stored); a required
+ * field must be present; email and phone must be valid.
  */
-export function parsePreChatSubmission(
+export function checkPreChatSubmission(
   setting: AgentPreChatForm | null | undefined,
   submission: PreChatSubmission,
-  { strict = true }: { strict?: boolean } = {},
-): PreChatDetails | null {
+): PreChatCheck {
   const form = publicPreChatForm(setting);
-  if (!form || (!strict && !submission)) return null;
-  if (!strict) {
-    try {
-      return parsePreChatSubmission(setting, submission, { strict: true });
-    } catch {
-      return null;
-    }
-  }
   const details: PreChatDetails = {};
-  for (const { key, required } of form.fields) {
+  const errors: PreChatCheck["errors"] = {};
+  for (const { key, required } of form?.fields ?? []) {
     const raw = submission?.[key]?.trim() ?? "";
     if (!raw) {
-      if (required) throw invalid(key, "required");
-      continue;
-    }
-    if (key === "name") {
+      if (required) errors[key] = "required";
+    } else if (key === "name") {
       details.name = raw.slice(0, 120);
-    } else if (key === "email") {
-      const email = normalizeVisitorEmail(raw);
-      if (!email) throw invalid(key, "invalid");
-      details.email = email;
     } else {
-      const phone = normalizeVisitorPhone(raw);
-      if (!phone) throw invalid(key, "invalid");
-      details.phone = phone;
+      const value =
+        key === "email"
+          ? normalizeVisitorEmail(raw)
+          : normalizeVisitorPhone(raw);
+      if (value) details[key] = value;
+      else errors[key] = "invalid";
     }
   }
-  return details.name || details.email || details.phone ? details : null;
+  const hasDetails = Boolean(details.name || details.email || details.phone);
+  return { form, details: hasDetails ? details : null, errors };
 }
 
 /**

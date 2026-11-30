@@ -35,45 +35,24 @@ export function HostedPreChatForm({
   initial: PreChatValues;
   serverErrors: PreChatErrors;
   privacyHref: string;
-  /**
-   * Resolves with errors to show (empty: the fields changed, stay on the
-   * form), or null once the chat can start.
-   */
-  onSubmit: (values: PreChatValues) => Promise<PreChatErrors | null>;
+  /** Errors to show, or null once the chat can start. */
+  onSubmit: (values: PreChatValues) => PreChatErrors | null;
 }) {
   const { t } = useTranslation("dashboard");
   const [values, setValues] = useState<PreChatValues>(initial);
   const [errors, setErrors] = useState<PreChatErrors>(serverErrors);
   const refs = useRef<Partial<Record<PreChatKey, HTMLInputElement | null>>>({});
 
-  const [isPending, setIsPending] = useState(false);
-  // Counts edits, so a slow submit never marks what was typed since.
-  const edits = useRef(0);
-
   const showErrors = (found: PreChatErrors) => {
     setErrors(found);
     const first = PRE_CHAT_KEYS.find((key) => found[key]);
-    // After the render that may change the fields; none: the first field.
-    requestAnimationFrame(() => {
-      const target = first ?? PRE_CHAT_KEYS.find((key) => refs.current[key]);
-      if (target) refs.current[target]?.focus();
-    });
-    return !!first;
+    if (first) refs.current[first]?.focus();
   };
 
-  const submit = async (event: React.FormEvent) => {
+  const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    // The parent validates against the owner's current fields (re-read).
-    if (isPending) return;
-    setIsPending(true);
-    const editsAtSubmit = edits.current;
-    try {
-      const found = await onSubmit(values);
-      // Typed meanwhile: these errors describe old values, so skip them.
-      if (found && edits.current === editsAtSubmit) showErrors(found);
-    } finally {
-      setIsPending(false);
-    }
+    const found = onSubmit(values);
+    if (found) showErrors(found);
   };
 
   return (
@@ -85,11 +64,7 @@ export function HostedPreChatForm({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form
-          noValidate
-          onSubmit={(event) => void submit(event)}
-          className="flex flex-col gap-4"
-        >
+        <form noValidate onSubmit={submit} className="flex flex-col gap-4">
           {fields.map(({ key, required }) => {
             const id = `hosted-prechat-${key}`;
             const errorId = `${id}-error`;
@@ -116,15 +91,12 @@ export function HostedPreChatForm({
                   dir={key === "name" ? "auto" : "ltr"}
                   maxLength={input.maxLength}
                   required={required}
-                  // What is checked is what was typed.
-                  readOnly={isPending}
                   aria-required={required}
                   aria-invalid={!!error}
                   aria-describedby={error ? errorId : undefined}
                   value={values[key] ?? ""}
                   onChange={(e) => {
                     const next = e.target.value;
-                    edits.current += 1;
                     setValues((prev) => ({ ...prev, [key]: next }));
                     if (error)
                       setErrors((prev) => ({ ...prev, [key]: undefined }));
@@ -149,9 +121,7 @@ export function HostedPreChatForm({
               {t("agents.preChat.privacyLink")}
             </a>
           </p>
-          <Button type="submit" disabled={isPending}>
-            {t("agents.preChat.start")}
-          </Button>
+          <Button type="submit">{t("agents.preChat.start")}</Button>
         </form>
       </CardContent>
     </Card>

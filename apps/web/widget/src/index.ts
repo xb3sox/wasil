@@ -9,13 +9,7 @@ import { withDeadline } from "./deadline";
 import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
-import {
-  checkPre,
-  mustReview,
-  pickPre,
-  preErrorOf,
-  preFieldsOf,
-} from "./prechat";
+import { checkPre, preErrorOf, preFieldsOf } from "./prechat";
 import {
   clearSession,
   getStore,
@@ -187,14 +181,11 @@ function boot() {
           .filter((p): p is string => typeof p === "string" && !!p.trim())
           .slice(0, 6)
       : [];
-    // `let`: a field the owner enabled after this page loaded is added when
-    // the server asks for it.
+    // `let`: the server's 422 carries the owner's current form.
     let preFields = preFieldsOf(agent.preChatForm);
-    /** Pre-chat answers: in memory only, sent when a conversation starts. */
+    /** Pre-chat answers: in memory only, sent until the server stores them. */
     let pre: PreValues | null = null;
-    /** What goes with the next turn: set when a conversation starts (for the
-     * owner's current fields), cleared once the server says it is stored. */
-    let preSend: PreValues | null = null;
+    let preStored = false;
     /** A message the server refused for a form field, resent after the form. */
     let held: { text: string; msg?: Msg } | null = null;
 
@@ -334,7 +325,7 @@ function boot() {
       f.append(consent, h("button", "go", { type: "submit" }, t.preStart));
       f.addEventListener("submit", (e) => {
         e.preventDefault();
-        void submitPre();
+        submitPre();
       });
       return f;
     }
@@ -375,48 +366,7 @@ function boot() {
       return true;
     }
 
-    /** The owner's current fields, or null when the config cannot be read. */
-    async function freshPreFields() {
-      try {
-        // A stalled read must not hold the message: 5 s, then fail closed.
-        const data = await withDeadline(5000, async (signal) => {
-          const res = await fetch(`${api}/config`, {
-            credentials: "omit",
-            signal,
-          });
-          return res.ok
-            ? ((await res.json()) as { agent?: PublicAgent } | null)
-            : null;
-        });
-        return data?.agent ? preFieldsOf(data.agent.preChatForm) : null;
-      } catch {
-        return null;
-      }
-    }
-
-    let preBusy = false;
-    async function submitPre() {
-      if (preBusy) return;
-      preBusy = true;
-      // Read-only while the owner's fields are re-read: what is checked is
-      // what was typed.
-      for (const field of Object.values(preInputs)) field.readOnly = true;
-      // The owner may have changed the form since this page loaded: nothing
-      // they turned off is sent; changed fields are shown to fill again.
-      const fresh = await freshPreFields();
-      preBusy = false;
-      for (const field of Object.values(preInputs)) field.readOnly = false;
-      const review = mustReview(preFields, fresh);
-      if (fresh && JSON.stringify(fresh) !== JSON.stringify(preFields)) {
-        preFields = fresh;
-        preForm?.remove();
-        preForm = null;
-        updateView();
-      }
-      if (review) {
-        preInputs[preFields[0]?.key ?? "name"]?.focus();
-        return;
-      }
+    function submitPre() {
       const values: PreValues = {};
       for (const { key } of preFields) {
         const v = preInputs[key]?.value.trim();
@@ -426,6 +376,7 @@ function boot() {
         return;
       }
       pre = values;
+      preStored = false;
       updateView();
       input.focus();
       const again = held;
@@ -761,6 +712,8 @@ function boot() {
 
     function expire() {
       clearSession(store, agentId);
+      // A new conversation gets the answers again.
+      preStored = false;
       session = null;
       lastId = null;
       handling = "ai";
@@ -1006,7 +959,7 @@ function boot() {
           channel: "widget",
           // Pre-chat answers until the server confirms them (a failed save
           // is retried on the next turn).
-          visitor: preSend ?? undefined,
+          visitor: preStored ? undefined : (pre ?? undefined),
           // The server keeps the history: send only the new turn.
           messages: [{ role: "user", content: text }],
         }),
@@ -1027,37 +980,6 @@ function boot() {
         busy = true;
         await sync(true);
         busy = false;
-      }
-      if (!liveSession()) {
-        // A conversation starts: the owner's form as it is now decides.
-        busy = true;
-        const fresh = await freshPreFields();
-        busy = false;
-        const changed =
-          !!fresh && JSON.stringify(fresh) !== JSON.stringify(preFields);
-        if (fresh && changed) {
-          preFields = fresh;
-          preForm?.remove();
-          preForm = null;
-        }
-        if (fresh && fresh.length > 0 && (!pre || changed)) {
-          // A form not answered yet (or changed): show it; this text waits.
-          pre = null;
-          held = { text, msg: pending };
-          pending?.el?.remove();
-          messages = messages.filter((m) => m !== pending);
-          updateView();
-          preInputs[preFields[0]?.key ?? "name"]?.focus();
-          return;
-        }
-        // Fail closed: answers go only for fields read just now.
-        preSend = pre && fresh ? pickPre(pre, fresh) : null;
-      } else if (preSend) {
-        // A retry of an unconfirmed save: still only fields asked for now.
-        busy = true;
-        const fresh = await freshPreFields();
-        busy = false;
-        preSend = fresh ? pickPre(preSend, fresh) : null;
       }
       expired = false;
       updateBanner();
@@ -1102,21 +1024,17 @@ function boot() {
         if (res.status === 422) {
           const refused = preErrorOf(await res.json().catch(() => null));
           if (refused) {
-            // Back to the form with the field marked; the text waits there.
-            if (!preFields.some((f) => f.key === refused.key)) {
-              preFields = [
-                ...preFields,
-                { key: refused.key, required: refused.error === "required" },
-              ];
-              preForm?.remove();
-              preForm = null;
-            }
+            // Back to the form as the owner has it now (the 422 carries it),
+            // problems marked; the text waits there.
+            preFields = refused.fields;
+            preForm?.remove();
+            preForm = null;
             pre = null;
             held = { text, msg: userMsg };
             userMsg.el?.remove();
             messages = messages.filter((m) => m !== userMsg);
             updateView();
-            showPreErrors({ [refused.key]: refused.error });
+            showPreErrors(refused.errors);
             return;
           }
         }
@@ -1132,7 +1050,7 @@ function boot() {
           return;
         }
         saveSession(res);
-        if (res.headers.get("X-Pre-Chat-Stored") === "true") preSend = null;
+        if (res.headers.get("X-Pre-Chat-Stored") === "true") preStored = true;
         // Names this turn's stored message, so recovery never matches by text.
         userMsg.storedId = res.headers.get("X-Visitor-Message-Id") ?? undefined;
         updateBanner();

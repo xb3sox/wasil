@@ -4,13 +4,10 @@ import {
   createPreChatStore,
   DEFAULT_PRE_CHAT_SETTING,
   hasEnabledField,
-  mergeErrorFields,
-  preChatErrorFromResponse,
+  preChatRefusalFromResponse,
   preChatPayload,
-  prepareConversationStart,
   preChatSettingSchema,
   publicPreChatFormSchema,
-  resolvePreChatSubmit,
   validatePreChat,
 } from "./pre-chat";
 
@@ -51,16 +48,21 @@ describe("hosted pre-chat form", () => {
     ).toEqual({ name: "Sara" });
   });
 
-  it("reads the server's field error", () => {
+  it("reads the server's 422: the owner's current form and its problems", () => {
     expect(
-      preChatErrorFromResponse({
+      preChatRefusalFromResponse({
         code: "widget.prechat_invalid",
-        message: "email",
+        form: { fields: [{ key: "email", required: true }] },
+        errors: { email: "invalid" },
       }),
-    ).toEqual({ email: "invalid" });
+    ).toEqual({
+      fields: [{ key: "email", required: true }],
+      errors: { email: "invalid" },
+    });
     expect(
-      preChatErrorFromResponse({ code: "x", message: "email" }),
+      preChatRefusalFromResponse({ code: "x", form: { fields: [] } }),
     ).toBeNull();
+    expect(preChatRefusalFromResponse(null)).toBeNull();
   });
 
   it("defaults to off; a saved malformed setting reads as unset", () => {
@@ -70,20 +72,7 @@ describe("hosted pre-chat form", () => {
   });
 });
 
-describe("pre-chat fields the server asks for", () => {
-  it("adds a field the page did not show; keeps known ones", () => {
-    expect(
-      mergeErrorFields([{ key: "name", required: true }], {
-        email: "required",
-      }),
-    ).toEqual([
-      { key: "name", required: true },
-      { key: "email", required: true },
-    ]);
-    const same = [{ key: "name" as const, required: true }];
-    expect(mergeErrorFields(same, { name: "required" })).toBe(same);
-  });
-
+describe("pre-chat details", () => {
   it("accepts Saudi landlines in local form", () => {
     expect(
       validatePreChat([{ key: "phone", required: true }], {
@@ -93,105 +82,15 @@ describe("pre-chat fields the server asks for", () => {
   });
 });
 
-describe("submitting the hosted form after the owner changed it", () => {
-  const name = { key: "name" as const, required: true };
-  const email = { key: "email" as const, required: true };
-
-  it("a form turned off starts the chat and sends nothing", () => {
-    expect(resolvePreChatSubmit([email], [], { email: "" })).toEqual({
-      kind: "start",
-      fields: [],
-      payload: {},
-    });
-    expect(
-      resolvePreChatSubmit([email], [], { email: "sara@example.com" }),
-    ).toEqual({ kind: "start", fields: [], payload: {} });
-  });
-
-  it("a field turned off is not sent", () => {
-    expect(
-      resolvePreChatSubmit([name, email], [name], {
-        name: "Sara",
-        email: "sara@example.com",
-      }),
-    ).toEqual({ kind: "stay", fields: [name] });
-  });
-
-  it("an added optional field is shown before starting", () => {
-    const phone = { key: "phone" as const, required: false };
-    expect(
-      resolvePreChatSubmit([name], [name, phone], { name: "Sara" }),
-    ).toEqual({ kind: "stay", fields: [name, phone] });
-  });
-
-  it("unchanged or unreadable config validates as usual", () => {
-    expect(resolvePreChatSubmit([name], [name], {})).toEqual({
-      kind: "errors",
-      fields: [name],
-      errors: { name: "required" },
-    });
-    expect(resolvePreChatSubmit([name], null, { name: " Sara " })).toEqual({
-      kind: "start",
-      fields: [name],
-      payload: { name: "Sara" },
-    });
-  });
-});
-
-describe("starting a hosted conversation with stored answers", () => {
-  const name = { key: "name" as const, required: true };
-  const email = { key: "email" as const, required: false };
-  const answers = {
-    fields: [name, email],
-    values: { name: "Sara", email: "sara@example.com" },
-  };
-
-  it("sends the answers when the owner's fields are unchanged", () => {
-    expect(prepareConversationStart(answers, [name, email])).toEqual({
-      kind: "send",
-      payload: answers.values,
-    });
-  });
-
-  it("fails closed when the config cannot be read", () => {
-    expect(prepareConversationStart(answers, null)).toEqual({
-      kind: "send",
-      payload: {},
-    });
-  });
-
-  it("shows a form enabled after the page loaded, even with no answers", () => {
-    expect(prepareConversationStart(null, [email])).toEqual({
-      kind: "review",
-      fields: [email],
-    });
-    expect(prepareConversationStart(null, [])).toEqual({
-      kind: "send",
-      payload: {},
-    });
-  });
-
-  it("sends nothing once the form is off", () => {
-    expect(prepareConversationStart(answers, [])).toEqual({
-      kind: "send",
-      payload: {},
-    });
-  });
-
-  it("goes back to the form when the fields changed (a disabled field is never sent)", () => {
-    expect(prepareConversationStart(answers, [name])).toEqual({
-      kind: "review",
-      fields: [name],
-    });
-  });
-
-  it("the store forgets what to send once stored, and empty sends nothing", () => {
+describe("hosted pre-chat answers store", () => {
+  it("sends answers until stored; a new conversation sends them again", () => {
     const store = createPreChatStore();
-    store.setAnswers(answers);
-    expect(store.pending()).toBeNull();
-    store.setPending({ name: "Sara" });
-    expect(store.pending()).toEqual({ name: "Sara" });
-    store.setPending({});
-    expect(store.pending()).toBeNull();
+    expect(store.toSend()).toBeNull();
+    store.set({ name: "Sara" });
+    expect(store.toSend()).toEqual({ name: "Sara" });
+    store.markStored();
+    expect(store.toSend()).toBeNull();
+    store.resend();
+    expect(store.toSend()).toEqual({ name: "Sara" });
   });
 });

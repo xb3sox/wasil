@@ -1,7 +1,5 @@
 import * as z from "zod";
 
-import { withDeadline } from "../../../../widget/src/deadline";
-
 /**
  * Pre-chat form (issue #56): the hosted chat's copy of the rules the server
  * enforces in packages/api widget/pre-chat.ts. The server is the authority;
@@ -107,19 +105,24 @@ export function preChatPayload(
   return payload;
 }
 
-/** `widget.prechat_required` / `_invalid` with the field in `message`. */
-export function preChatErrorFromResponse(body: unknown): PreChatErrors | null {
+/**
+ * The server's pre-chat 422: the owner's current form (shown as is, so a
+ * change by the owner is picked up exactly then) and the problem per field.
+ */
+export function preChatRefusalFromResponse(
+  body: unknown,
+): { fields: PreChatField[]; errors: PreChatErrors } | null {
   const parsed = z
     .object({
-      code: z.enum(["widget.prechat_required", "widget.prechat_invalid"]),
-      message: z.enum(PRE_CHAT_KEYS),
+      code: z.literal("widget.prechat_invalid"),
+      form: publicPreChatFormSchema,
+      errors: z
+        .partialRecord(z.enum(PRE_CHAT_KEYS), z.enum(["required", "invalid"]))
+        .catch({}),
     })
     .safeParse(body);
-  if (!parsed.success) return null;
-  return {
-    [parsed.data.message]:
-      parsed.data.code === "widget.prechat_required" ? "required" : "invalid",
-  };
+  if (!parsed.success || !parsed.data.form) return null;
+  return { fields: parsed.data.form.fields, errors: parsed.data.errors };
 }
 
 const fieldSettingSchema = z.object({
@@ -157,120 +160,25 @@ export function hasEnabledField(setting: PreChatSetting): boolean {
   return PRE_CHAT_KEYS.some((key) => setting.fields[key].enabled);
 }
 
-export interface PreChatAnswers {
-  /** The fields the visitor answered. */
-  fields: PreChatField[];
-  values: PreChatValues;
-}
-
 /**
- * The visitor's answers and what goes with the next turn, for the chat
- * transport's fetch, which runs outside render (so not React state). In
- * memory only, never stored.
+ * The visitor's answers for the chat transport's fetch, which runs outside
+ * render (so not React state). Sent until the server says they are stored;
+ * a new conversation gets them again. In memory only.
  */
 export function createPreChatStore() {
-  let answers: PreChatAnswers | null = null;
-  let pending: PreChatValues | null = null;
+  let values: PreChatValues | null = null;
+  let stored = false;
   return {
-    answers: () => answers,
-    setAnswers: (next: PreChatAnswers | null) => {
-      answers = next;
-      pending = null;
+    set: (next: PreChatValues | null) => {
+      values = next;
+      stored = false;
     },
-    pending: () => pending,
-    setPending: (next: PreChatValues | null) => {
-      pending = next && Object.keys(next).length > 0 ? next : null;
+    toSend: () => (stored ? null : values),
+    markStored: () => {
+      stored = true;
+    },
+    resend: () => {
+      stored = false;
     },
   };
-}
-
-/**
- * Starting a conversation with the owner's current fields (`fresh`, null
- * when unreadable). A form not answered yet, or changed since, sends the
- * visitor to it; otherwise only the answers for those fields are sent.
- * Unreadable config fails closed: nothing is sent.
- */
-export function prepareConversationStart(
-  answers: PreChatAnswers | null,
-  fresh: PreChatField[] | null,
-):
-  | { kind: "review"; fields: PreChatField[] }
-  | { kind: "send"; payload: PreChatValues } {
-  if (!fresh) return { kind: "send", payload: {} };
-  if (
-    fresh.length > 0 &&
-    (!answers || JSON.stringify(fresh) !== JSON.stringify(answers.fields))
-  ) {
-    return { kind: "review", fields: fresh };
-  }
-  return {
-    kind: "send",
-    payload: answers ? preChatPayload(fresh, answers.values) : {},
-  };
-}
-
-/** Fields the server reported that the page does not show yet, added. */
-export function mergeErrorFields(
-  fields: PreChatField[],
-  errors: PreChatErrors,
-): PreChatField[] {
-  const added = PRE_CHAT_KEYS.filter(
-    (key) => errors[key] && !fields.some((f) => f.key === key),
-  ).map((key) => ({ key, required: errors[key] === "required" }));
-  return added.length > 0 ? [...fields, ...added] : fields;
-}
-
-/** The agent's current form fields; null when the config cannot be read. */
-export async function fetchPreChatFields(
-  agentId: string,
-): Promise<PreChatField[] | null> {
-  try {
-    // A stalled read must not hold the message: 5 s, then fail closed.
-    const body = await withDeadline(5000, async (signal) => {
-      const res = await fetch(
-        `/api/widget/${encodeURIComponent(agentId)}/config`,
-        { signal },
-      );
-      const json: unknown = res.ok ? await res.json() : null;
-      return json;
-    });
-    if (body === null) return null;
-    const parsed = z
-      .object({ agent: z.object({ preChatForm: publicPreChatFormSchema }) })
-      .safeParse(body);
-    return parsed.success
-      ? (parsed.data.agent.preChatForm?.fields ?? [])
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-export type PreChatSubmitStep =
-  | { kind: "stay"; fields: PreChatField[] }
-  | { kind: "errors"; fields: PreChatField[]; errors: PreChatErrors }
-  | { kind: "start"; fields: PreChatField[]; payload: PreChatValues };
-
-/**
- * What submitting the form does, given the fields shown and the owner's
- * current ones (`fresh`, null when they could not be read): changed fields
- * are shown to fill again (never sent unseen), a form turned off starts the
- * chat with nothing collected, otherwise the usual validation.
- */
-export function resolvePreChatSubmit(
-  shown: PreChatField[],
-  fresh: PreChatField[] | null,
-  values: PreChatValues,
-): PreChatSubmitStep {
-  const fields = fresh ?? shown;
-  if (
-    fresh &&
-    fresh.length > 0 &&
-    JSON.stringify(fresh) !== JSON.stringify(shown)
-  ) {
-    return { kind: "stay", fields };
-  }
-  const errors = validatePreChat(fields, values);
-  if (Object.keys(errors).length > 0) return { kind: "errors", fields, errors };
-  return { kind: "start", fields, payload: preChatPayload(fields, values) };
 }

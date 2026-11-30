@@ -97,8 +97,11 @@ const userIds: string[] = [];
 
 const field = (enabled: boolean, required = false) => ({ enabled, required });
 
+/** The 422 body: the owner's current form and per-field problems. */
 const errorOf = async (res: Response) =>
-  z.object({ code: z.string(), message: z.string() }).parse(await res.json());
+  z
+    .object({ code: z.string(), form: z.unknown(), errors: z.unknown() })
+    .parse(await res.json());
 
 const leadsOf = (conversationId: string) =>
   db.select().from(lead).where(eq(lead.conversationId, conversationId));
@@ -319,8 +322,14 @@ describe("pre-chat form through the widget routes", () => {
     });
     expect(res.status).toBe(422);
     expect(await errorOf(res)).toEqual({
-      code: "widget.prechat_required",
-      message: "name",
+      code: "widget.prechat_invalid",
+      form: {
+        fields: [
+          { key: "name", required: true },
+          { key: "phone", required: false },
+        ],
+      },
+      errors: { name: "required" },
     });
     expect(await conversationsOf(visitorId)).toHaveLength(0);
   });
@@ -331,10 +340,7 @@ describe("pre-chat form through the widget routes", () => {
       visitor: { name: "Sara", phone: "12345" },
     });
     expect(badPhone.status).toBe(422);
-    expect(await errorOf(badPhone)).toEqual({
-      code: "widget.prechat_invalid",
-      message: "phone",
-    });
+    expect((await errorOf(badPhone)).errors).toEqual({ phone: "invalid" });
 
     await patchForm({
       enabled: true,
@@ -349,9 +355,11 @@ describe("pre-chat form through the widget routes", () => {
       visitor: { email: "sara@" },
     });
     expect(badEmail.status).toBe(422);
+    // The form in the 422 is the owner's current one (changed above).
     expect(await errorOf(badEmail)).toEqual({
       code: "widget.prechat_invalid",
-      message: "email",
+      form: { fields: [{ key: "email", required: true }] },
+      errors: { email: "invalid" },
     });
   });
 

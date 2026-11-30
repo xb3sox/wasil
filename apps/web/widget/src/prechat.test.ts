@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  checkPre,
-  isPhone,
-  mustReview,
-  pickPre,
-  preErrorOf,
-  preFieldsOf,
-} from "./prechat";
+import { checkPre, isPhone, preErrorOf, preFieldsOf } from "./prechat";
 
 describe("widget pre-chat form", () => {
   it("reads only known fields from the agent config", () => {
@@ -61,41 +54,28 @@ describe("widget pre-chat form", () => {
     expect(checkPre(fields, { name: "Sara", phone: "0501234567" })).toEqual({});
   });
 
-  it("maps the server's field errors, and nothing else", () => {
+  it("reads the server's 422: the owner's current form and its problems", () => {
     expect(
-      preErrorOf({ code: "widget.prechat_required", message: "name" }),
-    ).toEqual({ key: "name", error: "required" });
-    expect(
-      preErrorOf({ code: "widget.prechat_invalid", message: "phone" }),
-    ).toEqual({ key: "phone", error: "invalid" });
-    expect(preErrorOf({ code: "error.validation", message: "name" })).toBe(
+      preErrorOf({
+        code: "widget.prechat_invalid",
+        form: {
+          fields: [
+            { key: "email", required: true },
+            { key: "phone", required: false },
+          ],
+        },
+        errors: { email: "required", phone: "bogus", name: "required" },
+      }),
+    ).toEqual({
+      fields: [
+        { key: "email", required: true },
+        { key: "phone", required: false },
+      ],
+      errors: { email: "required" },
+    });
+    expect(preErrorOf({ code: "error.validation", form: { fields: [] } })).toBe(
       null,
     );
     expect(preErrorOf(null)).toBe(null);
-  });
-});
-
-describe("widget pre-chat fields changed by the owner", () => {
-  const name = { key: "name" as const, required: true };
-  const phone = { key: "phone" as const, required: false };
-  it("asks again when fields were added or changed", () => {
-    expect(mustReview([name], [name, phone])).toBe(true);
-    expect(mustReview([name], [{ key: "name", required: false }])).toBe(true);
-  });
-  it("goes on when unchanged, turned off, or unknown", () => {
-    expect(mustReview([name], [name])).toBe(false);
-    expect(mustReview([name], [])).toBe(false);
-    expect(mustReview([name], null)).toBe(false);
-  });
-});
-
-describe("widget answers sent for the current fields", () => {
-  it("keeps only fields still asked for", () => {
-    const name = { key: "name" as const, required: true };
-    expect(pickPre({ name: "Sara", email: "s@example.com" }, [name])).toEqual({
-      name: "Sara",
-    });
-    expect(pickPre({ email: "s@example.com" }, [name])).toBeNull();
-    expect(pickPre({ name: "Sara" }, [])).toBeNull();
   });
 });

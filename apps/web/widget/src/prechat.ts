@@ -66,30 +66,21 @@ export function checkPre(
   return errors;
 }
 
-/** The server's 422 for a field, or null for any other answer. */
+/**
+ * The server's pre-chat 422: the owner's current form and the problem per
+ * field. Null for any other answer.
+ */
 export function preErrorOf(
   body: unknown,
-): { key: PreKey; error: PreError } | null {
-  const b = body as { code?: unknown; message?: unknown } | null;
-  const key = b?.message as PreKey;
-  if (!KEYS.has(key)) return null;
-  if (b?.code === "widget.prechat_required") return { key, error: "required" };
-  if (b?.code === "widget.prechat_invalid") return { key, error: "invalid" };
-  return null;
-}
-
-/** The owner's current fields differ from the shown ones: show them first. */
-export const mustReview = (shown: PreField[], fresh: PreField[] | null) =>
-  !!fresh &&
-  fresh.length > 0 &&
-  JSON.stringify(fresh) !== JSON.stringify(shown);
-
-/** Only the answers for these fields; null when none is left. */
-export function pickPre(
-  values: PreValues,
-  fields: PreField[],
-): PreValues | null {
-  const out: PreValues = {};
-  for (const { key } of fields) if (values[key]) out[key] = values[key];
-  return Object.keys(out).length > 0 ? out : null;
+): { fields: PreField[]; errors: Partial<Record<PreKey, PreError>> } | null {
+  const b = body as { code?: unknown; form?: unknown; errors?: unknown } | null;
+  if (b?.code !== "widget.prechat_invalid") return null;
+  const fields = preFieldsOf(b.form);
+  const raw = (b.errors ?? {}) as Record<string, unknown>;
+  const errors: Partial<Record<PreKey, PreError>> = {};
+  for (const { key } of fields) {
+    if (raw[key] === "required" || raw[key] === "invalid")
+      errors[key] = raw[key];
+  }
+  return fields.length > 0 ? { fields, errors } : null;
 }
