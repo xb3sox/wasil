@@ -144,6 +144,13 @@ describe("sellerProfileFrom", () => {
       [{ ZATCA_SELLER_CR_NUMBER: "12345" }, "ZATCA_SELLER_CR_NUMBER"],
       [{ ZATCA_INVOICE_PREFIX: "bad prefix!" }, "ZATCA_INVOICE_PREFIX"],
       [{ ZATCA_SELLER_CITY: "   " }, "ZATCA_SELLER_CITY"],
+      // Arabic-Indic digits are not Arabic text.
+      [{ ZATCA_SELLER_NAME_AR: "١٢٣٤٥" }, "ZATCA_SELLER_NAME_AR"],
+      [
+        { ZATCA_SELLER_ADDRESS_LINE_1: "8228 King Fahd Rd" },
+        "ZATCA_SELLER_ADDRESS_LINE_1",
+      ],
+      [{ ZATCA_SELLER_CITY: "Riyadh" }, "ZATCA_SELLER_CITY"],
       // 128 Arabic letters = 256 UTF-8 bytes: over the QR value cap.
       [{ ZATCA_SELLER_NAME_AR: "ش".repeat(128) }, "ZATCA_SELLER_NAME_AR"],
     ];

@@ -81,17 +81,17 @@ variables are missing; the API and worker also log one warning line.
 
 Set these on the web app **and** the worker (they share the settlement path):
 
-| Variable                      | Required | Rule                                          |
-| ----------------------------- | -------- | --------------------------------------------- |
-| `ZATCA_SELLER_NAME_AR`        | yes      | legal name in Arabic (must contain Arabic)    |
-| `ZATCA_SELLER_VAT_NUMBER`     | yes      | 15 digits                                     |
-| `ZATCA_SELLER_ADDRESS_LINE_1` | yes      | national address (building, street, district) |
-| `ZATCA_SELLER_CITY`           | yes      | city                                          |
-| `ZATCA_SELLER_POSTAL_CODE`    | yes      | 5 digits                                      |
-| `ZATCA_SELLER_NAME_EN`        | no       | English legal name                            |
-| `ZATCA_SELLER_CR_NUMBER`      | no       | commercial registration, 10 digits            |
-| `ZATCA_SELLER_ADDRESS_LINE_2` | no       | extra address line                            |
-| `ZATCA_INVOICE_PREFIX`        | no       | `A-Z 0-9 -`, up to 12 chars; default `INV`    |
+| Variable                      | Required | Rule                                                    |
+| ----------------------------- | -------- | ------------------------------------------------------- |
+| `ZATCA_SELLER_NAME_AR`        | yes      | legal name in Arabic (must contain Arabic)              |
+| `ZATCA_SELLER_VAT_NUMBER`     | yes      | 15 digits                                               |
+| `ZATCA_SELLER_ADDRESS_LINE_1` | yes      | national address in Arabic (building, street, district) |
+| `ZATCA_SELLER_CITY`           | yes      | city                                                    |
+| `ZATCA_SELLER_POSTAL_CODE`    | yes      | 5 digits                                                |
+| `ZATCA_SELLER_NAME_EN`        | no       | English legal name                                      |
+| `ZATCA_SELLER_CR_NUMBER`      | no       | commercial registration, 10 digits                      |
+| `ZATCA_SELLER_ADDRESS_LINE_2` | no       | extra address line                                      |
+| `ZATCA_INVOICE_PREFIX`        | no       | `A-Z 0-9 -`, up to 12 chars; default `INV`              |
 
 How it works:
 

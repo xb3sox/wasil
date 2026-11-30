@@ -48,7 +48,9 @@ export type SellerProfileStatus =
       problems: string[];
     };
 
-const ARABIC_LETTER = /[؀-ۿ]/;
+// Arabic letters only (U+0621-U+064A, U+066E-U+06D3): Arabic-Indic digits
+// and punctuation in the same block do not make a text Arabic.
+const ARABIC_LETTER = /[ء-يٮ-ۓ]/;
 const QR_VALUE_MAX_BYTES = 255;
 const POSTAL_CODE = /^[0-9]{5}$/;
 const CR_NUMBER = /^[0-9]{10}$/;
@@ -63,8 +65,8 @@ const clean = (value: string | undefined) => {
 /**
  * Pure check of the seller env. Arabic legal name (must contain Arabic
  * letters: Arabic is mandatory on the invoice; at most 255 UTF-8 bytes, the
- * QR value cap), 15-digit VAT number, and a
- * national address (line 1, city, 5-digit postal code) are required; the
+ * QR value cap), 15-digit VAT number, and a national address (line 1 and
+ * city with Arabic letters, 5-digit postal code) are required; the
  * English name, CR number (10 digits), address line 2 and invoice prefix
  * are optional.
  */
@@ -91,8 +93,11 @@ export const sellerProfileFrom = (raw: SellerEnv): SellerProfileStatus => {
   }
   if (!vat || !VAT_NUMBER_RE.test(vat))
     problems.push("ZATCA_SELLER_VAT_NUMBER");
-  if (!line1) problems.push("ZATCA_SELLER_ADDRESS_LINE_1");
-  if (!city) problems.push("ZATCA_SELLER_CITY");
+  // Visible invoice fields must be in Arabic: the address too.
+  if (!line1 || !ARABIC_LETTER.test(line1)) {
+    problems.push("ZATCA_SELLER_ADDRESS_LINE_1");
+  }
+  if (!city || !ARABIC_LETTER.test(city)) problems.push("ZATCA_SELLER_CITY");
   if (!postal || !POSTAL_CODE.test(postal)) {
     problems.push("ZATCA_SELLER_POSTAL_CODE");
   }

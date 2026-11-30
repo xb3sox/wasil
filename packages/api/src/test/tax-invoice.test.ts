@@ -489,6 +489,73 @@ describe("invoice numbering", () => {
   });
 });
 
+describe("settlement atomicity", () => {
+  it("a failed invoice write rolls the payment back; the retry settles both", async () => {
+    const referenceId = await createOrg(owner, "atomic");
+    const attempt = await startCheckout(owner, referenceId);
+    const payment = sim.pay(attempt.providerInvoiceId!);
+
+    // Make the next invoice number collide: a row already holds it.
+    const next = (await counterValue()) + 1;
+    await db.insert(taxInvoice).values({
+      referenceId: `ref-blocker-${RUN_ID}`,
+      sellerVatNumber: SELLER_VAT,
+      sequenceNumber: next,
+      invoiceNumber: `BLOCK-${RUN_ID}`,
+      seller: {
+        legalNameAr: "مانع",
+        legalNameEn: null,
+        vatNumber: SELLER_VAT,
+        crNumber: null,
+        addressLines: [],
+      },
+      buyerName: "blocker",
+      issuedAt: new Date(),
+      suppliedAt: new Date(),
+      subtotal: 0,
+      vatAmount: 0,
+      total: 0,
+      vatRateBasisPoints: 1500,
+      qrBase64: "-",
+      sourcePaymentEventId: `blocker-${RUN_ID}`,
+      provider: "test",
+      providerPaymentId: `blocker-${RUN_ID}`,
+      attemptId: `blocker-${RUN_ID}`,
+    });
+
+    const failed = await webhook(payment.id);
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+    // Nothing of the settlement committed: no ledger row, no plan, no invoice.
+    expect(
+      await db
+        .select()
+        .from(paymentEvent)
+        .where(eq(paymentEvent.providerPaymentId, payment.id)),
+    ).toHaveLength(0);
+    const [still] = await db
+      .select()
+      .from(paymentAttempt)
+      .where(eq(paymentAttempt.id, attempt.id));
+    expect(still).toMatchObject({ status: "pending", subscriptionId: null });
+    expect(await invoicesOf(referenceId)).toHaveLength(0);
+
+    // Move the counter past the blocker (test-only repair); Moyasar retries.
+    await db
+      .update(taxInvoiceCounter)
+      .set({ lastNumber: next })
+      .where(eq(taxInvoiceCounter.sellerVatNumber, SELLER_VAT));
+    expect((await webhook(payment.id)).status).toBe(200);
+    const [invoice] = await invoicesOf(referenceId);
+    expect(invoice!.sequenceNumber).toBe(next + 1);
+    const ledger = await db
+      .select()
+      .from(paymentEvent)
+      .where(eq(paymentEvent.providerPaymentId, payment.id));
+    expect(ledger.map((row) => row.type)).toEqual(["confirmed"]);
+    expect(invoice!.sourcePaymentEventId).toBe(ledger[0]!.id);
+  });
+});
+
 /** The trigger's error, wherever the driver puts it (message or cause). */
 const appendOnlyError = (query: Promise<unknown>) =>
   query.then(
