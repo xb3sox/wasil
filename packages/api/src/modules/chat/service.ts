@@ -22,6 +22,7 @@ import {
 import { db } from "@workspace/db/server";
 import { getTranslation } from "@workspace/i18n/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
@@ -62,6 +63,7 @@ import {
   createDefaultModelGateway,
   createStaticStreamResponse,
   isPricedModel,
+  keepAlive,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
 import { buildGroundedSystemPrompt, escapeXmlText } from "./prompt-builder";
@@ -148,6 +150,21 @@ export interface EnrichedMessageAttachment {
   visionSummary: string | null;
   forwardedToChatwootAt: Date | null;
   downloadUrl: string;
+}
+
+/**
+ * The runtime's `waitUntil` for work that outlives the response (usage of a
+ * disconnected stream); undefined where the runtime has none (plain Node).
+ */
+export function requestWaitUntil(c: {
+  executionCtx: { waitUntil: (task: Promise<unknown>) => void };
+}): ((task: Promise<unknown>) => void) | undefined {
+  try {
+    const ctx = c.executionCtx;
+    return (task) => ctx.waitUntil(task);
+  } catch {
+    return undefined;
+  }
 }
 
 export async function assertAgentInWorkspace(
@@ -747,6 +764,8 @@ export async function executeGroundedChatTurn(input: {
   minScoreThreshold?: number;
   messages: Array<z.infer<typeof incomingMessageSchema>>;
   abortSignal?: AbortSignal;
+  /** The request's `waitUntil` (see `requestWaitUntil`). */
+  waitUntil?: (task: Promise<unknown>) => void;
   currentTime?: Date;
   /** Locale for the localized "a teammate will reply" notice. */
   locale?: string;
@@ -1199,6 +1218,7 @@ export async function executeGroundedChatTurn(input: {
               promptTokens: usage.promptTokens,
               completionTokens: usage.completionTokens,
               estimatedCostUsd: usage.estimatedCostUsd.toFixed(6),
+              status: usage.status,
             });
           },
         })
@@ -1415,6 +1435,7 @@ export async function executeGroundedChatTurn(input: {
         },
       ],
       abortSignal: generationSignal,
+      waitUntil: input.waitUntil,
       resolveReply,
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's
@@ -1423,6 +1444,41 @@ export async function executeGroundedChatTurn(input: {
       // same signal as the refusal guard) are therefore sent as one chunk;
       // every other turn streams incrementally.
       holdReplyUntilEnd: directiveIntent,
+      // Disconnect, takeover or provider failure: nothing is stored or
+      // acted on, but the tokens the provider processed are metered.
+      onIncomplete: async ({
+        status,
+        promptTokens,
+        completionTokens,
+        durationMs,
+      }) => {
+        stopWatching();
+        const estimatedCostUsd = gateway.calculateCost(
+          modelName,
+          promptTokens,
+          completionTokens,
+        );
+        await db.insert(aiCostEvent).values({
+          workspaceId: input.workspaceId,
+          agentId: input.foundAgent.id,
+          model: modelName,
+          promptTokens,
+          completionTokens,
+          estimatedCostUsd: estimatedCostUsd.toFixed(6),
+          status,
+        });
+        dispatchSpanNonBlocking(traceProvider, {
+          workspaceId: input.workspaceId,
+          traceId,
+          spanName: "model.generate",
+          agentId: input.foundAgent.id,
+          model: modelName,
+          tokenCount: { prompt: promptTokens, completion: completionTokens },
+          input: { query: latestUserMessage.content },
+          output: { status, estimatedCostUsd, estimatedUsage: true },
+          durationMs,
+        });
+      },
       onFinish: async ({
         text,
         visibleText: streamedText,
@@ -1432,6 +1488,32 @@ export async function executeGroundedChatTurn(input: {
         ttftMs,
       }) => {
         stopWatching();
+        // Spend and reply are independent: the tokens were consumed even if
+        // storing the reply fails, and a slow or failing spend write never
+        // holds up storing the reply (or the stream). waitUntil owns it.
+        const estimatedCostUsd = gateway.calculateCost(
+          modelName,
+          promptTokens,
+          completionTokens,
+        );
+        const spendWrite = db
+          .insert(aiCostEvent)
+          .values({
+            workspaceId: input.workspaceId,
+            agentId: input.foundAgent.id,
+            model: modelName,
+            promptTokens,
+            completionTokens,
+            estimatedCostUsd: estimatedCostUsd.toFixed(6),
+          })
+          .catch((error: unknown) => {
+            logger.error(
+              { error, workspaceId: input.workspaceId },
+              "Recording chat spend failed",
+            );
+          });
+        keepAlive(input.waitUntil, spendWrite);
+
         // `text` is the raw model output. The stored message is exactly what
         // the visitor was streamed (directives stripped; the acknowledgement
         // for a directive-only reply included, issue #200); what the
@@ -1459,7 +1541,7 @@ export async function executeGroundedChatTurn(input: {
 
         // A takeover/escalation/close that committed while this reply was
         // generating wins: the reply is discarded, never stored as an AI turn.
-        // Spend is still recorded below - the tokens were consumed.
+        // Spend was already recorded above - the tokens were consumed.
         await withAiTurnGuard(aiTurn, async (tx) => {
           const [savedMsg] = await tx
             .insert(message)
@@ -1514,21 +1596,6 @@ export async function executeGroundedChatTurn(input: {
               await tx.insert(messageSource).values(sourceRows);
             }
           }
-        });
-
-        const estimatedCostUsd = gateway.calculateCost(
-          modelName,
-          promptTokens,
-          completionTokens,
-        );
-
-        await db.insert(aiCostEvent).values({
-          workspaceId: input.workspaceId,
-          agentId: input.foundAgent.id,
-          model: modelName,
-          promptTokens,
-          completionTokens,
-          estimatedCostUsd: estimatedCostUsd.toFixed(6),
         });
 
         dispatchSpanNonBlocking(traceProvider, {

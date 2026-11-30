@@ -51,11 +51,33 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
     durationMs: number;
     ttftMs: number;
   }) => Promise<void>;
+  /**
+   * The generation ended without finishing (aborted: visitor disconnect,
+   * takeover; errored: provider/stream failure). The provider still bills
+   * what it processed, so usage is estimated from the prompt and the text
+   * generated so far. At most one of onFinish / onIncomplete runs.
+   */
+  /**
+   * Keeps post-response work alive (the runtime's `waitUntil`): an aborted
+   * stream's usage write runs after the response has ended.
+   */
+  waitUntil?: (task: Promise<unknown>) => void;
+  onIncomplete?: (usage: {
+    status: "aborted" | "errored";
+    promptTokens: number;
+    completionTokens: number;
+    durationMs: number;
+  }) => Promise<void>;
 }
 
 export interface StreamGenerationOutput {
   toUIMessageStreamResponse: () => Response;
   textStream: AsyncIterable<string>;
+  /**
+   * Resolves once the generation ends, on every path (finished, aborted,
+   * errored), before onFinish / onIncomplete complete. The generation only
+   * runs while a projection (response body or `textStream`) is read.
+   */
   getMetrics: () => Promise<GenerationMetrics>;
 }
 
