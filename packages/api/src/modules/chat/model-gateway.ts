@@ -170,19 +170,21 @@ function watchStream<T>(
     beforeEnd: () => Promise<void>;
   },
   /**
-   * The one signal that ends the turn. Every read races it, so a provider
-   * read that never returns (and ignores the abort) cannot hold the turn:
-   * on abort the turn settles as aborted and the stream closes.
+   * The one signal that ends the turn. Its abort settles the turn as
+   * aborted right away, whether or not a read is pending (a paused,
+   * backpressured consumer included). Every read also races it, so a
+   * provider read that never returns cannot hold the stream open.
    */
   signal: AbortSignal,
 ): ReadableStream<T> {
   const reader = stream.getReader();
   const aborted = new Promise<"aborted">((resolve) => {
-    if (signal.aborted) resolve("aborted");
-    else
-      signal.addEventListener("abort", () => resolve("aborted"), {
-        once: true,
-      });
+    const onAbort = () => {
+      handlers.onAbort();
+      resolve("aborted");
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
   });
   return new ReadableStream<T>({
     async pull(controller) {
@@ -193,7 +195,7 @@ function watchStream<T>(
         read.catch(() => undefined);
         const first = await Promise.race([read, aborted]);
         if (first === "aborted") {
-          handlers.onAbort();
+          // Already settled by the signal's listener: just end the stream.
           await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
           controller.close();
           reader.cancel().catch(() => undefined);
@@ -713,8 +715,10 @@ export async function rewriteMultiTurnQuery(input: {
     });
     usage = {
       status: "completed",
-      promptTokens: res.usage.inputTokens ?? 0,
-      completionTokens: res.usage.outputTokens ?? 0,
+      // Not reported (some compatible endpoints): estimated, as for chat.
+      promptTokens:
+        res.usage.inputTokens ?? estimateTokens(`${system}\n${prompt}`),
+      completionTokens: res.usage.outputTokens ?? estimateTokens(res.text),
     };
     rewritten = res.text.trim() || input.latestQuery;
   } catch {

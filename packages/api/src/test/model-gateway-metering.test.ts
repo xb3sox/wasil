@@ -52,7 +52,7 @@ const spy = vi.hoisted(() => ({
    * The query-rewrite model, when set: "hang" never answers (until
    * aborted). null: the slow streaming chat model.
    */
-  rewrite: null as "hang" | "answer" | null,
+  rewrite: null as "hang" | "answer" | "answer-no-usage" | null,
   /** The chat turn's reply transaction throws (directive side effects). */
   failReplyStore: false,
   /** Abort signal the mock model saw on its last call. */
@@ -195,11 +195,26 @@ function noUsageModel(deltas: string[]) {
 const rewriteModel = () =>
   new MockLanguageModelV4({
     doGenerate: async ({ abortSignal }) => {
-      if (spy.rewrite === "answer") {
+      if (spy.rewrite === "answer" || spy.rewrite === "answer-no-usage") {
         return {
           content: [{ type: "text", text: "standalone query" }],
           finishReason: { unified: "stop", raw: undefined },
-          usage: USAGE,
+          usage:
+            spy.rewrite === "answer"
+              ? USAGE
+              : {
+                  inputTokens: {
+                    total: undefined,
+                    noCache: undefined,
+                    cacheRead: undefined,
+                    cacheWrite: undefined,
+                  },
+                  outputTokens: {
+                    total: undefined,
+                    text: undefined,
+                    reasoning: undefined,
+                  },
+                },
           warnings: [],
         };
       }
@@ -588,6 +603,28 @@ describe("live gateway settles and meters every exit path", () => {
     );
   }, 15_000);
 
+  it("abort while the consumer is paused (no pending read): metered once, metrics resolve", async () => {
+    const ac = new AbortController();
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(() => stalledModel()).streamText(
+      baseInput({ abortSignal: ac.signal, onIncomplete }),
+    );
+    // Body taken but never read: the wrapper's queue fills (backpressure)
+    // and no read is pending when the abort lands. Not cancelled.
+    const body = out.toUIMessageStreamResponse().body!;
+    await new Promise((r) => setTimeout(r, 100));
+    ac.abort();
+    await expect(withTimeout(out.getMetrics())).resolves.toMatchObject({
+      promptTokens: 103,
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "aborted" }),
+    );
+    expect(body.locked).toBe(false);
+  });
+
   it("a usage write that never settles does not hold the response open", async () => {
     const out = await createVercelModelGateway(() =>
       slowModel("throw"),
@@ -656,6 +693,28 @@ describe("query rewrite", () => {
       spy.rewrite = null;
     }
   }, 10_000);
+
+  it("a rewrite without provider usage is recorded with estimated tokens", async () => {
+    spy.live = true;
+    spy.rewrite = "answer-no-usage";
+    try {
+      const onUsage = vi.fn<OnUsage>(async () => {});
+      const query = await rewriteMultiTurnQuery({
+        history: [{ role: "user", content: "Do you open on Fridays?" }],
+        latestQuery: "and Saturdays?",
+        onUsage,
+      });
+      expect(query).toBe("standalone query");
+      expect(onUsage).toHaveBeenCalledTimes(1);
+      const usage = onUsage.mock.calls[0]![0];
+      expect(usage.status).toBe("completed");
+      expect(usage.promptTokens).toBeGreaterThan(0);
+      expect(usage.completionTokens).toBeGreaterThan(0);
+    } finally {
+      spy.live = false;
+      spy.rewrite = null;
+    }
+  });
 
   it("records the provider's usage when it answers", async () => {
     spy.live = true;
