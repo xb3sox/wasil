@@ -210,6 +210,38 @@ describe("worker lease, backoff and shutdown", () => {
     await retire([live!.id, dead!.id]);
   }, 30_000);
 
+  it("skips an expired job whose row is still locked instead of waiting on it", async () => {
+    const sourceId = await seedSource("indexing");
+    const [locked] = await db
+      .insert(ingestionJob)
+      .values({
+        workspaceId: ORG_ID,
+        sourceId,
+        idempotencyKey: `locked_${sourceId}`,
+        status: "processing",
+        attempts: 1,
+        startedAt: new Date(Date.now() - 60 * 60_000),
+        heartbeatAt: new Date(Date.now() - 60 * 60_000),
+      })
+      .returning({ id: ingestionJob.id });
+    await db.transaction(async (tx) => {
+      // An abandoned attempt still holds the row.
+      await tx
+        .select({ id: ingestionJob.id })
+        .from(ingestionJob)
+        .where(eq(ingestionJob.id, locked!.id))
+        .for("update");
+      const reaped = await reapStaleIngestionJobs(15 * 60_000, {
+        workspaceId: ORG_ID,
+      });
+      expect(reaped).toEqual({ requeued: 0, failed: 0 });
+    });
+    expect(
+      await reapStaleIngestionJobs(15 * 60_000, { workspaceId: ORG_ID }),
+    ).toEqual({ requeued: 1, failed: 0 });
+    await retire([locked!.id]);
+  }, 30_000);
+
   it.each(["parse", "fail"] as const)(
     "an attempt that lost its lease writes nothing when it finishes (%s)",
     async (then) => {

@@ -25,6 +25,7 @@ import type {
   IndexerDependencies,
   IngestionOutcome,
 } from "@workspace/api/worker";
+import type { SQL } from "@workspace/db";
 
 const MAX_ATTEMPTS = 3;
 const DEFAULT_STALE_AFTER_MS = 15 * 60 * 1000;
@@ -85,6 +86,22 @@ export async function reapStaleIngestionJobs(
     : undefined;
 
   return db.transaction(async (tx) => {
+    // SKIP LOCKED: a row still locked by an abandoned attempt must not stall
+    // the reaper (and so every worker's claim loop) behind it.
+    const expiredJobs = (attemptsCond: SQL) =>
+      tx
+        .select({ id: ingestionJob.id })
+        .from(ingestionJob)
+        .where(
+          and(
+            eq(ingestionJob.status, "processing"),
+            leaseExpired,
+            attemptsCond,
+            workspaceCond,
+          ),
+        )
+        .for("update", { skipLocked: true });
+
     const requeuedRows = await tx
       .update(ingestionJob)
       .set({
@@ -95,11 +112,9 @@ export async function reapStaleIngestionJobs(
         errorMessage: "Requeued after stale processing timeout",
       })
       .where(
-        and(
-          eq(ingestionJob.status, "processing"),
-          leaseExpired,
-          lt(ingestionJob.attempts, MAX_ATTEMPTS),
-          workspaceCond,
+        inArray(
+          ingestionJob.id,
+          expiredJobs(lt(ingestionJob.attempts, MAX_ATTEMPTS)),
         ),
       )
       .returning({ id: ingestionJob.id, sourceId: ingestionJob.sourceId });
@@ -128,11 +143,9 @@ export async function reapStaleIngestionJobs(
           "Exceeded maximum attempts after stale processing timeout",
       })
       .where(
-        and(
-          eq(ingestionJob.status, "processing"),
-          leaseExpired,
-          gte(ingestionJob.attempts, MAX_ATTEMPTS),
-          workspaceCond,
+        inArray(
+          ingestionJob.id,
+          expiredJobs(gte(ingestionJob.attempts, MAX_ATTEMPTS)),
         ),
       )
       .returning({ id: ingestionJob.id, sourceId: ingestionJob.sourceId });
