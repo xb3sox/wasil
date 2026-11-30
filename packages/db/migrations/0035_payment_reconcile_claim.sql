@@ -1,1 +1,0 @@
-ALTER TABLE "payment_attempt" ADD COLUMN "reconcile_claim" text;
