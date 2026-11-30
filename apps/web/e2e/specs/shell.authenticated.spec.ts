@@ -216,6 +216,22 @@ test.describe("mobile (375px)", () => {
       const path: string[] = [];
       for (let i = 0; i < 14; i++) {
         await page.keyboard.press("Tab");
+        // Tabbing past an end of the sheet lands on the trap's focus guard,
+        // which hands focus to the other end on the next animation frame.
+        // WebKit's frame came after the next Tab (Safari CI run
+        // 46349853554: guard > body > skip link); a person cannot type
+        // faster than a frame, so wait for the hand-off. A trap that never
+        // hands off still fails here.
+        await expect
+          .poll(() =>
+            page.evaluate(
+              () =>
+                !document.activeElement?.hasAttribute(
+                  "data-base-ui-focus-guard",
+                ),
+            ),
+          )
+          .toBe(true);
         const focus = await page.evaluate(() => {
           const element = document.activeElement;
           const label =
