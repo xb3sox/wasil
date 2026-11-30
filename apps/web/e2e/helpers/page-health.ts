@@ -72,15 +72,14 @@ export interface RecordedRequest {
 /** A document (navigation) request of a frame. */
 export interface RecordedNavigation extends RecordedEvent {
   readonly frameId: string;
+  /** Arrival of this document request's `requestfailed`, if it failed. */
+  failedSeq: number | null;
 }
 
 export interface NavigationLog {
   readonly starts: readonly RecordedNavigation[];
-  /**
-   * When a main-frame navigation stopped being in flight: it committed
-   * (`framenavigated`) or its document request failed.
-   */
-  readonly mainFrameSettled: readonly RecordedEvent[];
+  /** `framenavigated` events of the main frame (commits). */
+  readonly mainFrameCommits: readonly RecordedEvent[];
   readonly mainFrameId: string;
 }
 
@@ -88,37 +87,11 @@ const withoutScheme = (url: string) =>
   url.replace(/^[a-z][a-z0-9+.-]*:\/*/i, "");
 
 /**
- * Cancellation evidence for this error: the request failed with a
- * cancellation error text around the time of the error, while a document
- * navigation of its frame was starting (after the request began, no later
- * than shortly after it failed). Only document requests count as
- * navigations: `framenavigated` also fires for same-document (history API)
- * changes, which cancel nothing.
- */
-export const wasAbortedByNavigation = (
-  request: RecordedRequest,
-  error: RecordedError,
-  starts: readonly RecordedNavigation[],
-) => {
-  const { endedAt } = request;
-  return (
-    request.outcome === "failed" &&
-    isAbortFailure(request.errorText) &&
-    endedAt !== null &&
-    Math.abs(endedAt - error.at) <= NAVIGATION_SLACK_MS &&
-    starts.some(
-      (start) =>
-        start.frameId === request.frameId &&
-        start.seq > request.startSeq &&
-        start.at <= endedAt + NAVIGATION_SLACK_MS,
-    )
-  );
-};
-
-/**
  * The main frame was navigating away when the error was logged: a document
  * request started before the error (after `afterSeq`, at most a few seconds
- * earlier) and it neither committed nor failed before the error.
+ * earlier), and before the error it had not failed and no new document had
+ * committed. Only document requests count as navigations: `framenavigated`
+ * also fires for same-document (history API) changes, which cancel nothing.
  */
 const leavingDocumentAt = (
   error: RecordedError,
@@ -131,10 +104,28 @@ const leavingDocumentAt = (
       start.seq < error.seq &&
       start.seq > afterSeq &&
       start.at >= error.at - REFUSED_WINDOW_MS &&
-      !navigation.mainFrameSettled.some(
-        (settled) => settled.seq > start.seq && settled.seq < error.seq,
+      !(start.failedSeq !== null && start.failedSeq < error.seq) &&
+      !navigation.mainFrameCommits.some(
+        (commit) => commit.seq > start.seq && commit.seq < error.seq,
       ),
   );
+
+/**
+ * Cancellation evidence for this error: the request failed with a
+ * cancellation error text around the time of the error, and the error was
+ * logged by the outgoing document, while a navigation that started after the
+ * request was still in flight.
+ */
+export const wasAbortedByNavigation = (
+  request: RecordedRequest,
+  error: RecordedError,
+  navigation: NavigationLog,
+) =>
+  request.outcome === "failed" &&
+  isAbortFailure(request.errorText) &&
+  request.endedAt !== null &&
+  Math.abs(request.endedAt - error.at) <= NAVIGATION_SLACK_MS &&
+  leavingDocumentAt(error, request.startSeq, navigation);
 
 /**
  * The requests a load-failure error can be about: same URL, started before
@@ -178,7 +169,7 @@ const describe = (
           .map(
             (request) =>
               `${request.outcome}${request.errorText ? `: ${request.errorText}` : ""}; cancelled by navigation: ${
-                wasAbortedByNavigation(request, error, navigation.starts)
+                wasAbortedByNavigation(request, error, navigation)
                   ? "yes"
                   : "no"
               }`,
@@ -223,7 +214,7 @@ export const classifyErrors = (
     const candidates = candidatesFor(error, requests);
     const entry = `${error.text} [${describe(candidates, error, navigation)}]`;
     const cancelled = candidates.some((request) =>
-      wasAbortedByNavigation(request, error, navigation.starts),
+      wasAbortedByNavigation(request, error, navigation),
     );
     const refused =
       candidates.every((request) => request.outcome === "pending") &&
@@ -257,7 +248,8 @@ export const watchPageHealth = (page: Page): PageHealth => {
   const recorded: RecordedError[] = [];
   const requests: RecordedRequest[] = [];
   const starts: RecordedNavigation[] = [];
-  const mainFrameSettled: RecordedEvent[] = [];
+  const mainFrameCommits: RecordedEvent[] = [];
+  const startOf = new WeakMap<Request, RecordedNavigation>();
   const byRequest = new WeakMap<Request, RecordedRequest>();
   const frameIds = new WeakMap<Frame, string>();
   let frameCount = 0;
@@ -312,7 +304,13 @@ export const watchPageHealth = (page: Page): PageHealth => {
     byRequest.set(request, entry);
     requests.push(entry);
     if (request.isNavigationRequest()) {
-      starts.push({ frameId: entry.frameId, ...now });
+      const start: RecordedNavigation = {
+        frameId: entry.frameId,
+        ...now,
+        failedSeq: null,
+      };
+      starts.push(start);
+      startOf.set(request, start);
       if (request.frame() === page.mainFrame()) loads += 1;
     }
   });
@@ -336,19 +334,18 @@ export const watchPageHealth = (page: Page): PageHealth => {
       entry.endedAt = Date.now();
       entry.errorText = request.failure()?.errorText ?? "";
     }
-    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
-      mainFrameSettled.push(stamp());
-    }
+    const start = startOf.get(request);
+    if (start) start.failedSeq = stamp().seq;
   });
   page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) mainFrameSettled.push(stamp());
+    if (frame === page.mainFrame()) mainFrameCommits.push(stamp());
   });
 
   const classify = () =>
     classifyErrors(
       recorded,
       requests,
-      { starts, mainFrameSettled, mainFrameId },
+      { starts, mainFrameCommits, mainFrameId },
       browserName,
     );
 

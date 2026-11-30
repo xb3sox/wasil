@@ -46,13 +46,19 @@ const request = (
 const event = (value: number | RecordedEvent): RecordedEvent =>
   typeof value === "number" ? { at: value, seq: value } : value;
 
+type Start = number | (RecordedEvent & { failedSeq?: number });
+
 const navigation = (
-  starts: (number | RecordedEvent)[],
-  mainFrameSettled: (number | RecordedEvent)[] = [],
+  starts: Start[],
+  mainFrameCommits: (number | RecordedEvent)[] = [],
   frameId = "frame-1",
 ): NavigationLog => ({
-  starts: starts.map((start) => ({ frameId, ...event(start) })),
-  mainFrameSettled: mainFrameSettled.map(event),
+  starts: starts.map((start) => ({
+    frameId,
+    failedSeq: null,
+    ...event(start),
+  })),
+  mainFrameCommits: mainFrameCommits.map(event),
   mainFrameId: "frame-1",
 });
 
@@ -87,13 +93,28 @@ test.describe("page-health classification", () => {
     expect(ignored[0]).toContain("cancelled by navigation: yes");
   });
 
-  test("tolerates the navigation event arriving just after the cancellation", () => {
+  test("tolerates the cancellation event arriving just after the error", () => {
     const { reported } = classify(
       [webkitLoadError(MEMBERS)],
-      [request(MEMBERS, "failed", "Load request cancelled")],
-      navigation([1_900]),
+      [
+        request(MEMBERS, "failed", "Load request cancelled", {
+          endedAt: 1_700,
+        }),
+      ],
+      navigation([1_200]),
     );
     expect(reported).toEqual([]);
+  });
+
+  test("a cancellation does not excuse an error logged after the commit", () => {
+    // The old document's request was cancelled; the same URL then failed in
+    // the new document right after it committed, with no request event.
+    const { reported } = classify(
+      [webkitLoadError(LIST, 1_600)],
+      [request(LIST, "failed", "Load request cancelled", { endedAt: 1_450 })],
+      navigation([1_200], [1_500]),
+    );
+    expect(reported).toHaveLength(1);
   });
 
   test("ignores a fetch WebKit refused while the page was navigating away", () => {
@@ -194,14 +215,21 @@ test.describe("page-health classification", () => {
   });
 
   test("a failed navigation is no longer in flight", () => {
-    // The document request failed (settled) before the error: the old
-    // document stays, so its access-control error is real.
-    const { reported } = classify(
+    // The document request failed before the error: the old document stays,
+    // so its access-control error is real.
+    const failed = classify(
       [webkitLoadError(LIST)],
       [],
-      navigation([1_200], [1_300]),
+      navigation([{ at: 1_200, seq: 1_200, failedSeq: 1_300 }]),
     );
-    expect(reported).toHaveLength(1);
+    expect(failed.reported).toHaveLength(1);
+    // A superseded navigation's failure does not settle the one replacing it.
+    const superseded = classify(
+      [webkitLoadError(LIST)],
+      [],
+      navigation([{ at: 1_100, seq: 1_100, failedSeq: 1_300 }, 1_200]),
+    );
+    expect(superseded.ignored).toHaveLength(1);
   });
 
   test("an old cancellation does not excuse a later failure of the same URL", () => {
