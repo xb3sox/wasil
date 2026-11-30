@@ -69,10 +69,20 @@ describe("splitOversized", () => {
     ]);
   });
 
+  it("prefers a sentence end anywhere in the window", () => {
+    expect(
+      splitOversized("Done. This sentence continues past the limit.", 20),
+    ).toEqual(["Done.", "This sentence", "continues past the", "limit."]);
+  });
+
   it("overlaps consecutive pieces only from a word start", () => {
     const pieces = splitOversized("one two three. four five six. seven", 16, 6);
     // "three." has no word start inside the 6-char window: no overlap.
     expect(pieces).toEqual(["one two three.", "four five six.", "six. seven"]);
+    // The overlap is never cut off again as a piece of its own.
+    expect(
+      splitOversized("aaaa bbbb ccc. dd. eeee ffff gggg hhhh iiii", 20, 6),
+    ).toEqual(["aaaa bbbb ccc. dd.", "dd. eeee ffff gggg", "gggg hhhh iiii"]);
     for (const piece of pieces) expect(piece.length).toBeLessThanOrEqual(16);
   });
 

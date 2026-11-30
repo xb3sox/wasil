@@ -51,12 +51,14 @@ function isHighSurrogate(text: string, index: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
 }
 
+/** The cut after the last break in text[from, maxChars), or -1. */
 function lastBreak(
   text: string,
   maxChars: number,
+  from: number,
   isBreak: (ch: string, next: string | undefined) => boolean,
 ): number {
-  for (let i = maxChars - 1; i >= Math.floor(maxChars / 2); i--) {
+  for (let i = maxChars - 1; i >= from; i--) {
     if (isBreak(text[i] ?? "", text[i + 1])) return i + 1;
   }
   return -1;
@@ -74,14 +76,20 @@ export function splitOversized(
   overlapChars = 0,
 ): string[] {
   const limit = Math.max(1, Math.floor(maxChars));
-  // Every cut is past limit / 2, so a smaller overlap always moves forward.
   const overlap = Math.max(0, Math.min(overlapChars, Math.floor(limit / 2)));
+  // A clause or word break only counts past half the window, so a long
+  // sentence is not cut into tiny pieces.
+  const half = Math.floor(limit / 2);
   const pieces: string[] = [];
   let rest = text.trim();
+  // Length of the overlap carried into rest: a break inside it was already
+  // used, and cutting there again would repeat the overlap as its own piece.
+  let carried = 0;
   while (rest.length > limit) {
-    let cut = lastBreak(rest, limit, endsAt(SENTENCE_BREAKS));
-    if (cut < 0) cut = lastBreak(rest, limit, endsAt(CLAUSE_BREAKS));
-    if (cut < 0) cut = lastBreak(rest, limit, (ch) => /\s/.test(ch));
+    const wordFrom = Math.max(half, carried);
+    let cut = lastBreak(rest, limit, carried, endsAt(SENTENCE_BREAKS));
+    if (cut < 0) cut = lastBreak(rest, limit, wordFrom, endsAt(CLAUSE_BREAKS));
+    if (cut < 0) cut = lastBreak(rest, limit, wordFrom, (ch) => /\s/.test(ch));
     if (cut < 0) {
       cut = limit;
       // Never split a surrogate pair.
@@ -96,6 +104,7 @@ export function splitOversized(
       const wordGap = rest.slice(from, cut).search(/\s/);
       if (wordGap >= 0) next = from + wordGap;
     }
+    carried = cut - next;
     rest = rest.slice(next).trim();
   }
   if (rest) pieces.push(rest);

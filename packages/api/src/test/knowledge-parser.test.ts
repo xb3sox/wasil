@@ -78,7 +78,12 @@ describe("PDF parsing in a killable worker thread", () => {
     expect(all.pages.map((p) => p.pageNumber)).toEqual([1, 2, 3]);
     expect(all.pages[1]?.text).toContain("Page 2 opening hours");
 
-    const limited = await parsePdfInWorker(BIG_PDF, { maxPages: 2 });
+    // The text budget fits two pages but not 500: it only passes when pdf.js
+    // stops reading at maxPages instead of extracting everything first.
+    const limited = await parsePdfInWorker(BIG_PDF, {
+      maxPages: 2,
+      maxTextBytes: 1_000,
+    });
     expect(limited.totalPages).toBe(500);
     expect(limited.pages).toHaveLength(2);
   }, 30_000);
