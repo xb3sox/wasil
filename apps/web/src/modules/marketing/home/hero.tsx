@@ -15,9 +15,9 @@ export const Hero = async () => {
   ]);
 
   const trust = [
-    t("home.hero.trust.free"),
-    t("home.hero.trust.noCard"),
-    t("home.hero.trust.languages"),
+    t("landing.hero.trust.free"),
+    t("landing.hero.trust.noCard"),
+    t("landing.hero.trust.languages"),
   ];
 
   return (
@@ -26,21 +26,21 @@ export const Hero = async () => {
         <div className="flex flex-col items-start gap-6">
           <p className="bg-ai text-ai-foreground inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-medium">
             <Icons.Bot aria-hidden className="size-4" />
-            {t("home.hero.eyebrow")}
+            {t("landing.hero.eyebrow")}
           </p>
           <h1
             id="hero-title"
             className="text-[2.5rem] leading-[1.08] font-bold tracking-tight text-balance sm:text-5xl xl:text-[3.5rem] rtl:leading-[1.3]"
           >
-            {t("home.hero.title")}
+            {t("landing.hero.title")}
           </h1>
           <p className="text-muted-foreground max-w-xl text-lg text-pretty sm:text-xl">
-            {t("home.hero.subtitle")}
+            {t("landing.hero.subtitle")}
           </p>
           <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
             <CtaButton
               initialSession={session}
-              label={t("home.hero.primaryCta")}
+              label={t("landing.hero.primaryCta")}
               className={buttonVariants({ size: "lg", className: "text-base" })}
             />
             <a
@@ -51,7 +51,7 @@ export const Hero = async () => {
                 className: "text-base",
               })}
             >
-              {t("home.hero.secondaryCta")}
+              {t("landing.hero.secondaryCta")}
               <Icons.ArrowDown aria-hidden className="size-4" />
             </a>
           </div>

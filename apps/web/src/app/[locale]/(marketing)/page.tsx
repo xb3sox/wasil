@@ -17,8 +17,8 @@ import {
 } from "~/modules/marketing/home/proof";
 
 export const generateMetadata = getMetadata({
-  title: "marketing:home.meta.title",
-  description: "marketing:home.meta.description",
+  title: "marketing:landing.meta.title",
+  description: "marketing:landing.meta.description",
   canonical: pathsConfig.index,
 });
 
@@ -56,8 +56,8 @@ const JsonLd = async () => {
         "@type": "WebPage",
         "@id": `${url}#webpage`,
         url,
-        name: t("home.meta.title"),
-        description: t("home.meta.description"),
+        name: t("landing.meta.title"),
+        description: t("landing.meta.description"),
         inLanguage: locale,
         isPartOf: { "@id": `${base}/#website` },
       },

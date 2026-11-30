@@ -46,9 +46,9 @@ const ProofSection = ({
 export const Grounded = async () => {
   const { t } = await getTranslation({ ns: "marketing" });
   const sources = [
-    { icon: Icons.Globe2, name: t("home.grounded.sources.site") },
-    { icon: Icons.BookOpen, name: t("home.grounded.sources.shipping") },
-    { icon: Icons.BookOpen, name: t("home.grounded.sources.faq") },
+    { icon: Icons.Globe2, name: t("landing.grounded.sources.site") },
+    { icon: Icons.BookOpen, name: t("landing.grounded.sources.shipping") },
+    { icon: Icons.BookOpen, name: t("landing.grounded.sources.faq") },
   ];
 
   return (
@@ -58,24 +58,26 @@ export const Grounded = async () => {
         <>
           <SectionIntro
             id="grounded-title"
-            eyebrow={t("home.grounded.eyebrow")}
-            title={t("home.grounded.title")}
-            body={t("home.grounded.body")}
+            eyebrow={t("landing.grounded.eyebrow")}
+            title={t("landing.grounded.title")}
+            body={t("landing.grounded.body")}
           />
           <CheckList
             items={[
-              t("home.grounded.points.source"),
-              t("home.grounded.points.refuse"),
-              t("home.grounded.points.control"),
+              t("landing.grounded.points.source"),
+              t("landing.grounded.points.refuse"),
+              t("landing.grounded.points.control"),
             ]}
           />
         </>
       }
       visual={
-        <MockFrame label={t("home.grounded.panel")} className="shadow-sm">
+        <MockFrame label={t("landing.grounded.panel")} className="shadow-sm">
           <div className="flex items-center justify-between border-b px-5 py-3">
-            <p className="text-sm font-semibold">{t("home.grounded.panel")}</p>
-            <ExampleTag>{t("home.example")}</ExampleTag>
+            <p className="text-sm font-semibold">
+              {t("landing.grounded.panel")}
+            </p>
+            <ExampleTag>{t("landing.example")}</ExampleTag>
           </div>
           <ul className="divide-y">
             {sources.map(({ icon: Icon, name }) => (
@@ -88,7 +90,7 @@ export const Grounded = async () => {
                 </span>
                 <span className="text-success inline-flex items-center gap-1 text-xs font-medium">
                   <Icons.CircleCheck aria-hidden className="size-3.5" />
-                  {t("home.grounded.ready")}
+                  {t("landing.grounded.ready")}
                 </span>
               </li>
             ))}
@@ -98,7 +100,7 @@ export const Grounded = async () => {
               dir="auto"
               className="bg-ai text-ai-foreground w-fit max-w-[92%] rounded-xl px-3 py-2 text-sm"
             >
-              {t("home.demo.a2")}
+              {t("landing.demo.a2")}
             </p>
           </div>
         </MockFrame>
@@ -119,15 +121,15 @@ export const ArabicFirst = async () => {
         <>
           <SectionIntro
             id="arabic-title"
-            eyebrow={t("home.arabic.eyebrow")}
-            title={t("home.arabic.title")}
-            body={t("home.arabic.body")}
+            eyebrow={t("landing.arabic.eyebrow")}
+            title={t("landing.arabic.title")}
+            body={t("landing.arabic.body")}
           />
           <ul className="flex flex-wrap gap-2">
             {[
-              t("home.arabic.traits.rtl"),
-              t("home.arabic.traits.bilingual"),
-              t("home.arabic.traits.dark"),
+              t("landing.arabic.traits.rtl"),
+              t("landing.arabic.traits.bilingual"),
+              t("landing.arabic.traits.dark"),
             ].map((trait) => (
               <li
                 key={trait}
@@ -141,30 +143,30 @@ export const ArabicFirst = async () => {
       }
       visual={
         <figure className="flex flex-col gap-3">
-          <MockFrame label={t("home.example")}>
+          <MockFrame label={t("landing.example")}>
             <div
               lang="ar"
               dir="rtl"
               className="flex flex-col gap-4 px-5 py-6 text-start leading-[1.8]"
             >
               <p className="bg-secondary text-secondary-foreground ms-auto w-fit max-w-[85%] rounded-xl px-4 py-2.5 text-base">
-                {t("home.arabic.q")}
+                {t("landing.arabic.q")}
               </p>
               <div className="flex max-w-[92%] flex-col gap-2">
                 <p className="bg-ai text-ai-foreground w-fit rounded-xl px-4 py-2.5 text-base">
-                  {t("home.arabic.a")}
+                  {t("landing.arabic.a")}
                 </p>
                 <SourceChip
-                  label={t("home.arabic.sourceLabel")}
-                  name={t("home.arabic.sourceName")}
+                  label={t("landing.arabic.sourceLabel")}
+                  name={t("landing.arabic.sourceName")}
                 />
               </div>
             </div>
           </MockFrame>
           <figcaption className="flex flex-col gap-2">
-            <ExampleTag>{t("home.example")}</ExampleTag>
+            <ExampleTag>{t("landing.example")}</ExampleTag>
             <span className="text-muted-foreground text-sm text-pretty">
-              {t("home.arabic.gloss")}
+              {t("landing.arabic.gloss")}
             </span>
           </figcaption>
         </figure>
@@ -199,19 +201,19 @@ export const SharedInbox = async () => {
       intro={
         <SectionIntro
           id="inbox-title"
-          eyebrow={t("home.inbox.eyebrow")}
-          title={t("home.inbox.title")}
-          body={t("home.inbox.body")}
+          eyebrow={t("landing.inbox.eyebrow")}
+          title={t("landing.inbox.title")}
+          body={t("landing.inbox.body")}
         />
       }
       visual={
         <MockFrame
-          label={t("home.inbox.mockLabel")}
+          label={t("landing.inbox.mockLabel")}
           className="grid sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]"
         >
           <div className="hidden border-e sm:block">
             <p className="text-muted-foreground border-b px-4 py-3 text-xs font-semibold">
-              {t("home.inbox.list")}
+              {t("landing.inbox.list")}
             </p>
             <ul>
               {rows.map((row) => (
@@ -224,14 +226,14 @@ export const SharedInbox = async () => {
                 >
                   <span className="flex items-center justify-between gap-2 text-sm font-medium">
                     <span className="truncate">
-                      {t(`home.inbox.rows.${row.key}.name`)}
+                      {t(`landing.inbox.rows.${row.key}.name`)}
                     </span>
                     <span className="text-muted-foreground text-2xs shrink-0">
                       {row.state}
                     </span>
                   </span>
                   <span className="text-muted-foreground truncate text-xs">
-                    {t(`home.inbox.rows.${row.key}.preview`)}
+                    {t(`landing.inbox.rows.${row.key}.preview`)}
                   </span>
                 </li>
               ))}
@@ -241,7 +243,7 @@ export const SharedInbox = async () => {
           <div className="flex min-w-0 flex-col">
             <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
               <span className="min-w-0 truncate text-sm font-semibold">
-                {t("home.inbox.rows.one.name")}
+                {t("landing.inbox.rows.one.name")}
                 <span className="text-muted-foreground ms-2 text-xs font-normal">
                   {t("dashboard:inbox.channels.widget")}
                 </span>
@@ -256,7 +258,7 @@ export const SharedInbox = async () => {
                 dir="auto"
                 className="bg-secondary text-secondary-foreground w-fit max-w-[88%] rounded-xl px-3 py-2"
               >
-                {t("home.inbox.thread.q")}
+                {t("landing.inbox.thread.q")}
               </p>
               <Marker className="justify-center text-xs">
                 <MarkerIcon>
@@ -268,13 +270,13 @@ export const SharedInbox = async () => {
               </Marker>
               <div className="ms-auto flex max-w-[88%] flex-col items-end gap-1">
                 <span className="text-muted-foreground text-xs font-medium">
-                  {t("home.inbox.thread.staff")}
+                  {t("landing.inbox.thread.staff")}
                 </span>
                 <p
                   dir="auto"
                   className="bg-primary text-primary-foreground rounded-xl px-3 py-2"
                 >
-                  {t("home.inbox.thread.reply")}
+                  {t("landing.inbox.thread.reply")}
                 </p>
               </div>
             </div>
@@ -296,15 +298,15 @@ export const LeadsAndAppointments = async () => {
       intro={
         <SectionIntro
           id="leads-title"
-          eyebrow={t("home.leads.eyebrow")}
-          title={t("home.leads.title")}
-          body={t("home.leads.body")}
+          eyebrow={t("landing.leads.eyebrow")}
+          title={t("landing.leads.title")}
+          body={t("landing.leads.body")}
         />
       }
       visual={
         <div
           role="group"
-          aria-label={t("home.leads.mockLabel")}
+          aria-label={t("landing.leads.mockLabel")}
           className="grid gap-4 sm:grid-cols-2"
         >
           <div className="bg-card flex flex-col gap-4 rounded-xl border p-5 shadow-sm">
@@ -314,7 +316,7 @@ export const LeadsAndAppointments = async () => {
                   aria-hidden
                   className="text-primary size-4"
                 />
-                {t("home.leads.lead.title")}
+                {t("landing.leads.lead.title")}
               </span>
               <span className="bg-ai text-ai-foreground rounded-full px-2 py-0.5 text-xs font-medium">
                 {t("dashboard:leads.status.new")}
@@ -325,26 +327,28 @@ export const LeadsAndAppointments = async () => {
                 <dt className="text-muted-foreground">
                   {t("dashboard:leads.fields.name")}
                 </dt>
-                <dd className="font-medium">{t("home.leads.lead.name")}</dd>
+                <dd className="font-medium">{t("landing.leads.lead.name")}</dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-muted-foreground">
                   {t("dashboard:leads.fields.phone")}
                 </dt>
                 <dd dir="ltr" className="font-mono text-xs leading-5">
-                  {t("home.leads.lead.phone")}
+                  {t("landing.leads.lead.phone")}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-muted-foreground">
                   {t("dashboard:leads.fields.interest")}
                 </dt>
-                <dd className="font-medium">{t("home.leads.lead.interest")}</dd>
+                <dd className="font-medium">
+                  {t("landing.leads.lead.interest")}
+                </dd>
               </div>
             </dl>
             <p className="text-muted-foreground flex items-center gap-1.5 border-t pt-3 text-xs">
               <Icons.MessageCircle aria-hidden className="size-3.5" />
-              {t("home.leads.lead.from")}
+              {t("landing.leads.lead.from")}
             </p>
           </div>
 
@@ -352,22 +356,24 @@ export const LeadsAndAppointments = async () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-sm font-semibold">
                 <Icons.Calendar aria-hidden className="text-primary size-4" />
-                {t("home.leads.appointment.title")}
+                {t("landing.leads.appointment.title")}
               </span>
               <span className="border-warning text-warning rounded-full border px-2 py-0.5 text-xs font-medium">
                 {t("dashboard:appointments.status.requested")}
               </span>
             </div>
             <p className="text-xl font-semibold whitespace-nowrap tabular-nums">
-              {t("home.leads.appointment.when")}
+              {t("landing.leads.appointment.when")}
             </p>
             <p className="text-muted-foreground text-sm">
-              {t("home.leads.appointment.service")}
+              {t("landing.leads.appointment.service")}
               {" · "}
-              {t("home.leads.lead.name")}
+              {t("landing.leads.lead.name")}
             </p>
           </div>
-          <ExampleTag className="sm:col-span-2">{t("home.example")}</ExampleTag>
+          <ExampleTag className="sm:col-span-2">
+            {t("landing.example")}
+          </ExampleTag>
         </div>
       }
     />
@@ -380,28 +386,28 @@ export const Channels = async () => {
   const cards = [
     {
       icon: Icons.MonitorSmartphone,
-      title: t("home.channels.website.title"),
-      body: t("home.channels.website.body"),
-      status: { label: t("home.channels.available"), live: true },
+      title: t("landing.channels.website.title"),
+      body: t("landing.channels.website.body"),
+      status: { label: t("landing.channels.available"), live: true },
     },
     {
       icon: Icons.MessageCircle,
-      title: t("home.channels.whatsapp.title"),
-      body: t("home.channels.whatsapp.body"),
-      status: { label: t("home.channels.soon"), live: false },
+      title: t("landing.channels.whatsapp.title"),
+      body: t("landing.channels.whatsapp.body"),
+      status: { label: t("landing.channels.soon"), live: false },
     },
     {
       icon: Icons.Eye,
-      title: t("home.channels.publish.title"),
-      body: t("home.channels.publish.body"),
+      title: t("landing.channels.publish.title"),
+      body: t("landing.channels.publish.body"),
     },
     {
       icon: Icons.Lock,
-      title: t("home.channels.data.title"),
-      body: t("home.channels.data.body"),
+      title: t("landing.channels.data.title"),
+      body: t("landing.channels.data.body"),
       link: {
         href: pathsConfig.marketing.legal("privacy-policy"),
-        label: t("home.channels.data.link"),
+        label: t("landing.channels.data.link"),
       },
     },
   ];
@@ -415,8 +421,8 @@ export const Channels = async () => {
       <Container className="flex flex-col gap-12">
         <SectionIntro
           id="channels-title"
-          eyebrow={t("home.channels.eyebrow")}
-          title={t("home.channels.title")}
+          eyebrow={t("landing.channels.eyebrow")}
+          title={t("landing.channels.title")}
         />
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {cards.map(({ icon: Icon, title, body, status, link }) => (

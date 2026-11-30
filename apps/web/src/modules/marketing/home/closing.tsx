@@ -22,15 +22,15 @@ export const PricingNote = async () => {
       <Container>
         <div className="bg-card flex flex-col gap-6 rounded-2xl border p-6 shadow-sm sm:p-10 md:flex-row md:items-center md:justify-between">
           <div className="flex max-w-2xl flex-col gap-3">
-            <Eyebrow>{t("home.pricing.eyebrow")}</Eyebrow>
+            <Eyebrow>{t("landing.pricing.eyebrow")}</Eyebrow>
             <h2
               id="pricing-title"
               className="text-2xl leading-tight font-semibold text-balance sm:text-3xl rtl:leading-snug"
             >
-              {t("home.pricing.title")}
+              {t("landing.pricing.title")}
             </h2>
             <p className="text-muted-foreground text-pretty">
-              {t("home.pricing.body")}
+              {t("landing.pricing.body")}
             </p>
           </div>
           <TurboLink
@@ -41,7 +41,7 @@ export const PricingNote = async () => {
               className: "shrink-0",
             })}
           >
-            {t("home.pricing.cta")}
+            {t("landing.pricing.cta")}
           </TurboLink>
         </div>
       </Container>
@@ -63,15 +63,15 @@ export const FinalCta = async () => {
             id="final-title"
             className="text-foreground max-w-2xl text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-4xl rtl:leading-snug"
           >
-            {t("home.final.title")}
+            {t("landing.final.title")}
           </h2>
           <p className="max-w-xl text-lg text-pretty">
-            {t("home.final.subtitle")}
+            {t("landing.final.subtitle")}
           </p>
           <div className="flex w-full flex-col justify-center gap-3 sm:w-auto sm:flex-row">
             <CtaButton
               initialSession={session}
-              label={t("home.final.cta")}
+              label={t("landing.final.cta")}
               className={buttonVariants({ size: "lg", className: "text-base" })}
             />
             <TurboLink
@@ -82,7 +82,7 @@ export const FinalCta = async () => {
                 className: "text-base",
               })}
             >
-              {t("home.final.secondary")}
+              {t("landing.final.secondary")}
               <Icons.ArrowRight
                 aria-hidden
                 className="size-4 rtl:-scale-x-100"

@@ -28,7 +28,7 @@ export const Footer = async () => {
             </TurboLink>
 
             <p className="text-muted-foreground text-sm text-pretty">
-              {t("home.footer.tagline")}
+              {t("landing.footer.tagline")}
             </p>
 
             <I18nControls />

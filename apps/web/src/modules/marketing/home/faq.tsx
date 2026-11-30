@@ -38,16 +38,16 @@ export const Faq = () => {
         <div className="flex flex-col gap-4">
           <SectionIntro
             id="faq-title"
-            eyebrow={t("home.faq.eyebrow")}
-            title={t("home.faq.title")}
+            eyebrow={t("landing.faq.eyebrow")}
+            title={t("landing.faq.title")}
           />
           <p className="text-muted-foreground">
-            {t("home.faq.more")}{" "}
+            {t("landing.faq.more")}{" "}
             <TurboLink
               href={pathsConfig.marketing.contact}
               className="text-primary font-medium underline underline-offset-4"
             >
-              {t("home.faq.moreLink")}
+              {t("landing.faq.moreLink")}
             </TurboLink>
           </p>
         </div>
@@ -56,12 +56,12 @@ export const Faq = () => {
           {FAQ_ITEMS.map((item) => (
             <AccordionItem key={item} value={item}>
               <AccordionTrigger className="focus-visible:outline-ring py-5 text-base font-semibold hover:no-underline focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid">
-                {t(`home.faq.items.${item}.q`)}
+                {t(`landing.faq.items.${item}.q`)}
               </AccordionTrigger>
               <AccordionContent className="text-muted-foreground pb-5 text-base text-pretty">
                 <p>
                   <Trans
-                    i18nKey={`marketing:home.faq.items.${item}.a`}
+                    i18nKey={`marketing:landing.faq.items.${item}.a`}
                     components={{
                       policy: (
                         <TurboLink

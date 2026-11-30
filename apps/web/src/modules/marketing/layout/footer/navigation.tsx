@@ -11,7 +11,7 @@ import { TurboLink } from "~/modules/common/turbo-link";
 // content (prices are not announced; there are no posts yet).
 const links = [
   {
-    label: "marketing:home.footer.product",
+    label: "marketing:landing.footer.product",
     items: [
       { title: "marketing:nav.how", href: `${pathsConfig.index}#how-it-works` },
       { title: "marketing:nav.faq", href: `${pathsConfig.index}#faq` },
@@ -22,7 +22,7 @@ const links = [
     ],
   },
   {
-    label: "marketing:home.footer.account",
+    label: "marketing:landing.footer.account",
     items: [
       { title: "marketing:nav.signIn", href: pathsConfig.auth.login },
       { title: "marketing:nav.signUp", href: pathsConfig.auth.register },

@@ -53,18 +53,18 @@ export const HowItWorks = async () => {
       <Container className="flex flex-col gap-12">
         <SectionIntro
           id="how-title"
-          eyebrow={t("home.how.eyebrow")}
-          title={t("home.how.title")}
-          body={t("home.how.subtitle")}
+          eyebrow={t("landing.how.eyebrow")}
+          title={t("landing.how.title")}
+          body={t("landing.how.subtitle")}
         />
         <ol className="grid gap-6 md:grid-cols-3">
           <StepCard
-            label={t("home.how.stepLabel", { step: 1 })}
-            title={t("home.how.steps.paste.title")}
-            description={t("home.how.steps.paste.description")}
+            label={t("landing.how.stepLabel", { step: 1 })}
+            title={t("landing.how.steps.paste.title")}
+            description={t("landing.how.steps.paste.description")}
           >
             <span className="text-muted-foreground text-xs font-medium">
-              {t("home.how.steps.paste.field")}
+              {t("landing.how.steps.paste.field")}
             </span>
             <span className="bg-background flex h-10 items-center gap-2 rounded-lg border px-3 text-sm">
               <Icons.Globe2 className="text-muted-foreground size-4 shrink-0" />
@@ -74,35 +74,35 @@ export const HowItWorks = async () => {
             </span>
             <span className="text-muted-foreground flex items-center gap-2 text-xs">
               <Icons.Loader className="text-primary size-3.5" />
-              {t("home.how.steps.paste.reading")}
+              {t("landing.how.steps.paste.reading")}
             </span>
           </StepCard>
 
           <StepCard
-            label={t("home.how.stepLabel", { step: 2 })}
-            title={t("home.how.steps.preview.title")}
-            description={t("home.how.steps.preview.description")}
+            label={t("landing.how.stepLabel", { step: 2 })}
+            title={t("landing.how.steps.preview.title")}
+            description={t("landing.how.steps.preview.description")}
           >
             <span className="bg-secondary text-secondary-foreground ms-auto w-fit max-w-[85%] rounded-xl px-3 py-2 text-sm">
-              {t("home.how.steps.preview.q")}
+              {t("landing.how.steps.preview.q")}
             </span>
             <span className="bg-ai text-ai-foreground w-fit max-w-[90%] rounded-xl px-3 py-2 text-sm">
-              {t("home.how.steps.preview.a")}
+              {t("landing.how.steps.preview.a")}
             </span>
             <SourceChip
-              label={t("home.demo.source")}
-              name={t("home.demo.sourceName")}
+              label={t("landing.demo.source")}
+              name={t("landing.demo.sourceName")}
             />
           </StepCard>
 
           <StepCard
-            label={t("home.how.stepLabel", { step: 3 })}
-            title={t("home.how.steps.embed.title")}
-            description={t("home.how.steps.embed.description")}
+            label={t("landing.how.stepLabel", { step: 3 })}
+            title={t("landing.how.steps.embed.title")}
+            description={t("landing.how.steps.embed.description")}
           >
             <span className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
               <Icons.Code className="size-3.5" />
-              {t("home.how.steps.embed.codeLabel")}
+              {t("landing.how.steps.embed.codeLabel")}
             </span>
             <pre
               dir="ltr"

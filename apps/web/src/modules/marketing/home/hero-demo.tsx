@@ -81,7 +81,7 @@ export const HeroDemo = async () => {
   return (
     <figure className="relative mx-auto w-full max-w-md lg:max-w-none">
       <div className="bg-muted/70 rounded-2xl border p-3 sm:p-5">
-        <MockFrame label={t("home.demo.label")}>
+        <MockFrame label={t("landing.demo.label")}>
           <div className="flex items-center gap-3 border-b px-4 py-3">
             <span
               aria-hidden
@@ -91,46 +91,52 @@ export const HeroDemo = async () => {
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">
-                {t("home.demo.agentName")}
+                {t("landing.demo.agentName")}
               </p>
               <p className="text-muted-foreground truncate text-xs">
-                {t("home.demo.online")}
+                {t("landing.demo.online")}
               </p>
             </div>
             <span className="bg-ai text-ai-foreground shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium">
-              {t("home.demo.aiChip")}
+              {t("landing.demo.aiChip")}
             </span>
           </div>
 
           <div className="flex flex-col gap-4 px-4 py-5">
             <Step at={250}>
               <Customer
-                label={t("home.demo.customer")}
-                text={t("home.demo.q1")}
+                label={t("landing.demo.customer")}
+                text={t("landing.demo.q1")}
               />
             </Step>
             <Step at={850}>
-              <Agent label={t("home.demo.aiChip")} text={t("home.demo.a1")}>
+              <Agent
+                label={t("landing.demo.aiChip")}
+                text={t("landing.demo.a1")}
+              >
                 <SourceChip
-                  label={t("home.demo.source")}
-                  name={t("home.demo.sourceName")}
+                  label={t("landing.demo.source")}
+                  name={t("landing.demo.sourceName")}
                   className="ms-1"
                 />
               </Agent>
             </Step>
             <Step at={1650}>
               <Customer
-                label={t("home.demo.customer")}
-                text={t("home.demo.q2")}
+                label={t("landing.demo.customer")}
+                text={t("landing.demo.q2")}
               />
             </Step>
             <Step at={2250}>
-              <Agent label={t("home.demo.aiChip")} text={t("home.demo.a2")} />
+              <Agent
+                label={t("landing.demo.aiChip")}
+                text={t("landing.demo.a2")}
+              />
             </Step>
             <Step at={2850}>
               <Customer
-                label={t("home.demo.customer")}
-                text={t("home.demo.q3")}
+                label={t("landing.demo.customer")}
+                text={t("landing.demo.q3")}
               />
             </Step>
             <Step at={3350}>
@@ -139,7 +145,7 @@ export const HeroDemo = async () => {
                   <Icons.Headset className="text-warning" />
                 </MarkerIcon>
                 <MarkerContent className="text-center text-xs">
-                  {t("home.demo.handoff")}
+                  {t("landing.demo.handoff")}
                 </MarkerContent>
               </Marker>
             </Step>
@@ -147,7 +153,7 @@ export const HeroDemo = async () => {
 
           <div aria-hidden className="border-t px-4 py-3">
             <div className="bg-background text-muted-foreground flex h-10 items-center justify-between rounded-lg border px-3 text-sm">
-              <span>{t("home.demo.composer")}</span>
+              <span>{t("landing.demo.composer")}</span>
               <Icons.SendHorizontal className="text-primary size-4 rtl:-scale-x-100" />
             </div>
           </div>
@@ -155,7 +161,7 @@ export const HeroDemo = async () => {
       </div>
       <figcaption className="text-muted-foreground mt-3 flex items-center justify-center gap-1.5 text-center text-xs">
         <Icons.Info aria-hidden className="size-3.5 shrink-0" />
-        {t("home.demo.caption")}
+        {t("landing.demo.caption")}
       </figcaption>
     </figure>
   );
