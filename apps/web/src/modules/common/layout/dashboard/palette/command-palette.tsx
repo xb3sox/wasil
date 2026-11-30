@@ -122,11 +122,11 @@ export const CommandPalette = ({ menu, organization }: CommandPaletteProps) => {
         )}
       >
         <Icons.Search aria-hidden className="size-4 shrink-0" />
-        <span className="hidden text-sm md:inline">{t("search")}</span>
+        <span className="hidden text-sm lg:inline">{t("search")}</span>
         <kbd
           aria-hidden
           dir="ltr"
-          className="bg-muted ms-auto hidden rounded border px-1.5 font-mono text-[10px] md:inline"
+          className="bg-muted ms-auto hidden rounded border px-1.5 font-mono text-[10px] lg:inline"
         >
           {SHORTCUT_HINT}
         </kbd>

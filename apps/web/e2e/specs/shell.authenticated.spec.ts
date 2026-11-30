@@ -31,14 +31,14 @@ const withWorkspace = async (
   });
   expect(created.ok()).toBe(true);
   const { id } = (await created.json()) as { id: string };
-  const agentName = `Shell Bot ${runId}`;
-  const agent = await page.request.post(`/api/organizations/${id}/agents`, {
-    data: { name: agentName, slug: `shell-${runId}` },
-    headers: { origin },
-  });
-  expect(agent.status()).toBe(201);
-
   try {
+    const agentName = `Shell Bot ${runId}`;
+    const agent = await page.request.post(`/api/organizations/${id}/agents`, {
+      data: { name: agentName, slug: `shell-${runId}` },
+      headers: { origin },
+    });
+    expect(agent.status()).toBe(201);
+
     await run({
       slug,
       agentName,

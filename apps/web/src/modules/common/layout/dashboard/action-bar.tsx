@@ -68,7 +68,7 @@ export const DashboardActionBar = ({
   return (
     <header className="bg-background sticky top-(--banner-height,0px) z-10 flex h-14 w-full shrink-0 items-center justify-between gap-2 border-b px-4 transition-[width,height] ease-linear md:px-6 lg:px-7">
       <SidebarTrigger className="max-md:size-11 md:-ms-1 pointer-coarse:size-11" />
-      <div className="absolute left-1/2 max-w-[calc(100%-9rem)] -translate-x-1/2 overflow-hidden">
+      <div className="absolute left-1/2 max-w-[calc(100%-9rem)] -translate-x-1/2 overflow-hidden lg:max-w-[calc(100%-26rem)]">
         {breadcrumbs ? (
           <Breadcrumb>
             <BreadcrumbList>
