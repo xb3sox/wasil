@@ -40,6 +40,10 @@ describe("csvCell", () => {
     ["@SUM(A1)", "'@SUM(A1)"],
     ["\tcmd", "'\tcmd"],
     ["\rcmd", '"\'\rcmd"'],
+    [" =1+1", "' =1+1"],
+    ["＝1+1", "'＝1+1"],
+    ["＠SUM(A1)", "'＠SUM(A1)"],
+    ["\n=1", '"\'\n=1"'],
   ])("neutralises formula-looking %j", (input, expected) => {
     expect(csvCell(input)).toBe(expected);
   });

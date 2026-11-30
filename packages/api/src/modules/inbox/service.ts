@@ -420,8 +420,12 @@ export async function getQueueCounts(workspaceId: string, userId: string) {
 
 export type InboxQueueCounts = Awaited<ReturnType<typeof getQueueCounts>>;
 
-/** Larger threads are refused rather than built in memory without bound. */
+/**
+ * Larger threads are refused (checked with one aggregate before any message
+ * body is loaded) rather than built in memory without bound.
+ */
 export const EXPORT_MAX_MESSAGES = 5000;
+export const EXPORT_MAX_CONTENT_BYTES = 5 * 1024 * 1024;
 
 export type ExportFormat = "json" | "csv";
 
@@ -447,6 +451,30 @@ export async function exportConversation(
   const summary = rows[0];
   if (!summary) throw notFound();
 
+  const scope = and(
+    eq(message.conversationId, conversationId),
+    options.includeNotes ? undefined : ne(message.senderType, "note"),
+  );
+  const [size] = await db
+    .select({
+      count: sql<number>`count(*)::int`,
+      bytes:
+        sql<number>`coalesce(sum(octet_length(${message.content})), 0)::bigint`.mapWith(
+          Number,
+        ),
+    })
+    .from(message)
+    .where(scope);
+  if (
+    (size?.count ?? 0) > EXPORT_MAX_MESSAGES ||
+    (size?.bytes ?? 0) > EXPORT_MAX_CONTENT_BYTES
+  ) {
+    throw new HttpException(HttpStatusCode.PAYLOAD_TOO_LARGE, {
+      code: "inbox.export_too_large",
+      message: `Only conversations up to ${EXPORT_MAX_MESSAGES} messages and ${EXPORT_MAX_CONTENT_BYTES / 1024 / 1024} MB of text can be exported`,
+    });
+  }
+
   const messages = await db
     .select({
       id: message.id,
@@ -456,20 +484,9 @@ export async function exportConversation(
       deliveryStatus: message.deliveryStatus,
     })
     .from(message)
-    .where(
-      and(
-        eq(message.conversationId, conversationId),
-        options.includeNotes ? undefined : ne(message.senderType, "note"),
-      ),
-    )
+    .where(scope)
     .orderBy(asc(message.createdAt), asc(message.id))
-    .limit(EXPORT_MAX_MESSAGES + 1);
-  if (messages.length > EXPORT_MAX_MESSAGES) {
-    throw new HttpException(HttpStatusCode.PAYLOAD_TOO_LARGE, {
-      code: "inbox.export_too_large",
-      message: `Conversations with more than ${EXPORT_MAX_MESSAGES} messages cannot be exported yet`,
-    });
-  }
+    .limit(EXPORT_MAX_MESSAGES);
 
   const data = {
     exportedAt: new Date(),

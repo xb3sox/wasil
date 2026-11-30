@@ -60,8 +60,12 @@ export function toExportJson(data: ConversationExport): string {
   );
 }
 
-/** Spreadsheet apps evaluate a cell starting with one of these as a formula. */
-const FORMULA_START = /^[=+\-@\t\r]/;
+/**
+ * Spreadsheet apps may evaluate a cell that starts with one of these as a
+ * formula: = + - @ (and the full-width forms some locales accept), possibly
+ * after leading spaces, or a tab / line break.
+ */
+const FORMULA_START = /^(?:[\s　]*[=+\-@＝＋－＠]|[\t\r\n])/;
 
 /**
  * One CSV cell: formula-looking text is prefixed with `'` so a spreadsheet

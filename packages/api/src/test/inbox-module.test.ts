@@ -4,6 +4,7 @@
  * exercised exactly as in production.
  */
 import { createHmac } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { auth } from "@workspace/auth/server";
@@ -1259,6 +1260,18 @@ describe("Issue #55: inbox module", () => {
       expect(text).toContain('"Hello, how can I help?\nSecond line"');
 
       await json(call(staffA, "GET", `${base}/export?format=xml`), 422);
+      // Size-bounded by text volume too, before any body is loaded.
+      const big = await seedConversation(orgC, { agentId: agentC });
+      await db.insert(message).values({
+        conversationId: big.id,
+        senderType: "visitor",
+        content: "a".repeat(5 * 1024 * 1024 + 1),
+      });
+      const tooLarge = await json<{ code: string }>(
+        call(staffA, "GET", `${inbox(orgC)}/conversations/${big.id}/export`),
+        413,
+      );
+      expect(tooLarge.code).toBe("inbox.export_too_large");
       const audits = await db
         .select({ diff: auditEvent.diff })
         .from(auditEvent)
@@ -1334,6 +1347,50 @@ describe("Issue #55: inbox module", () => {
         [ownerA.id, staffA.id].sort(),
       );
     }, 30_000);
+
+    it("dedupes canned-response titles to the first free name before the unique index", async () => {
+      // Runs the migration's dedupe step against a session-temporary
+      // canned_response, which shadows the real table inside this transaction.
+      const dir = new URL("../../../db/migrations/", import.meta.url);
+      const file = readdirSync(dir).find((f) =>
+        f.endsWith("_inbox_followups.sql"),
+      );
+      const dedupe = readFileSync(new URL(file!, dir), "utf8")
+        .split("--> statement-breakpoint")
+        .map((part) => part.trim())
+        .find((part) => part.startsWith("DO $$"));
+      expect(dedupe).toBeDefined();
+      const rollback = new Error("rollback");
+      let titles: Record<string, string> = {};
+      await db
+        .transaction(async (tx) => {
+          await tx.execute(sql`create temp table canned_response (
+            id text primary key, workspace_id text not null,
+            title text not null, created_at timestamp not null) on commit drop`);
+          await tx.execute(sql`insert into canned_response values
+            ('a', 'w1', 'X (2)', '2030-01-01 00:00'),
+            ('b', 'w1', 'X', '2030-01-01 00:01'),
+            ('c', 'w1', 'X', '2030-01-01 00:02'),
+            ('d', 'w1', 'X', '2030-01-01 00:03'),
+            ('e', 'w2', 'X', '2030-01-01 00:04')`);
+          await tx.execute(sql.raw(dedupe!));
+          const rows = await tx.execute<{ id: string; title: string }>(
+            sql`select id, title from canned_response order by id`,
+          );
+          titles = Object.fromEntries([...rows].map((r) => [r.id, r.title]));
+          throw rollback;
+        })
+        .catch((error: unknown) => {
+          if (error !== rollback) throw error;
+        });
+      expect(titles).toEqual({
+        a: "X (2)",
+        b: "X",
+        c: "X (3)",
+        d: "X (4)",
+        e: "X",
+      });
+    });
 
     it("enforces canned response titles with the unique index under concurrency", async () => {
       const path = `${inbox(orgC)}/canned-responses`;

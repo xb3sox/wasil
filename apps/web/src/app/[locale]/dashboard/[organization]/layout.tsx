@@ -24,7 +24,6 @@ import { toNavRole } from "~/modules/common/layout/dashboard/nav/config";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
 import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
 import { SkipLink } from "~/modules/common/skip-link";
-import { InboxNavBadge } from "~/modules/inbox/components/nav-badge";
 import { inbox } from "~/modules/inbox/lib/api";
 import { ActiveOrganizationProvider } from "~/modules/organization/hooks/active-organization-context";
 import { organization } from "~/modules/organization/lib/api";
@@ -102,10 +101,12 @@ async function getWorkspace(params: Promise<{ organization: string }>) {
     organizationId: activeOrganization.id,
     userId: user.id,
   });
-  const role = toNavRole(member?.role);
-  const items = buildOrganizationMenu({ slug: organizationSlug, role });
+  const items = buildOrganizationMenu({
+    slug: organizationSlug,
+    role: toNavRole(member?.role),
+  });
 
-  return { user, activeOrganization, organizationSlug, role, items };
+  return { user, activeOrganization, organizationSlug, items };
 }
 
 async function AuthenticatedOrgSidebar({
@@ -113,13 +114,8 @@ async function AuthenticatedOrgSidebar({
 }: {
   params: Promise<{ organization: string }>;
 }) {
-  const { user, activeOrganization, organizationSlug, role } =
+  const { user, activeOrganization, organizationSlug, items } =
     await getWorkspace(params);
-  const items = buildOrganizationMenu({
-    slug: organizationSlug,
-    role,
-    badges: { inbox: <InboxNavBadge organizationId={activeOrganization.id} /> },
-  });
 
   const queryClient = getQueryClient();
   queryClient.setQueryData(
