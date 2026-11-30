@@ -1,0 +1,539 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { useTranslation } from "@workspace/i18n";
+import { Alert, AlertDescription } from "@workspace/ui-web/alert";
+import { Button } from "@workspace/ui-web/button";
+import { Icons } from "@workspace/ui-web/icons";
+import { Label } from "@workspace/ui-web/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui-web/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@workspace/ui-web/sheet";
+import { Skeleton } from "@workspace/ui-web/skeleton";
+import { Spinner } from "@workspace/ui-web/spinner";
+import { toast } from "@workspace/ui-web/toast";
+
+import { RecordsApiError } from "~/modules/common/records/errors";
+import { formatDateTime } from "~/modules/common/records/format";
+import { Notice } from "~/modules/inbox/components/notice";
+
+import { channels } from "../lib/api";
+import {
+  buildRotateBody,
+  hasErrors,
+  toggleStatusPatch,
+  validateRotateDraft,
+} from "../lib/state";
+import { useChannelsErrorText } from "../lib/use-channels-error";
+import { ConfirmAction } from "./confirm-action";
+import { ModeBadge, StatusBadge } from "./connection-badges";
+import { MetaSetup } from "./meta-setup";
+import { SecretInput } from "./secret-input";
+
+import type { Connection, ConnectionPatch } from "../lib/api";
+import type { RotateDraft, RotateErrors } from "../lib/state";
+
+interface AgentOption {
+  id: string;
+  name: string;
+}
+
+export function ConnectionSheet({
+  organizationId,
+  connectionId,
+  agents,
+  webhookUrl,
+  onClose,
+}: {
+  organizationId: string;
+  connectionId: string | undefined;
+  agents: readonly AgentOption[];
+  webhookUrl: string;
+  onClose: () => void;
+}) {
+  // Keep the last id while the sheet animates closed.
+  const [shownId, setShownId] = useState(connectionId);
+  if (connectionId && connectionId !== shownId) setShownId(connectionId);
+
+  return (
+    <Sheet open={!!connectionId} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent className="sm:max-w-lg">
+        {shownId ? (
+          <ConnectionBody
+            key={shownId}
+            organizationId={organizationId}
+            connectionId={shownId}
+            agents={agents}
+            webhookUrl={webhookUrl}
+          />
+        ) : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function ConnectionBody({
+  organizationId,
+  connectionId,
+  agents,
+  webhookUrl,
+}: {
+  organizationId: string;
+  connectionId: string;
+  agents: readonly AgentOption[];
+  webhookUrl: string;
+}) {
+  const { t, i18n } = useTranslation("dashboard");
+  const query = useQuery(channels.queries.connections(organizationId));
+  const connection = query.data?.connections.find((c) => c.id === connectionId);
+
+  if (query.isError) {
+    const forbidden =
+      query.error instanceof RecordsApiError && query.error.status === 403;
+    return (
+      <>
+        <SheetHeader>
+          <SheetTitle>{t("channels.manage.title")}</SheetTitle>
+          <SheetDescription className="sr-only">
+            {t("channels.manage.title")}
+          </SheetDescription>
+        </SheetHeader>
+        <Notice
+          title={
+            forbidden
+              ? t("channels.errors.forbidden")
+              : t("channels.whatsapp.loadError")
+          }
+          action={
+            forbidden ? undefined : (
+              <Button variant="outline" onClick={() => void query.refetch()}>
+                {t("channels.retry")}
+              </Button>
+            )
+          }
+        />
+      </>
+    );
+  }
+
+  if (query.isPending) {
+    return (
+      <>
+        <SheetHeader>
+          <SheetTitle>{t("channels.manage.title")}</SheetTitle>
+          <SheetDescription className="sr-only">
+            {t("channels.manage.title")}
+          </SheetDescription>
+        </SheetHeader>
+        <div className="flex flex-col gap-3 px-4">
+          <Skeleton className="h-8 w-2/3" />
+          <Skeleton className="h-32 w-full" />
+        </div>
+      </>
+    );
+  }
+
+  if (!connection) {
+    return (
+      <>
+        <SheetHeader>
+          <SheetTitle>{t("channels.manage.title")}</SheetTitle>
+          <SheetDescription className="sr-only">
+            {t("channels.manage.title")}
+          </SheetDescription>
+        </SheetHeader>
+        <Notice title={t("channels.manage.notFound")} />
+      </>
+    );
+  }
+
+  return (
+    <ManageForm
+      organizationId={organizationId}
+      connection={connection}
+      agents={agents}
+      webhookUrl={webhookUrl}
+      locale={i18n.language}
+    />
+  );
+}
+
+function ManageForm({
+  organizationId,
+  connection,
+  agents,
+  webhookUrl,
+  locale,
+}: {
+  organizationId: string;
+  connection: Connection;
+  agents: readonly AgentOption[];
+  webhookUrl: string;
+  locale: string;
+}) {
+  const { t } = useTranslation("dashboard");
+  const queryClient = useQueryClient();
+  const errorText = useChannelsErrorText();
+  const [agentId, setAgentId] = useState(connection.agentId);
+  const [rotate, setRotate] = useState<RotateDraft>({
+    accessToken: "",
+    appSecret: "",
+  });
+  const [rotateErrors, setRotateErrors] = useState<RotateErrors>({});
+  const [newToken, setNewToken] = useState<string | null>(null);
+
+  const update = useMutation(channels.mutations.update);
+  const disabled = connection.status === "disabled";
+
+  const save = (
+    patch: ConnectionPatch,
+    done: string,
+    after?: (data: { verifyToken?: string }) => void,
+  ) =>
+    update.mutate(
+      { organizationId, connectionId: connection.id, patch },
+      {
+        onSuccess: async (data) => {
+          // Rotated secrets must not linger in the mutation cache.
+          update.reset();
+          toast.add({ title: done, type: "success" });
+          after?.(data);
+          await queryClient.invalidateQueries({
+            queryKey: channels.key(organizationId),
+          });
+        },
+        onError: (error) => {
+          toast.add({ title: errorText(error), type: "error" });
+        },
+      },
+    );
+
+  const submitRotate = (event: React.FormEvent) => {
+    event.preventDefault();
+    const found = validateRotateDraft(rotate);
+    setRotateErrors(found);
+    if (hasErrors(found)) {
+      document
+        .getElementById(
+          found.accessToken ? "rotate-accessToken" : "rotate-appSecret",
+        )
+        ?.focus();
+      return;
+    }
+    save(buildRotateBody(rotate), t("channels.manage.rotated"), () => {
+      setRotate({ accessToken: "", appSecret: "" });
+      setRotateErrors({});
+    });
+  };
+
+  const agentItems = agents.map((agent) => ({
+    value: agent.id,
+    label: agent.name,
+  }));
+  const agentUnknown = !agents.some((agent) => agent.id === connection.agentId);
+  const rotateError = (field: keyof RotateDraft) => {
+    const kind = rotateErrors[field];
+    return kind ? t(`channels.connect.errors.${kind}`) : undefined;
+  };
+  const title = connection.displayPhoneNumber ?? connection.phoneNumberId;
+
+  return (
+    <>
+      <SheetHeader>
+        <SheetTitle>
+          <bdi dir="ltr">{title}</bdi>
+        </SheetTitle>
+        <SheetDescription className="sr-only">
+          {t("channels.manage.title")}
+        </SheetDescription>
+        <div className="flex flex-wrap gap-2">
+          <ModeBadge sandbox={connection.sandbox} />
+          <StatusBadge status={connection.status} />
+        </div>
+      </SheetHeader>
+
+      <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 pb-6">
+        {connection.sandbox ? (
+          <Alert>
+            <Icons.Info aria-hidden="true" />
+            <AlertDescription>
+              {t("channels.manage.sandboxNote")}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+          <dt className="text-muted-foreground">
+            {t("channels.fields.phoneNumberId")}
+          </dt>
+          <dd>
+            <bdi dir="ltr">{connection.phoneNumberId}</bdi>
+          </dd>
+          <dt className="text-muted-foreground">
+            {t("channels.fields.wabaId")}
+          </dt>
+          <dd>
+            {connection.wabaId ? (
+              <bdi dir="ltr">{connection.wabaId}</bdi>
+            ) : (
+              t("channels.fields.notSet")
+            )}
+          </dd>
+          <dt className="text-muted-foreground">
+            {t("channels.fields.accessToken")}
+          </dt>
+          <dd>
+            {connection.hasAccessToken
+              ? t("channels.fields.saved")
+              : t("channels.fields.notSet")}
+          </dd>
+          <dt className="text-muted-foreground">
+            {t("channels.fields.appSecret")}
+          </dt>
+          <dd>
+            {connection.hasAppSecret
+              ? t("channels.fields.saved")
+              : t("channels.fields.notSet")}
+          </dd>
+          <dt className="text-muted-foreground">
+            {t("channels.fields.verifyToken")}
+          </dt>
+          <dd>
+            {connection.hasVerifyToken
+              ? t("channels.fields.saved")
+              : t("channels.fields.notSet")}
+          </dd>
+          <dt className="text-muted-foreground">
+            {t("channels.manage.added")}
+          </dt>
+          <dd>{formatDateTime(connection.createdAt, locale)}</dd>
+        </dl>
+
+        <section
+          className="flex flex-col gap-3"
+          aria-labelledby="manage-routing"
+        >
+          <h3 id="manage-routing" className="font-semibold">
+            {t("channels.manage.routingTitle")}
+          </h3>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="manage-agent">{t("channels.fields.agent")}</Label>
+            <Select
+              items={agentItems}
+              value={agentId}
+              onValueChange={(next) => next && setAgentId(next)}
+            >
+              <SelectTrigger id="manage-agent">
+                <SelectValue
+                  placeholder={
+                    agentUnknown
+                      ? t("channels.fields.agentPlaceholder")
+                      : undefined
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent align="start">
+                {agentItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={update.isPending || agentId === connection.agentId}
+              onClick={() => save({ agentId }, t("channels.manage.agentSaved"))}
+            >
+              {t("channels.manage.saveAgent")}
+            </Button>
+          </div>
+        </section>
+
+        <section className="flex flex-col gap-3" aria-labelledby="manage-mode">
+          <h3 id="manage-mode" className="font-semibold">
+            {t("channels.manage.modeTitle")}
+          </h3>
+          <p className="text-muted-foreground text-sm">
+            {connection.sandbox
+              ? t("channels.fields.sandboxOnHint")
+              : t("channels.fields.sandboxOffHint")}
+          </p>
+          <div>
+            {connection.sandbox ? (
+              <ConfirmAction
+                trigger={
+                  <Button type="button" size="sm" variant="outline">
+                    {t("channels.manage.goLive")}
+                  </Button>
+                }
+                title={t("channels.manage.goLiveTitle")}
+                description={t("channels.manage.goLiveBody")}
+                confirmLabel={t("channels.manage.goLive")}
+                pending={update.isPending}
+                onConfirm={() =>
+                  save({ sandbox: false }, t("channels.manage.modeSaved"))
+                }
+              />
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={update.isPending}
+                onClick={() =>
+                  save({ sandbox: true }, t("channels.manage.modeSaved"))
+                }
+              >
+                {t("channels.manage.goSandbox")}
+              </Button>
+            )}
+          </div>
+        </section>
+
+        <form
+          onSubmit={submitRotate}
+          noValidate
+          className="flex flex-col gap-3"
+          aria-labelledby="manage-rotate"
+        >
+          <h3 id="manage-rotate" className="font-semibold">
+            {t("channels.manage.rotateTitle")}
+          </h3>
+          <p className="text-muted-foreground text-sm">
+            {t("channels.manage.rotateBody")}
+          </p>
+          <SecretInput
+            id="rotate-accessToken"
+            label={t("channels.fields.accessToken")}
+            saved={connection.hasAccessToken}
+            value={rotate.accessToken}
+            error={rotateError("accessToken")}
+            onChange={(value) => {
+              setRotate((current) => ({ ...current, accessToken: value }));
+              setRotateErrors({});
+            }}
+          />
+          <SecretInput
+            id="rotate-appSecret"
+            label={t("channels.fields.appSecret")}
+            saved={connection.hasAppSecret}
+            value={rotate.appSecret}
+            error={rotateError("appSecret")}
+            onChange={(value) => {
+              setRotate((current) => ({ ...current, appSecret: value }));
+              setRotateErrors({});
+            }}
+          />
+          <div>
+            <Button type="submit" size="sm" disabled={update.isPending}>
+              {update.isPending ? <Spinner /> : null}
+              {t("channels.manage.rotate")}
+            </Button>
+          </div>
+        </form>
+
+        <section className="flex flex-col gap-3" aria-labelledby="manage-token">
+          <h3 id="manage-token" className="font-semibold">
+            {t("channels.manage.tokenTitle")}
+          </h3>
+          <p className="text-muted-foreground text-sm">
+            {t("channels.manage.tokenBody")}
+          </p>
+          <div>
+            <ConfirmAction
+              trigger={
+                <Button type="button" size="sm" variant="outline">
+                  {t("channels.manage.regenerate")}
+                </Button>
+              }
+              title={t("channels.manage.regenerateTitle")}
+              description={t("channels.manage.regenerateBody")}
+              confirmLabel={t("channels.manage.regenerate")}
+              pending={update.isPending}
+              onConfirm={() =>
+                save(
+                  { regenerateVerifyToken: true },
+                  t("channels.manage.regenerated"),
+                  (data) => setNewToken(data.verifyToken ?? null),
+                )
+              }
+            />
+          </div>
+        </section>
+
+        <MetaSetup webhookUrl={webhookUrl} verifyToken={newToken} />
+
+        <section
+          className="flex flex-col gap-3"
+          aria-labelledby="manage-danger"
+        >
+          <h3 id="manage-danger" className="font-semibold">
+            {t("channels.manage.availabilityTitle")}
+          </h3>
+          <p className="text-muted-foreground text-sm">
+            {disabled
+              ? t("channels.manage.disabledBody")
+              : t("channels.manage.disableBody")}
+          </p>
+          <div>
+            {disabled ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={update.isPending}
+                onClick={() =>
+                  save(
+                    toggleStatusPatch(connection.status),
+                    t("channels.manage.enabled"),
+                  )
+                }
+              >
+                {t("channels.manage.enable")}
+              </Button>
+            ) : (
+              <ConfirmAction
+                trigger={
+                  <Button type="button" size="sm" variant="destructive">
+                    {t("channels.manage.disable")}
+                  </Button>
+                }
+                title={t("channels.manage.disableTitle")}
+                description={t("channels.manage.disableConfirm")}
+                confirmLabel={t("channels.manage.disable")}
+                destructive
+                pending={update.isPending}
+                onConfirm={() =>
+                  save(
+                    toggleStatusPatch(connection.status),
+                    t("channels.manage.disabled"),
+                  )
+                }
+              />
+            )}
+          </div>
+          <p className="text-muted-foreground text-xs">
+            {t("channels.manage.noDelete")}
+          </p>
+        </section>
+      </div>
+    </>
+  );
+}

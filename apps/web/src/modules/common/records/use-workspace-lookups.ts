@@ -35,6 +35,8 @@ export function useAgents(organizationId: string) {
   return {
     agents,
     nameOf: (id: string) => agents.find((a) => a.id === id)?.name,
+    /** True until the first answer (or failure) arrives. */
+    isPending: query.isPending,
   };
 }
 

@@ -62,12 +62,15 @@ const pathsConfig = {
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/playground`,
         deploy: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/deploy`,
+        channels: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/channels`,
       },
       inbox: {
         index: `${DASHBOARD_PREFIX}/${slug}/inbox`,
         conversation: (conversationId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/inbox/${conversationId}`,
       },
+      channels: `${DASHBOARD_PREFIX}/${slug}/channels`,
       leads: `${DASHBOARD_PREFIX}/${slug}/leads`,
       appointments: `${DASHBOARD_PREFIX}/${slug}/appointments`,
       settings: {
