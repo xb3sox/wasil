@@ -58,7 +58,11 @@ export function MetaSetup({
       className="flex flex-col gap-4 rounded-lg border p-4"
     >
       <div className="flex flex-col gap-1">
-        <h3 id="meta-setup-title" className="font-semibold">
+        <h3
+          id="meta-setup-title"
+          tabIndex={-1}
+          className="font-semibold outline-none"
+        >
           {t("channels.meta.title")}
         </h3>
         <p className="text-muted-foreground text-sm">

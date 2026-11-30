@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertDescription } from "@workspace/ui-web/alert";
@@ -67,12 +67,18 @@ export function ConnectionSheet({
   // Keep the last id while the sheet animates closed.
   const [shownId, setShownId] = useState(connectionId);
   if (connectionId && connectionId !== shownId) setShownId(connectionId);
+  // Stay open while a change is in flight so a returned token can be shown.
+  const [busy, setBusy] = useState(false);
 
   return (
-    <Sheet open={!!connectionId} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="sm:max-w-lg">
+    <Sheet
+      open={!!connectionId}
+      onOpenChange={(open) => !open && !busy && onClose()}
+    >
+      <SheetContent className="sm:max-w-lg" showCloseButton={!busy}>
         {shownId ? (
           <ConnectionBody
+            onBusyChange={setBusy}
             key={shownId}
             organizationId={organizationId}
             connectionId={shownId}
@@ -90,11 +96,13 @@ function ConnectionBody({
   connectionId,
   agents,
   webhookUrl,
+  onBusyChange,
 }: {
   organizationId: string;
   connectionId: string;
   agents: readonly AgentOption[];
   webhookUrl: string;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const query = useQuery(channels.queries.connections(organizationId));
@@ -167,6 +175,7 @@ function ConnectionBody({
       agents={agents}
       webhookUrl={webhookUrl}
       locale={i18n.language}
+      onBusyChange={onBusyChange}
     />
   );
 }
@@ -177,12 +186,14 @@ function ManageForm({
   agents,
   webhookUrl,
   locale,
+  onBusyChange,
 }: {
   organizationId: string;
   connection: Connection;
   agents: readonly AgentOption[];
   webhookUrl: string;
   locale: string;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const { t } = useTranslation("dashboard");
   const queryClient = useQueryClient();
@@ -195,7 +206,22 @@ function ManageForm({
   const [rotateErrors, setRotateErrors] = useState<RotateErrors>({});
   const [newToken, setNewToken] = useState<string | null>(null);
 
-  const update = useMutation(channels.mutations.update);
+  const update = useMutation({
+    ...channels.mutations.update,
+    // Hook-level, so the list refreshes even if the sheet is gone by then.
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: channels.key(organizationId) }),
+  });
+
+  useEffect(() => {
+    onBusyChange(update.isPending);
+    return () => onBusyChange(false);
+  }, [update.isPending, onBusyChange]);
+
+  // A new verify token appears below the controls: move focus to it.
+  useEffect(() => {
+    if (newToken) document.getElementById("meta-setup-title")?.focus();
+  }, [newToken]);
   const disabled = connection.status === "disabled";
 
   const save = (
@@ -206,14 +232,10 @@ function ManageForm({
     update.mutate(
       { organizationId, connectionId: connection.id, patch },
       {
-        onSuccess: async (data) => {
-          // Rotated secrets must not linger in the mutation cache.
+        onSuccess: (data) => {
           update.reset();
           toast.add({ title: done, type: "success" });
           after?.(data);
-          await queryClient.invalidateQueries({
-            queryKey: channels.key(organizationId),
-          });
         },
         onError: (error) => {
           toast.add({ title: errorText(error), type: "error" });

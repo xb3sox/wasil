@@ -82,11 +82,15 @@ export function ConnectSheet({
   webhookUrl: string;
   onClose: () => void;
 }) {
+  // While a save is in flight the sheet stays open, so the one-time token
+  // that comes back always has somewhere to be shown.
+  const [busy, setBusy] = useState(false);
   return (
-    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
-      <SheetContent className="sm:max-w-lg">
+    <Sheet open={open} onOpenChange={(next) => !next && !busy && onClose()}>
+      <SheetContent className="sm:max-w-lg" showCloseButton={!busy}>
         {open ? (
           <ConnectBody
+            onBusyChange={setBusy}
             organizationId={organizationId}
             organizationSlug={organizationSlug}
             agents={agents}
@@ -107,6 +111,7 @@ function ConnectBody({
   agentsReady,
   webhookUrl,
   onClose,
+  onBusyChange,
 }: {
   organizationId: string;
   organizationSlug: string;
@@ -114,6 +119,7 @@ function ConnectBody({
   agentsReady: boolean;
   webhookUrl: string;
   onClose: () => void;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const { t } = useTranslation("dashboard");
   const queryClient = useQueryClient();
@@ -124,7 +130,17 @@ function ConnectBody({
   const [created, setCreated] = useState<Created | null>(null);
   const doneHeading = useRef<HTMLHeadingElement>(null);
 
-  const create = useMutation(channels.mutations.create);
+  const create = useMutation({
+    ...channels.mutations.create,
+    // Hook-level, so the list refreshes even if the sheet is gone by then.
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: channels.key(organizationId) }),
+  });
+
+  useEffect(() => {
+    onBusyChange(create.isPending);
+    return () => onBusyChange(false);
+  }, [create.isPending, onBusyChange]);
 
   // Secrets are cleared from the form as soon as they were sent; move focus to
   // the next step so keyboard and screen reader users land on the result.
@@ -163,7 +179,7 @@ function ConnectBody({
     create.mutate(
       { organizationId, body: buildCreateBody(draft) },
       {
-        onSuccess: async (data) => {
+        onSuccess: (data) => {
           setCreated({
             connection: data.connection,
             verifyToken: data.verifyToken,
@@ -172,9 +188,6 @@ function ConnectBody({
           setDraft(EMPTY_DRAFT);
           create.reset();
           toast.add({ title: t("channels.connect.saved"), type: "success" });
-          await queryClient.invalidateQueries({
-            queryKey: channels.key(organizationId),
-          });
         },
         onError: (error) => {
           setFormError(errorText(error));
@@ -402,7 +415,12 @@ function ConnectBody({
             ? t("channels.connect.saving")
             : t("channels.connect.submit")}
         </Button>
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={create.isPending}
+          onClick={onClose}
+        >
           {t("channels.cancel")}
         </Button>
       </SheetFooter>

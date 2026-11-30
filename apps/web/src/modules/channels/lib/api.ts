@@ -34,12 +34,14 @@ const queries = {
 };
 
 /**
- * Secrets only ever travel in these mutation variables. Callers reset the
- * mutation right after success so they do not linger in the mutation cache.
+ * Secrets only ever travel in these mutation variables (and the one-time
+ * verify token in a response). `gcTime: 0` drops the mutation, with its
+ * variables and data, as soon as nothing observes it, on success or failure.
  */
 const mutations = {
   create: mutationOptions({
     mutationKey: [KEY, "create"],
+    gcTime: 0,
     mutationFn: ({
       organizationId,
       body,
@@ -56,6 +58,7 @@ const mutations = {
   }),
   update: mutationOptions({
     mutationKey: [KEY, "update"],
+    gcTime: 0,
     mutationFn: ({
       organizationId,
       connectionId,

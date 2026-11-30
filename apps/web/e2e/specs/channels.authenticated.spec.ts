@@ -110,6 +110,19 @@ test("owner connects a sandbox WhatsApp number, sees the one-time token, and dis
     const row = page.getByRole("listitem").filter({ hasText: phoneNumberId });
     await expect(row.getByText("Sandbox", { exact: true })).toBeVisible();
     await expect(row.getByText("Waiting for Meta")).toBeVisible();
+
+    // The test tool exists in the UI exactly when the API reports it.
+    const flag = await page.request.get(
+      `/api/organizations/${orgId}/whatsapp/connections`,
+    );
+    const { simulatorEnabled } = (await flag.json()) as {
+      simulatorEnabled: boolean;
+    };
+    if (simulatorEnabled) {
+      await expect(page.getByText("WhatsApp simulator")).toBeVisible();
+    } else {
+      await expect(page.getByText("WhatsApp simulator")).toHaveCount(0);
+    }
     await expect(page.locator("body")).not.toContainText(token.trim());
 
     // Manage: secrets show as saved, never as values. Then disable.
