@@ -252,6 +252,42 @@ describe("worker lease, backoff and shutdown", () => {
     30_000,
   );
 
+  it("abandons an attempt past its time limit and releases the job for a retry", async () => {
+    const sourceId = await seedSource();
+    const { jobId } = await createPostgresJobQueue().enqueue({
+      workspaceId: ORG_ID,
+      sourceId,
+      idempotencyKey: `deadline_${sourceId}`,
+    });
+    const stall = stalledParser("parse");
+    try {
+      const outcome = await claimAndProcessNextJob(stall.deps, {
+        workspaceId: ORG_ID,
+        maxAttemptMs: 100,
+      });
+      expect(outcome?.status).toBe("failed");
+      const job = await jobRow(jobId);
+      expect(job?.status).toBe("queued");
+      expect(job?.nextAttemptAt?.getTime()).toBeGreaterThan(Date.now());
+    } finally {
+      stall.release();
+    }
+    // The abandoned run wakes up and parses, but its lease is gone.
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await jobRow(jobId))?.status).toBe("queued");
+    const chunks = await db
+      .select({ id: documentChunk.id })
+      .from(documentChunk)
+      .where(eq(documentChunk.sourceId, sourceId));
+    expect(chunks).toHaveLength(0);
+    const [source] = await db
+      .select({ status: dataSource.status })
+      .from(dataSource)
+      .where(eq(dataSource.id, sourceId));
+    expect(source?.status).toBe("pending");
+    await retire([jobId]);
+  }, 30_000);
+
   it("stops on memory pressure even while a job hangs", async () => {
     const sourceId = await seedSource();
     const { jobId } = await createPostgresJobQueue().enqueue({

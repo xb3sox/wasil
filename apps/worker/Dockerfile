@@ -18,4 +18,7 @@ USER node
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD ["node", "-e", "const s=require('fs').statSync(require('path').join(require('os').tmpdir(),'wasil-worker.alive'));process.exit(Date.now()-s.mtimeMs<60000?0:1)"]
 
-CMD ["pnpm", "--filter", "@workspace/worker", "start"]
+# Node runs as PID 1 so SIGTERM reaches the worker's drain handler directly
+# (a pnpm launcher in between may not forward it).
+WORKDIR /app/apps/worker
+CMD ["node", "--import", "tsx", "src/cli.ts"]

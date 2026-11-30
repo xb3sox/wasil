@@ -35,6 +35,8 @@ export const RETRY_BASE_DELAY_MS = 30_000;
 export const RETRY_MAX_DELAY_MS = 15 * 60_000;
 /** How often a worker refreshes the lease on the job it is processing. */
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
+/** A single attempt is abandoned (and retried) after this long. */
+const DEFAULT_MAX_ATTEMPT_MS = 30 * 60_000;
 
 /** Exponential backoff before retry number `attempts` + 1. */
 export function retryDelayMs(attempts: number): number {
@@ -189,13 +191,6 @@ export async function processSourceIngestion(
     };
   }
 
-  if (!wasAlreadyReady) {
-    await db
-      .update(dataSource)
-      .set({ status: "indexing" })
-      .where(eq(dataSource.id, source.id));
-  }
-
   const effectiveSource = input.overrideMeta
     ? {
         ...source,
@@ -211,6 +206,16 @@ export async function processSourceIngestion(
     : source;
 
   try {
+    if (!wasAlreadyReady) {
+      await db.transaction(async (tx) => {
+        await assertLease(tx, input.jobId, input.leaseAttempt);
+        await tx
+          .update(dataSource)
+          .set({ status: "indexing" })
+          .where(eq(dataSource.id, source.id));
+      });
+    }
+
     let storageUrl: string | undefined;
     if (!input.fileBuffer) {
       if (!source.storagePath) {
@@ -567,38 +572,44 @@ async function markFailed(
             eq(ingestionJob.status, "processing"),
             eq(ingestionJob.attempts, leaseAttempt),
           );
-    const [job] = await db
-      .select({ attempts: ingestionJob.attempts })
-      .from(ingestionJob)
-      .where(and(eq(ingestionJob.id, jobId), leaseCond))
-      .limit(1);
-    // A reclaimed job belongs to the newer attempt; leave it alone.
-    if (leaseAttempt !== undefined && !job) return;
+    // Job and source move together, so an exit in between cannot leave a
+    // terminal job with a source stuck in "indexing".
+    await db.transaction(async (tx) => {
+      const [job] = await tx
+        .select({ attempts: ingestionJob.attempts })
+        .from(ingestionJob)
+        .where(and(eq(ingestionJob.id, jobId), leaseCond))
+        .for("update");
+      // A reclaimed job belongs to the newer attempt; leave it alone.
+      if (leaseAttempt !== undefined && !job) return;
 
-    const canRetry =
-      retryOnFailure && job !== undefined && job.attempts < MAX_ATTEMPTS;
+      const canRetry =
+        retryOnFailure && job !== undefined && job.attempts < MAX_ATTEMPTS;
 
-    const updated = await db
-      .update(ingestionJob)
-      .set({
-        status: canRetry ? "queued" : "failed",
-        errorMessage,
-        completedAt: canRetry ? null : new Date(),
-        heartbeatAt: null,
-        nextAttemptAt: canRetry
-          ? new Date(Date.now() + retryDelayMs(job.attempts))
-          : null,
-      })
-      .where(and(eq(ingestionJob.id, jobId), leaseCond))
-      .returning({ id: ingestionJob.id });
-    if (leaseAttempt !== undefined && updated.length === 0) return;
+      await tx
+        .update(ingestionJob)
+        .set({
+          status: canRetry ? "queued" : "failed",
+          errorMessage,
+          completedAt: canRetry ? null : new Date(),
+          heartbeatAt: null,
+          nextAttemptAt: canRetry
+            ? new Date(Date.now() + retryDelayMs(job.attempts))
+            : null,
+        })
+        .where(eq(ingestionJob.id, jobId));
 
-    if (!preserveReadyStatus) {
-      await db
+      // A source that was ready keeps serving its previous chunks.
+      await tx
         .update(dataSource)
         .set({ status: canRetry ? "pending" : "failed" })
-        .where(eq(dataSource.id, sourceId));
-    }
+        .where(
+          and(
+            eq(dataSource.id, sourceId),
+            preserveReadyStatus ? ne(dataSource.status, "ready") : undefined,
+          ),
+        );
+    });
     return;
   }
 
@@ -612,7 +623,11 @@ async function markFailed(
 
 export async function claimAndProcessNextJob(
   deps: IndexerDependencies = {},
-  options: { workspaceId?: string; heartbeatIntervalMs?: number } = {},
+  options: {
+    workspaceId?: string;
+    heartbeatIntervalMs?: number;
+    maxAttemptMs?: number;
+  } = {},
 ): Promise<IngestionOutcome | null> {
   const workspaceFilter = options.workspaceId
     ? sql`AND workspace_id = ${assertWorkspaceId(options.workspaceId)}`
@@ -675,18 +690,55 @@ export async function claimAndProcessNextJob(
       });
   }, options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS);
 
-  try {
-    return await processSourceIngestion(
-      {
-        workspaceId: claimed.workspace_id,
-        sourceId: claimed.source_id,
-        jobId: claimed.id,
-        leaseAttempt: claimed.attempts + 1,
-        retryOnFailure: true,
-      },
-      deps,
+  const leaseAttempt = claimed.attempts + 1;
+  const attempt = processSourceIngestion(
+    {
+      workspaceId: claimed.workspace_id,
+      sourceId: claimed.source_id,
+      jobId: claimed.id,
+      leaseAttempt,
+      retryOnFailure: true,
+    },
+    deps,
+  );
+  // A hung parser or storage read must not hold the lease (and this worker)
+  // forever: past the deadline the attempt is released for a retry, and the
+  // lease fence keeps the abandoned run from writing if it ever wakes up.
+  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<"timeout">((resolve) => {
+    deadlineTimer = setTimeout(
+      () => resolve("timeout"),
+      options.maxAttemptMs ?? DEFAULT_MAX_ATTEMPT_MS,
     );
+  });
+  try {
+    const result = await Promise.race([attempt, deadline]);
+    if (result !== "timeout") return result;
+
+    attempt.catch(() => undefined);
+    const errorMessage = "Ingestion attempt exceeded its time limit";
+    logger.error(
+      { jobId: claimed.id, sourceId: claimed.source_id },
+      errorMessage,
+    );
+    await markFailed(
+      claimed.source_id,
+      claimed.id,
+      errorMessage,
+      true,
+      true,
+      leaseAttempt,
+    );
+    return {
+      sourceId: claimed.source_id,
+      status: "failed",
+      deduplicated: false,
+      totalChunks: 0,
+      totalTokens: 0,
+      errorMessage,
+    };
   } finally {
+    clearTimeout(deadlineTimer);
     clearInterval(heartbeat);
   }
 }
