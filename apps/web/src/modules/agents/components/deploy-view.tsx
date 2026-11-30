@@ -16,11 +16,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@workspace/ui-web/card";
+import { Checkbox } from "@workspace/ui-web/checkbox";
 import { Icons } from "@workspace/ui-web/icons";
 import { Input } from "@workspace/ui-web/input";
 import { Label } from "@workspace/ui-web/label";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Spinner } from "@workspace/ui-web/spinner";
+import { Switch } from "@workspace/ui-web/switch";
 import {
   Tabs,
   TabsContent,
@@ -39,7 +41,15 @@ import {
   isValidDomain,
   normalizeDomainInput,
 } from "../lib/deploy";
+import {
+  DEFAULT_PRE_CHAT_SETTING,
+  hasEnabledField,
+  PRE_CHAT_KEYS,
+  preChatSettingSchema,
+} from "../lib/pre-chat";
 import { CopyButton } from "./copy-button";
+
+import type { PreChatKey, PreChatSetting } from "../lib/pre-chat";
 
 const agentSchema = z.object({
   agent: z.object({
@@ -48,6 +58,7 @@ const agentSchema = z.object({
     slug: z.string(),
     status: z.string(),
     currentReleaseId: z.string().nullable(),
+    preChatForm: preChatSettingSchema,
   }),
 });
 
@@ -378,6 +389,162 @@ function DomainsCard({
   );
 }
 
+function PreChatFormCard({
+  orgId,
+  agentId,
+  saved,
+  canEdit,
+}: {
+  orgId: string;
+  agentId: string;
+  saved: PreChatSetting | null;
+  canEdit: boolean;
+}) {
+  const { t } = useTranslation("dashboard");
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<PreChatSetting>(
+    saved ?? DEFAULT_PRE_CHAT_SETTING,
+  );
+  const noField = draft.enabled && !hasEnabledField(draft);
+
+  const mutation = useMutation({
+    mutationFn: async (preChatForm: PreChatSetting) => {
+      const res = await fetch(`/api/organizations/${orgId}/agents/${agentId}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ preChatForm }),
+      });
+      if (!res.ok) throw new Error(`Failed to save (${res.status})`);
+    },
+    onSuccess: async () => {
+      toast.add({ title: t("agents.preChat.saved"), type: "success" });
+      await queryClient.invalidateQueries({
+        queryKey: ["agent", orgId, agentId],
+      });
+    },
+    onError: () => {
+      toast.add({ title: t("agents.preChat.saveError"), type: "error" });
+    },
+  });
+
+  const setField = (
+    key: PreChatKey,
+    patch: Partial<PreChatSetting["fields"][PreChatKey]>,
+  ) =>
+    setDraft((prev) => {
+      const next = { ...prev.fields[key], ...patch };
+      // A field that is not asked for cannot be required.
+      if (!next.enabled) next.required = false;
+      return { ...prev, fields: { ...prev.fields, [key]: next } };
+    });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("agents.preChat.title")}</CardTitle>
+        <CardDescription>{t("agents.preChat.description")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          noValidate
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!noField && !mutation.isPending) mutation.mutate(draft);
+          }}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="prechat-enabled">
+              {t("agents.preChat.enable")}
+            </Label>
+            <Switch
+              id="prechat-enabled"
+              checked={draft.enabled}
+              disabled={!canEdit}
+              onCheckedChange={(enabled) =>
+                setDraft((prev) => ({ ...prev, enabled }))
+              }
+            />
+          </div>
+          <fieldset
+            disabled={!canEdit || !draft.enabled}
+            aria-describedby={noField ? "prechat-no-field" : undefined}
+            className="flex flex-col gap-3 disabled:opacity-60"
+          >
+            <legend className="mb-2 text-sm font-medium">
+              {t("agents.preChat.fieldsLegend")}
+            </legend>
+            {PRE_CHAT_KEYS.map((key) => {
+              const field = draft.fields[key];
+              return (
+                <div
+                  key={key}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id={`prechat-${key}`}
+                      checked={field.enabled}
+                      disabled={!canEdit || !draft.enabled}
+                      onCheckedChange={(checked) =>
+                        setField(key, { enabled: checked })
+                      }
+                    />
+                    <Label htmlFor={`prechat-${key}`}>
+                      {t(`agents.preChat.fields.${key}`)}
+                    </Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id={`prechat-${key}-required`}
+                      checked={field.required}
+                      disabled={!canEdit || !draft.enabled || !field.enabled}
+                      onCheckedChange={(checked) =>
+                        setField(key, { required: checked })
+                      }
+                    />
+                    <Label
+                      htmlFor={`prechat-${key}-required`}
+                      className="text-muted-foreground"
+                    >
+                      {t("agents.preChat.required")}
+                    </Label>
+                  </div>
+                </div>
+              );
+            })}
+          </fieldset>
+          {noField && (
+            <p
+              id="prechat-no-field"
+              role="alert"
+              className="text-destructive text-sm"
+            >
+              {t("agents.preChat.noField")}
+            </p>
+          )}
+          <p className="text-muted-foreground text-xs">
+            {t("agents.preChat.privacyHint")}
+          </p>
+          {canEdit && (
+            <Button
+              type="submit"
+              className="w-fit"
+              disabled={mutation.isPending || noField}
+            >
+              {mutation.isPending && <Spinner aria-hidden />}
+              {mutation.isPending
+                ? t("agents.preChat.saving")
+                : t("agents.preChat.save")}
+            </Button>
+          )}
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
 function GuidesCard() {
   const { t } = useTranslation("dashboard");
   return (
@@ -552,6 +719,14 @@ export function DeployView({ agentId }: { agentId: string }) {
         agentId={agentId}
         canEdit={canEdit}
         roleKnown={!!activeMember}
+      />
+
+      <PreChatFormCard
+        key={JSON.stringify(found.preChatForm ?? null)}
+        orgId={orgId}
+        agentId={agentId}
+        saved={found.preChatForm ?? null}
+        canEdit={canEdit}
       />
 
       <GuidesCard />

@@ -8,6 +8,7 @@ import { isHexColor, textOn, toTheme } from "./color";
 import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
+import { checkPre, preErrorOf, preFieldsOf } from "./prechat";
 import {
   clearSession,
   getStore,
@@ -21,6 +22,7 @@ import { findAnswer } from "./turn";
 
 import type { Handling } from "./handoff";
 import type { Lang, Strings } from "./i18n";
+import type { PreError, PreKey, PreValues } from "./prechat";
 import type { StoredSession } from "./session";
 
 declare const __WIDGET_CSS__: string;
@@ -40,6 +42,7 @@ interface PublicAgent {
     showPoweredBy?: unknown;
   };
   suggestedPrompts?: unknown;
+  preChatForm?: unknown;
 }
 
 interface ServerMessage {
@@ -174,6 +177,11 @@ function boot() {
           .filter((p): p is string => typeof p === "string" && !!p.trim())
           .slice(0, 6)
       : [];
+    const preFields = preFieldsOf(agent.preChatForm);
+    /** Pre-chat answers: in memory only, sent when a conversation starts. */
+    let pre: PreValues | null = null;
+    /** A message the server refused for a form field, resent after the form. */
+    let held: { text: string; msg?: Msg } | null = null;
 
     let session: StoredSession | null = readSession(store, agentId, Date.now());
     let messages: Msg[] = [];
@@ -257,6 +265,127 @@ function boot() {
     let csatText: HTMLElement;
     const rateBtns: HTMLButtonElement[] = [];
     let retryAction: (() => void) | null = null;
+    let composer: HTMLFormElement;
+    let preForm: HTMLFormElement | null = null;
+    const preInputs: Partial<Record<PreKey, HTMLInputElement>> = {};
+    const preErrs: Partial<Record<PreKey, HTMLElement>> = {};
+
+    const needsPre = () => preFields.length > 0 && !pre && !liveSession();
+
+    function buildPre(): HTMLFormElement {
+      const f = h("form", "pre", {
+        novalidate: "",
+        "aria-labelledby": "w-pre-t",
+      });
+      f.appendChild(h("p", "pre-t", { id: "w-pre-t" }, t.preIntro));
+      for (const { key, required } of preFields) {
+        const id = `w-pre-${key}`;
+        const label = h("label", "", { for: id }, t[`pre_${key}`]);
+        if (!required) label.appendChild(h("span", "opt", {}, t.preOptional));
+        const field = h("input", "field", {
+          id,
+          name: key,
+          type: key === "email" ? "email" : key === "phone" ? "tel" : "text",
+          autocomplete: key === "phone" ? "tel" : key,
+          dir: key === "name" ? "auto" : "ltr",
+          maxlength: key === "email" ? "254" : key === "phone" ? "40" : "120",
+          ...(key === "name"
+            ? {}
+            : { inputmode: key === "phone" ? "tel" : "email" }),
+          ...(required ? { required: "", "aria-required": "true" } : {}),
+        });
+        const err = h("p", "ferr", { id: `${id}-e` });
+        err.hidden = true;
+        field.addEventListener("input", () => setPreError(key, null));
+        preInputs[key] = field;
+        preErrs[key] = err;
+        f.append(label, field, err);
+      }
+      const consent = h("p", "consent", {}, `${t.preConsent} `);
+      consent.appendChild(
+        h(
+          "a",
+          "",
+          {
+            href: `${host}/${lang}/legal/privacy-policy`,
+            target: "_blank",
+            rel: "noopener noreferrer",
+          },
+          t.prePrivacy,
+        ),
+      );
+      f.append(consent, h("button", "go", { type: "submit" }, t.preStart));
+      f.addEventListener("submit", (e) => {
+        e.preventDefault();
+        submitPre();
+      });
+      return f;
+    }
+
+    function setPreError(key: PreKey, error: PreError | null) {
+      const field = preInputs[key];
+      const err = preErrs[key];
+      if (!field || !err) return;
+      err.hidden = !error;
+      err.textContent = error
+        ? error === "required"
+          ? t[`pre_${key}_req`]
+          : t[`pre_${key}_bad`]
+        : "";
+      if (error) {
+        field.setAttribute("aria-invalid", "true");
+        field.setAttribute("aria-describedby", err.id);
+      } else {
+        field.removeAttribute("aria-invalid");
+        field.removeAttribute("aria-describedby");
+      }
+    }
+
+    /** Marks each problem; focuses (and announces) the first one. */
+    function showPreErrors(errors: Partial<Record<PreKey, PreError>>) {
+      let first: PreKey | null = null;
+      for (const { key } of preFields) {
+        setPreError(key, errors[key] ?? null);
+        if (errors[key] && !first) first = key;
+      }
+      if (!first) return false;
+      preInputs[first]?.focus();
+      live.textContent = "";
+      const message = preErrs[first]?.textContent ?? "";
+      setTimeout(() => {
+        live.textContent = message;
+      }, 50);
+      return true;
+    }
+
+    function submitPre() {
+      const values: PreValues = {};
+      for (const { key } of preFields) {
+        const v = preInputs[key]?.value.trim();
+        if (v) values[key] = v;
+      }
+      if (showPreErrors(checkPre(preFields, values))) return;
+      pre = values;
+      updateView();
+      input.focus();
+      const again = held;
+      held = null;
+      if (again) void send(again.text, again.msg);
+    }
+
+    /** The form until the visitor answers it, then the conversation. */
+    function updateView() {
+      if (!built) return;
+      const form = needsPre();
+      if (form && !preForm) {
+        preForm = buildPre();
+        panel.insertBefore(preForm, log);
+      }
+      if (preForm) preForm.hidden = !form;
+      log.hidden = form;
+      composer.hidden = form;
+      if (chips) chips.hidden = form || messages.length > 0;
+    }
 
     function build() {
       built = true;
@@ -320,7 +449,7 @@ function boot() {
       errRow.append(errText, retryBtn);
       errRow.hidden = true;
 
-      const form = h("form", "form");
+      composer = h("form", "form");
       input = h("textarea", "input", {
         rows: "1",
         dir: "auto",
@@ -330,7 +459,7 @@ function boot() {
       });
       sendBtn = h("button", "send", { type: "submit", "aria-label": t.send });
       sendBtn.appendChild(icon("M5 12h14M13 6l6 6-6 6"));
-      form.append(input, sendBtn);
+      composer.append(input, sendBtn);
       counter = h("div", "count", { id: "w-count" });
       counter.hidden = true;
 
@@ -338,10 +467,10 @@ function boot() {
       input.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
           e.preventDefault();
-          form.requestSubmit();
+          composer.requestSubmit();
         }
       });
-      form.addEventListener("submit", (e) => {
+      composer.addEventListener("submit", (e) => {
         e.preventDefault();
         const text = input.value.trim();
         if (!text || text.length > MAX_CHARS || busy) return;
@@ -375,7 +504,7 @@ function boot() {
       live = h("div", "sr", { "aria-live": "polite" });
       panel.append(head, banner, log);
       if (chips) panel.appendChild(chips);
-      panel.append(csatBox, errRow, form, counter);
+      panel.append(csatBox, errRow, composer, counter);
       if (branding.showPoweredBy !== false) {
         panel.appendChild(h("div", "foot", {}, t.powered));
       }
@@ -383,6 +512,7 @@ function boot() {
       panel.addEventListener("keydown", trapFocus);
       root.insertBefore(panel, launcher);
       updateBanner();
+      updateView();
       onInput();
     }
 
@@ -395,7 +525,9 @@ function boot() {
       launcher.setAttribute("aria-expanded", "true");
       launcher.setAttribute("aria-label", t.close);
       onInput();
-      input.focus();
+      updateView();
+      if (needsPre()) preInputs[preFields[0]?.key ?? "name"]?.focus();
+      else input.focus();
       if (session && !historyLoaded) void sync();
       schedulePoll(true);
     }
@@ -415,7 +547,7 @@ function boot() {
       if (e.key !== "Tab" || !isSmall()) return;
       const items = [
         ...panel.querySelectorAll<HTMLElement>(
-          "button:not(:disabled),textarea,a[href],[tabindex='0']",
+          "button:not(:disabled),input,textarea,a[href],[tabindex='0']",
         ),
       ].filter((el) => !el.closest("[hidden]"));
       const first = items[0];
@@ -796,6 +928,8 @@ function boot() {
             ).join(""),
           ),
           channel: "widget",
+          // Pre-chat answers start a conversation; never sent after that.
+          visitor: current ? undefined : (pre ?? undefined),
           // The server keeps the history: send only the new turn.
           messages: [{ role: "user", content: text }],
         }),
@@ -804,6 +938,13 @@ function boot() {
 
     async function send(text: string, pending?: Msg, isRestart = false) {
       if (busy || !text || text.length > MAX_CHARS) return;
+      if (needsPre()) {
+        // No conversation yet and no answers: the form first, then this text.
+        held = { text, msg: pending };
+        updateView();
+        preInputs[preFields[0]?.key ?? "name"]?.focus();
+        return;
+      }
       if (liveSession() && !historyLoaded) {
         // Load the stored history first so it cannot interleave with this turn.
         busy = true;
@@ -845,6 +986,19 @@ function boot() {
           setBusy(false);
           await send(text, userMsg, true);
           return;
+        }
+        if (res.status === 422) {
+          const refused = preErrorOf(await res.json().catch(() => null));
+          if (refused) {
+            // Back to the form with the field marked; the text waits there.
+            pre = null;
+            held = { text, msg: userMsg };
+            userMsg.el?.remove();
+            messages = messages.filter((m) => m !== userMsg);
+            updateView();
+            showPreErrors({ [refused.key]: refused.error });
+            return;
+          }
         }
         if (!res.ok || !res.body) {
           fail(

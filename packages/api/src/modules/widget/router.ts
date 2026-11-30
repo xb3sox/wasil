@@ -41,6 +41,12 @@ import {
   verifyVisitorToken,
 } from "../chat/service";
 import {
+  parsePreChatSubmission,
+  preChatSubmissionSchema,
+  publicPreChatForm,
+  savePreChatDetails,
+} from "./pre-chat";
+import {
   issueVisitorToken,
   shouldRefreshVisitorToken,
   verifyIssuedVisitorToken,
@@ -71,6 +77,8 @@ const widgetChatStreamSchema = z.object({
       return [latest.data];
     }),
   attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
+  // Pre-chat form answers; read only when this turn starts a conversation.
+  visitor: preChatSubmissionSchema,
 });
 
 const widgetEscalateSchema = z.object({
@@ -355,6 +363,8 @@ function serializePublicAgent(found: typeof agent.$inferSelect) {
       showPoweredBy: true,
     },
     suggestedPrompts: found.suggestedPrompts ?? [],
+    // Only the enabled fields (null when the form is off).
+    preChatForm: publicPreChatForm(found.preChatForm),
     businessHoursStatus: evaluateBusinessHours(found.businessHours),
   };
 }
@@ -575,6 +585,11 @@ export const widgetRouter = new Hono()
         sessionKey: verifiedSessionKey,
       });
       const rateLimitHeaders = mergeRateLimitHeaders(ipHeaders, sessionHeaders);
+      // A new conversation on an agent with a pre-chat form: 422 on a missing
+      // required or invalid field, before anything is stored.
+      const preChat = body.conversationId
+        ? null
+        : parsePreChatSubmission(found.preChatForm, body.visitor);
 
       let visitorMessageId: string | undefined;
       const response = await executeGroundedChatTurn({
@@ -599,6 +614,15 @@ export const widgetRouter = new Hono()
         response.headers.set(header, value);
       }
       reissueVisitorTokenHeader(response, found);
+      const startedConversationId = response.headers.get("X-Conversation-Id");
+      if (preChat && startedConversationId) {
+        await savePreChatDetails({
+          workspaceId: found.workspaceId,
+          agentId: found.id,
+          conversationId: startedConversationId,
+          details: preChat,
+        });
+      }
       // Lets the widget tell whether this exact turn was stored and answered
       // when the stream breaks (no text matching across tabs).
       if (visitorMessageId) {
