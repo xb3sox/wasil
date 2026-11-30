@@ -66,7 +66,7 @@ const USAGE = {
  * `fail`: "throw" errors the provider stream at delta 2; "part" sends an
  * error part there and ends the stream.
  */
-function slowModel(fail?: "throw" | "part") {
+function slowModel(fail?: "throw" | "part" | "finish-error") {
   return new MockLanguageModelV4({
     doStream: async ({ abortSignal }) => {
       spy.lastSignal = abortSignal;
@@ -80,7 +80,7 @@ function slowModel(fail?: "throw" | "part") {
               return;
             }
             if (i === 0) controller.enqueue({ type: "text-start", id: "t" });
-            if (fail && i === 2) {
+            if ((fail === "throw" || fail === "part") && i === 2) {
               if (fail === "throw") {
                 controller.error(new Error("provider stream broke"));
               } else {
@@ -101,7 +101,10 @@ function slowModel(fail?: "throw" | "part") {
             controller.enqueue({ type: "text-end", id: "t" });
             controller.enqueue({
               type: "finish",
-              finishReason: { unified: "stop", raw: undefined },
+              finishReason: {
+                unified: fail === "finish-error" ? "error" : "stop",
+                raw: undefined,
+              },
               usage: USAGE,
             });
             controller.close();
@@ -375,6 +378,24 @@ describe("live gateway settles and meters every exit path", () => {
       expect(written).toBe(true);
     },
   );
+
+  it("finish reason error (no error part): errored with the provider's usage", async () => {
+    const onFinish = vi.fn<OnFinish>(async () => {});
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(() =>
+      slowModel("finish-error"),
+    ).streamText(baseInput({ onFinish, onIncomplete }));
+    await drain(out.toUIMessageStreamResponse());
+    await withTimeout(out.getMetrics());
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "errored",
+        promptTokens: 10,
+        completionTokens: 5,
+      }),
+    );
+  });
 
   it("a failing onFinish still settles getMetrics", async () => {
     const out = await createVercelModelGateway(() => slowModel()).streamText(

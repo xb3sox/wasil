@@ -353,12 +353,16 @@ export function createVercelModelGateway(
       // only after it (consumers reading to the end keep it alive); a
       // disconnected visitor's is handed to the runtime's waitUntil.
       let incompleteWrite: Promise<void> = Promise.resolve();
-      const settleIncomplete = (status: "aborted" | "errored") => {
-        if (settled) return;
-        incompleteWrite = settle(status).catch((error: unknown) => {
+      const settleIncomplete = (
+        status: "aborted" | "errored",
+        usage?: { promptTokens: number; completionTokens: number },
+      ) => {
+        if (settled) return incompleteWrite;
+        incompleteWrite = settle(status, usage).catch((error: unknown) => {
           logger.error({ error, status }, "Recording incomplete usage failed");
         });
         input.waitUntil?.(incompleteWrite);
+        return incompleteWrite;
       };
 
       const result = streamText({
@@ -387,17 +391,24 @@ export function createVercelModelGateway(
         },
         // `text` here is the scrubbed stream; the raw model text (with its
         // directives) is what onFinish hands to the caller to parse.
-        onFinish: async ({ usage }) => {
-          await settle("completed", {
+        onFinish: async ({ usage, finishReason }) => {
+          const reported = {
             promptTokens: usage.inputTokens ?? 0,
             completionTokens: usage.outputTokens ?? 0,
-          });
+          };
+          // A provider can end on an error without an error part: metered
+          // as errored, and the (failed) output is never stored or acted on.
+          if (finishReason === "error") {
+            await settleIncomplete("errored", reported);
+            return;
+          }
+          await settle("completed", reported);
         },
         onAbort: () => settleIncomplete("aborted"),
         // An error part; onFinish may follow, but the turn is settled here.
         onError: ({ error }) => {
           logger.warn({ error }, "Chat generation failed");
-          settleIncomplete("errored");
+          void settleIncomplete("errored");
         },
       });
 
@@ -405,11 +416,11 @@ export function createVercelModelGateway(
       // and a cancelled body reaches nothing: watch the outgoing streams.
       const watch = <T>(stream: ReadableStream<T>) =>
         watchStream(stream, {
-          onError: () => settleIncomplete("errored"),
+          onError: () => void settleIncomplete("errored"),
           beforeEnd: () => incompleteWrite,
           onCancel: () => {
             cancelled.abort();
-            settleIncomplete("aborted");
+            void settleIncomplete("aborted");
           },
         });
 
