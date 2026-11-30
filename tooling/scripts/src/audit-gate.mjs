@@ -12,6 +12,18 @@ const BLOCKING = new Set(["high", "critical"]);
 
 /** Pure evaluation, unit-tested. `report` is the pnpm audit JSON, `now` a Date. */
 export function evaluate(report, allowlist, now = new Date()) {
+  // A registry error is also valid JSON; never treat a report without an advisories map as clean.
+  if (
+    !report ||
+    typeof report.advisories !== "object" ||
+    report.advisories === null
+  ) {
+    return {
+      problems: ["pnpm audit returned no advisories map (registry error?)"],
+      accepted: [],
+      other: [],
+    };
+  }
   const advisories = Object.values(report?.advisories ?? {});
   const byGhsa = new Map(allowlist.map((e) => [e.ghsa, e]));
   const problems = [];
@@ -68,6 +80,7 @@ function main() {
     process.exit(2);
   }
   const { problems, accepted, other } = evaluate(report, allowlist);
+  if (run.error) problems.push(`could not run pnpm: ${run.error.message}`);
   console.log(
     `audit: ${accepted.length} accepted high/critical, ${other.length} lower severity, ${problems.length} blocking`,
   );

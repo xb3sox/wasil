@@ -21,6 +21,18 @@ const entry = (ghsa, expires = "2030-01-01") => ({
 });
 const now = new Date("2026-12-01");
 
+await test("a JSON error payload without an advisories map is not a clean report", () => {
+  for (const bad of [
+    { error: { code: "ERR_PNPM_AUDIT_BAD_RESPONSE" } },
+    {},
+    null,
+    { advisories: null },
+  ]) {
+    assert.equal(evaluate(bad, [], now).problems.length, 1);
+  }
+  assert.equal(evaluate({ advisories: {} }, [], now).problems.length, 0);
+});
+
 await test("a new high advisory blocks", () => {
   const r = evaluate(report(adv("GHSA-a", "high")), [], now);
   assert.equal(r.problems.length, 1);
