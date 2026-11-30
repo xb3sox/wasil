@@ -275,6 +275,7 @@ describe("unknown-model metering", () => {
     expect(calculateEmbeddingCostUsd("qwen3-embedding:0.6b", 1000)).toBe(0);
     expect(isMeteredEmbedding("qwen3-embedding:0.6b", 1000)).toBe(true);
     expect(isMeteredEmbedding("deterministic-test-1536", 1000)).toBe(false);
+    expect(isMeteredEmbedding("deterministic-gateway-model", 1000)).toBe(true);
     expect(calculateEmbeddingCostUsd("text-embedding-3-small", 1_000_000)).toBe(
       0.02,
     );
@@ -414,6 +415,28 @@ describe("startup and production behaviour", () => {
     } finally {
       await db.delete(organization).where(eq(organization.id, orgId));
     }
+  }, 60_000);
+
+  it("rejects an embedding migration that retrieval would not query with", async () => {
+    const migration = await loadWithEnv<
+      typeof import("../modules/knowledge/embedding-migration")
+    >("../modules/knowledge/embedding-migration", {
+      NODE_ENV: NodeEnv.PRODUCTION,
+      OPENAI_API_KEY: "k",
+      AI_BASE_URL: "http://localhost:11434/v1",
+      AI_EMBEDDING_MODEL: "local-1536",
+    });
+    await expect(
+      migration.migrateAgentEmbeddings({
+        workspaceId: WORKSPACE_ID,
+        agentId: "agt_x",
+        targetModel: "text-embedding-3-large",
+        targetDimensions: 1536,
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: "knowledge.unsupported_embedding_model",
+    });
   }, 60_000);
 
   it("keeps the deterministic gateway in development without a key", async () => {

@@ -4,6 +4,7 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
+import { isEmbeddingLive, resolveSourceEmbeddingModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import {
   calculateEmbeddingCostUsd,
@@ -50,6 +51,19 @@ export async function migrateAgentEmbeddings(
     throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
       code: "knowledge.unsupported_embedding_model",
       message: `Unsupported embedding model "${input.targetModel}"`,
+    });
+  }
+
+  // Retrieval queries with resolveSourceEmbeddingModel; a target it would
+  // not honour (any OpenAI name on a compatible endpoint, for example) would
+  // store vectors from one model and query them with another.
+  if (
+    isEmbeddingLive() &&
+    resolveSourceEmbeddingModel(input.targetModel) !== input.targetModel
+  ) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "knowledge.unsupported_embedding_model",
+      message: `Embedding model "${input.targetModel}" is not served by the configured provider`,
     });
   }
 

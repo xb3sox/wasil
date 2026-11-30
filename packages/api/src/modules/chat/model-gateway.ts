@@ -52,6 +52,9 @@ function warnUnpriced(model: string) {
   );
 }
 
+/** The model id the offline deterministic embedder reports. */
+export const OFFLINE_EMBEDDING_MODEL = "deterministic-test-1536";
+
 const EMBEDDING_PRICING_PER_1M: Record<string, number> = {
   "text-embedding-3-small": 0.02,
   "text-embedding-3-large": 0.13,
@@ -60,7 +63,7 @@ const EMBEDDING_PRICING_PER_1M: Record<string, number> = {
 
 /** Live embedding usage is recorded (even at cost 0); offline usage is not. */
 export function isMeteredEmbedding(model: string, totalTokens: number) {
-  return !model.startsWith("deterministic-") && totalTokens > 0;
+  return model !== OFFLINE_EMBEDDING_MODEL && totalTokens > 0;
 }
 
 export function calculateEmbeddingCostUsd(
