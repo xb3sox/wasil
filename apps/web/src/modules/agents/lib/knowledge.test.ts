@@ -10,6 +10,7 @@ import {
 import {
   buildQaContent,
   charCounter,
+  failureReasonKey,
   checkKnowledgeFile,
   findDuplicateWebsite,
   formatBytes,
@@ -235,5 +236,40 @@ describe("formatBytes", () => {
     expect(formatBytes(23, "en")).toMatch(/^23\s*byte$/);
     expect(formatBytes(2048, "en")).toMatch(/^2\s*kB$/);
     expect(formatBytes(5 * 1024 * 1024, "en")).toMatch(/5\s*MB/);
+  });
+});
+
+describe("failureReasonKey", () => {
+  it("maps the API's failure sentences to a translation key", () => {
+    expect(
+      failureReasonKey("Unsupported content type: Invalid PDF signature"),
+    ).toBe("invalidPdf");
+    expect(
+      failureReasonKey("Unsupported content type: Invalid JSON document"),
+    ).toBe("invalidJson");
+    expect(
+      failureReasonKey(
+        "Unsupported content type: Invalid Q&A JSON format; each item must include question and answer",
+      ),
+    ).toBe("invalidQa");
+    expect(failureReasonKey("Unsupported content type: application/zip")).toBe(
+      "unsupported",
+    );
+    expect(failureReasonKey("No extractable text found in document")).toBe(
+      "noText",
+    );
+    expect(failureReasonKey("File exceeds 25MB limit")).toBe("tooLarge");
+    expect(failureReasonKey("Document parsing timed out")).toBe("timeout");
+    expect(
+      failureReasonKey(
+        "Processing failed. Try again, or delete the source and add it again.",
+      ),
+    ).toBe("generic");
+  });
+
+  it("has no key for an unknown or empty reason", () => {
+    expect(failureReasonKey("Something new")).toBeNull();
+    expect(failureReasonKey("")).toBeNull();
+    expect(failureReasonKey(null)).toBeNull();
   });
 });

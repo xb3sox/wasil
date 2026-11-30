@@ -17,6 +17,7 @@ import { useActiveOrganization } from "~/modules/organization/hooks/use-active-o
 
 import { useApiErrorText } from "../hooks/use-api-error-text";
 import { useKnowledgeUploads } from "../hooks/use-knowledge-uploads";
+import { useReasonText } from "../hooks/use-reason-text";
 import { useWebsiteReader } from "../hooks/use-website-reader";
 import { ApiError } from "../lib/api-error";
 import {
@@ -52,6 +53,7 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
   const { activeOrganization } = useActiveOrganization();
   const queryClient = useQueryClient();
   const errorText = useApiErrorText();
+  const reasonText = useReasonText();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -113,7 +115,10 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
       toast.add({
         title:
           error instanceof ApiError && error.status === 422
-            ? [t("agents.sources.files.processFailed"), error.message]
+            ? [
+                t("agents.sources.files.processFailed"),
+                reasonText(error.message),
+              ]
                 .filter(Boolean)
                 .join(" ")
             : errorText(error),

@@ -141,7 +141,7 @@ test("agent knowledge text: the sheet closes on success and keeps the text and t
         contentType: "application/json",
         body: JSON.stringify({
           status: "failed",
-          errorMessage: "Invalid JSON document",
+          errorMessage: "No extractable text found in document",
         }),
       });
       return;
@@ -178,7 +178,7 @@ test("agent knowledge text: the sheet closes on success and keeps the text and t
       "Couldn't add the text",
     );
     await expect(panel.getByRole("alert")).toContainText(
-      "Invalid JSON document",
+      "No readable text was found.",
     );
     await expect(panel.getByLabel("Title")).toHaveValue("Return policy");
 
@@ -204,6 +204,10 @@ test("agent knowledge files: a failed processing step retries without uploading 
   const deleted: string[] = [];
   let storageGate: Promise<void> = Promise.resolve();
   let releaseStorage: () => void = noop;
+  let releaseDelete: () => void = noop;
+  const deleteGate = new Promise<void>((resolve) => {
+    releaseDelete = resolve;
+  });
 
   await page.route("**/agents/*/sources/upload-url", async (route) => {
     uploadsRequested += 1;
@@ -229,7 +233,7 @@ test("agent knowledge files: a failed processing step retries without uploading 
         contentType: "application/json",
         body: JSON.stringify({
           status: "failed",
-          errorMessage: "Invalid PDF signature",
+          errorMessage: "Unsupported content type: Invalid PDF signature",
         }),
       });
       return;
@@ -242,6 +246,7 @@ test("agent knowledge files: a failed processing step retries without uploading 
   });
   await page.route("**/agents/*/sources/mock-*", async (route) => {
     if (route.request().method() === "DELETE") {
+      await deleteGate;
       deleted.push(new URL(route.request().url()).pathname.split("/").at(-1)!);
       await route.fulfill({
         status: 200,
@@ -269,7 +274,9 @@ test("agent knowledge files: a failed processing step retries without uploading 
     });
     const notes = sheet.getByRole("listitem").filter({ hasText: "notes.txt" });
     await expect(notes).toContainText("We couldn't process this file.");
-    await expect(notes).toContainText("Invalid PDF signature");
+    await expect(notes).toContainText(
+      "This doesn't look like a valid PDF file.",
+    );
     await notes.getByRole("button", { name: "Try again" }).click();
     await expect(notes).toContainText("Ready");
     expect(uploadsRequested).toBe(1);
@@ -287,14 +294,19 @@ test("agent knowledge files: a failed processing step retries without uploading 
     await expect(slow).toContainText("Uploading");
     await slow.getByRole("button", { name: "Cancel" }).click();
     await expect(slow).toContainText("Canceled");
-    await expect.poll(() => deleted).toEqual(["mock-2"]);
 
+    // Retry while the canceled upload's source is still being deleted: the new
+    // upload must start and finish, and the old source is removed afterwards.
     releaseStorage();
     await slow.getByRole("button", { name: "Try again" }).click();
     await expect(slow).toContainText("Ready");
     expect(uploadsRequested).toBe(3);
+    expect(deleted).toEqual([]);
+    releaseDelete();
+    await expect.poll(() => deleted).toEqual(["mock-2"]);
   } finally {
     releaseStorage();
+    releaseDelete();
     await deleteOrganization(page, slug);
   }
 });

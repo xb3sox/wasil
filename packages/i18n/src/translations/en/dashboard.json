@@ -476,6 +476,16 @@
       },
       "empty": {
         "description": "Add your website, files, text or questions and answers. Your agent only answers from what you add here."
+      },
+      "reason": {
+        "invalidJson": "The content isn't valid JSON.",
+        "invalidQa": "The Q&A content is malformed. Each item needs a question and an answer.",
+        "invalidPdf": "This doesn't look like a valid PDF file.",
+        "unsupported": "This file format can't be read.",
+        "noText": "No readable text was found.",
+        "tooLarge": "The content is larger than the allowed size.",
+        "timeout": "Reading this took too long. Try again.",
+        "generic": "Processing failed. Try again, or delete the source and add it again."
       }
     }
   },

@@ -16,6 +16,7 @@ import {
 import { Icons } from "@workspace/ui-web/icons";
 import { Spinner } from "@workspace/ui-web/spinner";
 
+import { useReasonText } from "../hooks/use-reason-text";
 import {
   formatBytes,
   isStalled,
@@ -83,6 +84,7 @@ function SourceRow({
   onDelete: (source: KnowledgeSource) => void;
 }) {
   const { t, i18n } = useTranslation("dashboard");
+  const reasonText = useReasonText();
   const [showReason, setShowReason] = useState(false);
   const kind = sourceKind(source.type);
   const Icon = KIND_ICONS[kind];
@@ -162,7 +164,8 @@ function SourceRow({
             </button>
             {showReason && (
               <p className="text-muted-foreground mt-1 break-words" dir="auto">
-                {source.lastError ?? t("agents.sources.list.noReason")}
+                {reasonText(source.lastError) ||
+                  t("agents.sources.list.noReason")}
               </p>
             )}
             {kind !== "file" && (

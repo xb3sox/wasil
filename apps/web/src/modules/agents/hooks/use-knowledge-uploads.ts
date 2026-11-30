@@ -16,6 +16,7 @@ import {
 } from "../lib/knowledge-api";
 import { nextToStart, uploadReducer } from "../lib/upload-queue";
 import { useApiErrorText } from "./use-api-error-text";
+import { useReasonText } from "./use-reason-text";
 
 import type { UploadError, UploadItem } from "../lib/upload-queue";
 
@@ -33,6 +34,7 @@ export interface RejectedFile {
 export function useKnowledgeUploads(orgId: string, agentId: string) {
   const { t } = useTranslation("dashboard");
   const errorText = useApiErrorText();
+  const reasonText = useReasonText();
   const queryClient = useQueryClient();
   const [items, dispatch] = useReducer(uploadReducer, []);
   // One controller per file while it is running. It doubles as the "already
@@ -53,12 +55,12 @@ export function useKnowledgeUploads(orgId: string, agentId: string) {
       if (error instanceof ApiError && error.status === 422) {
         return {
           summary: t("agents.sources.files.processFailed"),
-          detail: error.message || undefined,
+          detail: reasonText(error.message) || undefined,
         };
       }
       return { summary: errorText(error) };
     },
-    [errorText, t],
+    [errorText, reasonText, t],
   );
 
   const release = useCallback((id: string, run: AbortController) => {

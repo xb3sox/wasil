@@ -20,6 +20,8 @@ import { Textarea } from "@workspace/ui-web/textarea";
 import { toast } from "@workspace/ui-web/toast";
 
 import { useApiErrorText } from "../hooks/use-api-error-text";
+import { useReasonText } from "../hooks/use-reason-text";
+import { ApiError } from "../lib/api-error";
 import { buildQaContent } from "../lib/knowledge";
 import { addInlineSource, sourcesKey } from "../lib/knowledge-api";
 
@@ -42,6 +44,7 @@ export function KnowledgeQaTab({
   const { t } = useTranslation("dashboard");
   const queryClient = useQueryClient();
   const errorText = useApiErrorText();
+  const reasonText = useReasonText();
   const nextId = useRef(2);
   const [name, setName] = useState("");
   const [pairs, setPairs] = useState<PairDraft[]>([
@@ -212,7 +215,11 @@ export function KnowledgeQaTab({
             {t("agents.sources.qa.failed")}
           </AlertTitle>
           <AlertDescription>
-            <p dir="auto">{errorText(add.error)}</p>
+            <p dir="auto">
+              {add.error instanceof ApiError && add.error.status === 422
+                ? reasonText(add.error.message)
+                : errorText(add.error)}
+            </p>
           </AlertDescription>
         </Alert>
       )}

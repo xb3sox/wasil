@@ -20,6 +20,8 @@ import { Textarea } from "@workspace/ui-web/textarea";
 import { toast } from "@workspace/ui-web/toast";
 
 import { useApiErrorText } from "../hooks/use-api-error-text";
+import { useReasonText } from "../hooks/use-reason-text";
+import { ApiError } from "../lib/api-error";
 import { charCounter } from "../lib/knowledge";
 import { addInlineSource, sourcesKey } from "../lib/knowledge-api";
 
@@ -36,6 +38,7 @@ export function KnowledgeTextTab({
   const { t, i18n } = useTranslation("dashboard");
   const queryClient = useQueryClient();
   const errorText = useApiErrorText();
+  const reasonText = useReasonText();
   const [name, setName] = useState("");
   const [content, setContent] = useState("");
   const [errors, setErrors] = useState<{ name?: string; content?: string }>({});
@@ -148,7 +151,11 @@ export function KnowledgeTextTab({
             {t("agents.sources.text.failed")}
           </AlertTitle>
           <AlertDescription>
-            <p dir="auto">{errorText(add.error)}</p>
+            <p dir="auto">
+              {add.error instanceof ApiError && add.error.status === 422
+                ? reasonText(add.error.message)
+                : errorText(add.error)}
+            </p>
           </AlertDescription>
         </Alert>
       )}

@@ -212,3 +212,35 @@ export function formatBytes(bytes: number, locale: string): string {
 export function isolate(text: string): string {
   return `⁨${text}⁩`;
 }
+
+export type ReasonKey =
+  | "invalidJson"
+  | "invalidQa"
+  | "invalidPdf"
+  | "unsupported"
+  | "noText"
+  | "tooLarge"
+  | "timeout"
+  | "generic";
+
+const REASONS: readonly (readonly [RegExp, ReasonKey])[] = [
+  [/Invalid JSON document/, "invalidJson"],
+  [/Invalid Q&A JSON format/, "invalidQa"],
+  [/Invalid PDF signature/, "invalidPdf"],
+  [/^Unsupported content type/, "unsupported"],
+  [/^No extractable text/, "noText"],
+  [/exceeds|uncompressed size/, "tooLarge"],
+  [/timed out/, "timeout"],
+  [/^Processing failed\./, "generic"],
+];
+
+/**
+ * The API's failure reasons are English sentences from a short list; this maps
+ * them to a translation key. An unknown sentence has no key and is shown as is.
+ */
+export function failureReasonKey(
+  message: string | null | undefined,
+): ReasonKey | null {
+  if (!message) return null;
+  return REASONS.find(([pattern]) => pattern.test(message))?.[1] ?? null;
+}

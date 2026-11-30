@@ -195,7 +195,7 @@ describe("knowledge sources API used by the Add sources sheet", () => {
         sourceId: source.id,
         idempotencyKey: `${source.id}:old`,
         status: "failed",
-        errorMessage: "first reason",
+        errorMessage: "No extractable text found in document",
         createdAt: new Date(Date.now() - 60_000),
       },
       {
@@ -203,7 +203,7 @@ describe("knowledge sources API used by the Add sources sheet", () => {
         sourceId: source.id,
         idempotencyKey: `${source.id}:new`,
         status: "failed",
-        errorMessage: "latest reason",
+        errorMessage: "Document parsing timed out",
       },
     ]);
 
@@ -212,31 +212,35 @@ describe("knowledge sources API used by the Add sources sheet", () => {
     );
     expect(
       listed.sources.find((item) => item.id === source.id)?.lastError,
-    ).toBe("latest reason");
+    ).toBe("Document parsing timed out");
   });
 
-  it("never lists an internal error as the failure reason", () => {
+  it("only passes on failure reasons a person can act on", () => {
     expect(publicFailureReason(null)).toBeNull();
     expect(publicFailureReason("  ")).toBeNull();
-    expect(publicFailureReason("Invalid PDF signature")).toBe(
-      "Invalid PDF signature",
-    );
-    expect(
-      publicFailureReason("Invalid Q&A JSON format; each item needs an answer"),
-    ).toMatch(/^Invalid Q&A JSON format/);
+    for (const safe of [
+      "Unsupported content type: Invalid PDF signature",
+      "Unsupported content type: Invalid JSON document",
+      "Unsupported content type: Invalid Q&A JSON format; each item must include question and answer",
+      "Unsupported content type: application/zip",
+      "No extractable text found in document",
+      "File exceeds 25MB limit",
+      "Document parsing timed out",
+    ]) {
+      expect(publicFailureReason(safe)).toBe(safe);
+    }
+    // Anything else, known infrastructure error or not, is replaced.
     for (const internal of [
       "Failed query: insert into data_source (id) values ($1) params: abc",
       "fetch failed",
       "Incorrect API key provided: <your-op*********key>.",
       "connect ECONNREFUSED 127.0.0.1:5432",
+      "ENOENT: no such file or directory, open '/srv/app/uploads/x.pdf'",
       "Blocked private storageUrl hostname",
-      "The request signature we calculated does not match: SignatureDoesNotMatch",
+      "Something nobody has thought of yet",
     ]) {
       expect(publicFailureReason(internal)).toBe(GENERIC_FAILURE_REASON);
     }
-    expect(
-      publicFailureReason(`See https://x.example/a?id=1 ${"y".repeat(500)}`),
-    ).toMatch(/^See \[link\] y+$/);
     const ready: { status: string; errorMessage?: string } = {
       status: "ready",
     };
@@ -249,9 +253,6 @@ describe("knowledge sources API used by the Add sources sheet", () => {
       status: "failed",
       errorMessage: GENERIC_FAILURE_REASON,
     });
-    expect(publicFailureReason("a ".repeat(400))?.length).toBeLessThanOrEqual(
-      300,
-    );
   });
 
   it("validates upload requests against the shared types and size limit", async () => {

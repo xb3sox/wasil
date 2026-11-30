@@ -1,30 +1,35 @@
 const MAX_REASON_CHARS = 300;
 
 /**
- * Failures the user can act on: a bad file, malformed Q&A, an empty document.
- * Anything that looks like infrastructure (database, storage, network,
- * credentials) is replaced, because the stored message is the raw exception.
+ * The stored failure message is a raw exception, so only the failures a person
+ * can act on are passed on, and only as these exact shapes. Everything else
+ * (database, storage, network, credentials, file paths, anything new) becomes
+ * the generic reason, and the details stay in the server logs.
  */
-const INTERNAL_PATTERN =
-  /failed query|\bparams?:|\b(select|insert|update|delete)\b.+\b(from|into|set)\b|relation ".+"|constraint|econn|enotfound|etimedout|eai_again|fetch failed|socket|\bs3\b|bucket|api[ _-]?key|openai|provider|credential|signaturedoesnotmatch|storageurl|access ?key|secret|token|password|postgres|stack|at \S+ \(/i;
+const SAFE_REASONS: readonly RegExp[] = [
+  /^Unsupported content type: Invalid JSON document$/,
+  /^Unsupported content type: Invalid Q&A JSON format; each item must include question and answer$/,
+  /^Unsupported content type: Invalid PDF signature$/,
+  /^Unsupported content type: [\w.+-]+\/[\w.+-]+$/,
+  /^No extractable text found in document$/,
+  /^File exceeds \d+MB limit$/,
+  /^Document exceeds safe uncompressed size limit$/,
+  /^Document parsing timed out$/,
+];
 
 export const GENERIC_FAILURE_REASON =
   "Processing failed. Try again, or delete the source and add it again.";
 
-/**
- * The reason shown to workspace members for a failed source. Short, without
- * links, and never an internal error.
- */
+/** The reason shown to workspace members for a failed source. */
 export function publicFailureReason(
   message: string | null | undefined,
 ): string | null {
   if (!message) return null;
   const compact = message.replace(/\s+/g, " ").trim();
   if (!compact) return null;
-  if (INTERNAL_PATTERN.test(compact)) return GENERIC_FAILURE_REASON;
-  return compact
-    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "[link]")
-    .slice(0, MAX_REASON_CHARS);
+  return SAFE_REASONS.some((pattern) => pattern.test(compact))
+    ? compact.slice(0, MAX_REASON_CHARS)
+    : GENERIC_FAILURE_REASON;
 }
 
 /**
