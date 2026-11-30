@@ -39,6 +39,7 @@ export type RecordsErrorKey =
   | "errorConflict"
   | "errorNotFound"
   | "errorTimeRequired"
+  | "errorTimeTaken"
   | "errorInvalidAssignee"
   | "errorIdentityRequired"
   | "errorGeneric";
@@ -51,6 +52,8 @@ export function errorKeyFor(error: {
   switch (error.code) {
     case "appointment.time_required":
       return "errorTimeRequired";
+    case "appointment.time_taken":
+      return "errorTimeTaken";
     case "lead.invalid_assignee":
       return "errorInvalidAssignee";
     case "lead.identity_required":

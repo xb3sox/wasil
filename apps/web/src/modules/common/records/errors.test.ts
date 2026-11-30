@@ -24,6 +24,9 @@ describe("errorKeyFor", () => {
     expect(
       errorKeyFor({ status: 409, code: "appointment.invalid_transition" }),
     ).toBe("errorConflict");
+    expect(errorKeyFor({ status: 409, code: "appointment.time_taken" })).toBe(
+      "errorTimeTaken",
+    );
   });
 
   it("reads the status from an API error and ignores other errors", () => {

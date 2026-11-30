@@ -19,6 +19,7 @@ const id = z.string().trim().min(1).max(128);
 const listLeadsQuerySchema = z.object({
   status: z.enum(LEAD_STATUSES).optional(),
   agentId: id.optional(),
+  conversationId: id.optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   q: z.string().trim().min(1).max(120).optional(),

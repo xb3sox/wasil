@@ -269,6 +269,11 @@
     }
   },
   "goBackHome": "Go back home",
+  "directiveAck": {
+    "lead": "Thanks, we have your details and the team will contact you.",
+    "appointment": "Your appointment request is received. The team will confirm the time with you.",
+    "generic": "Thanks for your message."
+  },
   "handoff": {
     "teammateWillReply": "Thanks! A teammate will reply here shortly.",
     "connecting": "Connecting you with a human support agent. Our team has received your conversation history.",
@@ -277,5 +282,16 @@
   },
   "leads": "Leads",
   "appointments": "Appointments",
-  "channels": "Channels"
+  "channels": "Channels",
+  "appointmentNotice": {
+    "confirmed": "Your appointment is confirmed for {{time}} ({{zone}}).",
+    "confirmedService": "Your appointment for {{service}} is confirmed for {{time}} ({{zone}}).",
+    "rescheduled": "Your appointment has been moved to {{time}} ({{zone}}). Reply to this message if the new time does not suit you.",
+    "rescheduledService": "Your appointment for {{service}} has been moved to {{time}} ({{zone}}). Reply to this message if the new time does not suit you.",
+    "rejected": "Sorry, we are unable to take this appointment request. Reply to this message and we will help you arrange another time.",
+    "cancelled": "Your appointment has been cancelled. Reply to this message if you would like to arrange another time.",
+    "email": {
+      "subject": "An update on your appointment"
+    }
+  }
 }

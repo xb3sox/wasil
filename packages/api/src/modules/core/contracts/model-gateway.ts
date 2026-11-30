@@ -31,8 +31,21 @@ export interface GenerationMetrics {
 
 export interface StreamGenerationInput extends StreamGenerationInputBase {
   abortSignal?: AbortSignal;
+  /**
+   * Chat turns: given the raw model text at the end of the generation's
+   * step, returns the deterministic text the visitor gets instead of the
+   * model's (`streamed` false) or after it (`streamed` true: readable text
+   * already went out); null keeps the reply as is. Whatever is streamed is
+   * reported back as `visibleText`, which the caller stores.
+   */
+  resolveReply?: (rawModelText: string, streamed: boolean) => string | null;
+  /** Hold the whole visible reply until the step ends (one chunk). */
+  holdReplyUntilEnd?: boolean;
   onFinish?: (metrics: {
+    /** Raw model text (directives included) for directive parsing. */
     text: string;
+    /** Exactly what the visitor was streamed (directives removed). */
+    visibleText?: string;
     promptTokens: number;
     completionTokens: number;
     durationMs: number;

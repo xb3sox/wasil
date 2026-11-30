@@ -38,6 +38,7 @@ type AuthEmailVariables = Record<
 export const EmailTemplate = {
   ...AuthEmailTemplate,
   CONTACT_FORM: "contact-form",
+  APPOINTMENT_NOTICE: "appointment-notice",
 } as const;
 
 export type EmailTemplate = (typeof EmailTemplate)[keyof typeof EmailTemplate];
@@ -47,5 +48,9 @@ export type EmailVariables = AuthEmailVariables & {
     name: string;
     email: string;
     message: string;
+  };
+  [EmailTemplate.APPOINTMENT_NOTICE]: {
+    /** The translated notice, as stored in the conversation. */
+    body: string;
   };
 };

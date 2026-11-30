@@ -73,6 +73,8 @@ export function isOpenAppointment(status: AppointmentStatus): boolean {
 interface Timed {
   status: AppointmentStatus;
   requestedAt: string | null;
+  /** "ai": the requested time is the AI's reading of the customer's words. */
+  requestedAtSource?: "ai" | null;
   confirmedAt: string | null;
   createdAt: string;
 }
@@ -80,6 +82,27 @@ interface Timed {
 /** Matches the API: the confirmed time, else the requested one. */
 export function effectiveTime(appointment: Timed): string | null {
   return appointment.confirmedAt ?? appointment.requestedAt;
+}
+
+/**
+ * The time shown is the AI's unverified reading of the customer's message,
+ * not an agreed time: label it so, and make staff check it before confirming.
+ */
+export function isAiReadTime(appointment: Timed): boolean {
+  return (
+    appointment.confirmedAt === null &&
+    appointment.requestedAt !== null &&
+    appointment.requestedAtSource === "ai"
+  );
+}
+
+/**
+ * Confirm is one click only for a time staff already set (a reschedule).
+ * Otherwise staff confirm or adjust the time in the picker; the API never
+ * confirms the AI-read time implicitly.
+ */
+export function canConfirmDirectly(appointment: Timed): boolean {
+  return appointment.confirmedAt !== null;
 }
 
 export type AppointmentGroupId = "upcoming" | "noTime" | "earlier";

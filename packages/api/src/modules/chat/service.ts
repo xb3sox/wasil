@@ -52,7 +52,7 @@ import {
 } from "../retrieval/retrieval-service";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import { downloadAttachmentFromStorage } from "./attachments";
-import { applyChatDirectives } from "./directive-actions";
+import { applyChatDirectives, createReplyResolver } from "./directive-actions";
 import {
   isDirectiveTurn,
   neutralizeDirectiveTokens,
@@ -76,6 +76,7 @@ import type {
   IEscalationProvider,
   TraceSpanInput,
 } from "../core/contracts";
+import type { DirectiveAcknowledgements } from "./directives";
 import type { AgentBusinessHours } from "@workspace/db/schema";
 
 type AgentRow = typeof agent.$inferSelect;
@@ -182,6 +183,29 @@ export function createDefaultChatwootAdapter(availableAgents?: number) {
 async function teammateWillReplyText(locale?: string): Promise<string> {
   const { t } = await getTranslation({ locale, ns: "common" });
   return t("handoff.teammateWillReply");
+}
+
+/**
+ * Acknowledgements for directive-only replies (issue #200), in the agent's
+ * configured language (`branding.language`), else the request locale, else
+ * the platform default locale. The agent language comes first: it is the
+ * language the agent is set up to answer in, and WhatsApp turns carry no
+ * request locale at all.
+ */
+async function directiveAcknowledgements(
+  agentLanguage: string | undefined,
+  requestLocale: string | undefined,
+): Promise<DirectiveAcknowledgements> {
+  const { t } = await getTranslation({
+    locale: agentLanguage ?? requestLocale,
+    ns: "common",
+  });
+  return {
+    lead: t("directiveAck.lead"),
+    appointment: t("directiveAck.appointment"),
+    escalate: t("handoff.teammateWillReply"),
+    generic: t("directiveAck.generic"),
+  };
 }
 
 /** Reply while a human owns the conversation: no model, same stream contract. */
@@ -1221,15 +1245,15 @@ export async function executeGroundedChatTurn(input: {
   // but the model must see them to acknowledge and emit the directive.
   // Grounding rule 4 still governs any factual claim.
   // The last 3 visitor turns count: "book a cleaning" then "tomorrow at 4".
+  const directiveIntent = [
+    ...priorHistory
+      .filter((m) => m.role === "user")
+      .slice(-2)
+      .map((m) => m.content),
+    latestUserMessage.content,
+  ].some((text) => isDirectiveTurn(text));
   const directiveTurn =
-    refusal.reason === "no_grounded_chunks" &&
-    [
-      ...priorHistory
-        .filter((m) => m.role === "user")
-        .slice(-2)
-        .map((m) => m.content),
-      latestUserMessage.content,
-    ].some((text) => isDirectiveTurn(text));
+    refusal.reason === "no_grounded_chunks" && directiveIntent;
 
   if (refusal.shouldRefuse && !directiveTurn) {
     const totalDurationMs = Date.now() - start;
@@ -1310,17 +1334,35 @@ export async function executeGroundedChatTurn(input: {
   );
 
   const timeZone = resolveWorkspaceTimeZone(input.foundAgent.businessHours);
+  const now = input.currentTime ?? new Date();
   const systemInstructions = buildGroundedSystemPrompt({
     baseInstructions: interpolatedBaseInstructions,
     refusalPhrase,
     chunks: retrieval.chunks,
-    directives: { timeZone, now: input.currentTime ?? new Date() },
+    directives: { timeZone, now },
   });
-  // Lead fields are honoured only if the visitor actually wrote them.
+  // Lead and appointment fields are honoured only if the visitor actually
+  // wrote them (the appointment service may also come from the agent's
+  // instructions or the sources the model saw).
   const visitorText = [
     ...priorHistory.filter((m) => m.role === "user").map((m) => m.content),
     latestUserMessage.content,
   ].join("\n");
+  const knowledgeText = [
+    interpolatedBaseInstructions,
+    ...retrieval.chunks.map((chunk) => chunk.content),
+  ].join("\n");
+  // Directive turns get a translated acknowledgement (directive-only replies,
+  // and every appointment request instead of the model's prose), streamed
+  // and stored alike: the gateway reports what it streamed.
+  const resolveReply = createReplyResolver({
+    acknowledgements: await directiveAcknowledgements(
+      input.foundAgent.branding?.language,
+      input.locale,
+    ),
+    visitorText,
+    channel: input.channel,
+  });
 
   const modelName = resolveChatModel(activeVersion?.modelName);
   const gateway = createDefaultModelGateway();
@@ -1373,20 +1415,34 @@ export async function executeGroundedChatTurn(input: {
         },
       ],
       abortSignal: generationSignal,
+      resolveReply,
+      // Trade-off (issue #201): whether an [[APPT]] directive comes is only
+      // known at the end, and its acknowledgement must replace the model's
+      // prose (which could state a time the AI read wrongly). Turns with
+      // booking / contact / handoff intent in the last 3 visitor turns (the
+      // same signal as the refusal guard) are therefore sent as one chunk;
+      // every other turn streams incrementally.
+      holdReplyUntilEnd: directiveIntent,
       onFinish: async ({
         text,
+        visibleText: streamedText,
         promptTokens,
         completionTokens,
         durationMs,
         ttftMs,
       }) => {
         stopWatching();
-        // `text` is the raw model output. The stored message keeps only what
-        // the visitor saw (directives stripped, same scrubber as the stream);
-        // what the directives did goes to `message.metadata.directives`. Model
+        // `text` is the raw model output. The stored message is exactly what
+        // the visitor was streamed (directives stripped; the acknowledgement
+        // for a directive-only reply included, issue #200); what the
+        // directives did goes to `message.metadata.directives`. Model
         // history therefore never contains directive lines.
         const directives = parseDirectives(text, { timeZone });
-        const visibleText = directives.visible.trim();
+        const visibleText = (
+          streamedText ??
+          resolveReply(text, false) ??
+          directives.visible
+        ).trim();
         const normalizedText = visibleText;
         const isModelRefusal = normalizedText === refusalPhrase.trim();
         if (isModelRefusal) {
@@ -1411,7 +1467,7 @@ export async function executeGroundedChatTurn(input: {
               conversationId: convId,
               senderType: "agent",
               metadata: replyMetadata,
-              // A directive-only reply has nothing to deliver.
+              // An empty reply (the model sent nothing) has nothing to deliver.
               deliveryStatus: visibleText ? agentReplyDelivery : "sent",
               content: visibleText,
               isRefusal: isModelRefusal,
@@ -1434,6 +1490,8 @@ export async function executeGroundedChatTurn(input: {
               parsed: directives,
               visitorText,
               latestVisitorMessage: latestUserMessage.content,
+              knowledgeText,
+              now,
             });
           }
 
