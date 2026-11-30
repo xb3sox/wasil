@@ -25,6 +25,8 @@ pnpm dev
 
 The commands are identical in Git Bash, PowerShell, macOS and Linux. Docker Compose reads the root `.env`, so one file configures both the containers and the app.
 
+Billing uses Moyasar, and the app refuses to start without its keys. Before `pnpm dev`, uncomment and fill `MOYASAR_SECRET_KEY` (the `sk_test_...` key of a Moyasar test account) and `MOYASAR_WEBHOOK_SECRET` (any value of 16+ characters) in the root `.env`. Never put live keys in a local file.
+
 ### What `pnpm services:*` does
 
 | Script                 | Effect                                                                                                                      |

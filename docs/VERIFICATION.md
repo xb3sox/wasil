@@ -1,4 +1,4 @@
-# Relluma — Verification & Evidence Protocol
+# Wasil — Verification & Evidence Protocol
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -8,7 +8,7 @@
 
 ## 1. Evidence-Based Verification Standard
 
-In Relluma engineering, **assertions without fresh execution evidence are rejected**.
+In Wasil engineering, **assertions without fresh execution evidence are rejected**.
 
 ### Verification Rules
 

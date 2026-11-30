@@ -25,6 +25,10 @@ import { ApiError } from "../lib/api-error";
 import { charCounter } from "../lib/knowledge";
 import { addInlineSource, sourcesKey } from "../lib/knowledge-api";
 
+/** Lets a parent tell when a text is still being added (to hold navigation). */
+export const addTextSourceKey = (orgId: string, agentId: string) =>
+  ["add-text-source", orgId, agentId] as const;
+
 /** Paste a policy, FAQ or any text; it is indexed like a file. */
 export function KnowledgeTextTab({
   orgId,
@@ -46,6 +50,7 @@ export function KnowledgeTextTab({
   const number = new Intl.NumberFormat(i18n.language);
 
   const add = useMutation({
+    mutationKey: addTextSourceKey(orgId, agentId),
     mutationFn: () =>
       addInlineSource(orgId, agentId, {
         name: name.trim(),

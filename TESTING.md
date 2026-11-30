@@ -1,4 +1,4 @@
-# Relluma — Testing Strategy & Verification Framework
+# Wasil — Testing Strategy & Verification Framework
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -9,7 +9,7 @@
 
 ## 1. Testing Philosophy & Pyramid
 
-Relluma employs a risk-weighted testing strategy across four distinct layers:
+Wasil employs a risk-weighted testing strategy across four distinct layers:
 
 ```
            ▲
@@ -48,7 +48,7 @@ Relluma employs a risk-weighted testing strategy across four distinct layers:
 
 ### 2.3 RAG Evaluation Framework
 
-Generative AI features require quantitative evaluation beyond binary pass/fail assertions. Relluma implements the **RAG Triad** evaluation criteria:
+Generative AI features require quantitative evaluation beyond binary pass/fail assertions. Wasil implements the **RAG Triad** evaluation criteria:
 
 ```mermaid
 graph TD

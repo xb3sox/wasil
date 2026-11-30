@@ -9,6 +9,26 @@
  * free-form replies, but templates stay refused until the customer sends an
  * opt-in keyword. Both transitions are audited. A keyword message does not
  * start an AI turn (no bot answer to "STOP").
+ *
+ * Policy (issue #143), per contact AND connected number:
+ * - Opt out: STOP / UNSUBSCRIBE / إيقاف / الغاء / إلغاء الاشتراك / توقف.
+ *   Refused from then on: every template (the only business-initiated
+ *   message type: Meta allows nothing else outside the 24h window), at
+ *   queue time and again right before the request.
+ * - Still allowed: ANY free-form message while the customer service window
+ *   (opened by the customer's own last message, the STOP included) is open:
+ *   AI and staff replies, and system notices such as appointment updates.
+ *   The code does not judge content: a staff member could still type a
+ *   promotion inside the window. That is this project's reading of Meta's
+ *   rules (window messages answer the customer), not a Meta quote: Meta
+ *   says only that the window allows free-form "service messages ... in
+ *   response to a WhatsApp user's message" and that businesses must "honor"
+ *   opt-out requests.
+ *   https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
+ *   https://developers.facebook.com/documentation/business-messaging/whatsapp/getting-opt-in
+ * - Opt back in: only an explicit START / SUBSCRIBE / ابدأ / اشترك /
+ *   اشتراك. Any other new inbound message reopens the window but does NOT
+ *   lift the opt-out (writing to ask a question is not consent to marketing).
  */
 import { and, eq, sql } from "@workspace/db";
 import { whatsappOptOut } from "@workspace/db/schema";
@@ -21,6 +41,7 @@ export const OPT_OUT_KEYWORDS: readonly string[] = [
   "stop",
   "unsubscribe",
   "الغاء",
+  "الغاء الاشتراك",
   "ايقاف",
   "توقف",
 ];
@@ -29,6 +50,7 @@ export const OPT_IN_KEYWORDS: readonly string[] = [
   "subscribe",
   "اشتراك",
   "اشترك",
+  "ابدا",
 ];
 
 // Arabic diacritics and tatweel; trailing punctuation the customer may add.
@@ -41,7 +63,21 @@ export function normalizeKeyword(text: string): string {
     .toLowerCase()
     .replace(ARABIC_MARKS, "")
     .replace(/[أإآ]/g, "ا")
-    .replace(EDGE_PUNCTUATION, "");
+    .replace(EDGE_PUNCTUATION, "")
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * "ابدأ" (start) and "أبداً" (never) normalise to the same letters; only the
+ * spelling with the final hamza is the opt-in, so "never" never opts back in.
+ */
+function isHamzaSafe(text: string, word: string): boolean {
+  if (word !== "ابدا") return true;
+  return text
+    .normalize("NFC")
+    .replace(ARABIC_MARKS, "")
+    .replace(EDGE_PUNCTUATION, "")
+    .endsWith("بدأ");
 }
 
 export type OptKeyword = "opt_out" | "opt_in";
@@ -57,7 +93,7 @@ export function classifyOptKeyword(
   if (text.length > 40) return null;
   const word = normalizeKeyword(text);
   if (lists.optOut.includes(word)) return "opt_out";
-  if (lists.optIn.includes(word)) return "opt_in";
+  if (lists.optIn.includes(word) && isHamzaSafe(text, word)) return "opt_in";
   return null;
 }
 

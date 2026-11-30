@@ -1,4 +1,5 @@
 /** Pure helpers for the channels screens (no React, no network). */
+import { retryActionFor } from "~/modules/inbox/lib/state";
 
 export const WEBHOOK_PATH = "/api/whatsapp/webhook";
 
@@ -289,4 +290,54 @@ export function connectionsForAgent<T extends { agentId: string }>(
   agentId: string,
 ): T[] {
   return connections.filter((c) => c.agentId === agentId);
+}
+
+/** Translation key (under `channels.stuck.state`) for a stuck-send state. */
+export function stuckStateKey(
+  state: string,
+): "failed" | "unconfirmed" | "retrying" | "awaitingConfirmation" | "queued" {
+  switch (state) {
+    case "unconfirmed":
+      return "unconfirmed";
+    case "retrying":
+      return "retrying";
+    case "awaiting_confirmation":
+      return "awaitingConfirmation";
+    case "queued":
+      return "queued";
+    default:
+      return "failed";
+  }
+}
+
+/**
+ * The replay a stuck send offers, by the inbox's own rule (`retryActionFor`):
+ * only failed sends, only while the API would accept them now, and with a
+ * confirmation when Meta never confirmed the first attempt.
+ */
+export function stuckSendAction(send: {
+  senderType: string;
+  state: string;
+  errorCode: string | null;
+  isTemplate: boolean;
+  connectionId: string | null;
+  windowOpen: boolean;
+  optedOut: boolean;
+}): "none" | "retry" | "confirm" {
+  const failed = send.state === "failed" || send.state === "unconfirmed";
+  return retryActionFor(
+    {
+      senderType: send.senderType,
+      deliveryStatus: failed ? "failed" : "pending",
+      metadata: {
+        deliveryError: { code: send.errorCode },
+        ...(send.isTemplate ? { whatsappTemplate: {} } : {}),
+      },
+    },
+    {
+      connectionId: send.connectionId ?? "",
+      windowOpen: send.windowOpen,
+      optedOut: send.optedOut,
+    },
+  );
 }

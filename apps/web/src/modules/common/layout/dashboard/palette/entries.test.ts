@@ -122,4 +122,30 @@ describe("menuToEntries", () => {
       ["APPOINTMENTS", "CUSTOMERS", "/d/acme/appointments"],
     ]);
   });
+
+  it("lists sub-nav pages (Settings) the same way", () => {
+    const entries = menuToEntries(
+      [
+        {
+          items: [
+            {
+              title: "settings",
+              href: "/d/acme/settings",
+              icon: null,
+              exact: false,
+              pages: [
+                { title: "workspace", href: "/d/acme/settings", icon: null },
+                { title: "team", href: "/d/acme/settings/team", icon: null },
+              ],
+            },
+          ],
+        },
+      ],
+      (title) => title,
+    );
+    expect(entries.map((e) => [e.label, e.hint, e.href])).toEqual([
+      ["workspace", "settings", "/d/acme/settings"],
+      ["team", "settings", "/d/acme/settings/team"],
+    ]);
+  });
 });

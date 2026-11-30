@@ -93,10 +93,10 @@ test("primary nav lists the owner's destinations in order, with no dead links", 
       );
     expect(names).toEqual([
       "Home",
+      "Analytics",
       "Inbox",
       "Agents",
       "Customers",
-      "Channels",
       "Settings",
     ]);
     // Empty inbox: no queue badge, and the link reads just "Inbox".

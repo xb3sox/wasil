@@ -65,13 +65,14 @@ export const DeleteAccount = ({ user }: DeleteAccountProps) => {
     () =>
       !summary.isLoading &&
       !activeSubscriptions?.length &&
-      !organizations.isLoading &&
-      !organizations.data?.length,
+      // Unknown blockers (still loading, or the lookup failed) keep it off.
+      organizations.isSuccess &&
+      !organizations.data.length,
     [
       summary.isLoading,
       activeSubscriptions,
-      organizations.isLoading,
-      organizations.data?.length,
+      organizations.isSuccess,
+      organizations.data,
     ],
   );
 

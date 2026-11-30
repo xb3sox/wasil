@@ -47,6 +47,7 @@ const TotpForm = memo<FormProps>(
     return (
       <form
         id="two-factor-totp-form"
+        noValidate
         onSubmit={form.handleSubmit((data) => verifyTotp.mutateAsync(data))}
         className="space-y-6"
       >
@@ -60,21 +61,30 @@ const TotpForm = memo<FormProps>(
               </FieldLabel>
               <InputOTP
                 {...field}
+                id="two-factor-totp-code"
                 maxLength={6}
                 autoFocus
                 disabled={form.formState.isSubmitting}
                 aria-invalid={fieldState.invalid}
+                aria-describedby={
+                  fieldState.invalid ? "two-factor-totp-code-error" : undefined
+                }
                 onComplete={form.handleSubmit((data) =>
                   verifyTotp.mutateAsync(data),
                 )}
               >
-                <InputOTPGroup id="two-factor-totp-code">
+                <InputOTPGroup>
                   {Array.from({ length: 6 }).map((_, index) => (
                     <InputOTPSlot key={index} index={index} />
                   ))}
                 </InputOTPGroup>
               </InputOTP>
-              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+              {fieldState.invalid && (
+                <FieldError
+                  id="two-factor-totp-code-error"
+                  errors={[fieldState.error]}
+                />
+              )}
             </Field>
           )}
         />
@@ -95,11 +105,21 @@ const TotpForm = memo<FormProps>(
                 onCheckedChange={field.onChange}
                 disabled={form.formState.isSubmitting}
                 aria-invalid={fieldState.invalid}
+                aria-describedby={
+                  fieldState.invalid
+                    ? "two-factor-totp-trust-device-error"
+                    : undefined
+                }
               />
               <FieldLabel htmlFor="two-factor-totp-trust-device">
                 {t("login.twoFactor.trustDevice")}
               </FieldLabel>
-              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+              {fieldState.invalid && (
+                <FieldError
+                  id="two-factor-totp-trust-device-error"
+                  errors={[fieldState.error]}
+                />
+              )}
             </Field>
           )}
         />

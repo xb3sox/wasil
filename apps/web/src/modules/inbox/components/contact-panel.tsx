@@ -70,7 +70,11 @@ function ContactDetails({
 
   const contact = conversation.contact;
   const name = contactLabel(conversation, t("inbox.guest"));
-  const hasDetails = Boolean(contact?.name || contact?.phone || contact?.email);
+  // An unverified phone the visitor typed lives on the lead, not the contact.
+  const visitorPhone = contact?.phone ? null : conversation.leadPhone;
+  const hasDetails = Boolean(
+    contact?.name || contact?.phone || contact?.email || visitorPhone,
+  );
   const missing = (
     <span className="text-muted-foreground">
       {t("inbox.contact.notProvided")}
@@ -116,6 +120,16 @@ function ContactDetails({
         <Field label={t("inbox.contact.phone")}>
           {contact?.phone ? (
             <CopyValue value={contact.phone} label={t("inbox.contact.phone")} />
+          ) : visitorPhone ? (
+            <span className="flex flex-col gap-0.5">
+              <CopyValue
+                value={visitorPhone}
+                label={t("inbox.contact.phone")}
+              />
+              <span className="text-muted-foreground text-xs">
+                {t("inbox.contact.phoneFromVisitor")}
+              </span>
+            </span>
           ) : (
             missing
           )}

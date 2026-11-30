@@ -141,7 +141,7 @@ const startHostPage = async (locale: Locale) => {
 /** The visitor's widget session (conversation and token) from the host page. */
 const widgetSession = (page: Page, agentId: string) =>
   page.evaluate((id) => {
-    const raw = localStorage.getItem(`relluma_session_${id}`);
+    const raw = localStorage.getItem(`wasil_session_${id}`);
     return raw
       ? (JSON.parse(raw) as { conversationId: string; token: string })
       : null;
@@ -159,7 +159,7 @@ const widgetCall = (
 ) =>
   page.evaluate(
     async ({ url, body, agentId }) => {
-      const raw = localStorage.getItem(`relluma_session_${agentId}`);
+      const raw = localStorage.getItem(`wasil_session_${agentId}`);
       const token = raw ? (JSON.parse(raw) as { token: string }).token : "";
       const res = await fetch(url, {
         method: "POST",
@@ -243,22 +243,19 @@ for (const locale of ["ar", "en"] as const) {
       // ── 2. Create an agent ──
       await page.goto(localized(routes.agents.new, locale));
       await expectLocale(page, locale);
-      await page
-        .getByRole("button", { name: t("agents.create.start.switchToBlank") })
-        .click();
       const agentName = locale === "ar" ? "مساعد العيادة" : "Clinic assistant";
       await page.getByLabel(t("agents.nameLabel")).fill(agentName);
       await page
         .getByRole("radio", { name: t(`agents.create.language.${locale}`) })
         .check();
       await page
-        .getByRole("button", { name: t("agents.create.start.submitBlank") })
+        .getByRole("button", { name: t("agents.create.start.submit") })
         .click();
-      await expect(page).toHaveURL(/[?&]step=preview\b/);
+      await expect(page).toHaveURL(/[?&]step=knowledge\b/);
       const agentId = new URL(page.url()).searchParams.get("agent") ?? "";
       expect(agentId).toBeTruthy();
       await expect(
-        page.getByRole("heading", { name: t("agents.create.preview.title") }),
+        page.getByRole("heading", { name: t("agents.create.knowledge.title") }),
       ).toBeVisible();
       await expectTranslated(page, locale);
 
@@ -327,7 +324,7 @@ for (const locale of ["ar", "en"] as const) {
       await v.getByRole("button", { name: w.open }).click();
       const chat = v.getByRole("dialog", { name: agentName });
       await expect(chat).toBeVisible();
-      await expect(v.locator("#relluma-widget-root .w")).toHaveAttribute(
+      await expect(v.locator("#wasil-widget-root .w")).toHaveAttribute(
         "dir",
         locale === "ar" ? "rtl" : "ltr",
       );

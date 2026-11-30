@@ -1129,6 +1129,13 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       expect(classifyOptKeyword("اشتراك")).toBe("opt_in");
       expect(classifyOptKeyword("please stop the order")).toBeNull();
       expect(classifyOptKeyword("stopwatch")).toBeNull();
+      // Issue #143: إلغاء الاشتراك opts out; ابدأ opts back in, but "أبداً"
+      // ("never") shares its letters and must not.
+      expect(classifyOptKeyword("إلغاء  الاشتراك")).toBe("opt_out");
+      expect(classifyOptKeyword("ابدأ")).toBe("opt_in");
+      expect(classifyOptKeyword("إبدأ!")).toBe("opt_in");
+      expect(classifyOptKeyword("أبداً")).toBeNull();
+      expect(classifyOptKeyword("ابدا")).toBeNull();
     });
 
     it("STOP opts out (audited, no AI reply), templates are refused, START opts back in", async () => {

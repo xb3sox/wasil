@@ -8,7 +8,8 @@
     "./server": "./src/server.ts",
     "./schema": "./src/schema/index.ts",
     "./moyasar": "./src/providers/moyasar/index.ts",
-    "./moyasar/env": "./src/providers/moyasar/env.ts"
+    "./moyasar/env": "./src/providers/moyasar/env.ts",
+    "./provider": "./src/providers/selected.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",

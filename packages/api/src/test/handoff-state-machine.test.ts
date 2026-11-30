@@ -6,6 +6,7 @@
 import { createHmac } from "node:crypto";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -171,6 +172,18 @@ const STATUSES: ConversationStatus[] = [
 
 let agentRow: typeof agent.$inferSelect;
 
+// Post-response work (the completed turn's spend write is not awaited by the
+// stream, issue #246) goes here, as production hands it to `after()`.
+const background: Promise<unknown>[] = [];
+const waitUntil = (task: Promise<unknown>) => {
+  background.push(task);
+};
+async function drainBackground() {
+  while (background.length > 0) {
+    await Promise.allSettled(background.splice(0));
+  }
+}
+
 async function seedConversation(status: ConversationStatus = "active") {
   const [row] = await db
     .insert(conversation)
@@ -192,6 +205,7 @@ function chatTurnResponse(conversationId: string, content: string) {
     workspaceId: ORG_A,
     visitorId: "",
     channel: "widget",
+    waitUntil,
     conversationId,
     messages: [{ role: "user", content }],
   });
@@ -203,6 +217,7 @@ async function chatTurn(conversationId: string, content: string) {
     workspaceId: ORG_A,
     visitorId: "",
     channel: "widget",
+    waitUntil,
     conversationId,
     messages: [{ role: "user", content }],
     locale: "en",
@@ -257,6 +272,9 @@ describe("Issue #54: handoff state machine", () => {
       .where(inArray(organization.id, [ORG_A, ORG_B]));
     await db.delete(user).where(inArray(user.id, [STAFF_1, STAFF_2]));
   });
+
+  // No test's late spend write may land inside the next test.
+  afterEach(drainBackground);
 
   beforeEach(() => {
     spy.modelCalls.length = 0;
@@ -353,6 +371,7 @@ describe("Issue #54: handoff state machine", () => {
       workspaceId: ORG_A,
       visitorId: "",
       channel: "widget",
+      waitUntil,
       conversationId: conv.id,
       messages: [{ role: "user", content: "مرحبا" }],
       locale: "ar",
@@ -391,6 +410,7 @@ describe("Issue #54: handoff state machine", () => {
       workspaceId: ORG_A,
       visitorId: "",
       channel: "widget",
+      waitUntil,
       conversationId: conv.id,
       messages: [{ role: "user", content: "What are your opening hours?" }],
     });
@@ -412,8 +432,10 @@ describe("Issue #54: handoff state machine", () => {
       actor: { type: "user", id: STAFF_1 },
     });
     release();
-    // The stream closes only after onFinish (persistence) has completed.
+    // The stream closes after onFinish; the spend write it started is owned
+    // by waitUntil, so wait on exactly that write (#246).
     await bodyPromise;
+    await drainBackground();
     // Tokens were spent, so spend is still recorded; the reply is not.
     expect(await spendOf()).toBe(spendBefore + 1);
 
@@ -778,6 +800,7 @@ describe("Issue #54: handoff state machine", () => {
       workspaceId: ORG_A,
       visitorId: "",
       channel: "widget",
+      waitUntil,
       conversationId: conv.id,
       messages: [{ role: "user", content: "Forward me please" }],
       chatwootAdapter: chatwoot,

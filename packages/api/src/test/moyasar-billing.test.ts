@@ -26,12 +26,6 @@ const SECRET = vi.hoisted(() => {
   return secret;
 });
 
-// Select Moyasar for this suite only; the app default stays Stripe.
-vi.mock("@workspace/billing-web/server", async () => {
-  const { strategy } = await import("@workspace/billing-web/moyasar");
-  return { ...strategy };
-});
-
 // The SAR catalog is a later issue: give the suite its own server-side prices.
 vi.mock("@workspace/billing", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@workspace/billing")>();

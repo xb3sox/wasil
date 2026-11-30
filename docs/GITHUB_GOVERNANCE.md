@@ -1,4 +1,4 @@
-# Relluma — GitHub Governance & CI/CD Security
+# Wasil — GitHub Governance & CI/CD Security
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -29,23 +29,23 @@ To prevent unauthorized changes and maintain delivery integrity, the default bra
 
 ```
 # Default ownership for monorepo
-* @turbostarter/core-maintainers
+* @xb3sox
 
 # Security, Tenancy & Auth
-packages/auth/ @turbostarter/security-reviewers
-packages/api/src/middleware.ts @turbostarter/security-reviewers
-SECURITY.md @turbostarter/security-reviewers
-THREAT_MODEL.md @turbostarter/security-reviewers
+packages/auth/ @xb3sox
+packages/api/src/middleware.ts @xb3sox
+SECURITY.md @xb3sox
+THREAT_MODEL.md @xb3sox
 
 # Database Schemas & Migrations
-packages/db/ @turbostarter/database-reviewers
-DATA_MODEL.md @turbostarter/database-reviewers
+packages/db/ @xb3sox
+DATA_MODEL.md @xb3sox
 
 # Billing & Entitlements
-packages/billing/ @turbostarter/billing-maintainers
+packages/billing/ @xb3sox
 
 # Public Widget & Embedding
-apps/web/public/embed/ @turbostarter/frontend-maintainers
+apps/web/public/embed/ @xb3sox
 ```
 
 ---

@@ -1,10 +1,9 @@
-import Image from "next/image";
-
 import { Icons } from "@workspace/ui-web/icons";
 
 import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
 import { noindexMetadata } from "~/lib/metadata";
+import { AuthChatVignette } from "~/modules/auth/layout/chat-vignette";
 import { TurboLink } from "~/modules/common/turbo-link";
 
 /** Private area: never indexed (also disallowed in robots.txt). */
@@ -18,9 +17,12 @@ export default async function AuthLayout({
   const { t } = await getTranslation({ ns: "common" });
 
   return (
-    <main className="grid w-full flex-1 lg:grid-cols-2">
+    <main
+      className="grid w-full flex-1 lg:grid-cols-2"
+      data-consent-placement="auth"
+    >
       <section className="flex h-full flex-col items-center justify-center p-6 lg:p-10">
-        <header className="text-navy -mt-1 mb-auto flex self-start justify-self-start">
+        <header className="-mt-1 mb-auto flex self-start justify-self-start">
           <TurboLink
             href={pathsConfig.index}
             className="flex shrink-0 items-center gap-3"
@@ -35,13 +37,8 @@ export default async function AuthLayout({
         </div>
       </section>
 
-      <aside className="relative hidden flex-1 lg:block">
-        <Image
-          src="/images/auth-background.jpg"
-          alt="Auth Background"
-          className="h-full w-full object-cover"
-          fill
-        />
+      <aside className="bg-muted/60 hidden flex-col items-center border-s p-10 pt-24 lg:flex">
+        <AuthChatVignette />
       </aside>
     </main>
   );

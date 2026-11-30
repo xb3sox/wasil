@@ -6,7 +6,7 @@ Accepted (Subject to Phase 0 Human Review)
 
 ## Context & Purpose
 
-Relluma agents must be deployable to customer websites via an embeddable script snippet (e.g. `<script src="https://cdn.relluma.com/widget.js" data-agent-id="..."></script>`). The widget must load asynchronously without impacting host-page performance or Core Web Vitals, maintain complete CSS isolation, support both anonymous and securely identified visitors, stream answers smoothly, and defend against clickjacking, XSS, and domain spoofing.
+Wasil agents must be deployable to customer websites via an embeddable script snippet (e.g. `<script src="https://cdn.wasil.ai/widget.js" data-agent-id="..."></script>`). The widget must load asynchronously without impacting host-page performance or Core Web Vitals, maintain complete CSS isolation, support both anonymous and securely identified visitors, stream answers smoothly, and defend against clickjacking, XSS, and domain spoofing.
 
 ## Current Repository Capability
 

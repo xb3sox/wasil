@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { sweepNoticeEmails } from "@workspace/api/appointment-email-outbox";
+import { SELECTED_BILLING_PROVIDER } from "@workspace/api/billing-provider";
 import {
   processNextWhatsAppSendJob,
   sweepWhatsAppOutbox,
@@ -401,13 +402,13 @@ export async function runWorker(
       if (result.memoryExceeded) exitCode = 1;
       logger.info(
         { processedCount: result.processedCount },
-        "Relluma worker loops stopped",
+        "Wasil worker loops stopped",
       );
       return true as const;
     },
     (error: unknown) => {
       exitCode = 1;
-      logger.error(safeErrorSummary(error), "Relluma worker loop crashed");
+      logger.error(safeErrorSummary(error), "Wasil worker loop crashed");
       return true as const;
     },
   );
@@ -452,13 +453,23 @@ export async function runWorker(
 }
 
 /**
- * The Moyasar preset validates its keys on import, so the reconciler is
- * loaded only when Moyasar is configured; a Stripe deployment never needs it.
+ * Reconciliation runs only when Moyasar is the selected billing provider. It
+ * also needs the Moyasar key: the preset validates its keys on import, and a
+ * development worker without keys (SKIP_ENV_VALIDATION) must not call Moyasar
+ * unauthenticated. Production always has the key (the startup guard requires
+ * the selected provider's keys).
  */
+export function isBillingReconcileEnabled(
+  provider: string = SELECTED_BILLING_PROVIDER,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return provider === "moyasar" && !!env.MOYASAR_SECRET_KEY?.trim();
+}
+
 async function loadBillingReconcile(): Promise<
   (() => Promise<ReconcileResult>) | null
 > {
-  if (!process.env.MOYASAR_SECRET_KEY) return null;
+  if (!isBillingReconcileEnabled()) return null;
   try {
     const { runBillingReconciliation } =
       await import("@workspace/api/billing-reconcile");

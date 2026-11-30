@@ -42,6 +42,9 @@ export const strategy = {
       posthog.startExceptionAutocapture(exceptionAutocapture);
       return;
     }
+    if (!env.NEXT_PUBLIC_POSTHOG_KEY) {
+      return;
+    }
 
     posthog.init(env.NEXT_PUBLIC_POSTHOG_KEY, {
       api_host: env.NEXT_PUBLIC_POSTHOG_HOST,

@@ -104,6 +104,12 @@ import {
   CheckSquare,
   ThumbsUp,
   ThumbsDown,
+  Stethoscope,
+  UtensilsCrossed,
+  ShoppingBag,
+  Building2,
+  Briefcase,
+  Store,
 } from "lucide-react";
 
 import { Icons as GlobalIcons } from "@workspace/ui/assets";
@@ -215,6 +221,12 @@ export const Icons = {
   FileText,
   Upload,
   MessageCircleQuestion,
+  Stethoscope,
+  UtensilsCrossed,
+  ShoppingBag,
+  Building2,
+  Briefcase,
+  Store,
 };
 
 export type Icon = (typeof Icons)[keyof typeof Icons];

@@ -10,7 +10,7 @@ const overviewQuerySchema = z.object({
   days: z.coerce.number().pipe(z.literal(OVERVIEW_PERIODS)).default(7),
 });
 
-/** Workspace Home numbers: read-only, any member. */
+/** Workspace Home and Analytics numbers: read-only, any member. */
 export const overviewRouter = new Hono<{ Variables: { user: User } }>()
   .use(enforceAuth)
   .get(

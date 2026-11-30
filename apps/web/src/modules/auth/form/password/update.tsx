@@ -42,6 +42,7 @@ export const UpdatePasswordForm = memo<UpdatePasswordFormProps>(({ token }) => {
   return (
     <form
       id="update-password-form"
+      noValidate
       onSubmit={onPromise(
         form.handleSubmit((data) =>
           resetPassword.mutateAsync({
@@ -66,9 +67,19 @@ export const UpdatePasswordForm = memo<UpdatePasswordFormProps>(({ token }) => {
               autoComplete="new-password"
               required
               aria-invalid={fieldState.invalid}
+              aria-describedby={
+                fieldState.invalid
+                  ? "update-password-password-error"
+                  : undefined
+              }
               disabled={form.formState.isSubmitting}
             />
-            {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+            {fieldState.invalid && (
+              <FieldError
+                id="update-password-password-error"
+                errors={[fieldState.error]}
+              />
+            )}
           </Field>
         )}
       />

@@ -22,6 +22,7 @@ import { BillingEmpty } from "~/modules/billing/settings/billing-empty";
 import { OrdersList } from "~/modules/billing/settings/orders/list/orders-list";
 import { BillingInfo } from "~/modules/billing/settings/portal/billing-info";
 import { SubscriptionsList } from "~/modules/billing/settings/subscriptions/list/subscriptions-list";
+import { UsageMeters } from "~/modules/billing/settings/usage-meters";
 
 export const generateMetadata = getMetadata({
   title: "organization:billing.title",
@@ -56,13 +57,24 @@ export default async function BillingPage({
     return redirect(pathsConfig.dashboard.organization(organization).index);
   }
 
-  const summary = await handle(api.billing.summary.$get, {
-    schema: getBillingSummaryResponseSchema,
-  })({
-    query: {
-      referenceId: activeOrganization.id,
-    },
-  });
+  const [summary, entitlements] = await Promise.all([
+    handle(api.billing.summary.$get, {
+      schema: getBillingSummaryResponseSchema,
+    })({
+      query: {
+        referenceId: activeOrganization.id,
+      },
+    }),
+    // The meters are extra: if they fail, the rest of Billing still renders.
+    handle(api.billing.entitlements.$get)({
+      query: {
+        referenceId: activeOrganization.id,
+      },
+    }).catch(() => null),
+  ]);
+  const usageMeters = entitlements ? (
+    <UsageMeters usage={entitlements.usage} limits={entitlements.limits} />
+  ) : null;
 
   // Tax invoices: owners and admins only (billing `create`); the API checks
   // the same permission and the tenant.
@@ -93,6 +105,7 @@ export default async function BillingPage({
     return (
       <>
         <BillingEmpty />
+        {usageMeters}
         {invoicesList}
       </>
     );
@@ -104,6 +117,7 @@ export default async function BillingPage({
         referenceId={activeOrganization.id}
         referenceType={BillingReference.ORGANIZATION}
       />
+      {usageMeters}
       <OrdersList
         referenceId={activeOrganization.id}
         referenceType={BillingReference.ORGANIZATION}

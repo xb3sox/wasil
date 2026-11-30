@@ -70,9 +70,9 @@ export function createTraceProvider(): ITraceProvider {
         durationMs: scrubbed.durationMs,
         errorMessage: scrubbed.errorMessage,
         attributes: {
-          "relluma.trace_id": scrubbed.traceId,
-          "relluma.workspace_id": scrubbed.workspaceId,
-          "relluma.agent_id": scrubbed.agentId ?? "",
+          "wasil.trace_id": scrubbed.traceId,
+          "wasil.workspace_id": scrubbed.workspaceId,
+          "wasil.agent_id": scrubbed.agentId ?? "",
           "gen_ai.request.model": scrubbed.model ?? "",
           "gen_ai.usage.input_tokens": scrubbed.tokenCount?.prompt ?? 0,
           "gen_ai.usage.output_tokens": scrubbed.tokenCount?.completion ?? 0,

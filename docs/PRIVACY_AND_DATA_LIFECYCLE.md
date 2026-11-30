@@ -1,4 +1,4 @@
-# Relluma — Privacy, Data Classification & Retention Policy
+# Wasil — Privacy, Data Classification & Retention Policy
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  

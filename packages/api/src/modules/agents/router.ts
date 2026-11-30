@@ -18,7 +18,13 @@ import {
   unresolvedInquiry,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
-import { HttpStatusCode } from "@workspace/shared/constants";
+import {
+  AGENT_TEMPLATE_IDS,
+  AGENT_TONES,
+  composeAgentTemplate,
+  DEFAULT_AGENT_TONE,
+  HttpStatusCode,
+} from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
 import {
@@ -62,6 +68,7 @@ import { knowledgeRouter } from "../knowledge/router";
 import { getLastWidgetConversationAt } from "../overview/service";
 import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
 import { toolsRouter } from "../tools/router";
+import { agentPreChatFormSchema } from "../widget/pre-chat";
 import {
   agentLanguageSchema,
   detectAgentLanguage,
@@ -78,16 +85,28 @@ const agentSlugSchema = z
   .max(64)
   .regex(AGENT_SLUG_PATTERN, "Slug must be lowercase kebab-case");
 
-const createAgentSchema = z.object({
-  name: z.string().trim().min(1).max(100),
-  /** Optional: generated server-side from the name when omitted. */
-  slug: agentSlugSchema.optional(),
-  /** Picks the default instructions, refusal phrase and suggested questions. */
-  language: agentLanguageSchema.optional(),
-  description: z.string().trim().max(500).optional(),
-  systemPrompt: z.string().trim().min(1).max(10_000).optional(),
-  refusalPhrase: z.string().trim().min(1).max(500).optional(),
-});
+const createAgentSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    /** Optional: generated server-side from the name when omitted. */
+    slug: agentSlugSchema.optional(),
+    /** Picks the default instructions, refusal phrase and suggested questions. */
+    language: agentLanguageSchema.optional(),
+    description: z.string().trim().max(500).optional(),
+    systemPrompt: z.string().trim().min(1).max(10_000).optional(),
+    refusalPhrase: z.string().trim().min(1).max(500).optional(),
+    /**
+     * Industry template (#77): starting instructions and starter questions in
+     * the agent's language and tone. Needs `language`; an explicit
+     * `systemPrompt` still wins.
+     */
+    template: z.enum(AGENT_TEMPLATE_IDS).optional(),
+    tone: z.enum(AGENT_TONES).optional(),
+  })
+  .refine((body) => !body.template || body.language, {
+    message: "A template needs a language",
+    path: ["language"],
+  });
 
 /** Kept for callers that create an agent without choosing a language. */
 const LEGACY_DEFAULT_SYSTEM_PROMPT =
@@ -195,6 +214,7 @@ const updateAgentSchema = z.object({
   businessHours: agentBusinessHoursSchema.optional(),
   promptVariables: promptVariablesRecordSchema.optional(),
   visionEnabled: z.boolean().optional(),
+  preChatForm: agentPreChatFormSchema.optional(),
   /**
    * Switches the agent's language: instructions, refusal phrase and suggested
    * questions not given in the same request reset to that language's defaults.
@@ -284,9 +304,20 @@ export const agentsRouter = new Hono()
 
       await assertWorkspaceAgentQuota(workspaceId);
 
-      const defaults = body.language
+      const languageDefaults = body.language
         ? await getAgentLanguageDefaults(body.language)
         : null;
+      const defaults =
+        languageDefaults && body.template && body.language
+          ? {
+              ...languageDefaults,
+              ...composeAgentTemplate(
+                body.template,
+                body.tone ?? DEFAULT_AGENT_TONE,
+                body.language,
+              ),
+            }
+          : languageDefaults;
 
       const { created, v1 } = await insertAgentWithSlug(body, (slug) =>
         db.transaction(async (tx) => {
@@ -745,6 +776,10 @@ export const agentsRouter = new Hono()
               body.visionEnabled !== undefined
                 ? body.visionEnabled
                 : base.visionEnabled,
+            preChatForm:
+              body.preChatForm !== undefined
+                ? body.preChatForm
+                : base.preChatForm,
           })
           .where(eq(agent.id, found.id))
           .returning();

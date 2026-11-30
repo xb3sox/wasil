@@ -1,4 +1,4 @@
-# Relluma — Phase 2–4 & Cross-Cutting Backlog
+# Wasil — Phase 2–4 & Cross-Cutting Backlog
 
 **Status:** PROPOSED (planning only). Phase 1 specs live in [PHASE_1_PLAN.md](PHASE_1_PLAN.md) (`P1-01`…`P1-13`).
 **Format per issue:** `ID | Title | Labels | Milestone | Depends | Scope | Acceptance (measurable) | Approval`.

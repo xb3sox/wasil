@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { preset as billing } from "@workspace/billing-web/env";
+import { SELECTED_BILLING_PROVIDER } from "@workspace/billing-web/provider";
+
 import { preset as api } from "../env";
 import {
   assertProductionConfig,
@@ -13,6 +16,7 @@ import {
 } from "../production-config";
 
 import type { ConfigScope, EnvSource } from "../production-config";
+import type { SelectableBillingProvider } from "@workspace/billing-web/provider";
 
 /** A complete, valid production configuration (all values are fake). */
 const GOOD: Record<string, string> = {
@@ -37,12 +41,16 @@ const GOOD: Record<string, string> = {
   OPENAI_API_KEY: "sk-test-fake",
   AI_CHAT_PROVIDER: "openai",
   AI_EMBEDDING_PROVIDER: "openai",
-  STRIPE_SECRET_KEY: "sk_live_fake",
-  STRIPE_WEBHOOK_SECRET: "whsec_fake",
+  MOYASAR_SECRET_KEY: "sk_live_fake",
+  MOYASAR_WEBHOOK_SECRET: "a-fake-webhook-secret-of-16+",
 };
 
 const names = (source: EnvSource, scope: ConfigScope = "web") =>
   validateProductionConfig(source, scope)
+    .map((i) => i.name)
+    .sort();
+const namesFor = (source: EnvSource, provider: SelectableBillingProvider) =>
+  validateProductionConfig(source, "web", provider)
     .map((i) => i.name)
     .sort();
 const without = (...keys: string[]) =>
@@ -89,8 +97,8 @@ describe("validateProductionConfig", () => {
       "NODEMAILER_PORT",
       "NODEMAILER_USER",
       "NODEMAILER_PASSWORD",
-      "STRIPE_SECRET_KEY",
-      "STRIPE_WEBHOOK_SECRET",
+      "MOYASAR_SECRET_KEY",
+      "MOYASAR_WEBHOOK_SECRET",
     ];
     for (const name of required) {
       expect(names(without(name))).toEqual([name]);
@@ -147,8 +155,8 @@ describe("validateProductionConfig", () => {
 
     it("rejects an unfilled template placeholder", () => {
       expect(
-        names(withValue({ STRIPE_SECRET_KEY: "<your-stripe-secret-key>" })),
-      ).toEqual(["STRIPE_SECRET_KEY"]);
+        names(withValue({ MOYASAR_SECRET_KEY: "<your-moyasar-secret-key>" })),
+      ).toEqual(["MOYASAR_SECRET_KEY"]);
     });
   });
 
@@ -403,37 +411,71 @@ describe("validateProductionConfig", () => {
   });
 
   describe("billing provider groups", () => {
-    const moyasar = {
-      MOYASAR_SECRET_KEY: "sk_live_abc123",
-      MOYASAR_WEBHOOK_SECRET: "0123456789abcdef",
+    const stripe = {
+      STRIPE_SECRET_KEY: "sk_live_stripe_fake",
+      STRIPE_WEBHOOK_SECRET: "whsec_fake",
     };
+    const moyasarKeys = ["MOYASAR_SECRET_KEY", "MOYASAR_WEBHOOK_SECRET"];
+    const stripeKeys = ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"];
 
-    it("still requires Stripe (the billing preset loads it) even with Moyasar", () => {
+    it("checks the provider this build selects by default", () => {
+      expect(SELECTED_BILLING_PROVIDER).toBe("moyasar");
+      expect(names(without(...moyasarKeys))).toEqual(moyasarKeys);
+    });
+
+    it("requires the Moyasar keys when Moyasar is selected, even with Stripe keys set", () => {
+      expect(namesFor(GOOD, "moyasar")).toEqual([]);
       expect(
-        names({
-          ...without("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"),
-          ...moyasar,
-        }),
-      ).toEqual(["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]);
-      expect(names({ ...GOOD, ...moyasar })).toEqual([]);
+        namesFor({ ...without(...moyasarKeys), ...stripe }, "moyasar"),
+      ).toEqual(moyasarKeys);
     });
 
-    it("checks the Moyasar group only when it is selected", () => {
-      expect(names({ ...GOOD, MOYASAR_WEBHOOK_SECRET: "short" })).toEqual([]);
+    it("requires the Stripe keys when Stripe is selected, even with Moyasar keys set", () => {
+      expect(
+        namesFor({ ...without(...moyasarKeys), ...stripe }, "stripe"),
+      ).toEqual([]);
+      expect(namesFor(GOOD, "stripe")).toEqual(stripeKeys);
     });
 
-    it("validates the Moyasar group once selected", () => {
+    it("ignores a stray Moyasar group when Stripe is selected", () => {
+      expect(
+        namesFor(
+          {
+            ...without(...moyasarKeys),
+            ...stripe,
+            MOYASAR_SECRET_KEY: "abc",
+            MOYASAR_WEBHOOK_SECRET: "short",
+          },
+          "stripe",
+        ),
+      ).toEqual([]);
+    });
+
+    it("validates the Moyasar group", () => {
       expect(
         names({
           ...GOOD,
-          ...moyasar,
           MOYASAR_WEBHOOK_SECRET: "short",
           MOYASAR_PUBLISHABLE_KEY: "nope",
         }),
       ).toEqual(["MOYASAR_PUBLISHABLE_KEY", "MOYASAR_WEBHOOK_SECRET"]);
-      expect(names({ ...GOOD, ...moyasar, MOYASAR_SECRET_KEY: "abc" })).toEqual(
-        ["MOYASAR_SECRET_KEY"],
-      );
+      expect(names({ ...GOOD, MOYASAR_SECRET_KEY: "abc" })).toEqual([
+        "MOYASAR_SECRET_KEY",
+      ]);
+      expect(
+        names({ ...GOOD, MOYASAR_PUBLISHABLE_KEY: "pk_test_abc" }),
+      ).toEqual([]);
+    });
+
+    it("accepts the CI fixtures only for a local run", () => {
+      const ci = {
+        MOYASAR_SECRET_KEY: "sk_test_ci_not_a_real_key",
+        MOYASAR_WEBHOOK_SECRET: "ci_only_not_a_real_moyasar_webhook_secret",
+      };
+      expect(names({ ...GOOD, ...ci })).toEqual(moyasarKeys);
+      expect(
+        names({ ...GOOD, ...ci, ...LOCAL, ALLOW_LOCAL_PRODUCTION: "true" }),
+      ).toEqual([]);
     });
   });
 
@@ -522,7 +564,7 @@ describe("assertProductionConfig", () => {
       assertProductionConfig({
         ...GOOD,
         BETTER_AUTH_SECRET: "short",
-        STRIPE_SECRET_KEY: secret,
+        MOYASAR_SECRET_KEY: secret,
         URL: `http://${secret}.example`,
         TRUSTED_PROXY_PROVIDER: secret,
       });
@@ -553,6 +595,13 @@ describe("parity with the env presets", () => {
       for (const e of p.extends ?? []) walk(e as typeof p);
     };
     walk(api as never);
+    // Only the selected billing provider's preset is in the tree.
+    const billingId: string = billing.id;
+    expect(billingId).toBe(SELECTED_BILLING_PROVIDER);
+    const billingKeys =
+      billingId === "moyasar"
+        ? ["MOYASAR_SECRET_KEY", "MOYASAR_WEBHOOK_SECRET"]
+        : ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"];
     for (const name of [
       "DATABASE_URL",
       "BETTER_AUTH_SECRET",
@@ -575,8 +624,7 @@ describe("parity with the env presets", () => {
       "AI_CHAT_MODEL",
       "AI_UTILITY_MODEL",
       "AI_MODEL_PRICES",
-      "STRIPE_SECRET_KEY",
-      "STRIPE_WEBHOOK_SECRET",
+      ...billingKeys,
       "WHATSAPP_SIMULATOR_ENABLED",
       "AUTH_RATE_LIMIT_MULTIPLIER",
       "IP_RATE_LIMIT_MULTIPLIER",

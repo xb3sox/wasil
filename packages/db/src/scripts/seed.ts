@@ -11,18 +11,18 @@ import {
 import { db } from "../server";
 
 async function main() {
-  const seedUserId = "seed_user_relluma";
-  const seedOrgId = "seed_org_relluma";
-  const seedAgentId = "seed_agent_support";
-  const seedVersionId = "seed_agent_version_1";
-  const seedReleaseId = "seed_agent_release_1";
+  const seedUserId = "seed_user_wasil";
+  const seedOrgId = "seed_org_wasil";
+  const seedAgentId = "seed_agent_support_wasil";
+  const seedVersionId = "seed_agent_version_1_wasil";
+  const seedReleaseId = "seed_agent_release_1_wasil";
 
   await db
     .insert(user)
     .values({
       id: seedUserId,
-      name: "Relluma Seed Owner",
-      email: "owner@relluma.local",
+      name: "Wasil Seed Owner",
+      email: "owner@wasil.test",
       emailVerified: true,
     })
     .onConflictDoNothing();
@@ -31,8 +31,8 @@ async function main() {
     .insert(organization)
     .values({
       id: seedOrgId,
-      name: "Relluma Demo Workspace",
-      slug: "relluma-demo",
+      name: "Wasil Demo Workspace",
+      slug: "wasil-demo",
       createdAt: new Date(),
     })
     .onConflictDoNothing();
@@ -40,7 +40,7 @@ async function main() {
   await db
     .insert(member)
     .values({
-      id: "seed_member_relluma",
+      id: "seed_member_wasil",
       organizationId: seedOrgId,
       userId: seedUserId,
       role: "owner",

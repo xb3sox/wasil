@@ -49,6 +49,7 @@ import {
   createSimulatorProvider,
   whatsappSimulator,
 } from "../modules/whatsapp/simulator-provider";
+import { stuckSendState } from "../modules/whatsapp/stuck-sends";
 import { createWhatsAppWebhookRouter } from "../modules/whatsapp/webhook";
 import { onError } from "../utils/on-error";
 
@@ -402,6 +403,13 @@ async function jobForMessage(messageId: string) {
     .where(eq(whatsappSendJob.messageId, messageId));
   return row;
 }
+
+const stuckAt = (
+  deliveryStatus: string,
+  errorCode: string | null,
+  jobStatus: string | null,
+  attempts: number | null = null,
+) => stuckSendState({ deliveryStatus, errorCode, jobStatus, attempts });
 
 /** Makes a backed-off job due now. */
 async function makeDue(jobId: string) {
@@ -1525,6 +1533,222 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect((await messageRow(seeded.messageId)).deliveryStatus).toBe(
         "failed",
       );
+    });
+  });
+
+  describe("stuck sends (#143)", () => {
+    const SECRET_C = `out-secret-c-${RUN_ID}`;
+    let ownerC: Actor;
+    let memberC: Actor;
+    let orgC: string;
+    let agentC: string;
+    let connC: { id: string; phoneNumberId: string };
+    const stuckPath = () => `/api/organizations/${orgC}/whatsapp/stuck-sends`;
+
+    interface Sends {
+      sends: Array<{
+        messageId: string;
+        conversationId: string;
+        state: string;
+        errorCode: string | null;
+        contactPhone: string | null;
+        windowOpen: boolean;
+        optedOut: boolean;
+      }>;
+    }
+
+    beforeAll(async () => {
+      [ownerC, memberC] = await Promise.all([
+        signIn("owner-c"),
+        signIn("member-c"),
+      ]);
+      // A workspace of its own: the list is newest-first and bounded.
+      orgC = await createOrg(ownerC, `wa-out-c-${RUN_ID}`);
+      await auth.api.addMember({
+        body: { userId: memberC.id, organizationId: orgC, role: "member" },
+      });
+      const [a] = await db
+        .insert(agent)
+        .values({
+          workspaceId: orgC,
+          name: "C",
+          slug: "wa-out-c",
+          status: "active",
+        })
+        .returning();
+      agentC = a!.id;
+      connC = (
+        await json<{ connection: { id: string; phoneNumberId: string } }>(
+          call(
+            ownerC,
+            "POST",
+            `/api/organizations/${orgC}/whatsapp/connections`,
+            {
+              agentId: agentC,
+              phoneNumberId: phoneNumberId(),
+              appSecret: SECRET_C,
+            },
+          ),
+          201,
+        )
+      ).connection;
+    }, 60_000);
+
+    const seedC = (enqueue = true) =>
+      seedOutbound({
+        workspaceId: orgC,
+        agentId: agentC,
+        connectionId: connC.id,
+        enqueue,
+      });
+    const runJob = (jobId: string, provider: WhatsAppProvider) =>
+      processNextWhatsAppSendJob(using(provider), { workspaceId: orgC, jobId });
+
+    it("lists failed and stuck sends by message state, only for this workspace's admins", async () => {
+      // Accepted by Meta, then failed by a status webhook: the job stays done.
+      const lateFail = await seedC();
+      expect(
+        (await runJob(lateFail.jobId, createSimulatorProvider()))?.result,
+      ).toBe("sent");
+      const wamid = (await messageRow(lateFail.messageId)).providerMessageId!;
+      const failedStatus = await postSigned(
+        statusPayload(connC.phoneNumberId, [
+          {
+            id: wamid,
+            status: "failed",
+            errors: [{ code: 131026, title: "Undeliverable" }],
+          },
+        ]),
+        SECRET_C,
+      );
+      expect(failedStatus.status).toBe(200);
+      expect((await jobRow(lateFail.jobId)).status).toBe("done");
+      // An hour old: a replay must still drop it from the list.
+      await db
+        .update(message)
+        .set({ createdAt: sql`now() - interval '1 hour'` })
+        .where(eq(message.id, lateFail.messageId));
+
+      // Ambiguous outcome: in flight, awaiting Meta's status.
+      const inFlight = await seedC();
+      const ambiguous = await runJob(
+        inFlight.jobId,
+        countingProvider(() => ({
+          ok: false,
+          kind: "ambiguous",
+          code: "timeout",
+          message: "timed out",
+        })),
+      );
+      expect(ambiguous?.result).toBe("unconfirmed");
+      await db
+        .update(whatsappSendJob)
+        .set({ startedAt: sql`now() - interval '5 minutes'` })
+        .where(eq(whatsappSendJob.id, inFlight.jobId));
+
+      // Refused by policy (window closed): failed, and no job at all.
+      const refused = await seedC(false);
+      await db
+        .update(message)
+        .set({ createdAt: sql`now() - interval '2 days'` })
+        .where(
+          and(
+            eq(message.conversationId, refused.conversationId),
+            eq(message.senderType, "visitor"),
+          ),
+        );
+      const enqueued = await db.transaction((tx) =>
+        sendWhatsAppMessage(tx, {
+          workspaceId: orgC,
+          messageId: refused.messageId,
+        }),
+      );
+      expect(enqueued).toEqual({
+        queued: false,
+        code: "outside_service_window",
+      });
+      expect(await jobForMessage(refused.messageId)).toBeUndefined();
+
+      // Not stuck: sent fine, or queued only seconds ago.
+      const fine = await seedC();
+      await runJob(fine.jobId, createSimulatorProvider());
+      await seedC();
+      // Another workspace's failure never shows here.
+      const other = await seedOutbound({
+        workspaceId: orgA,
+        agentId: agentA,
+        connectionId: connA.id,
+      });
+      const failing = createSimulatorProvider();
+      failing.failNext({
+        kind: "permanent",
+        code: "access_token_invalid",
+        message: "expired",
+      });
+      await processNextWhatsAppSendJob(using(failing), {
+        workspaceId: orgA,
+        jobId: other.jobId,
+      });
+
+      const { sends } = await json<Sends>(
+        call(ownerC, "GET", stuckPath()),
+        200,
+      );
+      const byId = new Map(sends.map((row) => [row.messageId, row]));
+      expect([...byId.keys()].sort()).toEqual(
+        [lateFail.messageId, inFlight.messageId, refused.messageId].sort(),
+      );
+      expect(byId.get(lateFail.messageId)).toMatchObject({
+        state: "failed",
+        errorCode: "provider_failed",
+        contactPhone: lateFail.phone,
+        windowOpen: true,
+      });
+      expect(byId.get(inFlight.messageId)).toMatchObject({
+        state: "awaiting_confirmation",
+        errorCode: null,
+      });
+      expect(byId.get(refused.messageId)).toMatchObject({
+        state: "failed",
+        errorCode: "outside_service_window",
+        windowOpen: false,
+      });
+
+      // Admins only, own workspace only.
+      await json(call(memberC, "GET", stuckPath()), 403);
+      await json(call(ownerA, "GET", stuckPath()), 403);
+      const { sends: aSends } = await json<Sends>(
+        call(ownerA, "GET", `/api/organizations/${orgA}/whatsapp/stuck-sends`),
+        200,
+      );
+      expect(aSends.map((row) => row.messageId)).toContain(other.messageId);
+      expect(aSends.filter((row) => byId.has(row.messageId))).toHaveLength(0);
+
+      // Replay goes through the inbox retry endpoint; then it is not stuck.
+      await json(
+        call(
+          ownerC,
+          "POST",
+          `${inboxPath(orgC, lateFail.conversationId)}/messages/${lateFail.messageId}/retry`,
+        ),
+        200,
+      );
+      const after = await json<Sends>(call(ownerC, "GET", stuckPath()), 200);
+      expect(after.sends.map((row) => row.messageId)).not.toContain(
+        lateFail.messageId,
+      );
+    });
+
+    it("state mapping", () => {
+      expect(stuckAt("failed", "provider_failed", "done")).toBe("failed");
+      expect(stuckAt("failed", "delivery_unconfirmed", "failed")).toBe(
+        "unconfirmed",
+      );
+      expect(stuckAt("failed", "outside_service_window", null)).toBe("failed");
+      expect(stuckAt("pending", null, "sending")).toBe("awaiting_confirmation");
+      expect(stuckAt("pending", null, "queued", 2)).toBe("retrying");
+      expect(stuckAt("pending", null, "queued", 0)).toBe("queued");
+      expect(stuckAt("pending", null, null)).toBe("queued");
     });
   });
 

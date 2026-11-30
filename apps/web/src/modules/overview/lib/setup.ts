@@ -1,6 +1,6 @@
 /**
- * The "get your agent live" steps, derived from the overview's real setup
- * data. Pure, so the step rules are unit-tested.
+ * The "get your agent live" checklist, derived from the overview's real setup
+ * data (no stored progress). Pure, so the step rules are unit-tested.
  */
 
 export interface SetupData {
@@ -11,16 +11,20 @@ export interface SetupData {
   previewed: boolean;
   published: boolean;
   widgetSeenAt: string | null;
+  /** A live (non-test) WhatsApp number answered by the setup agent. */
+  whatsappConnected: boolean;
 }
 
-export type StepId = "create" | "preview" | "live";
+export type StepId = "create" | "knowledge" | "preview" | "live";
 
 /**
  * `done` drives the check mark; `state` picks the copy:
- * - create: todo (no agent) | needs-knowledge (no usable source) |
+ * - create: todo (no agent) | done
+ * - knowledge: todo (no agent yet) | needs-knowledge (no usable source) |
  *   processing (sources still being read) | done (a ready source)
  * - preview: todo | done (a playground conversation exists)
- * - live: todo (not published) | waiting (published, no widget visitor) | done
+ * - live: todo (not published) | waiting (published; no widget visitor and
+ *   no WhatsApp number yet) | done
  */
 export interface SetupStep {
   id: StepId;
@@ -31,11 +35,13 @@ export interface SetupStep {
 export function setupSteps(setup: SetupData): SetupStep[] {
   const hasAgent = setup.agentCount > 0;
   const hasKnowledge = setup.knowledge.ready > 0;
-  const live = setup.published && setup.widgetSeenAt !== null;
+  const reachable = setup.widgetSeenAt !== null || setup.whatsappConnected;
+  const live = setup.published && reachable;
   return [
+    { id: "create", done: hasAgent, state: hasAgent ? "done" : "todo" },
     {
-      id: "create",
-      done: hasAgent && hasKnowledge,
+      id: "knowledge",
+      done: hasKnowledge,
       state: !hasAgent
         ? "todo"
         : hasKnowledge
@@ -57,6 +63,6 @@ export function setupSteps(setup: SetupData): SetupStep[] {
   ];
 }
 
-/** The setup card shows until every step is done. */
+/** The checklist shows until every step is done, then disappears. */
 export const setupComplete = (steps: readonly SetupStep[]) =>
   steps.every((step) => step.done);

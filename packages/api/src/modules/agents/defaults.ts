@@ -1,6 +1,9 @@
 import * as z from "zod";
 
 import { getTranslation } from "@workspace/i18n/server";
+import { agentTemplateVariants } from "@workspace/shared/constants";
+
+import type { ComposedAgentTemplate } from "@workspace/shared/constants";
 
 export const agentLanguageSchema = z.enum(["ar", "en"]);
 export type AgentLanguage = z.infer<typeof agentLanguageSchema>;
@@ -38,10 +41,14 @@ export interface AgentLanguageFields {
   suggestedPrompts: string[] | null;
 }
 
-/** Every language's defaults, plus the legacy English ones from before #84. */
+/**
+ * Every language's defaults, plus the legacy English ones from before #84
+ * and the industry templates (#77) in each language.
+ */
 export interface AgentLanguageCatalog {
   defaults: Record<AgentLanguage, AgentLanguageDefaults>;
   legacy: { systemPrompt: string; refusalPhrase: string };
+  templates: Record<AgentLanguage, ComposedAgentTemplate>[];
 }
 
 export async function loadAgentLanguageCatalog(legacy: {
@@ -52,7 +59,7 @@ export async function loadAgentLanguageCatalog(legacy: {
     getAgentLanguageDefaults("ar"),
     getAgentLanguageDefaults("en"),
   ]);
-  return { defaults: { ar, en }, legacy };
+  return { defaults: { ar, en }, legacy, templates: agentTemplateVariants() };
 }
 
 const sameQuestions = (a: string[], b: string[]) =>
@@ -61,7 +68,8 @@ const sameQuestions = (a: string[], b: string[]) =>
 /**
  * What changes when an agent switches language: each field that is unset or
  * still holds a default of any language (including the legacy English one)
- * moves to the target language's default. Anything the owner wrote is kept,
+ * moves to the target language's default, and an untouched industry template
+ * moves to the same template in that language. Anything the owner wrote is kept,
  * including a deliberately empty list of suggested questions.
  */
 export function resolveLanguageSwitch(
@@ -72,8 +80,22 @@ export function resolveLanguageSwitch(
   const all = Object.values(catalog.defaults);
   const target = catalog.defaults[language];
   const patch: Partial<AgentLanguageDefaults> = {};
+  const questions = current.suggestedPrompts;
+  // An untouched template moves to the same template in the new language.
+  const templatePrompt = catalog.templates.find((variant) =>
+    Object.values(variant).some((v) => v.systemPrompt === current.systemPrompt),
+  );
+  const templateQuestions = questions
+    ? catalog.templates.find((variant) =>
+        Object.values(variant).some((v) =>
+          sameQuestions(v.suggestedPrompts, questions),
+        ),
+      )
+    : undefined;
 
-  if (
+  if (templatePrompt) {
+    patch.systemPrompt = templatePrompt[language].systemPrompt;
+  } else if (
     !current.systemPrompt ||
     current.systemPrompt === catalog.legacy.systemPrompt ||
     all.some((d) => d.systemPrompt === current.systemPrompt)
@@ -87,8 +109,9 @@ export function resolveLanguageSwitch(
   ) {
     patch.refusalPhrase = target.refusalPhrase;
   }
-  const questions = current.suggestedPrompts;
-  if (
+  if (templateQuestions) {
+    patch.suggestedPrompts = templateQuestions[language].suggestedPrompts;
+  } else if (
     questions === null ||
     all.some((d) => sameQuestions(d.suggestedPrompts, questions))
   ) {
@@ -113,6 +136,13 @@ export function detectAgentLanguage(
       current.refusalPhrase === d.refusalPhrase ||
       (current.suggestedPrompts &&
         sameQuestions(d.suggestedPrompts, current.suggestedPrompts))
+    ) {
+      return language;
+    }
+    if (
+      catalog.templates.some(
+        (variant) => variant[language].systemPrompt === current.systemPrompt,
+      )
     ) {
       return language;
     }

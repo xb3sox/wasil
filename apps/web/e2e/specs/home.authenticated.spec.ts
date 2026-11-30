@@ -35,7 +35,7 @@ test("a fresh workspace Home shows the setup steps, then tracks the agent", asyn
     await expect(
       setup.getByRole("heading", { name: "Get your agent live" }),
     ).toBeVisible();
-    await expect(setup).toContainText("0 of 3 done");
+    await expect(setup).toContainText("0 of 4 done");
     await expect(setup.locator('[data-step="create"]')).toHaveAttribute(
       "data-state",
       "todo",
@@ -54,7 +54,12 @@ test("a fresh workspace Home shows the setup steps, then tracks the agent", asyn
     expect(agent.status()).toBe(201);
 
     await page.reload();
+    await expect(setup).toContainText("1 of 4 done");
     await expect(setup.locator('[data-step="create"]')).toHaveAttribute(
+      "data-done",
+      "true",
+    );
+    await expect(setup.locator('[data-step="knowledge"]')).toHaveAttribute(
       "data-state",
       "needs-knowledge",
     );
@@ -126,6 +131,10 @@ test.describe("mobile (375px), Arabic", () => {
       await expect(
         page.getByRole("main").getByText(/إجمالي المحادثات 6/),
       ).toBeVisible();
+      // Nothing in the 7 days before: a delta without a made-up percent.
+      await expect(page.getByRole("main")).toContainText(
+        "لا شيء في الأيام الـ7 السابقة",
+      );
       // The lazy chart mounts on the client; in Arabic time runs right to
       // left, so the oldest day's tick sits to the right of today's.
       await expect(page.locator(".recharts-wrapper")).toBeVisible();

@@ -22,6 +22,7 @@ import { generateId } from "@workspace/shared/utils";
 
 import {
   createPostgresJobQueue,
+  isBillingReconcileEnabled,
   reapStaleIngestionJobs,
   runBillingReconcileLoop,
   runWhatsAppOutboxTick,
@@ -162,6 +163,7 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       maxRssMb: 512,
       signal: controller.signal,
       deps: mockOkDeps,
+      billingReconcile: null,
     });
     expect(loopResult.processedCount).toBe(1);
 
@@ -559,6 +561,7 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       signal: controller.signal,
       deps: stallDeps,
       whatsappDeps: recordingProvider(sent),
+      billingReconcile: null,
     });
     try {
       // Ingestion is stuck inside its job before the reply is queued.
@@ -586,6 +589,16 @@ const pass = (rateLimited = false) => ({
 });
 
 describe("billing reconciliation loop", () => {
+  it("is enabled only for the selected Moyasar provider with its key set", () => {
+    const key = { MOYASAR_SECRET_KEY: "sk_test_x" };
+    expect(isBillingReconcileEnabled("moyasar", key)).toBe(true);
+    expect(isBillingReconcileEnabled("moyasar", {})).toBe(false);
+    expect(
+      isBillingReconcileEnabled("moyasar", { MOYASAR_SECRET_KEY: "  " }),
+    ).toBe(false);
+    expect(isBillingReconcileEnabled("stripe", key)).toBe(false);
+  });
+
   it("is off when no reconciler is configured", async () => {
     expect(
       await runBillingReconcileLoop({

@@ -1,4 +1,4 @@
-# Relluma — Product Requirements Document (PRD)
+# Wasil — Product Requirements Document (PRD)
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -11,11 +11,11 @@
 
 ## 1. Executive Summary & Vision
 
-Relluma is an independently branded, staging-ready SaaS platform that enables businesses to create, ground, test, deploy, operate, and continuously improve customer-facing AI agents.
+Wasil is an independently branded, staging-ready SaaS platform that enables businesses to create, ground, test, deploy, operate, and continuously improve customer-facing AI agents.
 
-Unlike generic chatbots or brittle API wrappers, Relluma treats customer AI as a governed operational discipline. It bridges raw corporate knowledge (documents, web pages, Q&A) and business systems (APIs, customer support desks) with grounded AI execution, strict human-in-the-loop controls, live conversation supervision, and empirical evaluation metrics.
+Unlike generic chatbots or brittle API wrappers, Wasil treats customer AI as a governed operational discipline. It bridges raw corporate knowledge (documents, web pages, Q&A) and business systems (APIs, customer support desks) with grounded AI execution, strict human-in-the-loop controls, live conversation supervision, and empirical evaluation metrics.
 
-Relluma is built on the verified foundations of TurboStarter Core, natively leveraging its multi-tenant organization boundaries, authentication, authorization, multi-provider subscription billing, S3 storage, and accessible UI system.
+Wasil is built on the verified foundations of TurboStarter Core, natively leveraging its multi-tenant organization boundaries, authentication, authorization, multi-provider subscription billing, S3 storage, and accessible UI system.
 
 ---
 
@@ -29,7 +29,7 @@ Customer support and operations teams face critical challenges when adopting gen
 4. **Disjointed Escalation:** When an agent fails, the customer is dumped into an empty queue without context, forcing them to repeat themselves.
 5. **Governance & Isolation Deficits:** Enterprise teams cannot adopt tools lacking strict multi-tenant data isolation, verifiable audit logs, and compliance-ready data handling.
 
-Relluma solves these problems through governed grounding, automated citation validation, polite refusal protocols, bidirectional helpdesk escalation (Chatwoot), and continuous RAG evaluation loops.
+Wasil solves these problems through governed grounding, automated citation validation, polite refusal protocols, bidirectional helpdesk escalation (Chatwoot), and continuous RAG evaluation loops.
 
 ---
 

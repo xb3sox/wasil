@@ -35,16 +35,32 @@ import {
 } from "@workspace/ui-web/message-scroller";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
+import { pathsConfig } from "~/config/paths";
 import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 
+import { withDeadline } from "../../../../widget/src/deadline";
 import {
   createLatestGate,
   createWriteClock,
+  isAgentAllowedInFrame,
   sameMessageIds,
   toHostedHistory,
 } from "../lib/hosted-chat";
+import {
+  createPreChatStore,
+  preChatPayload,
+  preChatRefusalFromResponse,
+  publicPreChatFormSchema,
+  validatePreChat,
+} from "../lib/pre-chat";
+import { HostedPreChatForm } from "./hosted-pre-chat-form";
 
 import type { CitationSource, Csat, Handling } from "../lib/hosted-chat";
+import type {
+  PreChatErrors,
+  PreChatField,
+  PreChatValues,
+} from "../lib/pre-chat";
 import type { UIMessage } from "ai";
 import type { KeyboardEvent } from "react";
 
@@ -63,6 +79,7 @@ const hostedAgentResponseSchema = z.object({
       })
       .optional(),
     suggestedPrompts: z.array(z.string()).optional(),
+    preChatForm: publicPreChatFormSchema,
   }),
 });
 
@@ -75,6 +92,8 @@ const MAX_MESSAGE_CHARS = 4000;
 // land on an AI-handled conversation).
 const POLL_HANDOFF_MS = 4000;
 const POLL_IDLE_MS = 15_000;
+// Same deadline as the widget's history read.
+const HISTORY_READ_TIMEOUT_MS = 10_000;
 
 function resolvePrimaryColor(color?: string): string {
   return color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#2563eb";
@@ -93,9 +112,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const { t, i18n } = useTranslation("dashboard");
   // Server notices (a timed-out turn) follow this page's language.
   const locale = i18n.language;
-  const storageKey = `relluma:hosted:${agent.id}`;
-  const tokenStorageKey = `relluma:hosted:tok:${agent.id}`;
-  const visitorStorageKey = `relluma:hosted:vis:${agent.id}`;
+  const storageKey = `wasil:hosted:${agent.id}`;
+  const tokenStorageKey = `wasil:hosted:tok:${agent.id}`;
+  const visitorStorageKey = `wasil:hosted:vis:${agent.id}`;
   const accentColor = resolvePrimaryColor(agent.branding?.primaryColor);
 
   const [input, setInput] = useState("");
@@ -122,6 +141,27 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const [turnSources, setTurnSources] = useState<CitationSource[][]>([]);
   const [selectedCitation, setSelectedCitation] =
     useState<CitationSource | null>(null);
+  // Pre-chat form: the visitor's answers, sent with the first message of
+  // each new conversation (kept in memory only). The server's 422 carries
+  // the owner's current form, which then replaces the one loaded here.
+  const [serverFields, setServerFields] = useState<PreChatField[] | null>(null);
+  const preChatFields = serverFields ?? agent.preChatForm?.fields ?? [];
+  const [preChat, setPreChat] = useState<PreChatValues | null>(null);
+  // What the visitor typed last, so a reopened form is not blank.
+  const [preChatDraft, setPreChatDraft] = useState<PreChatValues>({});
+  // Read by the transport's fetch, so not React state.
+  const [preChatBox] = useState(createPreChatStore);
+  const [preChatErrors, setPreChatErrors] = useState<PreChatErrors>({});
+  // The server refused the first message for a form field: resend it once
+  // the form is filled again.
+  const [resendAfterForm, setResendAfterForm] = useState(false);
+  // A stored conversation is being restored: no form until that settles.
+  const [isRestoring, setIsRestoring] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      !!window.sessionStorage.getItem(storageKey) &&
+      !!window.sessionStorage.getItem(tokenStorageKey),
+  );
 
   const clearSession = useCallback(() => {
     setConversationId(null);
@@ -145,10 +185,18 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         token;
       const csatReadAt = csatClock.readStarted();
       const readId = historyGate.begin();
-      const res = await fetch(
-        `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(convId)}/messages`,
-        {
-          headers: { "X-Visitor-Token": sentToken },
+      // A stalled read must not stall polling: 10 s for headers and body.
+      const res = await withDeadline(
+        HISTORY_READ_TIMEOUT_MS,
+        async (signal) => {
+          const raw = await fetch(
+            `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(convId)}/messages`,
+            { headers: { "X-Visitor-Token": sentToken }, signal },
+          );
+          return new Response(await raw.text(), {
+            status: raw.status,
+            headers: raw.headers,
+          });
         },
       );
       if (res.status === 401 || res.status === 404) {
@@ -251,6 +299,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
               conversationId: currentConvId ?? undefined,
               visitorId: getOrCreateVisitorId(visitorStorageKey),
               channel: "hosted",
+              // Pre-chat answers until the server confirms them (a failed
+              // save is retried on the next turn).
+              visitor: preChatBox.toSend() ?? undefined,
             }),
           };
         } catch {
@@ -259,9 +310,29 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       }
 
       const res = await fetch(url, nextInit);
+      if (res.status === 422) {
+        const refused = preChatRefusalFromResponse(
+          await res
+            .clone()
+            .json()
+            .catch(() => null),
+        );
+        if (refused) {
+          setServerFields(refused.fields);
+          preChatBox.set(null);
+          setPreChat(null);
+          setPreChatErrors(refused.errors);
+          setResendAfterForm(true);
+          return res;
+        }
+      }
+      if (res.headers.get("X-Pre-Chat-Stored") === "true") {
+        preChatBox.markStored();
+      }
       if (res.status === 401 && currentConvId) {
         // Expired or pre-rotation token: start a new conversation once.
         clearSession();
+        preChatBox.resend();
         return customFetch(url, init);
       }
       const headerConvId = res.headers.get("X-Conversation-Id");
@@ -300,6 +371,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     tokenStorageKey,
     visitorStorageKey,
     locale,
+    preChatBox,
   ]);
 
   const { messages, setMessages, sendMessage, status, error, regenerate } =
@@ -315,7 +387,10 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
             ? window.sessionStorage.getItem(tokenStorageKey)
             : null;
         if (activeConvId && activeToken) {
-          const hydrated = await fetchHistory(activeConvId, activeToken);
+          // A failed read keeps what is shown; the next poll restores it.
+          const hydrated = await fetchHistory(activeConvId, activeToken).catch(
+            () => [],
+          );
           if (hydrated.length > 0) {
             setMessages(hydrated);
           }
@@ -331,14 +406,22 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
 
     let cancelled = false;
     async function hydrate(convId: string, token: string) {
-      const hydrated = await fetchHistory(convId, token);
+      let hydrated: UIMessage[] | null = null;
+      try {
+        hydrated = await fetchHistory(convId, token);
+      } catch {
+        // Slow or offline: keep the stored conversation so polling restores
+        // it later.
+      } finally {
+        if (!cancelled) setIsRestoring(false);
+      }
       if (cancelled) return;
-      if (hydrated.length > 0) {
+      if (hydrated === null || hydrated.length > 0) {
         setConversationId(convId);
         setVisitorToken(
           window.sessionStorage.getItem(tokenStorageKey) ?? token,
         );
-        setMessages(hydrated);
+        if (hydrated) setMessages(hydrated);
       }
     }
     void hydrate(savedConv, savedToken);
@@ -516,6 +599,24 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   };
 
   const prompts = agent.suggestedPrompts ?? [];
+  const needsPreChat =
+    preChatFields.length > 0 && !preChat && !conversationId && !isRestoring;
+
+  const submitPreChat = (values: PreChatValues): PreChatErrors | null => {
+    setPreChatDraft(values);
+    const errors = validatePreChat(preChatFields, values);
+    if (Object.keys(errors).length > 0) return errors;
+    const payload = preChatPayload(preChatFields, values);
+    preChatBox.set(payload);
+    setPreChat(payload);
+    setPreChatErrors({});
+    if (resendAfterForm) {
+      setResendAfterForm(false);
+      // The refused first message is still the last one: send it again.
+      void regenerate();
+    }
+    return null;
+  };
 
   return (
     <div className="mx-auto flex h-[calc(100svh-4rem)] w-full max-w-3xl flex-col gap-4">
@@ -584,7 +685,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         </div>
       )}
 
-      {error && (
+      {error && !resendAfterForm && (
         <div
           role="alert"
           className="border-destructive/50 bg-destructive/10 text-destructive flex items-center justify-between rounded-lg border px-4 py-2 text-sm"
@@ -596,213 +697,240 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         </div>
       )}
 
-      <MessageScrollerProvider autoScroll>
-        <MessageScroller>
-          <MessageScrollerViewport>
-            <MessageScrollerContent className="gap-4 py-2">
-              {messagesToDisplay.length === 0 && !isLoading ? (
-                <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-4 py-12 text-center text-sm">
-                  <Icons.MessageCircle className="size-8 opacity-60" />
-                  <p>{t("agents.hostedEmpty")}</p>
-                  {prompts.length > 0 ? (
-                    <div className="flex flex-wrap justify-center gap-2">
-                      {prompts.map((promptText) => (
-                        <Button
-                          key={promptText}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => submit(promptText)}
-                        >
-                          {promptText}
-                        </Button>
-                      ))}
+      {needsPreChat ? (
+        <HostedPreChatForm
+          fields={preChatFields}
+          initial={preChatDraft}
+          serverErrors={preChatErrors}
+          privacyHref={`/${locale}${pathsConfig.marketing.legal("privacy-policy")}`}
+          onSubmit={submitPreChat}
+        />
+      ) : (
+        <>
+          <MessageScrollerProvider autoScroll>
+            <MessageScroller>
+              <MessageScrollerViewport>
+                <MessageScrollerContent className="gap-4 py-2">
+                  {messagesToDisplay.length === 0 && !isLoading ? (
+                    <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-4 py-12 text-center text-sm">
+                      <Icons.MessageCircle className="size-8 opacity-60" />
+                      <p>{t("agents.hostedEmpty")}</p>
+                      {prompts.length > 0 ? (
+                        <div className="flex flex-wrap justify-center gap-2">
+                          {prompts.map((promptText) => (
+                            <Button
+                              key={promptText}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => submit(promptText)}
+                            >
+                              {promptText}
+                            </Button>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
-                  ) : null}
-                </div>
-              ) : (
-                messagesToDisplay.map((msg, msgIdx) => {
-                  const isUser = msg.role === "user";
-                  const isHuman = humanIds.has(msg.id);
-                  const assistantTurnIndex = isUser
-                    ? -1
-                    : messagesToDisplay
-                        .slice(0, msgIdx + 1)
-                        .filter((m) => m.role !== "user").length - 1;
-                  const msgSources =
-                    assistantTurnIndex >= 0
-                      ? (turnSources[assistantTurnIndex] ?? [])
-                      : [];
-                  const text = msg.parts
-                    .filter((part) => part.type === "text")
-                    .map((part) => part.text)
-                    .join("");
+                  ) : (
+                    messagesToDisplay.map((msg, msgIdx) => {
+                      const isUser = msg.role === "user";
+                      const isHuman = humanIds.has(msg.id);
+                      const assistantTurnIndex = isUser
+                        ? -1
+                        : messagesToDisplay
+                            .slice(0, msgIdx + 1)
+                            .filter((m) => m.role !== "user").length - 1;
+                      const msgSources =
+                        assistantTurnIndex >= 0
+                          ? (turnSources[assistantTurnIndex] ?? [])
+                          : [];
+                      const text = msg.parts
+                        .filter((part) => part.type === "text")
+                        .map((part) => part.text)
+                        .join("");
 
-                  return (
-                    <MessageScrollerItem
-                      key={msg.id}
-                      messageId={msg.id}
-                      scrollAnchor={isUser}
-                    >
-                      <Message align={isUser ? "end" : "start"}>
-                        <MessageContent>
-                          {isHuman ? (
-                            <span className="text-muted-foreground text-xs font-medium">
-                              {t("agents.hostedTeamMember")}
-                            </span>
-                          ) : null}
-                          <Bubble
-                            variant={
-                              isUser ? "muted" : isHuman ? "outline" : "ghost"
-                            }
-                          >
-                            <BubbleContent>
-                              {isUser ? (
-                                text
-                              ) : (
-                                <SafeMarkdown streaming>{text}</SafeMarkdown>
+                      return (
+                        <MessageScrollerItem
+                          key={msg.id}
+                          messageId={msg.id}
+                          scrollAnchor={isUser}
+                        >
+                          <Message align={isUser ? "end" : "start"}>
+                            <MessageContent>
+                              {isHuman ? (
+                                <span className="text-muted-foreground text-xs font-medium">
+                                  {t("agents.hostedTeamMember")}
+                                </span>
+                              ) : null}
+                              <Bubble
+                                variant={
+                                  isUser
+                                    ? "muted"
+                                    : isHuman
+                                      ? "outline"
+                                      : "ghost"
+                                }
+                              >
+                                <BubbleContent>
+                                  {isUser ? (
+                                    text
+                                  ) : (
+                                    <SafeMarkdown streaming>
+                                      {text}
+                                    </SafeMarkdown>
+                                  )}
+                                </BubbleContent>
+                              </Bubble>
+                              {!isUser && msgSources.length > 0 && (
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                  {msgSources.map((src) => (
+                                    <Button
+                                      key={src.id}
+                                      type="button"
+                                      size="sm"
+                                      aria-pressed={
+                                        selectedCitation?.id === src.id
+                                      }
+                                      variant={
+                                        selectedCitation?.id === src.id
+                                          ? "default"
+                                          : "outline"
+                                      }
+                                      onClick={() => setSelectedCitation(src)}
+                                    >
+                                      {`[${src.citationIndex}] ${src.sourceName ?? ""}`}
+                                      {src.pageNumber ? (
+                                        <Badge
+                                          variant="secondary"
+                                          className="ms-1"
+                                        >
+                                          {`p.${src.pageNumber}`}
+                                        </Badge>
+                                      ) : null}
+                                    </Button>
+                                  ))}
+                                </div>
                               )}
-                            </BubbleContent>
-                          </Bubble>
-                          {!isUser && msgSources.length > 0 && (
-                            <div className="mt-2 flex flex-wrap gap-2">
-                              {msgSources.map((src) => (
-                                <Button
-                                  key={src.id}
-                                  type="button"
-                                  size="sm"
-                                  aria-pressed={selectedCitation?.id === src.id}
-                                  variant={
-                                    selectedCitation?.id === src.id
-                                      ? "default"
-                                      : "outline"
-                                  }
-                                  onClick={() => setSelectedCitation(src)}
-                                >
-                                  {`[${src.citationIndex}] ${src.sourceName ?? ""}`}
-                                  {src.pageNumber ? (
-                                    <Badge variant="secondary" className="ms-1">
-                                      {`p.${src.pageNumber}`}
-                                    </Badge>
-                                  ) : null}
-                                </Button>
-                              ))}
-                            </div>
-                          )}
-                        </MessageContent>
-                      </Message>
-                    </MessageScrollerItem>
-                  );
-                })
-              )}
-            </MessageScrollerContent>
-          </MessageScrollerViewport>
-          <MessageScrollerButton />
-        </MessageScroller>
-      </MessageScrollerProvider>
+                            </MessageContent>
+                          </Message>
+                        </MessageScrollerItem>
+                      );
+                    })
+                  )}
+                </MessageScrollerContent>
+              </MessageScrollerViewport>
+              <MessageScrollerButton />
+            </MessageScroller>
+          </MessageScrollerProvider>
 
-      {handling === "resolved" && conversationId ? (
-        <div
-          role="group"
-          aria-labelledby="hosted-csat-label"
-          aria-busy={isRating}
-          className="flex flex-wrap items-center gap-2 rounded-lg border px-4 py-3"
-        >
-          <p
-            id="hosted-csat-label"
-            aria-live="polite"
-            className="basis-full text-sm"
-          >
-            {csat ? t("agents.hostedCsatThanks") : t("agents.hostedCsatAsk")}
-          </p>
-          {(["up", "down"] as const).map((rating) => {
-            const ThumbIcon =
-              rating === "up" ? Icons.ThumbsUp : Icons.ThumbsDown;
-            return (
-              <Button
-                key={rating}
-                type="button"
-                size="sm"
-                variant={csat === rating ? "default" : "outline"}
-                aria-pressed={csat === rating}
-                onClick={() => void handleCsat(rating)}
+          {handling === "resolved" && conversationId ? (
+            <div
+              role="group"
+              aria-labelledby="hosted-csat-label"
+              aria-busy={isRating}
+              className="flex flex-wrap items-center gap-2 rounded-lg border px-4 py-3"
+            >
+              <p
+                id="hosted-csat-label"
+                aria-live="polite"
+                className="basis-full text-sm"
               >
-                <ThumbIcon className="me-1.5 size-4" />
-                {rating === "up"
-                  ? t("agents.hostedCsatUp")
-                  : t("agents.hostedCsatDown")}
-              </Button>
-            );
-          })}
-          {csatError ? (
-            <p role="alert" className="text-destructive basis-full text-xs">
-              {t("agents.hostedCsatError")}
+                {csat
+                  ? t("agents.hostedCsatThanks")
+                  : t("agents.hostedCsatAsk")}
+              </p>
+              {(["up", "down"] as const).map((rating) => {
+                const ThumbIcon =
+                  rating === "up" ? Icons.ThumbsUp : Icons.ThumbsDown;
+                return (
+                  <Button
+                    key={rating}
+                    type="button"
+                    size="sm"
+                    variant={csat === rating ? "default" : "outline"}
+                    aria-pressed={csat === rating}
+                    onClick={() => void handleCsat(rating)}
+                  >
+                    <ThumbIcon className="me-1.5 size-4" />
+                    {rating === "up"
+                      ? t("agents.hostedCsatUp")
+                      : t("agents.hostedCsatDown")}
+                  </Button>
+                );
+              })}
+              {csatError ? (
+                <p role="alert" className="text-destructive basis-full text-xs">
+                  {t("agents.hostedCsatError")}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {selectedCitation && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between py-3">
+                <CardTitle className="text-sm font-medium">
+                  {selectedCitation.sourceName
+                    ? `${t("agents.citationsHeading")} — ${selectedCitation.sourceName}`
+                    : t("agents.citationsHeading")}
+                </CardTitle>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t("agents.citationsHeading")}
+                  onClick={() => setSelectedCitation(null)}
+                >
+                  <Icons.X className="size-4" />
+                </Button>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2 pb-3">
+                <blockquote className="bg-muted text-muted-foreground rounded border-s-2 p-2 text-xs">
+                  {selectedCitation.quotedContent}
+                </blockquote>
+              </CardContent>
+            </Card>
+          )}
+
+          <InputGroup>
+            <InputGroupTextarea
+              aria-label={t("agents.hostedMessageLabel")}
+              placeholder={t("agents.hostedMessagePlaceholder")}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              aria-invalid={isOverLimit || undefined}
+              aria-describedby={
+                isOverLimit ? "hosted-message-limit" : undefined
+              }
+            />
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                aria-label={t("agents.sendMessage")}
+                variant="default"
+                size="icon-sm"
+                disabled={!input.trim() || isLoading || isOverLimit}
+                onClick={() => submit(input)}
+              >
+                <Icons.SendHorizontal className="size-4" />
+              </InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
+          {isOverLimit ? (
+            <p
+              id="hosted-message-limit"
+              role="alert"
+              className="text-destructive text-xs"
+            >
+              {t("agents.hostedMessageTooLong", { max: MAX_MESSAGE_CHARS })}
             </p>
           ) : null}
-        </div>
-      ) : null}
-
-      {selectedCitation && (
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between py-3">
-            <CardTitle className="text-sm font-medium">
-              {selectedCitation.sourceName
-                ? `${t("agents.citationsHeading")} — ${selectedCitation.sourceName}`
-                : t("agents.citationsHeading")}
-            </CardTitle>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t("agents.citationsHeading")}
-              onClick={() => setSelectedCitation(null)}
-            >
-              <Icons.X className="size-4" />
-            </Button>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2 pb-3">
-            <blockquote className="bg-muted text-muted-foreground rounded border-s-2 p-2 text-xs">
-              {selectedCitation.quotedContent}
-            </blockquote>
-          </CardContent>
-        </Card>
+        </>
       )}
-
-      <InputGroup>
-        <InputGroupTextarea
-          aria-label={t("agents.hostedMessageLabel")}
-          placeholder={t("agents.hostedMessagePlaceholder")}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={handleKeyDown}
-          aria-invalid={isOverLimit || undefined}
-          aria-describedby={isOverLimit ? "hosted-message-limit" : undefined}
-        />
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton
-            aria-label={t("agents.sendMessage")}
-            variant="default"
-            size="icon-sm"
-            disabled={!input.trim() || isLoading || isOverLimit}
-            onClick={() => submit(input)}
-          >
-            <Icons.SendHorizontal className="size-4" />
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
-      {isOverLimit ? (
-        <p
-          id="hosted-message-limit"
-          role="alert"
-          className="text-destructive text-xs"
-        >
-          {t("agents.hostedMessageTooLong", { max: MAX_MESSAGE_CHARS })}
-        </p>
-      ) : null}
 
       {agent.branding?.showPoweredBy !== false ? (
         <p className="text-muted-foreground text-center text-xs">
-          {t("agents.poweredByRelluma")}
+          {t("agents.poweredByWasil")}
         </p>
       ) : null}
     </div>
@@ -812,9 +940,15 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
 export function HostedChatView({
   slug,
   workspaceSlug,
+  frameAgentId,
 }: {
   slug: string;
   workspaceSlug?: string;
+  /**
+   * The agent whose allowed domains the page's `frame-ancestors` lists (set
+   * by the proxy). Any other agent the slug resolves to now is not shown.
+   */
+  frameAgentId?: string;
 }) {
   const { t } = useTranslation("dashboard");
   const [agent, setAgent] = useState<HostedAgent | null>(null);
@@ -836,7 +970,10 @@ export function HostedChatView({
           return;
         }
         const parsed = hostedAgentResponseSchema.safeParse(await res.json());
-        if (!parsed.success) {
+        if (
+          !parsed.success ||
+          !isAgentAllowedInFrame(frameAgentId, parsed.data.agent.id)
+        ) {
           if (!cancelled) setNotFoundState(true);
           return;
         }
@@ -852,7 +989,7 @@ export function HostedChatView({
     return () => {
       cancelled = true;
     };
-  }, [slug, workspaceSlug]);
+  }, [slug, workspaceSlug, frameAgentId]);
 
   if (isLoading) {
     return <Skeleton className="mx-auto h-[80svh] w-full max-w-3xl" />;

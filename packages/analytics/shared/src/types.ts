@@ -18,6 +18,8 @@ export interface AnalyticsProviderClientStrategy {
   }: {
     children: ReactNode;
     enabled?: boolean;
+    /** The page's CSP nonce, for providers that render a <script> tag. */
+    nonce?: string;
   }) => ReactNode;
   track: TrackFunction;
   identify: IdentifyFunction;

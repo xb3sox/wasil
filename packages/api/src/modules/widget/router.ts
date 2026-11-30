@@ -41,6 +41,12 @@ import {
   verifyVisitorToken,
 } from "../chat/service";
 import {
+  checkPreChatSubmission,
+  preChatSubmissionSchema,
+  publicPreChatForm,
+  savePreChatDetails,
+} from "./pre-chat";
+import {
   serializePublicAttachment,
   serializePublicConversationRead,
   serializePublicLead,
@@ -80,6 +86,9 @@ const widgetChatStreamSchema = z.object({
   attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
   /** The page's UI language (the locale cookie may be another tab's). */
   locale: z.enum(["ar", "en"]).optional().catch(undefined),
+  // Pre-chat form answers: checked when this turn starts a conversation,
+  // stored then (or on a later turn if that save failed).
+  visitor: preChatSubmissionSchema,
 });
 
 const widgetEscalateSchema = z.object({
@@ -364,6 +373,8 @@ function serializePublicAgent(found: typeof agent.$inferSelect) {
       showPoweredBy: true,
     },
     suggestedPrompts: found.suggestedPrompts ?? [],
+    // Only the enabled fields (null when the form is off).
+    preChatForm: publicPreChatForm(found.preChatForm),
     businessHoursStatus: evaluateBusinessHours(found.businessHours),
   };
 }
@@ -393,6 +404,7 @@ export const widgetRouter = new Hono()
         "X-RateLimit-Remaining",
         "X-RateLimit-Reset",
         "X-Spend-Cap-Exceeded",
+        "X-Pre-Chat-Stored",
       ],
       maxAge: 3600,
       credentials: false,
@@ -575,6 +587,24 @@ export const widgetRouter = new Hono()
         sessionKey: verifiedSessionKey,
       });
       const rateLimitHeaders = mergeRateLimitHeaders(ipHeaders, sessionHeaders);
+      // Pre-chat answers, checked against the owner's current form. A new
+      // conversation with a problem: 422 before anything is stored, carrying
+      // the current form so the client shows exactly that. A later turn (a
+      // retry for a save that failed) is never refused; problems store nothing.
+      const check = checkPreChatSubmission(found.preChatForm, body.visitor);
+      const hasErrors = Object.keys(check.errors).length > 0;
+      if (hasErrors && !body.conversationId) {
+        return c.json(
+          {
+            code: "widget.prechat_invalid",
+            message: "The pre-chat form needs attention",
+            form: check.form,
+            errors: check.errors,
+          },
+          422,
+        );
+      }
+      const preChat = hasErrors ? null : check.details;
 
       let visitorMessageId: string | undefined;
       const turnResponse = await executeGroundedChatTurn({
@@ -601,6 +631,18 @@ export const widgetRouter = new Hono()
         response.headers.set(header, value);
       }
       reissueVisitorTokenHeader(response, found);
+      const turnConversationId = response.headers.get("X-Conversation-Id");
+      if (preChat && turnConversationId) {
+        const stored = await savePreChatDetails({
+          workspaceId: found.workspaceId,
+          agentId: found.id,
+          conversationId: turnConversationId,
+          details: preChat,
+          onlyIfNoLead: !!body.conversationId,
+        });
+        // Clients stop sending their answers once this is set.
+        if (stored) response.headers.set("X-Pre-Chat-Stored", "true");
+      }
       // Lets the widget tell whether this exact turn was stored and answered
       // when the stream breaks (no text matching across tabs).
       if (visitorMessageId) {

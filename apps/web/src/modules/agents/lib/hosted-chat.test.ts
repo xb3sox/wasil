@@ -4,6 +4,7 @@ import {
   createLatestGate,
   createWriteClock,
   handlingOf,
+  isAgentAllowedInFrame,
   sameMessageIds,
   toHostedHistory,
 } from "./hosted-chat";
@@ -83,5 +84,17 @@ describe("hosted chat history", () => {
     expect(sameMessageIds(a, [...a])).toBe(true);
     expect(sameMessageIds(a, a.slice(1))).toBe(false);
     expect(sameMessageIds(a, [...a].reverse())).toBe(false);
+  });
+});
+
+describe("isAgentAllowedInFrame", () => {
+  it("shows only the agent the framing policy was built for", () => {
+    expect(isAgentAllowedInFrame("agent-1", "agent-1")).toBe(true);
+    // The slug was reassigned between the page load and the agent fetch.
+    expect(isAgentAllowedInFrame("agent-1", "agent-2")).toBe(false);
+  });
+
+  it("shows any agent when only the app may frame the page", () => {
+    expect(isAgentAllowedInFrame(undefined, "agent-2")).toBe(true);
   });
 });

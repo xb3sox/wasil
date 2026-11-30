@@ -146,10 +146,10 @@ describe("session storage", () => {
 
   it("clears malformed or future-dated entries", () => {
     const store = memoryStore();
-    store.setItem("relluma_session_agt", "{not json");
+    store.setItem("wasil_session_agt", "{not json");
     expect(readSession(store, "agt", now)).toBeNull();
     store.setItem(
-      "relluma_session_agt",
+      "wasil_session_agt",
       JSON.stringify({ conversationId: "c", token: "t", savedAt: now + 5 }),
     );
     expect(readSession(store, "agt", now)).toBeNull();
@@ -158,11 +158,11 @@ describe("session storage", () => {
 
   it("migrates the pre-v2 two-key format", () => {
     const store = memoryStore();
-    store.setItem("relluma_conv_agt", "c9");
-    store.setItem("relluma_tok_agt", "vis_1:sig");
+    store.setItem("wasil_conv_agt", "c9");
+    store.setItem("wasil_tok_agt", "vis_1:sig");
     expect(readSession(store, "agt", now)?.conversationId).toBe("c9");
-    expect(store.data.has("relluma_conv_agt")).toBe(false);
-    expect(store.data.has("relluma_session_agt")).toBe(true);
+    expect(store.data.has("wasil_conv_agt")).toBe(false);
+    expect(store.data.has("wasil_session_agt")).toBe(true);
   });
 
   it("clears on server rejection and survives blocked storage", () => {

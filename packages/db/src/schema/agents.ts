@@ -43,6 +43,17 @@ export interface AgentBusinessHours {
   outOfHoursMessage?: string;
 }
 
+export type PreChatFieldKey = "name" | "email" | "phone";
+
+/**
+ * Pre-chat form (issue #56): details asked before the first message. Null
+ * or `enabled: false` means no form; only enabled fields are collected.
+ */
+export interface AgentPreChatForm {
+  enabled: boolean;
+  fields: Record<PreChatFieldKey, { enabled: boolean; required: boolean }>;
+}
+
 export const agentStatusEnum = pgEnum("agent_status", [
   "draft",
   "active",
@@ -72,6 +83,7 @@ export const agent = pgTable(
     suggestedPrompts: jsonb().$type<string[]>(),
     businessHours: jsonb().$type<AgentBusinessHours>(),
     promptVariables: jsonb().$type<Record<string, string>>(),
+    preChatForm: jsonb().$type<AgentPreChatForm>(),
     visionEnabled: boolean().notNull().default(false),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()

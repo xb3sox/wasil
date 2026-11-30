@@ -22,11 +22,11 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/ui-web/dropdown-menu";
 import { Icons } from "@workspace/ui-web/icons";
-import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
 
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
+import { TypedConfirmDialog } from "~/modules/common/typed-confirm/typed-confirm-dialog";
 import { organization } from "~/modules/organization/lib/api";
 
 import { useActiveOrganization } from "../../hooks/use-active-organization";
@@ -70,7 +70,7 @@ const Actions = ({ member }: { member: Member }) => {
 
   const { data: session } = authClient.useSession();
   const { refetch } = authClient.useListOrganizations();
-  const { activeMember } = useActiveOrganization();
+  const { activeMember, activeOrganization } = useActiveOrganization();
 
   const me = member.userId === session?.user.id;
 
@@ -106,6 +106,8 @@ const Actions = ({ member }: { member: Member }) => {
     ) &&
     (!me || member.role !== MemberRole.OWNER || canLeave?.allowed);
 
+  const [confirm, setConfirm] = useState<"remove" | "leave" | null>(null);
+
   const removeMember = useMutation({
     ...organization.mutations.members.remove,
     onSuccess: async () => {
@@ -114,6 +116,7 @@ const Actions = ({ member }: { member: Member }) => {
           id: member.organizationId,
         }),
       );
+      setConfirm(null);
       toast.add({ title: t("members.remove.success"), type: "success" });
     },
   });
@@ -132,54 +135,16 @@ const Actions = ({ member }: { member: Member }) => {
       ? [<UpdateMemberRole.Trigger key={`update-role-${member.id}`} />]
       : null,
     [
-      hasDeletePermission
-        ? me
-          ? (() => {
-              const isPending =
-                leaveOrganization.isPending &&
-                leaveOrganization.variables.organizationId ===
-                  member.organizationId;
-
-              return (
-                <DropdownMenuItem
-                  variant="destructive"
-                  onClick={() =>
-                    leaveOrganization.mutate({
-                      organizationId: member.organizationId,
-                    })
-                  }
-                  disabled={isPending}
-                  key={`leave-${member.id}`}
-                >
-                  {t("common:leave")}
-                  {isPending && <Spinner className="ms-auto text-current" />}
-                </DropdownMenuItem>
-              );
-            })()
-          : (() => {
-              const isPending =
-                removeMember.isPending &&
-                removeMember.variables.memberIdOrEmail === member.id &&
-                removeMember.variables.organizationId === member.organizationId;
-
-              return (
-                <DropdownMenuItem
-                  variant="destructive"
-                  onClick={() =>
-                    removeMember.mutate({
-                      memberIdOrEmail: member.id,
-                      organizationId: member.organizationId,
-                    })
-                  }
-                  disabled={isPending}
-                  key={`remove-${member.id}`}
-                >
-                  {t("common:remove")}
-                  {isPending && <Spinner className="ms-auto text-current" />}
-                </DropdownMenuItem>
-              );
-            })()
-        : null,
+      hasDeletePermission ? (
+        <DropdownMenuItem
+          variant="destructive"
+          closeOnClick={false}
+          onClick={() => setConfirm(me ? "leave" : "remove")}
+          key={`${me ? "leave" : "remove"}-${member.id}`}
+        >
+          {me ? t("common:leave") : t("common:remove")}
+        </DropdownMenuItem>
+      ) : null,
     ],
   ].filter((group) => group?.filter(Boolean).length);
 
@@ -203,6 +168,40 @@ const Actions = ({ member }: { member: Member }) => {
       </DropdownMenu>
 
       <UpdateMemberRole.Modal />
+
+      {hasDeletePermission && me ? (
+        <TypedConfirmDialog
+          open={confirm === "leave"}
+          onOpenChange={(open) => setConfirm(open ? "leave" : null)}
+          title={t("leave.title")}
+          description={t("leave.disclaimer")}
+          phrase={activeOrganization?.name ?? ""}
+          confirmLabel={t("common:leave")}
+          pending={leaveOrganization.isPending}
+          onConfirm={() =>
+            leaveOrganization.mutate({ organizationId: member.organizationId })
+          }
+        />
+      ) : null}
+      {hasDeletePermission && !me ? (
+        <TypedConfirmDialog
+          open={confirm === "remove"}
+          onOpenChange={(open) => setConfirm(open ? "remove" : null)}
+          title={t("members.remove.title", { name: member.user.name })}
+          description={t("members.remove.description", {
+            name: member.user.name,
+          })}
+          phrase={member.user.email}
+          confirmLabel={t("common:remove")}
+          pending={removeMember.isPending}
+          onConfirm={() =>
+            removeMember.mutate({
+              memberIdOrEmail: member.id,
+              organizationId: member.organizationId,
+            })
+          }
+        />
+      ) : null}
     </>
   );
 };

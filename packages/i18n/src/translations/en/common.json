@@ -58,6 +58,7 @@
     }
   },
   "home": "Home",
+  "analytics": "Analytics",
   "inbox": "Inbox",
   "inboxWaiting_one": "Inbox, {{formatted}} waiting",
   "inboxWaiting_other": "Inbox, {{formatted}} waiting",
@@ -296,5 +297,13 @@
     "email": {
       "subject": "An update on your appointment"
     }
-  }
+  },
+  "workspace": "Workspace",
+  "team": "Team",
+  "typedConfirm": {
+    "label": "To confirm, type",
+    "hint": "The button unlocks once the text matches exactly. This cannot be undone.",
+    "fallback": "confirm"
+  },
+  "settingsNavHint": "Choosing a section opens it."
 }

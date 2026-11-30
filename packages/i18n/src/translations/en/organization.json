@@ -99,7 +99,9 @@
       }
     },
     "remove": {
-      "success": "Member removed successfully!"
+      "success": "Member removed successfully!",
+      "title": "Remove {{name}}",
+      "description": "{{name}} loses access to this workspace right away. To bring them back, you will need to invite them again."
     }
   },
   "name": {
