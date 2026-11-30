@@ -72,7 +72,8 @@ export function TemplateComposer({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    // Capped so the thread stays readable on a phone.
+    <div className="-m-1 flex max-h-[40dvh] flex-col gap-3 overflow-y-auto p-1">
       <p
         role="status"
         className="bg-warning/10 border-warning/50 flex items-start gap-2 rounded-md border p-2 text-sm"
