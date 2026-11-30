@@ -3,7 +3,6 @@ import { createMiddleware } from "hono/factory";
 import * as z from "zod";
 
 import { Permissions, User } from "@workspace/auth";
-import * as mobile from "@workspace/billing-mobile/server";
 import {
   checkoutSchema,
   getBillingPortalSchema,
@@ -196,5 +195,4 @@ export const billingRouter = new Hono()
   )
   .post(`/webhook/${web.provider}`, (c) =>
     web.webhookHandler(c.req.raw, { onPaymentEvent }),
-  )
-  .post(`/webhook/${mobile.provider}`, (c) => mobile.webhookHandler(c.req.raw));
+  );

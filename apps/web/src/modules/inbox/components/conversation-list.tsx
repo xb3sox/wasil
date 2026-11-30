@@ -1,12 +1,19 @@
 "use client";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 import { Input } from "@workspace/ui-web/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui-web/select";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
@@ -14,6 +21,8 @@ import { pathsConfig } from "~/config/paths";
 import { inbox } from "../lib/api";
 import { INBOX_VIEWS } from "../lib/state";
 import { ConversationRow } from "./conversation-row";
+import { LabelChip } from "./label-chip";
+import { ManageLabelsDialog } from "./manage-labels-dialog";
 import { Notice } from "./notice";
 
 import type { InboxView } from "../lib/state";
@@ -42,24 +51,45 @@ function onListKeyDown(event: React.KeyboardEvent<HTMLUListElement>) {
   next.focus();
 }
 
+const ALL_LABELS = "all";
+
 export function ConversationList({
   organizationId,
   organizationSlug,
   selectedId,
+  canManage,
+  onOpenHelp,
 }: {
   organizationId: string;
   organizationSlug: string;
   selectedId: string | undefined;
+  canManage: boolean;
+  onOpenHelp: () => void;
 }) {
   const { t } = useTranslation("dashboard");
   const [view, setView] = useState<InboxView>("open");
   const [searchInput, setSearchInput] = useState("");
   const typed = searchInput.trim();
   const search = useDebouncedValue(typed, SEARCH_DEBOUNCE_MS);
+  const [labelId, setLabelId] = useState(ALL_LABELS);
+  const [manageOpen, setManageOpen] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
 
+  const labelsQuery = useQuery(inbox.queries.labels(organizationId));
+  const labels = labelsQuery.data?.labels ?? [];
+  // A deleted label must not keep filtering the list to nothing.
+  const activeLabelId =
+    labelId !== ALL_LABELS && labels.some((label) => label.id === labelId)
+      ? labelId
+      : undefined;
+
   const query = useInfiniteQuery(
-    inbox.queries.conversations({ organizationId, view, search }),
+    inbox.queries.conversations({
+      organizationId,
+      view,
+      search,
+      labelId: activeLabelId,
+    }),
   );
 
   const rows = useMemo(
@@ -86,20 +116,32 @@ export function ConversationList({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-3 border-b p-3">
-        <div className="relative">
-          <Icons.Search
-            aria-hidden
-            className="text-muted-foreground pointer-events-none absolute inset-y-0 start-3 my-auto size-4"
-          />
-          <Input
-            type="search"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder={t("inbox.searchPlaceholder")}
-            aria-label={t("inbox.searchLabel")}
-            className="ps-9"
-            maxLength={120}
-          />
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Icons.Search
+              aria-hidden
+              className="text-muted-foreground pointer-events-none absolute inset-y-0 start-3 my-auto size-4"
+            />
+            <Input
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder={t("inbox.searchPlaceholder")}
+              aria-label={t("inbox.searchLabel")}
+              className="ps-9"
+              maxLength={120}
+            />
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="max-lg:hidden"
+            aria-label={t("inbox.shortcuts.open")}
+            aria-haspopup="dialog"
+            onClick={onOpenHelp}
+          >
+            <Icons.Keyboard aria-hidden />
+          </Button>
         </div>
         <div
           role="group"
@@ -118,6 +160,52 @@ export function ConversationList({
             </Button>
           ))}
         </div>
+        {labels.length > 0 || canManage ? (
+          <div className="flex items-center gap-2">
+            {labels.length > 0 ? (
+              <Select
+                items={[
+                  { value: ALL_LABELS, label: t("inbox.labels.filterAll") },
+                  ...labels.map((label) => ({
+                    value: label.id,
+                    label: label.name,
+                  })),
+                ]}
+                value={activeLabelId ?? ALL_LABELS}
+                onValueChange={(next) => setLabelId(next ?? ALL_LABELS)}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="min-w-0 flex-1"
+                  aria-label={t("inbox.labels.filterLabel")}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  <SelectItem value={ALL_LABELS}>
+                    {t("inbox.labels.filterAll")}
+                  </SelectItem>
+                  {labels.map((label) => (
+                    <SelectItem key={label.id} value={label.id}>
+                      <LabelChip name={label.name} color={label.color} />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+            {canManage ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="shrink-0"
+                onClick={() => setManageOpen(true)}
+              >
+                <Icons.Tag aria-hidden />
+                {t("inbox.labels.manage")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="relative min-h-0 flex-1 overflow-y-auto">
@@ -143,7 +231,11 @@ export function ConversationList({
           ) : (
             <Notice
               title={t("inbox.emptyTitle")}
-              description={t(`inbox.empty.${view}`)}
+              description={
+                activeLabelId
+                  ? t("inbox.labels.emptyFiltered")
+                  : t(`inbox.empty.${view}`)
+              }
             />
           )
         ) : (
@@ -181,6 +273,13 @@ export function ConversationList({
           </>
         )}
       </div>
+      {canManage ? (
+        <ManageLabelsDialog
+          organizationId={organizationId}
+          open={manageOpen}
+          onOpenChange={setManageOpen}
+        />
+      ) : null}
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
 import { SidebarTrigger } from "@workspace/ui-web/sidebar";
 
 import { TurboLink } from "~/modules/common/turbo-link";
+import { NotificationBell } from "~/modules/inbox/components/notification-bell";
 
 import { CommandPalette } from "./palette/command-palette";
 import { useMenu } from "./sidebar/use-menu";
@@ -68,7 +69,7 @@ export const DashboardActionBar = ({
   return (
     <header className="bg-background sticky top-(--banner-height,0px) z-10 flex h-14 w-full shrink-0 items-center justify-between gap-2 border-b px-4 transition-[width,height] ease-linear md:px-6 lg:px-7">
       <SidebarTrigger className="max-md:size-11 md:-ms-1 pointer-coarse:size-11" />
-      <div className="absolute left-1/2 max-w-[calc(100%-9rem)] -translate-x-1/2 overflow-hidden lg:max-w-[calc(100%-26rem)]">
+      <div className="absolute left-1/2 max-w-[calc(100%-12rem)] -translate-x-1/2 overflow-hidden lg:max-w-[calc(100%-30rem)]">
         {breadcrumbs ? (
           <Breadcrumb>
             <BreadcrumbList>
@@ -107,7 +108,15 @@ export const DashboardActionBar = ({
         ) : null}
       </div>
 
-      <CommandPalette menu={menu} organization={organization} />
+      <div className="flex items-center gap-1">
+        <CommandPalette menu={menu} organization={organization} />
+        {organization ? (
+          <NotificationBell
+            organizationId={organization.id}
+            organizationSlug={organization.slug}
+          />
+        ) : null}
+      </div>
     </header>
   );
 };

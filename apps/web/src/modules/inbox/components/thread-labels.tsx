@@ -1,0 +1,147 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { useId, useState } from "react";
+
+import { useTranslation } from "@workspace/i18n";
+import { Button } from "@workspace/ui-web/button";
+import { Checkbox } from "@workspace/ui-web/checkbox";
+import { Icons } from "@workspace/ui-web/icons";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@workspace/ui-web/popover";
+import { Skeleton } from "@workspace/ui-web/skeleton";
+
+import { inbox } from "../lib/api";
+import { useInboxMutations } from "../lib/use-inbox-mutations";
+import { LabelChip } from "./label-chip";
+import { ManageLabelsDialog } from "./manage-labels-dialog";
+
+import type { ConversationSummary } from "../lib/types";
+
+/** The conversation's labels, with a popover to add or remove them. */
+export function ThreadLabels({
+  organizationId,
+  conversation,
+  canManage,
+}: {
+  organizationId: string;
+  conversation: Pick<ConversationSummary, "id" | "labels">;
+  canManage: boolean;
+}) {
+  const { t } = useTranslation("dashboard");
+  const pickerId = useId();
+  const [open, setOpen] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
+  const labelsQuery = useQuery({
+    ...inbox.queries.labels(organizationId),
+    enabled: open,
+  });
+  const { addLabel, removeLabel } = useInboxMutations(organizationId);
+  const applied = new Set(conversation.labels.map((label) => label.id));
+  const busy = addLabel.isPending || removeLabel.isPending;
+  const labels = labelsQuery.data?.labels ?? [];
+
+  const toggle = (labelId: string, checked: boolean) => {
+    const variables = {
+      organizationId,
+      conversationId: conversation.id,
+      labelId,
+    };
+    if (checked) addLabel.mutate(variables);
+    else removeLabel.mutate(variables);
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label={t("inbox.labels.heading")}
+      className="flex flex-wrap items-center gap-1.5"
+    >
+      {conversation.labels.map((label) => (
+        <LabelChip key={label.id} name={label.name} color={label.color} />
+      ))}
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-label={t("inbox.labels.edit")}
+            />
+          }
+        >
+          <Icons.Tag aria-hidden />
+          {conversation.labels.length === 0 ? t("inbox.labels.none") : null}
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-64 gap-3 p-3">
+          <PopoverTitle>{t("inbox.labels.pickerTitle")}</PopoverTitle>
+          {labelsQuery.isPending ? (
+            <div role="status" aria-label={t("inbox.labels.heading")}>
+              <Skeleton className="h-8 w-full" />
+            </div>
+          ) : labelsQuery.isError ? (
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span>{t("inbox.labels.loadError")}</span>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => void labelsQuery.refetch()}
+              >
+                {t("inbox.retry")}
+              </Button>
+            </div>
+          ) : labels.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              {t("inbox.labels.emptyWorkspace")}{" "}
+              {canManage
+                ? t("inbox.labels.emptyAdminHint")
+                : t("inbox.labels.emptyMemberHint")}
+            </p>
+          ) : (
+            <ul className="flex max-h-60 flex-col overflow-y-auto">
+              {labels.map((label) => (
+                <li key={label.id}>
+                  <label
+                    htmlFor={`${pickerId}-${label.id}`}
+                    className="hover:bg-accent flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-1"
+                  >
+                    <Checkbox
+                      id={`${pickerId}-${label.id}`}
+                      checked={applied.has(label.id)}
+                      disabled={busy}
+                      onCheckedChange={(checked) => toggle(label.id, checked)}
+                    />
+                    <LabelChip name={label.name} color={label.color} />
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          {canManage ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setOpen(false);
+                setManageOpen(true);
+              }}
+            >
+              {t("inbox.labels.manage")}
+            </Button>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+      {canManage ? (
+        <ManageLabelsDialog
+          organizationId={organizationId}
+          open={manageOpen}
+          onOpenChange={setManageOpen}
+        />
+      ) : null}
+    </div>
+  );
+}

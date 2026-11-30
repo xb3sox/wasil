@@ -29,3 +29,96 @@ export const seedWaitingConversations = async ({
     await sql.end();
   }
 };
+
+const withSql = async <T>(
+  run: (sql: postgres.Sql) => Promise<T>,
+): Promise<T> => {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is required to seed E2E data");
+  const sql = postgres(url, { max: 1 });
+  try {
+    return await run(sql);
+  } finally {
+    await sql.end();
+  }
+};
+
+/**
+ * One waiting widget conversation with a named contact and a first customer
+ * message, for the inbox thread, contact panel and labels. Returns its id.
+ */
+export const seedContactConversation = async ({
+  workspaceId,
+  agentId,
+  name,
+  phone,
+  email,
+}: {
+  workspaceId: string;
+  agentId: string;
+  name: string;
+  phone: string;
+  email: string;
+}) =>
+  withSql(async (sql) => {
+    const suffix = Math.random().toString(36).slice(2, 10);
+    const contactId = `e2e-contact-${suffix}`;
+    const conversationId = `e2e-conv-${suffix}`;
+    await sql`
+      insert into contact (id, workspace_id, name, phone, email, channel, updated_at)
+      values (${contactId}, ${workspaceId}, ${name}, ${phone}, ${email}, 'widget', now())`;
+    await sql`
+      insert into conversation (id, workspace_id, agent_id, visitor_id, status,
+        channel, handling_mode, contact_id, unread_count, updated_at)
+      values (${conversationId}, ${workspaceId}, ${agentId}, ${"e2e-visitor-" + suffix},
+        'waiting', 'widget', 'human', ${contactId}, 1, now())`;
+    await sql`
+      insert into message (id, conversation_id, sender_type, content)
+      values (${"e2e-msg-" + suffix}, ${conversationId}, 'visitor',
+        'Hello, what are your opening hours?')`;
+    return conversationId;
+  });
+
+/** One workspace notification, as the API would have written it. */
+export const seedNotification = async ({
+  workspaceId,
+  type,
+  title,
+  body,
+  resourceRef,
+}: {
+  workspaceId: string;
+  type: "escalation" | "lead" | "appointment" | "system";
+  title: string;
+  body?: string;
+  resourceRef?: string;
+}) =>
+  withSql(async (sql) => {
+    await sql`
+      insert into notification (id, workspace_id, type, title, body, resource_ref)
+      values (${"e2e-notif-" + Math.random().toString(36).slice(2, 10)},
+        ${workspaceId}, ${type}, ${title}, ${body ?? null}, ${resourceRef ?? null})`;
+  });
+
+/** More messages than the export endpoint accepts (it refuses above 5,000). */
+export const seedOversizedConversation = async ({
+  workspaceId,
+  agentId,
+}: {
+  workspaceId: string;
+  agentId: string;
+}) =>
+  withSql(async (sql) => {
+    const suffix = Math.random().toString(36).slice(2, 10);
+    const conversationId = `e2e-big-${suffix}`;
+    await sql`
+      insert into conversation (id, workspace_id, agent_id, visitor_id, status,
+        channel, handling_mode, updated_at)
+      values (${conversationId}, ${workspaceId}, ${agentId}, ${"e2e-visitor-" + suffix},
+        'waiting', 'widget', 'human', now())`;
+    await sql`
+      insert into message (id, conversation_id, sender_type, content)
+      select ${"e2e-big-msg-" + suffix} || '-' || g, ${conversationId}, 'visitor', 'x'
+      from generate_series(1, 5001) g`;
+    return conversationId;
+  });

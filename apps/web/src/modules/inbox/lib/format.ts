@@ -30,6 +30,14 @@ export function formatClock(value: string | Date, locale: string): string {
   }).format(new Date(value));
 }
 
+/** "Nov 30, 2026, 2:05 PM" in the UI language. */
+export function formatDateTime(value: string | Date, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
 /** Local calendar-day key, used to place day separators in the thread. */
 export function dayKey(value: string | Date): string {
   const d = new Date(value);
