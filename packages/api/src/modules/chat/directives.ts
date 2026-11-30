@@ -318,6 +318,15 @@ function zoneOffsetMs(at: Date, timeZone: string): number {
   return asUtc - at.getTime();
 }
 
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** UTC offset of `timeZone` at `at` as "+03:00". */
+export function zoneOffsetLabel(at: Date, timeZone: string): string {
+  const minutes = Math.round(zoneOffsetMs(at, timeZone) / 60_000);
+  const abs = Math.abs(minutes);
+  return `${minutes < 0 ? "-" : "+"}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
+
 const ISO_WITH_ZONE =
   /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i;
 const ISO_LOCAL = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/;
@@ -401,6 +410,79 @@ function parseAppointment(
     notes: clip(notes, 1000),
   };
   return appt.service || appt.requestedTimeText ? appt : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt examples (issue #201)
+// ---------------------------------------------------------------------------
+
+/**
+ * Every example value the directive instructions show the model. They are
+ * placeholder-shaped so a copied one can never pass for a real answer, and
+ * the validator rejects any of them (and any `<...>` value) outright. One
+ * list, used by the prompt builder and the validator.
+ */
+export const DIRECTIVE_EXAMPLES = {
+  en: {
+    name: "<name the customer wrote>",
+    phone: "<phone the customer wrote>",
+    email: "<email the customer wrote>",
+    service: "<service the customer asked for>",
+    timeText: "<the customer's own words for the time>",
+    notes: "<notes>",
+  },
+  ar: {
+    name: "<الاسم كما كتبه العميل>",
+    phone: "<الرقم كما كتبه العميل>",
+    email: "<الإيميل كما كتبه العميل>",
+    service: "<الخدمة التي طلبها العميل>",
+    timeText: "<كلام العميل نفسه عن الوقت>",
+    notes: "<ملاحظات>",
+  },
+} as const;
+
+const EXAMPLE_VALUES = new Set<string>(
+  Object.values(DIRECTIVE_EXAMPLES).flatMap((set) =>
+    Object.values(set).map((v) => v.toLowerCase()),
+  ),
+);
+
+/** A copied prompt example or any `<placeholder>`-shaped value. */
+export function isPromptExampleValue(value: string | undefined): boolean {
+  const v = value?.trim().toLowerCase();
+  if (!v) return false;
+  return EXAMPLE_VALUES.has(v) || /[<>]/.test(v);
+}
+
+// ---------------------------------------------------------------------------
+// Directive-only replies (issue #200)
+// ---------------------------------------------------------------------------
+
+/** Translated acknowledgements, resolved before the turn streams. */
+export interface DirectiveAcknowledgements {
+  lead: string;
+  appointment: string;
+  escalate: string;
+  /** A directive fired but nothing it carried was usable. */
+  generic: string;
+}
+
+/**
+ * Nothing a visitor can read. Rule: remove whitespace, format characters
+ * (`\p{Cf}`: zero-width, bidi marks), control characters, and variation
+ * selectors / combining marks that have NO base character before them; the
+ * reply is blank when nothing, or only punctuation, is left. A keycap
+ * sequence (`0-9#*` + optional U+FE0F + U+20E3, e.g. "#️⃣") or any
+ * `\p{Extended_Pictographic}` ("👍") is always content.
+ */
+export function isBlankReply(text: string): boolean {
+  if (/\p{Extended_Pictographic}|[0-9#*]️?⃣/u.test(text)) {
+    return false;
+  }
+  const rest = text
+    .replace(/[\s\p{Z}\p{Cf}\p{Cc}]+/gu, "")
+    .replace(/(?<![\p{L}\p{N}\p{S}\p{M}])\p{M}+/gu, "");
+  return /^\p{P}*$/u.test(rest);
 }
 
 /**

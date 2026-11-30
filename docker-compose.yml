@@ -1,39 +1,44 @@
-name: turbostarter
+name: wasil
+
+# Local development stack. Everything here is for development and CI only.
+# Host ports are env-configurable (set them in the root .env) and default to
+# values that do not collide with the usual 5432 / 1025 / 8025 / 9000 services.
+# All ports are published on loopback only (these services use dev credentials).
+#
+#   service   host port (default)          env var
+#   db        54329 -> 5432                 POSTGRES_PORT
+#   s3        19000 -> 9000 (S3 API)        S3_PORT
+#   s3        19001 -> 9001 (web console)   S3_CONSOLE_PORT
+#   mailpit   11025 -> 1025 (SMTP)          MAILPIT_SMTP_PORT
+#   mailpit   18025 -> 8025 (web UI + API)  MAILPIT_WEB_PORT
 
 services:
   db:
     image: pgvector/pgvector:pg18
     restart: always
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-turbostarter}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-turbostarter}
-      POSTGRES_DB: ${POSTGRES_DB:-core}
+      POSTGRES_USER: ${POSTGRES_USER:-wasil}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wasil_local_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-wasil}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-54329}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
-      test:
-        [
-          "CMD",
-          "pg_isready",
-          "-U",
-          "${POSTGRES_USER:-turbostarter}",
-          "-d",
-          "${POSTGRES_DB:-core}",
-        ]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
+
   mailpit:
-    image: axllent/mailpit:latest
+    image: axllent/mailpit:v1.34.0
     restart: unless-stopped
     environment:
-      MP_SMTP_AUTH: "${MAILPIT_SMTP_USER:-turbostarter}:${MAILPIT_SMTP_PASSWORD:-turbostarter}"
+      MP_SMTP_AUTH: "${MAILPIT_SMTP_USER:-wasil}:${MAILPIT_SMTP_PASSWORD:-wasil_local_dev}"
       MP_SMTP_AUTH_ALLOW_INSECURE: "true"
     ports:
-      - "${MAILPIT_SMTP_PORT:-1025}:1025"
-      - "${MAILPIT_WEB_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-11025}:1025"
+      - "127.0.0.1:${MAILPIT_WEB_PORT:-18025}:8025"
     healthcheck:
       test:
         [
@@ -49,14 +54,14 @@ services:
       retries: 5
 
   s3:
-    image: rustfs/rustfs:1.0.6
+    image: rustfs/rustfs:1.0.7
     restart: unless-stopped
     environment:
-      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-turbostarter}
-      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-turbostarter123}
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-wasil}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-wasil_local_dev}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:${S3_PORT:-19000}:9000"
+      - "127.0.0.1:${S3_CONSOLE_PORT:-19001}:9001"
     volumes:
       - s3_data:/data
     healthcheck:
@@ -64,6 +69,41 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # One-shot: waits for the S3 service, creates the bucket if it is missing and
+  # applies a permissive dev CORS policy (browsers PUT straight to presigned
+  # URLs). Safe to run any number of times; exits 0 when done.
+  s3-init:
+    image: curlimages/curl:8.10.1
+    depends_on:
+      s3:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      S3_BUCKET: ${S3_BUCKET:-wasil-local}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-wasil}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-wasil_local_dev}
+      CORS_XML: >-
+        <CORSConfiguration><CORSRule>
+        <AllowedOrigin>*</AllowedOrigin>
+        <AllowedMethod>GET</AllowedMethod><AllowedMethod>PUT</AllowedMethod>
+        <AllowedMethod>HEAD</AllowedMethod><AllowedMethod>DELETE</AllowedMethod>
+        <AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader>
+        <MaxAgeSeconds>3600</MaxAgeSeconds>
+        </CORSRule></CORSConfiguration>
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        url="http://s3:9000/$${S3_BUCKET}"
+        if curl -sf -o /dev/null -I --aws-sigv4 "aws:amz:$${S3_REGION}:s3" --user "$${S3_ACCESS_KEY_ID}:$${S3_SECRET_ACCESS_KEY}" "$$url"; then
+          echo "bucket $${S3_BUCKET} already exists"
+        else
+          curl -sSf -o /dev/null -X PUT --aws-sigv4 "aws:amz:$${S3_REGION}:s3" --user "$${S3_ACCESS_KEY_ID}:$${S3_SECRET_ACCESS_KEY}" "$$url"
+          echo "bucket $${S3_BUCKET} created"
+        fi
+        curl -sSf -o /dev/null -X PUT --aws-sigv4 "aws:amz:$${S3_REGION}:s3" --user "$${S3_ACCESS_KEY_ID}:$${S3_SECRET_ACCESS_KEY}" -H "Content-Type: application/xml" --data-binary "$$CORS_XML" "$$url?cors"
+        echo "bucket $${S3_BUCKET} CORS applied"
 
 volumes:
   postgres_data:

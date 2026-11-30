@@ -11,7 +11,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { CopyValue } from "~/modules/common/records/copy-value";
-import { formatDateTime, isolate } from "~/modules/common/records/format";
+import { formatDateTime } from "~/modules/common/records/format";
 import { TurboLink as Link } from "~/modules/common/turbo-link";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 
@@ -20,6 +20,7 @@ import {
   allowedActions,
   appointmentStatusVariant,
   effectiveTime,
+  isAiReadTime,
   isConfirmedAppointment,
 } from "../lib/state";
 
@@ -56,6 +57,7 @@ export function AppointmentCard({
   const detailsId = useId();
   const time = effectiveTime(appointment);
   const confirmed = isConfirmedAppointment(appointment.status);
+  const aiRead = isAiReadTime(appointment);
   const allowed = allowedActions(appointment.status);
   const anyAllowed = Object.values(allowed).some(Boolean);
 
@@ -88,6 +90,17 @@ export function AppointmentCard({
           </Badge>
         </header>
 
+        {appointment.requestedTimeText ? (
+          <figure className="flex flex-col gap-1">
+            <figcaption className="text-muted-foreground text-xs">
+              {t("appointments.customerWords")}
+            </figcaption>
+            <blockquote className="border-s-2 ps-3 text-sm font-medium whitespace-pre-wrap">
+              <bdi>{appointment.requestedTimeText}</bdi>
+            </blockquote>
+          </figure>
+        ) : null}
+
         <div className="flex flex-col gap-1 text-sm">
           <div className="flex items-start gap-2">
             <Icons.Calendar
@@ -102,7 +115,9 @@ export function AppointmentCard({
                 <span className="text-muted-foreground text-xs">
                   {appointment.confirmedAt
                     ? t("appointments.timeKind.confirmed")
-                    : t("appointments.timeKind.requested")}
+                    : aiRead
+                      ? t("appointments.timeKind.aiRead")
+                      : t("appointments.timeKind.requested")}
                   {" · "}
                   <bdi dir="ltr">{appointment.timezone}</bdi>
                 </span>
@@ -113,13 +128,6 @@ export function AppointmentCard({
               </span>
             )}
           </div>
-          {appointment.requestedTimeText ? (
-            <p className="text-muted-foreground ps-6 text-xs">
-              {t("appointments.visitorWrote", {
-                text: isolate(appointment.requestedTimeText),
-              })}
-            </p>
-          ) : null}
         </div>
 
         <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">

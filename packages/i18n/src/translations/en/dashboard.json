@@ -930,8 +930,10 @@
     "timeNotSpecified": "Time not specified",
     "timeKind": {
       "confirmed": "Confirmed time",
-      "requested": "Requested time"
+      "requested": "Requested time",
+      "aiRead": "Time read by the AI — check it against the message"
     },
+    "customerWords": "Customer's message",
     "visitorWrote": "Visitor wrote: “{{text}}”",
     "received": "Received {{time}}",
     "actionsLabel": "Appointment actions",
@@ -982,7 +984,8 @@
       "anyway": {
         "confirm": "Confirm anyway",
         "reschedule": "Reschedule anyway"
-      }
+      },
+      "aiRead": "Time read by the AI: {{time}}. Check it against the customer's message before you confirm."
     },
     "timeRequired": "Pick a date and time.",
     "timeInvalid": "That time does not exist in {{zone}} because the clocks change. Pick another time.",

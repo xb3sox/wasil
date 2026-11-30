@@ -125,6 +125,14 @@ const appointmentSelect = {
   contactId: appointmentRequest.contactId,
   service: appointmentRequest.service,
   requestedAt: appointmentRequest.requestedAt,
+  /**
+   * Who read `requestedAt`: every request is created from a chat directive,
+   * so a requested time is always the AI's reading of the customer's words,
+   * an unverified suggestion staff must check (derived, no column).
+   */
+  requestedAtSource: sql<
+    "ai" | null
+  >`case when ${appointmentRequest.requestedAt} is not null then 'ai' end`,
   requestedTimeText: appointmentRequest.requestedTimeText,
   timezone: appointmentRequest.timezone,
   notes: appointmentRequest.notes,
@@ -290,7 +298,9 @@ export async function applyAppointmentAction(
       if (!body.time) throw timeRequired();
       confirmedAt = body.time;
     } else if (action === "confirm") {
-      confirmedAt = body.time ?? row.confirmedAt ?? row.requestedAt;
+      // The AI-read `requestedAt` is never confirmed implicitly: staff send
+      // the time they checked (a staff-set time from a reschedule stands).
+      confirmedAt = body.time ?? row.confirmedAt;
       if (!confirmedAt) throw timeRequired();
     }
     if (action === "confirm" || action === "reschedule") {
