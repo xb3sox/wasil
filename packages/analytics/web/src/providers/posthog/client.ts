@@ -23,11 +23,12 @@ const getInitOptions = () => ({
 });
 
 export const initPostHog = () => {
-  if (typeof window === "undefined" || posthog.__loaded) {
+  const key = env.NEXT_PUBLIC_POSTHOG_KEY;
+  if (typeof window === "undefined" || posthog.__loaded || !key) {
     return;
   }
 
-  posthog.init(env.NEXT_PUBLIC_POSTHOG_KEY, getInitOptions());
+  posthog.init(key, getInitOptions());
 };
 
 export const resetPostHog = () => {
@@ -64,7 +65,8 @@ export const schedulePostHogInit = () => {
 };
 
 export const onPostHogReady = (callback: () => void) => {
-  if (typeof window === "undefined") {
+  // No key: PostHog never loads, so the callback would only pile up.
+  if (typeof window === "undefined" || !env.NEXT_PUBLIC_POSTHOG_KEY) {
     return;
   }
 

@@ -279,12 +279,14 @@ export function validateProductionConfig(
     add("AI_BASE_URL", "must be a valid URL");
   }
 
-  // Billing. The billing preset still loads Stripe unconditionally, so its two
-  // keys are always required (making them optional is a separate change); the
-  // Moyasar group is checked only when Moyasar is selected (its key is set).
-  need("STRIPE_SECRET_KEY");
-  need("STRIPE_WEBHOOK_SECRET");
-  if (value(source, "MOYASAR_SECRET_KEY") !== undefined) {
+  // Billing: check the selected provider's group only. The provider is chosen
+  // in billing-web `providers/{index,env}.ts`, which this pure guard cannot
+  // import, so a set MOYASAR_SECRET_KEY stands for "Moyasar selected".
+  // shortcut: a Stripe build with a Moyasar key and SKIP_ENV_VALIDATION on boots without Stripe keys; pass the provider id in once one import-pure module names it.
+  if (value(source, "MOYASAR_SECRET_KEY") === undefined) {
+    need("STRIPE_SECRET_KEY");
+    need("STRIPE_WEBHOOK_SECRET");
+  } else {
     need("MOYASAR_SECRET_KEY", {
       schema: z.string().regex(/^sk_(test|live)_\S+$/),
       hint: "must look like sk_test_... or sk_live_...",
