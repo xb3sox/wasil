@@ -155,70 +155,75 @@ function waitAtMost(task: Promise<void>, ms: number): Promise<void> {
 }
 
 /**
- * Passes `stream` through, reporting a read error (`onError`) or a consumer
- * cancel (`onCancel`). The stream ends (closes or errors) after `beforeEnd`
- * settles, or after METERING_WAIT_MS at most, so a consumer that reads to
- * the end also waits for a pending usage write without hanging on it.
+ * Re-exposes `stream` with the turn's outcome independent of the consumer:
+ * one pump, started with the wrapper, reads the provider stream to its end
+ * (each read raced against the turn's abort `signal`, so a stalled read
+ * that ignores the abort cannot hold the turn) and enqueues every chunk.
+ * End, a thrown read or the abort finalises the turn exactly once
+ * (`onError` / `onAbort`; a normal end is settled by the SDK's onFinish),
+ * then the output closes or errors after the pending usage write
+ * (`beforeEnd`), or after METERING_WAIT_MS at most. A paused or slow
+ * consumer therefore never delays metering. A chat reply is small, so
+ * buffering it in the output queue regardless of backpressure is fine.
+ * The consumer's cancel aborts the turn (`onCancel`).
  */
-function watchStream<T>(
+function pumpStream<T>(
   stream: ReadableStream<T>,
   handlers: {
     onError: () => void;
-    onCancel: () => void;
-    /** The turn was aborted (request signal); see `signal`. */
     onAbort: () => void;
+    onCancel: () => void;
     beforeEnd: () => Promise<void>;
   },
-  /**
-   * The one signal that ends the turn. Its abort settles the turn as
-   * aborted right away, whether or not a read is pending (a paused,
-   * backpressured consumer included). Every read also races it, so a
-   * provider read that never returns cannot hold the stream open.
-   */
   signal: AbortSignal,
 ): ReadableStream<T> {
   const reader = stream.getReader();
   const aborted = new Promise<"aborted">((resolve) => {
-    const onAbort = () => {
-      handlers.onAbort();
-      resolve("aborted");
-    };
-    if (signal.aborted) onAbort();
-    else signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) resolve("aborted");
+    else
+      signal.addEventListener("abort", () => resolve("aborted"), {
+        once: true,
+      });
   });
+  let cancelled = false;
   return new ReadableStream<T>({
-    async pull(controller) {
-      let result: Awaited<ReturnType<typeof reader.read>>;
-      try {
-        const read = reader.read();
-        // A read left behind after an abort may still reject: not unhandled.
-        read.catch(() => undefined);
-        const first = await Promise.race([read, aborted]);
-        if (first === "aborted") {
-          // Already settled by the signal's listener: just end the stream.
-          await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
-          controller.close();
-          reader.cancel().catch(() => undefined);
-          return;
+    start(output) {
+      const end = async (finish: () => void) => {
+        await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
+        if (!cancelled) finish();
+      };
+      const pump = async () => {
+        for (;;) {
+          let next: Awaited<ReturnType<typeof reader.read>> | "aborted";
+          try {
+            const read = reader.read();
+            // A read left behind after an abort may still reject.
+            read.catch(() => undefined);
+            next = await Promise.race([read, aborted]);
+          } catch (error) {
+            handlers.onError();
+            await end(() => output.error(error));
+            return;
+          }
+          if (next === "aborted") {
+            handlers.onAbort();
+            // Best effort: a stalled provider may never settle its cancel.
+            reader.cancel().catch(() => undefined);
+            await end(() => output.close());
+            return;
+          }
+          if (next.done) {
+            await end(() => output.close());
+            return;
+          }
+          if (!cancelled) output.enqueue(next.value);
         }
-        result = first;
-      } catch (error) {
-        handlers.onError();
-        await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
-        controller.error(error);
-        return;
-      }
-      if (result.done) {
-        await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
-        controller.close();
-      } else {
-        controller.enqueue(result.value);
-      }
+      };
+      void pump();
     },
-    cancel(reason) {
+    cancel() {
+      cancelled = true;
       handlers.onCancel();
-      // Best effort: a stalled provider may never settle its cancel.
-      reader.cancel(reason).catch(() => undefined);
     },
   });
 }
@@ -519,18 +524,16 @@ export function createVercelModelGateway(
       });
 
       // A provider stream that throws reaches neither onError nor onFinish,
-      // and a cancelled body reaches nothing: watch the outgoing streams.
+      // and a cancelled body reaches nothing: pump the outgoing streams.
       const watch = <T>(stream: ReadableStream<T>) =>
-        watchStream(
+        pumpStream(
           stream,
           {
             onError: () => void settleIncomplete("errored"),
             onAbort: () => void settleIncomplete("aborted"),
             beforeEnd: () => incompleteWrite,
-            onCancel: () => {
-              cancelled.abort();
-              void settleIncomplete("aborted");
-            },
+            // The consumer left: abort the turn (the pump settles it).
+            onCancel: () => cancelled.abort(),
           },
           abortSignal,
         );

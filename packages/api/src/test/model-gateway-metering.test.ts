@@ -625,6 +625,42 @@ describe("live gateway settles and meters every exit path", () => {
     expect(body.locked).toBe(false);
   });
 
+  it.each([
+    ["finish", "completed"],
+    ["throw", "errored"],
+    ["abort", "aborted"],
+  ] as const)(
+    "consumer reads one chunk and stops (%s): metered once as %s without resuming reads",
+    async (kind, status) => {
+      const ac = new AbortController();
+      const onFinish = vi.fn<OnFinish>(async () => {});
+      const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+      const out = await createVercelModelGateway(() =>
+        kind === "abort"
+          ? stalledModel()
+          : slowModel(kind === "throw" ? "throw" : undefined),
+      ).streamText(
+        baseInput({ abortSignal: ac.signal, onFinish, onIncomplete }),
+      );
+      const reader = out.toUIMessageStreamResponse().body!.getReader();
+      await reader.read();
+      // No further reads, no cancel.
+      if (kind === "abort") setTimeout(() => ac.abort(), 100);
+      await withTimeout(out.getMetrics());
+      await new Promise((r) => setTimeout(r, 50));
+      if (status === "completed") {
+        expect(onFinish).toHaveBeenCalledTimes(1);
+        expect(onIncomplete).not.toHaveBeenCalled();
+      } else {
+        expect(onFinish).not.toHaveBeenCalled();
+        expect(onIncomplete).toHaveBeenCalledTimes(1);
+        expect(onIncomplete).toHaveBeenCalledWith(
+          expect.objectContaining({ status }),
+        );
+      }
+    },
+  );
+
   it("a usage write that never settles does not hold the response open", async () => {
     const out = await createVercelModelGateway(() =>
       slowModel("throw"),
