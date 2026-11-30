@@ -13,9 +13,9 @@ import { db } from "../server";
 async function main() {
   const seedUserId = "seed_user_wasil";
   const seedOrgId = "seed_org_wasil";
-  const seedAgentId = "seed_agent_support";
-  const seedVersionId = "seed_agent_version_1";
-  const seedReleaseId = "seed_agent_release_1";
+  const seedAgentId = "seed_agent_support_wasil";
+  const seedVersionId = "seed_agent_version_1_wasil";
+  const seedReleaseId = "seed_agent_release_1_wasil";
 
   await db
     .insert(user)
