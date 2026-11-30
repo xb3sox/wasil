@@ -1,6 +1,7 @@
 import { createOpenAI } from "@ai-sdk/openai";
 
 import { HttpStatusCode, NodeEnv } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
 
 import { env } from "../../env";
@@ -228,6 +229,8 @@ export function resolveSourceEmbeddingModel(
   return config.embeddingModel;
 }
 
+const replacedUnpricedModels = new Set<string>();
+
 /**
  * The model a chat turn uses. A stored per-version model name (an OpenAI
  * name, set through the agents API) is kept on api.openai.com when no
@@ -246,6 +249,13 @@ export function resolveChatModel(
   // without a price gives way to the platform model, whose price the
   // startup guard checked.
   if (config.production && !modelPrice(storedModel, config)) {
+    if (!replacedUnpricedModels.has(storedModel)) {
+      replacedUnpricedModels.add(storedModel);
+      logger.warn(
+        { storedModel, model: config.chatModel },
+        "Stored agent model has no price: the platform model answers (add it to AI_MODEL_PRICES to use it)",
+      );
+    }
     return config.chatModel;
   }
   return storedModel;

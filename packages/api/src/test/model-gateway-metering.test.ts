@@ -23,6 +23,7 @@ import {
   lead,
   message,
   organization,
+  whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
@@ -211,6 +212,39 @@ function closesOnAbortModel() {
           }),
       }),
     }),
+  });
+}
+
+/** `count` deltas "s0 ".."sN ", `gapMs` apart, then a normal finish. */
+function steadyModel(count: number, gapMs: number) {
+  return new MockLanguageModelV4({
+    doStream: async () => {
+      let i = 0;
+      return {
+        stream: new ReadableStream({
+          async pull(controller) {
+            await new Promise((r) => setTimeout(r, gapMs));
+            if (i === 0) controller.enqueue({ type: "text-start", id: "t" });
+            if (i < count) {
+              controller.enqueue({
+                type: "text-delta",
+                id: "t",
+                delta: `s${i} `,
+              });
+              i++;
+              return;
+            }
+            controller.enqueue({ type: "text-end", id: "t" });
+            controller.enqueue({
+              type: "finish",
+              finishReason: { unified: "stop", raw: undefined },
+              usage: USAGE,
+            });
+            controller.close();
+          },
+        }),
+      };
+    },
   });
 }
 
@@ -1013,23 +1047,35 @@ describe("turn deadline (issue #229)", () => {
     );
   });
 
-  it("a steady stream inside the bounds completes; the deadline never fires after it", async () => {
-    const onFinish = vi.fn<OnFinish>(async () => {});
-    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
-    // Deltas 20ms apart: under a 100ms idle bound, though the whole
-    // generation takes longer than it.
-    const out = await createVercelModelGateway(() => slowModel(), {
-      idleMs: 100,
-      totalMs: 10_000,
-    }).streamText(baseInput({ onFinish, onIncomplete }));
-    const body = await drain(out.toUIMessageStreamResponse());
-    expect(body.text).toContain("w5");
-    expect(body.text).not.toContain('"type":"error"');
-    await withTimeout(out.getMetrics());
-    await new Promise((r) => setTimeout(r, 300));
-    expect(onFinish).toHaveBeenCalledTimes(1);
-    expect(onIncomplete).not.toHaveBeenCalled();
-  });
+  it.each([false, true])(
+    "a steady stream inside the bounds completes, held reply or not (hold %s); the deadline never fires after it",
+    async (hold) => {
+      const onFinish = vi.fn<OnFinish>(async () => {});
+      const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+      // Twelve deltas 25ms apart (~300ms): each gap far under a 150ms idle
+      // bound, the whole generation twice over it. A held reply passes
+      // nothing on until the end: the provider's parts still count.
+      const out = await createVercelModelGateway(() => steadyModel(12, 25), {
+        idleMs: 150,
+        totalMs: 10_000,
+      }).streamText(
+        baseInput({
+          onFinish,
+          onIncomplete,
+          ...(hold
+            ? { holdReplyUntilEnd: true, resolveReply: () => null }
+            : {}),
+        }),
+      );
+      const body = await drain(out.toUIMessageStreamResponse());
+      expect(body.text).toContain("s11");
+      expect(body.text).not.toContain('"type":"error"');
+      await withTimeout(out.getMetrics());
+      await new Promise((r) => setTimeout(r, 300));
+      expect(onFinish).toHaveBeenCalledTimes(1);
+      expect(onIncomplete).not.toHaveBeenCalled();
+    },
+  );
 
   it("a client abort stays aborted (not a deadline)", async () => {
     const ac = new AbortController();
@@ -1047,18 +1093,20 @@ describe("turn deadline (issue #229)", () => {
     expect(onIncomplete.mock.calls[0]![0].timedOut).toBeUndefined();
   });
 
-  it("textStream projection: a stall ends the iteration and settles as errored", async () => {
+  it("textStream projection: a stall rejects the iteration (never a short answer) and settles as errored", async () => {
     const onIncomplete = vi.fn<OnIncomplete>(async () => {});
     const out = await createVercelModelGateway(
       () => stalledModel(),
       deadline,
     ).streamText(baseInput({ onIncomplete }));
     let text = "";
-    await withTimeout(
-      (async () => {
-        for await (const delta of out.textStream) text += delta;
-      })(),
-    );
+    await expect(
+      withTimeout(
+        (async () => {
+          for await (const delta of out.textStream) text += delta;
+        })(),
+      ),
+    ).rejects.toThrow("The model stopped responding");
     expect(text).toBe("w0 ");
     await withTimeout(out.getMetrics());
     expect(onIncomplete).toHaveBeenCalledWith(
@@ -1403,7 +1451,7 @@ describe("chat turn metering (real Postgres)", () => {
     }
   }, 30_000);
 
-  it("WhatsApp: the stalled turn ends, is metered once, and the visitor gets the notice", async () => {
+  it("WhatsApp: the stalled turn ends, is metered once, and the notice is queued for sending", async () => {
     spy.live = true;
     spy.stall = true;
     spy.deadline = { idleMs: 300, totalMs: 10_000 };
@@ -1435,10 +1483,18 @@ describe("chat turn metering (real Postgres)", () => {
       await withTimeout(res.text(), 10_000);
       const rows = await costRows("errored", conv!.id);
       expect(rows).toHaveLength(1);
-      let notices: Array<{ content: string }> = [];
+      let notices: Array<{
+        id: string;
+        content: string;
+        deliveryStatus: string | null;
+      }> = [];
       for (let i = 0; i < 50 && notices.length === 0; i++) {
         notices = await db
-          .select({ content: message.content })
+          .select({
+            id: message.id,
+            content: message.content,
+            deliveryStatus: message.deliveryStatus,
+          })
           .from(message)
           .where(
             and(
@@ -1451,6 +1507,13 @@ describe("chat turn metering (real Postgres)", () => {
       // The agent has no language set: the platform default locale (ar).
       expect(notices).toHaveLength(1);
       expect(notices[0]!.content).toContain("تأخر");
+      // In the outbox: pending, with its send job (the window is open).
+      expect(notices[0]!.deliveryStatus).toBe("pending");
+      const jobs = await db
+        .select({ status: whatsappSendJob.status })
+        .from(whatsappSendJob)
+        .where(eq(whatsappSendJob.messageId, notices[0]!.id));
+      expect(jobs).toEqual([{ status: "queued" }]);
     } finally {
       spy.stall = false;
       spy.deadline = null;

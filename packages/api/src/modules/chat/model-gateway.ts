@@ -195,11 +195,12 @@ export const TURN_TIMEOUT_MESSAGE =
  * - `running`: reads the provider (each read raced against the turn's
  *   abort `signal`) and queues every chunk. End -> `terminal` (done; the
  *   SDK's onFinish settles it); a thrown read -> `onError`, `terminal`
- *   (error); abort -> `onAbort` (settled once, right away; a chunk it
- *   returns, the deadline's error frame, is queued) and `draining`.
+ *   (error); abort -> `onAbort` (settled once, right away) and `draining`.
+ *   On the turn deadline, `onAbort` may return a `frame` to queue (the
+ *   visitor's error frame) and an `error` to end the output with.
  * - `draining`: keeps queueing what the provider still sends (the SDK's
  *   abort and [DONE] frames) until it closes, or cuts it off after
- *   ABORT_DRAIN_MS -> `terminal` (done).
+ *   ABORT_DRAIN_MS -> `terminal` (done, or `onAbort`'s error).
  * - `terminal`: set once, after the pending usage write (`beforeEnd`) or
  *   METERING_WAIT_MS at most. Nothing is queued after it.
  * Only the pump queues and sets `terminal`; only the output's `pull`
@@ -214,7 +215,7 @@ function pumpStream<T>(
   stream: ReadableStream<T>,
   handlers: {
     onError: () => void;
-    onAbort: () => T | undefined;
+    onAbort: () => { frame?: T; error?: unknown } | undefined;
     onCancel: () => void;
     beforeEnd: () => Promise<void>;
   },
@@ -246,6 +247,8 @@ function pumpStream<T>(
   const pump = async () => {
     let phase: "running" | "draining" = "running";
     let cutoff: Promise<"cutoff"> | null = null;
+    // How the output ends once the provider is done (or cut off).
+    let ending: { error: unknown } | "done" = "done";
     // Never more than one read outstanding, and never dropped: when the
     // abort wins the race, draining awaits that same read (it may carry the
     // SDK's abort frame) before reading on.
@@ -267,11 +270,12 @@ function pumpStream<T>(
         pending = null;
         // While draining, the provider failing on the abort just ends it.
         if (phase === "running") handlers.onError();
-        await toTerminal(phase === "running" ? { error } : "done");
+        await toTerminal(phase === "running" ? { error } : ending);
         return;
       }
       if (next === "aborted") {
-        const frame = handlers.onAbort();
+        const { frame, error } = handlers.onAbort() ?? {};
+        if (error !== undefined) ending = { error };
         if (frame !== undefined && output !== "cancelled") {
           queue.push(frame);
           notify();
@@ -285,11 +289,11 @@ function pumpStream<T>(
       if (next === "cutoff") {
         // Best effort: a stalled provider may never settle its cancel.
         reader.cancel().catch(() => undefined);
-        await toTerminal("done");
+        await toTerminal(ending);
         return;
       }
       if (next.done) {
-        await toTerminal("done");
+        await toTerminal(ending);
         return;
       }
       if (output !== "cancelled") queue.push(next.value);
@@ -355,6 +359,8 @@ function pumpStream<T>(
  *     one (`generationOutcome` not completed): no acknowledgement, no held
  *     text, since its directives are never applied.
  * - `failure` is shared with the gateway: an error part marks it.
+ * - `onPart` sees every part the provider sends, held or not (the turn
+ *   deadline's idle bound; the SDK's onChunk only sees what passes).
  */
 export function createDirectiveStreamTransform(
   onRawText: (text: string) => void,
@@ -363,6 +369,7 @@ export function createDirectiveStreamTransform(
     holdUntilEnd?: boolean;
     onVisibleText?: (text: string) => void;
     failure?: { failed: boolean };
+    onPart?: () => void;
   } = {},
 ): StreamTextTransform<ToolSet> {
   const {
@@ -370,6 +377,7 @@ export function createDirectiveStreamTransform(
     holdUntilEnd = false,
     onVisibleText,
     failure = { failed: false },
+    onPart,
   } = options;
   return () => {
     const scrubber = createDirectiveScrubber();
@@ -395,6 +403,7 @@ export function createDirectiveStreamTransform(
     };
     return new TransformStream({
       transform(part, controller) {
+        onPart?.();
         if (part.type === "error") failure.failed = true;
         if (part.type === "text-delta") {
           raw += part.text;
@@ -619,14 +628,15 @@ export function createVercelModelGateway(
               visibleText = text;
             },
             failure,
+            // Any provider part, even held text, restarts the idle bound.
+            onPart: () => {
+              if (settled) return;
+              clearTimeout(idleTimer);
+              idleTimer = setTimeout(expire, deadline.idleMs);
+            },
           },
         ),
         onChunk: () => {
-          // Any provider part restarts the idle bound.
-          if (!settled) {
-            clearTimeout(idleTimer);
-            idleTimer = setTimeout(expire, deadline.idleMs);
-          }
           if (firstChunkMs === undefined) {
             firstChunkMs = Math.max(1, Date.now() - start);
           }
@@ -669,7 +679,9 @@ export function createVercelModelGateway(
 
       // A provider stream that throws reaches neither onError nor onFinish,
       // and a cancelled body reaches nothing: pump the outgoing streams.
-      // `timeoutFrame`: what a projection tells the visitor on the deadline.
+      // On the deadline, the response body tells the visitor with an error
+      // frame (`timeoutFrame`); the text projection, which callers read as
+      // the answer, ends with an error.
       const watch = <T>(stream: ReadableStream<T>, timeoutFrame?: () => T) =>
         pumpStream(
           stream,
@@ -677,7 +689,10 @@ export function createVercelModelGateway(
             onError: () => void settleIncomplete("errored"),
             onAbort: () => {
               void settleIncomplete(abortStatus());
-              return timedOut ? timeoutFrame?.() : undefined;
+              if (!timedOut) return undefined;
+              return timeoutFrame
+                ? { frame: timeoutFrame() }
+                : { error: new Error("The model stopped responding") };
             },
             beforeEnd: () => incompleteWrite,
             // The consumer left: abort the turn (the pump settles it).
