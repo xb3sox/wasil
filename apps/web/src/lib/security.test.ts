@@ -135,17 +135,25 @@ describe("buildCsp", () => {
     expect(connect({ ...key, NEXT_PUBLIC_POSTHOG_HOST: "" })).toEqual(
       connect(key),
     );
-    for (const host of [
-      "https://eu.i.posthog.com/",
+    // Flags go to the configured host itself, events and config to Cloud.
+    const eu = (host: string) =>
+      connect({ ...key, NEXT_PUBLIC_POSTHOG_HOST: host });
+    expect(eu("https://eu.i.posthog.com/")).toEqual([
+      "'self'",
+      "https://eu.i.posthog.com",
       "https://eu-assets.i.posthog.com",
+    ]);
+    expect(eu("https://eu-assets.i.posthog.com")).toEqual([
+      "'self'",
+      "https://eu-assets.i.posthog.com",
+      "https://eu.i.posthog.com",
+    ]);
+    expect(eu("https://eu.posthog.com")).toEqual([
+      "'self'",
       "https://eu.posthog.com",
-    ]) {
-      expect(connect({ ...key, NEXT_PUBLIC_POSTHOG_HOST: host })).toEqual([
-        "'self'",
-        "https://eu.i.posthog.com",
-        "https://eu-assets.i.posthog.com",
-      ]);
-    }
+      "https://eu.i.posthog.com",
+      "https://eu-assets.i.posthog.com",
+    ]);
     expect(
       connect({ ...key, NEXT_PUBLIC_POSTHOG_HOST: "https://app.posthog.com" }),
     ).toEqual([
@@ -153,7 +161,7 @@ describe("buildCsp", () => {
       "https://us.i.posthog.com",
       "https://us-assets.i.posthog.com",
     ]);
-    // A reverse proxy or self-hosted instance serves both itself; look-alike
+    // A reverse proxy or self-hosted instance serves everything; look-alike
     // hosts are not treated as PostHog Cloud.
     for (const host of [
       "https://ph.example.com/ingest",

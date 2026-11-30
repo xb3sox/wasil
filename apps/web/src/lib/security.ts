@@ -72,10 +72,11 @@ const POSTHOG_REGIONS = [
 ] as const;
 
 /**
- * Origins posthog-js talks to (see its `RequestRouter`). PostHog Cloud
- * ingests on `<region>.i.posthog.com` and serves the remote config from
+ * Origins posthog-js talks to (see its `RequestRouter`). Feature flags go to
+ * the configured host itself. On PostHog Cloud events go to
+ * `<region>.i.posthog.com` and the remote config to
  * `<region>-assets.i.posthog.com`; any other host (a reverse proxy,
- * self-hosted) serves both itself. Nothing when PostHog is off (no key).
+ * self-hosted) serves all of it. Nothing when PostHog is off (no key).
  * Only fetches need allowing: the client disables external script loading.
  */
 const posthogOrigins = (env: Env) => {
@@ -91,6 +92,8 @@ const posthogOrigins = (env: Env) => {
       : undefined;
   return region
     ? [
+        // posthog-js rewrites this legacy host to the US ingest host.
+        host !== "https://app.posthog.com" && host,
         `https://${region}.i.posthog.com`,
         `https://${region}-assets.i.posthog.com`,
       ]

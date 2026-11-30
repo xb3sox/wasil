@@ -30,9 +30,11 @@ export default async function SettingsPage() {
 
   // The delete card renders its final state (blockers, enabled button) in
   // the server HTML instead of a disabled placeholder that changes after
-  // hydration. The billing summary it also reads comes from the layout.
+  // hydration. The billing summary it also reads comes from the layout. On
+  // failure nothing is seeded: the card stays disabled and the client
+  // fetches, while the other settings still render.
   const queryClient = getQueryClient();
-  await queryClient.query({
+  await queryClient.prefetchQuery({
     ...organization.queries.getBlockingAccountDeletion(user.id),
     queryFn: () =>
       handle(api.organizations["blocking-account-deletion"].$get)({}),
