@@ -358,6 +358,13 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           }),
         },
       );
+      if (
+        res.status === 401 &&
+        window.sessionStorage.getItem(tokenStorageKey) === visitorToken
+      ) {
+        // Expired or pre-rotation token: the next message starts a new conversation.
+        clearSession();
+      }
       if (!res.ok) {
         setEscalateError(t("agents.escalateError"));
         return;

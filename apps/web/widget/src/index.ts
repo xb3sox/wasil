@@ -556,7 +556,9 @@ function boot() {
           },
         );
         if (res.status === 401 || res.status === 404) {
-          expire();
+          // Only if these credentials are still stored: a send may have
+          // replaced them while this read was in flight.
+          if (session?.token === current.token) expire();
           return null;
         }
         if (!res.ok) return null;
