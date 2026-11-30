@@ -564,6 +564,47 @@ describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
       }),
     ).rejects.toMatchObject({ status: 400, code: "chat.message_too_long" });
     expect(gatewayCalls.length).toBe(callsBefore);
+    // Refused before anything is stored: no conversation was created.
+    const created = await db
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(eq(conversation.agentId, agentId));
+    expect(created).toHaveLength(0);
+
+    // Existing conversation: refused under the ingest lock, so a retry does
+    // not pile up unanswered visitor turns.
+    const visitorId = `vis_oversized_existing_${RUN_ID}`;
+    const [conv] = await db
+      .insert(conversation)
+      .values({
+        workspaceId: orgAId,
+        agentId,
+        visitorId,
+        channel: "widget",
+        status: "active",
+      })
+      .returning();
+    if (!conv) throw new Error("conversation not seeded");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(
+        executeGroundedChatTurn({
+          foundAgent: oversized,
+          workspaceId: orgAId,
+          visitorId,
+          visitorToken: createVisitorToken(agentId, conv.id, visitorId),
+          requireVisitorToken: true,
+          channel: "widget",
+          conversationId: conv.id,
+          messages: [{ role: "user", content: "Hello?" }],
+        }),
+      ).rejects.toMatchObject({ status: 400, code: "chat.message_too_long" });
+    }
+    const stored = await db
+      .select({ id: message.id })
+      .from(message)
+      .where(eq(message.conversationId, conv.id));
+    expect(stored).toHaveLength(0);
+    expect(gatewayCalls.length).toBe(callsBefore);
 
     // The playground still answers with the same agent (no budget there).
     const playgroundRes = await executeGroundedChatTurn({

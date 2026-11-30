@@ -1006,6 +1006,61 @@ export async function executeGroundedChatTurn(input: {
     effectiveVisitorId = input.visitorId || `vis_${generateId()}`;
   }
 
+  const refusalPhrase = activeVersion?.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE;
+  const [orgRow] = await db
+    .select({ name: organization.name })
+    .from(organization)
+    .where(eq(organization.id, input.workspaceId))
+    .limit(1);
+
+  const customVars = Object.fromEntries(
+    Object.entries(input.foundAgent.promptVariables ?? {}).filter(
+      ([, val]) => typeof val === "string" && val.trim().length > 0,
+    ),
+  );
+
+  const mergedVariables: Record<string, string | undefined> = {
+    ...customVars,
+    company_name: orgRow?.name ?? "our company",
+  };
+
+  const interpolatedBaseInstructions = interpolatePromptVariables(
+    activeVersion?.systemPrompt ??
+      "You are a helpful customer support assistant.",
+    mergedVariables,
+  );
+
+  const timeZone = resolveWorkspaceTimeZone(input.foundAgent.businessHours);
+  const now = input.currentTime ?? new Date();
+  const buildSystem = (chunks: VectorSearchResult[]) =>
+    buildGroundedSystemPrompt({
+      baseInstructions: interpolatedBaseInstructions,
+      refusalPhrase,
+      chunks,
+      directives: { timeZone, now },
+    });
+  // Public chat (issue #147): a system prompt and visitor message that alone
+  // exceed the token budget are refused like the spend cap: before anything
+  // is stored, or under the ingest lock for an existing conversation.
+  let budgetError: unknown = null;
+  if (isPublicSurface) {
+    try {
+      const plain = neutralizeDirectiveTokens(latestUserMessage.content);
+      fitPublicPrompt({
+        buildSystem,
+        chunks: [],
+        history: [],
+        newMessage: plain,
+        plainMessage: plain,
+        workspaceId: input.workspaceId,
+        agentId: input.foundAgent.id,
+      });
+    } catch (error) {
+      budgetError = error;
+    }
+  }
+  if (aiExpected && budgetError && !input.conversationId) throw budgetError;
+
   // Enforce spend cap BEFORE creating conversations, visitor messages, or linking attachments.
   // For an existing conversation the rejection is applied under the ingest
   // row lock, so a takeover that commits meanwhile still gets the message.
@@ -1066,6 +1121,7 @@ export async function executeGroundedChatTurn(input: {
         // Under the row lock: also covers an AI resume since the pre-read.
         if (providerError) throw providerError;
         if (spendCapError) throw spendCapError;
+        if (budgetError) throw budgetError;
       },
     }));
   const savedVisitorMsg = { id: ingest.messageId };
@@ -1268,56 +1324,9 @@ export async function executeGroundedChatTurn(input: {
     return res;
   }
 
-  const refusalPhrase = activeVersion?.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE;
-  const [orgRow] = await db
-    .select({ name: organization.name })
-    .from(organization)
-    .where(eq(organization.id, input.workspaceId))
-    .limit(1);
-
-  const customVars = Object.fromEntries(
-    Object.entries(input.foundAgent.promptVariables ?? {}).filter(
-      ([, val]) => typeof val === "string" && val.trim().length > 0,
-    ),
-  );
-
-  const mergedVariables: Record<string, string | undefined> = {
-    ...customVars,
-    company_name: orgRow?.name ?? "our company",
-  };
-
-  const interpolatedBaseInstructions = interpolatePromptVariables(
-    activeVersion?.systemPrompt ??
-      "You are a helpful customer support assistant.",
-    mergedVariables,
-  );
-
-  const timeZone = resolveWorkspaceTimeZone(input.foundAgent.businessHours);
-  const now = input.currentTime ?? new Date();
-  const buildSystem = (chunks: VectorSearchResult[]) =>
-    buildGroundedSystemPrompt({
-      baseInstructions: interpolatedBaseInstructions,
-      refusalPhrase,
-      chunks,
-      directives: { timeZone, now },
-    });
   // Taken over since ingest: skip query rewrite, retrieval and the model.
   if (!(await isAiTurnCurrent(aiTurn))) {
     return humanHandled();
-  }
-
-  // Public chat (issue #147): a system prompt and visitor message that alone
-  // exceed the budget are refused before any model call (rewrite included).
-  if (isPublicSurface) {
-    fitPublicPrompt({
-      buildSystem,
-      chunks: [],
-      history: [],
-      newMessage: neutralizeDirectiveTokens(latestUserMessage.content),
-      plainMessage: neutralizeDirectiveTokens(latestUserMessage.content),
-      workspaceId: input.workspaceId,
-      agentId: input.foundAgent.id,
-    });
   }
 
   const retrievalQuery =
@@ -1352,6 +1361,46 @@ export async function executeGroundedChatTurn(input: {
     scoreThreshold: calibratedThreshold,
   });
 
+  const visionSummaries = matchedAttachments
+    .filter(
+      (att) =>
+        typeof att.visionSummary === "string" &&
+        att.visionSummary.trim().length > 0,
+    )
+    .map(
+      (att) =>
+        `- ${escapeXmlText(att.filename)} (${escapeXmlText(att.mimeType)}): ${escapeXmlText(att.visionSummary?.trim() ?? "")}`,
+    );
+  // Visitor text cannot carry a working directive into the model.
+  const newModelMessage = neutralizeDirectiveTokens(
+    visionSummaries.length > 0
+      ? `${latestUserMessage.content}\n\n<untrusted_visitor_attachments>\n${visionSummaries.join("\n")}\n</untrusted_visitor_attachments>`
+      : latestUserMessage.content,
+  );
+  const modelHistory = priorHistory.map((m) =>
+    m.role === "user"
+      ? { ...m, content: neutralizeDirectiveTokens(m.content) }
+      : m,
+  );
+  // Public chat: one token budget for system + context + history + the new
+  // message (issue #147). Chunks the model does not see are not cited.
+  const prompt = isPublicSurface
+    ? fitPublicPrompt({
+        buildSystem,
+        chunks: retrieval.chunks,
+        history: modelHistory,
+        newMessage: newModelMessage,
+        plainMessage: neutralizeDirectiveTokens(latestUserMessage.content),
+        workspaceId: input.workspaceId,
+        agentId: input.foundAgent.id,
+      })
+    : {
+        system: buildSystem(retrieval.chunks),
+        chunks: retrieval.chunks,
+        history: modelHistory,
+        newMessage: newModelMessage,
+      };
+  const promptChunks = prompt.chunks;
   const traceProvider = createTraceProvider();
   const traceId = `tr_${generateId()}`;
 
@@ -1369,10 +1418,12 @@ export async function executeGroundedChatTurn(input: {
   });
 
   const refusalGuard = createGroundingRefusalGuard();
+  // Grounding is judged on the sources the model will see; injection checks
+  // still cover the whole stored history.
   const refusal = refusalGuard.evaluate({
     query: latestUserMessage.content,
     history: priorHistory,
-    chunks: retrieval.chunks,
+    chunks: promptChunks,
     refusalPhrase,
     minDenseScore: calibratedThreshold,
   });
@@ -1445,46 +1496,6 @@ export async function executeGroundedChatTurn(input: {
     return res;
   }
 
-  const visionSummaries = matchedAttachments
-    .filter(
-      (att) =>
-        typeof att.visionSummary === "string" &&
-        att.visionSummary.trim().length > 0,
-    )
-    .map(
-      (att) =>
-        `- ${escapeXmlText(att.filename)} (${escapeXmlText(att.mimeType)}): ${escapeXmlText(att.visionSummary?.trim() ?? "")}`,
-    );
-  // Visitor text cannot carry a working directive into the model.
-  const newModelMessage = neutralizeDirectiveTokens(
-    visionSummaries.length > 0
-      ? `${latestUserMessage.content}\n\n<untrusted_visitor_attachments>\n${visionSummaries.join("\n")}\n</untrusted_visitor_attachments>`
-      : latestUserMessage.content,
-  );
-  const modelHistory = priorHistory.map((m) =>
-    m.role === "user"
-      ? { ...m, content: neutralizeDirectiveTokens(m.content) }
-      : m,
-  );
-  // Public chat: one token budget for system + context + history + the new
-  // message (issue #147). Chunks the model does not see are not cited.
-  const prompt = isPublicSurface
-    ? fitPublicPrompt({
-        buildSystem,
-        chunks: retrieval.chunks,
-        history: modelHistory,
-        newMessage: newModelMessage,
-        plainMessage: neutralizeDirectiveTokens(latestUserMessage.content),
-        workspaceId: input.workspaceId,
-        agentId: input.foundAgent.id,
-      })
-    : {
-        system: buildSystem(retrieval.chunks),
-        chunks: retrieval.chunks,
-        history: modelHistory,
-        newMessage: newModelMessage,
-      };
-  const promptChunks = prompt.chunks;
   // Lead and appointment fields are honoured only if the visitor actually
   // wrote them (the appointment service may also come from the agent's
   // instructions or the sources the model saw).
