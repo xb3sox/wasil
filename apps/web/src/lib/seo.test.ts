@@ -128,6 +128,7 @@ describe("buildPageMetadata", () => {
       en: "https://wasil.example/en/blog/post",
       [X_DEFAULT]: "https://wasil.example/en/blog/post",
     });
+    expect(meta.openGraph).toMatchObject({ alternateLocale: [] });
   });
 
   it("leaves robots unset on indexable pages", () => {

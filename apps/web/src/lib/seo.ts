@@ -159,7 +159,10 @@ export const buildPageMetadata = (
       siteName,
       type,
       locale: getOgLocale(locale),
-      alternateLocale: getAlternateOgLocales(locale, options.locales),
+      alternateLocale: getAlternateOgLocales(
+        locale,
+        availableIn ?? options.locales,
+      ),
       images: images ?? share.openGraph,
     },
     twitter: {
