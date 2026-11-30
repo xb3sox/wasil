@@ -261,6 +261,9 @@ export function Composer({
         onBlur={(e: React.FocusEvent) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
             setBrowsing(false);
+            // A typed `/word` picker closes too, so it cannot keep the inbox
+            // shortcuts off after focus has moved on.
+            if (slash) setDismissedAt(slash.start);
           }
         }}
         onSubmit={
