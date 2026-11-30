@@ -202,9 +202,31 @@ describe("public serializers", () => {
     );
   });
 
+  it("the chat stream delivers an event as soon as its CR blank line arrives", async () => {
+    const encoder = new TextEncoder();
+    const delta = { type: "text-delta", id: "t1", delta: "Now" };
+    for (const ending of ["\n\r", "\r\r"]) {
+      // The upstream stays open: the event must not wait for more bytes.
+      const source = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify(delta)}${ending}`),
+          );
+        },
+      });
+      const reader = filterPublicChatStream(source).getReader();
+      const first = await reader.read();
+      expect(new TextDecoder().decode(first.value)).toBe(
+        `data: ${JSON.stringify(delta)}\n\n`,
+      );
+      await reader.cancel();
+    }
+  });
+
   it("the chat stream drops data that is not an allowlisted JSON object", async () => {
     const out = await filterSse([
       'data: ["internal"]\n\n',
+      "data:  [DONE] \n\n",
       "data: 42\n\n",
       "data: plain text\n\n",
       'data: {"type":"data-usage","data":{"tokens":9}}\n\n',

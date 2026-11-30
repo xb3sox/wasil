@@ -173,7 +173,7 @@ function serializeSseEvent(event: string): string | null {
     .map((line) => line.slice(line.startsWith("data: ") ? 6 : 5));
   if (dataLines.length === 0) return null;
   const data = dataLines.join("\n");
-  if (data.trim() === "[DONE]") return "data: [DONE]";
+  if (data === "[DONE]") return "data: [DONE]";
   try {
     const parsed: unknown = JSON.parse(data);
     if (
@@ -197,12 +197,13 @@ export function filterPublicChatStream(
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let buffer = "";
-  // A chunk ending in CR may be the first half of a CRLF.
-  let pendingCr = false;
-  const push = (text: string, final: boolean) => {
-    let next = (pendingCr ? "\r" : "") + text;
-    pendingCr = !final && next.endsWith("\r");
-    if (pendingCr) next = next.slice(0, -1);
+  // A CR ends its line at once; when it was the first half of a CRLF split
+  // across chunks, the LF that opens the next chunk is not a second line end.
+  let afterCr = false;
+  const push = (text: string) => {
+    if (!text) return;
+    const next = afterCr && text.startsWith("\n") ? text.slice(1) : text;
+    afterCr = text.endsWith("\r");
     buffer += next.replaceAll(/\r\n?/g, "\n");
   };
   const flushEvents = (
@@ -219,11 +220,11 @@ export function filterPublicChatStream(
   return body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
-        push(decoder.decode(chunk, { stream: true }), false);
+        push(decoder.decode(chunk, { stream: true }));
         flushEvents(controller, false);
       },
       flush(controller) {
-        push(decoder.decode(), true);
+        push(decoder.decode());
         flushEvents(controller, true);
       },
     }),
