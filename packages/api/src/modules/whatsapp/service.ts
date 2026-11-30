@@ -38,6 +38,7 @@ import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
 } from "../tools/secrets-vault";
+import { applyOptKeyword, classifyOptKeyword } from "./opt-out";
 import { applyWhatsAppStatus } from "./outbox";
 import { whatsappSecretAad } from "./provider";
 
@@ -538,7 +539,25 @@ export async function storeInboundMessage(
       providerMessageId: msg.providerMessageId,
       metadata: msg.metadata,
     });
-    return { conversationId, recorded, aiText: msg.aiText };
+    // An opt keyword is recorded, never answered by the AI (see opt-out.ts).
+    const isKeyword =
+      msg.type === "text" &&
+      msg.aiText !== null &&
+      classifyOptKeyword(msg.aiText) !== null;
+    if (isKeyword && msg.aiText) {
+      await applyOptKeyword({
+        workspaceId: conn.workspaceId,
+        connectionId: conn.id,
+        contactId,
+        messageId: recorded.messageId,
+        text: msg.aiText,
+      });
+    }
+    return {
+      conversationId,
+      recorded,
+      aiText: isKeyword ? null : msg.aiText,
+    };
   } catch (error) {
     // A concurrent redelivery of the same message won the unique index.
     if (isUniqueViolation(error)) return null;

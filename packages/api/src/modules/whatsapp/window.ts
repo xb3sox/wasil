@@ -1,0 +1,127 @@
+/**
+ * WhatsApp 24-hour customer service window (issue #66, slice 2).
+ *
+ * Meta: a customer message opens (or resets) a 24-hour window in which the
+ * business may send free-form messages; once it closes, only approved
+ * templates can be sent.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
+ *
+ * The window is derived from stored data, no extra column: the newest
+ * `visitor` message across the thread's conversations (one thread per
+ * connection + contact, `conversation.visitor_id = wa:<connectionId>:<contactId>`;
+ * indexed by `conversation_visitor_idx` and `message_conversation_idx`).
+ * Our timestamp is when we stored the message, which trails Meta's own by the
+ * webhook latency, so the window is treated as closing a little early.
+ */
+import { and, eq, max } from "@workspace/db";
+import { conversation, message, whatsappOptOut } from "@workspace/db/schema";
+
+import type { AuditTx } from "../audit/service";
+import type { db } from "@workspace/db/server";
+
+export const SERVICE_WINDOW_MS = 24 * 60 * 60_000;
+/** Closes our window this much before Meta's (receipt latency, clock skew). */
+export const SERVICE_WINDOW_SAFETY_MS = 2 * 60_000;
+
+const THREAD_KEY = /^wa:([^:]+):([^:]+)$/;
+
+/** When free-form replies stop being allowed; null with no inbound message. */
+export function serviceWindowClosesAt(lastInboundAt: Date | null): Date | null {
+  if (!lastInboundAt) return null;
+  return new Date(
+    lastInboundAt.getTime() + SERVICE_WINDOW_MS - SERVICE_WINDOW_SAFETY_MS,
+  );
+}
+
+/** Pure check in epoch milliseconds, so time zones never matter. */
+export function isServiceWindowOpen(
+  lastInboundAt: Date | null,
+  now: Date = new Date(),
+): boolean {
+  const closesAt = serviceWindowClosesAt(lastInboundAt);
+  return closesAt !== null && now.getTime() < closesAt.getTime();
+}
+
+export function parseWhatsAppThreadKey(
+  visitorId: string,
+): { connectionId: string; contactId: string } | null {
+  const match = THREAD_KEY.exec(visitorId);
+  return match?.[1] && match[2]
+    ? { connectionId: match[1], contactId: match[2] }
+    : null;
+}
+
+export interface WhatsAppThreadState {
+  connectionId: string;
+  contactId: string;
+  lastInboundAt: Date | null;
+  windowOpen: boolean;
+  windowClosesAt: Date | null;
+  /** Opted out of business-initiated (template) messages on this number. */
+  optedOut: boolean;
+}
+
+type Executor = AuditTx | typeof db;
+
+/**
+ * Window and opt-out state of a WhatsApp thread, scoped to `workspaceId`.
+ * Null when the conversation is not a WhatsApp thread of that workspace.
+ */
+export async function getWhatsAppThreadState(
+  executor: Executor,
+  workspaceId: string,
+  conversationId: string,
+  now: Date = new Date(),
+): Promise<WhatsAppThreadState | null> {
+  const [conv] = await executor
+    .select({
+      visitorId: conversation.visitorId,
+      channel: conversation.channel,
+    })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.id, conversationId),
+        eq(conversation.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  const thread =
+    conv?.channel === "whatsapp"
+      ? parseWhatsAppThreadKey(conv.visitorId)
+      : null;
+  if (!conv || !thread) return null;
+
+  // Sequential: `executor` may be a transaction (one connection).
+  const [inbound] = await executor
+    .select({ at: max(message.createdAt) })
+    .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        eq(conversation.visitorId, conv.visitorId),
+        eq(conversation.channel, "whatsapp"),
+        eq(message.senderType, "visitor"),
+      ),
+    );
+  const [optOut] = await executor
+    .select({ id: whatsappOptOut.id })
+    .from(whatsappOptOut)
+    .where(
+      and(
+        eq(whatsappOptOut.workspaceId, workspaceId),
+        eq(whatsappOptOut.connectionId, thread.connectionId),
+        eq(whatsappOptOut.contactId, thread.contactId),
+      ),
+    )
+    .limit(1);
+  const lastInboundAt = inbound?.at ?? null;
+  return {
+    ...thread,
+    lastInboundAt,
+    windowOpen: isServiceWindowOpen(lastInboundAt, now),
+    windowClosesAt: serviceWindowClosesAt(lastInboundAt),
+    optedOut: Boolean(optOut),
+  };
+}

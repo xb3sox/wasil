@@ -27,6 +27,14 @@ import {
   hashVerifyToken,
   simulateInboundMessage,
 } from "./service";
+import {
+  createTemplate,
+  createTemplateSchema,
+  deleteTemplate,
+  listTemplates,
+  updateTemplate,
+  updateTemplateSchema,
+} from "./templates";
 
 import type { User } from "@workspace/auth";
 import type { Context, Next } from "hono";
@@ -134,6 +142,23 @@ const adminOnly = <P extends string>(
     organizationId: c.req.param("id") ?? "",
     role: MemberRole.ADMIN,
   })(c, next);
+
+const memberOnly = <P extends string>(
+  c: Context<{ Variables: { user: User } }, P>,
+  next: Next,
+) =>
+  enforceMembership({
+    organizationId: c.req.param("id") ?? "",
+    role: MemberRole.MEMBER,
+  })(c, next);
+
+function templateActor(c: Context<{ Variables: { user: User } }>) {
+  return {
+    workspaceId: c.req.param("id") ?? "",
+    userId: c.var.user.id,
+    ...extractRequestAuditMeta(c),
+  };
+}
 
 /** Never exposes credentials: only whether each one is set. */
 function serializeConnection(row: ConnectionRow) {
@@ -396,6 +421,57 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
         connection: serializeConnection(updated),
         ...(newVerifyToken ? { verifyToken: newVerifyToken } : {}),
       });
+    },
+  )
+  // Templates: any member reads them (the inbox picker); admins manage them.
+  .get("/connections/:connectionId/templates", memberOnly, async (c) =>
+    c.json({
+      templates: await listTemplates(
+        c.req.param("id") ?? "",
+        c.req.param("connectionId"),
+      ),
+    }),
+  )
+  .post(
+    "/connections/:connectionId/templates",
+    adminOnly,
+    validate("json", createTemplateSchema),
+    async (c) =>
+      c.json(
+        {
+          template: await createTemplate(
+            templateActor(c),
+            c.req.param("connectionId"),
+            c.req.valid("json"),
+          ),
+        },
+        201,
+      ),
+  )
+  .patch(
+    "/connections/:connectionId/templates/:templateId",
+    adminOnly,
+    validate("json", updateTemplateSchema),
+    async (c) =>
+      c.json({
+        template: await updateTemplate(
+          templateActor(c),
+          c.req.param("connectionId"),
+          c.req.param("templateId"),
+          c.req.valid("json"),
+        ),
+      }),
+  )
+  .delete(
+    "/connections/:connectionId/templates/:templateId",
+    adminOnly,
+    async (c) => {
+      await deleteTemplate(
+        templateActor(c),
+        c.req.param("connectionId"),
+        c.req.param("templateId"),
+      );
+      return c.json({ success: true });
     },
   )
   .post(
