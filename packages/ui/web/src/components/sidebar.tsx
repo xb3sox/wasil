@@ -13,7 +13,7 @@ import { useDirection } from "#components/direction";
 import { Icons } from "#components/icons";
 import { Input } from "#components/input";
 import { Separator } from "#components/separator";
-import { Sheet, SheetContent } from "#components/sheet";
+import { Sheet, SheetClose, SheetContent, SheetTitle } from "#components/sheet";
 import { Skeleton } from "#components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#components/tooltip";
 import { useBreakpoint } from "#hooks/use-media-query";
@@ -179,6 +179,7 @@ function Sidebar({
     () => false,
   );
   const isMobile = isMobileViewport && isClient;
+  const { t } = useTranslation("common");
   const direction = useDirection();
   const side = sideProp ?? (direction === "rtl" ? "right" : "left");
   // The root is an in-flow flex item that follows the inline start; push it to the end when the
@@ -207,7 +208,8 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden"
+          showCloseButton={false}
+          className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
@@ -216,7 +218,22 @@ function Sidebar({
           side={side}
         >
           <SidebarSideContext value={side}>
-            <div className="flex h-full w-full flex-col">{children}</div>
+            <SheetTitle className="sr-only">{t("menu")}</SheetTitle>
+            <SheetClose
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="absolute end-2 top-2 z-10 size-11"
+                />
+              }
+            >
+              <Icons.X aria-hidden />
+              <span className="sr-only">{t("close")}</span>
+            </SheetClose>
+            <div className="flex h-full w-full flex-col [&_[data-slot=sidebar-header]]:pe-14">
+              {children}
+            </div>
           </SidebarSideContext>
         </SheetContent>
       </Sheet>

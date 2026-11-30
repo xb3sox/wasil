@@ -8,7 +8,6 @@ import { Icons } from "@workspace/ui-web/icons";
 import {
   SidebarGroup,
   SidebarGroupLabel,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
@@ -104,7 +103,7 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
                         <div className="px-2">
                           <SidebarMenuButton
                             onClick={onBack}
-                            className="-mb-3 justify-between"
+                            className="-mb-3 justify-between max-md:h-11 pointer-coarse:h-11"
                             tooltip={title}
                           >
                             <Icons.ChevronLeft className="rtl:-scale-x-100" />
@@ -133,6 +132,7 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
 
                           const props = {
                             tooltip: title,
+                            className: "max-md:h-11 pointer-coarse:h-11",
                             onClick: (
                               e: React.MouseEvent<HTMLButtonElement>,
                             ) => {
@@ -158,9 +158,10 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
                                 {item.icon}
                                 <span>{title}</span>
                                 {item.menu && (
-                                  <SidebarMenuAction>
-                                    <Icons.ChevronRight className="rtl:-scale-x-100" />
-                                  </SidebarMenuAction>
+                                  <Icons.ChevronRight
+                                    aria-hidden
+                                    className="ms-auto size-4 rtl:-scale-x-100"
+                                  />
                                 )}
                               </SidebarMenuButton>
                             </SidebarMenuItem>

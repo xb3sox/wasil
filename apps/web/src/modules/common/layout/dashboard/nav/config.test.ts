@@ -4,7 +4,13 @@ import { roles } from "@workspace/auth";
 
 import { pathsConfig } from "~/config/paths";
 
-import { canUseNav, getVisibleNav, NAV, toNavRole } from "./config";
+import {
+  canAccessNav,
+  canUseNav,
+  getVisibleNav,
+  NAV,
+  toNavRole,
+} from "./config";
 
 import type { NavEntry } from "./config";
 
@@ -104,6 +110,20 @@ describe("canUseNav / toNavRole", () => {
     expect(toNavRole("viewer")).toBe("member");
     expect(toNavRole("admin")).toBe("admin");
     expect(toNavRole("owner")).toBe("owner");
+  });
+});
+
+describe("canAccessNav", () => {
+  it("lets only admins and owners open Channels", () => {
+    expect(canAccessNav("channels", "member")).toBe(false);
+    expect(canAccessNav("channels", "admin")).toBe(true);
+    expect(canAccessNav("channels", "owner")).toBe(true);
+  });
+
+  it("lets every role open the member pages, and no role open unknown ids", () => {
+    expect(canAccessNav("inbox", "member")).toBe(true);
+    expect(canAccessNav("billing", "member")).toBe(true);
+    expect(canAccessNav("nope" as never, "owner")).toBe(false);
   });
 });
 

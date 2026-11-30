@@ -113,16 +113,15 @@ test("command palette opens with the shortcut, finds an agent and navigates to I
 }) => {
   const health = watchPageHealth(page);
   await withWorkspace(page, async ({ routes, agentName }) => {
-    await gotoWorkspace(page, routes.index);
-    await page.waitForLoadState("networkidle");
-
-    // Agents are only requested once the palette opens.
+    // Agents are only requested once the palette opens: listen from before
+    // the page loads so an eager fetch would be caught.
     const agentRequests: string[] = [];
     page.on("request", (request) => {
       if (/\/api\/organizations\/[^/]+\/agents$/.test(request.url())) {
         agentRequests.push(request.url());
       }
     });
+    await gotoWorkspace(page, routes.index);
     expect(agentRequests).toHaveLength(0);
 
     await page.keyboard.press("Control+k");
@@ -238,14 +237,16 @@ test("user menu holds account, language, theme, help and sign out", async ({
     await expect(menu.getByRole("menuitem", { name: "Log out" })).toBeVisible();
 
     // Theme: dark.
-    await menu.getByRole("menuitem", { name: "Theme" }).hover();
+    await menu.getByRole("menuitem", { name: "Theme" }).focus();
+    await page.keyboard.press("ArrowRight");
     await page.getByRole("menuitemradio", { name: "Dark" }).click();
     await expect(page.locator("html")).toHaveClass(/dark/);
     await expect(page.getByRole("menu")).toHaveCount(0);
 
     // Language: Arabic keeps the page and swaps the URL prefix.
     await page.locator(USER_MENU).last().click();
-    await page.getByRole("menuitem", { name: "Language" }).hover();
+    await page.getByRole("menuitem", { name: "Language" }).focus();
+    await page.keyboard.press("ArrowRight");
     await page.getByRole("menuitemradio", { name: "العربية" }).click();
     await expect(page).toHaveURL(new RegExp(`/ar${routes.index}$`));
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");

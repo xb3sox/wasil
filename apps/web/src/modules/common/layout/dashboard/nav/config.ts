@@ -151,3 +151,11 @@ export const getVisibleNav = (
     const children = getVisibleNav(role, entry.children);
     return children.length > 0 ? [{ ...entry, children }] : [];
   });
+
+/** Whether the role may open the page behind a nav id (for page-level guards). */
+export const canAccessNav = (id: NavId, role: MemberRole) => {
+  const entry = NAV.flatMap((e) => [e, ...(e.children ?? [])]).find(
+    (e) => e.id === id,
+  );
+  return entry ? canUseNav(entry.minRole, role) : false;
+};
