@@ -34,6 +34,7 @@ import {
   rewriteMultiTurnQuery,
   TURN_TIMEOUT_MESSAGE,
 } from "../modules/chat/model-gateway";
+import { estimatePromptTokens } from "../modules/chat/prompt-budget";
 import {
   executeGroundedChatTurn,
   requestWaitUntil,
@@ -61,6 +62,8 @@ const spy = vi.hoisted(() => ({
   failReplyStore: false,
   /** Abort signal the mock model saw on its last call. */
   lastSignal: undefined as AbortSignal | undefined,
+  /** Prompt text (system + user) each rewrite call sent. */
+  rewritePrompts: [] as string[],
   /**
    * The chat model streams these deltas and finishes "stop" WITHOUT usage
    * (an OpenAI-compatible endpoint that reports none). null: slow model.
@@ -264,7 +267,18 @@ function noUsageModel(deltas: string[]) {
 
 const rewriteModel = () =>
   new MockLanguageModelV4({
-    doGenerate: async ({ abortSignal }) => {
+    doGenerate: async ({ abortSignal, prompt }) => {
+      spy.rewritePrompts.push(
+        prompt
+          .map((m) =>
+            typeof m.content === "string"
+              ? m.content
+              : m.content
+                  .map((part) => ("text" in part ? part.text : ""))
+                  .join(""),
+          )
+          .join("\n"),
+      );
       if (spy.rewrite === "answer" || spy.rewrite === "answer-no-usage") {
         return {
           content: [{ type: "text", text: "standalone query" }],
@@ -1132,6 +1146,60 @@ describe("query rewrite", () => {
           completionTokens: 5,
         }),
       );
+    } finally {
+      spy.live = false;
+      spy.rewrite = null;
+    }
+  });
+});
+
+describe("query rewrite token budget (issue #147)", () => {
+  const history = Array.from({ length: 4 }, (_, i) => ({
+    role: "user" as const,
+    content: `CTX${i}_${"y".repeat(3000)}`,
+  }));
+
+  it("drops the oldest context lines to fit the budget", async () => {
+    spy.live = true;
+    spy.rewrite = "answer";
+    spy.rewritePrompts = [];
+    try {
+      await rewriteMultiTurnQuery({
+        history,
+        latestQuery: "and Saturdays?",
+        tokenBudget: 2500,
+      });
+      expect(spy.rewritePrompts).toHaveLength(1);
+      const sent = spy.rewritePrompts[0]!;
+      expect(estimatePromptTokens(sent)).toBeLessThanOrEqual(2500);
+      expect(sent).toContain("CTX3_");
+      expect(sent).not.toContain("CTX0_");
+      expect(sent).toContain("and Saturdays?");
+    } finally {
+      spy.live = false;
+      spy.rewrite = null;
+    }
+  });
+
+  it("skips the rewrite when no context fits; no budget keeps every line", async () => {
+    spy.live = true;
+    spy.rewrite = "answer";
+    spy.rewritePrompts = [];
+    try {
+      await expect(
+        rewriteMultiTurnQuery({
+          history,
+          latestQuery: "and Saturdays?",
+          tokenBudget: 100,
+        }),
+      ).resolves.toBe("and Saturdays?");
+      expect(spy.rewritePrompts).toHaveLength(0);
+
+      await rewriteMultiTurnQuery({ history, latestQuery: "and Saturdays?" });
+      expect(spy.rewritePrompts).toHaveLength(1);
+      for (const i of [0, 1, 2, 3]) {
+        expect(spy.rewritePrompts[0]).toContain(`CTX${i}_`);
+      }
     } finally {
       spy.live = false;
       spy.rewrite = null;

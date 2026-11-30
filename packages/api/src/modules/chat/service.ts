@@ -66,6 +66,11 @@ import {
   keepAlive,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
+import {
+  estimatePromptTokens,
+  fitPromptBudget,
+  PUBLIC_PROMPT_TOKEN_BUDGET,
+} from "./prompt-budget";
 import { buildGroundedSystemPrompt, escapeXmlText } from "./prompt-builder";
 import {
   createGroundingRefusalGuard,
@@ -73,6 +78,7 @@ import {
 } from "./refusal-guard";
 
 import type { AuditTx } from "../audit/service";
+import type { VectorSearchResult } from "../core/contracts";
 import type {
   EscalationAttachment,
   IEscalationProvider,
@@ -761,6 +767,73 @@ async function queueChannelReply(
   await sendWhatsAppMessage(tx, { workspaceId: input.workspaceId, messageId });
 }
 
+/**
+ * Fits a public chat prompt into PUBLIC_PROMPT_TOKEN_BUDGET (see
+ * `fitPromptBudget`); attachment summaries go last, the visitor's own text
+ * never. A system prompt and message that alone exceed the budget are
+ * refused (400) rather than sent over it or truncated.
+ */
+export function fitPublicPrompt<
+  Chunk,
+  Message extends { role: "user" | "assistant"; content: string },
+>(input: {
+  buildSystem: (chunks: Chunk[]) => string;
+  chunks: Chunk[];
+  history: Message[];
+  newMessage: string;
+  /** The new message without attachment summaries. */
+  plainMessage: string;
+  workspaceId: string;
+  agentId: string;
+}): {
+  system: string;
+  chunks: Chunk[];
+  history: Message[];
+  newMessage: string;
+} {
+  const fit = (newMessage: string) => {
+    const fitted = fitPromptBudget({
+      budget: PUBLIC_PROMPT_TOKEN_BUDGET,
+      buildSystem: input.buildSystem,
+      chunks: input.chunks,
+      history: input.history,
+      newMessage,
+    });
+    return fitted && { ...fitted, newMessage };
+  };
+  const withAttachments = fit(input.newMessage);
+  // Attachment summaries never crowd out every source: the summaries go
+  // instead of the last retrieved chunk.
+  if (
+    withAttachments &&
+    (withAttachments.chunks.length > 0 || input.chunks.length === 0)
+  ) {
+    return withAttachments;
+  }
+  const plain =
+    input.plainMessage === input.newMessage ? null : fit(input.plainMessage);
+  // Dropping the summaries only pays off when it restores a source.
+  const chosen =
+    plain && (plain.chunks.length > 0 || !withAttachments)
+      ? plain
+      : withAttachments;
+  if (chosen) return chosen;
+  logger.warn(
+    {
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      systemTokens: estimatePromptTokens(input.buildSystem([])),
+      messageTokens: estimatePromptTokens(input.plainMessage),
+      budget: PUBLIC_PROMPT_TOKEN_BUDGET,
+    },
+    "Public chat prompt exceeds the token budget without context or history",
+  );
+  throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+    code: "chat.message_too_long",
+    message: "Message is too long for this assistant",
+  });
+}
+
 export async function executeGroundedChatTurn(input: {
   foundAgent: AgentRow;
   workspaceId: string;
@@ -953,6 +1026,67 @@ export async function executeGroundedChatTurn(input: {
     effectiveVisitorId = input.visitorId || `vis_${generateId()}`;
   }
 
+  const refusalPhrase = activeVersion?.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE;
+  const [orgRow] = await db
+    .select({ name: organization.name })
+    .from(organization)
+    .where(eq(organization.id, input.workspaceId))
+    .limit(1);
+
+  const customVars = Object.fromEntries(
+    Object.entries(input.foundAgent.promptVariables ?? {}).filter(
+      ([, val]) => typeof val === "string" && val.trim().length > 0,
+    ),
+  );
+
+  const mergedVariables: Record<string, string | undefined> = {
+    ...customVars,
+    company_name: orgRow?.name ?? "our company",
+  };
+
+  const interpolatedBaseInstructions = interpolatePromptVariables(
+    activeVersion?.systemPrompt ??
+      "You are a helpful customer support assistant.",
+    mergedVariables,
+  );
+
+  const timeZone = resolveWorkspaceTimeZone(input.foundAgent.businessHours);
+  const now = input.currentTime ?? new Date();
+  const buildSystem = (chunks: VectorSearchResult[]) =>
+    buildGroundedSystemPrompt({
+      baseInstructions: interpolatedBaseInstructions,
+      refusalPhrase,
+      chunks,
+      directives: { timeZone, now },
+    });
+  // Public chat (issue #147): a system prompt and visitor message that alone
+  // exceed the token budget are refused like the spend cap: before anything
+  // is stored, or under the ingest lock for an existing conversation.
+  // One business-hours decision for the whole turn. Out of hours no model
+  // runs (the configured reply goes out), so no budget applies.
+  const businessHoursCheck = evaluateBusinessHours(
+    input.foundAgent.businessHours,
+    input.currentTime,
+  );
+  let budgetError: unknown = null;
+  if (isPublicSurface && businessHoursCheck.isOpen) {
+    try {
+      const plain = neutralizeDirectiveTokens(latestUserMessage.content);
+      fitPublicPrompt({
+        buildSystem,
+        chunks: [],
+        history: [],
+        newMessage: plain,
+        plainMessage: plain,
+        workspaceId: input.workspaceId,
+        agentId: input.foundAgent.id,
+      });
+    } catch (error) {
+      budgetError = error;
+    }
+  }
+  if (aiExpected && budgetError && !input.conversationId) throw budgetError;
+
   // Enforce spend cap BEFORE creating conversations, visitor messages, or linking attachments.
   // For an existing conversation the rejection is applied under the ingest
   // row lock, so a takeover that commits meanwhile still gets the message.
@@ -1013,6 +1147,7 @@ export async function executeGroundedChatTurn(input: {
         // Under the row lock: also covers an AI resume since the pre-read.
         if (providerError) throw providerError;
         if (spendCapError) throw spendCapError;
+        if (budgetError) throw budgetError;
       },
     }));
   const savedVisitorMsg = { id: ingest.messageId };
@@ -1068,10 +1203,6 @@ export async function executeGroundedChatTurn(input: {
       });
     }
 
-    const businessHoursCheck = evaluateBusinessHours(
-      input.foundAgent.businessHours,
-      input.currentTime,
-    );
     if (!businessHoursCheck.isOpen) {
       const outOfHoursText =
         businessHoursCheck.outOfHoursMessage ?? DEFAULT_OUT_OF_HOURS_MESSAGE;
@@ -1225,6 +1356,7 @@ export async function executeGroundedChatTurn(input: {
       ? await rewriteMultiTurnQuery({
           history: priorHistory,
           latestQuery: latestUserMessage.content,
+          tokenBudget: isPublicSurface ? PUBLIC_PROMPT_TOKEN_BUDGET : undefined,
           onUsage: async (usage) => {
             await db.insert(aiCostEvent).values({
               workspaceId: input.workspaceId,
@@ -1251,6 +1383,46 @@ export async function executeGroundedChatTurn(input: {
     scoreThreshold: calibratedThreshold,
   });
 
+  const visionSummaries = matchedAttachments
+    .filter(
+      (att) =>
+        typeof att.visionSummary === "string" &&
+        att.visionSummary.trim().length > 0,
+    )
+    .map(
+      (att) =>
+        `- ${escapeXmlText(att.filename)} (${escapeXmlText(att.mimeType)}): ${escapeXmlText(att.visionSummary?.trim() ?? "")}`,
+    );
+  // Visitor text cannot carry a working directive into the model.
+  const newModelMessage = neutralizeDirectiveTokens(
+    visionSummaries.length > 0
+      ? `${latestUserMessage.content}\n\n<untrusted_visitor_attachments>\n${visionSummaries.join("\n")}\n</untrusted_visitor_attachments>`
+      : latestUserMessage.content,
+  );
+  const modelHistory = priorHistory.map((m) =>
+    m.role === "user"
+      ? { ...m, content: neutralizeDirectiveTokens(m.content) }
+      : m,
+  );
+  // Public chat: one token budget for system + context + history + the new
+  // message (issue #147). Chunks the model does not see are not cited.
+  const prompt = isPublicSurface
+    ? fitPublicPrompt({
+        buildSystem,
+        chunks: retrieval.chunks,
+        history: modelHistory,
+        newMessage: newModelMessage,
+        plainMessage: neutralizeDirectiveTokens(latestUserMessage.content),
+        workspaceId: input.workspaceId,
+        agentId: input.foundAgent.id,
+      })
+    : {
+        system: buildSystem(retrieval.chunks),
+        chunks: retrieval.chunks,
+        history: modelHistory,
+        newMessage: newModelMessage,
+      };
+  const promptChunks = prompt.chunks;
   const traceProvider = createTraceProvider();
   const traceId = `tr_${generateId()}`;
 
@@ -1268,11 +1440,12 @@ export async function executeGroundedChatTurn(input: {
   });
 
   const refusalGuard = createGroundingRefusalGuard();
-  const refusalPhrase = activeVersion?.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE;
+  // Grounding is judged on the sources the model will see; injection checks
+  // still cover the whole stored history.
   const refusal = refusalGuard.evaluate({
     query: latestUserMessage.content,
     history: priorHistory,
-    chunks: retrieval.chunks,
+    chunks: promptChunks,
     refusalPhrase,
     minDenseScore: calibratedThreshold,
   });
@@ -1345,37 +1518,6 @@ export async function executeGroundedChatTurn(input: {
     return res;
   }
 
-  const [orgRow] = await db
-    .select({ name: organization.name })
-    .from(organization)
-    .where(eq(organization.id, input.workspaceId))
-    .limit(1);
-
-  const customVars = Object.fromEntries(
-    Object.entries(input.foundAgent.promptVariables ?? {}).filter(
-      ([, val]) => typeof val === "string" && val.trim().length > 0,
-    ),
-  );
-
-  const mergedVariables: Record<string, string | undefined> = {
-    ...customVars,
-    company_name: orgRow?.name ?? "our company",
-  };
-
-  const interpolatedBaseInstructions = interpolatePromptVariables(
-    activeVersion?.systemPrompt ??
-      "You are a helpful customer support assistant.",
-    mergedVariables,
-  );
-
-  const timeZone = resolveWorkspaceTimeZone(input.foundAgent.businessHours);
-  const now = input.currentTime ?? new Date();
-  const systemInstructions = buildGroundedSystemPrompt({
-    baseInstructions: interpolatedBaseInstructions,
-    refusalPhrase,
-    chunks: retrieval.chunks,
-    directives: { timeZone, now },
-  });
   // Lead and appointment fields are honoured only if the visitor actually
   // wrote them (the appointment service may also come from the agent's
   // instructions or the sources the model saw).
@@ -1385,7 +1527,7 @@ export async function executeGroundedChatTurn(input: {
   ].join("\n");
   const knowledgeText = [
     interpolatedBaseInstructions,
-    ...retrieval.chunks.map((chunk) => chunk.content),
+    ...promptChunks.map((chunk) => chunk.content),
   ].join("\n");
   // Directive turns get a translated acknowledgement (directive-only replies,
   // and every appointment request instead of the model's prose), streamed
@@ -1405,20 +1547,6 @@ export async function executeGroundedChatTurn(input: {
     input.foundAgent.branding?.language,
     input.locale,
   );
-  const visionSummaries = matchedAttachments
-    .filter(
-      (att) =>
-        typeof att.visionSummary === "string" &&
-        att.visionSummary.trim().length > 0,
-    )
-    .map(
-      (att) =>
-        `- ${escapeXmlText(att.filename)} (${escapeXmlText(att.mimeType)}): ${escapeXmlText(att.visionSummary?.trim() ?? "")}`,
-    );
-  const userMessageWithAttachments =
-    visionSummaries.length > 0
-      ? `${latestUserMessage.content}\n\n<untrusted_visitor_attachments>\n${visionSummaries.join("\n")}\n</untrusted_visitor_attachments>`
-      : latestUserMessage.content;
 
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
@@ -1440,18 +1568,10 @@ export async function executeGroundedChatTurn(input: {
       model: modelName,
       temperature: activeVersion?.temperature ?? 0.2,
       maxTokens: activeVersion?.maxTokens ?? 1000,
-      systemInstructions,
-      // Visitor text cannot carry a working directive into the model.
+      systemInstructions: prompt.system,
       messages: [
-        ...priorHistory.map((m) =>
-          m.role === "user"
-            ? { ...m, content: neutralizeDirectiveTokens(m.content) }
-            : m,
-        ),
-        {
-          role: "user",
-          content: neutralizeDirectiveTokens(userMessageWithAttachments),
-        },
+        ...prompt.history,
+        { role: "user", content: prompt.newMessage },
       ],
       abortSignal: generationSignal,
       waitUntil: input.waitUntil,
@@ -1573,7 +1693,7 @@ export async function executeGroundedChatTurn(input: {
         }
         const cited = isModelRefusal
           ? []
-          : extractCitedIndices(visibleText, retrieval.chunks.length);
+          : extractCitedIndices(visibleText, promptChunks.length);
 
         // A takeover/escalation/close that committed while this reply was
         // generating wins: the reply is discarded, never stored as an AI turn.
@@ -1616,7 +1736,7 @@ export async function executeGroundedChatTurn(input: {
           if (savedMsg && cited.length > 0) {
             const sourceRows = cited
               .map((citationIdx) => {
-                const chunk = retrieval.chunks[citationIdx - 1];
+                const chunk = promptChunks[citationIdx - 1];
                 if (!chunk) return null;
                 return {
                   messageId: savedMsg.id,
