@@ -23,7 +23,7 @@ catalog:
   tsx: 4.23.11
   vitest: 4.1.11
   "@vitest/coverage-v8": 4.1.11
-  zod: 4.5.4
+  zod: 4.6.7
   zustand: 5.0.12
 
 catalogs:
@@ -42,6 +42,17 @@ catalogs:
 overrides:
   esbuild: 0.28.1
   sharp: 0.35.5
+  # Security floors for transitive-only copies (issue #220, `pnpm audit:deps`).
+  # `next` must equal apps/web's pin: it unifies better-auth's optional peer copy.
+  # `zod` must equal the catalog: it lifts peer copies (envin) the catalog misses.
+  next: 16.4.6
+  "zod@>=4 <4.6.6": 4.6.7
+  "undici@>=7 <7.30.1": 7.30.2
+  "tinypool@<2.1.2": 2.2.0
+  "brace-expansion@>=4 <5.0.11": 5.0.13
+  "engine.io@>=6.6.0 <6.6.10": 6.6.12
+  "source-map-js@<1.2.2": 1.2.4
+  "systeminformation@<5.33.16": 5.33.23
 
 allowBuilds:
   "@sentry/cli": true
