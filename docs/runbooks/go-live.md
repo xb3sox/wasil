@@ -33,7 +33,7 @@ For launch purposes this runbook supersedes the Qdrant parts of `docs/BACKUP_AND
 | G8  | Error tracking on (PostHog)             | Eng   | `NEXT_PUBLIC_POSTHOG_KEY` set at build and runtime; a browser test error and a server-side test error from staging both show up in PostHog error tracking; an alert rule routes to a human ([recipe](#error-tracking))                                                 | blocked-on-owner   |          |
 | G9  | Uptime alert on `/api/health`           | Eng   | External monitor polls `GET /api/health` every 1 min, alerts a human after 2 failures; a test alert was received ([recipe](#uptime-alerts))                                                                                                                            | blocked-on-staging |          |
 | G10 | Worker running and alerting             | Eng   | Worker container healthy (Docker `HEALTHCHECK`); seeded work completes (a knowledge file indexes, a staged WhatsApp send leaves the outbox, with Moyasar a pending payment is reconciled); a forced unhealthy state raises an alert ([recipe](#worker))                | blocked-on-staging |          |
-| G11 | Load test at target                     | Eng   | Proposed target met as **successful** (2xx) RPS per route: 50 RPS mixed for 10 min, 429 < 1 %, 5xx < 0.1 %, non-chat p95 < 500 ms; chat first streamed text p95 < 800 ms on the real model ([recipe](#load-test))                                                      | blocked-on-staging |          |
+| G11 | Load test at target                     | Eng   | Proposed target met as **successful** (2xx) RPS per route: 50 RPS mixed for 10 min, 429 < 1 %, 5xx < 0.1 %, non-chat p95 < 500 ms; on the real model, chat first streamed text p95 < 800 ms and complete turn p95 < 3.5 s ([recipe](#load-test))                       | blocked-on-staging |          |
 | G12 | Security pass                           | Eng   | Findings register shows 0 open P0/P1 ([process](#security-findings-process)), including a staging scan; `pnpm audit:deps` green on the release commit                                                                                                                  | blocked-on-staging |          |
 | G13 | Accessibility pass                      | Eng   | The manual checklist in [Accessibility pass](#accessibility-pass) done in ar and en; no open `accessibility` issue titled `[P0]` or `[P1]`                                                                                                                             | ready              |          |
 | G14 | Billing provider selected and keys live | Owner | Moyasar live keys supplied (#72); billing-web provider switched to Moyasar (see [Moyasar webhook](#moyasar-webhook)); pricing approved (#70)                                                                                                                           | blocked-on-owner   |          |
@@ -77,11 +77,13 @@ DUMP_FILE="wasil_$(date +%Y%m%d_%H%M%S).dump"
 pg_dump --format=custom --file="$DUMP_FILE" "$DATABASE_URL"
 ```
 
-Timed restore into a **new, empty** database on a server running the same image as production (`pgvector/pgvector:pg18`, see `docker-compose.yml`), never into the live one. Create the database first, as a role that may create extensions (the database owner on Postgres 13+ can create `vector`, a trusted extension; otherwise use a superuser):
+Timed restore into a **new, empty** database on a server running the same image as production (`pgvector/pgvector:pg18`, see `docker-compose.yml`), never into the live one. `vector` is not a trusted extension, so an admin (superuser) creates the database and the extension first; the dump's own `CREATE EXTENSION IF NOT EXISTS` then does nothing:
 
 ```bash
 createdb --maintenance-db="<admin-connection-url>" wasil_restore
-RESTORE_URL="postgresql://<user>:<password>@<restore-host>:5432/wasil_restore"
+psql "<admin-connection-url-to-wasil_restore>" -c "CREATE EXTENSION vector;"
+# restore as the same admin role: the dump also sets a comment on the extension, which only its owner may do
+RESTORE_URL="postgresql://<admin-user>:<password>@<restore-host>:5432/wasil_restore"
 time pg_restore --no-owner --no-privileges --exit-on-error \
   --dbname="$RESTORE_URL" "$DUMP_FILE"
 ```
@@ -112,7 +114,7 @@ The app stores uploads (knowledge files, attachments) in the bucket named by `S3
 2. Drill: upload a test knowledge file on staging, note its checksum, delete its object in the bucket, restore the previous version (or copy it back from the backup bucket), and confirm the restored object's checksum matches and the knowledge source opens in the dashboard.
 3. Record the restore time and the tool used.
 
-Coordinate the two recovery points. Rows point at object keys: a database newer than the bucket backup can reference objects that are missing, and a bucket newer than the database holds orphan objects (harmless). When restoring both, restore the bucket to a point at or after the database's.
+Coordinate the two recovery points. Rows point at object keys: a database newer than the bucket backup can reference objects that are missing, and a bucket newer than the database holds orphan objects (harmless). An object deleted after the database's recovery point is also missing from a newer bucket snapshot, so with versioning restore every object version that existed at the database's recovery point (not just the latest snapshot), then spot-check that knowledge files and attachments referenced by the restored database open before reopening traffic.
 
 ### Error tracking
 
@@ -141,7 +143,7 @@ Pass evidence for G8 (links or screenshots from PostHog error tracking):
 
 The worker (`apps/worker`, image `apps/worker/Dockerfile`) runs ingestion, the WhatsApp outbox, appointment notice emails and Moyasar reconciliation in one process. It has no HTTP port:
 
-- **Health:** it touches `wasil-worker.alive` in the OS temp directory every 15 s; the Dockerfile `HEALTHCHECK` fails when the file is older than 60 s. This proves the process is alive, not that jobs succeed. Alert when the container is unhealthy or restarts; to test the alert, stop the worker container on staging for over 2 min and confirm the alert arrives.
+- **Health:** it touches `wasil-worker.alive` in the OS temp directory every 15 s; the Dockerfile `HEALTHCHECK` fails when the file is older than 60 s. This proves the process is alive, not that jobs succeed. Alert when the container is unhealthy or restarts; to test the alert, freeze the worker on staging with `docker kill --signal=SIGSTOP <worker-container>` (the probes keep running, the heartbeat goes stale and three failed probes mark it unhealthy after about 2 to 3 min), confirm the alert arrives, then `docker kill --signal=SIGCONT <worker-container>`. Test the stopped-container or restart alert separately.
 - **Shutdown:** give it a stop grace period of 45 s (it drains for up to 30 s after SIGTERM).
 - **Logs** (plain text from the shared console logger; errors on stderr): `Starting Wasil background ingestion worker` at start (`apps/worker/src/cli.ts`); from `apps/worker/src/index.ts`, `WhatsApp outbox swept` when the sweep did work and `Billing reconciliation pass` when reconciliation claimed rows. Alert on `Billing reconciliation failed`, `Billing reconciliation unavailable`, `WhatsApp outbox sweep failed`, `Wasil worker loop crashed` and `Unhandled promise rejection in worker`.
 - **Prove the jobs, not just the logs:** on staging, upload a knowledge file and confirm it reaches indexed; send a staff reply on a WhatsApp test conversation (simulator is off in production, so this needs the #140 number or a staging WABA test number) and confirm it leaves the outbox; with Moyasar, create a test payment and confirm reconciliation settles it.
@@ -194,7 +196,7 @@ gh issue list -R xb3sox/wasil --state open --label security --label severity:P1
 2. Set `MOYASAR_SECRET_KEY`, `MOYASAR_WEBHOOK_SECRET` (16+ chars) and optionally `MOYASAR_PUBLISHABLE_KEY` on web and worker (rules: `docs/OPERATIONS.md` section 4).
 3. Set `MOYASAR_LOG_WEBHOOK_VERIFICATION_CODE=true` on the web app **only for the setup window**, register `https://<domain>/api/billing/webhook/moyasar` in the Moyasar dashboard with the same secret token, read the code from the log line `[moyasar] webhook verification code: ...`, finish verification, then remove the variable and redeploy.
 4. Do steps 2 and 3 on staging with Moyasar **test** keys, then again on production with live keys (#72) for the webhook verification only.
-5. On staging: make one test payment and confirm it settles via the webhook (billing status on `GET /api/billing/entitlements` shows the plan); make a second while the webhook is not delivered (for example not yet registered) and confirm the worker's reconciliation settles it (G10). Refunds are done from the Moyasar dashboard (#141). Credit notes for refunds are not built yet (#144), so a refunded payment's tax invoice has no credit note.
+5. On staging: make one test payment for a test workspace and confirm it settles via the webhook (`GET /api/billing/entitlements?referenceId=<workspaceId>`, signed in as that workspace's owner, shows the plan and billing status); make a second while the webhook is not delivered (for example not yet registered) and confirm the worker's reconciliation settles it (G10, a `Billing reconciliation pass` log line at that time). Refunds are done from the Moyasar dashboard (#141). Credit notes for refunds are not built yet (#144), so a refunded payment's tax invoice has no credit note.
 
 ### Rollback plan
 
@@ -203,7 +205,7 @@ Blocked until the host (#135) and the deploy pipeline (#134) exist; there is no 
 1. **Keep the previous release deployable:** tag every image with the commit SHA; keep at least the last 3.
 2. **Code rollback:** redeploy the previous web and worker images together. When the release's migrations were checked as compatible with the previous image (see [Migrations](#migrations)), the database is **not** rolled back.
 3. **Bad or incompatible migration, or data corruption:** put the web app in maintenance (stop traffic at the proxy) and stop the worker so nothing writes; restore into a new database (G5 recipe) and, if needed, the bucket to a matching point (see [S3](#s3-bucket-backup-and-restore)); switch `DATABASE_URL`; start the previous images; reopen traffic. Accept the data loss window (RPO) and say so in the incident note. Never run a destructive migration as a rollback.
-4. **Feature-level off switches:** unset `MOYASAR_SECRET_KEY` on the worker to stop reconciliation; leave the ZATCA seller profile incomplete to stop invoice generation (`docs/OPERATIONS.md` section 3).
+4. **Feature-level off switch:** leaving the ZATCA seller profile incomplete stops invoice generation (`docs/OPERATIONS.md` section 3). Do not unset `MOYASAR_SECRET_KEY` on the worker to stop reconciliation: the production guard then requires Stripe keys and the worker refuses to start.
 5. Record the rollback time in the G21 evidence.
 
 ## Known gaps (follow-ups, not blocking this runbook)
