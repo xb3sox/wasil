@@ -1,0 +1,930 @@
+/**
+ * Issue #76 slice 1: PDPL data-subject export and erase. Routes go through
+ * `appRouter` with real sessions; storage deletes go through the real
+ * presigned-DELETE helper with `fetch` stubbed at the HTTP boundary.
+ */
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { auth } from "@workspace/auth/server";
+import { and, eq, inArray } from "@workspace/db";
+import {
+  agent,
+  agentTool,
+  appointmentRequest,
+  auditEvent,
+  channelConnection,
+  contact,
+  conversation,
+  lead,
+  message,
+  messageAttachment,
+  messageFeedback,
+  notification,
+  organization,
+  toolInvocation,
+  unresolvedInquiry,
+  user,
+  whatsappOptOut,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+
+import { appRouter } from "../index";
+import { verifyWorkspaceAuditChain } from "../modules/audit/service";
+import { eraseSubject, phoneDigitCandidates } from "../modules/privacy/subject";
+
+const storage = vi.hoisted(() => ({
+  deleted: [] as string[],
+  failDeletes: false,
+}));
+
+vi.mock("@workspace/storage/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@workspace/storage/server")>();
+  return {
+    ...actual,
+    getDeleteUrl: async ({ path }: { path: string }) => ({
+      url: `https://storage.test/${path}`,
+    }),
+    getSignedUrl: async ({ path }: { path: string }) => ({
+      url: `https://storage.test/${path}?signed=1`,
+    }),
+  };
+});
+
+const realFetch = globalThis.fetch;
+
+const ORIGIN = "http://localhost:3000";
+const PASSWORD = "TestPassword123!";
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const userIds: string[] = [];
+const orgIds: string[] = [];
+
+interface Actor {
+  id: string;
+  cookie: string;
+}
+
+async function signIn(label: string): Promise<Actor> {
+  const email = `i76-${label}-${RUN_ID}@example.com`;
+  const signUp = await auth.api.signUpEmail({
+    body: { email, password: PASSWORD, name: label },
+  });
+  userIds.push(signUp.user.id);
+  await db
+    .update(user)
+    .set({ emailVerified: true })
+    .where(eq(user.id, signUp.user.id));
+  const res = await appRouter.request(`${ORIGIN}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ORIGIN },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  });
+  const cookie = res.headers
+    .getSetCookie()
+    .map((entry) => entry.split(";")[0])
+    .filter((entry) => !entry?.includes("session_data"))
+    .join("; ");
+  return { id: signUp.user.id, cookie };
+}
+
+function call(actor: Actor | null, path: string, body: unknown) {
+  return Promise.resolve(
+    appRouter.request(`${ORIGIN}${path}`, {
+      method: "POST",
+      headers: {
+        ...(actor ? { cookie: actor.cookie } : {}),
+        origin: ORIGIN,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+async function json<T = Record<string, unknown>>(
+  res: Response | Promise<Response>,
+  status: number,
+): Promise<T> {
+  const r = await res;
+  const text = await r.text();
+  expect({ status: r.status, text }).toMatchObject({ status });
+  return JSON.parse(text) as T;
+}
+
+async function createOrg(owner: Actor, slug: string): Promise<string> {
+  const res = await call(owner, "/api/auth/organization/create", {
+    name: slug,
+    slug,
+  });
+  const { id } = await json<{ id: string }>(res, 200);
+  orgIds.push(id);
+  return id;
+}
+
+const byText = (a: string, b: string) => a.localeCompare(b);
+
+const privacy = (orgId: string, action: string) =>
+  `/api/organizations/${orgId}/privacy/subject/${action}`;
+
+let ownerA: Actor;
+let adminA: Actor;
+let memberA: Actor;
+let ownerB: Actor;
+let orgA: string;
+let orgB: string;
+let agentA: string;
+let agentB: string;
+let connectionA: string;
+let toolA: string;
+
+interface Subject {
+  email: string;
+  phone: string;
+  name: string;
+  contactId: string;
+  conversationIds: string[];
+  leadIds: string[];
+  appointmentId: string;
+  attachmentPaths: string[];
+  notificationIds: string[];
+  inquiryId: string;
+  toolInvocationId: string;
+}
+
+async function seedConversation(
+  workspaceId: string,
+  agentId: string,
+  values: Partial<typeof conversation.$inferInsert> = {},
+) {
+  const [row] = await db
+    .insert(conversation)
+    .values({
+      workspaceId,
+      agentId,
+      visitorId: `vis-${crypto.randomUUID().slice(0, 8)}`,
+      channel: "widget",
+      ...values,
+    })
+    .returning();
+  return row!;
+}
+
+async function seedMessage(conversationId: string, content: string) {
+  const [row] = await db
+    .insert(message)
+    .values({ conversationId, senderType: "visitor", content })
+    .returning();
+  return row!;
+}
+
+async function seedAttachment(conversationId: string) {
+  const id = crypto.randomUUID();
+  const storagePath = `workspaces/${orgA}/conversations/${conversationId}/attachments/${id}.png`;
+  await db.insert(messageAttachment).values({
+    id,
+    workspaceId: orgA,
+    agentId: agentA,
+    conversationId,
+    filename: "id-card.png",
+    mimeType: "image/png",
+    sizeBytes: 10,
+    sha256: "0".repeat(64),
+    storagePath,
+  });
+  return storagePath;
+}
+
+/**
+ * A subject in workspace A spread over every store: a contact, a linked
+ * widget thread, an unlinked thread found through the widget visitor id, a
+ * WhatsApp thread, a lead with no contact found by phone in local format,
+ * an appointment, CSAT, feedback, attachments, an opt-out, notifications,
+ * a tool call and an unresolved question.
+ */
+async function seedSubject(label: string): Promise<Subject> {
+  const tag = `${label}-${RUN_ID}-${crypto.randomUUID().slice(0, 4)}`;
+  const email = `Subject.${tag}@Example.com`;
+  const local = `05${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
+  const phone = `+966${local.slice(1)}`;
+  const name = `Person ${tag}`;
+  const visitorId = `vis-subject-${tag}`;
+
+  const [c] = await db
+    .insert(contact)
+    .values({
+      workspaceId: orgA,
+      name,
+      email: email.toLowerCase(),
+      phone,
+      visitorId,
+      channel: "widget",
+    })
+    .returning();
+  const linked = await seedConversation(orgA, agentA, {
+    contactId: c!.id,
+    visitorId,
+    csatRating: "up",
+    csatAt: new Date(),
+  });
+  const unlinked = await seedConversation(orgA, agentA, { visitorId });
+  const whatsapp = await seedConversation(orgA, agentA, {
+    contactId: c!.id,
+    channel: "whatsapp",
+    visitorId: `wa-thread-${tag}`,
+  });
+  const m1 = await seedMessage(linked.id, `Hi, I am ${name}`);
+  await seedMessage(unlinked.id, `My number is ${local}`);
+  await seedMessage(whatsapp.id, "Hello from WhatsApp");
+  await db.insert(messageFeedback).values({
+    workspaceId: orgA,
+    agentId: agentA,
+    conversationId: linked.id,
+    messageId: m1.id,
+    rating: "down",
+    comment: "not helpful",
+  });
+  const attachmentPaths = [
+    await seedAttachment(linked.id),
+    await seedAttachment(unlinked.id),
+  ];
+
+  const [l1] = await db
+    .insert(lead)
+    .values({
+      workspaceId: orgA,
+      agentId: agentA,
+      conversationId: linked.id,
+      contactId: c!.id,
+      visitorId,
+      name,
+      email: email.toLowerCase(),
+    })
+    .returning();
+  // No contact, no conversation, another visitor id: found by phone only,
+  // stored in local format while the lookup uses E.164.
+  const [l2] = await db
+    .insert(lead)
+    .values({
+      workspaceId: orgA,
+      agentId: agentA,
+      visitorId: `other-${tag}`,
+      phone: local,
+    })
+    .returning();
+  const [appt] = await db
+    .insert(appointmentRequest)
+    .values({
+      workspaceId: orgA,
+      agentId: agentA,
+      conversationId: linked.id,
+      contactId: c!.id,
+      service: "cleaning",
+      notes: `for ${name}`,
+    })
+    .returning();
+  const notes = await db
+    .insert(notification)
+    .values([
+      {
+        workspaceId: orgA,
+        type: "lead",
+        title: `New lead: ${name}`,
+        resourceRef: l2!.id,
+      },
+      {
+        workspaceId: orgA,
+        type: "escalation",
+        title: "Handoff",
+        resourceRef: unlinked.id,
+      },
+    ])
+    .returning();
+  await db.insert(whatsappOptOut).values({
+    workspaceId: orgA,
+    connectionId: connectionA,
+    contactId: c!.id,
+    optedOut: true,
+    eventAt: new Date(),
+    keyword: "STOP",
+  });
+  const [inquiry] = await db
+    .insert(unresolvedInquiry)
+    .values({
+      workspaceId: orgA,
+      agentId: agentA,
+      normalizedQuestion: `q ${tag}`,
+      sampleQuestion: `Can ${name} get a refund?`,
+      lastConversationId: unlinked.id,
+    })
+    .returning();
+  const [invocation] = await db
+    .insert(toolInvocation)
+    .values({
+      workspaceId: orgA,
+      agentId: agentA,
+      toolId: toolA,
+      conversationId: linked.id,
+      status: "executed",
+      riskLevel: "read",
+      inputArgs: { phone },
+    })
+    .returning();
+
+  return {
+    email,
+    phone,
+    name,
+    contactId: c!.id,
+    conversationIds: [linked.id, unlinked.id, whatsapp.id],
+    leadIds: [l1!.id, l2!.id],
+    appointmentId: appt!.id,
+    attachmentPaths,
+    notificationIds: notes.map((n) => n.id),
+    inquiryId: inquiry!.id,
+    toolInvocationId: invocation!.id,
+  };
+}
+
+async function remaining(s: Subject) {
+  const [
+    contacts,
+    conversations,
+    messages,
+    attachments,
+    feedback,
+    leads,
+    appointments,
+    notifications,
+    optOuts,
+    inquiries,
+    invocations,
+  ] = await Promise.all([
+    db.select().from(contact).where(eq(contact.id, s.contactId)),
+    db
+      .select()
+      .from(conversation)
+      .where(inArray(conversation.id, s.conversationIds)),
+    db
+      .select()
+      .from(message)
+      .where(inArray(message.conversationId, s.conversationIds)),
+    db
+      .select()
+      .from(messageAttachment)
+      .where(inArray(messageAttachment.conversationId, s.conversationIds)),
+    db
+      .select()
+      .from(messageFeedback)
+      .where(inArray(messageFeedback.conversationId, s.conversationIds)),
+    db.select().from(lead).where(inArray(lead.id, s.leadIds)),
+    db
+      .select()
+      .from(appointmentRequest)
+      .where(eq(appointmentRequest.id, s.appointmentId)),
+    db
+      .select()
+      .from(notification)
+      .where(inArray(notification.id, s.notificationIds)),
+    db
+      .select()
+      .from(whatsappOptOut)
+      .where(eq(whatsappOptOut.contactId, s.contactId)),
+    db
+      .select()
+      .from(unresolvedInquiry)
+      .where(eq(unresolvedInquiry.id, s.inquiryId)),
+    db
+      .select()
+      .from(toolInvocation)
+      .where(eq(toolInvocation.id, s.toolInvocationId)),
+  ]);
+  return {
+    contacts: contacts.length,
+    conversations: conversations.length,
+    messages: messages.length,
+    attachments: attachments.length,
+    feedback: feedback.length,
+    leads: leads.length,
+    appointments: appointments.length,
+    notifications: notifications.length,
+    optOuts: optOuts.length,
+    inquiries: inquiries.length,
+    invocations: invocations.length,
+  };
+}
+
+const FULL = {
+  contacts: 1,
+  conversations: 3,
+  messages: 3,
+  attachments: 2,
+  feedback: 1,
+  leads: 2,
+  appointments: 1,
+  notifications: 2,
+  optOuts: 1,
+  inquiries: 1,
+  invocations: 1,
+};
+const GONE = Object.fromEntries(Object.keys(FULL).map((k) => [k, 0]));
+
+async function privacyEvents(workspaceId: string) {
+  return db
+    .select()
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.workspaceId, workspaceId),
+        inArray(auditEvent.action, [
+          "privacy.subject_exported",
+          "privacy.subject_erased",
+        ]),
+      ),
+    )
+    .orderBy(auditEvent.sequenceNumber);
+}
+
+/** The serialized event must not carry any of the subject's identifiers. */
+function expectNoPii(event: typeof auditEvent.$inferSelect, s: Subject) {
+  const serialized = JSON.stringify(event).toLowerCase();
+  for (const value of [
+    s.email.toLowerCase(),
+    s.phone,
+    s.phone.slice(1),
+    s.name.toLowerCase(),
+    s.contactId,
+  ]) {
+    expect(serialized).not.toContain(value.toLowerCase());
+  }
+}
+
+beforeAll(async () => {
+  [ownerA, adminA, memberA, ownerB] = await Promise.all([
+    signIn("owner-a"),
+    signIn("admin-a"),
+    signIn("member-a"),
+    signIn("owner-b"),
+  ]);
+  orgA = await createOrg(ownerA, `i76-a-${RUN_ID}`);
+  orgB = await createOrg(ownerB, `i76-b-${RUN_ID}`);
+  await auth.api.addMember({
+    body: { userId: adminA.id, organizationId: orgA, role: "admin" },
+  });
+  await auth.api.addMember({
+    body: { userId: memberA.id, organizationId: orgA, role: "member" },
+  });
+  const [a] = await db
+    .insert(agent)
+    .values({ workspaceId: orgA, name: "A", slug: `i76-a-${RUN_ID}` })
+    .returning();
+  agentA = a!.id;
+  const [b] = await db
+    .insert(agent)
+    .values({ workspaceId: orgB, name: "B", slug: `i76-b-${RUN_ID}` })
+    .returning();
+  agentB = b!.id;
+  const [conn] = await db
+    .insert(channelConnection)
+    .values({
+      workspaceId: orgA,
+      agentId: agentA,
+      phoneNumberId: `i76-pn-${RUN_ID}`,
+    })
+    .returning();
+  connectionA = conn!.id;
+  const [tool] = await db
+    .insert(agentTool)
+    .values({
+      workspaceId: orgA,
+      agentId: agentA,
+      name: "lookup",
+      displayName: "Lookup",
+      description: "test",
+      kind: "http_action",
+      riskLevel: "read",
+      inputSchema: { properties: {} },
+      config: {
+        kind: "http_action",
+        method: "GET",
+        urlTemplate: "https://tool.test/x",
+        allowedHosts: ["tool.test"],
+      },
+    })
+    .returning();
+  toolA = tool!.id;
+}, 60_000);
+
+afterAll(async () => {
+  if (orgIds.length) {
+    await db.delete(organization).where(inArray(organization.id, orgIds));
+  }
+  if (userIds.length) await db.delete(user).where(inArray(user.id, userIds));
+});
+
+beforeEach(() => {
+  storage.deleted = [];
+  storage.failDeletes = false;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      if (url.hostname !== "storage.test") return realFetch(input, init);
+      if (storage.failDeletes) return new Response(null, { status: 503 });
+      storage.deleted.push(decodeURIComponent(url.pathname.slice(1)));
+      return new Response(null, { status: 204 });
+    },
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("phone matching", () => {
+  it("matches a Saudi local number and its E.164 form, Arabic digits too", () => {
+    expect(phoneDigitCandidates("+966 50 123 4567")).toEqual([
+      "966501234567",
+      "0501234567",
+    ]);
+    expect(phoneDigitCandidates("٠٥٠١٢٣٤٥٦٧")).toEqual([
+      "0501234567",
+      "966501234567",
+    ]);
+    expect(phoneDigitCandidates("00966501234567")).toContain("0501234567");
+    expect(phoneDigitCandidates("not a phone")).toEqual([]);
+  });
+});
+
+describe("access", () => {
+  it("only owners and admins of the workspace reach the routes", async () => {
+    const body = { lookup: { type: "email", value: "x@example.com" } };
+    await json(call(null, privacy(orgA, "preview"), body), 401);
+    await json(call(memberA, privacy(orgA, "preview"), body), 403);
+    await json(call(memberA, privacy(orgA, "export"), body), 403);
+    await json(
+      call(memberA, privacy(orgA, "erase"), {
+        ...body,
+        confirmation: "x@example.com",
+      }),
+      403,
+    );
+    // Workspace B's owner cannot use A's routes.
+    await json(call(ownerB, privacy(orgA, "export"), body), 403);
+    await json(
+      call(ownerB, privacy(orgA, "erase"), {
+        ...body,
+        confirmation: "x@example.com",
+      }),
+      403,
+    );
+    const ok = await json<{ found: boolean }>(
+      call(adminA, privacy(orgA, "preview"), body),
+      200,
+    );
+    expect(ok.found).toBe(false);
+  });
+});
+
+describe("export", () => {
+  it("exports everything held about the subject as one JSON with an attachment manifest, audited without PII", async () => {
+    const s = await seedSubject("export");
+    const preview = await json<{ found: boolean; counts: object }>(
+      call(adminA, privacy(orgA, "preview"), {
+        lookup: { type: "email", value: s.email },
+      }),
+      200,
+    );
+    expect(preview.found).toBe(true);
+
+    const res = await call(adminA, privacy(orgA, "export"), {
+      lookup: { type: "email", value: s.email },
+    });
+    expect(res.headers.get("content-disposition")).toMatch(
+      /^attachment; filename="subject-export-[\w-]+\.json"$/,
+    );
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const file = await json<{
+      format: string;
+      receiptId: string;
+      counts: Record<string, number>;
+      truncated: unknown;
+      data: Record<string, Record<string, unknown>[]>;
+    }>(res, 200);
+    expect(file.format).toBe("wasil-subject-export-v1");
+    expect(file.truncated).toBeNull();
+    expect(file.counts).toMatchObject({
+      contacts: 1,
+      conversations: 3,
+      messages: 3,
+      attachments: 2,
+      leads: 2,
+      appointments: 1,
+      feedback: 1,
+      whatsappOptOuts: 1,
+      notifications: 2,
+      toolInvocations: 1,
+      unresolvedInquiries: 1,
+    });
+    expect(preview.counts).toEqual(file.counts);
+    expect(file.data.contacts![0]).toMatchObject({
+      email: s.email.toLowerCase(),
+    });
+    expect(
+      file.data.conversations!.map((c) => String(c.id)).sort(byText),
+    ).toEqual([...s.conversationIds].sort(byText));
+    expect(
+      file.data.conversations!.find((c) => c.id === s.conversationIds[0]),
+    ).toMatchObject({ csatRating: "up" });
+    expect(file.data.leads!.map((l) => String(l.id)).sort(byText)).toEqual(
+      [...s.leadIds].sort(byText),
+    );
+    expect(file.data.attachments).toHaveLength(2);
+    for (const attachment of file.data.attachments!) {
+      expect(attachment).not.toHaveProperty("storagePath");
+      expect(String(attachment.downloadUrl)).toMatch(
+        /^https:\/\/storage\.test\/.+\?signed=1$/,
+      );
+    }
+    expect(file.data.unresolvedInquiries![0]).toMatchObject({
+      sampleQuestion: `Can ${s.name} get a refund?`,
+    });
+
+    const events = await privacyEvents(orgA);
+    const exported = events.find((e) => e.resourceId === file.receiptId);
+    expect(exported).toMatchObject({
+      action: "privacy.subject_exported",
+      resourceType: "data_subject",
+      actorId: adminA.id,
+      diff: { lookupType: "email", counts: file.counts },
+    });
+    expectNoPii(exported!, s);
+    // Export never changes the data.
+    expect(await remaining(s)).toEqual(FULL);
+  });
+
+  it("finds the same person by phone, contact id or conversation id", async () => {
+    const s = await seedSubject("lookups");
+    for (const lookup of [
+      { type: "phone", value: s.phone },
+      { type: "contactId", value: s.contactId },
+      { type: "conversationId", value: s.conversationIds[0] },
+    ]) {
+      const { counts } = await json<{ counts: Record<string, number> }>(
+        call(ownerA, privacy(orgA, "preview"), { lookup }),
+        200,
+      );
+      expect(counts).toMatchObject({ contacts: 1, conversations: 3, leads: 2 });
+    }
+  });
+
+  it("returns 404 for an unknown subject and writes no audit event", async () => {
+    const before = (await privacyEvents(orgA)).length;
+    await json(
+      call(ownerA, privacy(orgA, "export"), {
+        lookup: { type: "email", value: `nobody-${RUN_ID}@example.com` },
+      }),
+      404,
+    );
+    expect(await privacyEvents(orgA)).toHaveLength(before);
+  });
+
+  it("a playground thread never expands to the staff member's other threads", async () => {
+    const p1 = await seedConversation(orgA, agentA, {
+      channel: "playground",
+      visitorId: ownerA.id,
+    });
+    const p2 = await seedConversation(orgA, agentA, {
+      channel: "playground",
+      visitorId: ownerA.id,
+    });
+    const { counts } = await json<{ counts: Record<string, number> }>(
+      call(ownerA, privacy(orgA, "preview"), {
+        lookup: { type: "conversationId", value: p1.id },
+      }),
+      200,
+    );
+    expect(counts.conversations).toBe(1);
+    await json(
+      call(ownerA, privacy(orgA, "erase"), {
+        lookup: { type: "conversationId", value: p1.id },
+        confirmation: p1.id,
+      }),
+      200,
+    );
+    const left = await db
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(inArray(conversation.id, [p1.id, p2.id]));
+    expect(left.map((r) => r.id)).toEqual([p2.id]);
+  });
+});
+
+describe("tenant isolation", () => {
+  it("workspace B cannot export or erase A's subject, even with A's ids", async () => {
+    const s = await seedSubject("isolation");
+    // B holds a lead with the same email: A's erase must not touch it.
+    const [bLead] = await db
+      .insert(lead)
+      .values({
+        workspaceId: orgB,
+        agentId: agentB,
+        visitorId: "b-visitor",
+        email: s.email.toLowerCase(),
+      })
+      .returning();
+
+    for (const lookup of [
+      { type: "contactId", value: s.contactId },
+      { type: "conversationId", value: s.conversationIds[0] },
+    ]) {
+      await json(call(ownerB, privacy(orgB, "export"), { lookup }), 404);
+      const erased = await json<{ counts: Record<string, number> }>(
+        call(ownerB, privacy(orgB, "erase"), {
+          lookup,
+          confirmation: lookup.value,
+        }),
+        200,
+      );
+      expect(Object.values(erased.counts).every((n) => n === 0)).toBe(true);
+    }
+    expect(await remaining(s)).toEqual(FULL);
+    expect(storage.deleted).toEqual([]);
+
+    // A erases its subject; B's same-email lead survives.
+    await json(
+      call(ownerA, privacy(orgA, "erase"), {
+        lookup: { type: "email", value: s.email },
+        confirmation: s.email,
+      }),
+      200,
+    );
+    expect(await remaining(s)).toEqual(GONE);
+    const [stillThere] = await db
+      .select()
+      .from(lead)
+      .where(eq(lead.id, bLead!.id));
+    expect(stillThere).toBeDefined();
+  });
+});
+
+describe("erase", () => {
+  it("refuses without the exact confirmation and deletes nothing", async () => {
+    const s = await seedSubject("confirm");
+    const lookup = { type: "email", value: s.email };
+    await json(call(ownerA, privacy(orgA, "erase"), { lookup }), 422);
+    await json(
+      call(ownerA, privacy(orgA, "erase"), { lookup, confirmation: "yes" }),
+      400,
+    );
+    expect(await remaining(s)).toEqual(FULL);
+    expect(storage.deleted).toEqual([]);
+  });
+
+  it("hard-deletes every store and the stored files, keeps bystanders and the audit chain, and is idempotent", async () => {
+    const s = await seedSubject("erase");
+    const bystander = await seedConversation(orgA, agentA, {
+      visitorId: `bystander-${RUN_ID}`,
+    });
+    await seedMessage(bystander.id, "unrelated");
+    const [bystanderLead] = await db
+      .insert(lead)
+      .values({
+        workspaceId: orgA,
+        agentId: agentA,
+        conversationId: bystander.id,
+        visitorId: `bystander-${RUN_ID}`,
+        email: `bystander-${RUN_ID}@example.com`,
+      })
+      .returning();
+    const auditBefore = await db
+      .select()
+      .from(auditEvent)
+      .where(eq(auditEvent.workspaceId, orgA))
+      .orderBy(auditEvent.sequenceNumber);
+
+    const result = await json<{
+      receiptId: string;
+      counts: Record<string, number>;
+    }>(
+      call(ownerA, privacy(orgA, "erase"), {
+        lookup: { type: "phone", value: s.phone },
+        confirmation: ` ${s.phone} `,
+      }),
+      200,
+    );
+    expect(result.counts).toMatchObject({
+      contacts: 1,
+      conversations: 3,
+      messages: 3,
+      attachments: 2,
+      leads: 2,
+      appointments: 1,
+      feedback: 1,
+      whatsappOptOuts: 1,
+      notifications: 2,
+      toolInvocations: 1,
+      unresolvedInquiries: 1,
+    });
+    expect(await remaining(s)).toEqual(GONE);
+    expect([...storage.deleted].sort(byText)).toEqual(
+      [...s.attachmentPaths].sort(byText),
+    );
+
+    const [b] = await db
+      .select()
+      .from(conversation)
+      .where(eq(conversation.id, bystander.id));
+    expect(b).toBeDefined();
+    const [bl] = await db
+      .select()
+      .from(lead)
+      .where(eq(lead.id, bystanderLead!.id));
+    expect(bl).toBeDefined();
+
+    // Earlier audit rows are untouched; one new event, chain still valid.
+    const auditAfter = await db
+      .select()
+      .from(auditEvent)
+      .where(eq(auditEvent.workspaceId, orgA))
+      .orderBy(auditEvent.sequenceNumber);
+    expect(auditAfter.slice(0, auditBefore.length)).toEqual(auditBefore);
+    const erased = auditAfter.find((e) => e.resourceId === result.receiptId);
+    expect(erased).toMatchObject({
+      action: "privacy.subject_erased",
+      resourceType: "data_subject",
+      actorId: ownerA.id,
+      diff: { lookupType: "phone", counts: result.counts },
+    });
+    expectNoPii(erased!, s);
+    expect((await verifyWorkspaceAuditChain(orgA)).valid).toBe(true);
+
+    // Second erase: same end state, zero counts, still audited.
+    storage.deleted = [];
+    const again = await json<{
+      receiptId: string;
+      counts: Record<string, number>;
+    }>(
+      call(ownerA, privacy(orgA, "erase"), {
+        lookup: { type: "phone", value: s.phone },
+        confirmation: s.phone,
+      }),
+      200,
+    );
+    expect(Object.values(again.counts).every((n) => n === 0)).toBe(true);
+    expect(storage.deleted).toEqual([]);
+    const events = await privacyEvents(orgA);
+    expect(events.at(-1)).toMatchObject({
+      action: "privacy.subject_erased",
+      resourceId: again.receiptId,
+    });
+  });
+
+  it("a storage failure erases nothing", async () => {
+    const s = await seedSubject("storage-fail");
+    storage.failDeletes = true;
+    const before = (await privacyEvents(orgA)).length;
+    await json(
+      call(ownerA, privacy(orgA, "erase"), {
+        lookup: { type: "contactId", value: s.contactId },
+        confirmation: s.contactId,
+      }),
+      502,
+    );
+    expect(await remaining(s)).toEqual(FULL);
+    expect(await privacyEvents(orgA)).toHaveLength(before);
+  });
+
+  it("an attachment added between the storage and database steps is deleted too", async () => {
+    const s = await seedSubject("race");
+    const deleted: string[] = [];
+    const race: { upload?: Promise<string> } = {};
+    const result = await eraseSubject(
+      { workspaceId: orgA, userId: ownerA.id },
+      { type: "contactId", value: s.contactId },
+      {
+        deleteObject: async (path) => {
+          deleted.push(path);
+          // A visitor uploads (once) while the erase is deleting objects.
+          race.upload ??= seedAttachment(s.conversationIds[0]!);
+          await race.upload;
+        },
+      },
+    );
+    const raced = await race.upload;
+    expect(raced).toBeDefined();
+    expect(deleted.sort(byText)).toEqual(
+      [...s.attachmentPaths, raced!].sort(byText),
+    );
+    expect(result.counts.attachments).toBe(3);
+    expect(await remaining(s)).toEqual(GONE);
+  });
+});
