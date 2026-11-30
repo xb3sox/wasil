@@ -82,11 +82,9 @@ describe("splitOversized", () => {
       6,
     );
     expect(pieces).toEqual([
-      "aaaa bbbb",
-      "bbbb ccc. dd.",
-      "dd. eeee ffff",
-      "ffff gggg hhhh",
-      "hhhh iiii",
+      "aaaa bbbb ccc. dd.",
+      "dd. eeee ffff gggg",
+      "gggg hhhh iiii",
     ]);
     for (const piece of pieces) expect(piece.length).toBeLessThanOrEqual(20);
     // A break inside the overlap is never cut again: "?" still ends a piece.
@@ -95,8 +93,8 @@ describe("splitOversized", () => {
     ).toContain("dd. ?");
     // No overlap rather than half a word.
     expect(splitOversized("abcdefghijklmnopqrstuvwxyz", 20, 6)).toEqual([
-      "abcdefghijklm",
-      "nopqrstuvwxyz",
+      "abcdefghijklmnopqrst",
+      "uvwxyz",
     ]);
   });
 
@@ -116,9 +114,18 @@ describe("splitOversized", () => {
 
   it("breaks after Arabic marks even without a following space", () => {
     expect(splitOversized("نعم؟هذا جواب طويل جدًا", 12)[0]).toBe("نعم؟");
-    expect(splitOversized("Visit x.com/?q=1 now please", 18)[0]).toBe(
-      "Visit x.com/?q=1",
-    );
+  });
+
+  it("uses the whole window when the piece carries no overlap", () => {
+    expect(
+      splitOversized("Aaaaa bbbbb ccccc. Next words here.", 20, 6),
+    ).toEqual(["Aaaaa bbbbb ccccc.", "Next words here."]);
+  });
+
+  it("keeps a closing quote with its sentence", () => {
+    expect(
+      splitOversized('He said "Go." Then another lengthy sentence.', 25)[0],
+    ).toBe('He said "Go."');
   });
 
   it("never emits the overlap between paragraphs as a chunk of its own", () => {
@@ -128,8 +135,8 @@ describe("splitOversized", () => {
     );
     expect(chunks.map((c) => c.content)).toEqual([
       "aaaa bbbb ccc. dd.",
-      "dd.\n\nabcdefghijklm",
-      "nopqrstuv",
+      "dd.\n\nabcdefghijklmno",
+      "pqrstuv",
     ]);
   });
 

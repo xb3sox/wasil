@@ -38,22 +38,31 @@ function detectHeading(paragraph: string): string | undefined {
   return undefined;
 }
 
-// Sentence ends (Latin and Arabic), then clause breaks, then whitespace.
-const SENTENCE_BREAKS = new Set([".", "!", "?", "؟", "۔", "\n"]);
+// Sentence boundaries come from ICU (closing quotes, brackets, decimals,
+// Arabic ؟ and ۔). Clause marks are the fallback for one long sentence;
+// Arabic ، ؛ often run on without a space, Latin ones need one.
+const SENTENCES = new Intl.Segmenter(undefined, { granularity: "sentence" });
 const CLAUSE_BREAKS = new Set(["،", "؛", ",", ";", ":"]);
-
-// Arabic marks never occur inside a number or a URL, and Arabic text often
-// runs on without a space after them.
-const ALWAYS_BREAKS = new Set(["؟", "۔", "،", "؛", "\n"]);
-
-/** A break character that ends a word (so "3.50" is not a sentence end). */
-const endsAt = (breaks: Set<string>) => (ch: string, next?: string) =>
-  breaks.has(ch) &&
-  (next === undefined || /\s/.test(next) || ALWAYS_BREAKS.has(ch));
+const ARABIC_CLAUSE_BREAKS = new Set(["،", "؛"]);
 
 function isHighSurrogate(text: string, index: number): boolean {
   const code = text.charCodeAt(index);
   return code >= 0xd800 && code <= 0xdbff;
+}
+
+/** The end of the last whole sentence within text[0, maxChars), or -1. */
+function lastSentenceEnd(text: string, maxChars: number): number {
+  // Twice the window is enough context to tell where the sentence ends.
+  const window = text.slice(0, maxChars * 2);
+  let cut = -1;
+  for (const { index, segment } of SENTENCES.segment(window)) {
+    const end = index + segment.length;
+    if (end > maxChars) break;
+    // The window's own end is a boundary only if the text ends there.
+    if (end === window.length && window.length < text.length) break;
+    cut = end;
+  }
+  return cut;
 }
 
 /** The cut after the last break in text[from, maxChars), or -1. */
@@ -69,30 +78,26 @@ function lastBreak(
   return -1;
 }
 
+const isClauseBreak = (ch: string, next: string | undefined) =>
+  CLAUSE_BREAKS.has(ch) &&
+  (next === undefined || /\s/.test(next) || ARABIC_CLAUSE_BREAKS.has(ch));
+
 /**
- * Cuts text into pieces of at most maxChars: at the last sentence end that
- * fits, else the last clause break or space past half the window (so a long
- * sentence is not cut into tiny pieces), else a hard cut.
+ * Where to cut text so the piece fits maxChars: after the last whole
+ * sentence that fits, else (one sentence longer than the window) at the last
+ * clause break or space past half the window, else a hard cut.
  */
-function cutPieces(text: string, maxChars: number): string[] {
+function findCut(text: string, maxChars: number): number {
   const half = Math.floor(maxChars / 2);
-  const pieces: string[] = [];
-  let rest = text.trim();
-  while (rest.length > maxChars) {
-    let cut = lastBreak(rest, maxChars, 0, endsAt(SENTENCE_BREAKS));
-    if (cut < 0) cut = lastBreak(rest, maxChars, half, endsAt(CLAUSE_BREAKS));
-    if (cut < 0) cut = lastBreak(rest, maxChars, half, (ch) => /\s/.test(ch));
-    if (cut < 0) {
-      cut = maxChars;
-      // Never split a surrogate pair.
-      if (isHighSurrogate(rest, cut - 1) && cut > 1) cut--;
-    }
-    const piece = rest.slice(0, cut).trim();
-    if (piece) pieces.push(piece);
-    rest = rest.slice(cut).trim();
+  let cut = lastSentenceEnd(text, maxChars);
+  if (cut <= 0) cut = lastBreak(text, maxChars, half, isClauseBreak);
+  if (cut < 0) cut = lastBreak(text, maxChars, half, (ch) => /\s/.test(ch));
+  if (cut < 0) {
+    cut = maxChars;
+    // Never split a surrogate pair.
+    if (isHighSurrogate(text, cut - 1) && cut > 1) cut--;
   }
-  if (rest) pieces.push(rest);
-  return pieces;
+  return cut;
 }
 
 /** The end of text, shorter than maxChars, from a word start ("" if none). */
@@ -118,21 +123,27 @@ export function splitOversized(
   lead = "",
 ): string[] {
   const limit = Math.max(1, Math.floor(maxChars));
-  const body = text.trim();
-  if (!body) return [];
-  const whole = (lead ? `${lead}\n\n${body}` : body).trim();
+  let rest = text.trim();
+  if (!rest) return [];
+  const whole = (lead ? `${lead}\n\n${rest}` : rest).trim();
   if (whole.length <= limit) return [whole];
 
-  // Room for a prefix (shorter than `room`) and its separator (2 at most).
+  // Overlap stays under half the limit, so every piece has room to advance.
   const room = Math.max(0, Math.min(overlapChars, Math.floor(limit / 2) - 2));
   const pieces: string[] = [];
   let prefix = overlapTail(lead, room);
   let separator = "\n\n";
-  const budget = room > 0 ? limit - room - 1 : limit;
-  for (const part of cutPieces(body, budget)) {
-    pieces.push(prefix ? `${prefix}${separator}${part}` : part);
-    prefix = overlapTail(part, room);
-    separator = " ";
+  while (rest) {
+    // The space left beside the prefix this piece actually carries.
+    const space = prefix ? limit - prefix.length - separator.length : limit;
+    const cut = rest.length <= space ? rest.length : findCut(rest, space);
+    const part = rest.slice(0, cut).trim();
+    if (part) {
+      pieces.push(prefix ? `${prefix}${separator}${part}` : part);
+      prefix = overlapTail(part, room);
+      separator = " ";
+    }
+    rest = rest.slice(cut).trim();
   }
   return pieces;
 }
