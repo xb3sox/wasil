@@ -23,8 +23,10 @@
  * next claim sends it again.
  *
  * Rolling deploy: a notice stored by an older API instance has no
- * `next_attempt_at`; it is due at once unless that instance's own send claim
- * (`emailClaimedAt`, held for `LEGACY_CLAIM_TTL_SECONDS`) is still fresh.
+ * `next_attempt_at` and is due at once. Both versions honour each other's
+ * claim: a claim here also stamps the older `emailClaimedAt` (renewed by the
+ * heartbeat), and a fresh `emailClaimedAt` stamped by an older instance
+ * (held for `LEGACY_CLAIM_TTL_SECONDS`) keeps the row from being claimed.
  */
 import { and, desc, eq, sql } from "@workspace/db";
 import {
@@ -160,7 +162,10 @@ export async function processNextNoticeEmail(
   // claim send the same notice in parallel.
   const heartbeat = setInterval(() => {
     db.update(message)
-      .set({ nextAttemptAt: leaseUntil(EMAIL_LEASE_MS) })
+      .set({
+        nextAttemptAt: leaseUntil(EMAIL_LEASE_MS),
+        metadata: markClaimed(),
+      })
       .where(owned)
       .catch((error: unknown) => {
         logger.warn(
@@ -261,7 +266,7 @@ async function claimNoticeEmail(options: {
           eq(message.deliveryStatus, "pending"),
           sql`(${message.nextAttemptAt} <= ${dbClockUtc()} or (${message.nextAttemptAt} is null and ${message.metadata} -> 'appointmentNotice' ->> 'channel' = 'email'))`,
           // An older API instance's send claim (rolling deploy) is honoured.
-          sql`coalesce((${message.metadata} -> 'appointmentNotice' ->> 'emailClaimedAt')::timestamptz, '-infinity') < now() - make_interval(secs => ${LEGACY_CLAIM_TTL_SECONDS})`,
+          sql`(coalesce((${message.metadata} -> 'appointmentNotice' ->> 'emailClaimedAt')::timestamptz, '-infinity') < now() - make_interval(secs => ${LEGACY_CLAIM_TTL_SECONDS}) or ${message.metadata} -> 'appointmentNotice' ->> 'emailClaimedAt' = ${message.metadata} -> 'appointmentNotice' ->> 'outboxClaimedAt')`,
           options.messageId ? eq(message.id, options.messageId) : undefined,
           options.workspaceId
             ? eq(conversation.workspaceId, options.workspaceId)
@@ -353,6 +358,7 @@ async function claimNoticeEmail(options: {
       .set({
         deliveryAttempts: attempt,
         nextAttemptAt: leaseUntil(EMAIL_LEASE_MS),
+        metadata: markClaimed(),
       })
       .where(eq(message.id, row.id));
     return {
@@ -403,6 +409,14 @@ async function failNotice(
       ),
     );
 }
+
+/**
+ * Stamps the legacy claim field too, so an older API instance (rolling
+ * deploy) sees the row as being sent; `outboxClaimedAt` holds the same value,
+ * which is how this outbox tells its own stamp from an older instance's.
+ */
+const markClaimed = () =>
+  sql`jsonb_set(jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb(now()::text)), '{appointmentNotice,outboxClaimedAt}', to_jsonb(now()::text))`;
 
 /** The database clock (UTC) `ms` from now. */
 const leaseUntil = (ms: number) =>

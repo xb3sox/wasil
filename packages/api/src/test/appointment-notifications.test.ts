@@ -989,6 +989,29 @@ describe("Issue #211: durable email outbox for appointment notices", () => {
       result: "sent",
     });
     expect(mail.sent.filter((m) => m.to === to)).toHaveLength(1);
+    // This outbox stamps the older claim field too (older instances honour
+    // it), and tells its own stamp apart.
+    const stamped = (await outboxRow(n.id)).metadata?.appointmentNotice as {
+      emailClaimedAt?: string;
+      outboxClaimedAt?: string;
+    };
+    expect(stamped.emailClaimedAt).toBeTruthy();
+    expect(stamped.emailClaimedAt).toBe(stamped.outboxClaimedAt);
+
+    // An older instance's fresh claim on a queued row is honoured too.
+    const b = await seed({
+      channel: "api",
+      contactEmail: `legacy2-${RUN_ID}@x.test`,
+    });
+    const m = await crashAfterCommit(b);
+    await db
+      .update(message)
+      .set({
+        metadata: sql`jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb(now()::text))`,
+      })
+      .where(eq(message.id, m.id));
+    expect(await processNextNoticeEmail({ messageId: m.id })).toBeNull();
+    await settle(m.id);
   });
 
   it("SMTP failing: retries with growing backoff, then failed and shown to staff", async () => {
