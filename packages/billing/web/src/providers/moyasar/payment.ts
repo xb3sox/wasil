@@ -277,64 +277,6 @@ const periodEffectOf = (
   return "none";
 };
 
-/** This payment's capture was already applied to the attempt. */
-const wasPaid = (attempt: SelectPaymentAttempt) =>
-  attempt.status === "paid" ||
-  attempt.status === "partially_refunded" ||
-  attempt.status === "refunded" ||
-  attempt.status === "voided" ||
-  (attempt.status === "failed" && attempt.failureReason === "refunded");
-
-/**
- * Whether a ledger row only records a state the attempt ALREADY stored before
- * this event: history from before the ledger existed (slice 1 wrote no
- * ledger but audited each change). Such a row is written with reason
- * `backfill` and not audited again. Anything that changes the attempt or its
- * grant now — including a refund that ends a slice-1 grant — is a real event.
- */
-const isHistorical = (
-  attempt: SelectPaymentAttempt,
-  payment: MoyasarPayment,
-  event: LedgerEvent,
-  decision: Transition | null,
-) => {
-  if (attempt.providerPaymentId !== payment.id) return false;
-  // An event that changes the attempt or ends a grant is always real.
-  if (decision)
-    return (
-      event.type === "confirmed" &&
-      decision.effect !== "grant" &&
-      wasPaid(attempt)
-    );
-  const held = attempt.status;
-  switch (event.type) {
-    case "confirmed":
-      return wasPaid(attempt);
-    case "refunded":
-      // Exactly this total, and the state it leads to, were already stored.
-      return (
-        attempt.refundedAmount > 0 &&
-        event.refundedTotal === attempt.refundedAmount &&
-        (held === "partially_refunded" ||
-          held === "refunded" ||
-          (held === "failed" && attempt.failureReason === "refunded"))
-      );
-    case "voided":
-      return (
-        held === "voided" ||
-        (held === "failed" && attempt.failureReason === "voided")
-      );
-    case "failed":
-      return held === "failed" && attempt.failureReason === null;
-    case "rejected":
-      return (
-        event.reason !== "refund_amount" &&
-        held === "rejected" &&
-        attempt.failureReason === event.reason
-      );
-  }
-};
-
 /**
  * Appends the payment's ledger rows and returns only the new ones. The unique
  * key (payment, type, refundedTotal) makes a retry, a duplicate, or the same
@@ -355,7 +297,7 @@ const recordLedger = async (
   decision: Transition | null,
 ) => {
   const effect: PeriodEffect = decision?.effect ?? "none";
-  const inserted: (SelectPaymentEvent & { historical: boolean })[] = [];
+  const inserted: SelectPaymentEvent[] = [];
   for (const event of events) {
     let amount = safeAmount(payment.amount);
     if (event.type === "refunded") {
@@ -373,7 +315,6 @@ const recordLedger = async (
       amount = event.refundedTotal - (previous?.total ?? 0);
       if (amount <= 0) continue;
     }
-    const historical = isHistorical(attempt, payment, event, decision);
     const [row] = await tx
       .insert(paymentEvent)
       .values({
@@ -386,12 +327,12 @@ const recordLedger = async (
         refundedTotal: event.refundedTotal,
         currency: attempt.currency,
         periodEffect: periodEffectOf(event, effect),
-        reason: historical ? "backfill" : event.reason,
+        reason: event.reason,
         occurredAt: occurredAt(event, payment),
       })
       .onConflictDoNothing()
       .returning();
-    if (row) inserted.push({ ...row, historical });
+    if (row) inserted.push(row);
   }
   return inserted;
 };
@@ -421,32 +362,6 @@ const applyTransition = async (
     })
     .where(eq(paymentAttempt.id, attempt.id));
   logger.info(`[moyasar] attempt ${attempt.id} -> ${decision.next}`);
-};
-
-/** Whether the subscription or order this attempt paid for still grants. */
-const grantIsActive = async (tx: Tx, attempt: SelectPaymentAttempt) => {
-  const now = new Date();
-  if (attempt.subscriptionId) {
-    const [row] = await tx
-      .select({ status: subscription.status, end: subscription.periodEndsAt })
-      .from(subscription)
-      .where(eq(subscription.id, attempt.subscriptionId));
-    if (
-      row &&
-      (row.status === "active" || row.status === "trialing") &&
-      row.end > now
-    ) {
-      return true;
-    }
-  }
-  if (attempt.orderId) {
-    const [row] = await tx
-      .select({ status: order.status })
-      .from(order)
-      .where(eq(order.id, attempt.orderId));
-    if (row?.status === "succeeded") return true;
-  }
-  return false;
 };
 
 export interface ProcessPaymentOptions {
@@ -538,14 +453,9 @@ export const processPayment = async (
     if (!attempt?.providerInvoiceId) return;
 
     const payment = await fetchPayment(paymentId);
-    const facts = classifyPayment(payment);
-    if (!facts) {
-      logger.info(`[moyasar] payment ${paymentId}: nothing to record`);
-      return;
-    }
 
-    // The snapshot must describe the payment we asked for, on THIS
-    // attempt's invoice. Otherwise nothing changes on any attempt: it is
+    // Checked first, whatever the status: the snapshot must describe the
+    // payment we asked for, on THIS attempt's invoice. Otherwise nothing changes on any attempt: it is
     // recorded and audited as rejected against the payment we asked about.
     const binding =
       payment.id !== paymentId
@@ -570,6 +480,11 @@ export const processPayment = async (
       return;
     }
 
+    const facts = classifyPayment(payment);
+    if (!facts) {
+      logger.info(`[moyasar] payment ${paymentId}: nothing to record`);
+      return;
+    }
     if (facts.kind === "invalid") {
       logger.warn(
         `[moyasar] payment ${payment.id} has an unusable amount/refunded total; recorded as rejected`,
@@ -581,17 +496,7 @@ export const processPayment = async (
       logger.warn(`[moyasar] payment ${payment.id} failed check: ${mismatch}`);
     }
 
-    // Only a final row can carry a stale grant (slice 1); see lifecycle.ts.
-    const grantActive =
-      (attempt.status === "refunded" || attempt.status === "voided") &&
-      (await grantIsActive(tx, attempt));
-    const decision = transition(
-      attempt,
-      facts,
-      payment.id,
-      mismatch,
-      grantActive,
-    );
+    const decision = transition(attempt, facts, payment.id, mismatch);
     if (decision) await applyTransition(tx, attempt, decision, payment.id);
 
     const recorded = await recordLedger(
@@ -620,7 +525,6 @@ export const processPayment = async (
     // One audit row per new ledger row: a re-delivery that adds nothing to
     // the ledger is never audited twice.
     for (const row of recorded) {
-      if (row.historical) continue;
       await emitAudit(row, attempt, payment.id, source, tx, onPaymentEvent);
     }
   });

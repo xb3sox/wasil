@@ -760,24 +760,6 @@ async function paidPeriod(referenceId: string, variant?: string) {
   return { attempt, payment };
 }
 
-/** A paid period as slice 1 left it after a refund/void: final label, grant
- * still active, no ledger. */
-async function legacyPeriod(
-  referenceId: string,
-  status: "refunded" | "voided",
-  refundedAmount = 0,
-) {
-  const period = await paidPeriod(referenceId, PREMIUM);
-  await db
-    .update(paymentAttempt)
-    .set({ status, refundedAmount })
-    .where(eq(paymentAttempt.id, period.attempt.id));
-  await db
-    .delete(paymentEvent)
-    .where(eq(paymentEvent.attemptId, period.attempt.id));
-  return period;
-}
-
 describe("moyasar refund lifecycle", () => {
   it("partial then full refund: keeps, then ends the period; ledger has each total once", async () => {
     const referenceId = await createOrg(owner, "pfull");
@@ -1059,6 +1041,31 @@ describe("moyasar lifecycle table", () => {
     ).toMatchObject({ next: "rejected", reason: "amount" });
     expect(
       transition(attempt("expired"), { kind: "failed" }, "p9", null),
+    ).toBeNull();
+    // A stored zero is not "already stored" once a real total is re-fetched.
+    const refundedFirst = {
+      ...attempt("failed"),
+      failureReason: "refunded",
+    } as Parameters<typeof transition>[0];
+    expect(
+      transition(
+        refundedFirst,
+        { kind: "refunded", refunded: 1_000 },
+        "p1",
+        null,
+      ),
+    ).toMatchObject({
+      next: "failed",
+      reason: "refunded",
+      refundedAmount: 1_000,
+    });
+    expect(
+      transition(
+        { ...refundedFirst, refundedAmount: 1_000 },
+        { kind: "refunded", refunded: 1_000 },
+        "p1",
+        null,
+      ),
     ).toBeNull();
 
     expect(
@@ -1448,122 +1455,18 @@ describe("moyasar reconciliation", () => {
     expect(await subscriptionsOf(referenceId)).toHaveLength(2);
   });
 
-  it("settles slice-1 final rows that kept their grant through the normal path, only that grant", async () => {
-    const referenceId = await createOrg(owner, "legacy");
-    const full = await legacyPeriod(referenceId, "refunded");
-    const partial = await legacyPeriod(referenceId, "refunded");
-    const voided = await legacyPeriod(referenceId, "voided");
-    const untouched = await paidPeriod(referenceId, PREMIUM);
-    sim.refund(full.payment.id, 19_900);
-    sim.refund(partial.payment.id, 500); // slice 1 labelled this "refunded" too
-    sim.setPayment(voided.payment.id, { status: "voided" });
-    const refunds = (await auditsOf(referenceId, "billing.payment.refunded"))
-      .length;
-
-    expect((await reconcile([referenceId])).errors).toBe(0);
-    const subOf = async (id: string) =>
-      (await subscriptionsOf(referenceId)).find((s) => s.externalId === id)!;
-    expect((await subOf(full.attempt.id)).status).toBe("canceled");
-    expect((await subOf(voided.attempt.id)).status).toBe("canceled");
-    expect((await subOf(partial.attempt.id)).status).toBe("active");
-    expect((await subOf(untouched.attempt.id)).status).toBe("active");
-    expect(await attemptById(partial.attempt.id)).toMatchObject({
-      status: "partially_refunded",
-      refundedAmount: 500,
-    });
-    // The paying payment id is never replaced.
-    for (const p of [full, partial, voided]) {
-      expect((await attemptById(p.attempt.id)).providerPaymentId).toBe(
-        p.payment.id,
-      );
-    }
-    // The capture the attempt already stored is backfill; ending the grant
-    // is a real event, recorded and audited once.
-    expect(
-      (await ledgerOf(full.attempt.id)).map((e) => [
-        e.type,
-        e.reason,
-        e.periodEffect,
-      ]),
-    ).toEqual([
-      ["confirmed", "backfill", "none"],
-      ["refunded", null, "ended"],
-    ]);
-    expect(
-      (await ledgerOf(voided.attempt.id)).map((e) => [e.type, e.periodEffect]),
-    ).toEqual([["voided", "ended"]]);
-    expect(
-      (await auditsOf(referenceId, "billing.payment.refunded")).length,
-    ).toBe(refunds + 2); // the full refund and the newly seen partial total
-    expect(await auditsOf(referenceId, "billing.payment.voided")).toHaveLength(
-      1,
-    );
-
-    // Idempotent: a second pass and late webhooks add nothing.
-    await makeDue(referenceId);
-    expect((await reconcile([referenceId])).errors).toBe(0);
-    await webhook(full.payment.id, "payment_refunded");
-    expect((await subOf(full.attempt.id)).status).toBe("canceled");
-    expect(await ledgerOf(full.attempt.id)).toHaveLength(2);
-    expect(
-      (await auditsOf(referenceId, "billing.payment.refunded")).length,
-    ).toBe(refunds + 2);
-  });
-
-  it.each(["webhook first", "reconciliation first"])(
-    "a slice-1 partial refund completed later ends the grant once (%s)",
-    async (order) => {
-      const referenceId = await createOrg(
-        owner,
-        `legacy-${order.split(" ")[0]}`,
-      );
-      // Slice 1 saw (and stored) a 500 partial refund, labelled `refunded`.
-      const legacy = await legacyPeriod(referenceId, "refunded", 500);
-      sim.refund(legacy.payment.id, 500);
-      sim.refund(legacy.payment.id, 19_400);
-      const run = [
-        () => webhook(legacy.payment.id, "payment_refunded"),
-        () => reconcile([referenceId]),
-      ];
-      if (order !== "webhook first") run.reverse();
-      for (const step of run) await step();
-      await makeDue(referenceId);
-      await reconcile([referenceId]);
-
-      expect((await subscriptionsOf(referenceId))[0]!.status).toBe("canceled");
-      const refundRows = (await ledgerOf(legacy.attempt.id)).filter(
-        (e) => e.type === "refunded",
-      );
-      expect(refundRows.map((e) => [e.periodEffect, e.reason])).toEqual([
-        ["ended", null],
-      ]);
-      expect(
-        await auditsOf(referenceId, "billing.payment.refunded"),
-      ).toHaveLength(1);
-    },
-  );
-
-  it("ending a grant is never backfill, even when the total was already stored", async () => {
-    const referenceId = await createOrg(owner, "legacy-stored");
-    const legacy = await legacyPeriod(referenceId, "refunded", 19_900);
-    sim.refund(legacy.payment.id, 19_900);
-    await reconcile([referenceId]);
-    expect((await subscriptionsOf(referenceId))[0]!.status).toBe("canceled");
-    expect(
-      (await ledgerOf(legacy.attempt.id))
-        .filter((e) => e.type === "refunded")
-        .map((e) => [e.reason, e.periodEffect]),
-    ).toEqual([[null, "ended"]]);
-    expect(
-      await auditsOf(referenceId, "billing.payment.refunded"),
-    ).toHaveLength(1);
-  });
-
-  it.each(["payment", "invoice"] as const)(
-    "a snapshot naming another %s changes nothing on either attempt",
-    async (kind) => {
-      const refA = await createOrg(owner, `bind-${kind}-a`);
-      const refB = await createOrg(otherOwner, `bind-${kind}-b`);
+  it.each([
+    ["payment", "refunded"],
+    ["invoice", "refunded"],
+    ["payment", "initiated"],
+    ["invoice", "initiated"],
+    ["payment", "authorized"],
+    ["invoice", "authorized"],
+  ] as const)(
+    "a %s-mismatched snapshot (status %s) changes nothing on either attempt and is rejected",
+    async (kind, status) => {
+      const refA = await createOrg(owner, `bind-${kind}-${status}-a`);
+      const refB = await createOrg(otherOwner, `bind-${kind}-${status}-b`);
       const a = await paidPeriod(refA);
       const attemptB = await startCheckout(otherOwner, refB);
       const paidB = sim.pay(attemptB.providerInvoiceId!);
@@ -1572,16 +1475,12 @@ describe("moyasar reconciliation", () => {
       const paymentA = a.payment.id; // the sim mutates the object below
 
       // A's paying payment now reads as B's payment, or as B's invoice.
-      sim.setPayment(
-        paymentA,
-        kind === "payment"
-          ? { id: paidB.id, invoice_id: attemptB.providerInvoiceId }
-          : {
-              invoice_id: attemptB.providerInvoiceId,
-              status: "refunded",
-              refunded: 9_900,
-            },
-      );
+      sim.setPayment(paymentA, {
+        ...(kind === "payment" ? { id: paidB.id } : {}),
+        invoice_id: attemptB.providerInvoiceId,
+        status,
+        refunded: status === "refunded" ? 9_900 : 0,
+      });
       expect((await reconcile([refA])).errors).toBe(0);
 
       expect(await attemptById(a.attempt.id)).toMatchObject({
@@ -1604,49 +1503,6 @@ describe("moyasar reconciliation", () => {
       expect(await auditsOf(refB, "billing.payment.rejected")).toHaveLength(0);
     },
   );
-
-  it("a slice-1 final row with a mismatched or malformed snapshot changes nothing and is rejected", async () => {
-    const referenceId = await createOrg(owner, "legacy-bad");
-    const mismatched = await legacyPeriod(referenceId, "refunded");
-    const malformed = await legacyPeriod(referenceId, "refunded");
-    sim.setPayment(mismatched.payment.id, {
-      status: "refunded",
-      refunded: 1_000,
-      amount: 1_000,
-    });
-    sim.setPayment(malformed.payment.id, {
-      status: "refunded",
-      refunded: "lots" as unknown as number,
-    });
-
-    expect((await reconcile([referenceId])).errors).toBe(0);
-    for (const p of [mismatched, malformed]) {
-      expect(await attemptById(p.attempt.id)).toMatchObject({
-        status: "refunded",
-        providerPaymentId: p.payment.id,
-      });
-    }
-    const subs = await subscriptionsOf(referenceId);
-    expect(subs.every((s) => s.status === "active")).toBe(true);
-    const rejected = await auditsOf(referenceId, "billing.payment.rejected");
-    expect(
-      rejected.map((a) => (a.diff as { reason: string }).reason).sort(),
-    ).toEqual(["amount", "refund_amount"]);
-  });
-
-  it("imports a pre-ledger confirmation without auditing it again", async () => {
-    const referenceId = await createOrg(owner, "import");
-    const { attempt } = await paidPeriod(referenceId);
-    await db.delete(paymentEvent).where(eq(paymentEvent.attemptId, attempt.id));
-
-    await reconcile([referenceId]);
-    expect((await ledgerOf(attempt.id)).map((e) => [e.type, e.reason])).toEqual(
-      [["confirmed", "backfill"]],
-    );
-    expect(
-      await auditsOf(referenceId, "billing.payment.confirmed"),
-    ).toHaveLength(1);
-  });
 });
 
 describe("moyasar refund amount validation", () => {

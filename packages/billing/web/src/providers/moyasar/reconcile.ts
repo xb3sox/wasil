@@ -88,7 +88,6 @@ const PAYMENT_STATES_WORTH_FETCHING = new Set([
 ]);
 
 const UNPAID_RECHECK = ["pending", "failed", "rejected"] as const;
-const LEGACY_FINAL = ["refunded", "voided"] as const;
 
 /** The subscription or order this attempt paid for still grants access. */
 const grantActive = (now: Date) =>
@@ -148,10 +147,9 @@ const claimOne = async (
           new Date(now.getTime() - opts.pendingAfterMs),
         ),
       ),
-      // (b) paid periods, while their grant lasts; plus slice-1 final rows
-      // (refunded/voided) whose grant was never ended
+      // (b) paid periods, while their grant lasts
       and(
-        inArray(paymentAttempt.status, [...SETTLED_STATUSES, ...LEGACY_FINAL]),
+        inArray(paymentAttempt.status, [...SETTLED_STATUSES]),
         isNotNull(paymentAttempt.providerPaymentId),
         grantActive(now),
       ),
@@ -299,12 +297,9 @@ const reconcileAttempt = async (
 ) => {
   const settle = { onPaymentEvent, source: "reconcile" as const };
 
-  // Paid periods, and slice-1 final rows whose grant was never ended: the
-  // paying payment goes through the normal settlement path.
+  // A paid period: re-check its paying payment for a missed refund/void.
   if (
-    [...SETTLED_STATUSES, ...LEGACY_FINAL].includes(
-      attempt.status as (typeof SETTLED_STATUSES)[number],
-    ) &&
+    (SETTLED_STATUSES as readonly string[]).includes(attempt.status) &&
     attempt.providerPaymentId
   ) {
     await processPayment(attempt.providerPaymentId, {
