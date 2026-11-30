@@ -32,6 +32,8 @@ export default defineConfig({
     ? [
         ["html", { open: "never", outputFolder: "./e2e/playwright-report" }],
         ["github"],
+        // Names every test with its result in the job log.
+        ["list"],
       ]
     : [
         [
