@@ -7,7 +7,9 @@ import { Icons } from "@workspace/ui-web/icons";
 import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { actionsFor, contactLabel } from "../lib/state";
+import { CONTACT_PANEL_ID } from "./contact-panel";
 import { ChannelIcon, HandlingBadge } from "./conversation-meta";
+import { ThreadLabels } from "./thread-labels";
 
 import type { HandoffAction } from "../lib/api";
 import type { ConversationSummary } from "../lib/types";
@@ -18,14 +20,25 @@ const disabledStyle =
   "data-disabled:pointer-events-none data-disabled:opacity-50";
 
 export function ThreadHeader({
+  organizationId,
+  canManage,
   conversation,
   currentUserId,
   backHref,
   busy,
   titleRef,
+  panelOpen,
+  onTogglePanel,
+  onOpenSheet,
   onAction,
   onAssignMe,
 }: {
+  organizationId: string;
+  canManage: boolean;
+  /** Whether the inline contact panel (wide screens) is open. */
+  panelOpen: boolean;
+  onTogglePanel: () => void;
+  onOpenSheet: () => void;
   conversation: ConversationSummary;
   currentUserId: string | undefined;
   backHref: string;
@@ -71,10 +84,37 @@ export function ThreadHeader({
             <span>{conversation.agentName}</span>
             <span aria-hidden>·</span>
             <span dir="auto">{assignee}</span>
+            <HandlingBadge status={conversation.status} />
           </div>
         </div>
-        <HandlingBadge status={conversation.status} />
+        {/* Wide screens toggle the inline panel; narrower ones open a sheet. */}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="2xl:hidden"
+          aria-label={t("inbox.contact.toggle")}
+          aria-haspopup="dialog"
+          onClick={onOpenSheet}
+        >
+          <Icons.UserRound aria-hidden />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="max-2xl:hidden"
+          aria-label={t("inbox.contact.toggle")}
+          aria-expanded={panelOpen}
+          aria-controls={CONTACT_PANEL_ID}
+          onClick={onTogglePanel}
+        >
+          <Icons.PanelRight aria-hidden className="rtl:-scale-x-100" />
+        </Button>
       </div>
+      <ThreadLabels
+        organizationId={organizationId}
+        conversation={conversation}
+        canManage={canManage}
+      />
       <div
         role="group"
         aria-label={t("inbox.actionsLabel")}

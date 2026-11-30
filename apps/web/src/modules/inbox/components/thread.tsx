@@ -20,14 +20,17 @@ import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { inbox, InboxApiError } from "../lib/api";
 import { dayKey, formatDayLabel } from "../lib/format";
+import { actionsFor } from "../lib/state";
 import { useConversationActions } from "../lib/use-conversation-actions";
 import { Composer } from "./composer";
 import { MessageItem } from "./message-item";
 import { Notice } from "./notice";
+import { useAnnounce, useInboxShortcuts } from "./shortcuts";
 import { TemplateComposer } from "./template-composer";
 import { ThreadHeader } from "./thread-header";
 
 import type { InboxMessage } from "../lib/types";
+import type { ComposerHandle } from "./composer";
 
 const STICK_TO_BOTTOM_PX = 96;
 
@@ -36,11 +39,19 @@ export function Thread({
   conversationId,
   currentUserId,
   backHref,
+  canManage,
+  panelOpen,
+  onTogglePanel,
+  onOpenSheet,
 }: {
   organizationId: string;
   conversationId: string;
   currentUserId: string | undefined;
   backHref: string;
+  canManage: boolean;
+  panelOpen: boolean;
+  onTogglePanel: () => void;
+  onOpenSheet: () => void;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const conversationQuery = useQuery(
@@ -56,6 +67,8 @@ export function Thread({
     });
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<ComposerHandle>(null);
+  const announce = useAnnounce();
   // Last acknowledgement sent (newest id + unread count). Owned here, not by
   // the list, so it survives the list remounting after a failed poll. Thread
   // is keyed by conversation, so it resets when the conversation changes.
@@ -98,6 +111,48 @@ export function Thread({
   }, [messagesQuery.data]);
 
   const conversation = conversationQuery.data?.conversation;
+
+  // Keyboard shortcuts for the open conversation. Each one says what it did
+  // (or why it did nothing) through the polite live region.
+  const busyNow = action.isPending || assign.isPending;
+  const assignedToMe =
+    !!currentUserId && conversation?.assignee?.id === currentUserId;
+  useInboxShortcuts({
+    resolve: () => {
+      if (
+        !conversation ||
+        busyNow ||
+        !actionsFor(conversation.status).resolve
+      ) {
+        announce(t("inbox.shortcuts.announceNotAllowed"));
+        return;
+      }
+      action.mutate(
+        { organizationId, conversationId, action: "resolve" },
+        { onSuccess: () => announce(t("inbox.actionDone.resolve")) },
+      );
+    },
+    assignMe: () => {
+      if (!conversation || !currentUserId || busyNow || assignedToMe) {
+        announce(t("inbox.shortcuts.announceNotAllowed"));
+        return;
+      }
+      assign.mutate(
+        { organizationId, conversationId, userId: currentUserId },
+        { onSuccess: () => announce(t("inbox.actionDone.assignMe")) },
+      );
+    },
+    reply: () =>
+      announce(
+        composerRef.current?.focusReply()
+          ? t("inbox.shortcuts.announceReply")
+          : t("inbox.shortcuts.announceNotAllowed"),
+      ),
+    note: () => {
+      composerRef.current?.focusNote();
+      announce(t("inbox.shortcuts.announceNote"));
+    },
+  });
 
   // On a narrow screen the list is hidden once a thread opens, so focus would
   // fall back to the page. Move it to the thread title instead. On wide
@@ -178,6 +233,11 @@ export function Thread({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ThreadHeader
+        organizationId={organizationId}
+        canManage={canManage}
+        panelOpen={panelOpen}
+        onTogglePanel={onTogglePanel}
+        onOpenSheet={onOpenSheet}
         conversation={conversation}
         currentUserId={currentUserId}
         backHref={backHref}
@@ -290,6 +350,9 @@ export function Thread({
       <Composer
         // A new conversation starts with an empty draft and reply mode.
         key={conversationId}
+        organizationId={organizationId}
+        canManage={canManage}
+        handleRef={composerRef}
         status={conversation.status}
         whatsapp={conversation.whatsapp}
         isSending={send.isPending}

@@ -112,6 +112,9 @@ export type InboxErrorKey =
   | "errorWindowClosed"
   | "errorOptedOut"
   | "errorTemplate"
+  | "errorLabelConflict"
+  | "errorCannedConflict"
+  | "errorExportTooLarge"
   | "errorGeneric";
 
 /** Maps an API failure to a translation key in the `inbox.*` namespace. */
@@ -127,6 +130,13 @@ export function errorKeyFor(error: {
     return "errorWindowClosed";
   }
   if (error.code === "whatsapp.contact_opted_out") return "errorOptedOut";
+  if (error.code === "label.name_conflict") return "errorLabelConflict";
+  if (error.code === "canned_response.title_conflict") {
+    return "errorCannedConflict";
+  }
+  if (error.code === "inbox.export_too_large" || error.status === 413) {
+    return "errorExportTooLarge";
+  }
   if (
     error.code === "whatsapp.template_not_approved" ||
     error.code === "whatsapp.template_parameters"

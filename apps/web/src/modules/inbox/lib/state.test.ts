@@ -88,6 +88,15 @@ describe("inbox state rules", () => {
       "errorInvalidAssignee",
     );
     expect(errorKeyFor({ status: 500 })).toBe("errorGeneric");
+    expect(errorKeyFor({ status: 409, code: "label.name_conflict" })).toBe(
+      "errorLabelConflict",
+    );
+    expect(
+      errorKeyFor({ status: 409, code: "canned_response.title_conflict" }),
+    ).toBe("errorCannedConflict");
+    expect(errorKeyFor({ status: 413, code: "inbox.export_too_large" })).toBe(
+      "errorExportTooLarge",
+    );
   });
 
   it("attributes reopen events to the right actor", () => {
