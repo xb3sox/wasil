@@ -186,8 +186,11 @@ export function Composer({
 
   // For people without a `/` key at hand (touch keyboards, other layouts).
   const openPicker = () => {
-    setCaret(textareaRef.current?.selectionStart ?? draft.length);
-    setBrowsing(true);
+    const at = textareaRef.current?.selectionStart ?? draft.length;
+    setCaret(at);
+    // A dismissed `/word` at the caret comes back; otherwise browse the list.
+    if (slashTokenAt(draft, at)) setDismissedAt(null);
+    else setBrowsing(true);
     textareaRef.current?.focus();
   };
 
@@ -249,6 +252,13 @@ export function Composer({
   return (
     <>
       <Container
+        // Browsing ends when focus leaves the composer and its picker, not when
+        // it moves between them (Shift+Tab to "Manage replies", Retry).
+        onBlur={(e: React.FocusEvent) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setBrowsing(false);
+          }
+        }}
         onSubmit={
           templateOnly
             ? undefined
@@ -320,7 +330,6 @@ export function Composer({
                 setDraft(e.target.value, e.target.selectionStart)
               }
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-              onBlur={() => setBrowsing(false)}
               readOnly={isSending}
               onKeyDown={onKeyDown}
               disabled={disabled}

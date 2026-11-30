@@ -124,6 +124,13 @@ test("inbox thread: contact panel, labels, canned reply, shortcuts and a phone-w
     await expect(reply).toHaveValue("We are open daily from 9 to 5.");
     await expect(page.getByRole("option")).toHaveCount(0);
 
+    // No reply may be sent by anything below (managing replies, browsing).
+    const sends: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && /\/messages$/.test(request.url())) {
+        sends.push(request.url());
+      }
+    });
     // The toolbar button browses the replies without touching the draft...
     const draftText = "We are open daily from 9 to 5.";
     await page.getByRole("button", { name: "Canned replies" }).click();
@@ -145,6 +152,7 @@ test("inbox thread: contact panel, labels, canned reply, shortcuts and a phone-w
     await expect(manageCanned).toBeHidden();
     await expect(reply).toHaveValue(draftText);
     await expect(page.getByRole("log").getByText(draftText)).toHaveCount(0);
+    expect(sends).toEqual([]);
 
     // Shortcuts: "r" focuses the reply box from the page; "?" lists them.
     await page.getByRole("heading", { name: CONTACT.name, level: 2 }).focus();
