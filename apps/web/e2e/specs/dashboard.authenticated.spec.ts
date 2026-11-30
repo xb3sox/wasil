@@ -46,7 +46,7 @@ test("user creates an organization and an agent, and opens the inbox", async ({
   const organization = pathsConfig.dashboard.organization(slug);
 
   try {
-    // Empty agents list points to the new three-step flow.
+    // Empty agents list points to the new-agent wizard.
     await page.goto(localized(organization.agents.index));
     await page.getByRole("button", { name: "New agent" }).click();
     await expect(page).toHaveURL(/\/agents\/new/);
@@ -54,12 +54,22 @@ test("user creates an organization and an agent, and opens the inbox", async ({
       page.getByRole("navigation", { name: "Setup steps" }),
     ).toBeVisible();
 
-    // No outbound internet or model key in E2E: use the no-website path.
-    await page.getByRole("button", { name: "Start without a website" }).click();
+    // Step 1: the default template ("Any business"), a name, then create.
+    await expect(
+      page.getByRole("radio", { name: "Any business" }),
+    ).toBeChecked();
     await page.getByLabel("Agent Name").fill("E2E Support Bot");
     await page.getByRole("button", { name: "Create agent" }).click();
 
-    // Step 2: the real playground chat for this agent.
+    // Step 2: knowledge. No outbound internet in E2E: skip to the test.
+    await expect(
+      page.getByRole("heading", { name: "Add what your agent knows" }),
+    ).toBeFocused();
+    await expect(page).toHaveURL(/step=knowledge&agent=/);
+    await expect(page.getByText("No knowledge yet")).toBeVisible();
+    await page.getByRole("button", { name: "Skip for now and test" }).click();
+
+    // Step 3: the real playground chat, with the template's questions.
     await expect(
       page.getByRole("heading", { name: "Try your agent" }),
     ).toBeFocused();
@@ -69,12 +79,15 @@ test("user creates an organization and an agent, and opens the inbox", async ({
       page.getByRole("button", { name: "What services do you offer?" }),
     ).toBeVisible();
 
-    // Step 3: publish, then hand off to the Deploy tab.
+    // Step 4: publish, see the embed code, then allow a domain in Deploy.
     await page.getByRole("button", { name: "Continue to go live" }).click();
     await expect(page.getByRole("heading", { name: "Go live" })).toBeVisible();
     await page.getByRole("button", { name: "Publish", exact: true }).click();
     await expect(page.getByText("E2E Support Bot is published.")).toBeVisible();
-    await page.getByRole("button", { name: "Get the embed code" }).click();
+    await expect(page.getByLabel("Embed code for this agent")).toContainText(
+      "data-agent-id=",
+    );
+    await page.getByRole("button", { name: "Allow my domain" }).click();
     await expect(page).toHaveURL(/\/agents\/[^/]+\/deploy$/);
     await expect(
       page.getByRole("heading", { name: "Put the agent on your website" }),
