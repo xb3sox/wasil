@@ -23,6 +23,7 @@ import { appointments } from "../lib/api";
 import {
   APPOINTMENT_STATUSES,
   canConfirmDirectly,
+  effectiveTime,
   groupAppointments,
 } from "../lib/state";
 import { useAppointmentAction } from "../lib/use-appointment-action";

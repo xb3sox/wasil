@@ -267,6 +267,17 @@ function act(
   );
 }
 
+/** Staff confirm the time they see (an AI-read time is never implicit). */
+function confirmShown(
+  row: { id: string; requestedAt: Date | null },
+  body: Record<string, unknown> = {},
+) {
+  return act(row.id, "confirm", {
+    ...(row.requestedAt ? { time: row.requestedAt.toISOString() } : {}),
+    ...body,
+  });
+}
+
 beforeAll(async () => {
   [ownerA, ownerB] = await Promise.all([signIn("owner-a"), signIn("owner-b")]);
   orgA = await createOrg(ownerA, `i145-a-${RUN_ID}`);
@@ -376,7 +387,7 @@ describe("Issue #145: notice text, language and time zone", () => {
 describe("Issue #145: customer notices on staff actions", () => {
   it("widget: the visitor read returns the notice as a staff reply, never internal rows or metadata", async () => {
     const a = await seed({ requestedAt: new Date("2031-06-02T22:30:00Z") });
-    const res = await json<ActionResponse>(act(a.id, "confirm"), 200);
+    const res = await json<ActionResponse>(confirmShown(a), 200);
     expect(res.appointment.status).toBe("confirmed");
     expect(res.customerNotice).toEqual({
       deliveredTo: "widget",
@@ -427,7 +438,7 @@ describe("Issue #145: customer notices on staff actions", () => {
 
   it("WhatsApp inside the window: queued through the outbox", async () => {
     const a = await seed({ channel: "whatsapp", windowOpen: true });
-    const res = await json<ActionResponse>(act(a.id, "confirm"), 200);
+    const res = await json<ActionResponse>(confirmShown(a), 200);
     expect(res.customerNotice).toMatchObject({
       deliveredTo: "whatsapp",
       notReached: null,
@@ -538,7 +549,7 @@ describe("Issue #145: customer notices on staff actions", () => {
       agentRow: agentAr,
       leadEmail: `l-${RUN_ID}@x.test`,
     });
-    const r3 = await json<ActionResponse>(act(viaLead.id, "confirm"), 200);
+    const r3 = await json<ActionResponse>(confirmShown(viaLead), 200);
     expect(r3.customerNotice).toEqual({
       deliveredTo: "email",
       notReached: null,
@@ -629,7 +640,7 @@ describe("Issue #145: customer notices on staff actions", () => {
 
   it("is idempotent per status and time; a real change notifies again; complete never notifies", async () => {
     const a = await seed();
-    await json(act(a.id, "confirm"), 200);
+    await json(confirmShown(a), 200);
     const first = "2031-05-05T10:00:00+03:00";
     await json(act(a.id, "reschedule", { time: first }), 200);
     const repeat = await json<ActionResponse>(
@@ -663,12 +674,9 @@ describe("Issue #145: double-confirm guard", () => {
     const first = await seed({ requestedAt: at });
     const second = await seed({ requestedAt: at });
     const otherAgent = await seed({ requestedAt: at, agentRow: agentAr });
-    await json(act(first.id, "confirm"), 200);
+    await json(confirmShown(first), 200);
 
-    const blocked = await json<{ code: string }>(
-      act(second.id, "confirm"),
-      409,
-    );
+    const blocked = await json<{ code: string }>(confirmShown(second), 409);
     expect(blocked.code).toBe("appointment.time_taken");
     // Nothing changed and nobody was told.
     const [still] = await db
@@ -683,11 +691,11 @@ describe("Issue #145: double-confirm guard", () => {
     await json(act(third.id, "reschedule", { time: at.toISOString() }), 409);
 
     // Another agent's calendar is separate.
-    await json(act(otherAgent.id, "confirm"), 200);
+    await json(confirmShown(otherAgent), 200);
 
     // Explicit override: services can run in parallel.
     const forced = await json<ActionResponse>(
-      act(second.id, "confirm", { override: true }),
+      confirmShown(second, { override: true }),
       200,
     );
     expect(forced.appointment.status).toBe("confirmed");
@@ -696,9 +704,9 @@ describe("Issue #145: double-confirm guard", () => {
     const freed = new Date("2031-09-10T07:00:00Z");
     const x = await seed({ requestedAt: freed });
     const y = await seed({ requestedAt: freed });
-    await json(act(x.id, "confirm"), 200);
+    await json(confirmShown(x), 200);
     await json(act(x.id, "cancel"), 200);
-    await json(act(y.id, "confirm"), 200);
+    await json(confirmShown(y), 200);
   });
 
   it("concurrent confirms of the same slot: exactly one wins", async () => {
@@ -708,7 +716,7 @@ describe("Issue #145: double-confirm guard", () => {
       seed({ requestedAt: at }),
       seed({ requestedAt: at }),
     ]);
-    const results = await Promise.all(rows.map((r) => act(r.id, "confirm")));
+    const results = await Promise.all(rows.map((r) => confirmShown(r)));
     expect(results.map((r) => r.status).sort((x, y) => x - y)).toEqual([
       200, 409, 409,
     ]);
@@ -723,9 +731,9 @@ describe("Issue #145: double-confirm guard", () => {
       seed({ requestedAt: at2 }),
     ]);
     const raced = await Promise.all([
-      act(p.id, "confirm", { override: true }),
-      act(q.id, "confirm"),
-      act(r.id, "confirm"),
+      confirmShown(p, { override: true }),
+      confirmShown(q),
+      confirmShown(r),
     ]);
     expect(raced[0]?.status).toBe(200);
     expect(
