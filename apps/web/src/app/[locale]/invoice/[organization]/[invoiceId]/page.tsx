@@ -16,9 +16,12 @@ import { TurboLink } from "~/modules/common/turbo-link";
 import type { Metadata } from "next";
 
 /** Private document: never indexed; rendered per request with the session. */
-export const metadata: Metadata = {
-  title: "Invoice",
-  robots: { index: false, follow: false, nocache: true },
+export const generateMetadata = async (): Promise<Metadata> => {
+  const { t } = await getTranslation({ ns: "billing" });
+  return {
+    title: t("invoice.document.title"),
+    robots: { index: false, follow: false, nocache: true },
+  };
 };
 
 /**
