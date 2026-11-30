@@ -335,6 +335,8 @@ export interface WhatsAppOutboxDependencies {
   ) => WhatsAppProvider | WhatsAppSendFailure;
   /** Per-connection send limiter; defaults to the shared Postgres one. */
   consumeSendRateLimit?: (connectionId: string) => Promise<SendRateLimitResult>;
+  /** Test hook: runs after the claim commits, before the policy recheck. */
+  afterClaim?: () => Promise<void>;
 }
 
 /**
@@ -741,30 +743,20 @@ export async function processNextWhatsAppSendJob(
   if (claim.kind === "settled") return claim.outcome;
 
   const { send } = claim;
+  await deps.afterClaim?.();
+  // A STOP (or the window closing) may have committed since the claim: check
+  // once more right before the request. Only a change that lands while the
+  // request itself is in flight can still miss it.
+  const policy = await checkWhatsAppSendPolicy(db, {
+    workspaceId: send.workspaceId,
+    conversationId: send.conversationId,
+    kind: send.template ? "template" : "text",
+  });
   let result: WhatsAppSendResult;
-  try {
-    const target = {
-      phoneNumberId: send.phoneNumberId,
-      accessToken: send.accessToken,
-      to: send.to,
-      callbackData: send.callbackId,
-    };
-    result = send.template
-      ? await send.provider.sendTemplate({
-          ...target,
-          name: send.template.name,
-          languageCode: send.template.languageCode,
-          parameters: send.template.parameters,
-        })
-      : await send.provider.sendText({ ...target, text: send.text });
-  } catch {
-    // A provider bug: the request may have left, so treat it as ambiguous.
-    result = {
-      ok: false,
-      kind: "ambiguous",
-      code: "provider_error",
-      message: "The WhatsApp provider failed unexpectedly",
-    };
+  if (policy) {
+    result = permanent(policy, POLICY_MESSAGES[policy]);
+  } else {
+    result = await dispatch(send);
   }
   const outcome = await recordSendResult(send, result);
   if (outcome.result !== "sent") {
@@ -780,6 +772,33 @@ export async function processNextWhatsAppSendJob(
     );
   }
   return outcome;
+}
+
+async function dispatch(send: ClaimedSend): Promise<WhatsAppSendResult> {
+  try {
+    const target = {
+      phoneNumberId: send.phoneNumberId,
+      accessToken: send.accessToken,
+      to: send.to,
+      callbackData: send.callbackId,
+    };
+    return send.template
+      ? await send.provider.sendTemplate({
+          ...target,
+          name: send.template.name,
+          languageCode: send.template.languageCode,
+          parameters: send.template.parameters,
+        })
+      : await send.provider.sendText({ ...target, text: send.text });
+  } catch {
+    // A provider bug: the request may have left, so treat it as ambiguous.
+    return {
+      ok: false,
+      kind: "ambiguous",
+      code: "provider_error",
+      message: "The WhatsApp provider failed unexpectedly",
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------

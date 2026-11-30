@@ -191,8 +191,10 @@ async function json<T = Record<string, unknown>>(
 }
 
 const nextSeq = () => (seq += 1);
+// Longer than the other WhatsApp suites' ids, so parallel files never collide.
 const phoneNumberId = () =>
-  `${RUN_DIGITS}${String(nextSeq()).padStart(4, "0")}`;
+  `66${RUN_DIGITS}${String(nextSeq()).padStart(4, "0")}`;
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const phone = () =>
   `+9665${RUN_DIGITS.slice(-4)}${String(nextSeq()).padStart(4, "0")}`;
 const inboxPath = (orgId: string, conversationId: string) =>
@@ -882,6 +884,45 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       expect(sim.sent).toHaveLength(0);
     });
 
+    it("a STOP committed between claim and dispatch stops the template", async () => {
+      const template = await createTemplate({
+        name: `race_${RUN_ID}`,
+        bodyText: "Hi",
+      });
+      const thread = await seedThread(null);
+      const { message: saved } = await json<{ message: { id: string } }>(
+        call(
+          owner,
+          "POST",
+          `${inboxPath(orgA, thread.conversationId)}/template-messages`,
+          { templateId: template.id },
+        ),
+        201,
+      );
+      const sim = createSimulatorProvider();
+      const outcome = await processNextWhatsAppSendJob(
+        {
+          resolveProvider: () => sim,
+          afterClaim: async () => {
+            await applyOptKeyword({
+              workspaceId: orgA,
+              connectionId: connA.id,
+              contactId: thread.contactId,
+              messageId: "m",
+              text: "STOP",
+              eventAt: new Date(),
+            });
+          },
+        },
+        { workspaceId: orgA, jobId: (await jobFor(saved.id))!.id },
+      );
+      expect(outcome).toMatchObject({
+        result: "failed",
+        code: "contact_opted_out",
+      });
+      expect(sim.sent).toHaveLength(0);
+    });
+
     it("the worker refuses a template renamed after it was queued", async () => {
       const template = await createTemplate({
         name: `renamed_${RUN_ID}`,
@@ -1218,14 +1259,35 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
         messageId: "m",
       };
       const t0 = Date.now() - 10 * 60_000;
-      await Promise.all([
-        applyOptKeyword({ ...base, text: "STOP", eventAt: new Date(t0) }),
-        applyOptKeyword({
-          ...base,
-          text: "START",
-          eventAt: new Date(t0 + 60_000),
-        }),
-      ]);
+      // Hold the contact's consent lock so both keywords queue on it, STOP
+      // first: without the lock both would read "no row" and the START
+      // would skip its opt-in audit.
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const locked = new Promise<void>((resolve) => {
+        void db.transaction(async (tx) => {
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtext(${`wa-consent:${connA.id}:${thread.contactId}`}))`,
+          );
+          resolve();
+          await held;
+        });
+      });
+      await locked;
+      const stop = applyOptKeyword({
+        ...base,
+        text: "STOP",
+        eventAt: new Date(t0),
+      });
+      await pause(150);
+      const start = applyOptKeyword({
+        ...base,
+        text: "START",
+        eventAt: new Date(t0 + 60_000),
+      });
+      await pause(150);
+      release();
+      await Promise.all([stop, start]);
       const [state] = await db
         .select({ optedOut: whatsappOptOut.optedOut })
         .from(whatsappOptOut)
@@ -1244,11 +1306,10 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       )
         .map((a) => a.action)
         .sort();
-      // STOP first: out then in; START first: the older STOP is ignored.
-      expect([
-        [],
-        ["whatsapp.contact_opted_in", "whatsapp.contact_opted_out"],
-      ]).toContainEqual(actions);
+      expect(actions).toEqual([
+        "whatsapp.contact_opted_in",
+        "whatsapp.contact_opted_out",
+      ]);
     });
 
     it("on a same-second tie the opt-out wins in either delivery order", async () => {
