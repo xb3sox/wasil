@@ -34,7 +34,5 @@ export const authStatePath = path.resolve(
   ".playwright/auth/user.json",
 );
 
-// Matches docker-compose.yml (MAILPIT_WEB_PORT, default 18025).
-export const mailpitUrl =
-  process.env.MAILPIT_URL ??
-  `http://localhost:${process.env.MAILPIT_WEB_PORT ?? "18025"}`;
+// Default matches docker-compose.yml (MAILPIT_WEB_PORT=18025); set MAILPIT_URL for another port.
+export const mailpitUrl = process.env.MAILPIT_URL ?? "http://localhost:18025";
