@@ -127,17 +127,35 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
 
   const fetchHistory = useCallback(
     async (convId: string, token: string): Promise<UIMessage[]> => {
+      // Storage holds the newest token for this conversation (re-issued on
+      // reads and turns); callers may still hold an older copy.
+      const isCurrent = () =>
+        window.sessionStorage.getItem(storageKey) === convId;
+      const sentToken =
+        (isCurrent() && window.sessionStorage.getItem(tokenStorageKey)) ||
+        token;
       const res = await fetch(
         `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(convId)}/messages`,
         {
-          headers: { "X-Visitor-Token": token },
+          headers: { "X-Visitor-Token": sentToken },
         },
       );
       if (res.status === 401 || res.status === 404) {
-        clearSession();
+        // Only drop the credentials that failed, not a session started since.
+        if (
+          isCurrent() &&
+          window.sessionStorage.getItem(tokenStorageKey) === sentToken
+        ) {
+          clearSession();
+        }
         return [];
       }
       if (!res.ok) return [];
+      const freshToken = res.headers.get("X-Visitor-Token");
+      if (freshToken && isCurrent()) {
+        setVisitorToken(freshToken);
+        window.sessionStorage.setItem(tokenStorageKey, freshToken);
+      }
       const parsed = conversationMessagesSchema.safeParse(await res.json());
       if (!parsed.success) return [];
 
@@ -161,7 +179,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       setSelectedCitation((prev) => prev ?? latestTurnSources[0] ?? null);
       return uiMsgs;
     },
-    [agent.id, clearSession],
+    [agent.id, clearSession, storageKey, tokenStorageKey],
   );
 
   const transport = useMemo(() => {
@@ -208,6 +226,11 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       }
 
       const res = await fetch(url, nextInit);
+      if (res.status === 401 && currentConvId) {
+        // Expired or pre-rotation token: start a new conversation once.
+        clearSession();
+        return customFetch(url, init);
+      }
       const headerConvId = res.headers.get("X-Conversation-Id");
       const headerToken = res.headers.get("X-Visitor-Token");
       if (headerConvId) {
@@ -235,7 +258,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         channel: "hosted",
       },
     });
-  }, [agent.id, storageKey, tokenStorageKey, visitorStorageKey]);
+  }, [agent.id, clearSession, storageKey, tokenStorageKey, visitorStorageKey]);
 
   const { messages, setMessages, sendMessage, status, error, regenerate } =
     useChat({
@@ -270,7 +293,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       if (cancelled) return;
       if (hydrated.length > 0) {
         setConversationId(convId);
-        setVisitorToken(token);
+        setVisitorToken(
+          window.sessionStorage.getItem(tokenStorageKey) ?? token,
+        );
         setMessages(hydrated);
       }
     }
@@ -333,6 +358,15 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           }),
         },
       );
+      if (
+        res.status === 401 &&
+        window.sessionStorage.getItem(tokenStorageKey) === visitorToken
+      ) {
+        // Expired or pre-rotation token: the next message starts a new
+        // conversation, so this is not shown as an error.
+        clearSession();
+        return;
+      }
       if (!res.ok) {
         setEscalateError(t("agents.escalateError"));
         return;
