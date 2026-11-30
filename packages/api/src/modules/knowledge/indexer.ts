@@ -144,6 +144,30 @@ function assertNotAbandoned(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new LeaseLostError("Ingestion attempt abandoned");
 }
 
+interface AttemptLease {
+  jobId?: string;
+  leaseAttempt?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * The only way an ingestion attempt writes: lock the job row, check the
+ * attempt still owns it, run the writes, then check the attempt was not
+ * abandoned while they ran. A transaction that blocks past the deadline (or
+ * outlives the lease) rolls back instead of committing.
+ */
+function leasedTransaction<T>(
+  lease: AttemptLease,
+  writes: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await assertLease(tx, lease.jobId, lease.leaseAttempt);
+    const result = await writes(tx);
+    assertNotAbandoned(lease.signal);
+    return result;
+  });
+}
+
 /** Cheap unlocked lease check before more billable work. */
 async function assertLeaseLive(input: {
   jobId?: string;
@@ -242,8 +266,7 @@ export async function processSourceIngestion(
 
   try {
     if (!wasAlreadyReady) {
-      await db.transaction(async (tx) => {
-        await assertLease(tx, input.jobId, input.leaseAttempt);
+      await leasedTransaction(input, async (tx) => {
         await tx
           .update(dataSource)
           .set({ status: "indexing" })
@@ -281,8 +304,7 @@ export async function processSourceIngestion(
       source.embeddingModel === expectedModel &&
       source.embeddingDimensions === expectedDims
     ) {
-      await db.transaction(async (tx) => {
-        await assertLease(tx, input.jobId, input.leaseAttempt);
+      await leasedTransaction(input, async (tx) => {
         await tx
           .update(dataSource)
           .set({ status: "ready", lastSyncedAt: new Date() })
@@ -294,7 +316,6 @@ export async function processSourceIngestion(
             .set({ status: "completed", completedAt: new Date() })
             .where(eq(ingestionJob.id, input.jobId));
         }
-        assertNotAbandoned(input.signal);
       });
 
       return {
@@ -323,8 +344,7 @@ export async function processSourceIngestion(
       .limit(1);
 
     if (duplicate) {
-      const clonedCount = await db.transaction(async (tx) => {
-        await assertLease(tx, input.jobId, input.leaseAttempt);
+      const clonedCount = await leasedTransaction(input, async (tx) => {
         const existingChunks = await tx
           .select()
           .from(documentChunk)
@@ -392,7 +412,6 @@ export async function processSourceIngestion(
             .where(eq(ingestionJob.id, input.jobId));
         }
 
-        assertNotAbandoned(input.signal);
         return existingChunks.length;
       });
 
@@ -474,8 +493,7 @@ export async function processSourceIngestion(
     }));
 
     // Re-index rule: replace previous chunks atomically only after new embeddings succeed.
-    const totalInserted = await db.transaction(async (tx) => {
-      await assertLease(tx, input.jobId, input.leaseAttempt);
+    const totalInserted = await leasedTransaction(input, async (tx) => {
       await tx
         .delete(documentChunk)
         .where(
@@ -537,7 +555,6 @@ export async function processSourceIngestion(
         });
       }
 
-      assertNotAbandoned(input.signal);
       return insertedCount;
     });
 
@@ -677,6 +694,8 @@ export async function claimAndProcessNextJob(
     workspaceId?: string;
     heartbeatIntervalMs?: number;
     maxAttemptMs?: number;
+    /** Worker shutdown: a job claimed after it fired is handed back. */
+    signal?: AbortSignal;
   } = {},
 ): Promise<IngestionOutcome | null> {
   const workspaceFilter = options.workspaceId
@@ -715,6 +734,27 @@ export async function claimAndProcessNextJob(
   });
 
   if (!claimed) return null;
+
+  if (options.signal?.aborted) {
+    // Shutdown began while the claim ran: hand the job back untouched (no
+    // attempt used, no backoff) instead of starting work we cannot finish.
+    await db
+      .update(ingestionJob)
+      .set({
+        status: "queued",
+        attempts: claimed.attempts,
+        startedAt: null,
+        heartbeatAt: null,
+      })
+      .where(
+        and(
+          eq(ingestionJob.id, claimed.id),
+          eq(ingestionJob.status, "processing"),
+          eq(ingestionJob.attempts, claimed.attempts + 1),
+        ),
+      );
+    return null;
+  }
 
   const leaseAttempt = claimed.attempts + 1;
   const abandon = new AbortController();

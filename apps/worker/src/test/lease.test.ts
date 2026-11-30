@@ -359,10 +359,14 @@ describe("worker lease, backoff and shutdown", () => {
           .from(ingestionJob)
           .where(eq(ingestionJob.id, jobId))
           .for("update");
+        const [holder] = await tx.execute(sql`SELECT pg_backend_pid() AS pid`);
         await new Promise((r) => setTimeout(r, 300));
+        // Only sessions blocked by this transaction: other suites sharing the
+        // database cannot change the count.
         const rows = await probe.execute(sql`
           SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE wait_event_type = 'Lock' AND query ILIKE '%"heartbeat_at"%'
+          WHERE ${(holder as { pid: number }).pid} = ANY(pg_blocking_pids(pid))
+            AND query ILIKE '%"heartbeat_at"%'
         `);
         waiting = (rows[0] as { n: number } | undefined)?.n ?? 0;
       });
@@ -462,6 +466,76 @@ describe("worker lease, backoff and shutdown", () => {
       .from(documentChunk)
       .where(eq(documentChunk.sourceId, sourceId));
     expect(chunks).toEqual([{ content: "previous chunk" }]);
+    await retire([jobId]);
+  }, 30_000);
+
+  it("hands a job back untouched when shutdown began during the claim", async () => {
+    const sourceId = await seedSource();
+    const { jobId } = await createPostgresJobQueue().enqueue({
+      workspaceId: ORG_ID,
+      sourceId,
+      idempotencyKey: `shutdown_${sourceId}`,
+    });
+    const stall = stalledParser();
+    stall.release();
+    const shutdown = new AbortController();
+    shutdown.abort();
+    const outcome = await claimAndProcessNextJob(stall.deps, {
+      workspaceId: ORG_ID,
+      signal: shutdown.signal,
+    });
+    expect(outcome).toBeNull();
+    expect(stall.state.started).toBe(false);
+    const job = await jobRow(jobId);
+    expect(job?.status).toBe("queued");
+    expect(job?.attempts).toBe(0);
+    expect(job?.nextAttemptAt).toBeNull();
+    await retire([jobId]);
+  }, 30_000);
+
+  it("an abandoned attempt never starts parsing after a blocked first write", async () => {
+    const sourceId = await seedSource();
+    const { jobId } = await createPostgresJobQueue().enqueue({
+      workspaceId: ORG_ID,
+      sourceId,
+      idempotencyKey: `first_${sourceId}`,
+    });
+    // Another transaction holds the source row, so the attempt's first
+    // write (pending -> indexing) blocks past the deadline.
+    let unlock: (() => void) | undefined;
+    const unlocked = new Promise<void>((resolve) => {
+      unlock = resolve;
+    });
+    let sourceLocked = false;
+    const holder = db.transaction(async (tx) => {
+      await tx
+        .select({ id: dataSource.id })
+        .from(dataSource)
+        .where(eq(dataSource.id, sourceId))
+        .for("update");
+      sourceLocked = true;
+      await unlocked;
+    });
+    const stall = stalledParser();
+    stall.release();
+    try {
+      await waitFor(() => sourceLocked);
+      const outcome = await claimAndProcessNextJob(stall.deps, {
+        workspaceId: ORG_ID,
+        maxAttemptMs: 300,
+      });
+      expect(outcome?.status).toBe("failed");
+    } finally {
+      unlock?.();
+      await holder;
+    }
+    await new Promise((r) => setTimeout(r, 500));
+    expect(stall.state.started).toBe(false);
+    const [source] = await db
+      .select({ status: dataSource.status })
+      .from(dataSource)
+      .where(eq(dataSource.id, sourceId));
+    expect(source?.status).toBe("pending");
     await retire([jobId]);
   }, 30_000);
 

@@ -220,7 +220,7 @@ export async function runWorkerTick(
   const reaped = await reapStaleIngestionJobs(staleAfterMs, options);
   // Shutdown may have started while reaping: claim nothing new.
   if (signal?.aborted) return { outcome: null, reaped };
-  const outcome = await claimAndProcessNextJob(deps, options);
+  const outcome = await claimAndProcessNextJob(deps, { ...options, signal });
   return { outcome, reaped };
 }
 
