@@ -63,6 +63,7 @@ import {
   createDefaultModelGateway,
   createStaticStreamResponse,
   isPricedModel,
+  keepAlive,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
 import {
@@ -1631,7 +1632,7 @@ export async function executeGroundedChatTurn(input: {
               "Recording chat spend failed",
             );
           });
-        input.waitUntil?.(spendWrite);
+        keepAlive(input.waitUntil, spendWrite);
 
         // `text` is the raw model output. The stored message is exactly what
         // the visitor was streamed (directives stripped; the acknowledgement

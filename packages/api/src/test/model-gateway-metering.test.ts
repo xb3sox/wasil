@@ -53,7 +53,7 @@ const spy = vi.hoisted(() => ({
    * The query-rewrite model, when set: "hang" never answers (until
    * aborted). null: the slow streaming chat model.
    */
-  rewrite: null as "hang" | "answer" | null,
+  rewrite: null as "hang" | "answer" | "answer-no-usage" | null,
   /** The chat turn's reply transaction throws (directive side effects). */
   failReplyStore: false,
   /** Abort signal the mock model saw on its last call. */
@@ -142,6 +142,86 @@ function slowModel(
   });
 }
 
+/**
+ * Emits one delta, then never answers another read and ignores the abort
+ * signal (a stalled provider connection).
+ */
+function stalledModel() {
+  return new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({ type: "text-start", id: "t" });
+          controller.enqueue({ type: "text-delta", id: "t", delta: "w0 " });
+        },
+        pull: () => new Promise<void>(() => {}),
+      }),
+    }),
+  });
+}
+
+/**
+ * "ABC" at once; after 100ms "DEF", "GHI", "JKL" (one per read), then the
+ * next read errors.
+ */
+function burstThenErrorModel() {
+  const steps = ["ABC", "DEF", "GHI", "JKL"];
+  let i = 0;
+  return new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: new ReadableStream({
+        async pull(controller) {
+          if (i === 0) controller.enqueue({ type: "text-start", id: "t" });
+          if (i === 1) await new Promise((r) => setTimeout(r, 100));
+          const delta = steps[i++];
+          if (delta === undefined) {
+            controller.error(new Error("provider stream broke"));
+            return;
+          }
+          controller.enqueue({ type: "text-delta", id: "t", delta });
+        },
+      }),
+    }),
+  });
+}
+
+/** One delta, then closes its stream as soon as the request aborts. */
+function closesOnAbortModel() {
+  return new MockLanguageModelV4({
+    doStream: async ({ abortSignal }) => ({
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({ type: "text-start", id: "t" });
+          controller.enqueue({ type: "text-delta", id: "t", delta: "w0 " });
+        },
+        pull: (controller) =>
+          new Promise<void>((resolve) => {
+            abortSignal?.addEventListener("abort", () => {
+              controller.close();
+              resolve();
+            });
+          }),
+      }),
+    }),
+  });
+}
+
+/** Records unhandled rejections while `run` executes (and shortly after). */
+async function unhandledDuring(run: () => Promise<void>): Promise<unknown[]> {
+  const seen: unknown[] = [];
+  const listener = (reason: unknown) => {
+    seen.push(reason);
+  };
+  process.on("unhandledRejection", listener);
+  try {
+    await run();
+    await new Promise((r) => setTimeout(r, 100));
+  } finally {
+    process.off("unhandledRejection", listener);
+  }
+  return seen;
+}
+
 /** Streams `deltas`, then a normal "stop" finish with no usage reported. */
 function noUsageModel(deltas: string[]) {
   return new MockLanguageModelV4({
@@ -191,11 +271,26 @@ const rewriteModel = () =>
           )
           .join("\n"),
       );
-      if (spy.rewrite === "answer") {
+      if (spy.rewrite === "answer" || spy.rewrite === "answer-no-usage") {
         return {
           content: [{ type: "text", text: "standalone query" }],
           finishReason: { unified: "stop", raw: undefined },
-          usage: USAGE,
+          usage:
+            spy.rewrite === "answer"
+              ? USAGE
+              : {
+                  inputTokens: {
+                    total: undefined,
+                    noCache: undefined,
+                    cacheRead: undefined,
+                    cacheWrite: undefined,
+                  },
+                  outputTokens: {
+                    total: undefined,
+                    text: undefined,
+                    reasoning: undefined,
+                  },
+                },
           warnings: [],
         };
       }
@@ -564,6 +659,236 @@ describe("live gateway settles and meters every exit path", () => {
     },
   );
 
+  it("a stalled provider that ignores the abort: the request abort still ends and meters the turn", async () => {
+    const ac = new AbortController();
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(() => stalledModel()).streamText(
+      baseInput({ abortSignal: ac.signal, onIncomplete }),
+    );
+    const res = out.toUIMessageStreamResponse();
+    // Abort once the stall is under way.
+    setTimeout(() => ac.abort(), 200);
+    const body = await withTimeout(drain(res), METERING_WAIT_MS + 3000);
+    expect(body.text).toContain("w0");
+    await expect(withTimeout(out.getMetrics())).resolves.toMatchObject({
+      promptTokens: 103,
+    });
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "aborted" }),
+    );
+  }, 15_000);
+
+  it("abort while the consumer is paused (no pending read): metered once, metrics resolve", async () => {
+    const ac = new AbortController();
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(() => stalledModel()).streamText(
+      baseInput({ abortSignal: ac.signal, onIncomplete }),
+    );
+    // Body taken but never read: the wrapper's queue fills (backpressure)
+    // and no read is pending when the abort lands. Not cancelled.
+    const body = out.toUIMessageStreamResponse().body!;
+    await new Promise((r) => setTimeout(r, 100));
+    ac.abort();
+    await expect(withTimeout(out.getMetrics())).resolves.toMatchObject({
+      promptTokens: 103,
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "aborted" }),
+    );
+    expect(body.locked).toBe(false);
+  });
+
+  it.each([
+    ["finish", "completed"],
+    ["throw", "errored"],
+    ["abort", "aborted"],
+  ] as const)(
+    "consumer reads one chunk and stops (%s): metered once as %s without resuming reads",
+    async (kind, status) => {
+      const ac = new AbortController();
+      const onFinish = vi.fn<OnFinish>(async () => {});
+      const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+      const out = await createVercelModelGateway(() =>
+        kind === "abort"
+          ? stalledModel()
+          : slowModel(kind === "throw" ? "throw" : undefined),
+      ).streamText(
+        baseInput({ abortSignal: ac.signal, onFinish, onIncomplete }),
+      );
+      const reader = out.toUIMessageStreamResponse().body!.getReader();
+      await reader.read();
+      // No further reads, no cancel.
+      if (kind === "abort") setTimeout(() => ac.abort(), 100);
+      await withTimeout(out.getMetrics());
+      await new Promise((r) => setTimeout(r, 50));
+      if (status === "completed") {
+        expect(onFinish).toHaveBeenCalledTimes(1);
+        expect(onIncomplete).not.toHaveBeenCalled();
+      } else {
+        expect(onFinish).not.toHaveBeenCalled();
+        expect(onIncomplete).toHaveBeenCalledTimes(1);
+        expect(onIncomplete).toHaveBeenCalledWith(
+          expect.objectContaining({ status }),
+        );
+      }
+    },
+  );
+
+  it("chunks buffered before a provider error are delivered, in order, then the error", async () => {
+    const out = await createVercelModelGateway(() =>
+      burstThenErrorModel(),
+    ).streamText(baseInput({}));
+    const reader = out.toUIMessageStreamResponse().body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    while (!text.includes("ABC")) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    // Paused while the provider sends DEF, GHI, JKL and fails.
+    await new Promise((r) => setTimeout(r, 400));
+    let error: unknown;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value, { stream: true });
+      }
+    } catch (caught) {
+      error = caught;
+    }
+    const at = ["ABC", "DEF", "GHI", "JKL"].map((t) => text.indexOf(t));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((x, y) => x - y)).toEqual(at);
+    expect(error).toBeDefined();
+    await withTimeout(out.getMetrics());
+  });
+
+  it("a waitUntil that throws does not break the turn: metered, stream ends", async () => {
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(() =>
+      slowModel("throw"),
+    ).streamText(
+      baseInput({
+        onIncomplete,
+        waitUntil: () => {
+          throw new Error("waitUntil unavailable");
+        },
+      }),
+    );
+    const body = await withTimeout(drain(out.toUIMessageStreamResponse()));
+    expect(body.error).toBeDefined();
+    await withTimeout(out.getMetrics());
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "errored" }),
+    );
+  });
+
+  it("request abort: the SDK's abort and [DONE] frames still reach the visitor", async () => {
+    const ac = new AbortController();
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(() =>
+      closesOnAbortModel(),
+    ).streamText(baseInput({ abortSignal: ac.signal, onIncomplete }));
+    const body = await withTimeout(
+      drain(out.toUIMessageStreamResponse(), {
+        chunks: 3,
+        action: () => ac.abort(),
+      }),
+    );
+    expect(body.text).toContain('"type":"abort"');
+    expect(body.text).toContain("[DONE]");
+    await withTimeout(out.getMetrics());
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "aborted" }),
+    );
+  });
+
+  it("abort with a read in flight: that read's abort frame arrives, then [DONE]", async () => {
+    const ac = new AbortController();
+    const out = await createVercelModelGateway(() =>
+      closesOnAbortModel(),
+    ).streamText(baseInput({ abortSignal: ac.signal }));
+    const reader = out.toUIMessageStreamResponse().body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    while (!text.includes("w0")) {
+      const { value } = await reader.read();
+      text += decoder.decode(value, { stream: true });
+    }
+    // The next read is in flight when the abort lands.
+    const inFlight = reader.read();
+    await new Promise((r) => setTimeout(r, 50));
+    ac.abort();
+    let next = await inFlight;
+    while (!next.done) {
+      text += decoder.decode(next.value, { stream: true });
+      next = await reader.read();
+    }
+    const abortAt = text.indexOf('"type":"abort"');
+    expect(abortAt).toBeGreaterThan(-1);
+    expect(text.indexOf("[DONE]")).toBeGreaterThan(abortAt);
+  });
+
+  it("a waitUntil that rejects asynchronously leaves no unhandled rejection", async () => {
+    const seen = await unhandledDuring(async () => {
+      const ac = new AbortController();
+      const out = await createVercelModelGateway(() => slowModel()).streamText(
+        baseInput({
+          abortSignal: ac.signal,
+          waitUntil: (async () => {
+            throw new Error("waitUntil unavailable");
+          }) as (task: Promise<unknown>) => void,
+        }),
+      );
+      await withTimeout(
+        drain(out.toUIMessageStreamResponse(), {
+          chunks: 3,
+          action: () => ac.abort(),
+        }),
+      );
+      await withTimeout(out.getMetrics());
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it("cancelling while a pull is suspended never touches the closed output", async () => {
+    // Node absorbs a close() on a cancelled stream, so watch the calls.
+    const close = vi.spyOn(ReadableStreamDefaultController.prototype, "close");
+    const error = vi.spyOn(ReadableStreamDefaultController.prototype, "error");
+    const seen = await unhandledDuring(async () => {
+      const out = await createVercelModelGateway(() =>
+        stalledModel(),
+      ).streamText(baseInput({}));
+      const reader = out.toUIMessageStreamResponse().body!.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      while (!text.includes("w0")) {
+        const { value } = await reader.read();
+        text += decoder.decode(value, { stream: true });
+      }
+      const pending = reader.read(); // suspends in pull: nothing more comes
+      await new Promise((r) => setTimeout(r, 50));
+      await reader.cancel();
+      await pending.catch(() => undefined);
+      await withTimeout(out.getMetrics(), METERING_WAIT_MS + 3000);
+      // Let the pump finish its bounded waits.
+      await new Promise((r) => setTimeout(r, 1500));
+    });
+    const threw = [...close.mock.results, ...error.mock.results].filter(
+      (r) => r.type === "throw",
+    );
+    close.mockRestore();
+    error.mockRestore();
+    expect(threw).toEqual([]);
+    expect(seen).toEqual([]);
+  }, 15_000);
+
   it("a usage write that never settles does not hold the response open", async () => {
     const out = await createVercelModelGateway(() =>
       slowModel("throw"),
@@ -632,6 +957,28 @@ describe("query rewrite", () => {
       spy.rewrite = null;
     }
   }, 10_000);
+
+  it("a rewrite without provider usage is recorded with estimated tokens", async () => {
+    spy.live = true;
+    spy.rewrite = "answer-no-usage";
+    try {
+      const onUsage = vi.fn<OnUsage>(async () => {});
+      const query = await rewriteMultiTurnQuery({
+        history: [{ role: "user", content: "Do you open on Fridays?" }],
+        latestQuery: "and Saturdays?",
+        onUsage,
+      });
+      expect(query).toBe("standalone query");
+      expect(onUsage).toHaveBeenCalledTimes(1);
+      const usage = onUsage.mock.calls[0]![0];
+      expect(usage.status).toBe("completed");
+      expect(usage.promptTokens).toBeGreaterThan(0);
+      expect(usage.completionTokens).toBeGreaterThan(0);
+    } finally {
+      spy.live = false;
+      spy.rewrite = null;
+    }
+  });
 
   it("records the provider's usage when it answers", async () => {
     spy.live = true;

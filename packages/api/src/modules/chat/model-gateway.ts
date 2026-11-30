@@ -156,41 +156,160 @@ function waitAtMost(task: Promise<void>, ms: number): Promise<void> {
 }
 
 /**
- * Passes `stream` through, reporting a read error (`onError`) or a consumer
- * cancel (`onCancel`). The stream ends (closes or errors) after `beforeEnd`
- * settles, or after METERING_WAIT_MS at most, so a consumer that reads to
- * the end also waits for a pending usage write without hanging on it.
+ * Hands `task` to the runtime's `waitUntil`, never letting it throw or
+ * reject into the turn (sync throw or async rejection): the task runs
+ * either way; only its lifetime tracking is lost, which is logged.
  */
-function watchStream<T>(
+export function keepAlive(
+  waitUntil: ((task: Promise<unknown>) => void) | undefined,
+  task: Promise<unknown>,
+): void {
+  if (!waitUntil) return;
+  Promise.resolve()
+    .then(() => waitUntil(task))
+    .catch((error: unknown) => {
+      logger.error({ error }, "waitUntil rejected post-response work");
+    });
+}
+
+/** How long an aborted turn keeps forwarding what the provider still sends. */
+export const ABORT_DRAIN_MS = 1000;
+
+/**
+ * Re-exposes `stream` with the turn's outcome independent of the consumer.
+ *
+ * Pump (one loop, started with the wrapper), a small state machine:
+ * - `running`: reads the provider (each read raced against the turn's
+ *   abort `signal`) and queues every chunk. End -> `terminal` (done; the
+ *   SDK's onFinish settles it); a thrown read -> `onError`, `terminal`
+ *   (error); abort -> `onAbort` (settled once, right away) and `draining`.
+ * - `draining`: keeps queueing what the provider still sends (the SDK's
+ *   abort and [DONE] frames) until it closes, or cuts it off after
+ *   ABORT_DRAIN_MS -> `terminal` (done).
+ * - `terminal`: set once, after the pending usage write (`beforeEnd`) or
+ *   METERING_WAIT_MS at most. Nothing is queued after it.
+ * Only the pump queues and sets `terminal`; only the output's `pull`
+ * touches the controller, never after the consumer cancelled (`output`
+ * guard). The queue drains in order before the terminal state, so chunks
+ * buffered before an error still arrive. A chat reply is small, so
+ * queueing regardless of backpressure is fine. Every promise is caught:
+ * anything unexpected ends the turn as errored. The consumer's cancel
+ * aborts the turn (`onCancel`).
+ */
+function pumpStream<T>(
   stream: ReadableStream<T>,
   handlers: {
     onError: () => void;
+    onAbort: () => void;
     onCancel: () => void;
     beforeEnd: () => Promise<void>;
   },
+  signal: AbortSignal,
 ): ReadableStream<T> {
   const reader = stream.getReader();
-  return new ReadableStream<T>({
-    async pull(controller) {
-      let result: Awaited<ReturnType<typeof reader.read>>;
+  const aborted = new Promise<"aborted">((resolve) => {
+    if (signal.aborted) resolve("aborted");
+    else
+      signal.addEventListener("abort", () => resolve("aborted"), {
+        once: true,
+      });
+  });
+  const queue: T[] = [];
+  let terminal: { error: unknown } | "done" | null = null;
+  let output: "open" | "ended" | "cancelled" = "open";
+  let wake: (() => void) | null = null;
+  const notify = () => {
+    wake?.();
+    wake = null;
+  };
+  let cutoffTimer: ReturnType<typeof setTimeout> | undefined;
+  const toTerminal = async (state: { error: unknown } | "done") => {
+    clearTimeout(cutoffTimer);
+    await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
+    terminal ??= state;
+    notify();
+  };
+  const pump = async () => {
+    let phase: "running" | "draining" = "running";
+    let cutoff: Promise<"cutoff"> | null = null;
+    // Never more than one read outstanding, and never dropped: when the
+    // abort wins the race, draining awaits that same read (it may carry the
+    // SDK's abort frame) before reading on.
+    let pending: ReturnType<typeof reader.read> | null = null;
+    for (;;) {
+      let next: Awaited<ReturnType<typeof reader.read>> | "aborted" | "cutoff";
       try {
-        result = await reader.read();
+        if (!pending) {
+          pending = reader.read();
+          // A read left behind by the cutoff may still reject.
+          pending.catch(() => undefined);
+        }
+        next = await Promise.race([
+          pending,
+          phase === "running" ? aborted : (cutoff as Promise<"cutoff">),
+        ]);
+        if (next !== "aborted" && next !== "cutoff") pending = null;
       } catch (error) {
-        handlers.onError();
-        await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
-        controller.error(error);
+        pending = null;
+        // While draining, the provider failing on the abort just ends it.
+        if (phase === "running") handlers.onError();
+        await toTerminal(phase === "running" ? { error } : "done");
         return;
       }
-      if (result.done) {
-        await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
-        controller.close();
-      } else {
-        controller.enqueue(result.value);
+      if (next === "aborted") {
+        handlers.onAbort();
+        phase = "draining";
+        cutoff = new Promise((resolve) => {
+          cutoffTimer = setTimeout(() => resolve("cutoff"), ABORT_DRAIN_MS);
+        });
+        continue;
       }
+      if (next === "cutoff") {
+        // Best effort: a stalled provider may never settle its cancel.
+        reader.cancel().catch(() => undefined);
+        await toTerminal("done");
+        return;
+      }
+      if (next.done) {
+        await toTerminal("done");
+        return;
+      }
+      if (output !== "cancelled") queue.push(next.value);
+      notify();
+    }
+  };
+  pump().catch((error: unknown) => {
+    try {
+      handlers.onError();
+    } catch (handlerError) {
+      logger.error({ error: handlerError }, "Settling a failed stream failed");
+    }
+    terminal ??= { error };
+    notify();
+  });
+  return new ReadableStream<T>({
+    async pull(controller) {
+      // The pump wakes us after each chunk, at the end, and on cancel.
+      if (queue.length === 0 && terminal === null) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+      }
+      if (output !== "open") return;
+      if (queue.length > 0) {
+        controller.enqueue(queue.shift() as T);
+        return;
+      }
+      if (terminal === null) return;
+      output = "ended";
+      if (terminal === "done") controller.close();
+      else controller.error(terminal.error);
     },
-    async cancel(reason) {
+    cancel() {
+      output = "cancelled";
+      queue.length = 0;
+      notify();
       handlers.onCancel();
-      await reader.cancel(reason);
     },
   });
 }
@@ -425,7 +544,7 @@ export function createVercelModelGateway(
         incompleteWrite = settle(status, usage).catch((error: unknown) => {
           logger.error({ error, status }, "Recording incomplete usage failed");
         });
-        input.waitUntil?.(incompleteWrite);
+        keepAlive(input.waitUntil, incompleteWrite);
         return incompleteWrite;
       };
 
@@ -491,16 +610,19 @@ export function createVercelModelGateway(
       });
 
       // A provider stream that throws reaches neither onError nor onFinish,
-      // and a cancelled body reaches nothing: watch the outgoing streams.
+      // and a cancelled body reaches nothing: pump the outgoing streams.
       const watch = <T>(stream: ReadableStream<T>) =>
-        watchStream(stream, {
-          onError: () => void settleIncomplete("errored"),
-          beforeEnd: () => incompleteWrite,
-          onCancel: () => {
-            cancelled.abort();
-            void settleIncomplete("aborted");
+        pumpStream(
+          stream,
+          {
+            onError: () => void settleIncomplete("errored"),
+            onAbort: () => void settleIncomplete("aborted"),
+            beforeEnd: () => incompleteWrite,
+            // The consumer left: abort the turn (the pump settles it).
+            onCancel: () => cancelled.abort(),
           },
-        });
+          abortSignal,
+        );
 
       return {
         toUIMessageStreamResponse: () => {
@@ -700,8 +822,10 @@ export async function rewriteMultiTurnQuery(input: {
     });
     usage = {
       status: "completed",
-      promptTokens: res.usage.inputTokens ?? 0,
-      completionTokens: res.usage.outputTokens ?? 0,
+      // Not reported (some compatible endpoints): estimated, as for chat.
+      promptTokens:
+        res.usage.inputTokens ?? estimateTokens(`${system}\n${prompt}`),
+      completionTokens: res.usage.outputTokens ?? estimateTokens(res.text),
     };
     rewritten = res.text.trim() || input.latestQuery;
   } catch {

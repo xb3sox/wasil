@@ -1,5 +1,5 @@
 {
-  "id": "f2fdb073-d4b4-4630-b245-e4af46906e97",
+  "id": "37ab512b-63ff-4eb1-a7bc-426be749a602",
   "prevId": "ab356d8f-5b96-45c7-9bfc-187646be3028",
   "version": "7",
   "dialect": "postgresql",
@@ -6486,14 +6486,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "status": {
-          "name": "status",
-          "type": "ai_cost_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'completed'"
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -6740,34 +6732,7 @@
           "with": {}
         }
       },
-      "foreignKeys": {
-        "audit_event_workspace_id_organization_id_fk": {
-          "name": "audit_event_workspace_id_organization_id_fk",
-          "tableFrom": "audit_event",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "audit_event_actor_id_user_id_fk": {
-          "name": "audit_event_actor_id_user_id_fk",
-          "tableFrom": "audit_event",
-          "tableTo": "user",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -7765,15 +7730,6 @@
         "user",
         "system",
         "webhook"
-      ]
-    },
-    "public.ai_cost_status": {
-      "name": "ai_cost_status",
-      "schema": "public",
-      "values": [
-        "completed",
-        "aborted",
-        "errored"
       ]
     },
     "public.tool_invocation_status": {

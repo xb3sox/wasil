@@ -27,13 +27,18 @@ export const actorTypeEnum = pgEnum("actor_type", [
   "webhook",
 ]);
 
+/**
+ * Append-only, HMAC-chained audit log (#48). A trigger (migration `audit_append_only`)
+ * rejects UPDATE and DELETE; the only delete path is the retention purge in
+ * `packages/api/src/modules/audit/service.ts`, which exports first. There is
+ * deliberately no foreign key on `workspace_id` or `actor_id`: rows (and the
+ * ids they hash over) outlive the workspace and the user.
+ */
 export const auditEvent = pgTable(
   "audit_event",
   {
     id: text().primaryKey().$defaultFn(generateId),
-    workspaceId: text()
-      .notNull()
-      .references(() => organization.id, { onDelete: "cascade" }),
+    workspaceId: text().notNull(),
     sequenceNumber: integer().notNull().default(0),
     prevHash: text()
       .notNull()
@@ -42,7 +47,7 @@ export const auditEvent = pgTable(
       ),
     entryHash: text().notNull().default(""),
     actorType: actorTypeEnum().notNull().default("user"),
-    actorId: text().references(() => user.id, { onDelete: "set null" }),
+    actorId: text(),
     action: text().notNull(),
     resourceType: text().notNull(),
     resourceId: text().notNull(),
