@@ -829,6 +829,7 @@
     "errorConflict": "This was changed in the meantime. It has been refreshed, try again.",
     "errorNotFound": "This record no longer exists.",
     "errorTimeRequired": "Pick a date and time first.",
+    "errorTimeTaken": "Another appointment is already confirmed at this time.",
     "errorInvalidAssignee": "That person cannot be assigned to this lead.",
     "errorIdentityRequired": "A lead needs a name, phone or email.",
     "errorGeneric": "Something went wrong. Please try again."
@@ -952,26 +953,36 @@
       "confirm": {
         "request": "Confirm appointment request",
         "appointment": "Confirm appointment",
-        "description": "Check the time. Your team should let the customer know, they are not notified automatically."
+        "description": "Check the time."
       },
       "reschedule": {
         "request": "Reschedule request",
         "appointment": "Reschedule appointment",
-        "description": "Choose the new date and time. The customer is not notified automatically."
+        "description": "Choose the new date and time."
       },
       "reject": {
         "request": "Reject this request?",
         "appointment": "Reject this appointment?",
-        "description": "The request is closed. The customer is not notified automatically."
+        "description": "The request is closed."
       },
       "cancel": {
         "request": "Cancel this request?",
         "appointment": "Cancel this appointment?",
-        "description": "It will be marked as cancelled. The customer is not notified automatically."
+        "description": "It will be marked as cancelled."
       },
       "timeLabel": "Date and time",
       "timeZone": "Time zone: {{zone}}",
-      "current": "Current time: {{time}}"
+      "current": "Current time: {{time}}",
+      "notice": {
+        "widget": "The customer will see a message in the chat.",
+        "whatsapp": "The customer gets a WhatsApp message if the 24-hour reply window is open.",
+        "other": "The customer is emailed if we have their address; otherwise let them know yourself."
+      },
+      "timeTaken": "Another appointment with this agent is already confirmed at this time. Pick another time, or go ahead if both can run at once.",
+      "anyway": {
+        "confirm": "Confirm anyway",
+        "reschedule": "Reschedule anyway"
+      }
     },
     "timeRequired": "Pick a date and time.",
     "timeInvalid": "That time does not exist in {{zone}} because the clocks change. Pick another time.",
@@ -981,7 +992,20 @@
     "openConversation": "Open conversation",
     "detailsError": "Unable to load details",
     "contact": "Customer",
-    "notes": "Notes"
+    "notes": "Notes",
+    "notice": {
+      "deliveredTo": {
+        "widget": "The customer will see it in the chat.",
+        "whatsapp": "The customer is being told on WhatsApp.",
+        "email": "The customer was emailed."
+      },
+      "alreadyTold": "The customer was already told about this.",
+      "notReached": {
+        "outside_window": "The customer was not told: the WhatsApp 24-hour window is closed. Send an approved template from the inbox.",
+        "no_channel": "The customer was not told: there is no way to reach them on this channel. Let them know yourself.",
+        "send_failed": "The customer was not told: the email could not be sent. Let them know yourself."
+      }
+    }
   },
   "channels": {
     "title": "Channels",

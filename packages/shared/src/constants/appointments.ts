@@ -30,3 +30,29 @@ export const APPOINTMENT_TRANSITIONS = {
 >;
 
 export type AppointmentAction = keyof typeof APPOINTMENT_TRANSITIONS;
+
+/**
+ * The platform time zone: used when an agent has no valid business-hours
+ * zone, and when a stored appointment zone is not a valid IANA id.
+ */
+export const DEFAULT_TIME_ZONE = "Asia/Riyadh";
+
+/** Statuses that hold a time slot (the double-confirm guard looks at these). */
+export const SLOT_HOLDING_APPOINTMENT_STATUSES = [
+  "confirmed",
+  "rescheduled",
+] as const satisfies readonly AppointmentStatus[];
+
+/** How a staff action's customer notice went (none for `complete`). */
+export type AppointmentNoticeChannel = "widget" | "whatsapp" | "email";
+export type AppointmentNoticeNotReached =
+  | "outside_window"
+  | "no_channel"
+  | "send_failed";
+
+export interface AppointmentNoticeOutcome {
+  deliveredTo: AppointmentNoticeChannel | null;
+  notReached: AppointmentNoticeNotReached | null;
+  /** The same notice was already sent for this status and time. */
+  repeated: boolean;
+}

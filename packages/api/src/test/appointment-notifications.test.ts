@@ -1,0 +1,698 @@
+/**
+ * Issue #145: staff actions on appointment requests tell the customer on the
+ * conversation's channel (widget read, WhatsApp outbox, email), idempotently,
+ * in the agent's language and the appointment's time zone; the double-confirm
+ * guard; and the `conversationId` filters + inbox detail ids for #63.
+ * Routes go through `appRouter` with real sessions; email is mocked at the
+ * package boundary (no mail server in tests).
+ */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { auth } from "@workspace/auth/server";
+import { and, eq, inArray } from "@workspace/db";
+import {
+  agent,
+  appointmentRequest,
+  contact,
+  conversation,
+  lead,
+  message,
+  organization,
+  user,
+  whatsappSendJob,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+
+import { appRouter } from "../index";
+import {
+  appointmentNoticeText,
+  formatNoticeTime,
+  resolveNoticeTimeZone,
+} from "../modules/appointments/customer-notice";
+import { getEnrichedConversationMessages } from "../modules/chat/service";
+
+const mail = vi.hoisted(() => ({
+  configured: false,
+  fail: false,
+  sent: [] as { to: string; locale?: string; body: string }[],
+}));
+
+vi.mock("@workspace/email/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@workspace/email/server")>();
+  return {
+    ...actual,
+    isEmailConfigured: () => mail.configured,
+    sendEmail: async (input: {
+      to: string;
+      locale?: string;
+      variables: { body: string };
+    }) => {
+      if (mail.fail) throw new Error("smtp down");
+      mail.sent.push({
+        to: input.to,
+        locale: input.locale,
+        body: input.variables.body,
+      });
+    },
+  };
+});
+
+const ORIGIN = "http://localhost:3000";
+const PASSWORD = "TestPassword123!";
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const userIds: string[] = [];
+const orgIds: string[] = [];
+
+interface Actor {
+  id: string;
+  cookie: string;
+}
+
+async function signIn(label: string): Promise<Actor> {
+  const email = `i145-${label}-${RUN_ID}@example.com`;
+  const signUp = await auth.api.signUpEmail({
+    body: { email, password: PASSWORD, name: label },
+  });
+  userIds.push(signUp.user.id);
+  await db
+    .update(user)
+    .set({ emailVerified: true })
+    .where(eq(user.id, signUp.user.id));
+  const res = await appRouter.request(`${ORIGIN}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ORIGIN },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  });
+  const cookie = res.headers
+    .getSetCookie()
+    .map((entry) => entry.split(";")[0])
+    .filter((entry) => !entry?.includes("session_data"))
+    .join("; ");
+  return { id: signUp.user.id, cookie };
+}
+
+function call(
+  actor: Actor,
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+) {
+  return Promise.resolve(
+    appRouter.request(`${ORIGIN}${path}`, {
+      method,
+      headers: {
+        cookie: actor.cookie,
+        origin: ORIGIN,
+        "content-type": "application/json",
+        ...headers,
+      },
+      body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
+    }),
+  );
+}
+
+async function json<T = Record<string, unknown>>(
+  res: Response | Promise<Response>,
+  status: number,
+): Promise<T> {
+  const r = await res;
+  const text = await r.text();
+  expect({ status: r.status, text }).toMatchObject({ status });
+  return JSON.parse(text) as T;
+}
+
+async function createOrg(owner: Actor, slug: string): Promise<string> {
+  const res = await call(owner, "POST", "/api/auth/organization/create", {
+    name: slug,
+    slug,
+  });
+  const { id } = await json<{ id: string }>(res, 200);
+  orgIds.push(id);
+  return id;
+}
+
+let ownerA: Actor;
+let ownerB: Actor;
+let orgA: string;
+let orgB: string;
+let agentEn: typeof agent.$inferSelect;
+let agentAr: typeof agent.$inferSelect;
+let agentNoLang: typeof agent.$inferSelect;
+
+const appts = (org: string) => `/api/organizations/${org}/appointments`;
+
+/** A distinct time per appointment so the double-confirm guard stays out. */
+let slot = 0;
+function nextTime(): Date {
+  slot += 1;
+  return new Date(Date.UTC(2031, 0, 1, 9, 0) + slot * 60 * 60 * 1000);
+}
+
+async function seed(
+  options: {
+    channel?: (typeof conversation.$inferInsert)["channel"];
+    agentRow?: typeof agent.$inferSelect;
+    requestedAt?: Date | null;
+    contactEmail?: string;
+    leadEmail?: string;
+    windowOpen?: boolean;
+    timezone?: string;
+    service?: string | null;
+  } = {},
+) {
+  const agentRow = options.agentRow ?? agentEn;
+  const channel = options.channel ?? "widget";
+  const [c] = options.contactEmail
+    ? await db
+        .insert(contact)
+        .values({ workspaceId: orgA, email: options.contactEmail })
+        .returning()
+    : [];
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const [conv] = await db
+    .insert(conversation)
+    .values({
+      workspaceId: orgA,
+      agentId: agentRow.id,
+      visitorId:
+        channel === "whatsapp"
+          ? `wa:conn-${suffix}:ct-${suffix}`
+          : `v-${suffix}`,
+      channel,
+      contactId: c?.id ?? null,
+    })
+    .returning();
+  if (channel === "whatsapp") {
+    await db.insert(message).values({
+      conversationId: conv!.id,
+      senderType: "visitor",
+      content: "hello",
+      createdAt: options.windowOpen
+        ? new Date()
+        : new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+    });
+  }
+  if (options.leadEmail) {
+    await db.insert(lead).values({
+      workspaceId: orgA,
+      agentId: agentRow.id,
+      conversationId: conv!.id,
+      visitorId: conv!.visitorId,
+      email: options.leadEmail,
+    });
+  }
+  const [row] = await db
+    .insert(appointmentRequest)
+    .values({
+      workspaceId: orgA,
+      agentId: agentRow.id,
+      conversationId: conv!.id,
+      contactId: c?.id ?? null,
+      service: options.service === undefined ? null : options.service,
+      requestedAt:
+        options.requestedAt === undefined ? nextTime() : options.requestedAt,
+      ...(options.timezone ? { timezone: options.timezone } : {}),
+    })
+    .returning();
+  return row!;
+}
+
+/** Customer-visible notices stored for a conversation. */
+async function notices(conversationId: string) {
+  const rows = await db
+    .select()
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        eq(message.senderType, "human"),
+      ),
+    )
+    .orderBy(message.createdAt);
+  return rows;
+}
+
+type ActionResponse = {
+  appointment: { status: string; confirmedAt: string | null };
+  customerNotice: {
+    deliveredTo: string | null;
+    notReached: string | null;
+    repeated: boolean;
+  } | null;
+};
+
+function act(
+  appointmentId: string,
+  action: string,
+  body: Record<string, unknown> = {},
+  headers: Record<string, string> = {},
+) {
+  return call(
+    ownerA,
+    "POST",
+    `${appts(orgA)}/${appointmentId}/${action}`,
+    body,
+    headers,
+  );
+}
+
+beforeAll(async () => {
+  [ownerA, ownerB] = await Promise.all([signIn("owner-a"), signIn("owner-b")]);
+  orgA = await createOrg(ownerA, `i145-a-${RUN_ID}`);
+  orgB = await createOrg(ownerB, `i145-b-${RUN_ID}`);
+  const created = await db
+    .insert(agent)
+    .values([
+      {
+        workspaceId: orgA,
+        name: "En",
+        slug: `i145-en-${RUN_ID}`,
+        branding: { language: "en" },
+      },
+      {
+        workspaceId: orgA,
+        name: "Ar",
+        slug: `i145-ar-${RUN_ID}`,
+        branding: { language: "ar" },
+      },
+      { workspaceId: orgA, name: "None", slug: `i145-none-${RUN_ID}` },
+    ])
+    .returning();
+  [agentEn, agentAr, agentNoLang] = created as [
+    typeof agent.$inferSelect,
+    typeof agent.$inferSelect,
+    typeof agent.$inferSelect,
+  ];
+}, 60_000);
+
+afterAll(async () => {
+  if (orgIds.length) {
+    await db.delete(organization).where(inArray(organization.id, orgIds));
+  }
+  if (userIds.length) await db.delete(user).where(inArray(user.id, userIds));
+});
+
+beforeEach(() => {
+  mail.configured = false;
+  mail.fail = false;
+  mail.sent = [];
+});
+
+describe("Issue #145: notice text, language and time zone", () => {
+  it("renders in the zone, with the day that zone sees (UTC day differs)", () => {
+    // 22:30 UTC on 2 Jan is 01:30 on 3 Jan in Riyadh (+03:00).
+    const at = new Date("2030-01-02T22:30:00Z");
+    const en = formatNoticeTime(at, "en", "Asia/Riyadh");
+    expect(en.time).toContain("3");
+    expect(en.time).toContain("January");
+    expect(en.time).toContain("Thursday");
+    expect(en.time).toContain("2030");
+    expect(en.time).toMatch(/1:30/);
+    expect(en.time).not.toContain("Wednesday");
+    expect(en.zone.length).toBeGreaterThan(0);
+    expect(en.zone).not.toBe("");
+
+    const ar = formatNoticeTime(at, "ar", "Asia/Riyadh");
+    expect(ar.time).toContain("يناير");
+    expect(ar.time).toContain("الخميس");
+    // Latin digits, as in the rest of the app.
+    expect(ar.time).toMatch(/2030/);
+    expect(ar.time).not.toMatch(/[٠-٩]/);
+
+    // Same instant in UTC is still 2 January.
+    const utc = formatNoticeTime(at, "en", "UTC");
+    expect(utc.time).toContain("Wednesday");
+    expect(utc.time).toMatch(/10:30/);
+  });
+
+  it("falls back to the platform zone for an invalid stored zone", () => {
+    expect(resolveNoticeTimeZone("Not/AZone")).toBe("Asia/Riyadh");
+    expect(resolveNoticeTimeZone("")).toBe("Asia/Riyadh");
+    expect(resolveNoticeTimeZone("Asia/Dubai")).toBe("Asia/Dubai");
+  });
+
+  it("uses the requested language, else the platform default", async () => {
+    const at = new Date("2030-01-02T22:30:00Z");
+    const ar = await appointmentNoticeText({
+      action: "confirm",
+      locale: "ar",
+      at,
+      timeZone: "Asia/Riyadh",
+      service: null,
+    });
+    expect(ar.language).toBe("ar");
+    expect(ar.text).toContain("تم تأكيد موعدك");
+    const en = await appointmentNoticeText({
+      action: "reschedule",
+      locale: "en",
+      at,
+      timeZone: "Asia/Riyadh",
+      service: "Cleaning",
+    });
+    expect(en.text).toContain("Cleaning");
+    expect(en.text).toContain("moved to");
+    const rejected = await appointmentNoticeText({
+      action: "reject",
+      locale: "en",
+      at: null,
+      timeZone: "Asia/Riyadh",
+      service: null,
+    });
+    expect(rejected.text).toContain("Reply to this message");
+  });
+});
+
+describe("Issue #145: customer notices on staff actions", () => {
+  it("widget: the visitor read returns the notice as a staff reply, never internal rows or metadata", async () => {
+    const a = await seed({ requestedAt: new Date("2031-06-02T22:30:00Z") });
+    const res = await json<ActionResponse>(act(a.id, "confirm"), 200);
+    expect(res.appointment.status).toBe("confirmed");
+    expect(res.customerNotice).toEqual({
+      deliveredTo: "widget",
+      notReached: null,
+      repeated: false,
+    });
+
+    const visible = await getEnrichedConversationMessages({
+      conversationId: a.conversationId,
+      workspaceId: orgA,
+    });
+    const notice = visible.find((m) => m.senderType === "human");
+    expect(notice?.content).toContain("Your appointment is confirmed for");
+    // Riyadh sees 3 June (UTC is still 2 June).
+    expect(notice?.content).toContain("Tuesday");
+    expect(notice?.content).toMatch(/\bJune 3\b|\b3 June\b/);
+    expect(notice?.deliveryStatus).toBe("sent");
+    // The staff timeline row stays internal.
+    expect(visible.some((m) => m.senderType === "system")).toBe(false);
+    expect(
+      visible.some((m) =>
+        m.content.startsWith("Appointment request confirmed"),
+      ),
+    ).toBe(false);
+  });
+
+  it("hosted chat is delivered like the widget; Arabic agent gets Arabic", async () => {
+    const a = await seed({ channel: "hosted", agentRow: agentAr });
+    const res = await json<ActionResponse>(act(a.id, "cancel"), 200);
+    expect(res.customerNotice?.deliveredTo).toBe("widget");
+    const [n] = await notices(a.conversationId);
+    expect(n?.content).toContain("تم إلغاء موعدك");
+  });
+
+  it("language: agent language wins over the request locale; without one, the request locale is used", async () => {
+    const en = await seed({ agentRow: agentEn });
+    await json(act(en.id, "reject", {}, { "accept-language": "ar" }), 200);
+    expect((await notices(en.conversationId))[0]?.content).toContain("Sorry");
+
+    const none = await seed({ agentRow: agentNoLang });
+    await json(
+      act(none.id, "reject", {}, { cookie: `${ownerA.cookie}; locale=ar` }),
+      200,
+    );
+    expect((await notices(none.conversationId))[0]?.content).toContain("نعتذر");
+  });
+
+  it("WhatsApp inside the window: queued through the outbox", async () => {
+    const a = await seed({ channel: "whatsapp", windowOpen: true });
+    const res = await json<ActionResponse>(act(a.id, "confirm"), 200);
+    expect(res.customerNotice).toMatchObject({
+      deliveredTo: "whatsapp",
+      notReached: null,
+    });
+    const [n] = await notices(a.conversationId);
+    expect(n?.deliveryStatus).toBe("pending");
+    const jobs = await db
+      .select()
+      .from(whatsappSendJob)
+      .where(eq(whatsappSendJob.messageId, n!.id));
+    expect(jobs).toHaveLength(1);
+  });
+
+  it("WhatsApp outside the window: the action succeeds, the notice is failed and staff are told", async () => {
+    const a = await seed({ channel: "whatsapp", windowOpen: false });
+    const res = await json<ActionResponse>(
+      act(a.id, "reschedule", { time: "2031-03-04T10:00:00+03:00" }),
+      200,
+    );
+    expect(res.appointment.status).toBe("rescheduled");
+    expect(res.customerNotice).toEqual({
+      deliveredTo: null,
+      notReached: "outside_window",
+      repeated: false,
+    });
+    const [n] = await notices(a.conversationId);
+    expect(n?.deliveryStatus).toBe("failed");
+    expect(n?.metadata).toMatchObject({
+      deliveryError: { code: "outside_service_window" },
+    });
+    const jobs = await db
+      .select()
+      .from(whatsappSendJob)
+      .where(eq(whatsappSendJob.messageId, n!.id));
+    expect(jobs).toHaveLength(0);
+
+    // A retry of the same action reports the same, without a second notice.
+    const again = await json<ActionResponse>(
+      act(a.id, "reschedule", { time: "2031-03-04T10:00:00+03:00" }),
+      200,
+    );
+    expect(again.customerNotice).toEqual({
+      deliveredTo: null,
+      notReached: "outside_window",
+      repeated: true,
+    });
+    expect(await notices(a.conversationId)).toHaveLength(1);
+  });
+
+  it("email: only when configured and an address is known (contact, else lead)", async () => {
+    // No provider: skipped silently, staff told "no channel".
+    const unconfigured = await seed({
+      channel: "api",
+      contactEmail: `c-${RUN_ID}@x.test`,
+    });
+    const r1 = await json<ActionResponse>(act(unconfigured.id, "cancel"), 200);
+    expect(r1.customerNotice).toEqual({
+      deliveredTo: null,
+      notReached: "no_channel",
+      repeated: false,
+    });
+    expect(await notices(unconfigured.conversationId)).toHaveLength(0);
+    expect(mail.sent).toHaveLength(0);
+
+    mail.configured = true;
+    // Configured but no address anywhere.
+    const noAddress = await seed({ channel: "api" });
+    const r2 = await json<ActionResponse>(act(noAddress.id, "cancel"), 200);
+    expect(r2.customerNotice?.notReached).toBe("no_channel");
+
+    // Lead email (no contact), Arabic agent.
+    const viaLead = await seed({
+      channel: "api",
+      agentRow: agentAr,
+      leadEmail: `l-${RUN_ID}@x.test`,
+    });
+    const r3 = await json<ActionResponse>(act(viaLead.id, "confirm"), 200);
+    expect(r3.customerNotice).toEqual({
+      deliveredTo: "email",
+      notReached: null,
+      repeated: false,
+    });
+    expect(mail.sent).toEqual([
+      expect.objectContaining({ to: `l-${RUN_ID}@x.test`, locale: "ar" }),
+    ]);
+    expect(mail.sent[0]?.body).toContain("تم تأكيد موعدك");
+    const [stored] = await notices(viaLead.conversationId);
+    expect(stored?.deliveryStatus).toBe("sent");
+
+    // Provider failure after commit: the action stands, staff are told.
+    mail.fail = true;
+    const failing = await seed({
+      channel: "api",
+      contactEmail: `f-${RUN_ID}@x.test`,
+    });
+    const r4 = await json<ActionResponse>(act(failing.id, "cancel"), 200);
+    expect(r4.appointment.status).toBe("cancelled");
+    expect(r4.customerNotice?.notReached).toBe("send_failed");
+    expect((await notices(failing.conversationId))[0]?.deliveryStatus).toBe(
+      "failed",
+    );
+  });
+
+  it("widget conversations never email, even with an address and a provider", async () => {
+    mail.configured = true;
+    const a = await seed({ contactEmail: `w-${RUN_ID}@x.test` });
+    const res = await json<ActionResponse>(act(a.id, "cancel"), 200);
+    expect(res.customerNotice?.deliveredTo).toBe("widget");
+    expect(mail.sent).toHaveLength(0);
+  });
+
+  it("is idempotent per status and time; a real change notifies again; complete never notifies", async () => {
+    const a = await seed();
+    await json(act(a.id, "confirm"), 200);
+    const first = "2031-05-05T10:00:00+03:00";
+    await json(act(a.id, "reschedule", { time: first }), 200);
+    const repeat = await json<ActionResponse>(
+      act(a.id, "reschedule", { time: first }),
+      200,
+    );
+    expect(repeat.customerNotice).toMatchObject({
+      deliveredTo: "widget",
+      repeated: true,
+    });
+    expect(await notices(a.conversationId)).toHaveLength(2);
+
+    // Moving away and back is a change the customer must hear about.
+    await json(
+      act(a.id, "reschedule", { time: "2031-05-06T10:00:00+03:00" }),
+      200,
+    );
+    await json(act(a.id, "reschedule", { time: first }), 200);
+    expect(await notices(a.conversationId)).toHaveLength(4);
+
+    const done = await json<ActionResponse>(act(a.id, "complete"), 200);
+    expect(done.customerNotice).toBeNull();
+    expect(await notices(a.conversationId)).toHaveLength(4);
+  });
+});
+
+describe("Issue #145: double-confirm guard", () => {
+  it("blocks a second confirm at the same agent time with 409 unless overridden", async () => {
+    const at = new Date("2031-09-09T07:00:00Z");
+    const first = await seed({ requestedAt: at });
+    const second = await seed({ requestedAt: at });
+    const otherAgent = await seed({ requestedAt: at, agentRow: agentAr });
+    await json(act(first.id, "confirm"), 200);
+
+    const blocked = await json<{ code: string }>(
+      act(second.id, "confirm"),
+      409,
+    );
+    expect(blocked.code).toBe("appointment.time_taken");
+    // Nothing changed and nobody was told.
+    const [still] = await db
+      .select({ status: appointmentRequest.status })
+      .from(appointmentRequest)
+      .where(eq(appointmentRequest.id, second.id));
+    expect(still?.status).toBe("requested");
+    expect(await notices(second.conversationId)).toHaveLength(0);
+
+    // Rescheduling onto the taken time is the same accident.
+    const third = await seed();
+    await json(act(third.id, "reschedule", { time: at.toISOString() }), 409);
+
+    // Another agent's calendar is separate.
+    await json(act(otherAgent.id, "confirm"), 200);
+
+    // Explicit override: services can run in parallel.
+    const forced = await json<ActionResponse>(
+      act(second.id, "confirm", { override: true }),
+      200,
+    );
+    expect(forced.appointment.status).toBe("confirmed");
+
+    // A cancelled appointment frees its time.
+    const freed = new Date("2031-09-10T07:00:00Z");
+    const x = await seed({ requestedAt: freed });
+    const y = await seed({ requestedAt: freed });
+    await json(act(x.id, "confirm"), 200);
+    await json(act(x.id, "cancel"), 200);
+    await json(act(y.id, "confirm"), 200);
+  });
+
+  it("concurrent confirms of the same slot: exactly one wins", async () => {
+    const at = new Date("2031-10-10T07:00:00Z");
+    const rows = await Promise.all([
+      seed({ requestedAt: at }),
+      seed({ requestedAt: at }),
+      seed({ requestedAt: at }),
+    ]);
+    const results = await Promise.all(rows.map((r) => act(r.id, "confirm")));
+    expect(results.map((r) => r.status).sort((x, y) => x - y)).toEqual([
+      200, 409, 409,
+    ]);
+  });
+});
+
+describe("Issue #145 / #63: conversation filters and inbox ids", () => {
+  it("filters leads and appointments by conversation, tenant-scoped; inbox detail lists the ids", async () => {
+    const a = await seed({ leadEmail: `x-${RUN_ID}@x.test` });
+    const closed = await db
+      .insert(appointmentRequest)
+      .values({
+        workspaceId: orgA,
+        agentId: agentEn.id,
+        conversationId: a.conversationId,
+        status: "cancelled",
+      })
+      .returning();
+    await seed(); // noise in another conversation
+
+    const list = await json<{
+      appointments: { id: string; channel: string }[];
+    }>(
+      call(ownerA, "GET", `${appts(orgA)}?conversationId=${a.conversationId}`),
+      200,
+    );
+    expect(list.appointments.map((r) => r.id).sort()).toEqual(
+      [a.id, closed[0]!.id].sort(),
+    );
+    expect(list.appointments[0]?.channel).toBe("widget");
+
+    const leads = await json<{
+      leads: { id: string; conversationId: string }[];
+    }>(
+      call(
+        ownerA,
+        "GET",
+        `/api/organizations/${orgA}/leads?conversationId=${a.conversationId}`,
+      ),
+      200,
+    );
+    expect(leads.leads).toHaveLength(1);
+    expect(leads.leads[0]?.conversationId).toBe(a.conversationId);
+
+    // Another tenant asking for org A's conversation gets nothing.
+    const crossAppts = await json<{ appointments: unknown[] }>(
+      call(ownerB, "GET", `${appts(orgB)}?conversationId=${a.conversationId}`),
+      200,
+    );
+    expect(crossAppts.appointments).toHaveLength(0);
+    const crossLeads = await json<{ leads: unknown[] }>(
+      call(
+        ownerB,
+        "GET",
+        `/api/organizations/${orgB}/leads?conversationId=${a.conversationId}`,
+      ),
+      200,
+    );
+    expect(crossLeads.leads).toHaveLength(0);
+    await json(
+      call(ownerA, "GET", `${appts(orgA)}?conversationId=${"x".repeat(200)}`),
+      422,
+    );
+
+    const { conversation: detail } = await json<{
+      conversation: { leadId: string | null; openAppointmentIds: string[] };
+    }>(
+      call(
+        ownerA,
+        "GET",
+        `/api/organizations/${orgA}/inbox/conversations/${a.conversationId}`,
+      ),
+      200,
+    );
+    expect(detail.leadId).toBe(leads.leads[0]?.id);
+    expect(detail.openAppointmentIds).toEqual([a.id]);
+  });
+});

@@ -1,6 +1,7 @@
 import { render } from "@react-email/render";
 
 import { EmailTemplate } from "../types";
+import { AppointmentNotice } from "./appointment-notice";
 import { ChangeEmail } from "./auth/change-email";
 import { ConfirmEmail } from "./auth/confirm-email";
 import { DeleteAccount } from "./auth/delete-account";
@@ -30,6 +31,7 @@ export const templates: {
   [EmailTemplate.CHANGE_EMAIL]: ChangeEmail,
   [EmailTemplate.ORGANIZATION_INVITATION]: OrganizationInvitation,
   [EmailTemplate.CONTACT_FORM]: ContactForm,
+  [EmailTemplate.APPOINTMENT_NOTICE]: AppointmentNotice,
 } as const;
 
 export const getTemplate = async <T extends EmailTemplate>({

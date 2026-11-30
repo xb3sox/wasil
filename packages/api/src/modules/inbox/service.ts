@@ -16,11 +16,13 @@ import {
 } from "@workspace/db";
 import {
   agent,
+  appointmentRequest,
   cannedResponse,
   contact,
   conversation,
   conversationLabel,
   label,
+  lead,
   member,
   message,
   notification,
@@ -573,12 +575,15 @@ export async function getConversation(
     .limit(1);
   const [summary] = await attachLabels(workspaceId, rows);
   if (!summary) throw notFound();
-  const state =
+  const [state, records] = await Promise.all([
     summary.channel === "whatsapp"
-      ? await getWhatsAppThreadState(db, workspaceId, conversationId)
-      : null;
+      ? getWhatsAppThreadState(db, workspaceId, conversationId)
+      : null,
+    conversationRecords(workspaceId, conversationId),
+  ]);
   return {
     ...summary,
+    ...records,
     whatsapp: state
       ? {
           connectionId: state.connectionId,
@@ -587,6 +592,49 @@ export async function getConversation(
           optedOut: state.optedOut,
         }
       : null,
+  };
+}
+
+/**
+ * The conversation's lead (latest) and open appointment requests, for the
+ * contact panel; both lists stay tenant-scoped and use the conversation
+ * indexes. Full records come from the leads/appointments APIs.
+ */
+async function conversationRecords(
+  workspaceId: string,
+  conversationId: string,
+) {
+  const [leadRows, appointmentRows] = await Promise.all([
+    db
+      .select({ id: lead.id })
+      .from(lead)
+      .where(
+        and(
+          eq(lead.conversationId, conversationId),
+          eq(lead.workspaceId, workspaceId),
+        ),
+      )
+      .orderBy(desc(lead.createdAt), desc(lead.id))
+      .limit(1),
+    db
+      .select({ id: appointmentRequest.id })
+      .from(appointmentRequest)
+      .where(
+        and(
+          eq(appointmentRequest.conversationId, conversationId),
+          eq(appointmentRequest.workspaceId, workspaceId),
+          inArray(appointmentRequest.status, [
+            "requested",
+            "confirmed",
+            "rescheduled",
+          ]),
+        ),
+      )
+      .orderBy(desc(appointmentRequest.createdAt), desc(appointmentRequest.id)),
+  ]);
+  return {
+    leadId: leadRows[0]?.id ?? null,
+    openAppointmentIds: appointmentRows.map((row) => row.id),
   };
 }
 

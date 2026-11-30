@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import * as z from "zod";
 
 import { appointmentStatusEnum } from "@workspace/db/schema";
+import { getLocaleFromRequest } from "@workspace/i18n/server";
 
 import {
   enforceAuth,
@@ -24,6 +25,7 @@ const id = z.string().trim().min(1).max(128);
 const listAppointmentsQuerySchema = z.object({
   status: z.enum(appointmentStatusEnum.enumValues).optional(),
   agentId: id.optional(),
+  conversationId: id.optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   cursor: z.string().min(1).max(512).optional(),
@@ -37,6 +39,8 @@ const actionBodySchema = z.object({
     .transform((v) => new Date(v))
     .optional(),
   note: z.string().trim().min(1).max(2000).optional(),
+  // Confirm/reschedule even though another request holds the same time.
+  override: z.boolean().optional(),
 });
 
 const ACTIONS = Object.keys(APPOINTMENT_TRANSITIONS) as AppointmentAction[];
@@ -70,13 +74,14 @@ export const appointmentsRouter = new Hono<{ Variables: { user: User } }>()
     validate("json", actionBodySchema),
     async (c) => {
       const { appointmentId, action } = c.req.valid("param");
-      return c.json({
-        appointment: await applyAppointmentAction(
+      return c.json(
+        await applyAppointmentAction(
           staffActorOf(c),
           appointmentId,
           action,
           c.req.valid("json"),
+          { requestLocale: getLocaleFromRequest(c.req.raw) },
         ),
-      });
+      );
     },
   );

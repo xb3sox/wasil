@@ -119,19 +119,35 @@ function Appointments({
   }, [groups]);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
 
-  const action = useAppointmentAction(organizationId, (appointmentId) => {
-    // The API wanted a time: open the picker, or point at it if already open.
-    if (dialog && dialog.appointment.id !== appointmentId) return;
-    const appointment = rows.find((row) => row.id === appointmentId);
-    setDialog(
-      (current) =>
-        current ??
-        (appointment
-          ? { appointment, action: "confirm" as const, timeRequired: true }
-          : null),
-    );
-    setFocusSignal((n) => n + 1);
-  });
+  const action = useAppointmentAction(
+    organizationId,
+    (appointmentId) => {
+      // The API wanted a time: open the picker, or point at it if already open.
+      if (dialog && dialog.appointment.id !== appointmentId) return;
+      const appointment = rows.find((row) => row.id === appointmentId);
+      setDialog(
+        (current) =>
+          current ??
+          (appointment
+            ? { appointment, action: "confirm" as const, timeRequired: true }
+            : null),
+      );
+      setFocusSignal((n) => n + 1);
+    },
+    (appointmentId, name, time) => {
+      // Another appointment holds this time: show it, offer "confirm anyway".
+      if (dialog && dialog.appointment.id !== appointmentId) return;
+      const appointment = rows.find((row) => row.id === appointmentId);
+      const taken = time ?? (appointment ? effectiveTime(appointment) : null);
+      if (!appointment || !taken) return;
+      if (name !== "confirm" && name !== "reschedule") return;
+      setDialog({
+        appointment,
+        action: name,
+        conflictTime: new Date(taken).toISOString(),
+      });
+    },
+  );
 
   // Only close the dialog that belongs to the finished request.
   const closeDialogFor = (appointmentId: string) =>
@@ -139,15 +155,22 @@ function Appointments({
       current?.appointment.id === appointmentId ? null : current,
     );
 
-  const run = (appointmentId: string, name: AppointmentAction, time?: string) =>
+  const run = (
+    appointmentId: string,
+    name: AppointmentAction,
+    time?: string,
+    override?: boolean,
+  ) =>
     action.mutate(
-      { organizationId, appointmentId, action: name, time },
+      { organizationId, appointmentId, action: name, time, override },
       {
         onSuccess: () => closeDialogFor(appointmentId),
-        // A missing time keeps the dialog open; anything else (a stale
-        // screen, no permission) has already been explained and refreshed.
+        // A missing or taken time keeps the dialog open; anything else (a
+        // stale screen, no permission) has already been explained and
+        // refreshed.
         onError: (error) => {
-          if (errorKeyOf(error) !== "errorTimeRequired") {
+          const key = errorKeyOf(error);
+          if (key !== "errorTimeRequired" && key !== "errorTimeTaken") {
             closeDialogFor(appointmentId);
           }
         },
@@ -314,8 +337,8 @@ function Appointments({
         target={dialog}
         pending={action.isPending}
         focusSignal={focusSignal}
-        onSubmit={(target, time) =>
-          run(target.appointment.id, target.action, time)
+        onSubmit={(target, time, override) =>
+          run(target.appointment.id, target.action, time, override)
         }
         onClose={() => setDialog(null)}
       />
