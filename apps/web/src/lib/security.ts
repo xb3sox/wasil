@@ -57,6 +57,15 @@ export const hostedChatTarget = (
 };
 
 /**
+ * Forwarded request header naming the agent whose allowed domains a hosted
+ * chat page's `frame-ancestors` lists; the page shows no other agent.
+ */
+export const HOSTED_CHAT_AGENT_HEADER = "x-hosted-chat-agent";
+
+/** Longest `frame-ancestors` source list sent before falling back to 'self'. */
+const FRAME_ANCESTORS_BUDGET = 4_096;
+
+/**
  * Same shape the dashboard accepts for an agent's allowed domain
  * (`addAllowedDomainSchema` in packages/api agents router). Rows are checked
  * again here because each one is written into a response header: anything
@@ -67,13 +76,13 @@ const ALLOWED_DOMAIN =
 
 /**
  * `frame-ancestors` sources for a hosted chat page: the app itself plus the
- * agent's allowed domains. Without domains only the app may frame it (fail
- * closed). Sources carry no scheme, so on the https site only https pages
+ * agent's allowed domains. Without domains, or with more than the header
+ * budget holds, only the app may frame it (fail closed). Sources carry no scheme, so on the https site only https pages
  * match. The widget treats `*.example.com` as covering the apex too; CSP
  * does not, so the apex is listed as well.
  */
-export const hostedChatFrameAncestors = (domains: readonly string[]) =>
-  unique([
+export const hostedChatFrameAncestors = (domains: readonly string[]) => {
+  const sources = unique([
     "'self'",
     ...domains.flatMap((raw) => {
       const domain = raw.trim().toLowerCase();
@@ -81,6 +90,12 @@ export const hostedChatFrameAncestors = (domains: readonly string[]) =>
       return domain.startsWith("*.") ? [domain, domain.slice(2)] : [domain];
     }),
   ]);
+  // An oversized header could get the whole page rejected by a proxy or
+  // browser; only the app may frame it then.
+  return sources.join(" ").length > FRAME_ANCESTORS_BUDGET
+    ? ["'self'"]
+    : sources;
+};
 
 /**
  * `headers()` source for a static `X-Frame-Options: DENY` on exactly what

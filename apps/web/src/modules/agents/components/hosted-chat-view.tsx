@@ -939,9 +939,15 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
 export function HostedChatView({
   slug,
   workspaceSlug,
+  frameAgentId,
 }: {
   slug: string;
   workspaceSlug?: string;
+  /**
+   * The agent whose allowed domains the page's `frame-ancestors` lists (set
+   * by the proxy). Any other agent the slug resolves to now is not shown.
+   */
+  frameAgentId?: string;
 }) {
   const { t } = useTranslation("dashboard");
   const [agent, setAgent] = useState<HostedAgent | null>(null);
@@ -963,7 +969,10 @@ export function HostedChatView({
           return;
         }
         const parsed = hostedAgentResponseSchema.safeParse(await res.json());
-        if (!parsed.success) {
+        if (
+          !parsed.success ||
+          (frameAgentId !== undefined && parsed.data.agent.id !== frameAgentId)
+        ) {
           if (!cancelled) setNotFoundState(true);
           return;
         }
@@ -979,7 +988,7 @@ export function HostedChatView({
     return () => {
       cancelled = true;
     };
-  }, [slug, workspaceSlug]);
+  }, [slug, workspaceSlug, frameAgentId]);
 
   if (isLoading) {
     return <Skeleton className="mx-auto h-[80svh] w-full max-w-3xl" />;

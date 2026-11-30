@@ -5,7 +5,7 @@ import { agent, allowedDomain, organization } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
-import { getHostedChatAllowedDomains } from "../lib/hosted-chat-frame";
+import { getHostedChatFrame } from "../lib/hosted-chat-frame";
 
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const orgA = { id: generateId(), slug: `frame-a-${RUN_ID}` };
@@ -13,8 +13,15 @@ const orgB = { id: generateId(), slug: `frame-b-${RUN_ID}` };
 const shared = `frame-shared-${RUN_ID}`;
 const unique = `frame-unique-${RUN_ID}`;
 const draft = `frame-draft-${RUN_ID}`;
+const agents = {
+  aShared: generateId(),
+  bShared: generateId(),
+  aUnique: generateId(),
+  aDraft: generateId(),
+};
+const NONE = { agentId: null, domains: [] };
 
-describe("getHostedChatAllowedDomains", () => {
+describe("getHostedChatFrame", () => {
   beforeAll(async () => {
     await db.insert(organization).values(
       [orgA, orgB].map((org) => ({
@@ -23,12 +30,6 @@ describe("getHostedChatAllowedDomains", () => {
         createdAt: new Date(),
       })),
     );
-    const agents = {
-      aShared: generateId(),
-      bShared: generateId(),
-      aUnique: generateId(),
-      aDraft: generateId(),
-    };
     await db.insert(agent).values([
       {
         id: agents.aShared,
@@ -74,41 +75,31 @@ describe("getHostedChatAllowedDomains", () => {
       .where(inArray(organization.id, [orgA.id, orgB.id]));
   });
 
-  it("returns only the addressed workspace agent's domains", async () => {
+  it("returns only the addressed workspace agent and its domains", async () => {
     expect(
-      await getHostedChatAllowedDomains({
-        agentSlug: shared,
-        workspaceSlug: orgA.slug,
-      }),
-    ).toEqual(["a.example.com"]);
+      await getHostedChatFrame({ agentSlug: shared, workspaceSlug: orgA.slug }),
+    ).toEqual({ agentId: agents.aShared, domains: ["a.example.com"] });
     expect(
-      await getHostedChatAllowedDomains({
-        agentSlug: shared,
-        workspaceSlug: orgB.slug,
-      }),
-    ).toEqual(["b.example.com"]);
+      await getHostedChatFrame({ agentSlug: shared, workspaceSlug: orgB.slug }),
+    ).toEqual({ agentId: agents.bShared, domains: ["b.example.com"] });
   });
 
   it("resolves a bare slug only when one active agent has it", async () => {
-    expect(await getHostedChatAllowedDomains({ agentSlug: unique })).toEqual([
-      "*.unique.example.com",
-    ]);
-    // Two workspaces share the slug: nobody's domains are used.
-    expect(await getHostedChatAllowedDomains({ agentSlug: shared })).toEqual(
-      [],
-    );
+    expect(await getHostedChatFrame({ agentSlug: unique })).toEqual({
+      agentId: agents.aUnique,
+      domains: ["*.unique.example.com"],
+    });
+    // Two workspaces share the slug: nobody's agent or domains are used.
+    expect(await getHostedChatFrame({ agentSlug: shared })).toEqual(NONE);
   });
 
   it("ignores inactive, unknown and mismatched agents", async () => {
-    expect(await getHostedChatAllowedDomains({ agentSlug: draft })).toEqual([]);
+    expect(await getHostedChatFrame({ agentSlug: draft })).toEqual(NONE);
     expect(
-      await getHostedChatAllowedDomains({ agentSlug: `missing-${RUN_ID}` }),
-    ).toEqual([]);
+      await getHostedChatFrame({ agentSlug: `missing-${RUN_ID}` }),
+    ).toEqual(NONE);
     expect(
-      await getHostedChatAllowedDomains({
-        agentSlug: unique,
-        workspaceSlug: orgB.slug,
-      }),
-    ).toEqual([]);
+      await getHostedChatFrame({ agentSlug: unique, workspaceSlug: orgB.slug }),
+    ).toEqual(NONE);
   });
 });

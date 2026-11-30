@@ -3,23 +3,37 @@ import { agent, allowedDomain, organization } from "@workspace/db/schema";
 import { createDatabase } from "@workspace/db/server";
 
 /**
- * Allowed domains of the agent a hosted chat page renders, for its
- * `frame-ancestors`. Called from the Next.js proxy, so it imports only the
+ * The agent a hosted chat page renders and its allowed domains, for the
+ * page's `frame-ancestors`. Called from the Next.js proxy, so it imports only the
  * database (not the Hono app) and uses its own small pool: the proxy bundle
  * does not share module state with the route handlers.
  *
  * The agent is resolved exactly as the page's API calls resolve it
  * (`/api/widget/by-workspace/...` and `/api/widget/by-slug/...`): active
  * agents only, and a bare slug shared by several active agents resolves to
- * nothing. Every failure returns `[]`, which the caller turns into "only the
- * app may frame this page". Nothing is cached, so a removed domain stops
- * framing on the next request.
+ * nothing. Every failure resolves to no agent and no domains, which the
+ * caller turns into "only the app may frame this page". Nothing is cached,
+ * so a removed domain stops framing on the next request.
  */
 
 const LOOKUP_TIMEOUT_MS = 2_000;
 
 let pool: ReturnType<typeof createDatabase> | undefined;
-const database = () => (pool ??= createDatabase(undefined, { max: 2 }));
+// Bounded so a slow database cannot pile up work behind timed-out lookups:
+// connects and statements give up on their own shortly after the caller has.
+const database = () =>
+  (pool ??= createDatabase(undefined, {
+    max: 3,
+    connect_timeout: 2,
+    connection: { statement_timeout: LOOKUP_TIMEOUT_MS },
+  }));
+
+export interface HostedChatFrame {
+  readonly agentId: string | null;
+  readonly domains: string[];
+}
+
+const NO_FRAME: HostedChatFrame = { agentId: null, domains: [] };
 
 interface HostedChatTarget {
   readonly agentSlug: string;
@@ -56,29 +70,29 @@ const resolveAgentId = async ({
   return matches.length === 1 ? (matches[0]?.id ?? null) : null;
 };
 
-const lookup = async (target: HostedChatTarget) => {
+const lookup = async (target: HostedChatTarget): Promise<HostedChatFrame> => {
   const agentId = await resolveAgentId(target);
-  if (!agentId) return [];
+  if (!agentId) return NO_FRAME;
   const rows = await database()
     .select({ domain: allowedDomain.domain })
     .from(allowedDomain)
     .where(eq(allowedDomain.agentId, agentId));
-  return rows.map((row) => row.domain);
+  return { agentId, domains: rows.map((row) => row.domain) };
 };
 
-export const getHostedChatAllowedDomains = async (
+export const getHostedChatFrame = async (
   target: HostedChatTarget,
-): Promise<string[]> => {
+): Promise<HostedChatFrame> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       lookup(target),
-      new Promise<string[]>((resolve) => {
-        timer = setTimeout(() => resolve([]), LOOKUP_TIMEOUT_MS);
+      new Promise<HostedChatFrame>((resolve) => {
+        timer = setTimeout(() => resolve(NO_FRAME), LOOKUP_TIMEOUT_MS);
       }),
     ]);
   } catch {
-    return [];
+    return NO_FRAME;
   } finally {
     clearTimeout(timer);
   }

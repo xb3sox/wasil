@@ -75,6 +75,9 @@ const appRouter = new Hono()
       }),
     ),
   )
+  // Liveness answers before the database-backed rate limiter, so a shared
+  // probe IP is never throttled and a slow database never delays it.
+  .route("/health", healthRouter)
   .use(createGlobalIpRateLimitMiddleware())
   .use(requestBodyLimit)
   .use(
@@ -85,7 +88,6 @@ const appRouter = new Hono()
   .use(delay)
   .use(localize)
   .use(monitor.middleware)
-  .route("/health", healthRouter)
   .route("/status", statusRouter)
   .route("/admin", adminRouter)
   .route("/ai", aiRouter)

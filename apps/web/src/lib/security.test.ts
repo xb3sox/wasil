@@ -248,6 +248,12 @@ describe("hostedChatFrameAncestors", () => {
     ]);
   });
 
+  it("allows only the app when the list would not fit the header budget", () => {
+    const many = Array.from({ length: 300 }, (_, i) => `shop-${i}.example.com`);
+    expect(hostedChatFrameAncestors(many)).toEqual(["'self'"]);
+    expect(hostedChatFrameAncestors(many.slice(0, 50))).toHaveLength(51);
+  });
+
   it.each([
     "*",
     "https://shop.example.com",
