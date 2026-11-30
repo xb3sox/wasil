@@ -65,15 +65,19 @@ const storageOrigins = (env: Env) => {
     : [endpoint];
 };
 
-/** posthog-js's region detection, anchored to the hostname. */
+/**
+ * posthog-js's `RequestRouter` region detection, verbatim: it tests the
+ * configured host unanchored, so the CSP follows where the SDK really sends.
+ */
 const POSTHOG_REGIONS = [
-  ["us", /^(?:app|us|us-assets)(?:\.i)?\.posthog\.com$/],
-  ["eu", /^(?:eu|eu-assets)(?:\.i)?\.posthog\.com$/],
+  ["us", /https:\/\/(app|us|us-assets)(\.i)?\.posthog\.com/i],
+  ["eu", /https:\/\/(eu|eu-assets)(\.i)?\.posthog\.com/i],
 ] as const;
 
 /**
- * Origins posthog-js talks to (see its `RequestRouter`). Feature flags go to
- * the configured host itself. On PostHog Cloud events go to
+ * Origins posthog-js talks to, derived like its `RequestRouter`: feature
+ * flags go to the configured host (the legacy `https://app.posthog.com` is
+ * rewritten to US ingest); on PostHog Cloud events go to
  * `<region>.i.posthog.com` and the remote config to
  * `<region>-assets.i.posthog.com`; any other host (a reverse proxy,
  * self-hosted) serves all of it. Nothing when PostHog is off (no key).
@@ -81,23 +85,23 @@ const POSTHOG_REGIONS = [
  */
 const posthogOrigins = (env: Env) => {
   if (!isSet(env.NEXT_PUBLIC_POSTHOG_KEY)) return [];
-  const host = origin(
-    env.NEXT_PUBLIC_POSTHOG_HOST?.trim() || "https://us.i.posthog.com",
-  );
-  if (!host) return [];
-  const url = new URL(host);
-  const region =
-    url.protocol === "https:"
-      ? POSTHOG_REGIONS.find(([, pattern]) => pattern.test(url.hostname))?.[0]
-      : undefined;
-  return region
-    ? [
-        // posthog-js rewrites this legacy host to the US ingest host.
-        host !== "https://app.posthog.com" && host,
-        `https://${region}.i.posthog.com`,
-        `https://${region}-assets.i.posthog.com`,
-      ]
-    : [host];
+  const configured = (
+    env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com"
+  )
+    .trim()
+    .replace(/\/$/, "");
+  const apiHost =
+    configured === "https://app.posthog.com"
+      ? "https://us.i.posthog.com"
+      : configured;
+  const region = POSTHOG_REGIONS.find(([, pattern]) =>
+    pattern.test(apiHost),
+  )?.[0];
+  return [
+    origin(apiHost),
+    region && `https://${region}.i.posthog.com`,
+    region && `https://${region}-assets.i.posthog.com`,
+  ];
 };
 
 const unique = (values: (string | null | false | undefined)[]) => [
