@@ -108,13 +108,12 @@ export const AccountSwitcher = memo<AccountSwitcherProps>(
                         ? activeOrganization.name
                         : t("account.personal")}
                     </span>
-                    <span
-                      dir="ltr"
-                      className="text-muted-foreground truncate text-start text-xs"
-                    >
-                      {activeOrganization
-                        ? activeOrganization.slug
-                        : user.email}
+                    <span className="text-muted-foreground truncate text-xs">
+                      <bdi dir="ltr">
+                        {activeOrganization
+                          ? activeOrganization.slug
+                          : user.email}
+                      </bdi>
                     </span>
                   </div>
 
