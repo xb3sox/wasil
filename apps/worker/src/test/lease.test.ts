@@ -66,7 +66,7 @@ function stalledParser(then: "fail" | "parse" = "fail") {
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const state = { started: false };
+  const state = { started: false, embedded: false };
   const deps: IndexerDependencies = {
     parser: {
       supportsContentType: () => true,
@@ -94,6 +94,7 @@ function stalledParser(then: "fail" | "parse" = "fail") {
     embedder: {
       getDimensions: () => 1536,
       async generateEmbeddings(input) {
+        state.embedded = true;
         return {
           model: "deterministic-test-1536",
           dimensions: 1536,
@@ -266,13 +267,17 @@ describe("worker lease, backoff and shutdown", () => {
         maxAttemptMs: 100,
       });
       expect(outcome?.status).toBe("failed");
+      expect(stall.state.started).toBe(true);
       const job = await jobRow(jobId);
       expect(job?.status).toBe("queued");
       expect(job?.nextAttemptAt?.getTime()).toBeGreaterThan(Date.now());
     } finally {
       stall.release();
     }
-    // The abandoned run wakes up and parses, but its lease is gone.
+    // The abandoned run wakes up and gets past embedding to the write
+    // fence, but its lease is gone.
+    await waitFor(() => stall.state.embedded);
+    expect(stall.state.embedded).toBe(true);
     await new Promise((r) => setTimeout(r, 300));
     expect((await jobRow(jobId))?.status).toBe("queued");
     const chunks = await db

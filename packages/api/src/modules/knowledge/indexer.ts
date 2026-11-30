@@ -180,6 +180,7 @@ export async function processSourceIngestion(
       retryOnFailure,
       wasAlreadyReady,
       input.leaseAttempt,
+      workspaceId,
     );
     return {
       sourceId: source.id,
@@ -544,6 +545,7 @@ export async function processSourceIngestion(
       retryOnFailure,
       wasAlreadyReady,
       input.leaseAttempt,
+      workspaceId,
     );
     return {
       sourceId: source.id,
@@ -563,7 +565,12 @@ async function markFailed(
   retryOnFailure = false,
   preserveReadyStatus = false,
   leaseAttempt?: number,
+  workspaceId?: string,
 ) {
+  const sourceCond = and(
+    eq(dataSource.id, sourceId),
+    workspaceId ? eq(dataSource.workspaceId, workspaceId) : undefined,
+  );
   if (jobId) {
     const leaseCond =
       leaseAttempt === undefined
@@ -575,6 +582,10 @@ async function markFailed(
     // Job and source move together, so an exit in between cannot leave a
     // terminal job with a source stuck in "indexing".
     await db.transaction(async (tx) => {
+      // A run stuck holding the job row must not block this forever.
+      if (leaseAttempt !== undefined) {
+        await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
+      }
       const [job] = await tx
         .select({ attempts: ingestionJob.attempts })
         .from(ingestionJob)
@@ -605,7 +616,7 @@ async function markFailed(
         .set({ status: canRetry ? "pending" : "failed" })
         .where(
           and(
-            eq(dataSource.id, sourceId),
+            sourceCond,
             preserveReadyStatus ? ne(dataSource.status, "ready") : undefined,
           ),
         );
@@ -721,14 +732,26 @@ export async function claimAndProcessNextJob(
       { jobId: claimed.id, sourceId: claimed.source_id },
       errorMessage,
     );
-    await markFailed(
-      claimed.source_id,
-      claimed.id,
-      errorMessage,
-      true,
-      true,
-      leaseAttempt,
-    );
+    try {
+      await markFailed(
+        claimed.source_id,
+        claimed.id,
+        errorMessage,
+        true,
+        true,
+        leaseAttempt,
+        claimed.workspace_id,
+      );
+    } catch (error) {
+      // The heartbeat stops below, so the reaper takes the job instead.
+      logger.error(
+        {
+          jobId: claimed.id,
+          errorName: error instanceof Error ? error.name : "Error",
+        },
+        "Releasing a timed-out ingestion attempt failed",
+      );
+    }
     return {
       sourceId: claimed.source_id,
       status: "failed",
