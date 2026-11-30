@@ -392,6 +392,7 @@ const emitAudit = async (
     {
       type: `payment.${row.type}`,
       provider: BillingProvider.MOYASAR,
+      eventId: row.id,
       referenceId: attempt.referenceId,
       attemptId: attempt.id,
       paymentId,

@@ -11,6 +11,7 @@ import {
   paymentAttempt,
   paymentEvent,
   subscription,
+  taxInvoice,
   user,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -1364,6 +1365,14 @@ describe("moyasar reconciliation", () => {
       await auditsOf(referenceId, "billing.payment.confirmed"),
     ).toHaveLength(1);
     expect(await ledgerOf(attempt.id)).toHaveLength(1);
+    // No ZATCA_* seller profile in this suite: invoicing is off, so the
+    // payment settles and no tax invoice is written.
+    expect(
+      await db
+        .select()
+        .from(taxInvoice)
+        .where(eq(taxInvoice.referenceId, referenceId)),
+    ).toHaveLength(0);
   });
 
   it("races a late webhook: both run, one activation", async () => {

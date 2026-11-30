@@ -1,6 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 
-import { getBillingSummaryResponseSchema } from "@workspace/api/schema";
+import {
+  getBillingSummaryResponseSchema,
+  getTaxInvoicesResponseSchema,
+} from "@workspace/api/schema";
 import { handle } from "@workspace/api/utils";
 import { toMemberRole } from "@workspace/auth";
 import { BillingReference } from "@workspace/billing";
@@ -14,6 +17,7 @@ import {
   getSession,
 } from "~/lib/auth/server";
 import { getMetadata } from "~/lib/metadata";
+import { InvoicesList } from "~/modules/billing/invoices/invoices-list";
 import { BillingEmpty } from "~/modules/billing/settings/billing-empty";
 import { OrdersList } from "~/modules/billing/settings/orders/list/orders-list";
 import { BillingInfo } from "~/modules/billing/settings/portal/billing-info";
@@ -60,12 +64,38 @@ export default async function BillingPage({
     },
   });
 
+  // Tax invoices: owners and admins only (billing `create`); the API checks
+  // the same permission and the tenant.
+  const canManage = authClient.organization.checkRolePermission({
+    permissions: {
+      billing: ["create"],
+    },
+    role: toMemberRole(member?.role),
+  });
+  const invoices = canManage
+    ? await handle(api.billing.invoices.$get, {
+        schema: getTaxInvoicesResponseSchema,
+      })({
+        query: {
+          referenceId: activeOrganization.id,
+        },
+      })
+    : null;
+  const invoicesList = invoices ? (
+    <InvoicesList invoices={invoices} organizationSlug={organization} />
+  ) : null;
+
   if (
     summary.every(
       (customer) => !customer.subscriptions.length && !customer.orders.length,
     )
   ) {
-    return <BillingEmpty />;
+    return (
+      <>
+        <BillingEmpty />
+        {invoicesList}
+      </>
+    );
   }
 
   return (
@@ -82,6 +112,7 @@ export default async function BillingPage({
         referenceId={activeOrganization.id}
         referenceType={BillingReference.ORGANIZATION}
       />
+      {invoicesList}
     </>
   );
 }

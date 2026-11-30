@@ -38,6 +38,11 @@ export interface BillingPaymentEvent {
     | "payment.rejected"
     | "payment.expired";
   provider: BillingProvider;
+  /**
+   * The `payment_event` ledger row behind this event (absent only for
+   * `payment.expired`). Tax documents key on it.
+   */
+  eventId?: string;
   referenceId: string;
   attemptId: string;
   /** Null only for `payment.expired` (no payment captured). */

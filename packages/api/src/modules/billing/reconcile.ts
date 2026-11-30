@@ -4,13 +4,13 @@
  * on import.
  *
  * It runs the same settlement code as the webhook (`processPayment`) with the
- * same transactional audit callback, so a missed `payment_paid` activates the
+ * same transactional callback (audit + tax invoice), so a missed `payment_paid` activates the
  * plan exactly once and a dashboard refund missed by the webhook still ends
  * the period.
  */
 import { reconcileMoyasarPayments } from "@workspace/billing-web/moyasar";
 
-import { auditPaymentEvent } from "./audit";
+import { onPaymentEvent } from "./payment-events";
 
 import type {
   ReconcileOptions,
@@ -23,4 +23,4 @@ export type { ReconcileResult };
 export const runBillingReconciliation = (
   options: BillingReconcileOptions = {},
 ): Promise<ReconcileResult> =>
-  reconcileMoyasarPayments({ ...options, onPaymentEvent: auditPaymentEvent });
+  reconcileMoyasarPayments({ ...options, onPaymentEvent });
