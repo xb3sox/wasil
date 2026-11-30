@@ -209,7 +209,13 @@ async function crawlSourceContent(
   },
   signal: AbortSignal | undefined,
 ): Promise<{ buffer: Buffer; metadata: Record<string, unknown> }> {
-  const seedUrl = String(source.metadata?.seedUrl);
+  // The address as asked for (the stored seedUrl is its canonical form, and
+  // canonicalizing twice could fetch a different path).
+  const requestUrl = source.metadata?.requestUrl;
+  const seedUrl =
+    typeof requestUrl === "string"
+      ? requestUrl
+      : String(source.metadata?.seedUrl);
   let result: Awaited<ReturnType<typeof crawlWebsite>>;
   try {
     result = await crawlWebsite({
@@ -692,6 +698,22 @@ export async function processSourceIngestion(
             }
           : { dimensions: expectedDims }),
       });
+      // The provider has charged for this batch whatever happens next (a
+      // refusal before the next batch, a storage refusal, a lost lease), so
+      // its spend is recorded now and later spend-cap checks see it.
+      if (isMeteredEmbedding(batchOutput.model, batchOutput.totalTokens)) {
+        await db.insert(aiCostEvent).values({
+          workspaceId,
+          agentId: source.agentId,
+          model: batchOutput.model,
+          promptTokens: batchOutput.totalTokens,
+          completionTokens: 0,
+          estimatedCostUsd: calculateEmbeddingCostUsd(
+            batchOutput.model,
+            batchOutput.totalTokens,
+          ).toFixed(6),
+        });
+      }
       if (batchOutput.embeddings.length !== batchTexts.length) {
         throw new Error(
           `Embedding count mismatch: expected ${batchTexts.length}, got ${batchOutput.embeddings.length}`,
@@ -707,23 +729,6 @@ export async function processSourceIngestion(
       embeddingModelName = batchOutput.model;
       totalTokens += batchOutput.totalTokens;
       allEmbeddings.push(...batchOutput.embeddings);
-    }
-
-    // The provider has charged for these embeddings whatever happens next
-    // (a storage refusal, a lost lease), so the spend is recorded now and
-    // later spend-cap checks see it.
-    if (isMeteredEmbedding(embeddingModelName, totalTokens)) {
-      await db.insert(aiCostEvent).values({
-        workspaceId,
-        agentId: source.agentId,
-        model: embeddingModelName,
-        promptTokens: totalTokens,
-        completionTokens: 0,
-        estimatedCostUsd: calculateEmbeddingCostUsd(
-          embeddingModelName,
-          totalTokens,
-        ).toFixed(6),
-      });
     }
 
     const chunkRows = parsed.chunks.map((chunk, idx) => ({

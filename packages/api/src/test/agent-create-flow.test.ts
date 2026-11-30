@@ -37,7 +37,7 @@ import {
 // The URL-first flow queues the site through the crawl endpoint and the
 // worker reads it. No outbound network in tests: the seed check skips DNS and
 // the crawler is replaced with fixed pages (an unreachable site times out).
-const crawlCalls = vi.hoisted(() => ({ count: 0 }));
+const crawlCalls = vi.hoisted(() => ({ count: 0, lastSeed: "" }));
 // Live (billable) embedding is switched on only for the spend-cap case.
 const embeddingLive = vi.hoisted(() => ({ value: false }));
 vi.mock("../modules/ai/provider", async (importOriginal) => ({
@@ -55,6 +55,7 @@ vi.mock("../modules/knowledge/crawler", async (importOriginal) => {
     }),
     crawlWebsite: async ({ seedUrl }: { seedUrl: string }) => {
       crawlCalls.count += 1;
+      crawlCalls.lastSeed = seedUrl;
       if (seedUrl.includes("down.example")) {
         throw new HttpException(HttpStatusCode.GATEWAY_TIMEOUT, {
           code: "http.timeout",
@@ -712,6 +713,18 @@ describe("URL-first agent creation API", () => {
         .where(eq(workspaceAbuseConfig.workspaceId, orgId));
       resetAbuseServiceCaches();
     }
+  });
+
+  it("has the worker fetch the address as asked for, not its stored canonical form", async () => {
+    const { agent } = await create({ name: "slash.example", language: "en" });
+    const res = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://slash.example/docs//" } },
+    );
+    expect(res.status).toBe(202);
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+    expect(crawlCalls.lastSeed).toBe("https://slash.example/docs//");
   });
 
   it("retries a failed website reading with backoff and keeps the reason of the last failure", async () => {

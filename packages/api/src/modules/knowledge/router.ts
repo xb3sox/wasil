@@ -657,6 +657,9 @@ export const knowledgeRouter = new Hono()
       const { limits } = await resolveWorkspaceEntitlements(workspaceId);
       const crawlMetadata = {
         seedUrl: seed.seedUrl,
+        // The crawler canonicalizes what it fetches; it gets the address as
+        // asked for, like a crawl run inside the request did.
+        requestUrl: body.url,
         origin: seed.origin,
         maxDepth: body.maxDepth,
         maxPages: Math.min(body.maxPages, limits.maxCrawlPages),
