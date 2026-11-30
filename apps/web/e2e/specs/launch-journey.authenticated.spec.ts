@@ -1,0 +1,590 @@
+import { expect, test } from "@playwright/test";
+import { createServer } from "node:http";
+
+import { pathsConfig } from "~/config/paths";
+
+import { STRINGS } from "../../widget/src/i18n";
+import { localized } from "../constants";
+import { deleteOrganization } from "../helpers/organization";
+import { isAbortFailure, watchPageHealth } from "../helpers/page-health";
+import { rawKeyPattern, translator } from "../helpers/translations";
+
+import type { Page, Response } from "@playwright/test";
+import type { AddressInfo } from "node:net";
+
+/**
+ * Launch gate (#133): the product end to end, once in Arabic and once in
+ * English, on the offline AI provider (deterministic lexical embeddings and
+ * quoted answers; no third party is called).
+ *
+ * The signed-in owner (the seeded, verified user from the setup project)
+ * creates an agent, adds a text source, publishes and allows a host page,
+ * all through the dashboard. A visitor in a separate browser context opens
+ * the embedded widget on that page (a real server on 127.0.0.1, another
+ * origin than the app) and gets an answer quoted from the source. The
+ * conversation is handed to a person, the owner takes over and replies in
+ * the inbox, the visitor reads the reply, the lead is in Leads, and the
+ * visitor rates the resolved chat.
+ *
+ * Not through the widget UI, and why: the handoff request and the contact
+ * details are sent to the widget's public endpoints (`/escalate`, `/leads`)
+ * from the host page, with the widget's own visitor token and origin, the
+ * same calls the hosted chat page makes. The widget has no control for
+ * either (#239; the pre-chat form is #56), and in chat only a model
+ * directive can ask for them, which the offline provider never writes.
+ */
+
+const KNOWLEDGE = {
+  en: {
+    title: "Opening hours",
+    content:
+      "Wasil Dental Clinic is open from 9 am to 5 pm, Sunday to Thursday.",
+    question: "When is Wasil Dental Clinic open?",
+    fact: "9 am to 5 pm, Sunday to Thursday",
+  },
+  ar: {
+    title: "ساعات العمل",
+    content:
+      "عيادة واصل لطب الأسنان تفتح من التاسعة صباحًا حتى الخامسة مساءً من الأحد إلى الخميس.",
+    question: "متى تفتح عيادة واصل لطب الأسنان؟",
+    fact: "من التاسعة صباحًا حتى الخامسة مساءً",
+  },
+} as const;
+
+const STAFF_REPLY = {
+  en: "Hello, this is Sara from the clinic. How can I help?",
+  ar: "أهلًا، معك سارة من العيادة. كيف أقدر أساعدك؟",
+} as const;
+
+const RAW_KEY = rawKeyPattern();
+
+const noop = (): void => undefined;
+
+type Locale = "ar" | "en";
+
+/**
+ * Error responses from, and failed requests to, the given origins. A request
+ * the browser cancelled (navigation, page close) is not a failure.
+ */
+const watchFailedRequests = (page: Page, origins: () => string[]) => {
+  const failures: string[] = [];
+  const ours = (url: string) =>
+    origins().some((origin) => origin && url.startsWith(`${origin}/`));
+  page.on("response", (response: Response) => {
+    if (response.status() >= 400 && ours(response.url())) {
+      failures.push(
+        `${response.request().method()} ${response.url()} → ${response.status()}`,
+      );
+    }
+  });
+  page.on("requestfailed", (request) => {
+    const reason = request.failure()?.errorText ?? "";
+    if (ours(request.url()) && !isAbortFailure(reason)) {
+      failures.push(`${request.method()} ${request.url()} failed: ${reason}`);
+    }
+  });
+  return failures;
+};
+
+/** Arabic letters, and the one Arabic word an English page may show. */
+const ARABIC = /[؀-ۿ]/;
+const ARABIC_NAME = translator("ar")("agents.create.language.ar");
+
+/**
+ * No untranslated key ("agents.create.title") anywhere on the page, and on
+ * an English page no Arabic copy (a key missing in English falls back to
+ * Arabic, the default locale). The other way round, English copy left in
+ * the Arabic UI, is what the i18n parity test and the fixme below catch.
+ */
+const expectTranslated = async (page: Page, locale: Locale) => {
+  const text = await page.locator("body").innerText();
+  expect(text, "a translation key is shown instead of copy").not.toMatch(
+    RAW_KEY,
+  );
+  if (locale === "en") {
+    expect(
+      text.replaceAll(ARABIC_NAME, ""),
+      "Arabic copy on an English page",
+    ).not.toMatch(ARABIC);
+  }
+};
+
+/** The page's language and direction match the locale. */
+const expectLocale = async (page: Page, locale: Locale) => {
+  await expect(page.locator("html")).toHaveAttribute("lang", locale);
+  await expect(page.locator("html")).toHaveAttribute(
+    "dir",
+    locale === "ar" ? "rtl" : "ltr",
+  );
+};
+
+/** A host page on 127.0.0.1 (another origin than the app) serving `snippet`. */
+const startHostPage = async (locale: Locale) => {
+  let snippet = "";
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(
+      `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><title>Clinic</title></head><body><p>Clinic</p>${snippet}</body></html>`,
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    serve: (html: string) => {
+      snippet = html;
+    },
+    close: () => server.close(),
+  };
+};
+
+/** The visitor's widget session (conversation and token) from the host page. */
+const widgetSession = (page: Page, agentId: string) =>
+  page.evaluate((id) => {
+    const raw = localStorage.getItem(`relluma_session_${id}`);
+    return raw
+      ? (JSON.parse(raw) as { conversationId: string; token: string })
+      : null;
+  }, agentId);
+
+/**
+ * A public widget endpoint called from the host page with the widget's own
+ * visitor token, as the hosted chat page calls it.
+ */
+const widgetCall = (
+  page: Page,
+  url: string,
+  agentId: string,
+  body: Record<string, unknown>,
+) =>
+  page.evaluate(
+    async ({ url, body, agentId }) => {
+      const raw = localStorage.getItem(`relluma_session_${agentId}`);
+      const token = raw ? (JSON.parse(raw) as { token: string }).token : "";
+      const res = await fetch(url, {
+        method: "POST",
+        credentials: "omit",
+        headers: {
+          "content-type": "application/json",
+          "X-Visitor-Token": token,
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.text() };
+    },
+    { url, body, agentId },
+  );
+
+/** A workspace with a published agent through the API (fixme checks only). */
+const publishedAgent = async (page: Page, label: string) => {
+  await page.goto(localized(pathsConfig.dashboard.user.index));
+  const origin = new URL(page.url()).origin;
+  const runId = Date.now().toString(36) + Math.floor(Math.random() * 1e3);
+  const slug = `e2e-${label}-${runId}`;
+  const org = await page.request.post("/api/auth/organization/create", {
+    data: { name: `E2E ${label} ${runId}`, slug },
+    headers: { origin },
+  });
+  expect(org.ok(), await org.text()).toBe(true);
+  const { id } = (await org.json()) as { id: string };
+  const agent = await page.request.post(`/api/organizations/${id}/agents`, {
+    data: { name: "Clinic assistant" },
+    headers: { origin },
+  });
+  expect(agent.status()).toBe(201);
+  const agentId = ((await agent.json()) as { agent: { id: string } }).agent.id;
+  const released = await page.request.post(
+    `/api/organizations/${id}/agents/${agentId}/releases`,
+    { data: {}, headers: { origin } },
+  );
+  expect(released.ok()).toBe(true);
+  return { origin, id, slug, agentId };
+};
+
+for (const locale of ["ar", "en"] as const) {
+  const t = translator(locale);
+  const w = STRINGS[locale];
+  const knowledge = KNOWLEDGE[locale];
+
+  test(`launch journey (${locale}): agent → knowledge → widget answer → handoff → staff reply → lead → CSAT`, async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(240_000);
+    const runId = Date.now().toString(36) + Math.floor(Math.random() * 1e3);
+    const slug = `e2e-launch-${locale}-${runId}`;
+    const routes = pathsConfig.dashboard.organization(slug);
+    const host = await startHostPage(locale);
+    let appOrigin = "";
+    const staffHealth = watchPageHealth(page);
+    const staffFailures = watchFailedRequests(page, () => [appOrigin]);
+    const visitorContext = await browser.newContext({ locale });
+    const v = await visitorContext.newPage();
+    const visitorHealth = watchPageHealth(v);
+    const visitorFailures = watchFailedRequests(v, () => [
+      appOrigin,
+      host.origin,
+    ]);
+
+    try {
+      // ── 1. Signed in (setup project), in a new workspace ──
+      await page.goto(localized(pathsConfig.dashboard.user.index, locale));
+      appOrigin = new URL(page.url()).origin;
+      await expectLocale(page, locale);
+      const created = await page.request.post("/api/auth/organization/create", {
+        data: { name: `E2E Launch ${locale} ${runId}`, slug },
+        headers: { origin: appOrigin },
+      });
+      expect(created.ok(), await created.text()).toBe(true);
+
+      // ── 2. Create an agent ──
+      await page.goto(localized(routes.agents.new, locale));
+      await expectLocale(page, locale);
+      await page
+        .getByRole("button", { name: t("agents.create.start.switchToBlank") })
+        .click();
+      const agentName = locale === "ar" ? "مساعد العيادة" : "Clinic assistant";
+      await page.getByLabel(t("agents.nameLabel")).fill(agentName);
+      await page
+        .getByRole("radio", { name: t(`agents.create.language.${locale}`) })
+        .check();
+      await page
+        .getByRole("button", { name: t("agents.create.start.submitBlank") })
+        .click();
+      await expect(page).toHaveURL(/[?&]step=preview\b/);
+      const agentId = new URL(page.url()).searchParams.get("agent") ?? "";
+      expect(agentId).toBeTruthy();
+      await expect(
+        page.getByRole("heading", { name: t("agents.create.preview.title") }),
+      ).toBeVisible();
+      await expectTranslated(page, locale);
+
+      // ── 3. Add knowledge (text is indexed within the request) ──
+      await page.goto(
+        localized(`${routes.agents.knowledge(agentId)}?add=text`, locale),
+      );
+      await expectLocale(page, locale);
+      const sheet = page.getByRole("dialog", {
+        name: t("agents.sources.sheet.title"),
+      });
+      const panel = sheet.getByRole("tabpanel");
+      await panel
+        .getByLabel(t("agents.sources.text.nameLabel"))
+        .fill(knowledge.title);
+      await panel
+        .getByLabel(t("agents.sources.text.contentLabel"))
+        .fill(knowledge.content);
+      await panel
+        .getByRole("button", { name: t("agents.sources.text.submit") })
+        .click();
+      await expect(sheet).toBeHidden({ timeout: 30_000 });
+      await expect(
+        page.getByRole("listitem").filter({ hasText: knowledge.title }),
+      ).toContainText(t("agents.sources.status.ready"));
+      await expectTranslated(page, locale);
+
+      // Publish, so the widget serves this agent.
+      const published = page.waitForResponse(
+        (res) =>
+          res.url().endsWith(`/agents/${agentId}/releases`) &&
+          res.request().method() === "POST",
+      );
+      await page.getByRole("button", { name: t("agents.publish") }).click();
+      expect((await published).ok()).toBe(true);
+      await expect(page.getByText(t("agents.releasePublished"))).toBeVisible();
+
+      // ── 4. Allow the host page, embed the snippet, ask a question ──
+      const hostName = new URL(host.origin).host;
+      await page.goto(localized(routes.agents.deploy(agentId), locale));
+      await expectLocale(page, locale);
+      await page.getByLabel(t("agents.deploy.domainLabel")).fill(hostName);
+      await page
+        .getByRole("button", { name: t("agents.deploy.addDomain") })
+        .click();
+      await expect(
+        page.getByText(t("agents.deploy.domainAdded")),
+      ).toBeVisible();
+      await expect(page.getByText(hostName, { exact: true })).toBeVisible();
+      await expect(
+        page.getByText(t("agents.deploy.snippetTitle"), { exact: true }),
+      ).toBeVisible();
+      const snippet = await page
+        .getByLabel(t("agents.deploy.snippetCodeLabel"))
+        .innerText();
+      expect(snippet).toContain(`data-agent-id="${agentId}"`);
+      expect(snippet).toContain(`${appOrigin}/widget.js`);
+      await expectTranslated(page, locale);
+      host.serve(snippet);
+
+      await v.goto(`${host.origin}/`);
+      await v.getByRole("button", { name: w.open }).click();
+      const chat = v.getByRole("dialog", { name: agentName });
+      await expect(chat).toBeVisible();
+      await expect(v.locator("#relluma-widget-root .w")).toHaveAttribute(
+        "dir",
+        locale === "ar" ? "rtl" : "ltr",
+      );
+      const input = chat.getByRole("textbox", { name: w.input });
+      await input.fill(knowledge.question);
+      // The stored history (ids, citations) is held back until the
+      // streamed answer is on screen, so the answer must come from the
+      // stream, not from a later history read.
+      let releaseHistory: () => void = noop;
+      const historyGate = new Promise<void>((resolve) => {
+        releaseHistory = resolve;
+      });
+      const history = `**/api/widget/${agentId}/conversations/*/messages*`;
+      await v.route(history, async (route) => {
+        await historyGate;
+        await route.continue();
+      });
+      const streamed = v.waitForResponse((res) =>
+        res.url().endsWith(`/api/widget/${agentId}/chat/stream`),
+      );
+      await input.press("Enter");
+      const stream = await streamed;
+      expect(stream.status()).toBe(200);
+      // (The browser decodes this charset-less event stream as Latin-1, so
+      // the Arabic words are compared in the widget; the stream must carry a
+      // cited answer and finish.)
+      const streamBody = await stream.text();
+      const streamedText = streamBody
+        .split("\n")
+        .filter((line) => line.startsWith('data: {"type":"text-delta"'))
+        .map((line) => (JSON.parse(line.slice(6)) as { delta: string }).delta)
+        .join("");
+      expect(streamedText).toMatch(/\S.*\[1\]$/);
+      expect(streamBody).toContain("data: [DONE]");
+      // Grounded: the source's own words, from the stream...
+      const answers = chat.locator(".msg.assistant");
+      await expect(answers).toHaveCount(1, { timeout: 30_000 });
+      await expect(answers.first().getByText(knowledge.fact)).toBeVisible();
+      // ...then attributed to the source once the history read lands.
+      // (The route stays: once released it passes every read straight on.)
+      releaseHistory();
+      const citation = answers.first().locator(".src");
+      await expect(citation).toBeVisible({ timeout: 30_000 });
+      await expect(citation).toHaveText(`${w.sources} ${knowledge.title}`);
+      await expect(answers).toHaveCount(1);
+      await expect(chat.getByRole("alert")).toBeHidden();
+
+      const session = await widgetSession(v, agentId);
+      expect(session?.conversationId).toBeTruthy();
+      const conversationId = session?.conversationId ?? "";
+      const endpoint = (path: string) =>
+        `${appOrigin}/api/widget/${agentId}/conversations/${conversationId}/${path}`;
+
+      // ── 5. Handoff: the widget waits for a person (endpoint, see top) ──
+      const escalated = await widgetCall(v, endpoint("escalate"), agentId, {
+        reason: "user_request",
+      });
+      expect(escalated.status, escalated.body).toBe(200);
+      const waiting = chat.getByRole("status").filter({ hasText: w.waiting });
+      // The widget polls at most every 10 s while waiting for a person and
+      // every 30 s otherwise.
+      await expect(waiting).toBeVisible({ timeout: 45_000 });
+
+      // The visitor leaves contact details (endpoint, see top).
+      const lead = {
+        name: locale === "ar" ? "نورة العتيبي" : "Nora Alotaibi",
+        email: `nora+${runId}@example.com`,
+      };
+      const captured = await widgetCall(v, endpoint("leads"), agentId, lead);
+      expect(captured.status, captured.body).toBe(201);
+
+      // Staff find it in the inbox, take over and reply.
+      await page.goto(localized(routes.inbox.index, locale));
+      await expectLocale(page, locale);
+      const row = page
+        .getByRole("list", { name: t("inbox.listLabel") })
+        .getByRole("link");
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText(t("inbox.handling.waiting"));
+      await row.click();
+      await expect(page).toHaveURL(new RegExp(`/inbox/${conversationId}$`));
+      await expect(
+        page.getByText(t("inbox.systemEvents.handoff")),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("log").getByText(knowledge.question),
+      ).toBeVisible();
+      const actions = page.getByRole("group", {
+        name: t("inbox.actionsLabel"),
+      });
+      await actions
+        .getByRole("button", { name: t("inbox.actions.takeover") })
+        .click();
+      await expect(
+        page.getByText(t("inbox.actionDone.takeover")),
+      ).toBeVisible();
+      await expect(
+        chat.getByRole("status").filter({ hasText: w.handoff }),
+      ).toBeVisible({ timeout: 45_000 });
+
+      await page
+        .getByLabel(t("inbox.composer.replyLabel"))
+        .fill(STAFF_REPLY[locale]);
+      await page
+        .getByRole("button", { name: t("inbox.composer.send") })
+        .click();
+      await expect(
+        page.getByRole("log").getByText(STAFF_REPLY[locale]),
+      ).toBeVisible();
+      await expectTranslated(page, locale);
+
+      // The visitor sees the reply, labelled as from the team.
+      const staffMessage = chat
+        .locator(".msg.human")
+        .filter({ hasText: STAFF_REPLY[locale] });
+      await expect(staffMessage.getByText(STAFF_REPLY[locale])).toBeVisible({
+        timeout: 45_000,
+      });
+      await expect(staffMessage.locator(".who")).toBeVisible();
+      await expect(staffMessage.locator(".who")).toHaveText(w.team);
+
+      // ── 6. The lead is in Leads ──
+      await page.goto(localized(routes.leads, locale));
+      await expectLocale(page, locale);
+      // The table at this width (the phone list is hidden).
+      const leadRow = page
+        .getByRole("table", { name: t("leads.tableLabel") })
+        .getByRole("row")
+        .filter({ has: page.getByRole("link", { name: lead.name }) });
+      await expect(leadRow).toBeVisible();
+      await expect(leadRow).toContainText(lead.email);
+      await expectTranslated(page, locale);
+
+      // ── 7. Resolve: the widget asks for a rating ──
+      await page.goto(
+        localized(routes.inbox.conversation(conversationId), locale),
+      );
+      await actions
+        .getByRole("button", { name: t("inbox.actions.resolve") })
+        .click();
+      await expect(page.getByText(t("inbox.actionDone.resolve"))).toBeVisible();
+
+      const csat = chat.getByRole("group", { name: w.csatAsk });
+      await expect(csat).toBeVisible({ timeout: 45_000 });
+      const rated = v.waitForResponse((res) => res.url().endsWith("/csat"));
+      await csat.getByRole("button", { name: w.csatUp }).click();
+      expect((await rated).status()).toBe(200);
+      await expect(
+        chat.getByRole("group", { name: w.csatThanks }),
+      ).toBeVisible();
+      await expect(
+        chat.getByRole("button", { name: w.csatUp }),
+      ).toHaveAttribute("aria-pressed", "true");
+
+      // The rating is stored: a reload restores it from the server.
+      await v.reload();
+      await v.getByRole("button", { name: w.open }).click();
+      await expect(
+        chat.getByRole("group", { name: w.csatThanks }),
+      ).toBeVisible();
+      await expect(
+        chat.getByRole("button", { name: w.csatUp }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(
+        chat.getByRole("button", { name: w.csatDown }),
+      ).toHaveAttribute("aria-pressed", "false");
+
+      // ── Both pages stayed healthy over the whole journey ──
+      expect(staffHealth.errors, "staff page errors").toEqual([]);
+      expect(visitorHealth.errors, "visitor page errors").toEqual([]);
+      expect(staffFailures, "staff failed requests").toEqual([]);
+      expect(visitorFailures, "visitor failed requests").toEqual([]);
+    } finally {
+      await visitorContext.close();
+      host.close();
+      await deleteOrganization(page, slug);
+    }
+  });
+}
+
+// The embedded widget has no way to ask for a person, and the offline
+// provider never writes the [[ESCALATE]] directive:
+// https://github.com/xb3sox/wasil/issues/239
+test.fixme("widget: a visitor who asks for a person is handed to staff", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const { origin, id, slug, agentId } = await publishedAgent(page, "handoff");
+  const host = await startHostPage("en");
+  const visitor = await browser.newContext({ locale: "en" });
+  try {
+    const domain = await page.request.post(
+      `/api/organizations/${id}/agents/${agentId}/domains`,
+      { data: { domain: new URL(host.origin).host }, headers: { origin } },
+    );
+    expect(domain.status()).toBe(201);
+    host.serve(
+      `<script src="${origin}/widget.js" data-agent-id="${agentId}" defer></script>`,
+    );
+    const v = await visitor.newPage();
+    await v.goto(`${host.origin}/`);
+    await v.getByRole("button", { name: STRINGS.en.open }).click();
+    const input = v.getByRole("textbox", { name: STRINGS.en.input });
+    await input.fill("I want to talk to a person, please.");
+    await input.press("Enter");
+    await expect(
+      v.getByRole("status").filter({ hasText: STRINGS.en.waiting }),
+    ).toBeVisible({ timeout: 45_000 });
+  } finally {
+    await visitor.close();
+    host.close();
+    await deleteOrganization(page, slug);
+  }
+});
+
+// A handoff that leaves an email (the hosted chat's "Talk to a human") sets
+// lead_captured but writes no lead: https://github.com/xb3sox/wasil/issues/240
+test.fixme("a handoff with an email appears in Leads", async ({ page }) => {
+  const { origin, id, slug, agentId } = await publishedAgent(page, "hlead");
+  try {
+    const turn = await page.request.post(`/api/widget/${agentId}/chat/stream`, {
+      data: { messages: [{ role: "user", content: "Hello" }] },
+      headers: { origin },
+    });
+    expect(turn.status()).toBe(200);
+    const conversationId = turn.headers()["x-conversation-id"];
+    const escalated = await page.request.post(
+      `/api/widget/${agentId}/conversations/${conversationId}/escalate`,
+      {
+        data: { visitorEmail: "handoff-lead@example.com", visitorName: "Huda" },
+        headers: {
+          origin,
+          "x-visitor-token": turn.headers()["x-visitor-token"] ?? "",
+        },
+      },
+    );
+    expect(escalated.status()).toBe(200);
+    const leads = await page.request.get(`/api/organizations/${id}/leads`);
+    expect(JSON.stringify(await leads.json())).toContain(
+      "handoff-lead@example.com",
+    );
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+});
+
+// The agent header shows the raw status ("draft", "active") in Arabic:
+// https://github.com/xb3sox/wasil/issues/241
+test.fixme("agent status badge is translated in Arabic", async ({ page }) => {
+  const { slug, agentId } = await publishedAgent(page, "badge");
+  try {
+    await page.goto(
+      localized(
+        pathsConfig.dashboard.organization(slug).agents.detail(agentId),
+        "ar",
+      ),
+    );
+    await expect(
+      page.getByRole("heading", { name: "Clinic assistant", level: 1 }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("main").getByText(/^(?:draft|active)$/),
+    ).toHaveCount(0);
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+});
