@@ -37,6 +37,7 @@ const request = (
   startedAt: 1_000,
   outcome,
   endedAt: outcome === "failed" || outcome === "finished" ? 1_400 : null,
+  responded: outcome === "responded" || outcome === "finished",
   errorText,
   ...overrides,
   startSeq: overrides.startSeq ?? overrides.startedAt ?? 1_000,
@@ -47,11 +48,11 @@ const event = (value: number | RecordedEvent): RecordedEvent =>
 
 const navigation = (
   starts: (number | RecordedEvent)[],
-  mainFrameCommits: (number | RecordedEvent)[] = [],
+  mainFrameSettled: (number | RecordedEvent)[] = [],
   frameId = "frame-1",
 ): NavigationLog => ({
   starts: starts.map((start) => ({ frameId, ...event(start) })),
-  mainFrameCommits: mainFrameCommits.map(event),
+  mainFrameSettled: mainFrameSettled.map(event),
   mainFrameId: "frame-1",
 });
 
@@ -175,6 +176,30 @@ test.describe("page-health classification", () => {
         request(LIST, "responded", "", { startedAt: 1_100 }),
       ],
       navigation([1_200]),
+    );
+    expect(reported).toHaveLength(1);
+  });
+
+  test("a response before the cancellation reports the error", () => {
+    const { reported } = classify(
+      [webkitLoadError(LIST)],
+      [
+        request(LIST, "failed", "Load request cancelled", {
+          responded: true,
+        }),
+      ],
+      navigation([1_200]),
+    );
+    expect(reported).toHaveLength(1);
+  });
+
+  test("a failed navigation is no longer in flight", () => {
+    // The document request failed (settled) before the error: the old
+    // document stays, so its access-control error is real.
+    const { reported } = classify(
+      [webkitLoadError(LIST)],
+      [],
+      navigation([1_200], [1_300]),
     );
     expect(reported).toHaveLength(1);
   });

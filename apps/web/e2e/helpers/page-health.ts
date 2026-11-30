@@ -63,6 +63,8 @@ export interface RecordedRequest {
    * headers arrived, body not yet finished.
    */
   outcome: "pending" | "responded" | "finished" | "failed";
+  /** Response headers arrived at some point, whatever the outcome. */
+  responded: boolean;
   endedAt: number | null;
   errorText: string;
 }
@@ -74,8 +76,11 @@ export interface RecordedNavigation extends RecordedEvent {
 
 export interface NavigationLog {
   readonly starts: readonly RecordedNavigation[];
-  /** `framenavigated` events of the main frame (commits). */
-  readonly mainFrameCommits: readonly RecordedEvent[];
+  /**
+   * When a main-frame navigation stopped being in flight: it committed
+   * (`framenavigated`) or its document request failed.
+   */
+  readonly mainFrameSettled: readonly RecordedEvent[];
   readonly mainFrameId: string;
 }
 
@@ -113,7 +118,7 @@ export const wasAbortedByNavigation = (
 /**
  * The main frame was navigating away when the error was logged: a document
  * request started before the error (after `afterSeq`, at most a few seconds
- * earlier) and no commit of the main frame came between it and the error.
+ * earlier) and it neither committed nor failed before the error.
  */
 const leavingDocumentAt = (
   error: RecordedError,
@@ -126,8 +131,8 @@ const leavingDocumentAt = (
       start.seq < error.seq &&
       start.seq > afterSeq &&
       start.at >= error.at - REFUSED_WINDOW_MS &&
-      !navigation.mainFrameCommits.some(
-        (commit) => commit.seq > start.seq && commit.seq < error.seq,
+      !navigation.mainFrameSettled.some(
+        (settled) => settled.seq > start.seq && settled.seq < error.seq,
       ),
   );
 
@@ -153,6 +158,7 @@ const candidatesFor = (
 
 /** It reached the server: a response, or a failure that is not a cancel. */
 const reachedServer = (request: RecordedRequest) =>
+  request.responded ||
   request.outcome === "responded" ||
   request.outcome === "finished" ||
   (request.outcome === "failed" && !isAbortFailure(request.errorText));
@@ -251,7 +257,7 @@ export const watchPageHealth = (page: Page): PageHealth => {
   const recorded: RecordedError[] = [];
   const requests: RecordedRequest[] = [];
   const starts: RecordedNavigation[] = [];
-  const mainFrameCommits: RecordedEvent[] = [];
+  const mainFrameSettled: RecordedEvent[] = [];
   const byRequest = new WeakMap<Request, RecordedRequest>();
   const frameIds = new WeakMap<Frame, string>();
   let frameCount = 0;
@@ -299,6 +305,7 @@ export const watchPageHealth = (page: Page): PageHealth => {
       startedAt: now.at,
       startSeq: now.seq,
       outcome: "pending",
+      responded: false,
       endedAt: null,
       errorText: "",
     };
@@ -311,7 +318,9 @@ export const watchPageHealth = (page: Page): PageHealth => {
   });
   page.on("response", (response) => {
     const entry = byRequest.get(response.request());
-    if (entry?.outcome === "pending") entry.outcome = "responded";
+    if (!entry) return;
+    entry.responded = true;
+    if (entry.outcome === "pending") entry.outcome = "responded";
   });
   page.on("requestfinished", (request) => {
     const entry = byRequest.get(request);
@@ -327,16 +336,19 @@ export const watchPageHealth = (page: Page): PageHealth => {
       entry.endedAt = Date.now();
       entry.errorText = request.failure()?.errorText ?? "";
     }
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      mainFrameSettled.push(stamp());
+    }
   });
   page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) mainFrameCommits.push(stamp());
+    if (frame === page.mainFrame()) mainFrameSettled.push(stamp());
   });
 
   const classify = () =>
     classifyErrors(
       recorded,
       requests,
-      { starts, mainFrameCommits, mainFrameId },
+      { starts, mainFrameSettled, mainFrameId },
       browserName,
     );
 
