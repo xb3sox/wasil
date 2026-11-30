@@ -131,6 +131,10 @@ test.describe("mobile (375px), Arabic", () => {
       await expect(
         page.getByRole("main").getByText(/إجمالي المحادثات 6/),
       ).toBeVisible();
+      // Nothing in the 7 days before: a delta without a made-up percent.
+      await expect(page.getByRole("main")).toContainText(
+        "لا شيء في الأيام الـ7 السابقة",
+      );
       // The lazy chart mounts on the client; in Arabic time runs right to
       // left, so the oldest day's tick sits to the right of today's.
       await expect(page.locator(".recharts-wrapper")).toBeVisible();

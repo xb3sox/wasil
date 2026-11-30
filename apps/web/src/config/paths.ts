@@ -54,6 +54,7 @@ const pathsConfig = {
     },
     organization: (slug: string) => ({
       index: `${DASHBOARD_PREFIX}/${slug}`,
+      analytics: `${DASHBOARD_PREFIX}/${slug}/analytics`,
       agents: {
         index: `${DASHBOARD_PREFIX}/${slug}/agents`,
         new: `${DASHBOARD_PREFIX}/${slug}/agents/new`,

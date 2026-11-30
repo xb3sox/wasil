@@ -1,0 +1,169 @@
+import { Button } from "@workspace/ui-web/button";
+import { Card, CardContent, CardHeader } from "@workspace/ui-web/card";
+import { Icons } from "@workspace/ui-web/icons";
+
+import { api } from "~/lib/api/server";
+import { getTranslation } from "~/lib/i18n";
+import { TurboLink } from "~/modules/common/turbo-link";
+
+import { computeDelta } from "../lib/format";
+
+import type { Delta, OverviewPeriod } from "../lib/format";
+import type { InferResponseType } from "hono/client";
+
+/**
+ * Server pieces shared by the Home and Analytics: the one overview read, the
+ * period switch, a metric tile with its delta, and the load error card.
+ */
+
+export type Overview = InferResponseType<
+  (typeof api.organizations)[":id"]["overview"]["$get"],
+  200
+>;
+
+export type T = Awaited<ReturnType<typeof getTranslation<"dashboard">>>["t"];
+
+/** A tile's delta against the previous equal period, or null when both are empty. */
+export function metricDelta(
+  t: T,
+  current: number,
+  previous: number,
+  period: OverviewPeriod,
+  locale: string,
+) {
+  const delta = computeDelta(current, previous, locale);
+  if (!delta) return null;
+  const label =
+    delta.kind === "change"
+      ? t(`home.delta.change.${period}`, { percent: delta.percent })
+      : t(`home.delta.${delta.kind}.${period}`);
+  return { delta, label };
+}
+
+export async function loadOverview(
+  organizationId: string,
+  period: OverviewPeriod,
+): Promise<Overview | null> {
+  try {
+    const res = await api.organizations[":id"].overview.$get({
+      param: { id: organizationId },
+      query: { days: String(period) },
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function PeriodSwitch({
+  label,
+  periods,
+  period,
+  href,
+  periodLabel,
+}: {
+  label: string;
+  periods: readonly OverviewPeriod[];
+  period: OverviewPeriod;
+  href: (days: OverviewPeriod) => string;
+  periodLabel: (days: OverviewPeriod) => string;
+}) {
+  return (
+    <nav aria-label={label}>
+      <ul className="bg-muted inline-flex gap-1 rounded-lg p-1">
+        {periods.map((days) => {
+          const current = days === period;
+          return (
+            <li key={days}>
+              <TurboLink
+                href={href(days)}
+                aria-current={current ? "page" : undefined}
+                className={
+                  current
+                    ? "bg-background text-foreground inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium shadow-xs"
+                    : "text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
+                }
+              >
+                {periodLabel(days)}
+              </TurboLink>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+/**
+ * Change against the previous equal period. Neutral on purpose (more
+ * handoffs is not good news): an arrow plus signed text, never colour alone.
+ */
+export function DeltaNote({ delta, label }: { delta: Delta; label: string }) {
+  const Icon =
+    delta.kind === "same"
+      ? Icons.Minus
+      : delta.kind === "change" && delta.direction === "down"
+        ? Icons.ArrowDown
+        : Icons.ArrowUp;
+  return (
+    <dd
+      data-slot="metric-delta"
+      className="text-muted-foreground flex items-center gap-1 text-xs"
+    >
+      <Icon aria-hidden className="size-3 flex-none" />
+      <span>{label}</span>
+    </dd>
+  );
+}
+
+export function Metric({
+  label,
+  value,
+  note,
+  delta,
+}: {
+  label: string;
+  value: string;
+  note?: string | null;
+  delta?: { delta: Delta; label: string } | null;
+}) {
+  return (
+    <Card className="flex flex-col gap-1 p-4">
+      <dt className="text-muted-foreground text-sm">{label}</dt>
+      <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
+      {delta && <DeltaNote delta={delta.delta} label={delta.label} />}
+      {note && <dd className="text-muted-foreground text-xs">{note}</dd>}
+    </Card>
+  );
+}
+
+export function OverviewError({
+  title,
+  description,
+  retry,
+  href,
+}: {
+  title: string;
+  description: string;
+  retry: string;
+  href: string;
+}) {
+  return (
+    <Card role="alert">
+      <CardHeader>
+        <h2 className="font-semibold">{title}</h2>
+        <p className="text-muted-foreground text-sm">{description}</p>
+      </CardHeader>
+      <CardContent>
+        <Button
+          variant="outline"
+          nativeButton={false}
+          render={<TurboLink href={href} />}
+        >
+          <Icons.RotateCcw />
+          {retry}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}

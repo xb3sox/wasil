@@ -93,6 +93,7 @@ test("primary nav lists the owner's destinations in order, with no dead links", 
       );
     expect(names).toEqual([
       "Home",
+      "Analytics",
       "Inbox",
       "Agents",
       "Customers",

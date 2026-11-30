@@ -5,6 +5,8 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { useTranslation } from "@workspace/i18n";
 import {
   ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
   ChartTooltip,
   ChartTooltipContent,
 } from "@workspace/ui-web/chart";
@@ -14,7 +16,13 @@ import { formatCount, formatDay } from "../lib/format";
 import type { ChartConfig } from "@workspace/ui-web/chart";
 
 export interface ConversationsChartProps {
-  series: readonly { date: string; conversations: number }[];
+  series: readonly {
+    date: string;
+    conversations: number;
+    handedOff?: number;
+  }[];
+  /** Also draw the conversations handed to the team, next to each day's total. */
+  withHandoffs?: boolean;
 }
 
 /**
@@ -26,6 +34,7 @@ export interface ConversationsChartProps {
  */
 export default function ConversationsChart({
   series,
+  withHandoffs = false,
 }: ConversationsChartProps) {
   const { t, i18n } = useTranslation("dashboard");
   const locale = i18n.language;
@@ -34,6 +43,10 @@ export default function ConversationsChart({
     conversations: {
       label: t("home.chart.conversations"),
       color: "var(--chart-1)",
+    },
+    handedOff: {
+      label: t("home.metrics.handedOff"),
+      color: "var(--chart-4)",
     },
   } satisfies ChartConfig;
 
@@ -80,6 +93,15 @@ export default function ConversationsChart({
           radius={4}
           isAnimationActive={false}
         />
+        {withHandoffs && (
+          <Bar
+            dataKey="handedOff"
+            fill="var(--color-handedOff)"
+            radius={4}
+            isAnimationActive={false}
+          />
+        )}
+        {withHandoffs && <ChartLegend content={<ChartLegendContent />} />}
       </BarChart>
     </ChartContainer>
   );

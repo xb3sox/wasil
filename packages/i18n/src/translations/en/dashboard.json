@@ -17,9 +17,27 @@
     "periodLabel": "Period",
     "period": {
       "7": "Last 7 days",
-      "30": "Last 30 days"
+      "30": "Last 30 days",
+      "90": "Last 90 days"
     },
     "periodRange": "{{from}} to {{to}} (UTC days)",
+    "delta": {
+      "change": {
+        "7": "{{percent}} vs the previous 7 days",
+        "30": "{{percent}} vs the previous 30 days",
+        "90": "{{percent}} vs the previous 90 days"
+      },
+      "same": {
+        "7": "Same as the previous 7 days",
+        "30": "Same as the previous 30 days",
+        "90": "Same as the previous 90 days"
+      },
+      "new": {
+        "7": "None in the previous 7 days",
+        "30": "None in the previous 30 days",
+        "90": "None in the previous 90 days"
+      }
+    },
     "setup": {
       "title": "Get your agent live",
       "description": "Four steps from a new agent to one answering your customers.",
@@ -91,6 +109,43 @@
     },
     "error": {
       "title": "The overview did not load",
+      "description": "Your data is safe. Try again in a moment.",
+      "retry": "Try again"
+    }
+  },
+  "analytics": {
+    "heading": "Analytics",
+    "description": "How customers reach your assistant and how it copes, from your workspace's real data.",
+    "metrics": {
+      "title": "Key numbers",
+      "csat": "Customer satisfaction",
+      "csatNone": "No ratings yet",
+      "csatNote": "Share of ratings marked helpful: {{up}} helpful, {{down}} not helpful."
+    },
+    "chart": {
+      "title": "Conversations and handoffs per day",
+      "summary": "{{period}}: {{total}} conversations in total, {{handedOff}} handed to your team."
+    },
+    "channels": {
+      "title": "Conversations by channel",
+      "description": "Where the conversations in this period started.",
+      "share": "{{percent}} of conversations"
+    },
+    "empty": {
+      "noAgent": {
+        "title": "Analytics start with your agent",
+        "body": "Create your agent and add it to your website or WhatsApp. Numbers and charts appear here after the first customer conversations.",
+        "action": "Create your agent"
+      },
+      "noData": {
+        "title": "No conversations in this period",
+        "body": "Charts appear once customers chat with your agent on your website, hosted page or WhatsApp. Playground tests are not counted.",
+        "setup": "See the setup steps on Home",
+        "widen": "Show the last 90 days"
+      }
+    },
+    "error": {
+      "title": "Analytics did not load",
       "description": "Your data is safe. Try again in a moment.",
       "retry": "Try again"
     }

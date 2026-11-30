@@ -14,6 +14,7 @@ import type { Icons } from "@workspace/ui-web/icons";
 
 export type NavId =
   | "home"
+  | "analytics"
   | "inbox"
   | "agents"
   | "customers"
@@ -55,6 +56,13 @@ export const NAV: readonly NavEntry[] = [
     icon: "Home",
     minRole: "member",
     href: (p) => p.index,
+  },
+  {
+    id: "analytics",
+    label: "analytics",
+    icon: "TrendingUp",
+    minRole: "member",
+    href: (p) => p.analytics,
   },
   {
     id: "inbox",
