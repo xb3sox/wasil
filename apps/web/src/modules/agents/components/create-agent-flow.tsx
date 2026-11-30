@@ -358,7 +358,7 @@ export function CreateAgentFlow() {
       </header>
 
       <nav aria-label={t("agents.create.steps.label")}>
-        <ol className="grid grid-cols-4 gap-2">
+        <ol className="flex gap-2">
           {steps.map((step, index) => {
             const current = step.id === params.step;
             const reachable =
@@ -375,7 +375,11 @@ export function CreateAgentFlow() {
                 >
                   {index + 1}
                 </span>
-                <span className="truncate">{step.label}</span>
+                {/* On phones only the current step shows its name, so it
+                    has room; the others keep it for screen readers. */}
+                <span className={cn("truncate", !current && "max-sm:sr-only")}>
+                  {step.label}
+                </span>
               </>
             );
             return (
@@ -383,7 +387,8 @@ export function CreateAgentFlow() {
                 key={step.id}
                 aria-current={current ? "step" : undefined}
                 className={cn(
-                  "flex min-w-0 items-center gap-2 border-t-2 pt-2 text-sm",
+                  "flex min-w-0 flex-1 items-center gap-2 border-t-2 pt-2 text-sm",
+                  current && "max-sm:flex-[3]",
                   current
                     ? "border-primary font-medium"
                     : "text-muted-foreground border-border",
@@ -664,7 +669,7 @@ function StartStep({
                     // LanguageField); aria-labelledby names it.
                     <FieldLabel
                       key={item.id}
-                      className="has-data-checked:border-primary has-data-checked:bg-primary/5 flex min-h-24 cursor-pointer flex-col items-stretch gap-1 rounded-lg border p-3"
+                      className="has-data-checked:border-primary has-data-checked:bg-primary/5 flex min-h-24 w-full cursor-pointer flex-col items-stretch gap-1 rounded-lg border p-3"
                     >
                       <span className="flex items-start justify-between gap-2">
                         <Icon
@@ -807,7 +812,7 @@ function ToneField({
         {AGENT_TONES.map((tone) => (
           <FieldLabel
             key={tone}
-            className="has-data-checked:border-primary has-data-checked:bg-primary/5 flex min-h-10 cursor-pointer items-start gap-2 rounded-md border px-3 py-2"
+            className="has-data-checked:border-primary has-data-checked:bg-primary/5 flex min-h-10 w-full cursor-pointer items-start gap-2 rounded-md border px-3 py-2"
           >
             <RadioGroupItem
               value={tone}
