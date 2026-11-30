@@ -1199,6 +1199,7 @@ export async function executeGroundedChatTurn(input: {
               promptTokens: usage.promptTokens,
               completionTokens: usage.completionTokens,
               estimatedCostUsd: usage.estimatedCostUsd.toFixed(6),
+              status: usage.status,
             });
           },
         })
@@ -1423,6 +1424,41 @@ export async function executeGroundedChatTurn(input: {
       // same signal as the refusal guard) are therefore sent as one chunk;
       // every other turn streams incrementally.
       holdReplyUntilEnd: directiveIntent,
+      // Disconnect, takeover or provider failure: nothing is stored or
+      // acted on, but the tokens the provider processed are metered.
+      onIncomplete: async ({
+        status,
+        promptTokens,
+        completionTokens,
+        durationMs,
+      }) => {
+        stopWatching();
+        const estimatedCostUsd = gateway.calculateCost(
+          modelName,
+          promptTokens,
+          completionTokens,
+        );
+        await db.insert(aiCostEvent).values({
+          workspaceId: input.workspaceId,
+          agentId: input.foundAgent.id,
+          model: modelName,
+          promptTokens,
+          completionTokens,
+          estimatedCostUsd: estimatedCostUsd.toFixed(6),
+          status,
+        });
+        dispatchSpanNonBlocking(traceProvider, {
+          workspaceId: input.workspaceId,
+          traceId,
+          spanName: "model.generate",
+          agentId: input.foundAgent.id,
+          model: modelName,
+          tokenCount: { prompt: promptTokens, completion: completionTokens },
+          input: { query: latestUserMessage.content },
+          output: { status, estimatedCostUsd, estimatedUsage: true },
+          durationMs,
+        });
+      },
       onFinish: async ({
         text,
         visibleText: streamedText,

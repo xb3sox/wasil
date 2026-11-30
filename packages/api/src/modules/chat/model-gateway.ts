@@ -105,6 +105,38 @@ export function calculateModelCostUsd(
   return Number((inputCost + outputCost).toFixed(6));
 }
 
+/** Rough token count (~4 characters a token) for usage the provider never reported. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+/**
+ * Passes `stream` through, reporting a read error (`onError`) or a consumer
+ * cancel (`onCancel`). A normal end reports nothing.
+ */
+function watchStream<T>(
+  stream: ReadableStream<T>,
+  handlers: { onError: () => void; onCancel: () => void },
+): ReadableStream<T> {
+  const reader = stream.getReader();
+  return new ReadableStream<T>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } catch (error) {
+        handlers.onError();
+        controller.error(error);
+      }
+    },
+    async cancel(reason) {
+      handlers.onCancel();
+      await reader.cancel(reason);
+    },
+  });
+}
+
 /**
  * Stream transform that removes chat directives ([[LEAD]] ...) from what the
  * visitor receives, buffering at token boundaries so a partial "[[LE" never
@@ -248,6 +280,69 @@ export function createVercelModelGateway(
       let firstChunkMs: number | undefined;
       let rawText = "";
       let visibleText = "";
+      // Cancelling the response body (visitor gone) aborts the generation.
+      const cancelled = new AbortController();
+      const abortSignal = input.abortSignal
+        ? AbortSignal.any([input.abortSignal, cancelled.signal])
+        : cancelled.signal;
+
+      // Every exit path (finish, abort, error, broken stream) settles once:
+      // usage is reported and getMetrics() resolves.
+      let settled = false;
+      const settle = async (
+        status: "completed" | "aborted" | "errored",
+        usage?: { promptTokens: number; completionTokens: number },
+      ) => {
+        if (settled) return;
+        settled = true;
+        try {
+          const durationMs = Date.now() - start;
+          const promptTokens =
+            usage?.promptTokens ??
+            estimateTokens(
+              [
+                parsed.systemInstructions,
+                ...parsed.messages.map((m) => m.content),
+              ].join("\n"),
+            );
+          const completionTokens =
+            usage?.completionTokens ?? estimateTokens(rawText);
+          metrics = {
+            promptTokens,
+            completionTokens,
+            estimatedCostUsd: calculateCost(
+              parsed.model,
+              promptTokens,
+              completionTokens,
+            ),
+            latencyMs: durationMs,
+          };
+          if (status === "completed") {
+            await input.onFinish?.({
+              text: rawText,
+              visibleText,
+              promptTokens,
+              completionTokens,
+              durationMs,
+              ttftMs: firstChunkMs ?? durationMs,
+            });
+          } else {
+            await input.onIncomplete?.({
+              status,
+              promptTokens,
+              completionTokens,
+              durationMs,
+            });
+          }
+        } finally {
+          resolveDone();
+        }
+      };
+      const settleIncomplete = (status: "aborted" | "errored") => {
+        settle(status).catch((error: unknown) => {
+          logger.error({ error, status }, "Recording incomplete usage failed");
+        });
+      };
 
       const result = streamText({
         model: resolveModel(parsed.model),
@@ -255,7 +350,7 @@ export function createVercelModelGateway(
         messages: parsed.messages,
         temperature: parsed.temperature,
         maxOutputTokens: parsed.maxTokens,
-        abortSignal: input.abortSignal,
+        abortSignal,
         experimental_transform: createDirectiveStreamTransform(
           (text) => {
             rawText = text;
@@ -276,36 +371,40 @@ export function createVercelModelGateway(
         // `text` here is the scrubbed stream; the raw model text (with its
         // directives) is what onFinish hands to the caller to parse.
         onFinish: async ({ usage }) => {
-          const promptTokens = usage.inputTokens ?? 0;
-          const completionTokens = usage.outputTokens ?? 0;
-          const durationMs = Date.now() - start;
-          metrics = {
-            promptTokens,
-            completionTokens,
-            estimatedCostUsd: calculateCost(
-              parsed.model,
-              promptTokens,
-              completionTokens,
-            ),
-            latencyMs: durationMs,
-          };
-          if (input.onFinish) {
-            await input.onFinish({
-              text: rawText,
-              visibleText,
-              promptTokens,
-              completionTokens,
-              durationMs,
-              ttftMs: firstChunkMs ?? durationMs,
-            });
-          }
-          resolveDone();
+          await settle("completed", {
+            promptTokens: usage.inputTokens ?? 0,
+            completionTokens: usage.outputTokens ?? 0,
+          });
+        },
+        onAbort: () => settleIncomplete("aborted"),
+        // An error part; onFinish may follow, but the turn is settled here.
+        onError: ({ error }) => {
+          logger.warn({ error }, "Chat generation failed");
+          settleIncomplete("errored");
         },
       });
 
+      // A provider stream that throws reaches neither onError nor onFinish,
+      // and a cancelled body reaches nothing: watch the outgoing streams.
+      const watch = <T>(stream: ReadableStream<T>) =>
+        watchStream(stream, {
+          onError: () => settleIncomplete("errored"),
+          onCancel: () => {
+            cancelled.abort();
+            settleIncomplete("aborted");
+          },
+        });
+
       return {
-        toUIMessageStreamResponse: () => result.toUIMessageStreamResponse(),
-        textStream: result.textStream,
+        toUIMessageStreamResponse: () => {
+          const res = result.toUIMessageStreamResponse();
+          return new Response(res.body ? watch(res.body) : null, {
+            status: res.status,
+            statusText: res.statusText,
+            headers: res.headers,
+          });
+        },
+        textStream: watch(result.textStream),
         getMetrics: async () => {
           await donePromise;
           return metrics;
@@ -426,11 +525,15 @@ export function createStaticStreamResponse(
   return createUIMessageStreamResponse({ stream: uiStream });
 }
 
+/** Query-rewrite deadline: long enough for a real provider round trip. */
+export const REWRITE_TIMEOUT_MS = 2000;
+
 export async function rewriteMultiTurnQuery(input: {
   history: Array<{ role: "user" | "assistant"; content: string }>;
   latestQuery: string;
   onUsage?: (usage: {
     model: string;
+    status: "completed" | "aborted" | "errored";
     promptTokens: number;
     completionTokens: number;
     estimatedCostUsd: number;
@@ -449,36 +552,53 @@ export async function rewriteMultiTurnQuery(input: {
     return prev ? `${prev} ${input.latestQuery}` : input.latestQuery;
   }
 
+  const modelName = aiConfig.utilityModel;
+  const system =
+    "Rewrite the follow-up user question into a standalone search query using the conversation context. Output only the rewritten query.";
+  const prompt = `Context:\n${input.history
+    .slice(-4)
+    .map((m) => `${m.role}: ${m.content}`)
+    .join("\n")}\n\nFollow-up: ${input.latestQuery}`;
+  const timeout = AbortSignal.timeout(REWRITE_TIMEOUT_MS);
+  let rewritten = input.latestQuery;
+  let usage: {
+    status: "completed" | "aborted" | "errored";
+    promptTokens: number;
+    completionTokens: number;
+  };
   try {
-    const modelName = aiConfig.utilityModel;
     const res = await generateText({
       model: resolveLanguageModel(modelName),
-      system:
-        "Rewrite the follow-up user question into a standalone search query using the conversation context. Output only the rewritten query.",
-      prompt: `Context:\n${input.history
-        .slice(-4)
-        .map((m) => `${m.role}: ${m.content}`)
-        .join("\n")}\n\nFollow-up: ${input.latestQuery}`,
-      abortSignal: AbortSignal.timeout(250),
+      system,
+      prompt,
+      abortSignal: timeout,
     });
-    const promptTokens = res.usage.inputTokens ?? 0;
-    const completionTokens = res.usage.outputTokens ?? 0;
-    if (input.onUsage && (promptTokens > 0 || completionTokens > 0)) {
-      await input.onUsage({
-        model: modelName,
-        promptTokens,
-        completionTokens,
-        estimatedCostUsd: calculateModelCostUsd(
-          modelName,
-          promptTokens,
-          completionTokens,
-        ),
-      });
-    }
-    return res.text.trim() || input.latestQuery;
+    usage = {
+      status: "completed",
+      promptTokens: res.usage.inputTokens ?? 0,
+      completionTokens: res.usage.outputTokens ?? 0,
+    };
+    rewritten = res.text.trim() || input.latestQuery;
   } catch {
-    return input.latestQuery;
+    // Timed out or failed: the provider may still bill the prompt.
+    usage = {
+      status: timeout.aborted ? "aborted" : "errored",
+      promptTokens: estimateTokens(`${system}\n${prompt}`),
+      completionTokens: 0,
+    };
   }
+  if (input.onUsage && (usage.promptTokens > 0 || usage.completionTokens > 0)) {
+    await input.onUsage({
+      model: modelName,
+      ...usage,
+      estimatedCostUsd: calculateModelCostUsd(
+        modelName,
+        usage.promptTokens,
+        usage.completionTokens,
+      ),
+    });
+  }
+  return rewritten;
 }
 
 /**
