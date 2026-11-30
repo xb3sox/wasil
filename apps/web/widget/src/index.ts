@@ -258,6 +258,8 @@ function boot() {
     let live: HTMLElement;
     let csatBox: HTMLElement;
     let csatText: HTMLElement;
+    let humanBtn: HTMLButtonElement;
+    let humanBusy = false;
     const rateBtns: HTMLButtonElement[] = [];
     let retryAction: (() => void) | null = null;
 
@@ -375,10 +377,14 @@ function boot() {
         csatBox.appendChild(btn);
       }
 
+      // Ask for a person (#239): the same escalate call as the hosted chat.
+      humanBtn = h("button", "human", { type: "button" }, t.human);
+      humanBtn.addEventListener("click", () => void askForHuman());
+
       live = h("div", "sr", { "aria-live": "polite" });
       panel.append(head, banner, log);
       if (chips) panel.appendChild(chips);
-      panel.append(csatBox, errRow, form, counter);
+      panel.append(csatBox, errRow, humanBtn, form, counter);
       if (branding.showPoweredBy !== false) {
         panel.appendChild(h("div", "foot", {}, t.powered));
       }
@@ -469,6 +475,10 @@ function boot() {
       banner.textContent = text;
       banner.hidden = !text;
       csatBox.hidden = handling !== "resolved";
+      // Needs a conversation to hand over, and none already handed over.
+      humanBtn.hidden = handling !== "ai" || !session;
+      humanBtn.disabled = humanBusy;
+      humanBtn.textContent = humanBusy ? t.humanBusy : t.human;
       csatText.textContent = csat ? t.csatThanks : t.csatAsk;
       for (const btn of rateBtns) {
         btn.setAttribute("aria-pressed", String(btn.dataset.r === csat));
@@ -562,6 +572,7 @@ function boot() {
       if (res.headers.get("X-Escalated") === "true" && handling === "ai") {
         handling = "waiting";
       }
+      updateBanner();
     }
 
     /** The stored session, unless it idled past the TTL while the tab stayed open. */
@@ -734,6 +745,41 @@ function boot() {
       schedulePoll(true);
     });
     window.addEventListener("offline", updateBanner);
+
+    // ── Asking for a person ──
+    async function askForHuman() {
+      const current = liveSession();
+      if (!current || humanBusy) return;
+      humanBusy = true;
+      showError(null);
+      updateBanner();
+      try {
+        const res = await fetch(
+          `${api}/conversations/${encodeURIComponent(current.conversationId)}/escalate`,
+          {
+            method: "POST",
+            credentials: "omit",
+            headers: {
+              "content-type": "application/json",
+              "X-Visitor-Token": current.token,
+            },
+            body: JSON.stringify({ reason: "user_request" }),
+          },
+        );
+        if (!res.ok) throw new Error(String(res.status));
+        handling = "waiting";
+        humanBusy = false;
+        updateBanner();
+        input.focus();
+        // The stored notice and the real status come with the next read.
+        await sync();
+        schedulePoll(true);
+      } catch {
+        humanBusy = false;
+        updateBanner();
+        showError("generic", () => void askForHuman());
+      }
+    }
 
     // ── Rating a resolved conversation ──
     async function sendCsat(choice: Csat) {
