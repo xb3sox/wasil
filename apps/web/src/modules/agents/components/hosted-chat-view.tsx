@@ -39,7 +39,7 @@ import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 
 import { sameMessageIds, toHostedHistory } from "../lib/hosted-chat";
 
-import type { CitationSource, Handling } from "../lib/hosted-chat";
+import type { CitationSource, Csat, Handling } from "../lib/hosted-chat";
 import type { UIMessage } from "ai";
 import type { KeyboardEvent } from "react";
 
@@ -97,6 +97,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const [visitorToken, setVisitorToken] = useState<string | null>(null);
   const [handling, setHandling] = useState<Handling>("ai");
   const [humanIds, setHumanIds] = useState<ReadonlySet<string>>(new Set());
+  const [csat, setCsat] = useState<Csat | null>(null);
+  const [isRating, setIsRating] = useState(false);
+  const [csatError, setCsatError] = useState(false);
   const [isEscalating, setIsEscalating] = useState(false);
   const [escalateError, setEscalateError] = useState<string | null>(null);
   const [turnSources, setTurnSources] = useState<CitationSource[][]>([]);
@@ -107,6 +110,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     setConversationId(null);
     setVisitorToken(null);
     setHandling("ai");
+    setCsat(null);
     if (typeof window !== "undefined") {
       window.sessionStorage.removeItem(storageKey);
       window.sessionStorage.removeItem(tokenStorageKey);
@@ -149,6 +153,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
 
       setHandling(history.handling);
       setHumanIds(history.humanIds);
+      setCsat(history.csat);
       setTurnSources(history.sourcesByReply);
       const latestTurnSources =
         [...history.sourcesByReply].reverse().find((list) => list.length > 0) ??
@@ -388,6 +393,49 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     }
   };
 
+  const handleCsat = async (rating: Csat) => {
+    if (!conversationId || isRating || rating === csat) return;
+    const token =
+      window.sessionStorage.getItem(tokenStorageKey) ?? visitorToken ?? "";
+    setIsRating(true);
+    setCsatError(false);
+    try {
+      const res = await fetch(
+        `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(conversationId)}/csat`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "X-Visitor-Token": token,
+          },
+          body: JSON.stringify({ rating }),
+        },
+      );
+      if (
+        res.status === 401 &&
+        window.sessionStorage.getItem(tokenStorageKey) === token
+      ) {
+        clearSession();
+        return;
+      }
+      if (res.status === 409) {
+        // Reopened meanwhile: the fresh read hides the prompt.
+        const hydrated = await fetchHistory(conversationId, token);
+        if (hydrated.length > 0) setMessages(hydrated);
+        return;
+      }
+      if (!res.ok) {
+        setCsatError(true);
+        return;
+      }
+      setCsat(rating);
+    } catch {
+      setCsatError(true);
+    } finally {
+      setIsRating(false);
+    }
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -576,6 +624,47 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           <MessageScrollerButton />
         </MessageScroller>
       </MessageScrollerProvider>
+
+      {handling === "resolved" && conversationId ? (
+        <div
+          role="group"
+          aria-labelledby="hosted-csat-label"
+          className="flex flex-wrap items-center gap-2 rounded-lg border px-4 py-3"
+        >
+          <p
+            id="hosted-csat-label"
+            aria-live="polite"
+            className="basis-full text-sm"
+          >
+            {csat ? t("agents.hostedCsatThanks") : t("agents.hostedCsatAsk")}
+          </p>
+          {(["up", "down"] as const).map((rating) => {
+            const ThumbIcon =
+              rating === "up" ? Icons.ThumbsUp : Icons.ThumbsDown;
+            return (
+              <Button
+                key={rating}
+                type="button"
+                size="sm"
+                variant={csat === rating ? "default" : "outline"}
+                aria-pressed={csat === rating}
+                disabled={isRating}
+                onClick={() => void handleCsat(rating)}
+              >
+                <ThumbIcon className="me-1.5 size-4" />
+                {rating === "up"
+                  ? t("agents.hostedCsatUp")
+                  : t("agents.hostedCsatDown")}
+              </Button>
+            );
+          })}
+          {csatError ? (
+            <p role="alert" className="text-destructive basis-full text-xs">
+              {t("agents.hostedCsatError")}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {selectedCitation && (
         <Card>

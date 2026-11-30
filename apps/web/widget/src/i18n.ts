@@ -25,6 +25,10 @@ export const STRINGS = {
     tooLong: "الرسالة أطول من الحد المسموح.",
     sources: "المصادر:",
     powered: "مدعوم من واصل",
+    csatAsk: "تم حل محادثتك. هل كانت خدمتنا مفيدة؟",
+    csatUp: "نعم، مفيدة",
+    csatDown: "لم تكن مفيدة",
+    csatThanks: "شكرًا لتقييمك.",
   },
   en: {
     open: "Open chat",
@@ -49,6 +53,10 @@ export const STRINGS = {
     tooLong: "This message is over the limit.",
     sources: "Sources:",
     powered: "Powered by Wasil",
+    csatAsk: "Your conversation was resolved. Did we help?",
+    csatUp: "Yes, helpful",
+    csatDown: "Not helpful",
+    csatThanks: "Thanks for your feedback.",
   },
 } satisfies Record<Lang, Record<string, string>>;
 

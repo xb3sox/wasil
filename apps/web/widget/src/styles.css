@@ -383,6 +383,51 @@
   text-align: start;
 }
 
+.csat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-block: 8px;
+  padding-inline: 16px;
+  font-size: 13px;
+  background: var(--card);
+  border-block-start: 1px solid var(--bd);
+}
+
+.csat p {
+  margin: 0;
+  flex-basis: 100%;
+}
+
+.rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: 14px;
+  border: 1px solid var(--mfg);
+  border-radius: 10px;
+  background: var(--card);
+  font-size: 14px;
+}
+
+.rate svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Thumb down: the same glyph turned over; never mirrored for direction. */
+.rate.down svg {
+  transform: rotate(180deg);
+}
+
+.rate[aria-pressed="true"] {
+  background: var(--p);
+  border-color: var(--p);
+  color: var(--op);
+}
+
 .err {
   display: flex;
   align-items: center;
@@ -531,7 +576,8 @@
   .msg,
   .launcher,
   .send,
-  .chip {
+  .chip,
+  .rate {
     border: 1px solid CanvasText;
   }
 }

@@ -20,6 +20,7 @@ export type CitationSource = z.infer<typeof messageSourceSchema>;
  */
 export const conversationMessagesSchema = z.object({
   status: z.string().optional(),
+  csat: z.enum(["up", "down"]).nullable().optional().catch(null),
   messages: z.array(
     z.object({
       id: z.string(),
@@ -40,8 +41,12 @@ export function handlingOf(status: unknown): Handling {
   return "ai";
 }
 
+export type Csat = "up" | "down";
+
 export interface HostedHistory {
   handling: Handling;
+  /** The visitor's rating of the resolved conversation, as stored. */
+  csat: Csat | null;
   messages: UIMessage[];
   /** Ids of staff-written replies, shown with a team label. */
   humanIds: Set<string>;
@@ -66,6 +71,7 @@ export function toHostedHistory(body: unknown): HostedHistory | null {
   });
   return {
     handling: handlingOf(parsed.data.status),
+    csat: parsed.data.csat ?? null,
     messages,
     humanIds,
     sourcesByReply,

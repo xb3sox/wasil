@@ -33,6 +33,14 @@ describe("hosted chat history", () => {
     expect(history?.sourcesByReply).toHaveLength(2);
   });
 
+  it("reads back the visitor's rating of a resolved conversation", () => {
+    expect(toHostedHistory({ ...read("closed"), csat: "up" })).toEqual(
+      expect.objectContaining({ handling: "resolved", csat: "up" }),
+    );
+    expect(toHostedHistory(read("closed"))?.csat).toBeNull();
+    expect(toHostedHistory({ ...read("closed"), csat: 5 })?.csat).toBeNull();
+  });
+
   it("tolerates a status it does not know", () => {
     expect(toHostedHistory(read("future_state"))?.handling).toBe("ai");
     expect(toHostedHistory({ messages: "nope" })).toBeNull();

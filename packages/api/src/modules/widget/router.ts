@@ -81,6 +81,10 @@ const widgetEscalateSchema = z.object({
   visitorName: z.string().trim().max(120).optional(),
 });
 
+const widgetCsatSchema = z.object({
+  rating: z.enum(["up", "down"]),
+});
+
 const widgetLeadSchema = z.object({
   email: z.string().trim().email(),
   name: z.string().trim().min(1).max(120).optional(),
@@ -518,6 +522,8 @@ export const widgetRouter = new Hono()
     return c.json({
       conversationId: conv.id,
       status: conv.status,
+      // The visitor's own satisfaction answer, so a reload shows it selected.
+      csat: conv.csatRating ?? null,
       // Visitors get `replyTo` (the turn a reply answers), never the raw
       // metadata (directive outcomes, delivery errors are internal).
       messages: messages.map(({ metadata, ...rest }) => ({
@@ -792,6 +798,51 @@ export const widgetRouter = new Hono()
       }
 
       return c.json({ lead: savedLead }, isUpdate ? 200 : 201);
+    },
+  )
+  .post(
+    "/:agentId/conversations/:conversationId/csat",
+    validate("json", widgetCsatSchema),
+    async (c) => {
+      const body = c.req.valid("json");
+      const { found, conv, rateLimitHeaders } =
+        await guardAuthenticatedWidgetAction({
+          agentId: c.req.param("agentId") ?? "",
+          conversationId: c.req.param("conversationId") ?? "",
+          method: c.req.method,
+          originHeader: c.req.header("origin"),
+          refererHeader: c.req.header("referer"),
+          visitorToken: c.req.header("x-visitor-token") ?? undefined,
+          clientIp: extractClientIpFromContext(c),
+        });
+
+      // Only a resolved conversation is rated. One statement, so a visitor
+      // message reopening it meanwhile makes this a 409, never a stray rating.
+      const [rated] = await db
+        .update(conversation)
+        .set({ csatRating: body.rating, csatAt: sql`now()` })
+        .where(
+          and(
+            eq(conversation.id, conv.id),
+            eq(conversation.workspaceId, found.workspaceId),
+            eq(conversation.agentId, found.id),
+            eq(conversation.status, "closed"),
+          ),
+        )
+        .returning({ csat: conversation.csatRating });
+
+      for (const [header, value] of Object.entries(rateLimitHeaders)) {
+        c.header(header, value);
+      }
+
+      if (!rated) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "chat.conversation_not_resolved",
+          message: "Only a resolved conversation can be rated",
+        });
+      }
+
+      return c.json({ csat: rated.csat }, 200);
     },
   )
   .post(

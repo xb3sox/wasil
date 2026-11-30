@@ -175,6 +175,10 @@ export const conversation = pgTable(
     pinnedAt: timestamp(),
     // Inbound messages since staff last opened the thread (workspace-level).
     unreadCount: integer().notNull().default(0),
+    // Visitor satisfaction (thumbs) given after the conversation was resolved;
+    // one per conversation, the latest answer wins.
+    csatRating: feedbackRatingEnum(),
+    csatAt: timestamp(),
     lastMessageAt: timestamp().notNull().defaultNow(),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
