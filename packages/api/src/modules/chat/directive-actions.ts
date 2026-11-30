@@ -23,7 +23,6 @@ import {
 import { createAppointmentFromDirective } from "../appointments/service";
 import { transitionConversation } from "../escalation/handoff";
 import { captureLeadFromDirective } from "../leads/service";
-import { isoConfirmedByVisitor } from "./appointment-time";
 import {
   extractEmailCandidates,
   extractPhoneCandidates,
@@ -132,32 +131,25 @@ function twelveMonthsAfter(now: Date): Date {
 }
 
 /**
- * Appointment grounding (issue #201). This is the one place the rule lives;
- * it mirrors `leadFieldsFromVisitor`: the model may only pass on what the
- * visitor (or the business) actually said.
+ * Appointment grounding (issue #201). This is the one place the rule lives.
+ * Design: the product never books a slot; every appointment is a REQUEST
+ * that staff confirm against the customer's own words. Verifying a model's
+ * reading of free text in two languages can never be complete, so the rules
+ * are simple and total:
  *
- * - `requestedTimeText`: the model's words are kept only when they occur
- *   within one line of the visitor's recent messages (`visitorText`, the
- *   same window the lead check uses; case, digits and Arabic letter
- *   variants are normalised).
- *   Otherwise, or when the model sent none, the visitor's latest message
- *   (trimmed, max 200 chars) is stored instead, so staff read the visitor's
- *   own request, never a paraphrase or a copied example.
+ * - `requestedTimeText`: always the visitor's latest message (trimmed, max
+ *   200 chars), whatever the model wrote. The model's paraphrase is never
+ *   stored as the customer's words.
+ * - `requestedAt`: the model's ISO time, kept only when it parses, is after
+ *   `now` (the workspace clock the prompt was given) and at most 12 calendar
+ *   months ahead; otherwise null. It is an unverified suggestion: the API
+ *   marks it `requestedAtSource: "ai"` and staff must confirm or adjust it.
  * - `service`: kept only when its words occur, in order, within ONE line of
  *   the visitor's messages or of `knowledgeText` (the agent's instructions
- *   plus the retrieved sources the model saw this turn, one per line), never
- *   stitched across lines or sources; case, digits, Arabic letter variants,
- *   the Arabic article and English plural "s" are normalised. Directive
- *   turns usually retrieve nothing, so in practice this is the visitor's
- *   words or the agent's instructions; otherwise the service is null.
- * - `requestedAt`: kept only when it is after `now` (the workspace clock the
- *   prompt was given) and at most 12 calendar months ahead; otherwise null,
- *   with the free text kept. It is also null unless the visitor's latest
- *   message positively confirms it (`isoConfirmedByVisitor` in
- *   `appointment-time.ts`: unknown never means accept); then the model's
- *   reading of the time is not trusted at all and the time text is the
- *   visitor's latest message. Staff confirm every request either way.
- * - Any prompt example value or `<placeholder>` in any field is rejected.
+ *   plus the retrieved sources the model saw this turn, one per line); case,
+ *   digits, Arabic letter variants, the Arabic article and English plural
+ *   "s" are normalised; otherwise null.
+ * - Any prompt example value or `<placeholder>` is rejected (service, notes).
  */
 export function appointmentFromVisitor(
   appt: AppointmentDirective,
@@ -166,35 +158,10 @@ export function appointmentFromVisitor(
     latestVisitorMessage: string;
     knowledgeText: string;
     now: Date;
-    /** Workspace time zone (relative days and clock times are local). */
-    timeZone: string;
   },
 ): AppointmentDirective {
-  const latest = context.latestVisitorMessage.trim().slice(0, 200) || undefined;
-  // Within ONE visitor message line: never stitched across messages.
-  const visitorLines = context.visitorText
-    .split("\n")
-    .map((line) => ` ${normalizeForMatch(line)} `);
-  const occursInVisitorText = (value: string) => {
-    const needle = normalizeForMatch(value);
-    return (
-      needle.length > 0 &&
-      visitorLines.some((line) => line.includes(` ${needle} `))
-    );
-  };
-
-  const modelText = appt.requestedTimeText;
-  const requestedTimeText =
-    modelText &&
-    !isPromptExampleValue(modelText) &&
-    occursInVisitorText(modelText)
-      ? modelText
-      : latest;
-
   let service: string | undefined;
   if (appt.service && !isPromptExampleValue(appt.service)) {
-    // The service's words, in order, within ONE line of the visitor's
-    // messages or the knowledge, never stitched across lines or sources.
     const words = stemmedWords(appt.service);
     const lines = [context.visitorText, context.knowledgeText]
       .join("\n")
@@ -205,26 +172,14 @@ export function appointmentFromVisitor(
   }
 
   const at = appt.requestedAt;
-  const contradicts =
-    at !== null &&
-    !isoConfirmedByVisitor(
-      at,
-      context.latestVisitorMessage,
-      context.now,
-      context.timeZone,
-    );
-  const requestedAt =
-    at &&
-    !contradicts &&
-    at > context.now &&
-    at <= twelveMonthsAfter(context.now)
-      ? at
-      : null;
-
   return {
     service,
-    requestedAt,
-    requestedTimeText: contradicts ? latest : requestedTimeText,
+    requestedAt:
+      at && at > context.now && at <= twelveMonthsAfter(context.now)
+        ? at
+        : null,
+    requestedTimeText:
+      context.latestVisitorMessage.trim().slice(0, 200) || undefined,
     notes: isPromptExampleValue(appt.notes) ? undefined : appt.notes,
   };
 }
@@ -398,7 +353,6 @@ export async function applyChatDirectives(
         latestVisitorMessage: input.latestVisitorMessage,
         knowledgeText: input.knowledgeText,
         now: input.now,
-        timeZone: input.timeZone,
       }),
     });
     if (id) outcome.appointmentRequestId = id;

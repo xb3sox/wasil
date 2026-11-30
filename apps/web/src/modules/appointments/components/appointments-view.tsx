@@ -22,7 +22,7 @@ import { useActiveOrganization } from "~/modules/organization/hooks/use-active-o
 import { appointments } from "../lib/api";
 import {
   APPOINTMENT_STATUSES,
-  effectiveTime,
+  canConfirmDirectly,
   groupAppointments,
 } from "../lib/state";
 import { useAppointmentAction } from "../lib/use-appointment-action";
@@ -159,7 +159,8 @@ function Appointments({
     name: AppointmentAction,
   ) => {
     if (name === "complete") return run(appointment.id, name);
-    if (name === "confirm" && effectiveTime(appointment)) {
+    // An AI-read time always goes through the picker: staff check it first.
+    if (name === "confirm" && canConfirmDirectly(appointment)) {
       return run(appointment.id, name);
     }
     setDialog({ appointment, action: name });

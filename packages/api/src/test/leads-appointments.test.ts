@@ -502,15 +502,15 @@ describe("Issue #57: chat directives", () => {
     const [appt] = await rowsFor(appointmentRequest, conv.id);
     expect(appt).toMatchObject({
       service: "Cleaning",
-      requestedTimeText: "tomorrow 4pm",
+      requestedTimeText: "Book a cleaning tomorrow 4pm",
       status: "requested",
       timezone: "Asia/Riyadh",
     });
     expect(
       (appt as unknown as { requestedAt: Date }).requestedAt.toISOString(),
     ).toBe("2026-12-02T13:00:00.000Z");
-    // #201: "Checkup" is neither the visitor's word nor in the knowledge,
-    // and the model's reworded time gives way to the visitor's own message.
+    // #201: "Checkup" is neither the visitor's word nor in the knowledge;
+    // the request text is always the visitor's own message.
     const [appt2] = await rowsFor(appointmentRequest, conv2.id);
     expect(appt2).toMatchObject({
       service: null,
@@ -913,7 +913,7 @@ describe("Issues #200 and #201: directive-only replies, grounded appointments", 
     const [kept] = await rowsFor(appointmentRequest, conv.id);
     expect(kept).toMatchObject({
       service: "Dental cleaning",
-      requestedTimeText: "tomorrow at 4pm",
+      requestedTimeText: "Can I come in tomorrow at 4pm?",
     });
     expect(
       (kept as unknown as { requestedAt: Date }).requestedAt.toISOString(),
@@ -931,12 +931,12 @@ describe("Issues #200 and #201: directive-only replies, grounded appointments", 
       expect(appt).toMatchObject({
         service: "Cleaning",
         requestedAt: null,
-        requestedTimeText: "4pm",
+        requestedTimeText: "book a cleaning, 4pm works",
       });
     }
   });
 
-  it("the live qwen3 output: today 17:00 for 'tomorrow at 5pm' is dropped, the visitor's words kept", async () => {
+  it("the live qwen3 output: a wrong-day time is kept only as an AI-read suggestion beside the visitor's sentence", async () => {
     const visitor =
       "I would like to book a cleaning appointment tomorrow at 5pm.";
     const conv = await seedConversation();
@@ -946,7 +946,21 @@ describe("Issues #200 and #201: directive-only replies, grounded appointments", 
     const [appt] = await rowsFor(appointmentRequest, conv.id);
     expect(appt).toMatchObject({
       service: "cleaning",
-      requestedAt: null,
+      requestedTimeText: visitor,
+    });
+    // Future and within 12 months: kept by the simple rule, never verified.
+    expect(
+      (appt as unknown as { requestedAt: Date }).requestedAt.toISOString(),
+    ).toBe("2026-12-01T14:00:00.000Z");
+    // The staff API marks it as the AI's reading, not an agreed time.
+    const { appointment } = await json<{
+      appointment: {
+        requestedAtSource: string | null;
+        requestedTimeText: string;
+      };
+    }>(call(ownerA, "GET", `${appts(orgA)}/${appt!.id}`), 200);
+    expect(appointment).toMatchObject({
+      requestedAtSource: "ai",
       requestedTimeText: visitor,
     });
   });
@@ -1124,8 +1138,12 @@ describe("Issue #57: leads and appointments API", () => {
     const a = await seedAppointment();
     const path = `${appts(orgA)}/${a.id}`;
     await json(call(ownerA, "POST", `${path}/complete`, {}), 409);
+    // The AI-read requested time is never confirmed implicitly.
+    await json(call(ownerA, "POST", `${path}/confirm`, {}), 422);
     const confirmed = await json<{ appointment: Record<string, unknown> }>(
-      call(ownerA, "POST", `${path}/confirm`, {}),
+      call(ownerA, "POST", `${path}/confirm`, {
+        time: "2030-01-02T10:00:00Z",
+      }),
       200,
     );
     expect(confirmed.appointment).toMatchObject({

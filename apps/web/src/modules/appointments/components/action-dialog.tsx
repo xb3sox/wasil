@@ -23,7 +23,11 @@ import {
   toZonedInputValue,
 } from "~/modules/common/records/format";
 
-import { effectiveTime, isConfirmedAppointment } from "../lib/state";
+import {
+  effectiveTime,
+  isAiReadTime,
+  isConfirmedAppointment,
+} from "../lib/state";
 
 import type { AppointmentSummary } from "../lib/types";
 
@@ -182,7 +186,13 @@ function ActionDialogBody({
                 })}
               </p>
             ) : null}
-            {initial ? (
+            {initial && isAiReadTime(appointment) ? (
+              <p className="text-muted-foreground text-xs">
+                {t("appointments.dialog.aiRead", {
+                  time: formatDateTime(initial, i18n.language, timeZone),
+                })}
+              </p>
+            ) : initial ? (
               <p className="text-muted-foreground text-xs">
                 {t("appointments.dialog.current", {
                   time: formatDateTime(initial, i18n.language, timeZone),
