@@ -1,7 +1,7 @@
 /**
  * Worker entry for Moyasar payment reconciliation (issue #141). Import it
- * only when Moyasar is configured: the Moyasar env preset validates its keys
- * on import.
+ * only when Moyasar is the selected billing provider and its keys are set:
+ * the Moyasar env preset validates its keys on import.
  *
  * It runs the same settlement code as the webhook (`processPayment`) with the
  * same transactional callback (audit + tax invoice), so a missed `payment_paid` activates the

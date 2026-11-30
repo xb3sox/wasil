@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { SELECTED_BILLING_PROVIDER } from "@workspace/billing-web/provider";
 import { NodeEnv } from "@workspace/shared/constants";
 
 import {
@@ -7,6 +8,8 @@ import {
   DEFAULT_CHAT_MODEL,
   parseModelPrices,
 } from "./modules/ai/pricing";
+
+import type { SelectableBillingProvider } from "@workspace/billing-web/provider";
 
 /**
  * The one place that decides whether a PRODUCTION configuration is safe to boot.
@@ -19,8 +22,10 @@ import {
  *
  * It is a pure function over a plain object so each rule has a unit test, and it
  * imports no preset (those validate on import, which would throw one variable at a
- * time before this ran). `production-config.test.ts` asserts every name checked
- * here is declared by the presets or the web env.
+ * time before this ran); the selected billing provider comes from the
+ * import-pure constant in `@workspace/billing-web/provider`.
+ * `production-config.test.ts` asserts every name checked here is declared by
+ * the presets or the web env.
  */
 
 export type EnvSource = Readonly<Record<string, string | undefined>>;
@@ -51,6 +56,7 @@ export const CI_FIXTURE_SECRETS: readonly string[] = [
   "ci-e2e-only-not-a-real-secret-key-0123456789",
   "sk_test_ci_not_a_real_key",
   "whsec_ci_not_a_real_secret",
+  "ci_only_not_a_real_moyasar_webhook_secret",
 ];
 
 /**
@@ -98,6 +104,7 @@ const isPlaceholder = (v: string) => /^<.*>$/.test(v);
 export function validateProductionConfig(
   source: EnvSource,
   scope: ConfigScope = "server",
+  billingProvider: SelectableBillingProvider = SELECTED_BILLING_PROVIDER,
 ): ProductionConfigIssue[] {
   const issues: ProductionConfigIssue[] = [];
   const add = (name: string, problem: string) => {
@@ -279,14 +286,10 @@ export function validateProductionConfig(
     add("AI_BASE_URL", "must be a valid URL");
   }
 
-  // Billing: check the selected provider's group only. The provider is chosen
-  // in billing-web `providers/{index,env}.ts`, which this pure guard cannot
-  // import, so a set MOYASAR_SECRET_KEY stands for "Moyasar selected".
-  // shortcut: a Stripe build with a Moyasar key and SKIP_ENV_VALIDATION on boots without Stripe keys; pass the provider id in once one import-pure module names it.
-  if (value(source, "MOYASAR_SECRET_KEY") === undefined) {
-    need("STRIPE_SECRET_KEY");
-    need("STRIPE_WEBHOOK_SECRET");
-  } else {
+  // Billing: exactly the selected provider's keys (billing-web
+  // `providers/selected.ts`); another provider's keys are ignored. The type
+  // only admits the providers handled here.
+  if (billingProvider === "moyasar") {
     need("MOYASAR_SECRET_KEY", {
       schema: z.string().regex(/^sk_(test|live)_\S+$/),
       hint: "must look like sk_test_... or sk_live_...",
@@ -299,6 +302,9 @@ export function validateProductionConfig(
         "must look like pk_test_... or pk_live_...",
       );
     }
+  } else {
+    need("STRIPE_SECRET_KEY");
+    need("STRIPE_WEBHOOK_SECRET");
   }
 
   // Test-only knobs that must never reach a real deployment.

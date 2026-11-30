@@ -45,11 +45,6 @@ const { SECRET, SELLER_VAT } = vi.hoisted(() => {
   return { SECRET: secret, SELLER_VAT: vat };
 });
 
-vi.mock("@workspace/billing-web/server", async () => {
-  const { strategy } = await import("@workspace/billing-web/moyasar");
-  return { ...strategy };
-});
-
 vi.mock("@workspace/billing", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@workspace/billing")>();
   const premium = actual.config.plans
