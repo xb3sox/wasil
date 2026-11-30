@@ -93,7 +93,10 @@ export function verifyIssuedVisitorToken(
     return null;
   }
   const visitorId = idBytes.toString("utf8");
-  if (!visitorId) return null;
+  // Malformed UTF-8 would decode lossily (U+FFFD); require an exact round trip.
+  if (!visitorId || !Buffer.from(visitorId, "utf8").equals(idBytes)) {
+    return null;
+  }
 
   const expected = sign(scope, visitorId, exp);
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {

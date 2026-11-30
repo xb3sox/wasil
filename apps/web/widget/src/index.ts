@@ -723,13 +723,14 @@ function boot() {
       let reply = null as Msg | null;
       try {
         let res: Response;
+        // Whether this request carried a session, even if a poll drops it meanwhile.
+        const hadSession = !!liveSession();
         try {
           res = await post(text);
         } catch {
           fail("network");
           return;
         }
-        const hadSession = !!liveSession();
         if (
           (res.status === 401 || res.status === 404) &&
           hadSession &&

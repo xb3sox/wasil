@@ -85,6 +85,22 @@ describe("visitor token (unit)", () => {
     }
   });
 
+  it("rejects visitor-id bytes that only decode to the signed id", () => {
+    const now = Date.UTC(2026, 0, 1);
+    const [version, exp, , sig] = issueVisitorToken(scopeA, "�", now).split(
+      ".",
+    );
+    // 0xFF is malformed UTF-8 and decodes to U+FFFD.
+    const lossy = Buffer.from([0xff]).toString("base64url");
+    expect(
+      verifyIssuedVisitorToken(
+        scopeA,
+        `${version}.${exp}.${lossy}.${sig}`,
+        now,
+      ),
+    ).toBe(null);
+  });
+
   it("rejects a token issued for another workspace, agent or conversation", () => {
     const token = issueVisitorToken(scopeA, "vis_1");
     expect(verifyIssuedVisitorToken(scopeA, token)).not.toBe(null);
