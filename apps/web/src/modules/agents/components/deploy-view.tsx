@@ -112,7 +112,7 @@ function ErrorRow({
   );
 }
 
-function CodeBlock({ code, label }: { code: string; label: string }) {
+export function CodeBlock({ code, label }: { code: string; label: string }) {
   return (
     <pre
       dir="ltr"

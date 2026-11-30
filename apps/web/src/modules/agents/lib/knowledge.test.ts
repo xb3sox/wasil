@@ -21,6 +21,7 @@ import {
   processingKey,
   sourceKind,
   sourceStatus,
+  summarizeKnowledge,
   STALE_PROCESSING_MS,
 } from "./knowledge";
 
@@ -105,6 +106,25 @@ describe("source status and kind", () => {
     expect(sourceKind("qa")).toBe("qa");
     expect(sourceKind("file")).toBe("file");
     expect(sourceKind("other")).toBe("text");
+  });
+});
+
+describe("summarizeKnowledge", () => {
+  it("counts ready, processing and failed sources of every type", () => {
+    expect(summarizeKnowledge([])).toEqual({
+      ready: 0,
+      processing: 0,
+      failed: 0,
+    });
+    expect(
+      summarizeKnowledge([
+        { status: "ready" },
+        { status: "ready" },
+        { status: "pending" },
+        { status: "indexing" },
+        { status: "failed" },
+      ]),
+    ).toEqual({ ready: 2, processing: 2, failed: 1 });
   });
 });
 

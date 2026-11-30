@@ -80,6 +80,21 @@ export function sourceStatus(status: string): SourceStatus {
   return "processing";
 }
 
+export interface KnowledgeSummary {
+  ready: number;
+  processing: number;
+  failed: number;
+}
+
+/** How much the agent can answer from right now, across every source type. */
+export function summarizeKnowledge(
+  sources: readonly { status: string }[],
+): KnowledgeSummary {
+  const summary: KnowledgeSummary = { ready: 0, processing: 0, failed: 0 };
+  for (const source of sources) summary[sourceStatus(source.status)] += 1;
+  return summary;
+}
+
 /**
  * A ready source whose latest run (a refresh) failed. It still serves its
  * previous content, so it stays "ready", but the person should know and be

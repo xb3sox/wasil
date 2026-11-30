@@ -3,3 +3,4 @@ export * from "./exceptions";
 export * from "./image";
 export * from "./appointments";
 export * from "./knowledge";
+export * from "./agent-templates";

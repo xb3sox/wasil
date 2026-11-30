@@ -1,5 +1,6 @@
 /**
- * Pure helpers for the three-step "new agent" flow (start, preview, go live).
+ * Pure helpers for the "new agent" wizard: your business (template, name,
+ * language, tone), knowledge (website or pasted text), test, go live.
  * The step and the created agent live in the URL so the flow is deep-linkable,
  * survives back/forward and resumes after a refresh.
  */
@@ -7,7 +8,7 @@
 export const AGENT_LANGUAGES = ["ar", "en"] as const;
 export type AgentLanguage = (typeof AGENT_LANGUAGES)[number];
 
-export const FLOW_STEPS = ["start", "preview", "live"] as const;
+export const FLOW_STEPS = ["start", "knowledge", "preview", "live"] as const;
 export type FlowStep = (typeof FLOW_STEPS)[number];
 
 /** After this long the "reading your site" state says it is taking a while. */
@@ -64,27 +65,6 @@ export function normalizeWebsiteUrl(raw: string): WebsiteUrlCheck {
   parsed.hash = "";
   parsed.hostname = hostname;
   return { ok: true, url: parsed.toString(), hostname };
-}
-
-/** "www.example.sa" -> "example.sa": the agent's first name until the site title arrives. */
-export function nameFromHostname(hostname: string): string {
-  return hostname.replace(/^www\./, "").slice(0, 100);
-}
-
-/**
- * "Acme Dental | Riyadh clinic" -> "Acme Dental". Returns null when nothing
- * usable is left, so the hostname name is kept.
- */
-export function cleanSiteTitle(
-  title: string | null | undefined,
-): string | null {
-  if (!title) return null;
-  const first = title
-    .split(/\s+[|\-–—·:]\s+/)[0]
-    ?.replace(/\s+/g, " ")
-    .trim();
-  if (!first || first.length < 2) return null;
-  return first.slice(0, 100);
 }
 
 export function isAgentLanguage(value: unknown): value is AgentLanguage {

@@ -10,6 +10,7 @@ import { eq, inArray } from "@workspace/db";
 import {
   agent,
   appointmentRequest,
+  channelConnection,
   conversation,
   dataSource,
   lead,
@@ -133,6 +134,7 @@ describe("Issue #89: workspace overview", () => {
       previewed: false,
       published: false,
       widgetSeenAt: null,
+      whatsappConnected: false,
     });
     expect(body.series).toHaveLength(7);
     expect(body.series.every((d) => d.conversations === 0)).toBe(true);
@@ -361,6 +363,7 @@ describe("Issue #89: workspace overview", () => {
       published: true,
     });
     expect(week.setup.widgetSeenAt).not.toBeNull();
+    expect(week.setup.whatsappConnected).toBe(false);
     expect(week.attention.waiting.items.map((c) => c.id)).toEqual([first.id]);
     expect(week.attention.failedWhatsApp).toMatchObject({
       count: 1,
@@ -379,5 +382,48 @@ describe("Issue #89: workspace overview", () => {
       conversations: 1,
     });
     expect(before.id).toBeTruthy();
+
+    // WhatsApp counts once a real number of this agent is connected: a test
+    // number or a pending connection does not.
+    const phone = `ov-${RUN_ID}`;
+    await db.insert(channelConnection).values([
+      {
+        workspaceId,
+        agentId,
+        phoneNumberId: `${phone}-sandbox`,
+        status: "connected",
+        sandbox: true,
+      },
+      {
+        workspaceId,
+        agentId,
+        phoneNumberId: `${phone}-pending`,
+        status: "pending",
+      },
+    ]);
+    expect(
+      (await getWorkspaceOverview(workspaceId, 7, now)).setup.whatsappConnected,
+    ).toBe(false);
+    // Connected without credentials: the webhook cannot accept it either.
+    await db.insert(channelConnection).values({
+      workspaceId,
+      agentId,
+      phoneNumberId: `${phone}-nocreds`,
+      status: "connected",
+    });
+    expect(
+      (await getWorkspaceOverview(workspaceId, 7, now)).setup.whatsappConnected,
+    ).toBe(false);
+    await db.insert(channelConnection).values({
+      workspaceId,
+      agentId,
+      phoneNumberId: `${phone}-live`,
+      status: "connected",
+      accessTokenEncrypted: "envelope",
+      appSecretEncrypted: "envelope",
+    });
+    expect(
+      (await getWorkspaceOverview(workspaceId, 7, now)).setup.whatsappConnected,
+    ).toBe(true);
   }, 30_000);
 });

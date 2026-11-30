@@ -8,11 +8,22 @@
  * AI reply quota the API enforces also counts by UTC calendar month, so UTC
  * keeps the numbers consistent with each other.
  */
-import { and, desc, eq, gte, inArray, lt, ne, sql } from "@workspace/db";
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  ne,
+  sql,
+} from "@workspace/db";
 import {
   agent,
   appointmentRequest,
   auditEvent,
+  channelConnection,
   contact,
   conversation,
   dataSource,
@@ -106,10 +117,11 @@ async function getSetup(workspaceId: string) {
       previewed: false,
       published: false,
       widgetSeenAt: null,
+      whatsappConnected: false,
     };
   }
 
-  const [[knowledge], [preview], widgetSeenAt] = await Promise.all([
+  const [[knowledge], [preview], widgetSeenAt, [whatsapp]] = await Promise.all([
     db
       .select({
         ready: sql<number>`(count(*) filter (where ${dataSource.status} = 'ready'))::int`,
@@ -134,6 +146,23 @@ async function getSetup(workspaceId: string) {
       )
       .limit(1),
     getLastWidgetConversationAt(workspaceId, focus.id),
+    // A live WhatsApp number answered by this agent (test numbers do not
+    // count: no customer reaches them).
+    db
+      .select({ id: channelConnection.id })
+      .from(channelConnection)
+      .where(
+        and(
+          eq(channelConnection.workspaceId, workspaceId),
+          eq(channelConnection.agentId, focus.id),
+          eq(channelConnection.status, "connected"),
+          eq(channelConnection.sandbox, false),
+          // Without credentials the webhook cannot accept its messages.
+          isNotNull(channelConnection.accessTokenEncrypted),
+          isNotNull(channelConnection.appSecretEncrypted),
+        ),
+      )
+      .limit(1),
   ]);
   return {
     agentCount: agents.length,
@@ -145,6 +174,7 @@ async function getSetup(workspaceId: string) {
     previewed: Boolean(preview),
     published: focus.published,
     widgetSeenAt,
+    whatsappConnected: Boolean(whatsapp),
   };
 }
 

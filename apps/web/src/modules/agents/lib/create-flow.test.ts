@@ -4,11 +4,9 @@ import { ApiError, classifyApiError } from "./api-error";
 import {
   buildFlowSearch,
   canonicalSeedUrl,
-  cleanSiteTitle,
   crawlKey,
   crawlReducer,
   crawlStateFor,
-  nameFromHostname,
   normalizeWebsiteUrl,
   parseFlowParams,
   websiteReadingState,
@@ -60,23 +58,6 @@ describe("normalizeWebsiteUrl", () => {
   });
 });
 
-describe("agent naming", () => {
-  it("drops www from the hostname", () => {
-    expect(nameFromHostname("www.acme.sa")).toBe("acme.sa");
-    expect(nameFromHostname("shop.acme.sa")).toBe("shop.acme.sa");
-  });
-
-  it("keeps the first part of a site title", () => {
-    expect(cleanSiteTitle("Acme Dental | Riyadh clinic")).toBe("Acme Dental");
-    expect(cleanSiteTitle("عيادة الابتسامة - الرياض")).toBe("عيادة الابتسامة");
-    expect(cleanSiteTitle("  Plain   title ")).toBe("Plain title");
-    expect(cleanSiteTitle("")).toBeNull();
-    expect(cleanSiteTitle(null)).toBeNull();
-    expect(cleanSiteTitle("x")).toBeNull();
-    expect(cleanSiteTitle("a".repeat(150))).toHaveLength(100);
-  });
-});
-
 const read = (query: string) =>
   parseFlowParams(new URLSearchParams(query), "ar");
 
@@ -92,6 +73,8 @@ describe("flow params", () => {
 
   it("needs an agent for the later steps", () => {
     expect(read("step=preview").step).toBe("start");
+    expect(read("step=knowledge").step).toBe("start");
+    expect(read("step=knowledge&agent=a1").step).toBe("knowledge");
     expect(read("step=live&agent=a1").step).toBe("live");
   });
 

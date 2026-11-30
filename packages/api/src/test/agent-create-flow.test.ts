@@ -23,7 +23,10 @@ import {
   workspaceAbuseConfig,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
-import { HttpStatusCode } from "@workspace/shared/constants";
+import {
+  composeAgentTemplate,
+  HttpStatusCode,
+} from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
@@ -280,6 +283,48 @@ describe("URL-first agent creation API", () => {
     for (const question of agent.suggestedPrompts ?? []) {
       expect(question).toMatch(/[؀-ۿ]/);
     }
+  });
+
+  it("starts from an industry template in the chosen language and tone", async () => {
+    const { agent, version } = await create({
+      name: "عيادة الابتسامة",
+      language: "ar",
+      template: "clinic",
+      tone: "formal",
+    });
+    const expected = composeAgentTemplate("clinic", "formal", "ar");
+    expect(version.systemPrompt).toBe(expected.systemPrompt);
+    expect(agent.suggestedPrompts).toEqual(expected.suggestedPrompts);
+    // The refusal phrase is still the language default.
+    expect(version.refusalPhrase).toMatch(/[؀-ۿ]/);
+
+    // An untouched template follows a language switch, tone included.
+    await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { language: "en" },
+    });
+    const switched = detailSchema.parse(
+      await (
+        await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+          method: "GET",
+        })
+      ).json(),
+    );
+    const english = composeAgentTemplate("clinic", "formal", "en");
+    expect(switched.latestVersion.systemPrompt).toBe(english.systemPrompt);
+    expect(switched.agent.suggestedPrompts).toEqual(english.suggestedPrompts);
+    expect(switched.language).toBe("en");
+  });
+
+  it("refuses a template without a language and an unknown template", async () => {
+    const noLanguage = await call(owner.cookie, `/${orgId}/agents`, {
+      body: { name: "Clinic", template: "clinic" },
+    });
+    expect(noLanguage.status).toBe(422);
+    const unknown = await call(owner.cookie, `/${orgId}/agents`, {
+      body: { name: "Clinic", language: "en", template: "casino" },
+    });
+    expect(unknown.status).toBe(422);
   });
 
   it("keeps the legacy English defaults when no language is given", async () => {
