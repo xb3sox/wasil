@@ -76,13 +76,14 @@ export function isMeteredEmbedding(model: string, totalTokens: number) {
  * Rounds a cost UP to the cost column's unit (numeric(10,6): 0.000001 USD),
  * so paid usage is never recorded as 0 and never escapes the spend cap.
  * The product is first cut to 3 decimals of micro-USD so float noise
- * (0.02 * 1e6 = 20000.000000000004) does not add a unit.
+ * (0.02 * 1e6 = 20000.000000000004) does not add a unit. `billable`
+ * (tokens > 0 at a price > 0) is decided from the inputs, not the product,
+ * which a denormal price can underflow to 0: billable usage is at least one
+ * unit.
  */
-export function roundUpToMicroUsd(usd: number): number {
-  if (!(usd > 0)) return 0;
-  const micro = Math.ceil(Number((usd * 1_000_000).toFixed(3)));
-  // Any positive cost is at least one unit, however small the price.
-  return Math.max(1, micro) / 1_000_000;
+export function roundUpToMicroUsd(usd: number, billable = usd > 0): number {
+  const micro = usd > 0 ? Math.ceil(Number((usd * 1_000_000).toFixed(3))) : 0;
+  return (billable ? Math.max(1, micro) : micro) / 1_000_000;
 }
 
 export function calculateEmbeddingCostUsd(
@@ -99,7 +100,10 @@ export function calculateEmbeddingCostUsd(
     warnUnpriced(model);
     return 0;
   }
-  return roundUpToMicroUsd((totalTokens / 1_000_000) * per1M);
+  return roundUpToMicroUsd(
+    (totalTokens / 1_000_000) * per1M,
+    totalTokens > 0 && per1M > 0,
+  );
 }
 
 export function calculateModelCostUsd(
@@ -115,7 +119,11 @@ export function calculateModelCostUsd(
   }
   const inputCost = (promptTokens / 1_000_000) * pricing.inputUsd;
   const outputCost = (completionTokens / 1_000_000) * pricing.outputUsd;
-  return roundUpToMicroUsd(inputCost + outputCost);
+  return roundUpToMicroUsd(
+    inputCost + outputCost,
+    (promptTokens > 0 && pricing.inputUsd > 0) ||
+      (completionTokens > 0 && pricing.outputUsd > 0),
+  );
 }
 
 /** Rough token count (~4 characters a token) for usage the provider never reported. */
