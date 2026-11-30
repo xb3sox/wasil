@@ -71,7 +71,8 @@ export async function fetchSources(orgId: string, agentId: string) {
   return sourcesSchema.parse(await res.json()).sources;
 }
 
-export async function fetchSource(
+/** One raw status request; use fetchSourceStatus, which retries. */
+async function requestSourceStatus(
   orgId: string,
   agentId: string,
   sourceId: string,
@@ -89,6 +90,34 @@ export async function fetchSource(
 }
 
 const WAIT_DELAYS_MS = [1_000, 2_000, 3_000, 5_000] as const;
+
+const waitFor = (attempt: number) =>
+  WAIT_DELAYS_MS[Math.min(attempt, WAIT_DELAYS_MS.length - 1)] ?? 5_000;
+
+/**
+ * The one way to read a source's status (every status request in this file
+ * goes through it). A dropped connection or a 5xx says nothing about the
+ * source: it asks again with backoff. A 4xx (source deleted, access removed)
+ * and an abort end it.
+ */
+export async function fetchSourceStatus(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+  options: { jobId?: string; signal?: AbortSignal } = {},
+) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await requestSourceStatus(orgId, agentId, sourceId, options);
+    } catch (error) {
+      const transient =
+        !options.signal?.aborted &&
+        (!(error instanceof ApiError) || error.status >= 500);
+      if (!transient) throw error;
+      await delay(waitFor(attempt), options.signal);
+    }
+  }
+}
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -123,23 +152,10 @@ export async function waitForJob(
   signal?: AbortSignal,
 ): Promise<{ source: KnowledgeSource; superseded: boolean }> {
   for (let attempt = 0; ; attempt += 1) {
-    const wait = WAIT_DELAYS_MS[Math.min(attempt, WAIT_DELAYS_MS.length - 1)];
-    let state: Awaited<ReturnType<typeof fetchSource>>;
-    try {
-      state = await fetchSource(orgId, agentId, queued.sourceId, {
-        jobId: queued.jobId,
-        signal,
-      });
-    } catch (error) {
-      // A dropped connection or a 5xx says nothing about the job: ask again.
-      // A 4xx (source deleted, access removed) and an abort end the wait.
-      const transient =
-        !signal?.aborted &&
-        (!(error instanceof ApiError) || error.status >= 500);
-      if (!transient) throw error;
-      await delay(wait ?? 5_000, signal);
-      continue;
-    }
+    const state = await fetchSourceStatus(orgId, agentId, queued.sourceId, {
+      jobId: queued.jobId,
+      signal,
+    });
     const { source, job } = state;
     const ended = job?.status === "completed" || job?.status === "failed";
     if (ended && state.superseded) return { source, superseded: true };
@@ -153,7 +169,7 @@ export async function waitForJob(
       if (source.status === "ready") return { source, superseded: false };
       throw new ApiError(422, undefined, source.lastError ?? "");
     }
-    await delay(wait ?? 5_000, signal);
+    await delay(waitFor(attempt), signal);
   }
 }
 
@@ -343,7 +359,9 @@ export async function processSource(
   for (;;) {
     const { superseded } = await waitForJob(orgId, agentId, target, signal);
     if (!superseded) return;
-    const { job } = await fetchSource(orgId, agentId, sourceId, { signal });
+    const { job } = await fetchSourceStatus(orgId, agentId, sourceId, {
+      signal,
+    });
     if (!job || job.id === target.jobId) return;
     target = { sourceId, jobId: job.id };
   }

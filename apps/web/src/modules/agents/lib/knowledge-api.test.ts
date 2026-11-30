@@ -109,6 +109,45 @@ describe("processSource", () => {
     ).toBe(true);
   });
 
+  it("asks again when the lookup of the newer run fails once with a 503", async () => {
+    let latestCalls = 0;
+    const byJob: Record<string, Record<string, unknown>> = {
+      "job-a": failedA,
+      latest: {
+        source,
+        job: { id: "job-b", status: "completed", error: null },
+      },
+      "job-b": {
+        source,
+        job: { id: "job-b", status: "completed", error: null },
+        superseded: false,
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<(url: string) => Promise<Response>>(async (url) => {
+        if (url.endsWith("/process")) {
+          return Response.json(
+            { jobId: "job-a", sourceId: "src-1", status: "queued" },
+            { status: 202 },
+          );
+        }
+        const jobId = new URL(url, "http://x").searchParams.get("jobId");
+        if (!jobId) {
+          latestCalls += 1;
+          if (latestCalls === 1) {
+            return Response.json({ message: "busy" }, { status: 503 });
+          }
+        }
+        return Response.json(byJob[jobId ?? "latest"] ?? {});
+      }),
+    );
+    await expect(
+      processSource("org-1", "agent-1", "src-1"),
+    ).resolves.toBeUndefined();
+    expect(latestCalls).toBe(2);
+  });
+
   it("fails with the newer run's reason when that run fails", async () => {
     stubProcess({
       "job-a": failedA,
