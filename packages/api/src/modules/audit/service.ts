@@ -1,10 +1,13 @@
-import { createHash } from "node:crypto";
+import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 
 import { and, asc, desc, eq, gt, lt, sql } from "@workspace/db";
-import { auditEvent } from "@workspace/db/schema";
+import { auditEvent, organization } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
-import { generateId } from "@workspace/shared/utils";
+import { HttpStatusCode, NodeEnv } from "@workspace/shared/constants";
+import { generateId, HttpException } from "@workspace/shared/utils";
+import { getUploadUrl } from "@workspace/storage/server";
 
+import { env } from "../../env";
 import {
   extractClientIp,
   extractClientIpFromContext,
@@ -53,8 +56,6 @@ export interface AuditChainFailure {
   expectedSequenceNumber?: number;
   expectedPrevHash?: string;
   actualPrevHash?: string;
-  expectedEntryHash?: string;
-  actualEntryHash?: string;
 }
 
 export interface AuditChainVerificationResult {
@@ -120,6 +121,39 @@ export function canonicalizeJsonValue(value: unknown): unknown {
   return null;
 }
 
+// New labels for the audit chain key (#48). The vault's KEY_INFO/KEY_SALT and
+// the `relluma-audit-v1:` canonical prefix are left unchanged (#28).
+const AUDIT_KEY_SALT = "wasil-audit-chain";
+const AUDIT_KEY_INFO = "wasil-audit-hmac-sha256-v1";
+let auditKey: Buffer | null = null;
+
+/**
+ * Server-side HMAC key for the chain, derived from the same master secret as
+ * the secrets vault (no fallback in production). Without it, someone with only
+ * database access cannot forge a valid entry hash.
+ */
+function getAuditChainKey(): Buffer {
+  if (auditKey) return auditKey;
+  const masterKey =
+    env.NODE_ENV === NodeEnv.PRODUCTION
+      ? env.SECRETS_ENCRYPTION_KEY
+      : (env.SECRETS_ENCRYPTION_KEY ?? env.BETTER_AUTH_SECRET);
+  if (!masterKey || masterKey.length < 16) {
+    throw new HttpException(HttpStatusCode.INTERNAL_SERVER_ERROR, {
+      code: "audit.key_unconfigured",
+      message: "Audit chain key material is not configured",
+    });
+  }
+  auditKey = Buffer.from(
+    hkdfSync("sha256", masterKey, AUDIT_KEY_SALT, AUDIT_KEY_INFO, 32),
+  );
+  return auditKey;
+}
+
+function auditMac(message: string): string {
+  return createHmac("sha256", getAuditChainKey()).update(message).digest("hex");
+}
+
 export function computeAuditEntryHash(entry: AuditHashPayload): string {
   const canonical = {
     id: entry.id,
@@ -137,9 +171,7 @@ export function computeAuditEntryHash(entry: AuditHashPayload): string {
     createdAt: entry.createdAt.toISOString(),
   };
 
-  return createHash("sha256")
-    .update(`relluma-audit-v1:${JSON.stringify(canonical)}`)
-    .digest("hex");
+  return auditMac(`relluma-audit-v1:${JSON.stringify(canonical)}`);
 }
 
 export function extractRequestAuditMeta(input: Headers | Context): {
@@ -254,78 +286,66 @@ export async function recordAuditEvent(
   return db.transaction((innerTx) => insertChainedAuditEvent(innerTx, input));
 }
 
+type AuditChainRow = Pick<
+  SelectAuditEvent,
+  | "id"
+  | "workspaceId"
+  | "sequenceNumber"
+  | "prevHash"
+  | "entryHash"
+  | "actorType"
+  | "actorId"
+  | "action"
+  | "resourceType"
+  | "resourceId"
+  | "ipAddress"
+  | "userAgent"
+  | "diff"
+  | "createdAt"
+>;
+
+function macEquals(actual: string, expected: string): boolean {
+  const a = Buffer.from(actual, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 /**
- * Recomputes sequential hash-chain values for any workspace containing unhashed
- * or pre-migration rows (sequenceNumber = 0 or entryHash = "").
+ * Checks one row against the chain position it should hold. Pure, so the
+ * live chain and an exported file are verified by the same rules. The
+ * expected MAC is never returned: handing it out would let a caller with
+ * database access repair a tampered row.
  */
-export async function backfillLegacyAuditEvents(
-  workspaceId: string,
-): Promise<number> {
-  return db.transaction(async (tx) => {
-    await acquireWorkspaceAuditLock(tx, workspaceId);
-
-    const rows = await tx
-      .select()
-      .from(auditEvent)
-      .where(eq(auditEvent.workspaceId, workspaceId))
-      .orderBy(asc(auditEvent.createdAt), asc(auditEvent.id));
-
-    if (rows.length === 0) {
-      return 0;
-    }
-
-    let prevHash = GENESIS_AUDIT_HASH;
-    let updatedCount = 0;
-
-    for (let index = 0; index < rows.length; index += 1) {
-      const row = rows[index];
-      if (!row) continue;
-
-      const seq = index + 1;
-      const truncatedCreatedAt = new Date(row.createdAt.getTime());
-      const expectedHash = computeAuditEntryHash({
-        id: row.id,
-        workspaceId: row.workspaceId,
-        sequenceNumber: seq,
-        prevHash,
-        actorType: row.actorType,
-        actorId: row.actorId,
-        action: row.action,
-        resourceType: row.resourceType,
-        resourceId: row.resourceId,
-        ipAddress: row.ipAddress,
-        userAgent: row.userAgent,
-        diff: row.diff,
-        createdAt: truncatedCreatedAt,
-      });
-
-      if (
-        row.sequenceNumber !== seq ||
-        row.prevHash !== prevHash ||
-        row.entryHash !== expectedHash
-      ) {
-        await tx
-          .update(auditEvent)
-          .set({
-            sequenceNumber: seq,
-            prevHash,
-            entryHash: expectedHash,
-            createdAt: truncatedCreatedAt,
-          })
-          .where(
-            and(
-              eq(auditEvent.id, row.id),
-              eq(auditEvent.workspaceId, workspaceId),
-            ),
-          );
-        updatedCount += 1;
-      }
-
-      prevHash = expectedHash;
-    }
-
-    return updatedCount;
-  });
+function checkAuditChainRow(
+  row: AuditChainRow,
+  expectedSeq: number,
+  expectedPrevHash: string,
+): AuditChainFailure | null {
+  if (row.sequenceNumber !== expectedSeq) {
+    return {
+      eventId: row.id,
+      sequenceNumber: row.sequenceNumber,
+      reason: "sequence_gap",
+      expectedSequenceNumber: expectedSeq,
+    };
+  }
+  if (row.prevHash !== expectedPrevHash) {
+    return {
+      eventId: row.id,
+      sequenceNumber: row.sequenceNumber,
+      reason: "prev_hash_mismatch",
+      expectedPrevHash,
+      actualPrevHash: row.prevHash,
+    };
+  }
+  if (!macEquals(row.entryHash, computeAuditEntryHash(row))) {
+    return {
+      eventId: row.id,
+      sequenceNumber: row.sequenceNumber,
+      reason: "entry_hash_mismatch",
+    };
+  }
+  return null;
 }
 
 export async function verifyWorkspaceAuditChain(
@@ -366,53 +386,8 @@ export async function verifyWorkspaceAuditChain(
       headSequenceNumber = row.sequenceNumber;
       headHash = row.entryHash;
 
-      if (row.sequenceNumber !== expectedSeq) {
-        firstFailure = {
-          eventId: row.id,
-          sequenceNumber: row.sequenceNumber,
-          reason: "sequence_gap",
-          expectedSequenceNumber: expectedSeq,
-        };
-        break;
-      }
-
-      if (row.prevHash !== expectedPrevHash) {
-        firstFailure = {
-          eventId: row.id,
-          sequenceNumber: row.sequenceNumber,
-          reason: "prev_hash_mismatch",
-          expectedPrevHash,
-          actualPrevHash: row.prevHash,
-        };
-        break;
-      }
-
-      const expectedEntryHash = computeAuditEntryHash({
-        id: row.id,
-        workspaceId: row.workspaceId,
-        sequenceNumber: row.sequenceNumber,
-        prevHash: row.prevHash,
-        actorType: row.actorType,
-        actorId: row.actorId,
-        action: row.action,
-        resourceType: row.resourceType,
-        resourceId: row.resourceId,
-        ipAddress: row.ipAddress,
-        userAgent: row.userAgent,
-        diff: row.diff,
-        createdAt: row.createdAt,
-      });
-
-      if (row.entryHash !== expectedEntryHash) {
-        firstFailure = {
-          eventId: row.id,
-          sequenceNumber: row.sequenceNumber,
-          reason: "entry_hash_mismatch",
-          expectedEntryHash,
-          actualEntryHash: row.entryHash,
-        };
-        break;
-      }
+      firstFailure = checkAuditChainRow(row, expectedSeq, expectedPrevHash);
+      if (firstFailure) break;
 
       expectedSeq += 1;
       expectedPrevHash = row.entryHash;
@@ -432,6 +407,188 @@ export async function verifyWorkspaceAuditChain(
     firstFailure,
     verifiedAt: new Date().toISOString(),
   };
+}
+
+const AUDIT_EXPORT_FORMAT = "wasil-audit-export-v1";
+
+interface AuditExportManifest {
+  format: string;
+  workspaceId: string;
+  exportedAt: string;
+  eventCount: number;
+  headSequenceNumber: number;
+  headHash: string;
+}
+
+/** An export file as written by the purge (JSON: dates become ISO strings). */
+export interface AuditExport extends AuditExportManifest {
+  /** MAC over the manifest: pins the count and head, so a cut tail shows. */
+  manifestMac: string;
+  events: (Omit<AuditChainRow, "createdAt"> & { createdAt: Date | string })[];
+}
+
+function computeManifestMac(manifest: AuditExportManifest): string {
+  return auditMac(
+    `${AUDIT_EXPORT_FORMAT}:${JSON.stringify({
+      format: manifest.format,
+      workspaceId: manifest.workspaceId,
+      exportedAt: manifest.exportedAt,
+      eventCount: manifest.eventCount,
+      headSequenceNumber: manifest.headSequenceNumber,
+      headHash: manifest.headHash,
+    })}`,
+  );
+}
+
+function buildAuditExport(
+  workspaceId: string,
+  events: AuditChainRow[],
+): AuditExport {
+  const head = events[events.length - 1];
+  const manifest: AuditExportManifest = {
+    format: AUDIT_EXPORT_FORMAT,
+    workspaceId,
+    exportedAt: new Date().toISOString(),
+    eventCount: events.length,
+    headSequenceNumber: head?.sequenceNumber ?? 0,
+    headHash: head?.entryHash ?? GENESIS_AUDIT_HASH,
+  };
+  return { ...manifest, manifestMac: computeManifestMac(manifest), events };
+}
+
+export interface AuditExportVerification {
+  valid: boolean;
+  reason: "manifest_mismatch" | AuditChainFailure["reason"] | null;
+  firstFailure: AuditChainFailure | null;
+}
+
+/**
+ * Verifies an export written by `purgeWorkspaceAuditEvents` (the parsed JSON
+ * file) with the same key, after its rows are gone from the database.
+ */
+export function verifyAuditExport(file: AuditExport): AuditExportVerification {
+  const head = file.events[file.events.length - 1];
+  if (
+    file.format !== AUDIT_EXPORT_FORMAT ||
+    !macEquals(file.manifestMac, computeManifestMac(file)) ||
+    file.events.length !== file.eventCount ||
+    (head?.sequenceNumber ?? 0) !== file.headSequenceNumber ||
+    (head?.entryHash ?? GENESIS_AUDIT_HASH) !== file.headHash
+  ) {
+    return { valid: false, reason: "manifest_mismatch", firstFailure: null };
+  }
+
+  let expectedPrevHash = GENESIS_AUDIT_HASH;
+  for (const [index, event] of file.events.entries()) {
+    // The workspace id is inside each MAC, so a row from another workspace
+    // fails here as an entry hash mismatch.
+    const failure = checkAuditChainRow(
+      {
+        ...event,
+        workspaceId: file.workspaceId,
+        createdAt: new Date(event.createdAt),
+      },
+      index + 1,
+      expectedPrevHash,
+    );
+    if (failure) {
+      return { valid: false, reason: failure.reason, firstFailure: failure };
+    }
+    expectedPrevHash = event.entryHash;
+  }
+  return { valid: true, reason: null, firstFailure: null };
+}
+
+export type AuditExportUploader = (path: string, body: string) => Promise<void>;
+
+async function uploadAuditExportToStorage(
+  path: string,
+  body: string,
+): Promise<void> {
+  const bytes = Buffer.from(body, "utf8");
+  const contentType = "application/json";
+  const { url } = await getUploadUrl({
+    path,
+    contentType,
+    contentLength: bytes.byteLength,
+  });
+  const res = await fetch(url, {
+    method: "PUT",
+    headers: {
+      "content-type": contentType,
+      "content-length": String(bytes.byteLength),
+    },
+    body: new Uint8Array(bytes),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) {
+    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+      code: "audit.export_failed",
+      message: `Failed to store the audit export (${res.status})`,
+    });
+  }
+}
+
+export interface PurgeWorkspaceAuditResult {
+  eventCount: number;
+  exportPath: string | null;
+}
+
+/**
+ * The retention path, and the only way audit rows are deleted. For a
+ * workspace that no longer exists: write every row plus a MAC'd manifest to
+ * object storage, then delete the rows. The delete runs only after the upload
+ * succeeded, under the transaction-local `wasil.audit_purge` flag that the
+ * append-only trigger accepts for DELETE (never for UPDATE). Deleting a
+ * workspace or a user leaves its audit rows in place; this purge is a
+ * separate, explicit step.
+ */
+export async function purgeWorkspaceAuditEvents(
+  workspaceId: string,
+  upload: AuditExportUploader = uploadAuditExportToStorage,
+): Promise<PurgeWorkspaceAuditResult> {
+  return db.transaction(async (tx) => {
+    await acquireWorkspaceAuditLock(tx, workspaceId);
+
+    const [liveWorkspace] = await tx
+      .select({ id: organization.id })
+      .from(organization)
+      .where(eq(organization.id, workspaceId))
+      .limit(1);
+    if (liveWorkspace) {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "audit.purge_workspace_exists",
+        message: "Audit rows are purged only after the workspace is deleted",
+      });
+    }
+
+    const events = await tx
+      .select()
+      .from(auditEvent)
+      .where(eq(auditEvent.workspaceId, workspaceId))
+      .orderBy(asc(auditEvent.sequenceNumber), asc(auditEvent.id));
+    if (events.length === 0) {
+      return { eventCount: 0, exportPath: null };
+    }
+
+    const file = buildAuditExport(workspaceId, events);
+    const stamp = file.exportedAt.replace(/[:.]/g, "-");
+    const exportPath = `audit-exports/${workspaceId}/${stamp}.json`;
+    await upload(exportPath, JSON.stringify(file));
+
+    await tx.execute(sql`SELECT set_config('wasil.audit_purge', 'on', true)`);
+    const deleted = await tx
+      .delete(auditEvent)
+      .where(eq(auditEvent.workspaceId, workspaceId))
+      .returning({ id: auditEvent.id });
+    if (deleted.length !== events.length) {
+      throw new Error(
+        "Audit purge deleted a different row count than exported",
+      );
+    }
+
+    return { eventCount: events.length, exportPath };
+  });
 }
 
 export async function listWorkspaceAuditEvents(
