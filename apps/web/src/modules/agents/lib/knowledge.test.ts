@@ -127,6 +127,18 @@ describe("nextPollDelay", () => {
     expect(delays).toEqual([3000, 5000, 8000, 15000, 30000, 30000, 30000]);
   });
 
+  it("keeps polling while a ready source is being read again", () => {
+    const refreshing = {
+      ...ready,
+      id: "r",
+      latestJob: { status: "queued" },
+    };
+    expect(nextPollDelay([refreshing], 0, NOW)).toBe(3000);
+    expect(processingKey([refreshing], NOW)).toBe("r");
+    const done = { ...refreshing, latestJob: { status: "failed" } };
+    expect(nextPollDelay([done], 0, NOW)).toBe(false);
+  });
+
   it("does not poll for a source stuck in processing", () => {
     const stuck = {
       status: "pending",

@@ -709,6 +709,23 @@ export async function processSourceIngestion(
       allEmbeddings.push(...batchOutput.embeddings);
     }
 
+    // The provider has charged for these embeddings whatever happens next
+    // (a storage refusal, a lost lease), so the spend is recorded now and
+    // later spend-cap checks see it.
+    if (isMeteredEmbedding(embeddingModelName, totalTokens)) {
+      await db.insert(aiCostEvent).values({
+        workspaceId,
+        agentId: source.agentId,
+        model: embeddingModelName,
+        promptTokens: totalTokens,
+        completionTokens: 0,
+        estimatedCostUsd: calculateEmbeddingCostUsd(
+          embeddingModelName,
+          totalTokens,
+        ).toFixed(6),
+      });
+    }
+
     const chunkRows = parsed.chunks.map((chunk, idx) => ({
       sourceId: source.id,
       workspaceId,
@@ -771,21 +788,6 @@ export async function processSourceIngestion(
           .update(ingestionJob)
           .set({ status: "completed", completedAt: new Date() })
           .where(eq(ingestionJob.id, input.jobId));
-      }
-
-      const embeddingCostUsd = calculateEmbeddingCostUsd(
-        embeddingModelName,
-        totalTokens,
-      );
-      if (isMeteredEmbedding(embeddingModelName, totalTokens)) {
-        await tx.insert(aiCostEvent).values({
-          workspaceId,
-          agentId: source.agentId,
-          model: embeddingModelName,
-          promptTokens: totalTokens,
-          completionTokens: 0,
-          estimatedCostUsd: embeddingCostUsd.toFixed(6),
-        });
       }
 
       return insertedCount;
