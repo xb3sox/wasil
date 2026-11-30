@@ -13,7 +13,8 @@ const APP_FAULT =
  * own network managers treat as "canceled":
  * - Chromium: `net::ERR_ABORTED`.
  * - Firefox: `NS_BINDING_ABORTED`.
- * - WebKit: any error text containing "cancelled".
+ * - WebKit: any error text containing "cancelled" (seen in CI: "Load
+ *   request cancelled").
  */
 export const isAbortFailure = (errorText: string) =>
   errorText === "net::ERR_ABORTED" ||
@@ -30,7 +31,7 @@ export const isAbortFailure = (errorText: string) =>
 const LOAD_FAILURE =
   /(?:Fetch API|XMLHttpRequest) cannot load|due to access control checks/i;
 
-/** Browser events arrive out of order; allow this much after a failure. */
+/** Browser events arrive out of order; allow this much around an event. */
 const NAVIGATION_SLACK_MS = 2_000;
 
 export interface RecordedError {
@@ -38,49 +39,65 @@ export interface RecordedError {
   readonly at: number;
 }
 
-export interface RecordedFailure {
+export interface RecordedRequest {
   readonly url: string;
   readonly frameId: string;
-  readonly errorText: string;
   readonly startedAt: number;
-  readonly failedAt: number;
+  /** "pending": neither `requestfinished` nor `requestfailed` arrived. */
+  outcome: "pending" | "finished" | "failed";
+  endedAt: number | null;
+  errorText: string;
 }
 
 export interface RecordedNavigation {
   readonly frameId: string;
   readonly at: number;
+  readonly url?: string;
 }
 
 const withoutScheme = (url: string) =>
   url.replace(/^[a-z][a-z0-9+.-]*:\/*/i, "");
 
 /**
- * A document navigation of the request's frame started while it was in
- * flight. Only document requests count: `framenavigated` also fires for
- * same-document (history API) changes, which cancel nothing.
+ * A document navigation of the request's frame started after the request
+ * and before it ended (or, while it never ended, before `until`). Only
+ * document requests count: `framenavigated` also fires for same-document
+ * (history API) changes, which cancel nothing.
  */
-const navigationInFlight = (
-  failure: RecordedFailure,
+const navigationDuring = (
+  request: RecordedRequest,
   navigations: readonly RecordedNavigation[],
+  until: number,
 ) =>
   navigations.some(
     (navigation) =>
-      navigation.frameId === failure.frameId &&
-      navigation.at >= failure.startedAt &&
-      navigation.at <= failure.failedAt + NAVIGATION_SLACK_MS,
+      navigation.frameId === request.frameId &&
+      navigation.at >= request.startedAt &&
+      navigation.at <= (request.endedAt ?? until) + NAVIGATION_SLACK_MS,
   );
 
-/** The request was cancelled by the browser because its frame navigated. */
+/**
+ * The browser cancelled the request because its frame navigated: it failed
+ * with a cancellation error text, or (WebKit drops some of these events)
+ * it never finished, while a navigation of its frame was starting.
+ */
 export const wasAbortedByNavigation = (
-  failure: RecordedFailure,
+  request: RecordedRequest,
   navigations: readonly RecordedNavigation[],
+  errorAt: number,
 ) =>
-  isAbortFailure(failure.errorText) && navigationInFlight(failure, navigations);
+  (request.outcome === "pending" ||
+    (request.outcome === "failed" && isAbortFailure(request.errorText))) &&
+  navigationDuring(request, navigations, errorAt);
 
-/** The failed requests whose URL a load-failure error names. */
-const failuresNamedBy = (text: string, failures: readonly RecordedFailure[]) =>
-  failures.filter((failure) => {
-    const target = withoutScheme(failure.url);
+/** A real failure: anything but a cancellation. */
+const failedForReal = (request: RecordedRequest) =>
+  request.outcome === "failed" && !isAbortFailure(request.errorText);
+
+/** The requests whose URL a load-failure error names. */
+const requestsNamedBy = (text: string, requests: readonly RecordedRequest[]) =>
+  requests.filter((request) => {
+    const target = withoutScheme(request.url);
     return (
       text.includes(`${target} due to`) ||
       text.includes(`${target}. `) ||
@@ -89,30 +106,38 @@ const failuresNamedBy = (text: string, failures: readonly RecordedFailure[]) =>
   });
 
 const describe = (
-  failures: readonly RecordedFailure[],
+  matches: readonly RecordedRequest[],
   navigations: readonly RecordedNavigation[],
+  errorAt: number,
 ) =>
-  failures.length === 0
-    ? "no matching failed request"
-    : failures
+  matches.length === 0
+    ? "no matching request"
+    : matches
         .map(
-          (failure) =>
-            `request failed: ${failure.errorText || "(no error text)"}; navigation in flight: ${
-              navigationInFlight(failure, navigations) ? "yes" : "no"
-            }`,
+          (request) =>
+            `${request.outcome}${request.errorText ? `: ${request.errorText}` : ""}; navigation in flight: ${
+              navigationDuring(request, navigations, errorAt) ? "yes" : "no"
+            }; DIAG started ${errorAt - request.startedAt}ms before error, navs after start at ${navigations
+              .filter(
+                (n) =>
+                  n.frameId === request.frameId && n.at >= request.startedAt,
+              )
+              .map((n) => `${n.at - errorAt}ms`)
+              .join(",")}`,
         )
         .join(" | ");
 
 /**
  * Splits recorded errors into those that fail the test and those that are a
  * side effect of the test's own navigation. A load-failure error is ignored
- * only when every request it names was cancelled by a navigation of that
- * request's frame; a CORS or credential failure, or an error with no
- * matching request, is reported with the request context.
+ * only when a request it names was cancelled by a navigation of that
+ * request's frame and none of them failed for another reason; a CORS or
+ * credential failure, or an error with no matching request, is reported
+ * with the request context.
  */
 export const classifyErrors = (
   errors: readonly RecordedError[],
-  failures: readonly RecordedFailure[],
+  requests: readonly RecordedRequest[],
   navigations: readonly RecordedNavigation[],
 ) => {
   const reported: string[] = [];
@@ -123,16 +148,13 @@ export const classifyErrors = (
       reported.push(error.text);
       continue;
     }
-    const matches = failuresNamedBy(error.text, failures);
-    const entry = `${error.text} [${describe(matches, navigations)}]`;
-    if (
-      matches.length > 0 &&
-      matches.every((failure) => wasAbortedByNavigation(failure, navigations))
-    ) {
-      ignored.push(entry);
-    } else {
-      reported.push(entry);
-    }
+    const matches = requestsNamedBy(error.text, requests);
+    const entry = `${error.text} [${describe(matches, navigations, error.at)}]`;
+    const explained =
+      matches.some((request) =>
+        wasAbortedByNavigation(request, navigations, error.at),
+      ) && !matches.some(failedForReal);
+    (explained ? ignored : reported).push(entry);
   }
 
   return { reported, ignored };
@@ -152,15 +174,15 @@ export interface PageHealth {
  * Collects page errors and React/app console errors (hydration mismatches
  * are logged as errors in development and thrown as page errors in
  * production) and counts full document loads of the main frame, so a reload
- * loop shows up as a count. Failed requests and navigations are recorded so
- * a request the browser cancelled because the test navigated away is not
+ * loop shows up as a count. Requests and navigations are recorded so a
+ * request the browser cancelled because the test navigated away is not
  * mistaken for an app fault.
  */
 export const watchPageHealth = (page: Page): PageHealth => {
   const recorded: RecordedError[] = [];
-  const failures: RecordedFailure[] = [];
+  const requests: RecordedRequest[] = [];
   const navigations: RecordedNavigation[] = [];
-  const started = new WeakMap<Request, number>();
+  const byRequest = new WeakMap<Request, RecordedRequest>();
   const frameIds = new WeakMap<Frame, string>();
   let frameCount = 0;
   let loads = 0;
@@ -197,30 +219,54 @@ export const watchPageHealth = (page: Page): PageHealth => {
   });
   page.on("request", (request) => {
     const now = Date.now();
-    started.set(request, now);
+    const entry: RecordedRequest = {
+      url: request.url(),
+      frameId: requestFrameId(request),
+      startedAt: now,
+      outcome: "pending",
+      endedAt: null,
+      errorText: "",
+    };
+    byRequest.set(request, entry);
+    requests.push(entry);
     if (request.isNavigationRequest()) {
-      navigations.push({ frameId: requestFrameId(request), at: now });
+      navigations.push({ frameId: entry.frameId, at: now, url: entry.url });
       if (request.frame() === page.mainFrame()) loads += 1;
     }
   });
+  page.on("requestfinished", (request) => {
+    const entry = byRequest.get(request);
+    if (entry) {
+      entry.outcome = "finished";
+      entry.endedAt = Date.now();
+    }
+  });
   page.on("requestfailed", (request) => {
-    const now = Date.now();
-    failures.push({
-      url: request.url(),
-      frameId: requestFrameId(request),
-      errorText: request.failure()?.errorText ?? "",
-      startedAt: started.get(request) ?? now,
-      failedAt: now,
-    });
+    const entry = byRequest.get(request);
+    if (entry) {
+      entry.outcome = "failed";
+      entry.endedAt = Date.now();
+      entry.errorText = request.failure()?.errorText ?? "";
+    }
   });
 
-  const classify = () => classifyErrors(recorded, failures, navigations);
+  const classify = () => classifyErrors(recorded, requests, navigations);
 
   return {
     get errors() {
       // TEMPORARY diagnostic (issue 191): surface ignored entries with context.
       const { reported, ignored } = classify();
-      return [...reported, ...ignored.map((entry) => `DIAG-ignored: ${entry}`)];
+      const all = [
+        ...reported,
+        ...ignored.map((entry) => `DIAG-ignored: ${entry}`),
+      ];
+      if (all.length > 0) {
+        const t0 = recorded[0]?.at ?? 0;
+        all.push(
+          `DIAG navigations: ${navigations.map((n) => `${n.frameId} ${n.url} @${n.at - t0}ms`).join(" ; ")} | errors @${recorded.map((e) => e.at - t0).join(",")}`,
+        );
+      }
+      return all;
     },
     get ignored() {
       return classify().ignored;

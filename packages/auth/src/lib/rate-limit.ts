@@ -4,6 +4,7 @@ import {
   withRateLimitTimeout,
 } from "@workspace/db/rate-limit";
 import { logger } from "@workspace/shared/logger";
+import { isLocalAppUrl } from "@workspace/shared/utils";
 
 import { env } from "../env";
 
@@ -76,17 +77,6 @@ export const authRateLimitStorage: AuthRateLimitStorage = {
 };
 
 type Rule = { window: number; max: number };
-
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/** True only for an app served from this machine (E2E, local builds). */
-export const isLocalAppUrl = (value: string | undefined) => {
-  try {
-    return !!value && LOCAL_HOSTS.has(new URL(value).hostname);
-  } catch {
-    return false;
-  }
-};
 
 /**
  * Applies the test-only AUTH_RATE_LIMIT_MULTIPLIER. It is ignored unless the

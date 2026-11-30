@@ -98,7 +98,22 @@ const matchesPattern = (url: string, pattern: string): boolean => {
     : url.startsWith(pattern);
 };
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * True only for an app served from this machine (E2E, local builds). Gates
+ * test-only relaxations so a stray setting cannot reach a real deployment.
+ */
+const isLocalAppUrl = (value: string | undefined) => {
+  try {
+    return !!value && LOCAL_HOSTS.has(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+};
+
 export {
+  isLocalAppUrl,
   matchesPattern,
   getOrigin,
   getProtocol,

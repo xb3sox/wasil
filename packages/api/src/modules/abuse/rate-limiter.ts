@@ -12,7 +12,7 @@ import {
   NodeEnv,
 } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
-import { HttpException } from "@workspace/shared/utils";
+import { HttpException, isLocalAppUrl } from "@workspace/shared/utils";
 
 import { env } from "../../env";
 
@@ -514,10 +514,43 @@ export function throwRateLimitExceeded(exceeded: RateLimitExceededInfo): never {
   });
 }
 
+export const GLOBAL_IP_LIMIT_PER_MINUTE = 300;
+
+/**
+ * Applies the test-only IP_RATE_LIMIT_MULTIPLIER to the global per-IP limit.
+ * It is ignored unless the app URL is local, so a stray value cannot relax a
+ * real deployment.
+ */
+export function scaleGlobalIpLimit(
+  limit: number,
+  multiplier: number,
+  appUrl: string | undefined,
+): number {
+  if (multiplier === 1) {
+    return limit;
+  }
+  if (!isLocalAppUrl(appUrl)) {
+    logger.warn(
+      "IP_RATE_LIMIT_MULTIPLIER is ignored: the app URL is not local",
+    );
+    return limit;
+  }
+  logger.warn(
+    `IP_RATE_LIMIT_MULTIPLIER=${multiplier}: global IP limit relaxed for local tests`,
+  );
+  return limit * multiplier;
+}
+
 export function createGlobalIpRateLimitMiddleware(
   options: { limit?: number; windowMs?: number } = {},
 ) {
-  const limit = options.limit ?? 300;
+  const limit =
+    options.limit ??
+    scaleGlobalIpLimit(
+      GLOBAL_IP_LIMIT_PER_MINUTE,
+      env.IP_RATE_LIMIT_MULTIPLIER,
+      env.URL,
+    );
   const windowMs = options.windowMs ?? 60_000;
 
   return createMiddleware(async (c, next) => {
