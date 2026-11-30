@@ -46,6 +46,11 @@ const CLAUSE_BREAKS = new Set(["،", "؛", ",", ";", ":"]);
 const endsAt = (breaks: Set<string>) => (ch: string, next?: string) =>
   breaks.has(ch) && (next === undefined || /\s/.test(next));
 
+function isHighSurrogate(text: string, index: number): boolean {
+  const code = text.charCodeAt(index);
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
 function lastBreak(
   text: string,
   maxChars: number,
@@ -60,24 +65,38 @@ function lastBreak(
 /**
  * Splits text longer than maxChars at the last sentence end that fits, else
  * the last clause break, else the last space, else a hard cut, so no chunk
- * can exceed the embedding input limit however the text is laid out.
+ * can exceed the embedding input limit however the text is laid out. Each
+ * next piece starts up to overlapChars back, at a word start.
  */
-export function splitOversized(text: string, maxChars: number): string[] {
+export function splitOversized(
+  text: string,
+  maxChars: number,
+  overlapChars = 0,
+): string[] {
+  const limit = Math.max(1, Math.floor(maxChars));
+  // Every cut is past limit / 2, so a smaller overlap always moves forward.
+  const overlap = Math.max(0, Math.min(overlapChars, Math.floor(limit / 2)));
   const pieces: string[] = [];
   let rest = text.trim();
-  while (rest.length > maxChars) {
-    let cut = lastBreak(rest, maxChars, endsAt(SENTENCE_BREAKS));
-    if (cut < 0) cut = lastBreak(rest, maxChars, endsAt(CLAUSE_BREAKS));
-    if (cut < 0) cut = lastBreak(rest, maxChars, (ch) => /\s/.test(ch));
+  while (rest.length > limit) {
+    let cut = lastBreak(rest, limit, endsAt(SENTENCE_BREAKS));
+    if (cut < 0) cut = lastBreak(rest, limit, endsAt(CLAUSE_BREAKS));
+    if (cut < 0) cut = lastBreak(rest, limit, (ch) => /\s/.test(ch));
     if (cut < 0) {
-      cut = maxChars;
+      cut = limit;
       // Never split a surrogate pair.
-      const code = rest.charCodeAt(cut - 1);
-      if (code >= 0xd800 && code <= 0xdbff && cut > 1) cut--;
+      if (isHighSurrogate(rest, cut - 1) && cut > 1) cut--;
     }
     const piece = rest.slice(0, cut).trim();
     if (piece) pieces.push(piece);
-    rest = rest.slice(cut).trim();
+    let next = cut;
+    if (overlap > 0 && cut > overlap) {
+      const from = cut - overlap;
+      const wordGap = rest.slice(from, cut).search(/\s/);
+      next = wordGap >= 0 ? from + wordGap : from;
+      if (isHighSurrogate(rest, next - 1)) next++;
+    }
+    rest = rest.slice(next).trim();
   }
   if (rest) pieces.push(rest);
   return pieces;
@@ -108,7 +127,7 @@ export function chunkPages(
     let bufferHeading = currentHeading;
 
     const flush = () => {
-      for (const piece of splitOversized(buffer, targetChars)) {
+      for (const piece of splitOversized(buffer, targetChars, overlapChars)) {
         const content = prefix ? `${prefix}${piece}` : piece;
         results.push({
           chunkIndex: chunkIndex++,

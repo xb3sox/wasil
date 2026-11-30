@@ -507,10 +507,13 @@ async function loadDocumentBuffer(input: ParseDocumentInput): Promise<Buffer> {
   throw new Error("Either fileBuffer or storageUrl is required");
 }
 
-const pdfWorkerResultSchema = z.object({
-  totalPages: z.number().int().nonnegative(),
-  pages: z.array(z.string()),
-});
+const pdfWorkerResultSchema = z.union([
+  z.object({
+    totalPages: z.number().int().nonnegative(),
+    pages: z.array(z.string()),
+  }),
+  z.object({ tooLarge: z.literal(true) }),
+]);
 
 /**
  * Parses a PDF in a worker thread that is terminated on timeout or abort, so
@@ -518,7 +521,12 @@ const pdfWorkerResultSchema = z.object({
  */
 export function parsePdfInWorker(
   buffer: Buffer,
-  options: { maxPages?: number; timeoutMs?: number; signal?: AbortSignal } = {},
+  options: {
+    maxPages?: number;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    maxTextBytes?: number;
+  } = {},
 ): Promise<{
   fullText: string;
   totalPages: number;
@@ -537,6 +545,7 @@ export function parsePdfInWorker(
         workerData: {
           data: new Uint8Array(buffer),
           maxPages: options.maxPages ?? null,
+          maxTextBytes: options.maxTextBytes ?? MAX_UNCOMPRESSED_TEXT_BYTES,
         },
         resourceLimits: { maxOldGenerationSizeMb: PDF_WORKER_MAX_HEAP_MB },
       },
@@ -564,6 +573,10 @@ export function parsePdfInWorker(
         const parsed = pdfWorkerResultSchema.safeParse(message);
         if (!parsed.success) {
           reject(new Error("PDF parser returned an invalid result"));
+          return;
+        }
+        if ("tooLarge" in parsed.data) {
+          reject(new ParserDecompressionBombError());
           return;
         }
         const pages = parsed.data.pages.map((text, idx) => ({

@@ -69,6 +69,24 @@ describe("splitOversized", () => {
     ]);
   });
 
+  it("overlaps consecutive pieces from a word start", () => {
+    const pieces = splitOversized("one two three. four five six. seven", 16, 6);
+    expect(pieces).toEqual([
+      "one two three.",
+      "three. four",
+      "four five six.",
+      "six. seven",
+    ]);
+    for (const piece of pieces) expect(piece.length).toBeLessThanOrEqual(16);
+  });
+
+  it("terminates on a zero or tiny target", () => {
+    expect(splitOversized("abc", 0)).toEqual(["a", "b", "c"]);
+    expect(
+      chunkPages([{ pageNumber: 1, text: "ab cd" }], { targetChars: 0 }),
+    ).toHaveLength(4);
+  });
+
   it("does not split a decimal number or a surrogate pair", () => {
     expect(splitOversized("Price 3.50 SAR today now", 12)).toEqual([
       "Price 3.50",

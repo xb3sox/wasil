@@ -20,7 +20,10 @@ import {
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
-import { ParserTimeoutError } from "../modules/core/contracts";
+import {
+  ParserDecompressionBombError,
+  ParserTimeoutError,
+} from "../modules/core/contracts";
 import { claimAndProcessNextJob } from "../modules/knowledge/indexer";
 import {
   createUnpdfDocumentParser,
@@ -88,6 +91,10 @@ describe("PDF parsing in a killable worker thread", () => {
     );
     expect(Date.now() - startedAt).toBeLessThan(5_000);
     expect(terminate).toHaveBeenCalledTimes(1);
+    // The thread actually stopped.
+    await expect(terminate.mock.results[0]?.value).resolves.toBeTypeOf(
+      "number",
+    );
   });
 
   it("terminates the thread when the attempt's abort signal fires", async () => {
@@ -97,6 +104,9 @@ describe("PDF parsing in a killable worker thread", () => {
     controller.abort();
     await expect(run).rejects.toBeInstanceOf(ParserTimeoutError);
     expect(terminate).toHaveBeenCalledTimes(1);
+    await expect(terminate.mock.results[0]?.value).resolves.toBeTypeOf(
+      "number",
+    );
 
     // An already-abandoned attempt never starts a thread.
     await expect(
@@ -104,6 +114,12 @@ describe("PDF parsing in a killable worker thread", () => {
     ).rejects.toBeInstanceOf(ParserTimeoutError);
     expect(terminate).toHaveBeenCalledTimes(1);
   });
+
+  it("stops a text bomb inside the thread", async () => {
+    await expect(
+      parsePdfInWorker(BIG_PDF, { maxTextBytes: 1_000 }),
+    ).rejects.toBeInstanceOf(ParserDecompressionBombError);
+  }, 30_000);
 
   it("rejects a corrupt PDF instead of hanging", async () => {
     await expect(
@@ -195,7 +211,7 @@ describe("ingestion deadline kills the PDF parse", () => {
 
     const outcome = await claimAndProcessNextJob(deps, {
       workspaceId: ORG_ID,
-      maxAttemptMs: 800,
+      maxAttemptMs: 1_000,
     });
     expect(outcome?.status).toBe("failed");
     expect(outcome?.errorMessage).toBe(
