@@ -62,6 +62,7 @@
   ],
   "globalPassThroughEnv": [
     "NODE_ENV",
+    "SECRETS_ENCRYPTION_KEY",
     "SKIP_ENV_VALIDATION",
     "npm_lifecycle_event",
     "OPENAI_API_KEY",
