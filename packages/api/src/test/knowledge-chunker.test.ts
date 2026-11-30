@@ -126,6 +126,12 @@ describe("splitOversized", () => {
     expect(
       splitOversized("Hi. Hello world. Next sentence continues.", 16)[0],
     ).toBe("Hi. Hello world.");
+    expect(
+      splitOversized(
+        `Hi. Hello world.${" ".repeat(25)}Next sentence continues.`,
+        16,
+      )[0],
+    ).toBe("Hi. Hello world.");
   });
 
   it("keeps a closing quote with its sentence", () => {

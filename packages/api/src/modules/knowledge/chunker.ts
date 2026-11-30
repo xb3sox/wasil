@@ -52,8 +52,12 @@ function isHighSurrogate(text: string, index: number): boolean {
 
 /** The end of the last whole sentence within text[0, maxChars), or -1. */
 function lastSentenceEnd(text: string, maxChars: number): number {
-  // Twice the window is enough context to tell where the sentence ends.
-  const window = text.slice(0, maxChars * 2);
+  // Twice the window, then past any spaces and into the next word: enough
+  // context to tell whether a sentence ends before that word.
+  let to = Math.min(text.length, maxChars * 2);
+  while (to < text.length && /\s/.test(text[to] ?? "")) to++;
+  while (to < text.length && !/\s/.test(text[to] ?? "")) to++;
+  const window = text.slice(0, to);
   let cut = -1;
   for (const { index, segment } of SENTENCES.segment(window)) {
     // A segment carries its trailing spaces; the piece is trimmed of them.
