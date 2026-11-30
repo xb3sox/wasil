@@ -1057,9 +1057,6 @@ describe("tenant isolation", () => {
           WHERE w.attrelid = c.conrelid AND w.attname = 'workspace_id' AND NOT w.attisdropped
         )
     `);
-    // Known gap (follow-up): the WhatsApp send job has no conversation
-    // column to qualify its message link with.
-    const knownGaps = new Set(["whatsapp_send_job.message_id"]);
     const fks = [...rows];
     const unqualified: string[] = [];
     for (const fk of fks) {
@@ -1076,7 +1073,7 @@ describe("tenant isolation", () => {
           other.cols.includes(qualifier),
       );
       const name = `${fk.tbl}.${col}`;
-      if (!covered && !knownGaps.has(name)) unqualified.push(name);
+      if (!covered) unqualified.push(name);
     }
     expect(unqualified).toEqual([]);
     expect(fks.length).toBeGreaterThan(10);
