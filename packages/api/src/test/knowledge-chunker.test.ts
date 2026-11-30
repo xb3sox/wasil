@@ -75,15 +75,41 @@ describe("splitOversized", () => {
     ).toEqual(["Done.", "This sentence", "continues past the", "limit."]);
   });
 
-  it("overlaps consecutive pieces only from a word start", () => {
-    const pieces = splitOversized("one two three. four five six. seven", 16, 6);
-    // "three." has no word start inside the 6-char window: no overlap.
-    expect(pieces).toEqual(["one two three.", "four five six.", "six. seven"]);
-    // The overlap is never cut off again as a piece of its own.
+  it("repeats the end of each piece, from a word start, as a prefix only", () => {
+    const pieces = splitOversized(
+      "aaaa bbbb ccc. dd. eeee ffff gggg hhhh iiii",
+      20,
+      6,
+    );
+    expect(pieces).toEqual([
+      "aaaa bbbb",
+      "bbbb ccc. dd.",
+      "dd. eeee ffff",
+      "ffff gggg hhhh",
+      "hhhh iiii",
+    ]);
+    for (const piece of pieces) expect(piece.length).toBeLessThanOrEqual(20);
+    // A break inside the overlap is never cut again: "?" still ends a piece.
     expect(
-      splitOversized("aaaa bbbb ccc. dd. eeee ffff gggg hhhh iiii", 20, 6),
-    ).toEqual(["aaaa bbbb ccc. dd.", "dd. eeee ffff gggg", "gggg hhhh iiii"]);
-    for (const piece of pieces) expect(piece.length).toBeLessThanOrEqual(16);
+      splitOversized("aaaa bbbbbbbb   dd. ? eeee ffff gggg hhhh", 20, 6),
+    ).toContain("dd. ?");
+    // No overlap rather than half a word.
+    expect(splitOversized("abcdefghijklmnopqrstuvwxyz", 20, 6)).toEqual([
+      "abcdefghijklm",
+      "nopqrstuvwxyz",
+    ]);
+  });
+
+  it("never emits the overlap between paragraphs as a chunk of its own", () => {
+    const chunks = chunkPages(
+      [{ pageNumber: 1, text: "aaaa bbbb ccc. dd.\n\nabcdefghijklmnopqrstuv" }],
+      { targetChars: 20, overlapChars: 6 },
+    );
+    expect(chunks.map((c) => c.content)).toEqual([
+      "aaaa bbbb ccc. dd.",
+      "dd.\n\nabcdefghijklm",
+      "nopqrstuv",
+    ]);
   });
 
   it("terminates on a zero or tiny target", () => {

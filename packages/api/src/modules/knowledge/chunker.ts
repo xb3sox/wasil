@@ -65,49 +65,70 @@ function lastBreak(
 }
 
 /**
- * Splits text longer than maxChars at the last sentence end that fits, else
- * the last clause break, else the last space, else a hard cut, so no chunk
- * can exceed the embedding input limit however the text is laid out. Each
- * next piece starts up to overlapChars back, at a word start.
+ * Cuts text into pieces of at most maxChars: at the last sentence end that
+ * fits, else the last clause break or space past half the window (so a long
+ * sentence is not cut into tiny pieces), else a hard cut.
  */
-export function splitOversized(
-  text: string,
-  maxChars: number,
-  overlapChars = 0,
-): string[] {
-  const limit = Math.max(1, Math.floor(maxChars));
-  const overlap = Math.max(0, Math.min(overlapChars, Math.floor(limit / 2)));
-  // A clause or word break only counts past half the window, so a long
-  // sentence is not cut into tiny pieces.
-  const half = Math.floor(limit / 2);
+function cutPieces(text: string, maxChars: number): string[] {
+  const half = Math.floor(maxChars / 2);
   const pieces: string[] = [];
   let rest = text.trim();
-  // Length of the overlap carried into rest: a break inside it was already
-  // used, and cutting there again would repeat the overlap as its own piece.
-  let carried = 0;
-  while (rest.length > limit) {
-    const wordFrom = Math.max(half, carried);
-    let cut = lastBreak(rest, limit, carried, endsAt(SENTENCE_BREAKS));
-    if (cut < 0) cut = lastBreak(rest, limit, wordFrom, endsAt(CLAUSE_BREAKS));
-    if (cut < 0) cut = lastBreak(rest, limit, wordFrom, (ch) => /\s/.test(ch));
+  while (rest.length > maxChars) {
+    let cut = lastBreak(rest, maxChars, 0, endsAt(SENTENCE_BREAKS));
+    if (cut < 0) cut = lastBreak(rest, maxChars, half, endsAt(CLAUSE_BREAKS));
+    if (cut < 0) cut = lastBreak(rest, maxChars, half, (ch) => /\s/.test(ch));
     if (cut < 0) {
-      cut = limit;
+      cut = maxChars;
       // Never split a surrogate pair.
       if (isHighSurrogate(rest, cut - 1) && cut > 1) cut--;
     }
     const piece = rest.slice(0, cut).trim();
     if (piece) pieces.push(piece);
-    let next = cut;
-    if (overlap > 0 && cut > overlap) {
-      const from = cut - overlap;
-      // Only from a word start: no overlap rather than half a word.
-      const wordGap = rest.slice(from, cut).search(/\s/);
-      if (wordGap >= 0) next = from + wordGap;
-    }
-    carried = cut - next;
-    rest = rest.slice(next).trim();
+    rest = rest.slice(cut).trim();
   }
   if (rest) pieces.push(rest);
+  return pieces;
+}
+
+/** The end of text, shorter than maxChars, from a word start ("" if none). */
+function overlapTail(text: string, maxChars: number): string {
+  if (maxChars <= 0) return "";
+  if (text.length < maxChars) return text;
+  const window = text.slice(-maxChars);
+  const wordGap = window.search(/\s/);
+  return wordGap < 0 ? "" : window.slice(wordGap).trim();
+}
+
+/**
+ * Splits text into pieces of at most maxChars so no chunk can exceed the
+ * embedding input limit, however the text is laid out. `lead` (the overlap
+ * from the previous chunk) goes in front of the first piece, and each next
+ * piece repeats the end of the one before. Overlap is only ever a prefix: it
+ * never takes part in choosing a cut, so it never becomes a piece itself.
+ */
+export function splitOversized(
+  text: string,
+  maxChars: number,
+  overlapChars = 0,
+  lead = "",
+): string[] {
+  const limit = Math.max(1, Math.floor(maxChars));
+  const body = text.trim();
+  if (!body) return [];
+  const whole = lead ? `${lead}\n\n${body}` : body;
+  if (whole.length <= limit) return [whole];
+
+  // Room for a prefix (shorter than `room`) and its separator (2 at most).
+  const room = Math.max(0, Math.min(overlapChars, Math.floor(limit / 2) - 2));
+  const pieces: string[] = [];
+  let prefix = overlapTail(lead, room);
+  let separator = "\n\n";
+  const budget = room > 0 ? limit - room - 1 : limit;
+  for (const part of cutPieces(body, budget)) {
+    pieces.push(prefix ? `${prefix}${separator}${part}` : part);
+    prefix = overlapTail(part, room);
+    separator = " ";
+  }
   return pieces;
 }
 
@@ -132,11 +153,14 @@ export function chunkPages(
       .map((p) => p.trim())
       .filter(Boolean);
 
-    let buffer = "";
+    // The overlap from the previous chunk, kept apart from the new text.
+    let lead = "";
+    let body = "";
     let bufferHeading = currentHeading;
 
     const flush = () => {
-      for (const piece of splitOversized(buffer, targetChars, overlapChars)) {
+      const pieces = splitOversized(body, targetChars, overlapChars, lead);
+      for (const piece of pieces) {
         const content = prefix ? `${prefix}${piece}` : piece;
         results.push({
           chunkIndex: chunkIndex++,
@@ -154,13 +178,14 @@ export function chunkPages(
         currentHeading = foundHeading;
       }
 
-      if (buffer.length + para.length + 2 > targetChars && buffer.length > 0) {
+      const buffer = lead ? `${lead}\n\n${body}` : body;
+      if (buffer.length + para.length + 2 > targetChars && body.length > 0) {
         flush();
-        const tail = buffer.slice(Math.max(0, buffer.length - overlapChars));
-        buffer = tail ? `${tail}\n\n${para}` : para;
+        lead = buffer.slice(Math.max(0, buffer.length - overlapChars));
+        body = para;
         bufferHeading = currentHeading;
       } else {
-        buffer = buffer ? `${buffer}\n\n${para}` : para;
+        body = body ? `${body}\n\n${para}` : para;
         bufferHeading ??= currentHeading;
       }
     }
