@@ -202,6 +202,15 @@ test.describe("mobile (375px)", () => {
       await trigger.click();
       const sheet = page.getByRole("dialog");
       await expect(sheet.getByRole("link", { name: "Inbox" })).toBeVisible();
+      // The sheet moves focus inside once it has opened; a Tab before that
+      // moves on from the trigger in the header (flaky in Safari CI).
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Boolean(document.activeElement?.closest('[role="dialog"]')),
+          ),
+        )
+        .toBe(true);
 
       // Tabbing cycles inside the sheet and never reaches the page behind it.
       for (let i = 0; i < 14; i++) {
