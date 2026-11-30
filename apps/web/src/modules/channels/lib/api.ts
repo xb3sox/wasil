@@ -41,6 +41,8 @@ const queries = {
   stuckSends: (organizationId: string) =>
     queryOptions({
       queryKey: [KEY, organizationId, "stuck-sends"],
+      // Keeps an open panel current (new failures, sweeps); paused when hidden.
+      refetchInterval: 60_000,
       queryFn: () =>
         unwrap(
           api.organizations[":id"].whatsapp["stuck-sends"].$get({

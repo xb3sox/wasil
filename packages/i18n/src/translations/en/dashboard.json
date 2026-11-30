@@ -1317,9 +1317,9 @@
       "noDelete": "Connections cannot be deleted yet. Disable one to stop it."
     },
     "stuck": {
-      "title": "Messages that did not go out",
+      "title": "Failed or stuck WhatsApp sends",
       "description": "WhatsApp replies from the last 7 days that failed or are still waiting. Send one again only when it is safe.",
-      "listLabel": "WhatsApp messages that did not go out",
+      "listLabel": "Failed or stuck WhatsApp sends",
       "empty": "No failed or stuck WhatsApp replies right now. Replies from the last couple of minutes are not checked yet.",
       "loadError": "Unable to load stuck WhatsApp messages.",
       "via": "via",
