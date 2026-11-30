@@ -6,6 +6,7 @@ import { getBillingSummaryResponseSchema } from "@workspace/api/schema";
 import { handle } from "@workspace/api/utils";
 import { Icons } from "@workspace/ui-web/icons";
 import { SidebarInset, SidebarProvider } from "@workspace/ui-web/sidebar";
+import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { api } from "~/lib/api/server";
@@ -73,18 +74,34 @@ export default async function DashboardLayout({
   return (
     <SidebarProvider defaultOpen={defaultOpen}>
       <SkipLink />
-      <Suspense fallback={<DashboardSidebarSkeleton />}>
-        <AuthenticatedSidebar />
+      <Suspense fallback={<WorkspaceSkeleton />}>
+        <UserWorkspace>{children}</UserWorkspace>
       </Suspense>
-      <SidebarInset id="main" tabIndex={-1} className="outline-none">
-        <DashboardActionBar menu={menu} />
-        <DashboardInset>{children}</DashboardInset>
-      </SidebarInset>
     </SidebarProvider>
   );
 }
 
-async function AuthenticatedSidebar() {
+function WorkspaceSkeleton() {
+  return (
+    <>
+      <DashboardSidebarSkeleton />
+      <SidebarInset id="main" tabIndex={-1} className="outline-none">
+        <div className="h-14 border-b" />
+        <DashboardInset>
+          <Skeleton className="h-96 w-full" />
+        </DashboardInset>
+      </SidebarInset>
+    </>
+  );
+}
+
+/**
+ * The sidebar and the page stream as one Suspense boundary so they hydrate
+ * together. As separate boundaries the page could hydrate first and open a
+ * modal (which marks the rest of the page aria-hidden) or navigate before
+ * the sidebar hydrated, and the sidebar no longer matched the server HTML.
+ */
+async function UserWorkspace({ children }: { children: React.ReactNode }) {
   const session = await getSession();
 
   if (!session?.user) {
@@ -94,6 +111,9 @@ async function AuthenticatedSidebar() {
   const { user } = session;
 
   const queryClient = getQueryClient();
+  // Awaited on purpose: a streamed (pending) summary can resolve before the
+  // client hydrates, so the account switcher would render the plan where the
+  // server rendered its skeleton.
   await queryClient.query({
     ...billing.queries.summary.get(user.id),
     queryFn: () =>
@@ -109,6 +129,10 @@ async function AuthenticatedSidebar() {
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
       <DashboardSidebar user={user} menu={menu} />
+      <SidebarInset id="main" tabIndex={-1} className="outline-none">
+        <DashboardActionBar menu={menu} />
+        <DashboardInset>{children}</DashboardInset>
+      </SidebarInset>
     </HydrationBoundary>
   );
 }

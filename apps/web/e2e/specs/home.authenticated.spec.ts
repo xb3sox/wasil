@@ -22,7 +22,10 @@ test("a fresh workspace Home shows the setup steps, then tracks the agent", asyn
     data: { name: `E2E Home ${runId}`, slug },
     headers: { origin },
   });
-  expect(created.ok()).toBe(true);
+  expect(
+    created.ok(),
+    `create organization: ${created.status()} ${await created.text()}`,
+  ).toBe(true);
   const { id } = (await created.json()) as { id: string };
   const routes = pathsConfig.dashboard.organization(slug);
 
@@ -91,7 +94,10 @@ test.describe("mobile (375px), Arabic", () => {
       data: { name: `E2E Home AR ${runId}`, slug },
       headers: { origin },
     });
-    expect(created.ok()).toBe(true);
+    expect(
+      created.ok(),
+      `create organization: ${created.status()} ${await created.text()}`,
+    ).toBe(true);
     const { id } = (await created.json()) as { id: string };
     try {
       const agent = await page.request.post(`/api/organizations/${id}/agents`, {
@@ -114,7 +120,12 @@ test.describe("mobile (375px), Arabic", () => {
       await expect(
         page.getByRole("heading", { name: "المحادثات يوميًا" }),
       ).toBeVisible();
-      await expect(page.getByText(/إجمالي المحادثات 6/)).toBeVisible();
+      // Scoped to the page region: while the streamed Home segment is being
+      // revealed, its not-yet-moved copy can still sit in a hidden node at the
+      // end of <body> (strict-mode violation in Chrome CI run 46354290004).
+      await expect(
+        page.getByRole("main").getByText(/إجمالي المحادثات 6/),
+      ).toBeVisible();
       // The lazy chart mounts on the client; in Arabic time runs right to
       // left, so the oldest day's tick sits to the right of today's.
       await expect(page.locator(".recharts-wrapper")).toBeVisible();

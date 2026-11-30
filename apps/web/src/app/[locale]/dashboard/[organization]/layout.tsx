@@ -42,42 +42,26 @@ export default async function DashboardLayout({
   return (
     <SidebarProvider defaultOpen={defaultOpen}>
       <SkipLink />
-      <Suspense fallback={<DashboardSidebarSkeleton />}>
-        <AuthenticatedOrgSidebar params={params} />
+      <Suspense fallback={<WorkspaceSkeleton />}>
+        <OrganizationWorkspace params={params}>
+          {children}
+        </OrganizationWorkspace>
       </Suspense>
-      <SidebarInset id="main" tabIndex={-1} className="outline-none">
-        <Suspense fallback={<div className="h-14 border-b" />}>
-          <AuthenticatedOrgActionBar params={params} />
-        </Suspense>
-        <DashboardInset>
-          <Suspense fallback={<Skeleton className="h-96 w-full" />}>
-            <OrganizationScope params={params}>{children}</OrganizationScope>
-          </Suspense>
-        </DashboardInset>
-      </SidebarInset>
     </SidebarProvider>
   );
 }
 
-/**
- * Hands the server-resolved organization to client components (see
- * useActiveOrganization) so SSR and hydration agree before the client query
- * cache has it. Same lookup as the sidebar's getWorkspace.
- */
-async function OrganizationScope({
-  params,
-  children,
-}: {
-  params: Promise<{ organization: string }>;
-  children: React.ReactNode;
-}) {
-  const organizationSlug = (await params).organization;
-  const activeOrganization = await getOrganization({ slug: organizationSlug });
-
+function WorkspaceSkeleton() {
   return (
-    <ActiveOrganizationProvider organization={activeOrganization}>
-      {children}
-    </ActiveOrganizationProvider>
+    <>
+      <DashboardSidebarSkeleton />
+      <SidebarInset id="main" tabIndex={-1} className="outline-none">
+        <div className="h-14 border-b" />
+        <DashboardInset>
+          <Skeleton className="h-96 w-full" />
+        </DashboardInset>
+      </SidebarInset>
+    </>
   );
 }
 
@@ -109,10 +93,22 @@ async function getWorkspace(params: Promise<{ organization: string }>) {
   return { user, activeOrganization, organizationSlug, items };
 }
 
-async function AuthenticatedOrgSidebar({
+/**
+ * The sidebar, action bar and page stream as one Suspense boundary, so they
+ * hydrate together and the page (a nested boundary) never hydrates before
+ * the sidebar. As separate boundaries the page could hydrate and navigate
+ * first; React then hydrated the sidebar and breadcrumbs under the new
+ * pathname, which no longer matched the server HTML (React #418).
+ *
+ * The page also gets the server-resolved organization (see
+ * useActiveOrganization) and the seeded query cache.
+ */
+async function OrganizationWorkspace({
   params,
+  children,
 }: {
   params: Promise<{ organization: string }>;
+  children: React.ReactNode;
 }) {
   const { user, activeOrganization, organizationSlug, items } =
     await getWorkspace(params);
@@ -126,6 +122,9 @@ async function AuthenticatedOrgSidebar({
     organization.queries.get({ id: activeOrganization.id }).queryKey,
     activeOrganization,
   );
+  // Awaited on purpose: a streamed (pending) summary can resolve before the
+  // client hydrates, so the account switcher would render the plan where the
+  // server rendered its skeleton.
   await queryClient.query({
     ...billing.queries.summary.get(activeOrganization.id),
     queryFn: () =>
@@ -154,23 +153,22 @@ async function AuthenticatedOrgSidebar({
         menu={items}
         organization={activeOrganization}
       />
+      <SidebarInset id="main" tabIndex={-1} className="outline-none">
+        <DashboardActionBar
+          menu={items}
+          organization={{
+            id: activeOrganization.id,
+            slug: activeOrganization.slug,
+          }}
+        />
+        <DashboardInset>
+          <ActiveOrganizationProvider organization={activeOrganization}>
+            <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+              {children}
+            </Suspense>
+          </ActiveOrganizationProvider>
+        </DashboardInset>
+      </SidebarInset>
     </HydrationBoundary>
-  );
-}
-
-async function AuthenticatedOrgActionBar({
-  params,
-}: {
-  params: Promise<{ organization: string }>;
-}) {
-  const { items, activeOrganization } = await getWorkspace(params);
-  return (
-    <DashboardActionBar
-      menu={items}
-      organization={{
-        id: activeOrganization.id,
-        slug: activeOrganization.slug,
-      }}
-    />
   );
 }
