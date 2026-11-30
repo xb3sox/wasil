@@ -323,8 +323,9 @@ export function appointmentFromVisitor(
  * configured `branding.language`, else the request locale, else the
  * platform default locale.
  *
- * The same function decides the streamed text (directive stream transform)
- * and the stored text (`executeGroundedChatTurn`), so they never differ.
+ * The directive stream transform calls it once per generation; the gateway
+ * reports what was streamed and `executeGroundedChatTurn` stores exactly
+ * that, so stream and storage never differ.
  */
 export function createBlankReplyResolver(context: {
   acknowledgements: DirectiveAcknowledgements;

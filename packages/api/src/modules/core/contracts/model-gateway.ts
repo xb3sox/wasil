@@ -32,8 +32,8 @@ export interface GenerationMetrics {
 export interface StreamGenerationInput extends StreamGenerationInputBase {
   abortSignal?: AbortSignal;
   /**
-   * Chat turns: given the raw model text at the end of a text part, returns
-   * the text to show instead when nothing readable is left after directives
+   * Chat turns: given the raw model text at the end of the generation's
+   * step, returns the text to show instead when nothing readable was left after directives
    * are stripped (null keeps the reply as is). Whatever is streamed is
    * reported back as `visibleText`, which the caller stores.
    */
