@@ -10,6 +10,8 @@ import { watchPageHealth } from "../helpers/page-health";
 const viewports = [
   { width: 390, height: 844 },
   { width: 1280, height: 800 },
+  // Short and wide: the card and the chat panel share the side column.
+  { width: 1024, height: 500 },
 ] as const;
 
 const copy = {
@@ -82,6 +84,7 @@ for (const locale of ["ar", "en"] as const) {
       // below lg there is no side panel.
       const vignette = page.getByTestId("auth-chat-vignette");
       if (viewport.width >= 1024) {
+        await vignette.scrollIntoViewIfNeeded();
         await expect(vignette).toBeVisible();
         expect(await intersects(card, vignette)).toBe(false);
       } else {

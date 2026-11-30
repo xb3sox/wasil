@@ -8,8 +8,6 @@ import { watchPageHealth } from "../helpers/page-health";
 
 /** Sign-in fields in Arabic: inline errors and left-to-right codes (#92). */
 
-const arabic = /[؀-ۿ]/;
-
 test.beforeEach(async ({ page }) => {
   await installConsentBannerHandler(page);
 });
@@ -18,20 +16,25 @@ test("ar: a field error is shown inline, in Arabic, and tied to its input", asyn
   page,
 }) => {
   const health = watchPageHealth(page);
+  const signInRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/auth/sign-in/")) {
+      signInRequests.push(request.url());
+    }
+  });
   await page.goto(localized(pathsConfig.auth.login, "ar"));
 
   const email = page.locator("#password-login-email");
   await email.fill("not-an-email");
+  await page.locator("#password-login-password").fill("placeholder-only");
   await page.locator("#password-login-form button[type='submit']").click();
 
-  await expect(email).toHaveAttribute("aria-invalid", "true");
-  await expect(email).toHaveAttribute(
-    "aria-describedby",
-    "password-login-email-error",
-  );
+  // The inline (localized) error, not the browser's own validation bubble.
   const error = page.locator("#password-login-email-error");
-  await expect(error).toBeVisible();
-  await expect(error).toHaveText(arabic);
+  await expect(error).toHaveText("بريد إلكتروني غير مقبول");
+  await expect(email).toHaveAttribute("aria-invalid", "true");
+  await expect(email).toHaveAccessibleDescription("بريد إلكتروني غير مقبول");
+  expect(signInRequests).toEqual([]);
 
   expect(health.errors).toEqual([]);
 });

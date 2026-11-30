@@ -12,21 +12,23 @@ import { MockFrame, SourceChip } from "~/modules/marketing/home/primitives";
 /**
  * Product proof beside the sign-in form (lg+ only): one static exchange from
  * the landing demo, with sample data and the same "illustrative" caption.
- * Decorative next to the form, so it is hidden from assistive tech and holds
- * nothing focusable.
+ * Readable by assistive tech (named by the frame and its caption) and holds
+ * nothing focusable, so Tab goes straight to the form.
  */
 export const AuthChatVignette = async () => {
   const { t } = await getTranslation({ ns: "marketing" });
 
   return (
     <figure
-      aria-hidden
       data-testid="auth-chat-vignette"
       className="flex w-full max-w-md flex-col gap-3"
     >
       <MockFrame label={t("landing.demo.label")}>
         <div className="flex items-center gap-3 border-b px-4 py-3">
-          <span className="bg-primary text-primary-foreground flex size-9 shrink-0 items-center justify-center rounded-full">
+          <span
+            aria-hidden
+            className="bg-primary text-primary-foreground flex size-9 shrink-0 items-center justify-center rounded-full"
+          >
             <Icons.MessageCircle className="size-4.5" />
           </span>
           <div className="min-w-0 flex-1">
@@ -45,6 +47,9 @@ export const AuthChatVignette = async () => {
         <div className="flex flex-col gap-4 px-4 py-5">
           <Message align="end">
             <MessageContent>
+              <MessageHeader className="sr-only">
+                {t("landing.demo.customer")}
+              </MessageHeader>
               <Bubble variant="secondary" align="end">
                 <BubbleContent className="text-sm">
                   <p dir="auto">{t("landing.demo.q1")}</p>
@@ -55,7 +60,7 @@ export const AuthChatVignette = async () => {
           <Message align="start">
             <MessageContent className="gap-2">
               <MessageHeader className="gap-1.5 px-1">
-                <Icons.Bot className="size-3.5" />
+                <Icons.Bot aria-hidden className="size-3.5" />
                 <span>{t("landing.demo.aiChip")}</span>
               </MessageHeader>
               <Bubble variant="muted" className="max-w-[88%]">
@@ -73,7 +78,7 @@ export const AuthChatVignette = async () => {
         </div>
       </MockFrame>
       <figcaption className="text-muted-foreground flex items-center justify-center gap-1.5 text-center text-xs">
-        <Icons.Info className="size-3.5 shrink-0" />
+        <Icons.Info aria-hidden className="size-3.5 shrink-0" />
         {t("landing.demo.caption")}
       </figcaption>
     </figure>
