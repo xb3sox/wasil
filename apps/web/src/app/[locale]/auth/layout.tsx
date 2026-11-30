@@ -20,7 +20,7 @@ export default async function AuthLayout({
   return (
     <main
       className="grid w-full flex-1 lg:grid-cols-2"
-      data-consent-banner="top"
+      data-consent-placement="auth"
     >
       <section className="flex h-full flex-col items-center justify-center p-6 lg:p-10">
         <header className="text-navy -mt-1 mb-auto flex self-start justify-self-start">
