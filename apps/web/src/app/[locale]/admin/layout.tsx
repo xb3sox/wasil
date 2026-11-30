@@ -7,10 +7,12 @@ import { SidebarInset, SidebarProvider } from "@workspace/ui-web/sidebar";
 
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
+import { getSidebarDefaultOpen } from "~/lib/sidebar";
 import { DashboardActionBar } from "~/modules/common/layout/dashboard/action-bar";
 import { DashboardInset } from "~/modules/common/layout/dashboard/inset";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
 import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
+import { SkipLink } from "~/modules/common/skip-link";
 import { TurboLink } from "~/modules/common/turbo-link";
 
 const menu = [
@@ -44,17 +46,20 @@ const menu = [
   },
 ];
 
-export default function AdminLayout({
+export default async function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const defaultOpen = await getSidebarDefaultOpen();
+
   return (
-    <SidebarProvider>
+    <SidebarProvider defaultOpen={defaultOpen}>
+      <SkipLink />
       <Suspense fallback={<DashboardSidebarSkeleton />}>
         <AuthenticatedAdminSidebar />
       </Suspense>
-      <SidebarInset>
+      <SidebarInset id="main" tabIndex={-1} className="outline-none">
         <DashboardActionBar menu={menu} />
         <DashboardInset>{children}</DashboardInset>
       </SidebarInset>

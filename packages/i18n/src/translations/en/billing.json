@@ -15,6 +15,15 @@
       "title": "Your plan",
       "description": "Below are the details of your current plan."
     },
+    "notEnabled": {
+      "title": "Billing is not enabled yet",
+      "description": "Paid plans are not available in this workspace yet, so there is nothing to subscribe to or pay for. Your workspace works within these limits.",
+      "limitsTitle": "Current limits",
+      "agents": "Up to {{count}} agents",
+      "messages": "Up to {{count}} agent replies per month",
+      "sources": "Up to {{count}} knowledge sources per agent",
+      "storage": "Up to {{count}} MB of storage"
+    },
     "information": {
       "title": "Billing information",
       "description": "Visit the link below to manage your billing details. There, you can update your payment method, cancel your subscription, download invoices, and more.",

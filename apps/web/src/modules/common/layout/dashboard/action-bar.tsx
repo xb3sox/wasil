@@ -11,12 +11,11 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@workspace/ui-web/breadcrumb";
-import { buttonVariants } from "@workspace/ui-web/button";
-import { Icons } from "@workspace/ui-web/icons";
 import { SidebarTrigger } from "@workspace/ui-web/sidebar";
 
 import { TurboLink } from "~/modules/common/turbo-link";
 
+import { CommandPalette } from "./palette/command-palette";
 import { useMenu } from "./sidebar/use-menu";
 
 import type { Item, Menu } from "./sidebar/types";
@@ -52,7 +51,13 @@ const findActivePath = (
   return null;
 };
 
-export const DashboardActionBar = ({ menu }: { menu: Menu }) => {
+export const DashboardActionBar = ({
+  menu,
+  organization,
+}: {
+  menu: Menu;
+  organization?: { id: string; slug: string };
+}) => {
   const { t, i18n } = useTranslation("common");
   const { isActive } = useMenu(menu);
 
@@ -62,8 +67,8 @@ export const DashboardActionBar = ({ menu }: { menu: Menu }) => {
 
   return (
     <header className="bg-background sticky top-(--banner-height,0px) z-10 flex h-14 w-full shrink-0 items-center justify-between gap-2 border-b px-4 transition-[width,height] ease-linear md:px-6 lg:px-7">
-      <SidebarTrigger className="md:-ms-1" />
-      <div className="absolute left-1/2 -translate-x-1/2">
+      <SidebarTrigger className="max-md:size-11 md:-ms-1 pointer-coarse:size-11" />
+      <div className="absolute left-1/2 max-w-[calc(100%-9rem)] -translate-x-1/2 overflow-hidden lg:max-w-[calc(100%-26rem)]">
         {breadcrumbs ? (
           <Breadcrumb>
             <BreadcrumbList>
@@ -102,18 +107,7 @@ export const DashboardActionBar = ({ menu }: { menu: Menu }) => {
         ) : null}
       </div>
 
-      <a
-        href="https://discord.gg/KjpK2uk3JP"
-        rel="noopener noreferrer"
-        target="_blank"
-        className={buttonVariants({
-          variant: "ghost",
-          size: "icon",
-          className: "text-muted-foreground",
-        })}
-      >
-        <Icons.Discord className="size-4.5" />
-      </a>
+      <CommandPalette menu={menu} organization={organization} />
     </header>
   );
 };

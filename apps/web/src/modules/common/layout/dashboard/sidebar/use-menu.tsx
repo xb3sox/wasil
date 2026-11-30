@@ -67,7 +67,7 @@ export const useMenu = (menu: Menu) => {
     next: string | null;
   }>({
     previous: parentHrefForPath ?? ROOT_MENU_HREF,
-    next: itemForPath?.href ?? null,
+    next: itemForPath?.menu ? itemForPath.href : null,
   });
   const [currentHref, setCurrentHref] = useState(hrefFromPath);
   const [prevPathname, setPrevPathname] = useState(normalizedPathname);
@@ -76,7 +76,7 @@ export const useMenu = (menu: Menu) => {
     setPrevPathname(normalizedPathname);
     setHistory({
       previous: parentHrefForPath ?? ROOT_MENU_HREF,
-      next: itemForPath?.href ?? null,
+      next: itemForPath?.menu ? itemForPath.href : null,
     });
     setCurrentHref(hrefFromPath);
   }
