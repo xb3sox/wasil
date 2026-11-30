@@ -65,6 +65,38 @@ const storageOrigins = (env: Env) => {
     : [endpoint];
 };
 
+/** posthog-js's region detection, anchored to the hostname. */
+const POSTHOG_REGIONS = [
+  ["us", /^(?:app|us|us-assets)(?:\.i)?\.posthog\.com$/],
+  ["eu", /^(?:eu|eu-assets)(?:\.i)?\.posthog\.com$/],
+] as const;
+
+/**
+ * Origins posthog-js talks to (see its `RequestRouter`). PostHog Cloud
+ * ingests on `<region>.i.posthog.com` and serves the remote config from
+ * `<region>-assets.i.posthog.com`; any other host (a reverse proxy,
+ * self-hosted) serves both itself. Nothing when PostHog is off (no key).
+ * Only fetches need allowing: the client disables external script loading.
+ */
+const posthogOrigins = (env: Env) => {
+  if (!isSet(env.NEXT_PUBLIC_POSTHOG_KEY)) return [];
+  const host = origin(
+    env.NEXT_PUBLIC_POSTHOG_HOST?.trim() || "https://us.i.posthog.com",
+  );
+  if (!host) return [];
+  const url = new URL(host);
+  const region =
+    url.protocol === "https:"
+      ? POSTHOG_REGIONS.find(([, pattern]) => pattern.test(url.hostname))?.[0]
+      : undefined;
+  return region
+    ? [
+        `https://${region}.i.posthog.com`,
+        `https://${region}-assets.i.posthog.com`,
+      ]
+    : [host];
+};
+
 const unique = (values: (string | null | false | undefined)[]) => [
   ...new Set(values.filter((value): value is string => !!value)),
 ];
@@ -100,8 +132,7 @@ export const buildCsp = ({ nonce, isDev, embeddable, env }: CspOptions) => {
 
   const connect = unique([
     ...storage,
-    isSet(env.NEXT_PUBLIC_POSTHOG_KEY) &&
-      origin(env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com"),
+    ...posthogOrigins(env),
     origin(env.NEXT_PUBLIC_SENTRY_DSN),
     origin(env.NEXT_PUBLIC_C15T_BACKEND_URL),
     oneTap && GOOGLE_GSI,

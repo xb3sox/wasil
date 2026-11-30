@@ -1,8 +1,14 @@
+import { dehydrate, HydrationBoundary } from "@tanstack/react-query";
 import { redirect } from "next/navigation";
 
+import { handle } from "@workspace/api/utils";
+
 import { pathsConfig } from "~/config/paths";
+import { api } from "~/lib/api/server";
 import { getSession } from "~/lib/auth/server";
 import { getMetadata } from "~/lib/metadata";
+import { getQueryClient } from "~/lib/query/server";
+import { organization } from "~/modules/organization/lib/api";
 import { DeleteAccount } from "~/modules/user/settings/general/delete-account";
 import { EditAvatar } from "~/modules/user/settings/general/edit-avatar";
 import { EditName } from "~/modules/user/settings/general/edit-name";
@@ -22,12 +28,22 @@ export default async function SettingsPage() {
 
   const { user } = session;
 
+  // The delete card renders its final state (blockers, enabled button) in
+  // the server HTML instead of a disabled placeholder that changes after
+  // hydration. The billing summary it also reads comes from the layout.
+  const queryClient = getQueryClient();
+  await queryClient.query({
+    ...organization.queries.getBlockingAccountDeletion(user.id),
+    queryFn: () =>
+      handle(api.organizations["blocking-account-deletion"].$get)({}),
+  });
+
   return (
-    <>
+    <HydrationBoundary state={dehydrate(queryClient)}>
       <EditAvatar user={user} />
       <EditName user={user} />
       <LanguageSwitcher />
       <DeleteAccount user={user} />
-    </>
+    </HydrationBoundary>
   );
 }
