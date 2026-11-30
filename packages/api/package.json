@@ -13,6 +13,7 @@
     "./lib/*": "./src/lib/*.ts",
     "./worker": "./src/modules/knowledge/indexer.ts",
     "./whatsapp-outbox": "./src/modules/whatsapp/outbox.ts",
+    "./appointment-email-outbox": "./src/modules/appointments/notice-email.ts",
     "./billing-reconcile": "./src/modules/billing/reconcile.ts"
   },
   "scripts": {
