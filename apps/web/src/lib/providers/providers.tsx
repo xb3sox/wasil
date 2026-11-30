@@ -25,7 +25,8 @@ interface ProvidersProps {
 
 export const Providers = async ({ children, locale }: ProvidersProps) => {
   const resources = await loadLocaleResources(locale);
-  // Set by src/proxy.ts; next-themes stamps it on its inline theme script.
+  // Set by src/proxy.ts; next-themes stamps it on its inline theme script and
+  // script-based analytics providers on their <script> tag.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   return (
@@ -38,7 +39,7 @@ export const Providers = async ({ children, locale }: ProvidersProps) => {
         >
           <QueryClientProvider>
             <NuqsAdapter>
-              <AnalyticsProvider>
+              <AnalyticsProvider nonce={nonce}>
                 <MonitoringProvider>
                   <FlagsProvider>
                     <ThemeProvider nonce={nonce}>

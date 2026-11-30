@@ -102,7 +102,7 @@ export default defineConfig({
           STRIPE_WEBHOOK_SECRET: "whsec_ci_not_a_real_secret",
         },
         reuseExistingServer: !isCI,
-        url: `${baseURL}/api/status`,
+        url: `${baseURL}/api/health`,
         timeout: 300_000,
       },
 });

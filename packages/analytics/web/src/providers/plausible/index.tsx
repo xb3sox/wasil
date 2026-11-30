@@ -48,13 +48,14 @@ const getStoredIdentity = () => {
 };
 
 export const strategy = {
-  Provider: ({ children, enabled = true }) => {
+  Provider: ({ children, enabled = true, nonce }) => {
     return (
       <>
         {children}
         {enabled ? (
           <script
             defer
+            nonce={nonce}
             data-domain={env.NEXT_PUBLIC_PLAUSIBLE_DOMAIN}
             src={`${env.NEXT_PUBLIC_PLAUSIBLE_HOST}/js/script.js`}
           />

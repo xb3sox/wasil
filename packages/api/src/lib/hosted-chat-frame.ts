@@ -1,0 +1,124 @@
+import { and, eq } from "@workspace/db";
+import { agent, allowedDomain, organization } from "@workspace/db/schema";
+import { createDatabase } from "@workspace/db/server";
+
+/**
+ * The agent a hosted chat page renders and its allowed domains, for the
+ * page's `frame-ancestors`. Called from the Next.js proxy, so it imports only the
+ * database (not the Hono app) and uses its own small pool: the proxy bundle
+ * does not share module state with the route handlers.
+ *
+ * The agent is resolved exactly as the page's API calls resolve it
+ * (`/api/widget/by-workspace/...` and `/api/widget/by-slug/...`): active
+ * agents only, and a bare slug shared by several active agents resolves to
+ * nothing. Every failure resolves to no agent and no domains, which the
+ * caller turns into "only the app may frame this page". Nothing is cached,
+ * so a removed domain stops framing on the next request.
+ */
+
+const LOOKUP_TIMEOUT_MS = 2_000;
+
+const POOL_SIZE = 5;
+/** Lookups admitted at once, counting ones whose caller already timed out. */
+const MAX_IN_FLIGHT = 20;
+
+let pool: ReturnType<typeof createDatabase> | undefined;
+// Bounded so a slow database cannot pile up work behind timed-out lookups:
+// connects and statements give up on their own shortly after the caller has,
+// and at most MAX_IN_FLIGHT lookups ever wait for the pool.
+const database = () =>
+  (pool ??= createDatabase(undefined, {
+    max: POOL_SIZE,
+    connect_timeout: 2,
+    connection: { statement_timeout: LOOKUP_TIMEOUT_MS },
+  }));
+
+/**
+ * Runs `task` only while fewer than `limit` admitted tasks are unsettled;
+ * otherwise answers `fallback` at once. A task frees its slot when it
+ * settles, not when its caller stops waiting.
+ */
+export const createAdmission = (limit: number) => {
+  let inFlight = 0;
+  return async <T>(task: () => Promise<T>, fallback: T): Promise<T> => {
+    if (inFlight >= limit) return fallback;
+    inFlight += 1;
+    try {
+      return await task();
+    } finally {
+      inFlight -= 1;
+    }
+  };
+};
+
+const admit = createAdmission(MAX_IN_FLIGHT);
+
+export interface HostedChatFrame {
+  readonly agentId: string | null;
+  readonly domains: string[];
+}
+
+const NO_FRAME: HostedChatFrame = { agentId: null, domains: [] };
+
+interface HostedChatTarget {
+  readonly agentSlug: string;
+  readonly workspaceSlug?: string;
+}
+
+const resolveAgentId = async ({
+  agentSlug,
+  workspaceSlug,
+}: HostedChatTarget) => {
+  const db = database();
+  if (workspaceSlug !== undefined) {
+    const [match] = await db
+      .select({ id: agent.id })
+      .from(agent)
+      .innerJoin(organization, eq(organization.id, agent.workspaceId))
+      .where(
+        and(
+          eq(organization.slug, workspaceSlug),
+          eq(agent.slug, agentSlug),
+          eq(agent.status, "active"),
+        ),
+      )
+      .limit(1);
+    return match?.id ?? null;
+  }
+
+  const matches = await db
+    .select({ id: agent.id })
+    .from(agent)
+    .where(and(eq(agent.slug, agentSlug), eq(agent.status, "active")))
+    .limit(2);
+  // Ambiguous: the page shows an error and no tenant's domains are used.
+  return matches.length === 1 ? (matches[0]?.id ?? null) : null;
+};
+
+const lookup = async (target: HostedChatTarget): Promise<HostedChatFrame> => {
+  const agentId = await resolveAgentId(target);
+  if (!agentId) return NO_FRAME;
+  const rows = await database()
+    .select({ domain: allowedDomain.domain })
+    .from(allowedDomain)
+    .where(eq(allowedDomain.agentId, agentId));
+  return { agentId, domains: rows.map((row) => row.domain) };
+};
+
+export const getHostedChatFrame = async (
+  target: HostedChatTarget,
+): Promise<HostedChatFrame> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      admit(() => lookup(target), NO_FRAME),
+      new Promise<HostedChatFrame>((resolve) => {
+        timer = setTimeout(() => resolve(NO_FRAME), LOOKUP_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    return NO_FRAME;
+  } finally {
+    clearTimeout(timer);
+  }
+};

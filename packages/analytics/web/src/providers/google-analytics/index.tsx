@@ -14,13 +14,14 @@ function gtag(...args: unknown[]) {
 }
 
 export const strategy = {
-  Provider: ({ children, enabled = true }) => {
+  Provider: ({ children, enabled = true, nonce }) => {
     return (
       <>
         {children}
         {enabled ? (
           <script
             async
+            nonce={nonce}
             src={`https://www.googletagmanager.com/gtag/js?id=${env.NEXT_PUBLIC_GOOGLE_ANALYTICS_MEASUREMENT_ID}`}
             onLoad={() => {
               if (typeof window === "undefined") {

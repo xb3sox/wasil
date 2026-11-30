@@ -94,4 +94,4 @@ CHATWOOT_WEBHOOK_SECRET="<secret>"
    docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d
    ```
 3. **Health Check Verification:**
-   Verify endpoint `/api/status` returns HTTP 200 with all subsystems healthy.
+   Verify `/api/health` returns HTTP 200. Signed in as a global admin, `/api/status` returns the metrics and database health as JSON.

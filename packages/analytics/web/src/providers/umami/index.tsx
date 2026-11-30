@@ -15,13 +15,14 @@ declare global {
 }
 
 export const strategy = {
-  Provider: ({ children, enabled = true }) => {
+  Provider: ({ children, enabled = true, nonce }) => {
     return (
       <>
         {children}
         {enabled ? (
           <script
             async
+            nonce={nonce}
             src={`${env.NEXT_PUBLIC_UMAMI_HOST}/script.js`}
             data-website-id={env.NEXT_PUBLIC_UMAMI_WEBSITE_ID}
           ></script>

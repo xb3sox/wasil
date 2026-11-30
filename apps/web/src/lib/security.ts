@@ -11,12 +11,94 @@ type Env = Record<string, string | undefined>;
  * frame. The unprefixed form is included because it redirects to the
  * prefixed one inside the same frame.
  */
+const matchHostedChatPath = (pathname: string, locales: readonly string[]) => {
+  const match = /^(?:\/([^/]+))?\/chat\/([^/]+)(?:\/([^/]+))?\/?$/.exec(
+    pathname,
+  );
+  return match && (match[1] === undefined || locales.includes(match[1]))
+    ? match
+    : null;
+};
+
 export const isEmbeddablePath = (
   pathname: string,
   locales: readonly string[],
-) => {
-  const match = /^(?:\/([^/]+))?\/chat\/[^/]+(?:\/[^/]+)?\/?$/.exec(pathname);
-  return !!match && (match[1] === undefined || locales.includes(match[1]));
+) => !!matchHostedChatPath(pathname, locales);
+
+export interface HostedChatTarget {
+  readonly agentSlug: string;
+  /** Set for `/chat/[workspace]/[agent]`; absent for `/chat/[slug]`. */
+  readonly workspaceSlug?: string;
+}
+
+const decodeSegment = (segment: string) => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The agent a hosted chat path renders, as the page reads its params.
+ * `null` when the path is not hosted chat or a segment does not decode.
+ */
+export const hostedChatTarget = (
+  pathname: string,
+  locales: readonly string[],
+): HostedChatTarget | null => {
+  const match = matchHostedChatPath(pathname, locales);
+  if (!match?.[2]) return null;
+  const first = decodeSegment(match[2]);
+  if (first === null) return null;
+  if (match[3] === undefined) return { agentSlug: first };
+  const second = decodeSegment(match[3]);
+  return second === null ? null : { agentSlug: second, workspaceSlug: first };
+};
+
+/**
+ * Forwarded request header naming the agent whose allowed domains a hosted
+ * chat page's `frame-ancestors` lists; the page shows no other agent.
+ */
+export const HOSTED_CHAT_AGENT_HEADER = "x-hosted-chat-agent";
+
+/** Longest `frame-ancestors` source list sent before falling back to 'self'. */
+const FRAME_ANCESTORS_BUDGET = 4_096;
+
+/**
+ * Same shape the dashboard accepts for an agent's allowed domain
+ * (`addAllowedDomainSchema` in packages/api agents router). Rows are checked
+ * again here because each one is written into a response header: anything
+ * else (a space, `;`, a scheme) is dropped rather than emitted.
+ */
+const ALLOWED_DOMAIN =
+  /^(localhost(:[0-9]{1,5})?|(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?)$/;
+
+/**
+ * `frame-ancestors` sources for a hosted chat page: the app itself plus the
+ * agent's allowed domains. Without domains, or with more than the header
+ * budget holds, only the app may frame it (fail closed). Like the widget's
+ * origin check, an entry covers both http and https (a scheme-less source
+ * would drop http parents on the https site), and `*.example.com` covers the
+ * apex too, which CSP wildcards do not, so the apex is listed as well.
+ */
+export const hostedChatFrameAncestors = (domains: readonly string[]) => {
+  const sources = unique([
+    "'self'",
+    ...domains.flatMap((raw) => {
+      const domain = raw.trim().toLowerCase();
+      if (!ALLOWED_DOMAIN.test(domain)) return [];
+      const hosts = domain.startsWith("*.")
+        ? [domain, domain.slice(2)]
+        : [domain];
+      return hosts.flatMap((host) => [`https://${host}`, `http://${host}`]);
+    }),
+  ]);
+  // An oversized header could get the whole page rejected by a proxy or
+  // browser; only the app may frame it then.
+  return sources.join(" ").length > FRAME_ANCESTORS_BUDGET
+    ? ["'self'"]
+    : sources;
 };
 
 /**
@@ -119,12 +201,15 @@ const servedOverHttp = (env: Env) =>
 interface CspOptions {
   readonly nonce: string;
   readonly isDev: boolean;
-  /** Hosted chat: any site may frame it. Everything else: nobody. */
-  readonly embeddable: boolean;
+  /**
+   * Hosted chat: who may frame it (see `hostedChatFrameAncestors`).
+   * Everything else (undefined): nobody.
+   */
+  readonly frameAncestors?: readonly string[];
   readonly env: Env;
 }
 
-export const buildCsp = ({ nonce, isDev, embeddable, env }: CspOptions) => {
+export const buildCsp = ({ nonce, isDev, frameAncestors, env }: CspOptions) => {
   const oneTap = isGoogleOneTapEnabled(env);
   const storage = storageOrigins(env);
 
@@ -168,9 +253,9 @@ export const buildCsp = ({ nonce, isDev, embeddable, env }: CspOptions) => {
     ["object-src", "'none'"],
     ["base-uri", "'self'"],
     ["form-action", "'self'"],
-    // The allowed-domains list lives per agent in the database; the proxy
-    // does not query it, so the hosted chat page is framable by any site.
-    ["frame-ancestors", embeddable ? "*" : "'none'"],
+    frameAncestors?.length
+      ? ["frame-ancestors", ...frameAncestors]
+      : ["frame-ancestors", "'none'"],
     ...(isDev || servedOverHttp(env)
       ? []
       : [["upgrade-insecure-requests"] as [string]]),
