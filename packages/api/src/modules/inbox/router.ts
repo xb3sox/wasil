@@ -26,7 +26,9 @@ import {
   createLabel,
   deleteCannedResponse,
   deleteLabel,
+  exportConversation,
   getConversation,
+  getQueueCounts,
   listConversationMessages,
   listCannedResponses,
   listConversations,
@@ -119,6 +121,12 @@ const updateCannedSchema = createCannedSchema
     message: "Nothing to update",
   });
 
+const exportQuerySchema = z.object({
+  format: z.enum(["json", "csv"]).default("json"),
+  /** Internal notes are staff-only and left out unless asked for. */
+  notes: z.stringbool().default(false),
+});
+
 const listNotificationsQuerySchema = z.object({
   unread: z.stringbool().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -162,6 +170,30 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
           userId: c.var.user.id,
         }),
       );
+    },
+  )
+  .get("/counts", member(), async (c) =>
+    c.json({
+      counts: await getQueueCounts(c.req.param("id") ?? "", c.var.user.id),
+    }),
+  )
+  .get(
+    `${conversationPath}/export`,
+    member(),
+    validate("query", exportQuerySchema),
+    async (c) => {
+      const { format, notes } = c.req.valid("query");
+      const file = await exportConversation(
+        actorOf(c),
+        c.req.param("conversationId"),
+        { format, includeNotes: notes },
+      );
+      return c.body(file.body, 200, {
+        "content-type": file.contentType,
+        "content-disposition": `attachment; filename="${file.filename}"`,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      });
     },
   )
   .get(conversationPath, member(), async (c) =>
@@ -424,6 +456,7 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
       return c.json({
         notifications: await listNotifications({
           workspaceId: c.req.param("id") ?? "",
+          userId: c.var.user.id,
           unreadOnly: unread,
           limit,
         }),

@@ -89,6 +89,13 @@ test("primary nav lists the owner's destinations in order, with no dead links", 
       "Channels",
       "Settings",
     ]);
+    // Empty inbox: no queue badge, and the link reads just "Inbox".
+    await expect(
+      page.locator('[data-slot="sidebar"] [data-sidebar="menu"] a', {
+        hasText: "Inbox",
+      }),
+    ).toHaveAccessibleName("Inbox");
+    await expect(page.locator('[data-slot="inbox-nav-badge"]')).toHaveCount(0);
     // Help, theme and language moved to the user menu.
     await expect(page.getByRole("link", { name: "Support" })).toHaveCount(0);
     await expectHealthy(page, health);

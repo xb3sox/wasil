@@ -24,6 +24,8 @@ import { toNavRole } from "~/modules/common/layout/dashboard/nav/config";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
 import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
 import { SkipLink } from "~/modules/common/skip-link";
+import { InboxNavBadge } from "~/modules/inbox/components/nav-badge";
+import { inbox } from "~/modules/inbox/lib/api";
 import { ActiveOrganizationProvider } from "~/modules/organization/hooks/active-organization-context";
 import { organization } from "~/modules/organization/lib/api";
 
@@ -100,12 +102,10 @@ async function getWorkspace(params: Promise<{ organization: string }>) {
     organizationId: activeOrganization.id,
     userId: user.id,
   });
-  const items = buildOrganizationMenu({
-    slug: organizationSlug,
-    role: toNavRole(member?.role),
-  });
+  const role = toNavRole(member?.role);
+  const items = buildOrganizationMenu({ slug: organizationSlug, role });
 
-  return { user, activeOrganization, organizationSlug, items };
+  return { user, activeOrganization, organizationSlug, role, items };
 }
 
 async function AuthenticatedOrgSidebar({
@@ -113,8 +113,13 @@ async function AuthenticatedOrgSidebar({
 }: {
   params: Promise<{ organization: string }>;
 }) {
-  const { user, activeOrganization, organizationSlug, items } =
+  const { user, activeOrganization, organizationSlug, role } =
     await getWorkspace(params);
+  const items = buildOrganizationMenu({
+    slug: organizationSlug,
+    role,
+    badges: { inbox: <InboxNavBadge organizationId={activeOrganization.id} /> },
+  });
 
   const queryClient = getQueryClient();
   queryClient.setQueryData(
@@ -134,6 +139,17 @@ async function AuthenticatedOrgSidebar({
         query: { referenceId: activeOrganization.id },
       }),
   });
+  // First paint of the Inbox badge; on failure the client query fetches it.
+  const counts = await api.organizations[":id"].inbox.counts
+    .$get({ param: { id: activeOrganization.id } })
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null);
+  if (counts) {
+    queryClient.setQueryData(
+      inbox.queries.counts(activeOrganization.id).queryKey,
+      counts,
+    );
+  }
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>

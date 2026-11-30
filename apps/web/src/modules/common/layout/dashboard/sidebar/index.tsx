@@ -157,6 +157,7 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
                               >
                                 {item.icon}
                                 <span>{title}</span>
+                                {item.badge}
                                 {item.menu && (
                                   <Icons.ChevronRight
                                     aria-hidden

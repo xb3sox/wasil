@@ -59,6 +59,8 @@
   },
   "home": "Home",
   "inbox": "Inbox",
+  "inboxWaiting_one": ", {{formatted}} waiting",
+  "inboxWaiting_other": ", {{formatted}} waiting",
   "agents": "Agents",
   "ai": "AI",
   "settings": "Settings",

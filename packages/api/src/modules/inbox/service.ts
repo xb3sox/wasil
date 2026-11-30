@@ -24,6 +24,7 @@ import {
   member,
   message,
   notification,
+  notificationRead,
   user,
   whatsappSendJob,
 } from "@workspace/db/schema";
@@ -44,6 +45,7 @@ import {
 } from "../whatsapp/outbox";
 import { findTemplate, renderTemplateBody } from "../whatsapp/templates";
 import { getWhatsAppThreadState } from "../whatsapp/window";
+import { toExportCsv, toExportJson } from "./export-format";
 
 import type { AuditTx } from "../audit/service";
 import type { HandoffEvent } from "../escalation/handoff";
@@ -384,6 +386,127 @@ export async function listConversations(input: ListConversationsInput) {
 }
 
 /**
+ * Queue counts for the inbox views and the dashboard nav badge, in one
+ * aggregate over the workspace's open conversations (the
+ * `(workspace_id, status, ...)` index), with the same scope as the list:
+ * `open` is every status except closed, playground threads are excluded.
+ * `unread` counts open conversations with unread visitor messages.
+ */
+export async function getQueueCounts(workspaceId: string, userId: string) {
+  const [row] = await db
+    .select({
+      open: sql<number>`count(*)::int`,
+      waiting: sql<number>`(count(*) filter (where ${conversation.status} = 'waiting'))::int`,
+      mine: sql<number>`(count(*) filter (where ${conversation.assignedUserId} = ${userId}))::int`,
+      unassigned: sql<number>`(count(*) filter (where ${conversation.assignedUserId} is null))::int`,
+      unread: sql<number>`(count(*) filter (where ${conversation.unreadCount} > 0))::int`,
+    })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        ne(conversation.status, "closed"),
+        ne(conversation.channel, "playground"),
+      ),
+    );
+  return {
+    open: row?.open ?? 0,
+    waiting: row?.waiting ?? 0,
+    mine: row?.mine ?? 0,
+    unassigned: row?.unassigned ?? 0,
+    unread: row?.unread ?? 0,
+  };
+}
+
+export type InboxQueueCounts = Awaited<ReturnType<typeof getQueueCounts>>;
+
+/** Larger threads are refused rather than built in memory without bound. */
+export const EXPORT_MAX_MESSAGES = 5000;
+
+export type ExportFormat = "json" | "csv";
+
+/**
+ * Exports one conversation's transcript for staff. Internal notes are left
+ * out unless `includeNotes` is set, and then every row says whether it is an
+ * internal note. Tenant-scoped like every inbox read, size-bounded and
+ * audited (`conversation.export`).
+ */
+export async function exportConversation(
+  actor: InboxActor,
+  conversationId: string,
+  options: { format: ExportFormat; includeNotes: boolean },
+) {
+  const rows = await summaryQuery(actor.workspaceId)
+    .where(
+      and(
+        eq(conversation.id, conversationId),
+        eq(conversation.workspaceId, actor.workspaceId),
+      ),
+    )
+    .limit(1);
+  const summary = rows[0];
+  if (!summary) throw notFound();
+
+  const messages = await db
+    .select({
+      id: message.id,
+      createdAt: message.createdAt,
+      senderType: message.senderType,
+      content: message.content,
+      deliveryStatus: message.deliveryStatus,
+    })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        options.includeNotes ? undefined : ne(message.senderType, "note"),
+      ),
+    )
+    .orderBy(asc(message.createdAt), asc(message.id))
+    .limit(EXPORT_MAX_MESSAGES + 1);
+  if (messages.length > EXPORT_MAX_MESSAGES) {
+    throw new HttpException(HttpStatusCode.PAYLOAD_TOO_LARGE, {
+      code: "inbox.export_too_large",
+      message: `Conversations with more than ${EXPORT_MAX_MESSAGES} messages cannot be exported yet`,
+    });
+  }
+
+  const data = {
+    exportedAt: new Date(),
+    includesInternalNotes: options.includeNotes,
+    conversation: {
+      id: summary.id,
+      channel: summary.channel,
+      status: summary.status,
+      agentName: summary.agentName,
+      title: summary.title,
+      createdAt: summary.createdAt,
+      contact: summary.contact?.id
+        ? {
+            name: summary.contact.name,
+            email: summary.contact.email,
+            phone: summary.contact.phone,
+          }
+        : null,
+    },
+    messages,
+  };
+  await audit(actor, "conversation.export", conversationId, {
+    format: options.format,
+    includeNotes: options.includeNotes,
+    messageCount: messages.length,
+  });
+  return {
+    filename: `conversation-${conversationId}.${options.format}`,
+    contentType:
+      options.format === "csv"
+        ? "text/csv; charset=utf-8"
+        : "application/json; charset=utf-8",
+    body: options.format === "csv" ? toExportCsv(data) : toExportJson(data),
+  };
+}
+
+/**
  * One conversation for the thread view. WhatsApp threads also carry the 24h
  * window and opt-out state, so the composer can offer a template instead of
  * a free-form reply Meta would refuse.
@@ -428,10 +551,11 @@ function policyConflict(code: WhatsAppPolicyCode): HttpException {
 
 /**
  * `lock: "no key update"` serialises inbox writers but, unlike FOR UPDATE,
- * does not block the KEY SHARE lock a concurrent message insert (e.g. the
- * Chatwoot webhook, which holds the audit lock first) needs for its foreign
- * key, so the two cannot deadlock. `lock: "key share"` only keeps the row
- * from being deleted until a child row (note, label link) is written.
+ * does not block the KEY SHARE lock a concurrent message insert needs for its
+ * foreign key. Every writer takes the conversation row before the workspace
+ * audit lock (the Chatwoot webhook included, issue #160), so they cannot
+ * deadlock. `lock: "key share"` only keeps the row from being deleted until a
+ * child row (note, label link) is written.
  */
 async function assertConversation(
   executor: AuditTx | typeof db,
@@ -1210,37 +1334,12 @@ const cannedColumns = {
   updatedAt: cannedResponse.updatedAt,
 };
 
-/**
- * The table has no unique index on (workspace, title), so the check runs
- * under a per-workspace transaction lock to stay race-free.
- */
-async function assertCannedTitleFree(
-  tx: AuditTx,
-  workspaceId: string,
-  title: string,
-  exceptId?: string,
-) {
-  const lockKey = `canned_response:${workspaceId}`;
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
-  );
-  const [clash] = await tx
-    .select({ id: cannedResponse.id })
-    .from(cannedResponse)
-    .where(
-      and(
-        eq(cannedResponse.workspaceId, workspaceId),
-        eq(cannedResponse.title, title),
-        exceptId ? ne(cannedResponse.id, exceptId) : undefined,
-      ),
-    )
-    .limit(1);
-  if (clash) {
-    throw new HttpException(HttpStatusCode.CONFLICT, {
-      code: "canned_response.title_conflict",
-      message: "A canned response with this title already exists",
-    });
-  }
+/** Titles are unique per workspace (`canned_response_workspace_title_idx`). */
+function cannedTitleConflict(): HttpException {
+  return new HttpException(HttpStatusCode.CONFLICT, {
+    code: "canned_response.title_conflict",
+    message: "A canned response with this title already exists",
+  });
 }
 
 export function listCannedResponses(workspaceId: string) {
@@ -1256,12 +1355,12 @@ export function createCannedResponse(
   input: { title: string; body: string },
 ) {
   return db.transaction(async (tx) => {
-    await assertCannedTitleFree(tx, actor.workspaceId, input.title);
     const [created] = await tx
       .insert(cannedResponse)
       .values({ workspaceId: actor.workspaceId, ...input })
+      .onConflictDoNothing()
       .returning(cannedColumns);
-    if (!created) throw new Error("Failed to create canned response");
+    if (!created) throw cannedTitleConflict();
     await audit(
       actor,
       "canned_response.create",
@@ -1273,31 +1372,26 @@ export function createCannedResponse(
   });
 }
 
-export function updateCannedResponse(
+export async function updateCannedResponse(
+  actor: InboxActor,
+  cannedResponseId: string,
+  patch: { title?: string; body?: string },
+) {
+  try {
+    return await updateCannedResponseRow(actor, cannedResponseId, patch);
+  } catch (error) {
+    if (isUniqueViolation(error)) throw cannedTitleConflict();
+    throw error;
+  }
+}
+
+function updateCannedResponseRow(
   actor: InboxActor,
   cannedResponseId: string,
   patch: { title?: string; body?: string },
 ) {
   return db.transaction(async (tx) => {
-    const [target] = await tx
-      .select({ id: cannedResponse.id })
-      .from(cannedResponse)
-      .where(
-        and(
-          eq(cannedResponse.id, cannedResponseId),
-          eq(cannedResponse.workspaceId, actor.workspaceId),
-        ),
-      )
-      .limit(1);
-    if (!target) throw notFound("Canned response");
-    if (patch.title !== undefined) {
-      await assertCannedTitleFree(
-        tx,
-        actor.workspaceId,
-        patch.title,
-        cannedResponseId,
-      );
-    }
+    // A foreign or missing id matches no row: 404, never a title clash.
     const [updated] = await tx
       .update(cannedResponse)
       .set(patch)
@@ -1346,12 +1440,13 @@ export function deleteCannedResponse(
 }
 
 // ---------------------------------------------------------------------------
-// Notifications. The schema keeps one read state per workspace (no user
-// column), so "read" is shared by the workspace's staff.
+// Notifications. Read state is per user (`notification_read`, issue #160); a
+// row with the legacy workspace-wide `read_at` stays read for everyone.
 // ---------------------------------------------------------------------------
 
 export function listNotifications(input: {
   workspaceId: string;
+  userId: string;
   unreadOnly?: boolean;
   limit: number;
 }) {
@@ -1362,21 +1457,40 @@ export function listNotifications(input: {
       title: notification.title,
       body: notification.body,
       resourceRef: notification.resourceRef,
-      readAt: notification.readAt,
+      readAt:
+        sql<Date | null>`coalesce(${notificationRead.readAt}, ${notification.readAt})`.mapWith(
+          notification.readAt,
+        ),
       createdAt: notification.createdAt,
     })
     .from(notification)
+    .leftJoin(
+      notificationRead,
+      and(
+        eq(notificationRead.notificationId, notification.id),
+        eq(notificationRead.workspaceId, input.workspaceId),
+        eq(notificationRead.userId, input.userId),
+      ),
+    )
     .where(
       and(
         eq(notification.workspaceId, input.workspaceId),
-        input.unreadOnly ? isNull(notification.readAt) : undefined,
+        input.unreadOnly
+          ? and(
+              isNull(notification.readAt),
+              isNull(notificationRead.notificationId),
+            )
+          : undefined,
       ),
     )
     .orderBy(desc(notification.createdAt), desc(notification.id))
     .limit(input.limit);
 }
 
-/** Marks one notification (or, without an id, every unread one) read. */
+/**
+ * Marks one notification (or, without an id, every unread one) read for the
+ * acting user only; teammates keep their own unread state.
+ */
 export function markNotificationsRead(
   actor: InboxActor,
   notificationId?: string,
@@ -1395,26 +1509,25 @@ export function markNotificationsRead(
         .limit(1);
       if (!exists) throw notFound("Notification");
     }
-    const updated = await tx
-      .update(notification)
-      .set({ readAt: new Date() })
-      .where(
-        and(
-          eq(notification.workspaceId, actor.workspaceId),
-          isNull(notification.readAt),
-          notificationId ? eq(notification.id, notificationId) : undefined,
-        ),
-      )
-      .returning({ id: notification.id });
-    if (updated.length > 0) {
+    const updated = await tx.execute<{ id: string }>(sql`
+      insert into ${notificationRead} ("notification_id", "user_id", "workspace_id")
+      select ${notification.id}, ${actor.userId}, ${actor.workspaceId}
+      from ${notification}
+      where ${notification.workspaceId} = ${actor.workspaceId}
+        and ${notification.readAt} is null
+        ${notificationId ? sql`and ${notification.id} = ${notificationId}` : sql``}
+      on conflict do nothing
+      returning "notification_id" as id`);
+    const ids = [...updated].map((r) => r.id);
+    if (ids.length > 0) {
       await audit(
         actor,
         "notification.read",
         notificationId ?? "*",
-        { ids: updated.map((r) => r.id) },
+        { ids },
         tx,
       );
     }
-    return { updated: updated.length };
+    return { updated: ids.length };
   });
 }
