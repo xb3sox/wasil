@@ -263,12 +263,15 @@ async function getAttention(workspaceId: string, now: Date) {
         and(
           eq(conversation.workspaceId, workspaceId),
           eq(conversation.status, "waiting"),
+          // Same scope as the inbox list: playground threads are tests.
+          ne(conversation.channel, "playground"),
         ),
       )
       .orderBy(desc(conversation.lastMessageAt), desc(conversation.id))
       .limit(ATTENTION_LIMIT),
     db
       .select({
+        messageId: message.id,
         conversationId: message.conversationId,
         contactName: contact.name,
         createdAt: message.createdAt,

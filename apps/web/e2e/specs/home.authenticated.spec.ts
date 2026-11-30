@@ -115,10 +115,27 @@ test.describe("mobile (375px), Arabic", () => {
         page.getByRole("heading", { name: "المحادثات يوميًا" }),
       ).toBeVisible();
       await expect(page.getByText(/إجمالي المحادثات 6/)).toBeVisible();
-      // The lazy chart mounts on the client.
+      // The lazy chart mounts on the client; in Arabic time runs right to
+      // left, so the oldest day's tick sits to the right of today's.
       await expect(page.locator(".recharts-wrapper")).toBeVisible();
+      const ticks = page.locator(
+        ".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value",
+      );
+      await expect.poll(() => ticks.count()).toBeGreaterThan(1);
+      const tickX = await ticks.evaluateAll((nodes) =>
+        nodes.map((node) => node.getBoundingClientRect().x),
+      );
+      expect(tickX.length).toBeGreaterThan(1);
+      expect(tickX[0]!).toBeGreaterThan(tickX.at(-1)!);
+
       await page.getByText("اعرضها كجدول").click();
-      await expect(page.locator("details table tbody tr")).toHaveCount(7);
+      const rows = page.locator("details table tbody tr");
+      await expect(rows).toHaveCount(7);
+      // Oldest first: 3 days ago had 3, yesterday 1, today 2.
+      const counts = await rows.evaluateAll((trs) =>
+        trs.map((tr) => tr.querySelectorAll("td")[1]?.textContent ?? ""),
+      );
+      expect(counts).toEqual(["0", "0", "0", "3", "0", "1", "2"]);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth,
       );

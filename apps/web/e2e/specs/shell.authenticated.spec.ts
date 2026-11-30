@@ -175,7 +175,16 @@ test("collapsed sidebar survives a reload without hydration errors", async ({
     await expect(sidebar).toHaveAttribute("data-state", "collapsed");
 
     health.resetDocumentLoads();
+    // Same settle as gotoWorkspace: the set-active round trip refreshes the
+    // tree after load and would swallow a click that lands before it.
+    const settled = page
+      .waitForResponse((response) => response.url().includes("set-active"), {
+        timeout: 5_000,
+      })
+      .catch(() => undefined);
     await page.reload();
+    await settled;
+    await page.waitForLoadState("networkidle");
     await expect(sidebar).toHaveAttribute("data-state", "collapsed");
     expect(health.documentLoads()).toBe(1);
 

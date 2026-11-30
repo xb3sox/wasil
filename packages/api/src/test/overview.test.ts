@@ -263,8 +263,8 @@ describe("Issue #89: workspace overview", () => {
     });
     // From the end of the last day on: outside the period.
     await seed({ createdAt: new Date("2030-06-16T00:00:00.000Z") });
-    // Playground threads are internal tests: never counted as conversations.
-    await seed({ createdAt: from, channel: "playground" });
+    // Playground threads are internal tests: never counted, never "waiting".
+    await seed({ createdAt: from, channel: "playground", status: "waiting" });
 
     await transitionConversation({
       workspaceId,

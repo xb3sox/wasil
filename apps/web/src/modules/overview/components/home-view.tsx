@@ -551,7 +551,7 @@ function AttentionCard({
               count={formatCount(failedWhatsApp.count, locale)}
             >
               {failedWhatsApp.items.map((item) => (
-                <li key={`${item.conversationId}-${item.createdAt}`}>
+                <li key={item.messageId}>
                   <TurboLink
                     href={paths.inbox.conversation(item.conversationId)}
                     className="hover:underline"
