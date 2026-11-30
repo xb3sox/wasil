@@ -430,11 +430,16 @@ function boot() {
       banner.hidden = !text;
     }
 
-    function showError(kind: ErrorKind | null, action?: () => void) {
+    /** `text`: the server's own (localized) words for the failure. */
+    function showError(
+      kind: ErrorKind | null,
+      action?: () => void,
+      text?: string,
+    ) {
       retryAction = action ?? null;
       errRow.hidden = !kind;
       retryBtn.hidden = !action;
-      errText.textContent = kind ? t[kind] : "";
+      errText.textContent = kind ? (text ?? t[kind]) : "";
     }
 
     function scrollDown() {
@@ -717,9 +722,13 @@ function boot() {
         add(userMsg);
       }
       userMsg.el?.classList.remove("failed");
-      const fail = (kind: ErrorKind, canRetry = true) => {
+      const fail = (kind: ErrorKind, canRetry = true, message?: string) => {
         userMsg.el?.classList.add("failed");
-        showError(kind, canRetry ? () => void send(text, userMsg) : undefined);
+        showError(
+          kind,
+          canRetry ? () => void send(text, userMsg) : undefined,
+          message,
+        );
       };
       setBusy(true);
       let reply = null as Msg | null;
@@ -761,9 +770,9 @@ function boot() {
         updateBanner();
 
         let broken = false;
-        // The server reported a failed turn (provider error, turn deadline):
-        // not a dropped connection.
-        let failed = false;
+        // The server reported a failed turn (provider error, turn deadline),
+        // in its own words: not a dropped connection.
+        let failed: string | null = null;
         let complete = false;
         let frame = 0;
         const parse = createSseParser((event) => {
@@ -777,7 +786,9 @@ function boot() {
             });
           } else if (event.type === "error") {
             broken = true;
-            failed = true;
+            const said =
+              typeof event.errorText === "string" ? event.errorText.trim() : "";
+            failed = said ? said.slice(0, 300) : t.generic;
           } else if (event.type === "done") {
             complete = true;
           }
@@ -807,7 +818,8 @@ function boot() {
         const others = added.filter((m) => m.role === "human" && m !== done);
         if (!done) {
           // No stored answer to this turn: offer to send it again.
-          fail(failed ? "generic" : "network");
+          if (failed) fail("generic", true, failed);
+          else fail("network");
         }
         announce(done ? [done, ...others] : others);
         schedulePoll(true);

@@ -27,6 +27,8 @@ export function builtInModelPrice(model: string): ModelPrice | undefined {
 }
 
 const PRICE = /^\d+(\.\d+)?$/;
+/** USD per 1M tokens; no real model is near it. */
+const MAX_PRICE_PER_1M = 1000;
 
 /**
  * Parses AI_MODEL_PRICES: comma-separated `model=input/output` entries, USD
@@ -56,7 +58,13 @@ export function parseModelPrices(
     ) {
       return null;
     }
-    prices.set(model, { inputUsd: Number(input), outputUsd: Number(output) });
+    const inputUsd = Number(input);
+    const outputUsd = Number(output);
+    // The cost column is numeric(10,6): a price must stay far below that.
+    if (!(inputUsd <= MAX_PRICE_PER_1M && outputUsd <= MAX_PRICE_PER_1M)) {
+      return null;
+    }
+    prices.set(model, { inputUsd, outputUsd });
   }
   return prices;
 }

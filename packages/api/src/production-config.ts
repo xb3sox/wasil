@@ -256,7 +256,7 @@ export function validateProductionConfig(
   if (prices === null) {
     add(
       "AI_MODEL_PRICES",
-      "must be comma-separated model=input/output entries (USD per 1M tokens)",
+      "must be comma-separated model=input/output entries (USD per 1M tokens, at most 1000)",
     );
   } else if (chatLive) {
     const chatModel = value(source, "AI_CHAT_MODEL") ?? DEFAULT_CHAT_MODEL;

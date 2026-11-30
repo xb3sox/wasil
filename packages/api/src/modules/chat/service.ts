@@ -232,18 +232,21 @@ async function directiveAcknowledgements(
 }
 
 /**
- * What the visitor reads when the model stops responding (issue #229), by
- * the same language rule as the directive acknowledgements.
+ * What the visitor reads when the model stops responding (issue #229) or
+ * the turn fails, by the same language rule as the acknowledgements.
  */
-async function turnTimeoutText(
+async function turnErrorTexts(
   agentLanguage: string | undefined,
   requestLocale: string | undefined,
-): Promise<string> {
+): Promise<{ timeoutMessage: string; errorMessage: string }> {
   const { t } = await getTranslation({
     locale: agentLanguage ?? requestLocale,
     ns: "common",
   });
-  return t("chatTurn.timedOut");
+  return {
+    timeoutMessage: t("chatTurn.timedOut"),
+    errorMessage: t("error.general"),
+  };
 }
 
 /** Reply while a human owns the conversation: no model, same stream contract. */
@@ -1543,7 +1546,7 @@ export async function executeGroundedChatTurn(input: {
 
   const modelName = resolveChatModel(activeVersion?.modelName);
   const gateway = createDefaultModelGateway();
-  const timeoutMessage = await turnTimeoutText(
+  const { timeoutMessage, errorMessage } = await turnErrorTexts(
     input.foundAgent.branding?.language,
     input.locale,
   );
@@ -1576,6 +1579,7 @@ export async function executeGroundedChatTurn(input: {
       abortSignal: generationSignal,
       waitUntil: input.waitUntil,
       timeoutMessage,
+      errorMessage,
       resolveReply,
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's

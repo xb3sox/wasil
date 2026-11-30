@@ -392,6 +392,8 @@ describe("validateProductionConfig", () => {
         "=1/2",
         "m=a/b",
         "m=1/2/3",
+        "m=1001/1",
+        `m=${"9".repeat(309)}/1`,
       ]) {
         expect(names(withValue({ AI_MODEL_PRICES: raw }))).toEqual([
           "AI_MODEL_PRICES",

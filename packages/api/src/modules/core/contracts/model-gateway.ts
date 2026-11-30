@@ -67,6 +67,8 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
    * deadline ends it (issue #229), in the turn's language.
    */
   timeoutMessage?: string;
+  /** The text of any other error frame the visitor gets, localized. */
+  errorMessage?: string;
   onIncomplete?: (usage: {
     status: "aborted" | "errored";
     /** The turn deadline ended it (status is then errored). */

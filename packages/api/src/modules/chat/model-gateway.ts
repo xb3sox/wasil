@@ -184,6 +184,9 @@ export interface TurnDeadline {
   totalMs: number;
 }
 
+/** Fallback for callers that pass no localized `errorMessage`. */
+export const TURN_ERROR_MESSAGE = "Something went wrong, please try again.";
+
 /** Fallback for callers that pass no localized `timeoutMessage`. */
 export const TURN_TIMEOUT_MESSAGE =
   "The assistant took too long to reply. Please send your message again.";
@@ -201,8 +204,8 @@ export const TURN_TIMEOUT_MESSAGE =
  * - `draining`: keeps queueing what the provider still sends (the SDK's
  *   abort and [DONE] frames) until it closes, or cuts it off after
  *   ABORT_DRAIN_MS -> `terminal` (done, or `onAbort`'s error).
- * - `terminal`: set once, after the pending usage write (`beforeEnd`) or
- *   METERING_WAIT_MS at most. Nothing is queued after it.
+ * - `terminal`: set once (`onEnd` first), after the pending usage write
+ *   (`beforeEnd`) or METERING_WAIT_MS at most. Nothing is queued after it.
  * Only the pump queues and sets `terminal`; only the output's `pull`
  * touches the controller, never after the consumer cancelled (`output`
  * guard). The queue drains in order before the terminal state, so chunks
@@ -218,6 +221,7 @@ function pumpStream<T>(
     onAbort: () => { frame?: T; error?: unknown } | undefined;
     onCancel: () => void;
     beforeEnd: () => Promise<void>;
+    onEnd: () => void;
   },
   signal: AbortSignal,
 ): ReadableStream<T> {
@@ -240,6 +244,7 @@ function pumpStream<T>(
   let cutoffTimer: ReturnType<typeof setTimeout> | undefined;
   const toTerminal = async (state: { error: unknown } | "done") => {
     clearTimeout(cutoffTimer);
+    handlers.onEnd();
     await waitAtMost(handlers.beforeEnd(), METERING_WAIT_MS);
     terminal ??= state;
     notify();
@@ -523,7 +528,7 @@ export function createVercelModelGateway(
       // ends the turn, but the outcome is errored, not aborted.
       let timedOut = false;
       const expire = () => {
-        if (abortSignal.aborted) return;
+        if (deadlineStopped || abortSignal.aborted) return;
         timedOut = true;
         logger.warn(
           { model: parsed.model, ...deadline },
@@ -533,7 +538,9 @@ export function createVercelModelGateway(
       };
       let idleTimer: ReturnType<typeof setTimeout> | undefined;
       let totalTimer: ReturnType<typeof setTimeout> | undefined;
+      let deadlineStopped = false;
       const stopDeadline = () => {
+        deadlineStopped = true;
         clearTimeout(idleTimer);
         clearTimeout(totalTimer);
       };
@@ -549,7 +556,10 @@ export function createVercelModelGateway(
       ) => {
         if (settled) return;
         settled = true;
-        stopDeadline();
+        // A finished generation is done with the deadline. An aborted or
+        // errored one keeps it until its stream ends: a provider that sends
+        // an error part and then hangs must still be cut off.
+        if (status === "completed") stopDeadline();
         const durationMs = Date.now() - start;
         const promptTokens =
           usage?.promptTokens ??
@@ -630,7 +640,7 @@ export function createVercelModelGateway(
             failure,
             // Any provider part, even held text, restarts the idle bound.
             onPart: () => {
-              if (settled) return;
+              if (settled || deadlineStopped) return;
               clearTimeout(idleTimer);
               idleTimer = setTimeout(expire, deadline.idleMs);
             },
@@ -695,6 +705,7 @@ export function createVercelModelGateway(
                 : { error: new Error("The model stopped responding") };
             },
             beforeEnd: () => incompleteWrite,
+            onEnd: stopDeadline,
             // The consumer left: abort the turn (the pump settles it).
             onCancel: () => cancelled.abort(),
           },
@@ -703,7 +714,10 @@ export function createVercelModelGateway(
 
       return {
         toUIMessageStreamResponse: () => {
-          const res = result.toUIMessageStreamResponse();
+          // Error frames carry the turn's localized text, never details.
+          const res = result.toUIMessageStreamResponse({
+            onError: () => input.errorMessage ?? TURN_ERROR_MESSAGE,
+          });
           // useChat shows an error frame's text; the widget shows its own
           // error copy for it.
           const timeoutFrame = () =>

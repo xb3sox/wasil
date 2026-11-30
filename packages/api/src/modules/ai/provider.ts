@@ -132,7 +132,7 @@ export function validateAiConfig(config: AiConfig): string[] {
   const errors: string[] = [];
   if (config.modelPricesInvalid) {
     errors.push(
-      "AI_MODEL_PRICES must be comma-separated model=input/output entries (USD per 1M tokens).",
+      "AI_MODEL_PRICES must be comma-separated model=input/output entries (USD per 1M tokens, at most 1000).",
     );
   }
   if (config.chatProvider === "openai" && !config.apiKey) {

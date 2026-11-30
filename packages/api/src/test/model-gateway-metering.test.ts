@@ -215,6 +215,22 @@ function closesOnAbortModel() {
   });
 }
 
+/** One delta and an error part, then nothing more (and no abort honoured). */
+function errorThenStallModel() {
+  return new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({ type: "text-start", id: "t" });
+          controller.enqueue({ type: "text-delta", id: "t", delta: "w0 " });
+          controller.enqueue({ type: "error", error: new Error("bad") });
+        },
+        pull: () => new Promise<void>(() => {}),
+      }),
+    }),
+  });
+}
+
 /** `count` deltas "s0 ".."sN ", `gapMs` apart, then a normal finish. */
 function steadyModel(count: number, gapMs: number) {
   return new MockLanguageModelV4({
@@ -1008,6 +1024,30 @@ describe("turn deadline (issue #229)", () => {
         timedOut: true,
         promptTokens: 103,
       }),
+    );
+  });
+
+  it("an error part followed by a stall still ends the turn: metered once, notice, stream closes", async () => {
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(
+      () => errorThenStallModel(),
+      deadline,
+    ).streamText(
+      baseInput({
+        onIncomplete,
+        timeoutMessage: "TIMEOUT_NOTICE",
+        errorMessage: "ERROR_NOTICE",
+      }),
+    );
+    const body = await withTimeout(drain(out.toUIMessageStreamResponse()));
+    // The error part's frame carries the localized text, never details.
+    expect(body.text).toContain('"errorText":"ERROR_NOTICE"');
+    expect(body.text).not.toContain("bad");
+    expect(body.text).toContain('"errorText":"TIMEOUT_NOTICE"');
+    await withTimeout(out.getMetrics());
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "errored" }),
     );
   });
 
