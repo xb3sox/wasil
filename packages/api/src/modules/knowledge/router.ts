@@ -283,20 +283,11 @@ async function queueExistingSource(input: {
     });
   }
 
-  // A website is read again, so its storage check needs today's headroom.
-  const metadataPatch = isCrawlSource(source)
-    ? {
-        maxStorageBytes: (await resolveWorkspaceEntitlements(input.workspaceId))
-          .limits.maxStorageBytes,
-      }
-    : undefined;
-
   const queued = await db.transaction(async (tx) => {
     const result = await queueSourceIngestion(tx, {
       workspaceId: input.workspaceId,
       agentId: input.agentId,
       sourceId: source.id,
-      metadataPatch,
       joinActive: input.joinActive,
     });
     if (!result.joined) {
@@ -669,8 +660,6 @@ export const knowledgeRouter = new Hono()
         origin: seed.origin,
         maxDepth: body.maxDepth,
         maxPages: Math.min(body.maxPages, limits.maxCrawlPages),
-        // The worker checks the reading against this limit and today's usage.
-        maxStorageBytes: limits.maxStorageBytes,
       };
 
       const queued = await db.transaction(async (tx) => {

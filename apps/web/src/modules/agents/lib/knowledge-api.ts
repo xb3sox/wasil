@@ -18,6 +18,11 @@ export const sourceSchema = z.object({
   updatedAt: z.string(),
   metadata: z.record(z.string(), z.unknown()).nullable(),
   lastError: z.string().nullable().optional(),
+  /** The latest run (a ready source keeps "ready" while a refresh runs or after it fails). */
+  latestJob: z
+    .object({ status: z.string(), error: z.string().nullable() })
+    .nullable()
+    .optional(),
 });
 
 export type KnowledgeSource = z.infer<typeof sourceSchema>;

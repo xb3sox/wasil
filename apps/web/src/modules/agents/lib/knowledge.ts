@@ -80,6 +80,20 @@ export function sourceStatus(status: string): SourceStatus {
   return "processing";
 }
 
+/**
+ * A ready source whose latest run (a refresh) failed. It still serves its
+ * previous content, so it stays "ready", but the person should know and be
+ * able to try again. The reason is the API's public sentence, or "".
+ */
+export function lastRefreshFailure(source: {
+  status: string;
+  latestJob?: { status: string; error: string | null } | null;
+}): { reason: string } | null {
+  return source.status === "ready" && source.latestJob?.status === "failed"
+    ? { reason: source.latestJob.error ?? "" }
+    : null;
+}
+
 /** A source still "processing" after this long is treated as stuck, not live. */
 export const STALE_PROCESSING_MS = 30 * 60_000;
 
@@ -227,6 +241,7 @@ export type ReasonKey =
   | "siteBlocked"
   | "siteUnreadable"
   | "storageQuota"
+  | "spendCap"
   | "generic";
 
 const REASONS: readonly (readonly [RegExp, ReasonKey])[] = [
@@ -236,6 +251,7 @@ const REASONS: readonly (readonly [RegExp, ReasonKey])[] = [
   [/^Website address is not allowed$/, "siteBlocked"],
   [/^Website could not be read$/, "siteUnreadable"],
   [/^Workspace storage quota exceeded$/, "storageQuota"],
+  [/^Workspace monthly AI spend limit reached$/, "spendCap"],
   [/Invalid JSON document/, "invalidJson"],
   [/Invalid Q&A JSON format/, "invalidQa"],
   [/Invalid PDF signature/, "invalidPdf"],

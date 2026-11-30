@@ -22,6 +22,8 @@ const SAFE_REASONS: readonly RegExp[] = [
   /^Website address is not allowed$/,
   /^Website could not be read$/,
   /^Workspace storage quota exceeded$/,
+  // Refusals by the worker's workspace gates (INGEST_REFUSED in indexer.ts).
+  /^Workspace monthly AI spend limit reached$/,
 ];
 
 export const GENERIC_FAILURE_REASON =

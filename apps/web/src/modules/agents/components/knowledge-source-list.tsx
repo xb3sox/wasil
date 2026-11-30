@@ -20,6 +20,7 @@ import { useReasonText } from "../hooks/use-reason-text";
 import {
   formatBytes,
   isStalled,
+  lastRefreshFailure,
   sourceKind,
   sourceStatus,
 } from "../lib/knowledge";
@@ -90,6 +91,7 @@ function SourceRow({
   const Icon = KIND_ICONS[kind];
   const status = retrying ? "processing" : sourceStatus(source.status);
   const stalled = !retrying && isStalled(source, now);
+  const refreshFailure = retrying ? null : lastRefreshFailure(source);
   // Only an uploaded file or a website can be read again; text and Q&A content
   // is not kept, so those are added again instead.
   // The API refuses to process a source that claims to be indexing, so a stuck
@@ -97,7 +99,9 @@ function SourceRow({
   const canRetry =
     (kind === "file" || kind === "url") &&
     !retrying &&
-    (status === "failed" || (stalled && source.status === "pending"));
+    (status === "failed" ||
+      refreshFailure !== null ||
+      (stalled && source.status === "pending"));
   const sizeBytes = metaNumber(source, "sizeBytes");
   const pages = metaNumber(source, "pagesCount");
   const isTechnical = kind === "file" || kind === "url";
@@ -150,7 +154,12 @@ function SourceRow({
             {t("agents.sources.list.stalled")}
           </p>
         )}
-        {status === "failed" && (
+        {refreshFailure && (
+          <p className="text-destructive text-xs">
+            {t("agents.sources.list.refreshFailed")}
+          </p>
+        )}
+        {(status === "failed" || refreshFailure) && (
           <div className="text-xs">
             <button
               type="button"
@@ -164,11 +173,11 @@ function SourceRow({
             </button>
             {showReason && (
               <p className="text-muted-foreground mt-1 break-words" dir="auto">
-                {reasonText(source.lastError) ||
+                {reasonText(refreshFailure?.reason ?? source.lastError) ||
                   t("agents.sources.list.noReason")}
               </p>
             )}
-            {kind !== "file" && (
+            {status === "failed" && kind !== "file" && kind !== "url" && (
               <p className="text-muted-foreground mt-1">
                 {t("agents.sources.list.addAgain")}
               </p>

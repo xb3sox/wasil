@@ -484,6 +484,7 @@
         "addAgain": "Delete this source and add it again.",
         "retry": "Process again",
         "retried": "Queued to be read again",
+        "refreshFailed": "The last refresh failed. Your agent still answers from the previous version.",
         "delete": "Delete {{name}}"
       },
       "delete": {
@@ -511,6 +512,7 @@
         "siteBlocked": "This address can't be read. Use a public website address.",
         "siteUnreadable": "We couldn't read that website. Try again, or add files instead.",
         "storageQuota": "Your workspace storage is full for this plan.",
+        "spendCap": "Your workspace reached its monthly AI spend limit.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
       }
     }

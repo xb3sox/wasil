@@ -13,24 +13,37 @@ import { auth } from "@workspace/auth/server";
 import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent as agentTable,
+  aiCostEvent,
   customer,
   dataSource,
   ingestionJob,
   organization,
   user,
+  workspaceAbuseConfig,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
+import { resetAbuseServiceCaches } from "../modules/abuse/service";
 import { AGENT_SLUG_PATTERN } from "../modules/agents/slug";
-import { claimAndProcessNextJob } from "../modules/knowledge/indexer";
+import { resolveWorkspaceEntitlements } from "../modules/billing/entitlements";
+import {
+  claimAndProcessNextJob,
+  INGEST_REFUSED,
+} from "../modules/knowledge/indexer";
 
 // The URL-first flow queues the site through the crawl endpoint and the
 // worker reads it. No outbound network in tests: the seed check skips DNS and
 // the crawler is replaced with fixed pages (an unreachable site times out).
 const crawlCalls = vi.hoisted(() => ({ count: 0 }));
+// Live (billable) embedding is switched on only for the spend-cap case.
+const embeddingLive = vi.hoisted(() => ({ value: false }));
+vi.mock("../modules/ai/provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../modules/ai/provider")>()),
+  isEmbeddingLive: () => embeddingLive.value,
+}));
 vi.mock("../modules/knowledge/crawler", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../modules/knowledge/crawler")>();
@@ -578,16 +591,11 @@ describe("URL-first agent creation API", () => {
     expect(res.status).toBe(202);
     const queued = queuedSchema.parse(await res.json());
     // Another source filled the workspace after this one was queued: alone,
-    // the reading fits the limit; with today's usage it does not.
-    const limit = 100_000;
-    const [row] = await db
-      .select({ metadata: dataSource.metadata })
-      .from(dataSource)
-      .where(eq(dataSource.id, queued.sourceId));
-    await db
-      .update(dataSource)
-      .set({ metadata: { ...row?.metadata, maxStorageBytes: limit } })
-      .where(eq(dataSource.id, queued.sourceId));
+    // the reading fits the plan; with today's usage it does not. The worker
+    // reads the plan limit and the usage live.
+    const {
+      limits: { maxStorageBytes },
+    } = await resolveWorkspaceEntitlements(orgId);
     const [usage] = await db
       .select({
         bytes: sql<number>`COALESCE(SUM((${dataSource.metadata}->>'sizeBytes')::bigint), 0)::float8`,
@@ -602,16 +610,108 @@ describe("URL-first agent creation API", () => {
       name: "filler.txt",
       status: "ready",
       contentHash: `fill_${queued.sourceId}`,
-      metadata: { sizeBytes: limit - (usage?.bytes ?? 0) - 20 },
+      metadata: { sizeBytes: maxStorageBytes - (usage?.bytes ?? 0) - 20 },
     });
 
     const outcome = await claimAndProcessNextJob({}, { workspaceId: orgId });
     expect(outcome).toMatchObject({ status: "failed" });
     const [job] = await db
-      .select({ errorMessage: ingestionJob.errorMessage })
+      .select({
+        status: ingestionJob.status,
+        attempts: ingestionJob.attempts,
+        errorMessage: ingestionJob.errorMessage,
+      })
       .from(ingestionJob)
       .where(eq(ingestionJob.id, queued.jobId));
-    expect(job?.errorMessage).toBe("Workspace storage quota exceeded");
+    // A refusal is final (no retry storm); the person retries from the list.
+    expect(job).toEqual({
+      status: "failed",
+      attempts: 1,
+      errorMessage: INGEST_REFUSED.storage,
+    });
+  });
+
+  it("refuses billable embedding in the worker once the spend cap was reached after queueing", async () => {
+    const { agent } = await create({ name: "spend.example", language: "en" });
+    await db
+      .insert(workspaceAbuseConfig)
+      .values({ workspaceId: orgId, monthlySpendCapUsd: "1" })
+      .onConflictDoUpdate({
+        target: workspaceAbuseConfig.workspaceId,
+        set: { monthlySpendCapUsd: "1" },
+      });
+    resetAbuseServiceCaches();
+    embeddingLive.value = true;
+    try {
+      // Under the cap: the request queues the reading.
+      const res = await call(
+        owner.cookie,
+        `/${orgId}/agents/${agent.id}/sources/crawl`,
+        { body: { url: "https://spend.example/" } },
+      );
+      expect(res.status).toBe(202);
+      const queued = queuedSchema.parse(await res.json());
+
+      // While it waits, another job spends the rest of the month's budget.
+      await db.insert(aiCostEvent).values({
+        workspaceId: orgId,
+        agentId: agent.id,
+        model: "text-embedding-3-small",
+        promptTokens: 1,
+        completionTokens: 0,
+        estimatedCostUsd: "5",
+      });
+
+      let embedCalls = 0;
+      const outcome = await claimAndProcessNextJob(
+        {
+          embedder: {
+            getDimensions: () => 1536,
+            async generateEmbeddings() {
+              embedCalls += 1;
+              throw new Error("billable embedding must not start");
+            },
+          },
+        },
+        { workspaceId: orgId },
+      );
+      expect(outcome).toMatchObject({ status: "failed" });
+      expect(embedCalls).toBe(0);
+
+      const [job] = await db
+        .select({
+          status: ingestionJob.status,
+          attempts: ingestionJob.attempts,
+          errorMessage: ingestionJob.errorMessage,
+        })
+        .from(ingestionJob)
+        .where(eq(ingestionJob.id, queued.jobId));
+      expect(job).toEqual({
+        status: "failed",
+        attempts: 1,
+        errorMessage: INGEST_REFUSED.spendCap,
+      });
+      const failed = sourceSchema.parse(
+        await (
+          await call(
+            owner.cookie,
+            `/${orgId}/agents/${agent.id}/sources/${queued.sourceId}`,
+            { method: "GET" },
+          )
+        ).json(),
+      );
+      expect(failed.source).toMatchObject({
+        status: "failed",
+        lastError: INGEST_REFUSED.spendCap,
+      });
+    } finally {
+      embeddingLive.value = false;
+      await db.delete(aiCostEvent).where(eq(aiCostEvent.agentId, agent.id));
+      await db
+        .delete(workspaceAbuseConfig)
+        .where(eq(workspaceAbuseConfig.workspaceId, orgId));
+      resetAbuseServiceCaches();
+    }
   });
 
   it("retries a failed website reading with backoff and keeps the reason of the last failure", async () => {

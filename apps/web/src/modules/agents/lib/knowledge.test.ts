@@ -11,6 +11,7 @@ import {
   buildQaContent,
   charCounter,
   failureReasonKey,
+  lastRefreshFailure,
   checkKnowledgeFile,
   findDuplicateWebsite,
   formatBytes,
@@ -278,6 +279,9 @@ describe("failureReasonKey", () => {
     expect(failureReasonKey("Workspace storage quota exceeded")).toBe(
       "storageQuota",
     );
+    expect(failureReasonKey("Workspace monthly AI spend limit reached")).toBe(
+      "spendCap",
+    );
     expect(
       failureReasonKey(
         "Processing failed. Try again, or delete the source and add it again.",
@@ -289,5 +293,45 @@ describe("failureReasonKey", () => {
     expect(failureReasonKey("Something new")).toBeNull();
     expect(failureReasonKey("")).toBeNull();
     expect(failureReasonKey(null)).toBeNull();
+  });
+});
+
+describe("lastRefreshFailure", () => {
+  it("flags a ready source whose latest run failed, with its reason", () => {
+    expect(
+      lastRefreshFailure({
+        status: "ready",
+        latestJob: {
+          status: "failed",
+          error: "No crawlable text content extracted from target URL",
+        },
+      }),
+    ).toEqual({
+      reason: "No crawlable text content extracted from target URL",
+    });
+    expect(
+      lastRefreshFailure({
+        status: "ready",
+        latestJob: { status: "failed", error: null },
+      }),
+    ).toEqual({ reason: "" });
+  });
+
+  it("ignores sources that are not ready or whose latest run did not fail", () => {
+    for (const latestJob of [
+      null,
+      undefined,
+      { status: "completed", error: null },
+      { status: "queued", error: null },
+    ]) {
+      expect(lastRefreshFailure({ status: "ready", latestJob })).toBeNull();
+    }
+    // A failed source already shows as failed.
+    expect(
+      lastRefreshFailure({
+        status: "failed",
+        latestJob: { status: "failed", error: "Website could not be read" },
+      }),
+    ).toBeNull();
   });
 });

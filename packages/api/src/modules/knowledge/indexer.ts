@@ -70,7 +70,6 @@ export const CRAWL_FAILURE = {
   noResponse: "Website did not respond in time",
   blocked: "Website address is not allowed",
   unreadable: "Website could not be read",
-  storage: "Workspace storage quota exceeded",
 } as const;
 
 /** A website source is read by the worker from its seed URL. */
@@ -105,21 +104,69 @@ function crawlFailureMessage(error: unknown): string {
   return CRAWL_FAILURE.unreadable;
 }
 
+/** The worker's own refusal reasons (public, see failure-reason.ts). */
+export const INGEST_REFUSED = {
+  spendCap: "Workspace monthly AI spend limit reached",
+  storage: "Workspace storage quota exceeded",
+} as const;
+
 /**
- * True when a reading of `sizeBytes` would take the workspace past the plan
- * limit the request recorded. Usage is today's and already counts this
- * source's previous size, so only growth counts.
+ * A workspace gate said no. Trying again cannot help until the workspace
+ * changes (next month, a larger plan, freed space), so it is not retried:
+ * the source fails with the reason and the person retries it from the list.
  */
-async function exceedsStorage(
-  executor: StorageExecutor,
-  source: { workspaceId: string; metadata: Record<string, unknown> | null },
-  sizeBytes: number,
-): Promise<boolean> {
-  const limit = metaNumber(source.metadata, "maxStorageBytes");
-  if (limit === undefined) return false;
-  const used = await workspaceStorageBytes(source.workspaceId, executor);
-  const previous = metaNumber(source.metadata, "sizeBytes") ?? 0;
-  return used - previous + sizeBytes > limit;
+class IngestionRefusedError extends Error {
+  override name = "IngestionRefusedError";
+}
+
+/**
+ * The gates a request checks before it queues work, checked again by the
+ * worker with live state right before the work they guard: the spend cap
+ * before every billable embedding batch, and storage (today's plan limit and
+ * usage) before a website reading is saved. A request may sit in the queue
+ * while either changes. Billing modules load lazily so the worker starts light.
+ */
+async function assertWorkspaceCanIngest(input: {
+  workspaceId: string;
+  agentId: string;
+  spend?: boolean;
+  storage?: {
+    executor: StorageExecutor;
+    /** This source's current size (already counted in usage). */
+    previousBytes: number;
+    newBytes: number;
+  };
+}): Promise<void> {
+  if (input.spend && isEmbeddingLive()) {
+    const { assertWorkspaceSpendCap } = await import("../abuse/service");
+    try {
+      await assertWorkspaceSpendCap({
+        workspaceId: input.workspaceId,
+        agentId: input.agentId,
+        channel: "knowledge_worker",
+      });
+    } catch (error) {
+      if (
+        error instanceof HttpException &&
+        error.code === "abuse.spend_cap_exceeded"
+      ) {
+        throw new IngestionRefusedError(INGEST_REFUSED.spendCap);
+      }
+      throw error;
+    }
+  }
+  if (input.storage) {
+    const { resolveWorkspaceEntitlements } =
+      await import("../billing/entitlements");
+    const [{ limits }, used] = await Promise.all([
+      resolveWorkspaceEntitlements(input.workspaceId),
+      workspaceStorageBytes(input.workspaceId, input.storage.executor),
+    ]);
+    const after = used - input.storage.previousBytes + input.storage.newBytes;
+    if (after > limits.maxStorageBytes) {
+      throw new IngestionRefusedError(INGEST_REFUSED.storage);
+    }
+  }
 }
 
 /**
@@ -129,15 +176,25 @@ async function exceedsStorage(
  */
 async function assertReadingFitsStorage(
   tx: Transaction,
-  source: { workspaceId: string; metadata: Record<string, unknown> | null },
+  source: {
+    workspaceId: string;
+    agentId: string;
+    metadata: Record<string, unknown> | null;
+  },
   sizeBytes: number,
 ): Promise<void> {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-storage:${source.workspaceId}`}))`,
   );
-  if (await exceedsStorage(tx, source, sizeBytes)) {
-    throw new Error(CRAWL_FAILURE.storage);
-  }
+  await assertWorkspaceCanIngest({
+    workspaceId: source.workspaceId,
+    agentId: source.agentId,
+    storage: {
+      executor: tx,
+      previousBytes: metaNumber(source.metadata, "sizeBytes") ?? 0,
+      newBytes: sizeBytes,
+    },
+  });
 }
 
 /**
@@ -145,7 +202,11 @@ async function assertReadingFitsStorage(
  * metadata the UI shows (pages read, pages skipped, the site's title).
  */
 async function crawlSourceContent(
-  source: { workspaceId: string; metadata: Record<string, unknown> | null },
+  source: {
+    workspaceId: string;
+    agentId: string;
+    metadata: Record<string, unknown> | null;
+  },
   signal: AbortSignal | undefined,
 ): Promise<{ buffer: Buffer; metadata: Record<string, unknown> }> {
   const seedUrl = String(source.metadata?.seedUrl);
@@ -172,9 +233,15 @@ async function crawlSourceContent(
 
   // Early check, before any embedding is paid for; the result transaction
   // checks again under a lock (assertReadingFitsStorage).
-  if (await exceedsStorage(db, source, buffer.byteLength)) {
-    throw new Error(CRAWL_FAILURE.storage);
-  }
+  await assertWorkspaceCanIngest({
+    workspaceId: source.workspaceId,
+    agentId: source.agentId,
+    storage: {
+      executor: db,
+      previousBytes: metaNumber(source.metadata, "sizeBytes") ?? 0,
+      newBytes: buffer.byteLength,
+    },
+  });
 
   const firstPage = result.pages[0];
   return {
@@ -606,6 +673,12 @@ export async function processSourceIngestion(
       offset += EMBEDDING_BATCH_SIZE
     ) {
       await assertLeaseLive(input);
+      // Spend may have reached the cap since the request (other jobs, chat).
+      await assertWorkspaceCanIngest({
+        workspaceId,
+        agentId: source.agentId,
+        spend: true,
+      });
       const batchTexts = parsed.chunks
         .slice(offset, offset + EMBEDDING_BATCH_SIZE)
         .map((c) => c.content);
@@ -758,7 +831,8 @@ export async function processSourceIngestion(
       source.id,
       input.jobId,
       errMsg,
-      retryOnFailure,
+      // A workspace gate's refusal does not go away on its own: no retries.
+      retryOnFailure && !(error instanceof IngestionRefusedError),
       wasAlreadyReady,
       input.leaseAttempt,
       workspaceId,
