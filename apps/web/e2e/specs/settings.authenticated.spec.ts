@@ -49,10 +49,14 @@ test("settings sections share one sub-nav, and old URLs redirect", async ({
     await input.fill("not the name");
     await expect(confirm).toBeDisabled();
     const name = await dialog.locator("bdi").innerText();
+    expect(name).toMatch(/^E2E settings /);
     await input.fill(name);
     await expect(confirm).toBeEnabled();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
+    // Disposable workspace: the confirmed delete really runs.
+    await confirm.click();
+    await expect(page).not.toHaveURL(new RegExp(escape(slug)), {
+      timeout: 20_000,
+    });
     expect(health.errors).toEqual([]);
   });
 });
@@ -67,6 +71,9 @@ test("the settings sub-nav is a select on phones", async ({ page }) => {
     await expect(page).toHaveURL(
       new RegExp(`/en${escape(routes.settings.billing)}$`),
     );
+    await expect(
+      page.getByTestId("billing-usage").getByRole("progressbar"),
+    ).toHaveCount(3);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
