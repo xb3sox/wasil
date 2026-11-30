@@ -86,6 +86,7 @@ const {
   addInterval,
   classifyPayment,
   ledgerEventsFor,
+  otherPaymentReason,
   strategy: moyasar,
   transition,
 } = await import("@workspace/billing-web/moyasar");
@@ -931,6 +932,66 @@ describe("moyasar refund lifecycle", () => {
     expect(res.status).toBe(403);
   });
 
+  it("once paid, another payment on the same invoice changes nothing (double capture, then its refund)", async () => {
+    const referenceId = await createOrg(owner, "other-pay");
+    const { attempt, payment } = await paidPeriod(referenceId);
+    const second = sim.pay(attempt.providerInvoiceId!);
+    await webhook(second.id);
+    sim.refund(second.id, 9_900);
+    await webhook(second.id, "payment_refunded");
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "paid",
+      providerPaymentId: payment.id,
+      refundedAmount: 0,
+    });
+    expect((await subscriptionsOf(referenceId))[0]!.status).toBe("active");
+    const rejected = await auditsOf(referenceId, "billing.payment.rejected");
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]!.diff).toMatchObject({
+      reason: "double_payment",
+      paymentId: second.id,
+    });
+    expect(
+      await auditsOf(referenceId, "billing.payment.refunded"),
+    ).toHaveLength(0);
+  });
+
+  it("paid by P1, a refund of P2 on the same invoice changes nothing", async () => {
+    const referenceId = await createOrg(owner, "other-refund");
+    const attempt = await startCheckout(owner, referenceId);
+    const p2 = sim.pay(attempt.providerInvoiceId!, { status: "failed" });
+    await webhook(p2.id, "payment_failed");
+    const p1 = sim.pay(attempt.providerInvoiceId!);
+    await webhook(p1.id);
+    sim.setPayment(p2.id, { status: "voided" });
+    await webhook(p2.id, "payment_voided");
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "paid",
+      providerPaymentId: p1.id,
+    });
+    expect((await subscriptionsOf(referenceId))[0]!.status).toBe("active");
+    const rejected = await auditsOf(referenceId, "billing.payment.rejected");
+    expect(rejected.map((a) => (a.diff as { reason: string }).reason)).toEqual([
+      "other_payment",
+    ]);
+  });
+
+  it("a failed or voided payment never blocks a later capture by another payment", async () => {
+    const referenceId = await createOrg(owner, "fail-then-pay");
+    const attempt = await startCheckout(owner, referenceId);
+    const first = sim.pay(attempt.providerInvoiceId!, { status: "failed" });
+    await webhook(first.id, "payment_failed");
+    const voided = sim.pay(attempt.providerInvoiceId!, { status: "voided" });
+    await webhook(voided.id, "payment_voided");
+    const paid = sim.pay(attempt.providerInvoiceId!);
+    await webhook(paid.id);
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "paid",
+      providerPaymentId: paid.id,
+    });
+    expect(await subscriptionsOf(referenceId)).toHaveLength(1);
+  });
+
   it("a one-time purchase refunded in full stops counting", async () => {
     const referenceId = await createOrg(owner, "oncer");
     const { attempt, payment } = await paidPeriod(referenceId, "sar-once");
@@ -1023,6 +1084,7 @@ describe("moyasar lifecycle table", () => {
     inv: [{ kind: "invalid" }, "p1", null],
     mm: [{ kind: "captured", refunded: 0 }, "p1", "amount"],
     p2: [{ kind: "refunded", refunded: 1_000 }, "p2", null],
+    c2: [{ kind: "captured", refunded: 0 }, "p2", null],
   } as const;
   const TABLE: Record<string, Record<keyof typeof FACTS, string>> = {
     pending: {
@@ -1034,6 +1096,7 @@ describe("moyasar lifecycle table", () => {
       inv: "-",
       mm: "rejected/none",
       p2: "failed/none",
+      c2: "paid/grant",
     },
     failed: {
       c0: "paid/grant",
@@ -1044,6 +1107,7 @@ describe("moyasar lifecycle table", () => {
       inv: "-",
       mm: "rejected/none",
       p2: "failed/none",
+      c2: "paid/grant",
     },
     rejected: {
       c0: "paid/grant",
@@ -1054,6 +1118,7 @@ describe("moyasar lifecycle table", () => {
       inv: "-",
       mm: "-",
       p2: "failed/none",
+      c2: "paid/grant",
     },
     expired: {
       c0: "paid/grant",
@@ -1064,6 +1129,7 @@ describe("moyasar lifecycle table", () => {
       inv: "-",
       mm: "-",
       p2: "failed/none",
+      c2: "paid/grant",
     },
     paid: {
       c0: "-",
@@ -1074,6 +1140,7 @@ describe("moyasar lifecycle table", () => {
       inv: "-",
       mm: "-",
       p2: "-",
+      c2: "-",
     },
     partially_refunded: {
       c0: "-",
@@ -1084,6 +1151,7 @@ describe("moyasar lifecycle table", () => {
       inv: "-",
       mm: "-",
       p2: "-",
+      c2: "-",
     },
     refunded: {
       c0: "-",
@@ -1094,6 +1162,7 @@ describe("moyasar lifecycle table", () => {
       inv: "-",
       mm: "-",
       p2: "-",
+      c2: "-",
     },
     voided: {
       c0: "-",
@@ -1104,6 +1173,7 @@ describe("moyasar lifecycle table", () => {
       inv: "-",
       mm: "-",
       p2: "-",
+      c2: "-",
     },
   };
   it.each(
@@ -1119,6 +1189,25 @@ describe("moyasar lifecycle table", () => {
     } as Parameters<typeof transition>[0];
     const result = transition(current, facts, paymentId, mismatch);
     expect(result ? `${result.next}/${result.effect}` : "-").toBe(expected);
+  });
+
+  it("only the paying payment changes a paid attempt (RULE 3)", () => {
+    const paid = attempt("paid");
+    const captured = { kind: "captured", refunded: 0 } as const;
+    expect(otherPaymentReason(paid, captured, "p2")).toBe("double_payment");
+    expect(
+      otherPaymentReason(paid, { kind: "refunded", refunded: 1_000 }, "p2"),
+    ).toBe("double_payment");
+    expect(otherPaymentReason(paid, { kind: "voided" }, "p2")).toBe(
+      "other_payment",
+    );
+    expect(
+      otherPaymentReason(attempt("refunded"), { kind: "failed" }, "p2"),
+    ).toBe("other_payment");
+    expect(otherPaymentReason(paid, captured, "p1")).toBeNull();
+    for (const unpaid of ["pending", "failed", "rejected", "expired"]) {
+      expect(otherPaymentReason(attempt(unpaid), captured, "p2")).toBeNull();
+    }
   });
 
   it("encodes every documented transition", () => {
@@ -1393,9 +1482,16 @@ describe("moyasar reconciliation", () => {
       id: other.providerInvoiceId!,
       status: "expired",
     });
-    await reconcile([referenceId]);
+    // A mismatch is scheduled as a failure: no successful check, backoff.
+    expect(await reconcile([referenceId])).toMatchObject({
+      checked: 1, // the other attempt
+      errors: 1,
+      expired: 0,
+    });
+    expect((await attemptById(attempt.id)).reconcileFailures).toBe(1);
     await makeDue(referenceId);
     await reconcile([referenceId]);
+    expect((await attemptById(attempt.id)).reconcileFailures).toBe(2);
     expect((await attemptById(attempt.id)).status).toBe("pending");
     expect((await attemptById(other.id)).status).toBe("pending");
     expect(await auditsOf(referenceId, "billing.payment.expired")).toHaveLength(
@@ -1405,6 +1501,43 @@ describe("moyasar reconciliation", () => {
     expect(rejected).toHaveLength(1);
     expect(rejected[0]).toMatchObject({ resourceId: attempt.id });
     expect(rejected[0]!.diff).toMatchObject({ reason: "invoice" });
+  });
+
+  it("the invoice re-fetched under the lock must be the attempt's too", async () => {
+    const referenceId = await createOrg(owner, "exp-bind-lock");
+    const attempt = await startCheckout(owner, referenceId);
+    sim.setInvoice(attempt.providerInvoiceId!, { status: "expired" });
+    // The job's first read is right; the locked re-fetch is someone else's.
+    const first = sim.pauseNext(`/invoices/${attempt.providerInvoiceId}`);
+    const job = reconcile([referenceId]);
+    await first.reached;
+    sim.setInvoice(attempt.providerInvoiceId!, { id: crypto.randomUUID() });
+    first.release();
+    expect(await job).toMatchObject({ checked: 0, errors: 1, expired: 0 });
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "pending",
+      reconcileFailures: 1,
+    });
+    expect(await auditsOf(referenceId, "billing.payment.expired")).toHaveLength(
+      0,
+    );
+    const rejected = await auditsOf(referenceId, "billing.payment.rejected");
+    expect(rejected.map((a) => (a.diff as { reason: string }).reason)).toEqual([
+      "invoice",
+    ]);
+  });
+
+  it("an embedded payment status never vetoes expiry; only verified settlement counts", async () => {
+    const referenceId = await createOrg(owner, "exp-embed");
+    const attempt = await startCheckout(owner, referenceId);
+    sim.setInvoice(attempt.providerInvoiceId!, {
+      status: "expired",
+      // Claims "paid", but Moyasar does not know this payment.
+      extraPayments: [{ id: crypto.randomUUID(), status: "paid" }],
+    });
+    expect((await reconcile([referenceId])).expired).toBe(1);
+    expect((await attemptById(attempt.id)).status).toBe("expired");
+    expect(await subscriptionsOf(referenceId)).toHaveLength(0);
   });
 
   it("a mismatched payment never moves an expired attempt (one expired audit)", async () => {

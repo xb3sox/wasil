@@ -25,7 +25,13 @@ import type { SelectPaymentAttempt } from "@workspace/db/schema";
  * | paid, partially_refunded          | same P, refunded ≥ amount             | refunded (final)   | ENDS now                 |
  * | paid, partially_refunded          | same P, voided                        | voided (final)     | ENDS now                 |
  * | paid, partially_refunded          | same P, failed / unchanged            | unchanged          | unchanged                |
- * | paid, partially_refunded, final   | another payment on the same invoice   | unchanged          | unchanged (recorded)     |
+ * | paid, partially_refunded, final   | another payment on the same invoice   | unchanged          | unchanged (`rejected`:   |
+ * |                                   |                                       |                    | other_payment, or        |
+ * |                                   |                                       |                    | double_payment if it     |
+ * |                                   |                                       |                    | captured)                |
+ * | pending, failed, rejected, expired| another payment on the same invoice   | as for P (unpaid:  | as for P                 |
+ * |                                   |                                       | any payment of the |                          |
+ * |                                   |                                       | invoice counts)    |                          |
  * | refunded, voided                  | anything                              | unchanged          | unchanged                |
  * | any                               | refunded not a safe int in 0..amount  | unchanged          | unchanged (`rejected`)   |
  * | any                               | snapshot names another payment/invoice| unchanged          | unchanged (`rejected`)   |
@@ -34,6 +40,13 @@ import type { SelectPaymentAttempt } from "@workspace/db/schema";
  * decision (payment and invoice; settlement and expiry) must carry the locked
  * attempt's stored ids before its status is read. A mismatch never changes
  * the attempt; it only writes a `rejected` ledger row and audit.
+ * RULE 3 (one paying payment): an unpaid attempt has no paying payment, so
+ * any payment of its invoice is evaluated; a failure, refund or void of one
+ * never blocks a later capture by another. Once paid, only facts about the
+ * stored paying payment change the attempt; any other payment on the same
+ * invoice is recorded as `rejected` (`other_payment`, or `double_payment`
+ * for a second capture, which the owner refunds by hand) and changes
+ * nothing.
  * RULE 2 (facts beat timers): `expired` comes from the clock or the invoice
  * status, so a payment fact re-fetched later still applies to it (a capture
  * pays it; a first-seen full refund or void stores the failure and the
@@ -283,6 +296,26 @@ export const ledgerEventsFor = (
     case "failed":
       return [{ type: "failed", refundedTotal: 0, reason: null }];
   }
+};
+
+/**
+ * RULE 3: for an attempt that already has its paying payment, the reason a
+ * fact about ANOTHER payment is recorded as `rejected` (and changes nothing);
+ * null when the fact may be evaluated by `transition`.
+ */
+export const otherPaymentReason = (
+  attempt: Pick<SelectPaymentAttempt, "status" | "providerPaymentId">,
+  facts: PaymentFacts,
+  paymentId: string,
+): "other_payment" | "double_payment" | null => {
+  const hasPayingPayment =
+    isSettled(attempt.status) ||
+    attempt.status === "refunded" ||
+    attempt.status === "voided";
+  if (!hasPayingPayment || attempt.providerPaymentId === paymentId) return null;
+  return facts.kind === "captured" || facts.kind === "refunded"
+    ? "double_payment"
+    : "other_payment";
 };
 
 /** Expiry, decided by the reconciliation job from the re-fetched invoice. */

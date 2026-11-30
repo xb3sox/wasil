@@ -84,13 +84,8 @@ export interface ReconcileResult {
   rateLimited: boolean;
 }
 
-const PAYMENT_STATES_WORTH_FETCHING = new Set([
-  "paid",
-  "failed",
-  "refunded",
-  "voided",
-  "expired",
-]);
+/** `mismatch`: a provider object failed RULE 1; scheduled as a failure. */
+type RowOutcome = "checked" | "expired" | "mismatch";
 
 const UNPAID_RECHECK = ["pending", "failed", "rejected"] as const;
 
@@ -247,11 +242,13 @@ const expireAttempt = async (
   now: Date,
   opts: typeof RECONCILE_DEFAULTS,
   onPaymentEvent?: PaymentEventCallback,
-) =>
+): Promise<RowOutcome> =>
   db.transaction(async (tx) => {
     const attempt = await lockAttempt(tx, attemptId);
+    // Verified settlements ran first: a capture they applied has already
+    // made the attempt paid, so it no longer qualifies.
     if (!attempt?.providerInvoiceId || !canExpire(attempt)) {
-      return false;
+      return "checked";
     }
     const invoice = await fetchInvoice(attempt.providerInvoiceId);
     // RULE 1: an invoice object that is not this attempt's decides nothing.
@@ -264,18 +261,10 @@ const expireAttempt = async (
         "reconcile",
         onPaymentEvent,
       );
-      return false;
+      return "mismatch";
     }
     if (!invoiceHasExpired(invoice, attempt, now, opts.expiryGraceMs)) {
-      return false;
-    }
-    if (
-      (invoice.payments ?? []).some(
-        (p) => p.status === "paid" || p.status === "refunded",
-      )
-    ) {
-      // Money moved on it: settlement through processPayment decides.
-      return false;
+      return "checked";
     }
     const reason = invoice.status === "canceled" ? "canceled" : "expired";
     await tx
@@ -300,21 +289,21 @@ const expireAttempt = async (
       tx,
     );
     logger.info(`[moyasar] attempt ${attempt.id} -> expired`);
-    return true;
+    return "expired";
   });
 
 /**
  * One row: settle every payment of an unpaid invoice (a missed
  * `payment_paid` activates through the same `processPayment` the webhook
  * uses), expire it once Moyasar says so, or re-check the paying payment of a
- * paid period for a missed refund/void. Returns whether it expired.
+ * paid period for a missed refund/void.
  */
 const reconcileAttempt = async (
   attempt: SelectPaymentAttempt,
   now: Date,
   opts: typeof RECONCILE_DEFAULTS,
   onPaymentEvent?: PaymentEventCallback,
-) => {
+): Promise<RowOutcome> => {
   const settle = { onPaymentEvent, source: "reconcile" as const };
 
   // A paid period: re-check its paying payment for a missed refund/void.
@@ -326,7 +315,7 @@ const reconcileAttempt = async (
       ...settle,
       attemptId: attempt.id,
     });
-    return false;
+    return "checked";
   }
 
   const invoice = await fetchInvoice(attempt.providerInvoiceId!);
@@ -345,30 +334,30 @@ const reconcileAttempt = async (
         );
       }
     });
-    return false;
+    return "mismatch";
   }
-  const payments = (invoice.payments ?? [])
-    .filter(
-      (p) =>
-        typeof p?.id === "string" &&
-        PAYMENT_STATES_WORTH_FETCHING.has(p.status),
-    )
-    // Captured payments first: a grant never waits behind failed retries.
-    .sort(
-      (a, b) =>
-        Number(b.status === "paid" || b.status === "refunded") -
-        Number(a.status === "paid" || a.status === "refunded"),
-    )
+  // The embedded payment objects are not verified: only their ids are
+  // used, each re-fetched and checked by the settlement path.
+  const paymentIds = (invoice.payments ?? [])
+    .map((p) => p?.id)
+    .filter((id): id is string => typeof id === "string" && id.length > 0)
     .slice(0, opts.maxPaymentsPerInvoice);
-  for (const payment of payments) {
-    await processPayment(payment.id, { ...settle, attemptId: attempt.id });
+  for (const id of paymentIds) {
+    await processPayment(id, { ...settle, attemptId: attempt.id });
   }
 
+  // Decided from the verified invoice status (re-checked under the lock)
+  // and the attempt state those verified settlements left behind.
   if (invoiceHasExpired(invoice, attempt, now, opts.expiryGraceMs)) {
     return expireAttempt(attempt.id, now, opts, onPaymentEvent);
   }
-  return false;
+  return "checked";
 };
+
+/** A provider object did not match the attempt (already recorded). */
+class SnapshotMismatchError extends Error {
+  override name = "SnapshotMismatchError";
+}
 
 const errorLabel = (error: unknown) =>
   error instanceof MoyasarApiError
@@ -425,9 +414,17 @@ export const reconcileMoyasarPayments = async (
     if (!attempt) break;
     result.claimed += 1;
     try {
-      if (await reconcileAttempt(attempt, claimedAt, opts, onPaymentEvent)) {
-        result.expired += 1;
+      const outcome = await reconcileAttempt(
+        attempt,
+        claimedAt,
+        opts,
+        onPaymentEvent,
+      );
+      if (outcome === "mismatch") {
+        // Not a successful check: back off and keep counting failures.
+        throw new SnapshotMismatchError();
       }
+      if (outcome === "expired") result.expired += 1;
       result.checked += 1;
       await schedule(
         attempt.id,

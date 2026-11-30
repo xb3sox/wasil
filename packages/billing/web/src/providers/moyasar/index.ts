@@ -8,7 +8,12 @@ import { webhookHandler } from "./webhook";
 import type { BillingProviderStrategy } from "../types";
 
 export { addInterval } from "./payment";
-export { classifyPayment, ledgerEventsFor, transition } from "./lifecycle";
+export {
+  classifyPayment,
+  ledgerEventsFor,
+  otherPaymentReason,
+  transition,
+} from "./lifecycle";
 export { reconcileMoyasarPayments, RECONCILE_DEFAULTS } from "./reconcile";
 export type { ReconcileOptions, ReconcileResult } from "./reconcile";
 

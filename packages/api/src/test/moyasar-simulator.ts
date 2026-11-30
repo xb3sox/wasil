@@ -13,6 +13,8 @@ interface SimInvoice {
   url: string;
   metadata: Record<string, string> | null;
   expired_at: string | null;
+  /** Extra (unverified) entries in the invoice's embedded payment list. */
+  extraPayments?: { id: string; status: string }[];
 }
 
 interface SimPayment {
@@ -127,7 +129,11 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
       const onInvoice = [...payments.values()]
         .filter((p) => p.invoice_id === invoice.id)
         .map(({ source: _source, ...p }) => p);
-      return json(200, { ...invoice, payments: onInvoice });
+      const { extraPayments = [], ...shown } = invoice;
+      return json(200, {
+        ...shown,
+        payments: [...onInvoice, ...extraPayments],
+      });
     }
     const paymentMatch = /^\/payments\/([^/]+)$/.exec(path);
     if (method === "GET" && paymentMatch) {

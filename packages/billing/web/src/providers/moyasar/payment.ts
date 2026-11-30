@@ -13,7 +13,12 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { BillingProvider } from "../types";
 import { fetchInvoice, fetchPayment, MoyasarNotFoundError } from "./api";
-import { classifyPayment, ledgerEventsFor, transition } from "./lifecycle";
+import {
+  classifyPayment,
+  ledgerEventsFor,
+  otherPaymentReason,
+  transition,
+} from "./lifecycle";
 
 import type {
   BillingPaymentEvent,
@@ -477,7 +482,15 @@ export const processPayment = async (
     const attempt = await lockAttempt(tx, targetId);
     if (!attempt?.providerInvoiceId) return;
 
-    const payment = await fetchPayment(paymentId);
+    let payment: MoyasarPayment;
+    try {
+      payment = await fetchPayment(paymentId);
+    } catch (error) {
+      if (!(error instanceof MoyasarNotFoundError)) throw error;
+      // An id listed on an invoice that Moyasar does not know: nothing to do.
+      logger.warn(`[moyasar] payment ${paymentId} not found, ignoring`);
+      return;
+    }
 
     const invoice = await fetchInvoiceOrEmpty(attempt.providerInvoiceId);
 
@@ -512,6 +525,25 @@ export const processPayment = async (
       logger.info(`[moyasar] payment ${paymentId}: nothing to record`);
       return;
     }
+    // RULE 3: once paid, only the paying payment can change the attempt.
+    const other = otherPaymentReason(attempt, facts, payment.id);
+    if (other) {
+      const line = `[moyasar] ${other}: payment ${payment.id} on attempt ${attempt.id} (paid by ${attempt.providerPaymentId}); recorded, nothing changed`;
+      if (other === "double_payment") {
+        logger.error(`${line}; refund it in the Moyasar dashboard`);
+      } else {
+        logger.warn(line);
+      }
+      await rejectSnapshot(
+        tx,
+        attempt,
+        payment.id,
+        other,
+        source,
+        onPaymentEvent,
+      );
+      return;
+    }
     if (facts.kind === "invalid") {
       logger.warn(
         `[moyasar] payment ${payment.id} has an unusable amount/refunded total; recorded as rejected`,
@@ -535,17 +567,6 @@ export const processPayment = async (
     if (!decision && !recorded.length) {
       logger.info(`[moyasar] payment ${payment.id}: no change`);
       return;
-    }
-    if (
-      !decision &&
-      attempt.providerPaymentId !== payment.id &&
-      recorded.some((row) => row.type === "confirmed")
-    ) {
-      // A second capture on an already paid invoice: recorded, grants
-      // nothing; the owner refunds it in the Moyasar dashboard.
-      logger.warn(
-        `[moyasar] second captured payment ${payment.id} on attempt ${attempt.id}`,
-      );
     }
 
     // One audit row per new ledger row: a re-delivery that adds nothing to
