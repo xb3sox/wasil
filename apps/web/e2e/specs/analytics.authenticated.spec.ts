@@ -1,0 +1,97 @@
+import { expect, test } from "@playwright/test";
+
+import { pathsConfig } from "~/config/paths";
+
+import { localized } from "../constants";
+import { deleteOrganization } from "../helpers/organization";
+import { seedConversations } from "../helpers/overview-seed";
+import { watchPageHealth } from "../helpers/page-health";
+
+test("Analytics guides an empty workspace, then shows real numbers with deltas", async ({
+  page,
+}) => {
+  const health = watchPageHealth(page);
+  await page.goto(localized("/"));
+  const runId = Date.now().toString(36) + Math.floor(Math.random() * 1e3);
+  const slug = `e2e-analytics-${runId}`;
+  const origin = new URL(page.url()).origin;
+  const created = await page.request.post("/api/auth/organization/create", {
+    data: { name: `E2E Analytics ${runId}`, slug },
+    headers: { origin },
+  });
+  expect(
+    created.ok(),
+    `create organization: ${created.status()} ${await created.text()}`,
+  ).toBe(true);
+  const { id } = (await created.json()) as { id: string };
+  const routes = pathsConfig.dashboard.organization(slug);
+
+  try {
+    await page.goto(localized(routes.analytics));
+    // Scoped to the page region: while a streamed segment is revealed, its
+    // not-yet-moved copy can still sit in a hidden node at the end of <body>.
+    const main = page.getByRole("main");
+    await expect(
+      main.getByRole("heading", { level: 1, name: "Analytics" }),
+    ).toBeVisible();
+    const empty = main.getByTestId("analytics-empty");
+    await expect(empty).toContainText("Analytics start with your agent");
+    // Guidance, not zero charts.
+    await expect(main.locator(".recharts-wrapper")).toHaveCount(0);
+
+    const agent = await page.request.post(`/api/organizations/${id}/agents`, {
+      data: { name: "Analytics Bot", slug: `analytics-${runId}` },
+      headers: { origin },
+    });
+    expect(agent.status()).toBe(201);
+    const agentId = ((await agent.json()) as { agent: { id: string } }).agent
+      .id;
+
+    await page.reload();
+    await expect(empty).toContainText("No conversations in this period");
+
+    // Two in the last 7 days, one in the 7 days before.
+    await seedConversations({ workspaceId: id, agentId, daysAgo: [0, 1, 9] });
+    await page.reload();
+    await expect(empty).toHaveCount(0);
+    const conversations = main
+      .locator("dt", { hasText: "Conversations started" })
+      .locator("..");
+    await expect(conversations.locator("dd").first()).toHaveText("2");
+    await expect(conversations).toContainText("+100% vs the previous 7 days");
+    await expect(
+      main.getByTestId("analytics-channels").locator('[data-channel="widget"]'),
+    ).toContainText("Website chat");
+    await expect(main.locator(".recharts-wrapper")).toBeVisible();
+
+    await main.getByRole("link", { name: "Last 90 days" }).click();
+    await expect(page).toHaveURL(/\?period=90$/);
+    await expect(conversations.locator("dd").first()).toHaveText("3");
+
+    // Arabic on a phone: translated labels and deltas, time running right to
+    // left, no horizontal scroll.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(localized(routes.analytics, "ar"));
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await expect(main).toContainText("مقارنة بالأيام الـ7 السابقة");
+    await expect(
+      main.getByTestId("analytics-channels").locator('[data-channel="widget"]'),
+    ).toContainText("دردشة الموقع");
+    const ticks = main.locator(
+      ".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value",
+    );
+    await expect.poll(() => ticks.count()).toBeGreaterThan(1);
+    const tickX = await ticks.evaluateAll((nodes) =>
+      nodes.map((node) => node.getBoundingClientRect().x),
+    );
+    expect(tickX[0]!).toBeGreaterThan(tickX.at(-1)!);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(overflow).toBe(false);
+    await page.waitForTimeout(1_500);
+    expect(health.errors).toEqual([]);
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+});

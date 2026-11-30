@@ -3,7 +3,6 @@ import { Card, CardContent, CardHeader } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
 
 import { pathsConfig } from "~/config/paths";
-import { api } from "~/lib/api/server";
 import { getTranslation } from "~/lib/i18n";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
@@ -17,33 +16,23 @@ import {
 } from "../lib/format";
 import { setupComplete, setupSteps } from "../lib/setup";
 import { ConversationsChart } from "./conversations-chart-lazy";
+import {
+  loadOverview,
+  Metric,
+  metricDelta,
+  OverviewError,
+  PeriodSwitch,
+} from "./overview-parts";
 
 import type { OverviewPeriod } from "../lib/format";
 import type { SetupStep } from "../lib/setup";
-import type { InferResponseType } from "hono/client";
+import type { Overview, T } from "./overview-parts";
 
-type Overview = InferResponseType<
-  (typeof api.organizations)[":id"]["overview"]["$get"],
-  200
->;
 type Paths = ReturnType<typeof pathsConfig.dashboard.organization>;
-type T = Awaited<ReturnType<typeof getTranslation<"dashboard">>>["t"];
 
 interface SetupAction {
   href: string;
   label: string;
-}
-
-async function loadOverview(organizationId: string, period: OverviewPeriod) {
-  try {
-    const res = await api.organizations[":id"].overview.$get({
-      param: { id: organizationId },
-      query: { days: String(period) },
-    });
-    return res.ok ? await res.json() : null;
-  } catch {
-    return null;
-  }
 }
 
 /** The workspace Home: setup until the agent is live, then real numbers. */
@@ -65,24 +54,12 @@ export async function HomeView({
 
   if (!overview) {
     return (
-      <Card role="alert">
-        <CardHeader>
-          <h2 className="font-semibold">{t("home.error.title")}</h2>
-          <p className="text-muted-foreground text-sm">
-            {t("home.error.description")}
-          </p>
-        </CardHeader>
-        <CardContent>
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={<TurboLink href={`${paths.index}?period=${period}`} />}
-          >
-            <Icons.RotateCcw />
-            {t("home.error.retry")}
-          </Button>
-        </CardContent>
-      </Card>
+      <OverviewError
+        title={t("home.error.title")}
+        description={t("home.error.description")}
+        retry={t("home.error.retry")}
+        href={`${paths.index}?period=${period}`}
+      />
     );
   }
 
@@ -98,7 +75,15 @@ export async function HomeView({
             {t("home.description")}
           </p>
         </div>
-        {hasAgent && <PeriodSwitch t={t} paths={paths} period={period} />}
+        {hasAgent && (
+          <PeriodSwitch
+            label={t("home.periodLabel")}
+            periods={OVERVIEW_PERIODS}
+            period={period}
+            href={(days) => `${paths.index}?period=${days}`}
+            periodLabel={(days) => t(`home.period.${days}`)}
+          />
+        )}
       </div>
 
       {!setupComplete(steps) && (
@@ -113,7 +98,7 @@ export async function HomeView({
 
       {hasAgent && (
         <>
-          <Metrics t={t} overview={overview} locale={locale} />
+          <Metrics t={t} overview={overview} locale={locale} period={period} />
           <div className="grid gap-6 lg:grid-cols-5">
             <ChartCard
               t={t}
@@ -131,41 +116,6 @@ export async function HomeView({
         </>
       )}
     </div>
-  );
-}
-
-function PeriodSwitch({
-  t,
-  paths,
-  period,
-}: {
-  t: T;
-  paths: Paths;
-  period: OverviewPeriod;
-}) {
-  return (
-    <nav aria-label={t("home.periodLabel")}>
-      <ul className="bg-muted inline-flex gap-1 rounded-lg p-1">
-        {OVERVIEW_PERIODS.map((days) => {
-          const current = days === period;
-          return (
-            <li key={days}>
-              <TurboLink
-                href={`${paths.index}?period=${days}`}
-                aria-current={current ? "page" : undefined}
-                className={
-                  current
-                    ? "bg-background text-foreground inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium shadow-xs"
-                    : "text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
-                }
-              >
-                {t(`home.period.${days}`)}
-              </TurboLink>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
   );
 }
 
@@ -367,34 +317,20 @@ function SetupCard({
   );
 }
 
-function Metric({
-  label,
-  value,
-  note,
-}: {
-  label: string;
-  value: string;
-  note?: string | null;
-}) {
-  return (
-    <Card className="flex flex-col gap-1 p-4">
-      <dt className="text-muted-foreground text-sm">{label}</dt>
-      <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
-      {note && <dd className="text-muted-foreground text-xs">{note}</dd>}
-    </Card>
-  );
-}
-
 function Metrics({
   t,
   overview,
   locale,
+  period,
 }: {
   t: T;
   overview: Overview;
   locale: string;
+  period: OverviewPeriod;
 }) {
-  const { totals, aiReplyQuota } = overview;
+  const { totals, previousTotals, aiReplyQuota } = overview;
+  const delta = (key: keyof typeof totals) =>
+    metricDelta(t, totals[key], previousTotals[key], period, locale);
   const handedOffShare = formatShare(
     totals.handedOff,
     totals.conversations,
@@ -414,11 +350,13 @@ function Metrics({
         <Metric
           label={t("home.metrics.conversations")}
           value={formatCount(totals.conversations, locale)}
+          delta={delta("conversations")}
           note={t("home.metrics.conversationsNote")}
         />
         <Metric
           label={t("home.metrics.handedOff")}
           value={formatCount(totals.handedOff, locale)}
+          delta={delta("handedOff")}
           note={
             handedOffShare &&
             t("home.metrics.share", { percent: handedOffShare })
@@ -427,6 +365,7 @@ function Metrics({
         <Metric
           label={t("home.metrics.unanswered")}
           value={formatCount(totals.unanswered, locale)}
+          delta={delta("unanswered")}
           note={
             unansweredShare &&
             t("home.metrics.unansweredShare", { percent: unansweredShare })
@@ -435,10 +374,12 @@ function Metrics({
         <Metric
           label={t("home.metrics.leads")}
           value={formatCount(totals.leads, locale)}
+          delta={delta("leads")}
         />
         <Metric
           label={t("home.metrics.appointments")}
           value={formatCount(totals.appointments, locale)}
+          delta={delta("appointments")}
         />
         <Metric
           label={t("home.metrics.aiReplies")}
