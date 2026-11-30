@@ -1071,6 +1071,14 @@ describe("Issue #211: durable email outbox for appointment notices", () => {
       const waitMs = Number(wait!.ms);
       expect(waitMs).toBeGreaterThan(noticeEmailBackoffMs(attempt) - 10_000);
       expect(waitMs).toBeLessThanOrEqual(noticeEmailBackoffMs(attempt));
+      // An older API instance (rolling deploy) holds off for the backoff too.
+      const stamp = row.metadata?.appointmentNotice as
+        | { emailClaimedAt?: string }
+        | undefined;
+      const claimedAt = stamp?.emailClaimedAt ?? "";
+      expect(new Date(claimedAt).getTime()).toBeGreaterThan(
+        Date.now() + noticeEmailBackoffMs(attempt) - 10_000,
+      );
       // Not due yet: nothing is attempted.
       expect(await processNextNoticeEmail({ messageId: n.id })).toBeNull();
       expect((await outboxRow(n.id)).deliveryAttempts).toBe(attempt);

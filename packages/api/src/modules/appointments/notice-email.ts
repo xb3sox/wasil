@@ -213,6 +213,7 @@ export async function processNextNoticeEmail(
       .update(message)
       .set({
         nextAttemptAt: leaseUntil(noticeEmailBackoffMs(email.attempt)),
+        metadata: markClaimed(noticeEmailBackoffMs(email.attempt)),
       })
       .where(owned);
     return { messageId: email.messageId, result: "retry" };
@@ -427,9 +428,11 @@ async function failNotice(
  * Stamps the legacy claim field too, so an older API instance (rolling
  * deploy) sees the row as being sent; `outboxClaimedAt` holds the same value,
  * which is how this outbox tells its own stamp from an older instance's.
+ * A retry stamps the end of its backoff, so an older instance does not send
+ * (or fail) the notice early either.
  */
-const markClaimed = () =>
-  sql`jsonb_set(jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb(now()::text)), '{appointmentNotice,outboxClaimedAt}', to_jsonb(now()::text))`;
+const markClaimed = (aheadMs = 0) =>
+  sql`jsonb_set(jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb((now() + make_interval(secs => ${aheadMs / 1000}))::text)), '{appointmentNotice,outboxClaimedAt}', to_jsonb((now() + make_interval(secs => ${aheadMs / 1000}))::text))`;
 
 /** The database clock (UTC) `ms` from now. */
 const leaseUntil = (ms: number) =>
