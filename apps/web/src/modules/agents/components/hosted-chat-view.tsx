@@ -47,6 +47,7 @@ import {
 import {
   createPreChatStore,
   fetchPreChatFields,
+  preChatPayload,
   prepareConversationStart,
   mergeErrorFields,
   preChatErrorFromResponse,
@@ -299,6 +300,11 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           );
         }
         preChatBox.setPending(step.payload);
+      } else if (preChatBox.pending()) {
+        // A retry of an unconfirmed save: still only fields asked for now.
+        const pending = preChatBox.pending() ?? {};
+        const fresh = await fetchPreChatFields(agent.id);
+        preChatBox.setPending(fresh ? preChatPayload(fresh, pending) : null);
       }
       if (init?.body && typeof init.body === "string") {
         try {

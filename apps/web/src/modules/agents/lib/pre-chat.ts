@@ -223,8 +223,10 @@ export async function fetchPreChatFields(
   agentId: string,
 ): Promise<PreChatField[] | null> {
   try {
+    // A stalled read must not hold the message: 5 s, then fail closed.
     const res = await fetch(
       `/api/widget/${encodeURIComponent(agentId)}/config`,
+      { signal: AbortSignal.timeout(5000) },
     );
     if (!res.ok) return null;
     const parsed = z

@@ -377,7 +377,14 @@ function boot() {
     /** The owner's current fields, or null when the config cannot be read. */
     async function freshPreFields() {
       try {
-        const res = await fetch(`${api}/config`, { credentials: "omit" });
+        // A stalled read must not hold the message: 5 s, then fail closed.
+        const res = await fetch(`${api}/config`, {
+          credentials: "omit",
+          signal:
+            typeof AbortSignal.timeout === "function"
+              ? AbortSignal.timeout(5000)
+              : undefined,
+        });
         if (!res.ok) return null;
         const data = (await res.json()) as { agent?: PublicAgent } | null;
         return data?.agent ? preFieldsOf(data.agent.preChatForm) : null;
@@ -1004,6 +1011,12 @@ function boot() {
         preInputs[preFields[0]?.key ?? "name"]?.focus();
         return;
       }
+      if (liveSession() && !historyLoaded) {
+        // Load the stored history first so it cannot interleave with this turn.
+        busy = true;
+        await sync(true);
+        busy = false;
+      }
       if (!liveSession()) {
         // A conversation starts: the owner's form as it is now decides.
         busy = true;
@@ -1028,12 +1041,12 @@ function boot() {
         }
         // Fail closed: answers go only for fields read just now.
         preSend = pre && fresh ? pickPre(pre, fresh) : null;
-      }
-      if (liveSession() && !historyLoaded) {
-        // Load the stored history first so it cannot interleave with this turn.
+      } else if (preSend) {
+        // A retry of an unconfirmed save: still only fields asked for now.
         busy = true;
-        await sync(true);
+        const fresh = await freshPreFields();
         busy = false;
+        preSend = fresh ? pickPre(preSend, fresh) : null;
       }
       expired = false;
       updateBanner();
