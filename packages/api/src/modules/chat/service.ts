@@ -1046,13 +1046,14 @@ export async function executeGroundedChatTurn(input: {
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything
   // is stored, or under the ingest lock for an existing conversation.
-  // Out of hours no model runs (the configured reply goes out): no budget.
+  // One business-hours decision for the whole turn. Out of hours no model
+  // runs (the configured reply goes out), so no budget applies.
+  const businessHoursCheck = evaluateBusinessHours(
+    input.foundAgent.businessHours,
+    input.currentTime,
+  );
   let budgetError: unknown = null;
-  if (
-    isPublicSurface &&
-    evaluateBusinessHours(input.foundAgent.businessHours, input.currentTime)
-      .isOpen
-  ) {
+  if (isPublicSurface && businessHoursCheck.isOpen) {
     try {
       const plain = neutralizeDirectiveTokens(latestUserMessage.content);
       fitPublicPrompt({
@@ -1186,10 +1187,6 @@ export async function executeGroundedChatTurn(input: {
       });
     }
 
-    const businessHoursCheck = evaluateBusinessHours(
-      input.foundAgent.businessHours,
-      input.currentTime,
-    );
     if (!businessHoursCheck.isOpen) {
       const outOfHoursText =
         businessHoursCheck.outOfHoursMessage ?? DEFAULT_OUT_OF_HOURS_MESSAGE;
