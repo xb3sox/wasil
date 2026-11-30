@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { extractText, getDocumentProxy } from "unpdf";
+import { Worker } from "node:worker_threads";
+import * as z from "zod";
 
 import { env as storageEnv } from "@workspace/storage/env";
 
@@ -23,6 +24,8 @@ import type {
 const MAX_COMPRESSED_BYTES = 25 * 1024 * 1024;
 const MAX_UNCOMPRESSED_TEXT_BYTES = 50 * 1024 * 1024;
 const PARSE_TIMEOUT_MS = 60_000;
+/** Heap cap for the PDF worker: a hostile PDF crashes the thread, not us. */
+const PDF_WORKER_MAX_HEAP_MB = 256;
 const CSV_ROWS_PER_CHUNK = 15;
 const JSON_RECORDS_PER_CHUNK = 10;
 const MAX_STRUCTURED_CHUNK_CHARS = 4000;
@@ -492,7 +495,9 @@ async function loadDocumentBuffer(input: ParseDocumentInput): Promise<Buffer> {
     const safeUrl = await assertSafeStorageUrl(input.storageUrl);
     const res = await fetch(safeUrl, {
       redirect: "error",
-      signal: AbortSignal.timeout(PARSE_TIMEOUT_MS),
+      signal: input.signal
+        ? AbortSignal.any([AbortSignal.timeout(PARSE_TIMEOUT_MS), input.signal])
+        : AbortSignal.timeout(PARSE_TIMEOUT_MS),
     });
     if (!res.ok) {
       throw new Error(`Failed to fetch document from storage: ${res.status}`);
@@ -502,44 +507,83 @@ async function loadDocumentBuffer(input: ParseDocumentInput): Promise<Buffer> {
   throw new Error("Either fileBuffer or storageUrl is required");
 }
 
-async function parsePdfWithTimeout(
+const pdfWorkerResultSchema = z.object({
+  totalPages: z.number().int().nonnegative(),
+  pages: z.array(z.string()),
+});
+
+/**
+ * Parses a PDF in a worker thread that is terminated on timeout or abort, so
+ * a hung pdf.js stops using CPU and memory instead of running on unobserved.
+ */
+export function parsePdfInWorker(
   buffer: Buffer,
-  maxPages?: number,
+  options: { maxPages?: number; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<{
   fullText: string;
   totalPages: number;
   pages: Array<{ pageNumber: number; text: string }>;
 }> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const task = (async () => {
-      const pdf = await getDocumentProxy(new Uint8Array(buffer));
-      const { totalPages, text } = await extractText(pdf, {
-        mergePages: false,
+  const { signal } = options;
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new ParserTimeoutError("Document parsing aborted"));
+      return;
+    }
+    const worker = new Worker(
+      new URL("./pdf-parse-worker.mjs", import.meta.url),
+      {
+        // A copy: the Buffer may share a pooled ArrayBuffer.
+        workerData: {
+          data: new Uint8Array(buffer),
+          maxPages: options.maxPages ?? null,
+        },
+        resourceLimits: { maxOldGenerationSizeMb: PDF_WORKER_MAX_HEAP_MB },
+      },
+    );
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = (outcome: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      void worker.terminate();
+      outcome();
+    };
+    const onAbort = () => {
+      settle(() => reject(new ParserTimeoutError("Document parsing aborted")));
+    };
+    timer = setTimeout(() => {
+      settle(() => reject(new ParserTimeoutError()));
+    }, options.timeoutMs ?? PARSE_TIMEOUT_MS);
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    worker.once("message", (message: unknown) => {
+      settle(() => {
+        const parsed = pdfWorkerResultSchema.safeParse(message);
+        if (!parsed.success) {
+          reject(new Error("PDF parser returned an invalid result"));
+          return;
+        }
+        const pages = parsed.data.pages.map((text, idx) => ({
+          pageNumber: idx + 1,
+          text: text.replaceAll("\x00", ""),
+        }));
+        resolve({
+          fullText: pages.map((p) => p.text).join("\n\n"),
+          totalPages: parsed.data.totalPages,
+          pages,
+        });
       });
-      const pageTexts = Array.isArray(text) ? text : [String(text)];
-      const limited = maxPages ? pageTexts.slice(0, maxPages) : pageTexts;
-      const pages = limited.map((pageText, idx) => ({
-        pageNumber: idx + 1,
-        text: pageText.replaceAll("\x00", ""),
-      }));
-      return {
-        fullText: pages.map((p) => p.text).join("\n\n"),
-        totalPages,
-        pages,
-      };
-    })();
-
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        reject(new ParserTimeoutError());
-      }, PARSE_TIMEOUT_MS);
     });
-
-    return await Promise.race([task, timeout]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+    worker.once("error", (error) => {
+      settle(() => reject(error));
+    });
+    worker.once("exit", (code) => {
+      settle(() => reject(new Error(`PDF parser exited with code ${code}`)));
+    });
+  });
 }
 
 function supportsDocumentContentType(contentType: string): boolean {
@@ -634,7 +678,10 @@ export function createUnpdfDocumentParser(): IDocumentParser {
         throw new ParserUnsupportedFormatError("Invalid PDF signature");
       }
 
-      const pdfResult = await parsePdfWithTimeout(buffer, parsed.maxPages);
+      const pdfResult = await parsePdfInWorker(buffer, {
+        maxPages: parsed.maxPages,
+        signal: parsed.signal,
+      });
       const totalBytes = Buffer.byteLength(pdfResult.fullText, "utf8");
       if (totalBytes > MAX_UNCOMPRESSED_TEXT_BYTES) {
         throw new ParserDecompressionBombError();

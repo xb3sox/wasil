@@ -38,6 +38,51 @@ function detectHeading(paragraph: string): string | undefined {
   return undefined;
 }
 
+// Sentence ends (Latin and Arabic), then clause breaks, then whitespace.
+const SENTENCE_BREAKS = new Set([".", "!", "?", "؟", "۔", "\n"]);
+const CLAUSE_BREAKS = new Set(["،", "؛", ",", ";", ":"]);
+
+/** A break character that ends a word (so "3.50" is not a sentence end). */
+const endsAt = (breaks: Set<string>) => (ch: string, next?: string) =>
+  breaks.has(ch) && (next === undefined || /\s/.test(next));
+
+function lastBreak(
+  text: string,
+  maxChars: number,
+  isBreak: (ch: string, next: string | undefined) => boolean,
+): number {
+  for (let i = maxChars - 1; i >= Math.floor(maxChars / 2); i--) {
+    if (isBreak(text[i] ?? "", text[i + 1])) return i + 1;
+  }
+  return -1;
+}
+
+/**
+ * Splits text longer than maxChars at the last sentence end that fits, else
+ * the last clause break, else the last space, else a hard cut, so no chunk
+ * can exceed the embedding input limit however the text is laid out.
+ */
+export function splitOversized(text: string, maxChars: number): string[] {
+  const pieces: string[] = [];
+  let rest = text.trim();
+  while (rest.length > maxChars) {
+    let cut = lastBreak(rest, maxChars, endsAt(SENTENCE_BREAKS));
+    if (cut < 0) cut = lastBreak(rest, maxChars, endsAt(CLAUSE_BREAKS));
+    if (cut < 0) cut = lastBreak(rest, maxChars, (ch) => /\s/.test(ch));
+    if (cut < 0) {
+      cut = maxChars;
+      // Never split a surrogate pair.
+      const code = rest.charCodeAt(cut - 1);
+      if (code >= 0xd800 && code <= 0xdbff && cut > 1) cut--;
+    }
+    const piece = rest.slice(0, cut).trim();
+    if (piece) pieces.push(piece);
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) pieces.push(rest);
+  return pieces;
+}
+
 export function chunkPages(
   pages: PageText[],
   options: ChunkOptions = {},
@@ -63,16 +108,16 @@ export function chunkPages(
     let bufferHeading = currentHeading;
 
     const flush = () => {
-      const trimmed = buffer.trim();
-      if (!trimmed) return;
-      const content = prefix ? `${prefix}${trimmed}` : trimmed;
-      results.push({
-        chunkIndex: chunkIndex++,
-        content,
-        tokenCount: estimateTokens(content),
-        pageNumber: page.pageNumber,
-        heading: bufferHeading,
-      });
+      for (const piece of splitOversized(buffer, targetChars)) {
+        const content = prefix ? `${prefix}${piece}` : piece;
+        results.push({
+          chunkIndex: chunkIndex++,
+          content,
+          tokenCount: estimateTokens(content),
+          pageNumber: page.pageNumber,
+          heading: bufferHeading,
+        });
+      }
     };
 
     for (const para of paragraphs) {
@@ -90,27 +135,6 @@ export function chunkPages(
         buffer = buffer ? `${buffer}\n\n${para}` : para;
         bufferHeading ??= currentHeading;
       }
-    }
-
-    if (buffer.length > targetChars) {
-      let start = 0;
-      while (start < buffer.length) {
-        const end = Math.min(start + targetChars, buffer.length);
-        const slice = buffer.slice(start, end).trim();
-        if (slice) {
-          const content = prefix ? `${prefix}${slice}` : slice;
-          results.push({
-            chunkIndex: chunkIndex++,
-            content,
-            tokenCount: estimateTokens(content),
-            pageNumber: page.pageNumber,
-            heading: bufferHeading,
-          });
-        }
-        if (end >= buffer.length) break;
-        start = Math.max(start + 1, end - overlapChars);
-      }
-      buffer = "";
     }
 
     flush();

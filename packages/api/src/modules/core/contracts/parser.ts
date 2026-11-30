@@ -18,6 +18,8 @@ export const parseDocumentInputSchema = z.object({
   contentType: z.string().min(1),
   filename: z.string().min(1),
   maxPages: z.number().int().positive().optional(),
+  /** Aborted when the ingestion attempt is abandoned: stop parsing. */
+  signal: z.instanceof(AbortSignal).optional(),
 });
 
 export const parseDocumentOutputSchema = z.object({
