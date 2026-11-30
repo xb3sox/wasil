@@ -135,26 +135,31 @@ async function OrganizationWorkspace({
         query: { referenceId: activeOrganization.id },
       }),
   });
-  // First paint of the Inbox badge; on failure the client query fetches it.
-  const counts = await api.organizations[":id"].inbox.counts
-    .$get({ param: { id: activeOrganization.id } })
-    .then((res) => (res.ok ? res.json() : null))
-    .catch(() => null);
+  // First paint of the Inbox badge and the notification bell; on failure the
+  // client queries fetch them. Read the same way, in parallel.
+  const seed = <T,>(
+    request: Promise<{ ok: boolean; json: () => Promise<T> }>,
+  ): Promise<T | null> =>
+    request.then((res) => (res.ok ? res.json() : null)).catch(() => null);
+  const [counts, notifications] = await Promise.all([
+    seed(
+      api.organizations[":id"].inbox.counts.$get({
+        param: { id: activeOrganization.id },
+      }),
+    ),
+    seed(
+      api.organizations[":id"].inbox.notifications.$get({
+        param: { id: activeOrganization.id },
+        query: { limit: String(NOTIFICATION_PAGE) },
+      }),
+    ),
+  ]);
   if (counts) {
     queryClient.setQueryData(
       inbox.queries.counts(activeOrganization.id).queryKey,
       counts,
     );
   }
-
-  // First paint of the notification bell, the same way.
-  const notifications = await api.organizations[":id"].inbox.notifications
-    .$get({
-      param: { id: activeOrganization.id },
-      query: { limit: String(NOTIFICATION_PAGE) },
-    })
-    .then((res) => (res.ok ? res.json() : null))
-    .catch(() => null);
   if (notifications) {
     queryClient.setQueryData(
       inbox.queries.notifications(activeOrganization.id).queryKey,

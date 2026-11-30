@@ -202,7 +202,7 @@ export function ContactPanel({
     <aside
       id={CONTACT_PANEL_ID}
       aria-label={t("inbox.contact.title")}
-      className="hidden w-72 shrink-0 flex-col overflow-y-auto border-s xl:flex"
+      className="hidden w-72 shrink-0 flex-col overflow-y-auto border-s 2xl:flex"
     >
       <ContactDetails
         organizationId={organizationId}
@@ -213,7 +213,7 @@ export function ContactPanel({
 }
 
 /**
- * The same details in a sheet below `xl`. The sheet traps focus and gives it
+ * The same details in a sheet below `2xl`. The sheet traps focus and gives it
  * back to the button that opened it; Escape closes it.
  */
 export function ContactSheet({
@@ -230,7 +230,7 @@ export function ContactSheet({
   const { t } = useTranslation("dashboard");
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-sm xl:hidden">
+      <SheetContent className="w-full overflow-y-auto sm:max-w-sm 2xl:hidden">
         <SheetHeader>
           <SheetTitle>{t("inbox.contact.title")}</SheetTitle>
           <SheetDescription>{t("inbox.contact.description")}</SheetDescription>

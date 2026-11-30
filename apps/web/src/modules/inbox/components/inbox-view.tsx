@@ -30,7 +30,7 @@ import { Thread } from "./thread";
  * side. The selected conversation is the `[conversationId]` route segment, so
  * it is deep-linkable and back/forward move between threads. Below `lg` only
  * one pane shows at a time (list, or thread with a back control), and the
- * contact details open in a sheet below `xl`.
+ * contact details open in a sheet below `2xl`.
  */
 export function InboxView({
   defaultPanelOpen,
@@ -50,7 +50,7 @@ export function InboxView({
   );
 }
 
-const WIDE_PANEL = "(min-width: 1280px)";
+const WIDE_PANEL = "(min-width: 1536px)";
 
 function InboxShell({
   defaultPanelOpen,

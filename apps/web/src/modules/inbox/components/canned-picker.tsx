@@ -113,7 +113,7 @@ export function CannedPicker({
         )}
       </div>
       <div className="text-muted-foreground flex items-center justify-between gap-2 border-t px-3 py-1.5 text-xs">
-        <span>{t("inbox.canned.hint")}</span>
+        <span className="max-sm:sr-only">{t("inbox.canned.hint")}</span>
         {canManage ? (
           <Button
             type="button"

@@ -91,7 +91,7 @@ export function ThreadHeader({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="xl:hidden"
+          className="2xl:hidden"
           aria-label={t("inbox.contact.toggle")}
           aria-haspopup="dialog"
           onClick={onOpenSheet}
@@ -101,7 +101,7 @@ export function ThreadHeader({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="max-xl:hidden"
+          className="max-2xl:hidden"
           aria-label={t("inbox.contact.toggle")}
           aria-expanded={panelOpen}
           aria-controls={CONTACT_PANEL_ID}
