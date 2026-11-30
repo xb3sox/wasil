@@ -98,3 +98,12 @@ export function createWriteClock() {
     },
   };
 }
+
+/** Only the newest started read may apply its snapshot; older ones are dropped. */
+export function createLatestGate() {
+  let started = 0;
+  return {
+    begin: () => (started += 1),
+    isLatest: (id: number) => id === started,
+  };
+}

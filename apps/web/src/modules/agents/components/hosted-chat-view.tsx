@@ -38,6 +38,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 
 import {
+  createLatestGate,
   createWriteClock,
   sameMessageIds,
   toHostedHistory,
@@ -105,6 +106,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const [isRating, setIsRating] = useState(false);
   const [csatError, setCsatError] = useState(false);
   const [csatClock] = useState(createWriteClock);
+  // Overlapping reads (poll, post-turn, escalate): a superseded snapshot
+  // must not bring back an older handoff state or transcript.
+  const [historyGate] = useState(createLatestGate);
   // Staff replies that arrive by polling are announced once (screen readers).
   const [staffAnnouncement, setStaffAnnouncement] = useState("");
   const seenHumanIds = useRef<{
@@ -138,6 +142,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         (isCurrent() && window.sessionStorage.getItem(tokenStorageKey)) ||
         token;
       const csatReadAt = csatClock.readStarted();
+      const readId = historyGate.begin();
       const res = await fetch(
         `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(convId)}/messages`,
         {
@@ -161,7 +166,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         window.sessionStorage.setItem(tokenStorageKey, freshToken);
       }
       const history = toHostedHistory(await res.json());
-      if (!history) return [];
+      if (!history || !historyGate.isLatest(readId)) return [];
 
       setHandling(history.handling);
       setHumanIds(history.humanIds);
@@ -197,7 +202,15 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       setSelectedCitation((prev) => prev ?? latestTurnSources[0] ?? null);
       return history.messages;
     },
-    [agent.id, clearSession, csatClock, storageKey, tokenStorageKey, t],
+    [
+      agent.id,
+      clearSession,
+      csatClock,
+      historyGate,
+      storageKey,
+      tokenStorageKey,
+      t,
+    ],
   );
 
   const transport = useMemo(() => {

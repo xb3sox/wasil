@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createLatestGate,
   createWriteClock,
   handlingOf,
   sameMessageIds,
@@ -56,6 +57,14 @@ describe("hosted chat history", () => {
     expect(shown).toBe("up");
     const fresh = clock.readStarted();
     expect(clock.isCurrent(fresh)).toBe(true);
+  });
+
+  it("drops a history read that a newer read superseded", () => {
+    const gate = createLatestGate();
+    const heldPoll = gate.begin(); // status: closed, still in flight
+    const afterTurn = gate.begin(); // status: active, lands first
+    expect(gate.isLatest(afterTurn)).toBe(true);
+    expect(gate.isLatest(heldPoll)).toBe(false);
   });
 
   it("tolerates a status it does not know", () => {
