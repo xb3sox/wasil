@@ -324,7 +324,31 @@ export const knowledgeRouter = new Hono()
       const workspaceId = c.req.param("id") ?? "";
       const agentId = c.req.param("agentId") ?? "";
       const sourceId = c.req.param("sourceId") ?? "";
+      // A caller waiting on the run it queued names that job; otherwise the
+      // latest job is returned.
+      const jobId = c.req.query("jobId");
       await assertAgentInWorkspace(workspaceId, agentId);
+
+      // The job is read before the source: a job seen completed was committed
+      // together with its source, so the source read after it is never older.
+      const [job] = await db
+        .select({
+          id: ingestionJob.id,
+          status: ingestionJob.status,
+          errorMessage: ingestionJob.errorMessage,
+        })
+        .from(ingestionJob)
+        .innerJoin(dataSource, eq(dataSource.id, ingestionJob.sourceId))
+        .where(
+          and(
+            eq(ingestionJob.workspaceId, workspaceId),
+            eq(ingestionJob.sourceId, sourceId),
+            eq(dataSource.agentId, agentId),
+            jobId ? eq(ingestionJob.id, jobId) : undefined,
+          ),
+        )
+        .orderBy(desc(ingestionJob.createdAt))
+        .limit(1);
 
       const [source] = await db
         .select()
@@ -345,35 +369,16 @@ export const knowledgeRouter = new Hono()
         });
       }
 
-      const [lastErrors, [latestJob]] = await Promise.all([
-        lastFailureReasons(workspaceId, [source]),
-        db
-          .select({
-            id: ingestionJob.id,
-            status: ingestionJob.status,
-            errorMessage: ingestionJob.errorMessage,
-          })
-          .from(ingestionJob)
-          .where(
-            and(
-              eq(ingestionJob.workspaceId, workspaceId),
-              eq(ingestionJob.sourceId, source.id),
-            ),
-          )
-          .orderBy(desc(ingestionJob.createdAt))
-          .limit(1),
-      ]);
-      // The latest job tells a caller waiting on a queued run how it ended,
-      // even when a refreshed source stays "ready" throughout.
+      const lastErrors = await lastFailureReasons(workspaceId, [source]);
       return c.json({
         source: { ...source, lastError: lastErrors.get(source.id) ?? null },
-        job: latestJob
+        job: job
           ? {
-              id: latestJob.id,
-              status: latestJob.status,
+              id: job.id,
+              status: job.status,
               error:
-                latestJob.status === "failed"
-                  ? publicFailureReason(latestJob.errorMessage)
+                job.status === "failed"
+                  ? publicFailureReason(job.errorMessage)
                   : null,
             }
           : null,

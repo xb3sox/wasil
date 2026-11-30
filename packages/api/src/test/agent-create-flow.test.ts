@@ -10,7 +10,7 @@ import {
 import * as z from "zod";
 
 import { auth } from "@workspace/auth/server";
-import { and, eq, inArray } from "@workspace/db";
+import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent as agentTable,
   customer,
@@ -504,15 +504,33 @@ describe("URL-first agent creation API", () => {
     );
     expect(res.status).toBe(202);
     const queued = queuedSchema.parse(await res.json());
-    // Another reading filled the workspace after this one was queued.
+    // Another source filled the workspace after this one was queued: alone,
+    // the reading fits the limit; with today's usage it does not.
+    const limit = 100_000;
     const [row] = await db
       .select({ metadata: dataSource.metadata })
       .from(dataSource)
       .where(eq(dataSource.id, queued.sourceId));
     await db
       .update(dataSource)
-      .set({ metadata: { ...row?.metadata, maxStorageBytes: 50 } })
+      .set({ metadata: { ...row?.metadata, maxStorageBytes: limit } })
       .where(eq(dataSource.id, queued.sourceId));
+    const [usage] = await db
+      .select({
+        bytes: sql<number>`COALESCE(SUM((${dataSource.metadata}->>'sizeBytes')::bigint), 0)::float8`,
+      })
+      .from(dataSource)
+      .where(eq(dataSource.workspaceId, orgId));
+    await db.insert(dataSource).values({
+      id: `cf_fill_${RUN_ID}_${Date.now().toString(36)}`,
+      workspaceId: orgId,
+      agentId: agent.id,
+      type: "text",
+      name: "filler.txt",
+      status: "ready",
+      contentHash: `fill_${queued.sourceId}`,
+      metadata: { sizeBytes: limit - (usage?.bytes ?? 0) - 20 },
+    });
 
     const outcome = await claimAndProcessNextJob({}, { workspaceId: orgId });
     expect(outcome).toMatchObject({ status: "failed" });

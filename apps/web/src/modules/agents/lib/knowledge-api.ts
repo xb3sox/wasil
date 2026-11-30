@@ -68,11 +68,14 @@ export async function fetchSource(
   orgId: string,
   agentId: string,
   sourceId: string,
-  signal?: AbortSignal,
+  options: { jobId?: string; signal?: AbortSignal } = {},
 ) {
-  const res = await fetch(`${base(orgId, agentId)}/${sourceId}`, {
+  const query = options.jobId
+    ? `?${new URLSearchParams({ jobId: options.jobId })}`
+    : "";
+  const res = await fetch(`${base(orgId, agentId)}/${sourceId}${query}`, {
     credentials: "include",
-    signal,
+    signal: options.signal,
   });
   if (!res.ok) throw await toApiError(res);
   return singleSourceSchema.parse(await res.json());
@@ -111,19 +114,17 @@ export async function waitForJob(
   signal?: AbortSignal,
 ): Promise<KnowledgeSource> {
   for (let attempt = 0; ; attempt += 1) {
-    const { source, job } = await fetchSource(
-      orgId,
-      agentId,
-      queued.sourceId,
+    const { source, job } = await fetchSource(orgId, agentId, queued.sourceId, {
+      jobId: queued.jobId,
       signal,
-    );
-    if (job?.id === queued.jobId) {
+    });
+    if (job) {
       if (job.status === "completed") return source;
       if (job.status === "failed") {
         throw new ApiError(422, undefined, job.error ?? "");
       }
     } else if (sourceStatus(source.status) !== "processing") {
-      // A newer run replaced ours: the source shows where things ended.
+      // The job no longer exists: the source shows where things ended.
       if (source.status === "ready") return source;
       throw new ApiError(422, undefined, source.lastError ?? "");
     }

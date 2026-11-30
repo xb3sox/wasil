@@ -422,7 +422,13 @@ export async function processSourceIngestion(
       await leasedTransaction(input, async (tx) => {
         await tx
           .update(dataSource)
-          .set({ status: "ready", lastSyncedAt: new Date() })
+          // Unchanged text can still come with new reading details (a
+          // website's skipped pages or title).
+          .set({
+            status: "ready",
+            metadata: effectiveSource.metadata,
+            lastSyncedAt: new Date(),
+          })
           .where(eq(dataSource.id, source.id));
 
         if (input.jobId) {
