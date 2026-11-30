@@ -606,7 +606,38 @@ describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
     expect(stored).toHaveLength(0);
     expect(gatewayCalls.length).toBe(callsBefore);
 
-    // The playground still answers with the same agent (no budget there).
+    // Out of hours no model runs: the configured reply still goes out.
+    await db
+      .update(agent)
+      .set({
+        businessHours: {
+          enabled: true,
+          timezone: "UTC",
+          schedule: [],
+          outOfHoursMessage: "CLOSED_NOW_147",
+        },
+      })
+      .where(eq(agent.id, agentId));
+    const [closed] = await db.select().from(agent).where(eq(agent.id, agentId));
+    if (!closed) throw new Error("agent not found");
+    const closedRes = await executeGroundedChatTurn({
+      foundAgent: closed,
+      workspaceId: orgAId,
+      visitorId: `vis_oversized_closed_${RUN_ID}`,
+      requireVisitorToken: true,
+      channel: "widget",
+      messages: [{ role: "user", content: "Hello?" }],
+    });
+    expect(closedRes.status).toBe(200);
+    expect(closedRes.headers.get("X-Out-Of-Hours")).toBe("true");
+    expect(await closedRes.text()).toContain("CLOSED_NOW_147");
+    expect(gatewayCalls.length).toBe(callsBefore);
+
+    // The playground still answers the same (open) agent: no budget there.
+    await db
+      .update(agent)
+      .set({ businessHours: null })
+      .where(eq(agent.id, agentId));
     const playgroundRes = await executeGroundedChatTurn({
       foundAgent: oversized,
       workspaceId: orgAId,
