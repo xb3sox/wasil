@@ -560,6 +560,17 @@ function boot() {
           return null;
         }
         if (!res.ok) return null;
+        // The server re-issues an ageing token on reads: keep it, not the idle clock.
+        const fresh = res.headers.get("X-Visitor-Token");
+        if (fresh && session?.conversationId === current.conversationId) {
+          session =
+            writeSession(
+              store,
+              agentId,
+              { conversationId: current.conversationId, token: fresh },
+              session.savedAt,
+            ) ?? session;
+        }
         const data = (await res.json()) as {
           status?: unknown;
           messages?: unknown;

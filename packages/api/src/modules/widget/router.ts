@@ -29,6 +29,7 @@ import {
   uploadConversationAttachment,
 } from "../chat/attachments";
 import {
+  createVisitorToken,
   evaluateBusinessHours,
   executeConversationEscalation,
   executeGroundedChatTurn,
@@ -38,6 +39,11 @@ import {
   submitMessageFeedback,
   verifyVisitorToken,
 } from "../chat/service";
+import {
+  issueVisitorToken,
+  shouldRefreshVisitorToken,
+  verifyIssuedVisitorToken,
+} from "./visitor-token";
 
 const widgetChatStreamSchema = z.object({
   conversationId: z.string().min(1).max(128).optional(),
@@ -242,19 +248,51 @@ async function requireWidgetConversationAuth(input: {
     });
   }
 
-  const verifiedVisitorId = verifyVisitorToken(
-    input.foundAgent.id,
-    conv.id,
+  // Expired, tampered, out-of-scope and pre-#47 tokens all fail here; the
+  // widget answers a 401 by starting a new conversation.
+  const verified = verifyIssuedVisitorToken(
+    {
+      workspaceId: input.foundAgent.workspaceId,
+      agentId: input.foundAgent.id,
+      conversationId: conv.id,
+    },
     input.visitorToken,
   );
-  if (!verifiedVisitorId || verifiedVisitorId !== conv.visitorId) {
+  if (!verified || verified.visitorId !== conv.visitorId) {
     throw new HttpException(HttpStatusCode.UNAUTHORIZED, {
       code: "widget.invalid_visitor_token",
       message: "Invalid or missing visitor session token",
     });
   }
 
-  return conv;
+  return Object.assign(conv, { tokenExp: verified.exp });
+}
+
+/**
+ * The chat service still stamps its internal token on the stream response;
+ * swap it for an expiring one so only issued tokens ever reach a visitor.
+ */
+function reissueVisitorTokenHeader(
+  response: Response,
+  found: typeof agent.$inferSelect,
+) {
+  const conversationId = response.headers.get("X-Conversation-Id");
+  const internal = response.headers.get("X-Visitor-Token") ?? undefined;
+  response.headers.delete("X-Visitor-Token");
+  if (!conversationId) return;
+  const visitorId = verifyVisitorToken(found.id, conversationId, internal);
+  if (!visitorId) return;
+  response.headers.set(
+    "X-Visitor-Token",
+    issueVisitorToken(
+      {
+        workspaceId: found.workspaceId,
+        agentId: found.id,
+        conversationId,
+      },
+      visitorId,
+    ),
+  );
 }
 
 async function guardAuthenticatedWidgetAction(input: {
@@ -453,6 +491,20 @@ export const widgetRouter = new Hono()
       visitorToken: c.req.header("x-visitor-token"),
     });
 
+    if (shouldRefreshVisitorToken(conv.tokenExp)) {
+      c.header(
+        "X-Visitor-Token",
+        issueVisitorToken(
+          {
+            workspaceId: found.workspaceId,
+            agentId: found.id,
+            conversationId: conv.id,
+          },
+          conv.visitorId,
+        ),
+      );
+    }
+
     const afterMessageId =
       c.req.query("afterMessageId") ?? c.req.header("last-event-id");
 
@@ -490,7 +542,7 @@ export const widgetRouter = new Hono()
       );
 
       const clientIp = extractClientIpFromContext(c);
-      const visitorToken = c.req.header("x-visitor-token");
+      let visitorToken = c.req.header("x-visitor-token");
       const ipHeaders = await enforceWorkspaceIpRateLimit({
         workspaceId: found.workspaceId,
         clientIp,
@@ -506,6 +558,9 @@ export const widgetRouter = new Hono()
           visitorToken,
         });
         verifiedSessionKey = `visitor:${conv.visitorId}`;
+        // The chat service checks its own internal token: hand it one only
+        // after the visitor's issued token passed above.
+        visitorToken = createVisitorToken(found.id, conv.id, conv.visitorId);
       }
 
       const sessionHeaders = await enforceWorkspaceSessionAndQuotaRateLimits({
@@ -535,6 +590,7 @@ export const widgetRouter = new Hono()
       for (const [header, value] of Object.entries(rateLimitHeaders)) {
         response.headers.set(header, value);
       }
+      reissueVisitorTokenHeader(response, found);
       // Lets the widget tell whether this exact turn was stored and answered
       // when the stream breaks (no text matching across tabs).
       if (visitorMessageId) {
