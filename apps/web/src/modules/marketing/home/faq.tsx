@@ -11,19 +11,8 @@ import {
 import { pathsConfig } from "~/config/paths";
 import { TurboLink } from "~/modules/common/turbo-link";
 
+import { FAQ_ITEMS } from "./faq-items";
 import { Container, SectionIntro } from "./primitives";
-
-/** Order follows the buyer's objections: price, Arabic, trust, setup. */
-export const FAQ_ITEMS = [
-  "price",
-  "arabic",
-  "unknown",
-  "sources",
-  "data",
-  "setup",
-  "whatsapp",
-  "handoff",
-] as const;
 
 export const Faq = () => {
   const { t } = useTranslation("marketing");

@@ -11,6 +11,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { pathsConfig } from "~/config/paths";
 import { api } from "~/lib/api/server";
 import { getSession } from "~/lib/auth/server";
+import { noindexMetadata } from "~/lib/metadata";
 import { getQueryClient } from "~/lib/query/server";
 import { getSidebarDefaultOpen } from "~/lib/sidebar";
 import { billing } from "~/modules/billing/lib/api";
@@ -63,6 +64,9 @@ const menu = [
     ],
   },
 ];
+
+/** Private area: never indexed (also disallowed in robots.txt). */
+export const metadata = noindexMetadata;
 
 export default async function DashboardLayout({
   children,

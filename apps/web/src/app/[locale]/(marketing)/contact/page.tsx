@@ -1,3 +1,4 @@
+import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
 import { ContactForm } from "~/modules/marketing/contact/contact-form";
@@ -12,6 +13,7 @@ import {
 export const generateMetadata = getMetadata({
   title: "marketing:contact.label",
   description: "marketing:contact.description",
+  canonical: pathsConfig.marketing.contact,
 });
 
 export default async function ContactPage() {

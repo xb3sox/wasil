@@ -62,7 +62,6 @@
   "inboxWaiting_one": "Inbox, {{formatted}} waiting",
   "inboxWaiting_other": "Inbox, {{formatted}} waiting",
   "agents": "Agents",
-  "ai": "AI",
   "settings": "Settings",
   "billing": "Billing",
   "support": "Support",

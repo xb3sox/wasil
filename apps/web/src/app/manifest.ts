@@ -11,11 +11,12 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
 
   return {
     id: startUrl,
-    name: appConfig.name,
-    short_name: appConfig.name,
+    // One manifest for every language: the brand name is the same in both.
+    name: "Wasil",
+    short_name: "Wasil",
     description: t("marketing:product.description"),
     lang: appConfig.locale,
-    dir: "ltr",
+    dir: appConfig.locale === "ar" ? "rtl" : "ltr",
     start_url: startUrl,
     scope: "/",
     display: "standalone",

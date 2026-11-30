@@ -14,6 +14,7 @@ import {
   getOrganization,
   getSession,
 } from "~/lib/auth/server";
+import { noindexMetadata } from "~/lib/metadata";
 import { getQueryClient } from "~/lib/query/server";
 import { getSidebarDefaultOpen } from "~/lib/sidebar";
 import { billing } from "~/modules/billing/lib/api";
@@ -27,6 +28,9 @@ import { SkipLink } from "~/modules/common/skip-link";
 import { inbox } from "~/modules/inbox/lib/api";
 import { ActiveOrganizationProvider } from "~/modules/organization/hooks/active-organization-context";
 import { organization } from "~/modules/organization/lib/api";
+
+/** Private area: never indexed (also disallowed in robots.txt). */
+export const metadata = noindexMetadata;
 
 export default async function DashboardLayout({
   children,
