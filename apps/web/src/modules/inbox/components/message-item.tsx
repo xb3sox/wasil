@@ -110,9 +110,7 @@ export function MessageItem({
           >
             {isAi ? (
               // Agent replies are markdown; everything else is shown as typed.
-              <SafeMarkdown mode="static" className="text-sm">
-                {message.content}
-              </SafeMarkdown>
+              <SafeMarkdown className="text-sm">{message.content}</SafeMarkdown>
             ) : (
               <p dir="auto" className="text-sm whitespace-pre-wrap">
                 {message.content}

@@ -50,6 +50,8 @@ function SafeLink({
   return (
     <a
       href={url}
+      // Isolated so a URL or phone number keeps its order inside Arabic text.
+      dir="auto"
       target="_blank"
       rel="noopener noreferrer nofollow"
       className="text-primary font-medium wrap-anywhere underline"
@@ -73,17 +75,14 @@ const COMPONENTS: Components = { a: SafeLink, img: NoImage };
 export function SafeMarkdown({
   children,
   className,
-  mode,
 }: {
   children: string;
   className?: string;
-  mode?: "static" | "streaming";
 }) {
   return (
     <div dir="auto" className={cn("typeset typeset-chat", className)}>
       <Streamdown
         dir="auto"
-        mode={mode}
         rehypePlugins={REHYPE_PLUGINS}
         remarkPlugins={REMARK_PLUGINS}
         components={COMPONENTS}

@@ -5,10 +5,8 @@ import { describe, expect, it } from "vitest";
 import { remarkHtmlAsText, safeHref } from "./policy";
 import { SafeMarkdown } from "./safe-markdown";
 
-const render = (source: string, mode?: "static" | "streaming") => {
-  const html = renderToStaticMarkup(
-    <SafeMarkdown mode={mode}>{source}</SafeMarkdown>,
-  );
+const render = (source: string) => {
+  const html = renderToStaticMarkup(<SafeMarkdown>{source}</SafeMarkdown>);
   const host = document.createElement("div");
   host.innerHTML = html;
   return { html, host };
@@ -98,35 +96,27 @@ describe("SafeMarkdown", () => {
     expect(link?.getAttribute("rel")).toBe("noopener noreferrer nofollow");
   });
 
-  it.each(["static", "streaming"] as const)(
-    "shows raw HTML as text (%s)",
-    (mode) => {
-      const { host } = render(
-        'Hello <b>bold</b> <img src=x onerror="alert(1)"> <script>alert(1)</script>\n\n<div onclick="x()">block</div>',
-        mode,
-      );
-      expect(host.querySelector("b, img, script, [onclick]")).toBeNull();
-      expect(host.textContent).toContain("<b>bold</b>");
-      expect(host.textContent).toContain('<div onclick="x()">block</div>');
-    },
-  );
+  it("shows raw HTML as text", () => {
+    const { host } = render(
+      'Hello <b>bold</b> <img src=x onerror="alert(1)"> <script>alert(1)</script>\n\n<div onclick="x()">block</div>',
+    );
+    expect(host.querySelector("b, img, script, [onclick]")).toBeNull();
+    expect(host.textContent).toContain("<b>bold</b>");
+    expect(host.textContent).toContain('<div onclick="x()">block</div>');
+  });
 
   it("shows a half-streamed tag as text", () => {
-    const { host } = render(
-      "Loading <img src=https://evil.example/x",
-      "streaming",
-    );
+    const { host } = render("Loading <img src=https://evil.example/x");
     expect(host.querySelector("img")).toBeNull();
   });
 
-  it("resolves direction per block", () => {
+  it("resolves direction per block and isolates links", () => {
     const { host } = render(
-      "Order Wasil-42 ready\n\nمرحبا، طلبك Wasil-42 جاهز",
+      "Hello Sara, order Wasil-42 is ready\n\nمرحبا، اتصل على [+966500000000](tel:+966500000000)",
     );
-    const blocks = [...host.querySelectorAll("[dir]")].map((el) =>
-      el.getAttribute("dir"),
-    );
-    expect(blocks).toContain("ltr");
-    expect(blocks).toContain("rtl");
+    const [en, ar] = [...host.querySelectorAll("p")];
+    expect(en?.closest("[dir]")?.getAttribute("dir")).toBe("ltr");
+    expect(ar?.closest("[dir]")?.getAttribute("dir")).toBe("rtl");
+    expect(ar?.querySelector("a")?.getAttribute("dir")).toBe("auto");
   });
 });
