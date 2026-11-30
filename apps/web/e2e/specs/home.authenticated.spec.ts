@@ -22,7 +22,10 @@ test("a fresh workspace Home shows the setup steps, then tracks the agent", asyn
     data: { name: `E2E Home ${runId}`, slug },
     headers: { origin },
   });
-  expect(created.ok()).toBe(true);
+  expect(
+    created.ok(),
+    `create organization: ${created.status()} ${await created.text()}`,
+  ).toBe(true);
   const { id } = (await created.json()) as { id: string };
   const routes = pathsConfig.dashboard.organization(slug);
 
@@ -91,7 +94,10 @@ test.describe("mobile (375px), Arabic", () => {
       data: { name: `E2E Home AR ${runId}`, slug },
       headers: { origin },
     });
-    expect(created.ok()).toBe(true);
+    expect(
+      created.ok(),
+      `create organization: ${created.status()} ${await created.text()}`,
+    ).toBe(true);
     const { id } = (await created.json()) as { id: string };
     try {
       const agent = await page.request.post(`/api/organizations/${id}/agents`, {

@@ -32,7 +32,10 @@ const withWorkspace = async (
     data: { name: `E2E Shell ${runId}`, slug },
     headers: { origin },
   });
-  expect(created.ok()).toBe(true);
+  expect(
+    created.ok(),
+    `create organization: ${created.status()} ${await created.text()}`,
+  ).toBe(true);
   const { id } = (await created.json()) as { id: string };
   try {
     const agentName = `Shell Bot ${runId}`;

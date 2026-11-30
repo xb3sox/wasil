@@ -58,10 +58,46 @@ for (const { locale, dir, h1, cta, faq, answer } of cases) {
         localized(pathsConfig.auth.register, locale),
       );
 
-      await primary.click();
-      await expect(page).toHaveURL(
-        new RegExp(`${localized(pathsConfig.auth.register, locale)}$`),
+      // What happened after the click, for the failure message (a WebKit
+      // flake left the URL unchanged: was anything requested at all?).
+      const register = localized(pathsConfig.auth.register, locale);
+      const events: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes(register)) {
+          events.push(
+            `request ${request.resourceType()} ${request.isNavigationRequest() ? "nav" : "fetch"} ${request.url()}`,
+          );
+        }
+      });
+      page.on("requestfailed", (request) => {
+        if (request.url().includes(register)) {
+          events.push(`failed ${request.failure()?.errorText ?? ""}`);
+        }
+      });
+      page.on("response", (response) => {
+        if (response.url().includes(register)) {
+          events.push(`response ${response.status()}`);
+        }
+      });
+      page.on("framenavigated", (frame) => {
+        if (frame === page.mainFrame()) events.push(`navigated ${frame.url()}`);
+      });
+      page.on("pageerror", (error) =>
+        events.push(`pageerror ${error.message}`),
       );
+      const hydrated = await primary.evaluate((element) =>
+        Object.keys(element).some((key) => key.startsWith("__reactProps")),
+      );
+
+      await primary.click();
+      try {
+        await expect(page).toHaveURL(new RegExp(`${register}$`));
+      } catch (error) {
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}\nReact props on the link before the click: ${hydrated}; after it: ${events.join(" | ") || "nothing"}`,
+          { cause: error },
+        );
+      }
     });
 
     test("FAQ answers open and close from the keyboard", async ({ page }) => {
