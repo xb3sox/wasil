@@ -27,7 +27,6 @@ import {
   isAgentTemplateId,
   isAgentTone,
 } from "@workspace/shared/constants";
-import { cn } from "@workspace/ui";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Button } from "@workspace/ui-web/button";
 import { Card, CardContent } from "@workspace/ui-web/card";
@@ -76,6 +75,7 @@ import { crawlWebsite, fetchSources, sourcesKey } from "../lib/knowledge-api";
 import { AgentSettingsSheet } from "./agent-settings-sheet";
 import { CopyButton } from "./copy-button";
 import { CodeBlock } from "./deploy-view";
+import { FlowStepNav } from "./flow-step-nav";
 import { addTextSourceKey, KnowledgeTextTab } from "./knowledge-text-tab";
 import { LanguageField } from "./language-field";
 import { PlaygroundView } from "./playground-view";
@@ -160,13 +160,23 @@ export function CreateAgentFlow() {
   const errorText = useApiErrorText();
   const reasonText = useReasonText();
 
+  // One flag for "this step must not be left yet": a pasted text still being
+  // added would be dropped with its error. It disables every way out (step
+  // links, Back, Next/Skip) and guards the step change itself.
+  const addingText =
+    useIsMutating({
+      mutationKey: addTextSourceKey(orgId, params.agentId ?? ""),
+    }) > 0;
+  const busy = params.step === "knowledge" && addingText;
+
   const goTo = useCallback(
     (next: Partial<FlowParams>, mode: "push" | "replace" = "push") => {
+      if (busy && next.step && next.step !== params.step) return;
       const url = `${pathname}${buildFlowSearch({ ...params, ...next })}`;
       if (mode === "replace") router.replace(url, { scroll: false });
       else router.push(url, { scroll: false });
     },
-    [params, pathname, router],
+    [busy, params, pathname, router],
   );
 
   // Move focus to the new step's heading so keyboard and screen-reader users
@@ -357,67 +367,16 @@ export function CreateAgentFlow() {
         </p>
       </header>
 
-      <nav aria-label={t("agents.create.steps.label")}>
-        <ol className="flex gap-2">
-          {steps.map((step, index) => {
-            const current = step.id === params.step;
-            const reachable =
-              !current && (step.id === "start" || !!params.agentId);
-            const content = (
-              <>
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium tabular-nums",
-                    current &&
-                      "border-primary bg-primary text-primary-foreground",
-                  )}
-                >
-                  {index + 1}
-                </span>
-                {/* On phones only the current step shows its name, so it
-                    has room; the others keep it for screen readers. */}
-                <span className={cn("truncate", !current && "max-sm:sr-only")}>
-                  {step.label}
-                </span>
-              </>
-            );
-            return (
-              <li
-                key={step.id}
-                aria-current={current ? "step" : undefined}
-                className={cn(
-                  "flex min-w-0 flex-1 items-center gap-2 border-t-2 pt-2 text-sm",
-                  current && "max-sm:flex-[3]",
-                  current
-                    ? "border-primary font-medium"
-                    : "text-muted-foreground border-border",
-                )}
-              >
-                {reachable ? (
-                  <button
-                    type="button"
-                    className="hover:text-foreground focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm outline-none focus-visible:ring-2"
-                    onClick={() => goTo({ step: step.id })}
-                  >
-                    <span className="sr-only">
-                      {t("agents.create.steps.goTo", { index: index + 1 })}
-                    </span>
-                    {content}
-                  </button>
-                ) : (
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="sr-only">
-                      {t("agents.create.steps.number", { index: index + 1 })}
-                    </span>
-                    {content}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
+      <FlowStepNav
+        label={t("agents.create.steps.label")}
+        steps={steps}
+        current={params.step}
+        hasAgent={!!params.agentId}
+        busy={busy}
+        goToLabel={(index) => t("agents.create.steps.goTo", { index })}
+        numberLabel={(index) => t("agents.create.steps.number", { index })}
+        onGoTo={(step) => goTo({ step })}
+      />
 
       {agentMissing ? (
         <Alert variant="destructive">
@@ -464,6 +423,7 @@ export function CreateAgentFlow() {
           agentId={agentId}
           site={params.site}
           reading={crawl.status === "queued" || crawl.status === "reading"}
+          busy={busy}
           websiteStatus={websiteStatus}
           knowledgeHref={routes.knowledge(agentId)}
           onReadWebsite={(url) => {
@@ -849,6 +809,7 @@ function KnowledgeStep({
   agentId,
   site,
   reading,
+  busy,
   websiteStatus,
   knowledgeHref,
   onReadWebsite,
@@ -861,6 +822,8 @@ function KnowledgeStep({
   site: string | null;
   /** A reading started from this tab is still running. */
   reading: boolean;
+  /** The step must not be left yet (a pasted text is being added). */
+  busy: boolean;
   websiteStatus: React.ReactNode;
   knowledgeHref: string;
   onReadWebsite: (url: string) => void;
@@ -871,9 +834,6 @@ function KnowledgeStep({
   const sources = useAgentSources(orgId, agentId);
   const summary = summarizeKnowledge(sources.data ?? []);
   const hasKnowledge = summary.ready + summary.processing > 0;
-  // Leaving while a pasted text is being added would drop it and its error.
-  const addingText =
-    useIsMutating({ mutationKey: addTextSourceKey(orgId, agentId) }) > 0;
 
   return (
     <section
@@ -928,13 +888,13 @@ function KnowledgeStep({
       </Card>
 
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
-        <Button variant="outline" disabled={addingText} onClick={onBack}>
+        <Button variant="outline" disabled={busy} onClick={onBack}>
           <Icons.ArrowLeft className="rtl:-scale-x-100" />
           {t("agents.create.back")}
         </Button>
         <Button
           variant={hasKnowledge ? "default" : "outline"}
-          disabled={addingText}
+          disabled={busy}
           onClick={onNext}
         >
           {hasKnowledge
