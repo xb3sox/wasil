@@ -108,7 +108,7 @@ function ConnectionBody({
   const query = useQuery(channels.queries.connections(organizationId));
   const connection = query.data?.connections.find((c) => c.id === connectionId);
 
-  if (query.isError) {
+  if (query.isError && !connection) {
     const forbidden =
       query.error instanceof RecordsApiError && query.error.status === 403;
     return (
@@ -209,8 +209,12 @@ function ManageForm({
   const update = useMutation({
     ...channels.mutations.update,
     // Hook-level, so the list refreshes even if the sheet is gone by then.
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channels.key(organizationId) }),
+    // Not awaited: a failing refetch must not delay or block the result.
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: channels.key(organizationId),
+      });
+    },
   });
 
   useEffect(() => {
@@ -239,6 +243,7 @@ function ManageForm({
         },
         onError: (error) => {
           toast.add({ title: errorText(error), type: "error" });
+          update.reset();
         },
       },
     );

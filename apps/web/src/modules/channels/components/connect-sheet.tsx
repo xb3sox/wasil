@@ -133,8 +133,12 @@ function ConnectBody({
   const create = useMutation({
     ...channels.mutations.create,
     // Hook-level, so the list refreshes even if the sheet is gone by then.
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channels.key(organizationId) }),
+    // Not awaited: a failing refetch must not delay or block the result.
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: channels.key(organizationId),
+      });
+    },
   });
 
   useEffect(() => {
@@ -191,6 +195,9 @@ function ConnectBody({
         },
         onError: (error) => {
           setFormError(errorText(error));
+          // The draft stays in the form for a retry; the mutation (and the
+          // credentials in its variables) does not.
+          create.reset();
         },
       },
     );
