@@ -1,5 +1,4 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
-import { expo } from "@better-auth/expo";
 import { i18n, locales, TranslationDictionary } from "@better-auth/i18n";
 import { passkey } from "@better-auth/passkey";
 import { createAuthMiddleware } from "better-auth/api";
@@ -230,14 +229,12 @@ export const auth = betterAuth({
       },
     }),
     oneTap(),
-    expo(),
     nextCookies(),
   ],
   socialProviders: {
     [SocialProvider.APPLE]: {
       clientId: env.APPLE_CLIENT_ID,
       clientSecret: env.APPLE_CLIENT_SECRET,
-      appBundleIdentifier: env.APPLE_APP_BUNDLE_IDENTIFIER,
     },
     [SocialProvider.GOOGLE]: {
       clientId: env.GOOGLE_CLIENT_ID,
