@@ -457,6 +457,7 @@ describe("@workspace/worker Background Ingestion Worker", () => {
         agentId: AGENT_ID,
         conversationId: conv!.id,
         contactId: c!.id,
+        status: "cancelled",
       })
       .returning({ id: appointmentRequest.id });
     // As the staff action commits it: pending, due, never attempted.

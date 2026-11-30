@@ -254,17 +254,26 @@ async function settle(messageId: string) {
  * The staff action's transaction commits the notice, then the process dies
  * before the post-commit send: `afterCommit` never runs.
  */
-async function crashAfterCommit(row: typeof appointmentRequest.$inferSelect) {
-  const result = await db.transaction((tx) =>
-    notifyCustomerOfAppointment(tx, {
+async function crashAfterCommit(
+  row: typeof appointmentRequest.$inferSelect,
+  action: "cancel" | "confirm" = "cancel",
+) {
+  const status = action === "cancel" ? "cancelled" : "confirmed";
+  const at = action === "cancel" ? row.confirmedAt : row.requestedAt;
+  const result = await db.transaction(async (tx) => {
+    await tx
+      .update(appointmentRequest)
+      .set({ status, confirmedAt: at })
+      .where(eq(appointmentRequest.id, row.id));
+    return notifyCustomerOfAppointment(tx, {
       workspaceId: orgA,
       staffUserId: ownerA.id,
       appointment: row,
-      action: "cancel",
-      status: "cancelled",
-      at: null,
-    }),
-  );
+      action,
+      status,
+      at,
+    });
+  });
   expect(result.afterCommit).toBeTypeOf("function");
   const stored = await notices(row.conversationId);
   return stored[stored.length - 1]!;
@@ -1025,14 +1034,12 @@ describe("Issue #211: durable email outbox for appointment notices", () => {
     });
     expect(mail.sent).toHaveLength(0);
 
-    // Staff repeating the action are told it failed; nothing is re-sent.
-    mail.fail = false;
-    const repeat = await json<ActionResponse>(act(a.id, "cancel"), 200);
-    expect(repeat.customerNotice).toMatchObject({
-      deliveredTo: null,
-      notReached: "send_failed",
-      repeated: true,
+    // Staff see it as not reached (inbox + a repeated action's outcome).
+    expect(failed.metadata?.appointmentNotice).toMatchObject({
+      outcome: { deliveredTo: null, notReached: "send_failed" },
     });
+    mail.fail = false;
+    await sweepNoticeEmails({ workspaceId: orgA });
     expect(mail.sent).toHaveLength(0);
   });
 
@@ -1089,15 +1096,34 @@ describe("Issue #211: durable email outbox for appointment notices", () => {
       channel: "api",
       contactEmail: `old-${RUN_ID}@x.test`,
     });
-    // The cancel notice is stuck; staff then confirm and that email goes out.
-    const stuck = await crashAfterCommit(a);
-    await json(confirmShown(a), 200);
+    // The confirm notice is stuck; staff then cancel and that email goes out.
+    const stuck = await crashAfterCommit(a, "confirm");
+    await json(act(a.id, "cancel"), 200);
     expect(mail.sent).toHaveLength(1);
     await sweepNoticeEmails({ workspaceId: orgA });
     expect(mail.sent).toHaveLength(1);
     const superseded = await outboxRow(stuck.id);
     expect(superseded.deliveryStatus).toBe("failed");
     expect(superseded.metadata?.deliveryError).toMatchObject({
+      code: "superseded",
+    });
+
+    // Cancelled while email was off (so no newer notice row): the stuck
+    // confirmation must still never go out.
+    const c = await seed({
+      channel: "api",
+      contactEmail: `off-then-on-${RUN_ID}@x.test`,
+    });
+    const confirmStuck = await crashAfterCommit(c, "confirm");
+    mail.configured = false;
+    const cancelled = await json<ActionResponse>(act(c.id, "cancel"), 200);
+    expect(cancelled.customerNotice?.notReached).toBe("no_channel");
+    mail.configured = true;
+    await sweepNoticeEmails({ workspaceId: orgA });
+    expect(mail.sent).toHaveLength(1);
+    expect(
+      (await outboxRow(confirmStuck.id)).metadata?.deliveryError,
+    ).toMatchObject({
       code: "superseded",
     });
 

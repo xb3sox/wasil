@@ -81,6 +81,15 @@ export function noticeEmailBackoffMs(attempt: number): number {
   );
 }
 
+/** What a notice tells the customer: the appointment's status and time. */
+export function appointmentNoticeKey(
+  appointmentId: string,
+  status: string,
+  at: Date | null,
+): string {
+  return `${appointmentId}:${status}:${at?.toISOString() ?? ""}`;
+}
+
 /** The contact's email, else the conversation's latest lead email. */
 export async function customerEmail(
   executor: Executor,
@@ -275,7 +284,12 @@ async function claimNoticeEmail(options: {
       };
     };
     const notice = row.metadata?.appointmentNotice as
-      | { appointmentRequestId?: string; channel?: string; language?: string }
+      | {
+          appointmentRequestId?: string;
+          channel?: string;
+          language?: string;
+          key?: string;
+        }
       | undefined;
     if (notice?.channel !== "email" || !notice.appointmentRequestId) {
       return settle("not_an_email_notice");
@@ -299,9 +313,12 @@ async function claimNoticeEmail(options: {
       .limit(1);
     if (latest?.id !== row.id) return settle("superseded");
 
-    // The address is read at send time, never stored on the message.
     const [appt] = await tx
-      .select({ contactId: appointmentRequest.contactId })
+      .select({
+        contactId: appointmentRequest.contactId,
+        status: appointmentRequest.status,
+        confirmedAt: appointmentRequest.confirmedAt,
+      })
       .from(appointmentRequest)
       .where(
         and(
@@ -310,9 +327,23 @@ async function claimNoticeEmail(options: {
         ),
       )
       .limit(1);
+    // The appointment changed since (e.g. cancelled while email was off, so
+    // no newer notice exists): this one would tell the customer the past.
+    if (
+      !appt ||
+      appointmentNoticeKey(
+        notice.appointmentRequestId,
+        appt.status,
+        appt.confirmedAt,
+      ) !== notice.key
+    ) {
+      return settle("superseded");
+    }
+
+    // The address is read at send time, never stored on the message.
     const to = await customerEmail(tx, row.workspaceId, {
       conversationId: row.conversationId,
-      contactId: appt?.contactId ?? null,
+      contactId: appt.contactId,
     });
     if (!to) return settle("no_address");
 

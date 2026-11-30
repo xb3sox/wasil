@@ -32,7 +32,13 @@ import { DEFAULT_TIME_ZONE } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
-import { customerEmail, processNextNoticeEmail } from "./notice-email";
+import {
+  appointmentNoticeKey,
+  customerEmail,
+  processNextNoticeEmail,
+} from "./notice-email";
+
+export { appointmentNoticeKey };
 
 import type { AuditTx } from "../audit/service";
 import type {
@@ -125,14 +131,6 @@ export async function appointmentNoticeText(input: {
       : t(base, { time, zone }),
     language,
   };
-}
-
-export function appointmentNoticeKey(
-  appointmentId: string,
-  status: string,
-  at: Date | null,
-): string {
-  return `${appointmentId}:${status}:${at?.toISOString() ?? ""}`;
 }
 
 interface StoredNotice {
