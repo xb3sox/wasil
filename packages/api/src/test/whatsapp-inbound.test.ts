@@ -29,6 +29,7 @@ import {
   message,
   organization,
   user,
+  whatsappOptOut,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { NodeEnv } from "@workspace/shared/constants";
@@ -37,6 +38,7 @@ import { logger } from "@workspace/shared/logger";
 import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
 import { transitionConversation } from "../modules/escalation/handoff";
+import { checkWhatsAppSendPolicy } from "../modules/whatsapp/outbox";
 import {
   isWhatsAppSimulatorAllowed,
   setWhatsAppSimulatorEnabledForTest,
@@ -49,6 +51,7 @@ import {
   sanitizeInboundText,
 } from "../modules/whatsapp/service";
 import { createWhatsAppWebhookRouter } from "../modules/whatsapp/webhook";
+import { getWhatsAppThreadState } from "../modules/whatsapp/window";
 import { onError } from "../utils/on-error";
 
 import type { StreamGenerationInput } from "../modules/core/contracts";
@@ -339,6 +342,13 @@ async function messagesOf(conversationId: string) {
     .where(eq(message.conversationId, conversationId))
     .orderBy(asc(message.createdAt), asc(message.id));
 }
+
+const templatePolicy = (workspaceId: string, conversationId: string) =>
+  checkWhatsAppSendPolicy(db, {
+    workspaceId,
+    conversationId,
+    kind: "template",
+  });
 
 async function threadFor(workspaceId: string, phone: string) {
   const [c] = await contactsOf(workspaceId, phone);
@@ -993,6 +1003,75 @@ describe("Issue #65: WhatsApp inbound webhook", () => {
       await threadFor(orgA, "+966500000304");
       expect(await contactsOf(orgB, "+966500000303")).toHaveLength(0);
       expect(await contactsOf(orgB, "+966500000304")).toHaveLength(0);
+    });
+
+    it("a payload for A's number signed with B's secret never touches A (mirror)", async () => {
+      const crossOnly = payload(
+        change(connA.phoneNumberId, [{ from: "966500000306" }]),
+      );
+      expect((await postSigned(crossOnly, SECRET_B)).status).toBe(401);
+
+      const mixed = payload(
+        change(connB.phoneNumberId, [{ from: "966500000307" }]),
+        change(connA.phoneNumberId, [{ from: "966500000307" }]),
+      );
+      expect((await postSigned(mixed, SECRET_B)).status).toBe(200);
+      await threadFor(orgB, "+966500000307");
+      expect(await contactsOf(orgA, "+966500000306")).toHaveLength(0);
+      expect(await contactsOf(orgA, "+966500000307")).toHaveLength(0);
+    });
+
+    it("one customer writing to both workspaces gets separate contacts, threads and consent (#143)", async () => {
+      const from = "966500000308";
+      const e164 = `+${from}`;
+      expect(
+        (
+          await postSigned(
+            payload(change(connA.phoneNumberId, [{ from, body: "hi A" }])),
+            SECRET_A,
+          )
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await postSigned(
+            payload(change(connB.phoneNumberId, [{ from, body: "STOP" }])),
+            SECRET_B,
+          )
+        ).status,
+      ).toBe(200);
+
+      const a = await threadFor(orgA, e164);
+      const b = await threadFor(orgB, e164);
+      expect(a.contact.id).not.toBe(b.contact.id);
+      expect(a.conversation.visitorId).toBe(`wa:${connA.id}:${a.contact.id}`);
+      expect(b.conversation.visitorId).toBe(`wa:${connB.id}:${b.contact.id}`);
+      expect(a.messages.map((m) => m.content)).toEqual(
+        expect.arrayContaining(["hi A"]),
+      );
+      expect(a.messages.map((m) => m.content)).not.toContain("STOP");
+      expect(b.messages.map((m) => m.content)).not.toContain("hi A");
+
+      // B's STOP is B's alone: only B's thread refuses templates.
+      const optOuts = await db
+        .select({
+          workspaceId: whatsappOptOut.workspaceId,
+          optedOut: whatsappOptOut.optedOut,
+        })
+        .from(whatsappOptOut)
+        .where(inArray(whatsappOptOut.contactId, [a.contact.id, b.contact.id]));
+      expect(optOuts).toEqual([{ workspaceId: orgB, optedOut: true }]);
+      expect(await templatePolicy(orgB, b.conversation.id)).toBe(
+        "contact_opted_out",
+      );
+      expect(await templatePolicy(orgA, a.conversation.id)).toBeNull();
+      // Neither workspace can read the other's thread state.
+      expect(
+        await getWhatsAppThreadState(db, orgA, b.conversation.id),
+      ).toBeNull();
+      expect(
+        await getWhatsAppThreadState(db, orgB, a.conversation.id),
+      ).toBeNull();
     });
 
     it("refuses traffic for a disabled connection", async () => {

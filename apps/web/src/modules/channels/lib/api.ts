@@ -16,6 +16,13 @@ type ConnectionsRoute =
 export type ConnectionList = InferResponseType<ConnectionsRoute["$get"], 200>;
 export type Connection = ConnectionList["connections"][number];
 
+type StuckSendsRoute =
+  (typeof api.organizations)[":id"]["whatsapp"]["stuck-sends"];
+export type StuckSend = InferResponseType<
+  StuckSendsRoute["$get"],
+  200
+>["sends"][number];
+
 export interface ConnectionPatch {
   agentId?: string;
   sandbox?: boolean;
@@ -30,6 +37,16 @@ const queries = {
     queryOptions({
       queryKey: [KEY, organizationId, "connections"],
       queryFn: () => unwrap(whatsapp().$get({ param: { id: organizationId } })),
+    }),
+  stuckSends: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "stuck-sends"],
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].whatsapp["stuck-sends"].$get({
+            param: { id: organizationId },
+          }),
+        ),
     }),
 };
 
