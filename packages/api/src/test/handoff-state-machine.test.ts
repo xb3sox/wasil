@@ -701,6 +701,7 @@ describe("Issue #54: handoff state machine", () => {
       agentId: agentRow.id,
       conversationId: conv.id,
       reason: "user_request",
+      locale: "en",
       chatwootAdapter: chatwoot,
     });
     expect(result).toMatchObject({

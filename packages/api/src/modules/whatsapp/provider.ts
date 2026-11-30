@@ -25,6 +25,14 @@ export interface WhatsAppTextSend {
   callbackData: string;
 }
 
+/** An approved template send: the only kind allowed outside the 24h window. */
+export interface WhatsAppTemplateSend extends Omit<WhatsAppTextSend, "text"> {
+  name: string;
+  languageCode: string;
+  /** Positional body values for `{{1}}`, `{{2}}`, ... in order. */
+  parameters: string[];
+}
+
 /**
  * - `retryable`: the provider certainly did not accept the message (connect
  *   error, 429, a 5xx carrying Meta's own error): safe to send again after a
@@ -55,6 +63,7 @@ export type WhatsAppSendResult =
 export interface WhatsAppProvider {
   readonly name: "graph" | "simulator";
   sendText(input: WhatsAppTextSend): Promise<WhatsAppSendResult>;
+  sendTemplate(input: WhatsAppTemplateSend): Promise<WhatsAppSendResult>;
 }
 
 /**

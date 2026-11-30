@@ -15,7 +15,7 @@ import { generateId } from "@workspace/shared/utils";
 import { createSelectSchema } from "../lib/zod";
 import { agent } from "./agents";
 import { organization, user } from "./auth";
-import { message } from "./conversations";
+import { contact, message } from "./conversations";
 
 import type * as z from "zod";
 
@@ -138,6 +138,97 @@ export const whatsappSendJob = pgTable(
     uniqueIndex("whatsapp_send_job_callback_idx").on(t.callbackId),
     index("whatsapp_send_job_status_next_idx").on(t.status, t.nextAttemptAt),
     index("whatsapp_send_job_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+export const whatsappTemplateCategoryEnum = pgEnum(
+  "whatsapp_template_category",
+  ["marketing", "utility", "authentication"],
+);
+
+// Mirrors Meta's review state; only `approved` templates can be sent.
+export const whatsappTemplateStatusEnum = pgEnum("whatsapp_template_status", [
+  "approved",
+  "pending",
+  "rejected",
+  "paused",
+  "disabled",
+]);
+
+/**
+ * A message template the workspace has had approved in Meta for one
+ * connection (issue #66, slice 2). Entered by hand for now; the body keeps
+ * Meta's positional variables (`{{1}}`, `{{2}}`, ...).
+ */
+export const whatsappTemplate = pgTable(
+  "whatsapp_template",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    connectionId: text()
+      .notNull()
+      .references(() => channelConnection.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    languageCode: text().notNull(),
+    category: whatsappTemplateCategoryEnum().notNull(),
+    bodyText: text().notNull(),
+    variableCount: integer().notNull().default(0),
+    status: whatsappTemplateStatusEnum().notNull().default("approved"),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    // Meta identifies a template by name + language within its account.
+    uniqueIndex("whatsapp_template_connection_name_lang_idx").on(
+      t.connectionId,
+      t.name,
+      t.languageCode,
+    ),
+    index("whatsapp_template_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+/**
+ * A contact's consent to business-initiated (template) messages on one
+ * connection, from their latest opt-out / opt-in keyword. `eventAt` is
+ * Meta's timestamp of that message: an older keyword delivered late never
+ * overrides a newer one. Both transitions are audited.
+ */
+export const whatsappOptOut = pgTable(
+  "whatsapp_opt_out",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    connectionId: text()
+      .notNull()
+      .references(() => channelConnection.id, { onDelete: "cascade" }),
+    contactId: text()
+      .notNull()
+      .references(() => contact.id, { onDelete: "cascade" }),
+    optedOut: boolean().notNull().default(true),
+    eventAt: timestamp().notNull(),
+    keyword: text(),
+    sourceMessageId: text(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex("whatsapp_opt_out_connection_contact_idx").on(
+      t.connectionId,
+      t.contactId,
+    ),
+    index("whatsapp_opt_out_workspace_idx").on(t.workspaceId),
   ],
 );
 

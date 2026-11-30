@@ -264,7 +264,10 @@
   },
   "goBackHome": "Go back home",
   "handoff": {
-    "teammateWillReply": "Thanks! A teammate will reply here shortly."
+    "teammateWillReply": "Thanks! A teammate will reply here shortly.",
+    "connecting": "Connecting you with a human support agent. Our team has received your conversation history.",
+    "offlineEmail": "Our support team is currently offline. We have queued your request and will follow up via email as soon as an agent is available.",
+    "offlineQueued": "Our support team is currently offline. Your request has been queued for the next available agent."
   },
   "leads": "Leads",
   "appointments": "Appointments",

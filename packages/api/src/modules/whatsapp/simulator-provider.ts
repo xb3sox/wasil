@@ -10,6 +10,7 @@ import type {
   WhatsAppProvider,
   WhatsAppSendFailure,
   WhatsAppSendResult,
+  WhatsAppTemplateSend,
   WhatsAppTextSend,
 } from "./provider";
 
@@ -17,7 +18,9 @@ import type {
 export interface SimulatedWhatsAppSend {
   phoneNumberId: string;
   to: string;
+  /** The text, or the template's name for a template send. */
   text: string;
+  template?: { name: string; languageCode: string; parameters: string[] };
   callbackData: string;
   providerMessageId: string;
   at: Date;
@@ -36,6 +39,27 @@ export function createSimulatorProvider(): WhatsAppSimulator {
   const sent: SimulatedWhatsAppSend[] = [];
   const failures: WhatsAppSendFailure[] = [];
 
+  const record = (
+    input: Omit<WhatsAppTextSend, "text" | "accessToken">,
+    text: string,
+    template?: SimulatedWhatsAppSend["template"],
+  ): Promise<WhatsAppSendResult> => {
+    const failure = failures.shift();
+    if (failure) return Promise.resolve(failure);
+    const providerMessageId = `wamid.sim.${generateId()}`;
+    sent.push({
+      phoneNumberId: input.phoneNumberId,
+      to: input.to,
+      text,
+      ...(template ? { template } : {}),
+      callbackData: input.callbackData,
+      providerMessageId,
+      at: new Date(),
+    });
+    if (sent.length > MAX_RECORDED_SENDS) sent.shift();
+    return Promise.resolve({ ok: true, providerMessageId });
+  };
+
   return {
     name: "simulator",
     sent,
@@ -48,19 +72,14 @@ export function createSimulatorProvider(): WhatsAppSimulator {
       failures.length = 0;
     },
     sendText(input: WhatsAppTextSend): Promise<WhatsAppSendResult> {
-      const failure = failures.shift();
-      if (failure) return Promise.resolve(failure);
-      const providerMessageId = `wamid.sim.${generateId()}`;
-      sent.push({
-        phoneNumberId: input.phoneNumberId,
-        to: input.to,
-        text: input.text,
-        callbackData: input.callbackData,
-        providerMessageId,
-        at: new Date(),
+      return record(input, input.text);
+    },
+    sendTemplate(input: WhatsAppTemplateSend): Promise<WhatsAppSendResult> {
+      return record(input, input.name, {
+        name: input.name,
+        languageCode: input.languageCode,
+        parameters: [...input.parameters],
       });
-      if (sent.length > MAX_RECORDED_SENDS) sent.shift();
-      return Promise.resolve({ ok: true, providerMessageId });
     },
   };
 }

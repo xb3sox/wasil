@@ -112,5 +112,29 @@ export function useConversationActions({
     onError,
   });
 
-  return { action, assign, markRead, send, refresh };
+  const retry = useMutation({
+    ...inbox.mutations.retry,
+    onSuccess: async () => {
+      toast.add({ title: t("inbox.failure.retried"), type: "success" });
+      await refresh();
+    },
+    onError,
+  });
+
+  const sendTemplate = useMutation({
+    ...inbox.mutations.sendTemplate,
+    onSuccess: async () => {
+      toast.add({ title: t("inbox.template.sent"), type: "success" });
+      await refresh();
+    },
+    onError: (error) => {
+      // The template may have been edited or removed: reload the picker.
+      void queryClient.invalidateQueries({
+        queryKey: [...inbox.key(organizationId), "templates"],
+      });
+      onError(error);
+    },
+  });
+
+  return { action, assign, markRead, send, retry, sendTemplate, refresh };
 }
