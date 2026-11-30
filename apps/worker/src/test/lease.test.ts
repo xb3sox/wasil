@@ -361,11 +361,19 @@ describe("worker lease, backoff and shutdown", () => {
           .for("update");
         const [holder] = await tx.execute(sql`SELECT pg_backend_pid() AS pid`);
         await new Promise((r) => setTimeout(r, 300));
-        // Only sessions blocked by this transaction: other suites sharing the
-        // database cannot change the count.
+        // Every session blocked, directly or behind another waiter, by this
+        // transaction: other suites sharing the database cannot change the
+        // count, and renewals queued behind the first waiter are included.
         const rows = await probe.execute(sql`
+          WITH RECURSIVE blocked(pid) AS (
+            SELECT pid FROM pg_stat_activity
+            WHERE ${(holder as { pid: number }).pid}::int = ANY(pg_blocking_pids(pid))
+            UNION
+            SELECT a.pid FROM pg_stat_activity a
+            JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))
+          )
           SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE ${(holder as { pid: number }).pid} = ANY(pg_blocking_pids(pid))
+          WHERE pid IN (SELECT pid FROM blocked)
             AND query ILIKE '%"heartbeat_at"%'
         `);
         waiting = (rows[0] as { n: number } | undefined)?.n ?? 0;
