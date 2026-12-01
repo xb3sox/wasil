@@ -805,9 +805,11 @@ function readConfirmToken(
   // One confirmation = this identifier + these exact records: the key for
   // replay, resume and the commit lock (two different empty lookups never
   // share it).
-  const key = createHash("sha256")
-    .update(`${result.data.lookup}|${result.data.digest}`)
-    .digest("base64url");
+  // Keyed (server secret): the audit log stores this key next to record
+  // ids, and an unkeyed hash would let a reader test guessed identifiers.
+  const key = cursorMac(
+    `erase-confirm|${result.data.lookup}|${result.data.digest}`,
+  ).toString("base64url");
   return { digest: result.data.digest, key };
 }
 

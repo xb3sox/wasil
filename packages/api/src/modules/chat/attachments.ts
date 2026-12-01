@@ -649,6 +649,19 @@ export async function uploadConversationAttachment(
       return saved;
     });
   } catch (error) {
+    // A commit whose acknowledgement was lost must keep its file: delete
+    // only when the row is confirmed absent (an unanswerable check keeps
+    // the object; an orphaned file is the safe side).
+    const stored = await db
+      .select({ id: messageAttachment.id })
+      .from(messageAttachment)
+      .where(eq(messageAttachment.id, attachmentId))
+      .limit(1)
+      .then(
+        (rows) => rows.length > 0,
+        () => true,
+      );
+    if (stored) throw error;
     const deleteFn = deps.deleteFromStorage ?? deleteStoredObject;
     await deleteFn(storagePath).catch((deleteError: unknown) => {
       logger.warn(

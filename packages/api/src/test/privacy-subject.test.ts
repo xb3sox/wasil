@@ -1763,6 +1763,58 @@ describe("erase", () => {
     expect(isWorkspaceObjectKey(orgA, `workspaces/${orgA}x/a.png`)).toBe(false);
   });
 
+  it("an upload whose commit was acknowledged late keeps its object", async () => {
+    const s = await seedSubject("upload-ack");
+    const removed: string[] = [];
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    // The row commits, then the acknowledgement is lost.
+    const original = db.transaction.bind(db);
+    const spy = vi
+      .spyOn(db, "transaction")
+      .mockImplementationOnce(async (...args) => {
+        await original(...args);
+        throw new Error("connection reset");
+      });
+    try {
+      await expect(
+        uploadConversationAttachment(
+          {
+            workspaceId: orgA,
+            agentId: agentA,
+            conversationId: s.conversationIds[0]!,
+            conversationStatus: "active",
+            filename: "acked.png",
+            buffer: png,
+            visionEnabled: false,
+            actorType: "system",
+          },
+          {
+            uploadToStorage: async () => undefined,
+            deleteFromStorage: async (path) => {
+              removed.push(path);
+            },
+          },
+        ),
+      ).rejects.toThrow("connection reset");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(removed).toEqual([]);
+    const rows = await db
+      .select()
+      .from(messageAttachment)
+      .where(
+        and(
+          eq(messageAttachment.conversationId, s.conversationIds[0]!),
+          eq(messageAttachment.filename, "acked.png"),
+        ),
+      );
+    expect(rows).toHaveLength(1);
+  });
+
   it("an upload whose row cannot be stored (conversation erased) deletes its object", async () => {
     const s = await seedSubject("upload-race");
     const conversationId = s.conversationIds[0]!;
