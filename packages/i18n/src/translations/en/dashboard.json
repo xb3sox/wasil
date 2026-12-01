@@ -80,6 +80,7 @@
     },
     "metrics": {
       "title": "Activity",
+      "noData": "No data yet",
       "conversations": "Conversations started",
       "conversationsNote": "Website, hosted page and WhatsApp. Playground tests are not counted.",
       "handedOff": "Handed to your team",

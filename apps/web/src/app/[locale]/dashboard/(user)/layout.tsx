@@ -132,9 +132,9 @@ async function UserWorkspace({ children }: { children: React.ReactNode }) {
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <DashboardSidebar user={user} menu={menu} />
+      <DashboardSidebar menu={menu} />
       <SidebarInset id="main" tabIndex={-1} className="outline-none">
-        <DashboardActionBar menu={menu} />
+        <DashboardActionBar menu={menu} user={user} />
         <DashboardInset>{children}</DashboardInset>
       </SidebarInset>
     </HydrationBoundary>

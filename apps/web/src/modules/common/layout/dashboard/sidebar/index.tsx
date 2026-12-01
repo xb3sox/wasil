@@ -14,26 +14,20 @@ import {
   useSidebar,
 } from "@workspace/ui-web/sidebar";
 import { SidebarMenu } from "@workspace/ui-web/sidebar";
-import {
-  SidebarContent,
-  SidebarFooter,
-  SidebarHeader,
-} from "@workspace/ui-web/sidebar";
+import { SidebarContent, SidebarHeader } from "@workspace/ui-web/sidebar";
 import { Sidebar } from "@workspace/ui-web/sidebar";
 
+import { appConfig } from "~/config/app";
+import { pathsConfig } from "~/config/paths";
 import { TurboLink } from "~/modules/common/turbo-link";
 import {
   NavBadgePill,
   useNavBadge,
 } from "~/modules/inbox/components/nav-badge";
-import { AccountSwitcher } from "~/modules/organization/account-switcher";
-import { UserNavigation } from "~/modules/user/user-navigation";
 
 import { useMenu } from "./use-menu";
 
 import type { Item, Menu } from "./types";
-import type { User } from "@workspace/auth";
-import type { AccountSwitcherOrganization } from "~/modules/organization/account-switcher";
 
 /** One nav link; a live badge (if any) also becomes its accessible name. */
 const NavMenuItem = ({
@@ -72,13 +66,16 @@ const NavMenuItem = ({
 
 interface DashboardSidebarProps {
   readonly header?: React.ReactNode;
-  readonly user: User;
   readonly menu: Menu;
-  readonly organization?: AccountSwitcherOrganization;
+  readonly organization?: { readonly id: string };
 }
 
+/**
+ * The navigation column. The workspace switcher and the user menu live in
+ * the top bar (#271); the header carries the mark, linking to the site.
+ */
 export const DashboardSidebar = memo<DashboardSidebarProps>(
-  ({ header, user, menu, organization }) => {
+  ({ header, menu, organization }) => {
     const { t, i18n } = useTranslation("common");
     const { setOpenMobile } = useSidebar();
     const {
@@ -93,14 +90,11 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
 
     return (
       <Sidebar
+        variant="inset"
         collapsible="icon"
         className="top-(--banner-height,0px) h-[calc(100svh-var(--banner-height,0px))]"
       >
-        <SidebarHeader>
-          {header ?? (
-            <AccountSwitcher user={user} organization={organization} />
-          )}
-        </SidebarHeader>
+        <SidebarHeader>{header ?? <SidebarLogo />}</SidebarHeader>
 
         <div className="relative h-full overflow-clip">
           {Object.values(history)
@@ -206,15 +200,24 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
             })}
         </div>
 
-        <SidebarFooter>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <UserNavigation user={user} />
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarFooter>
         <SidebarRail />
       </Sidebar>
     );
   },
+);
+
+/** The mark and wordmark, linking to the site; the wordmark hides when collapsed. */
+export const SidebarLogo = () => (
+  <TurboLink
+    href={pathsConfig.index}
+    className="focus-visible:outline-ring flex h-12 items-center gap-2.5 rounded-md px-2 outline-none group-data-[collapsible=icon]:px-0 focus-visible:outline-2 focus-visible:outline-solid"
+  >
+    {/* The name comes from text, not aria-label (label-in-name). */}
+    <span className="sr-only">{appConfig.name}</span>
+    <Icons.Logo aria-hidden className="text-primary size-8 shrink-0" />
+    <Icons.LogoText
+      aria-hidden
+      className="text-foreground h-4 group-data-[collapsible=icon]:hidden"
+    />
+  </TurboLink>
 );

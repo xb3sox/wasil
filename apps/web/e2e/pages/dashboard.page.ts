@@ -50,10 +50,10 @@ export class DashboardPage {
   }
 
   async signOut(email: string) {
-    // The user menu trigger in the sidebar footer shows the user's email.
-    // Scoped to the footer: the account switcher's name can contain it too.
+    // The user menu is the avatar button in the top bar; its accessible
+    // name carries the user's name and email.
     await this.page
-      .locator('[data-sidebar="footer"]')
+      .locator("header")
       .getByRole("button", { name: email })
       .click();
     await this.page.getByRole("menuitem", { name: "Log out" }).click();

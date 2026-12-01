@@ -1,0 +1,158 @@
+/*
+ * Wasil brand tokens that are not generated colours (#60, owner decision
+ * 2026-12-01: brand B). Colour tokens come from colors/wasil.ts via
+ * variables.css; this file adds the display face, the highlight, elevation,
+ * the night band and the landing stages. Unlayered on purpose, so it wins
+ * over the generated `@layer theme` values. See docs/DESIGN.md.
+ */
+
+:root {
+  /* Display face for h1/h2 and landing headlines; falls back to the UI stack.
+     Named directly, not var(--font-display): that variable carries an Arial
+     fallback face that would draw the heading while the face loads. */
+  --heading-face: "Readex Pro", var(--font-sans);
+  /* Two-tone headline continuation (ink lead, highlight continuation). */
+  --brand-highlight: oklch(0.45 0.12 268);
+  /* Saffron: the highlight inside the night band only. */
+  --brand-highlight-night: oklch(0.82 0.13 80);
+  /* Flat, border-led elevation: a hairline for raised cards, one soft drop
+     plus a hairline ring for popovers, the widget and stage cards. */
+  --elevation-sm: 0 1px 0 0
+    color-mix(in oklab, var(--foreground) 6%, transparent);
+  --elevation-lg:
+    0 8px 24px -10px color-mix(in oklab, var(--foreground) 22%, transparent),
+    0 0 0 1px color-mix(in oklab, var(--foreground) 6%, transparent);
+
+  /* Landing stages: saturated panels behind product scenes only; the page
+     chrome stays neutral. Text never sits on a stage except the stage
+     caption tokens below (each pair is AA, see DESIGN.md). */
+  --stage-indigo: oklch(0.42 0.14 268);
+  --stage-indigo-ink: oklch(0.985 0.005 95);
+  --stage-saffron: oklch(0.84 0.13 80);
+  --stage-saffron-ink: oklch(0.24 0.04 60);
+  /* One motion vocabulary (landing): the curve is --ease-wasil. */
+  --rise: 0.75rem;
+  --dir: 1;
+}
+
+:root:dir(rtl),
+[dir="rtl"] {
+  --dir: -1;
+}
+
+:root.dark {
+  --brand-highlight: oklch(0.8 0.1 268);
+  --stage-indigo: oklch(0.36 0.12 268);
+  --stage-saffron: oklch(0.74 0.12 78);
+  --stage-saffron-ink: oklch(0.2 0.04 60);
+}
+
+/*
+ * The night band: a constant ink-navy surface in both themes (owner decision,
+ * #271). It reuses the dark token values so every component inside renders
+ * as it does in dark mode; add the `dark` class next to `night` so `dark:`
+ * utilities apply too.
+ */
+.night {
+  color-scheme: dark;
+  --background: oklch(0.17 0.02 255);
+  --foreground: oklch(0.95 0.006 100);
+  --card: oklch(0.215 0.022 252);
+  --card-foreground: oklch(0.95 0.006 100);
+  --popover: oklch(0.215 0.022 252);
+  --popover-foreground: oklch(0.95 0.006 100);
+  --primary: oklch(0.74 0.11 268);
+  --primary-foreground: oklch(0.18 0.03 268);
+  --secondary: oklch(0.27 0.02 250);
+  --secondary-foreground: oklch(0.94 0.006 100);
+  --muted: oklch(0.25 0.02 252);
+  --muted-foreground: oklch(0.72 0.015 250);
+  --accent: oklch(0.3 0.05 268);
+  --accent-foreground: oklch(0.88 0.05 268);
+  --warning: oklch(0.75 0.13 75);
+  --warning-foreground: oklch(0.2 0.04 70);
+  --success: oklch(0.7 0.13 158);
+  --success-foreground: oklch(0.18 0.03 220);
+  --info: oklch(0.74 0.11 235);
+  --ai: oklch(0.26 0.04 268);
+  --ai-foreground: oklch(0.88 0.05 268);
+  --border: oklch(0.3 0.02 252);
+  --input: oklch(0.3 0.02 252);
+  --ring: oklch(0.74 0.11 268);
+  --brand-highlight: var(--brand-highlight-night);
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+/*
+ * Stage surface: a saturated panel with a fine 8-fold lattice (two hairline
+ * grids, one turned 45°, which meet as eight-point stars) and a light grain
+ * of offset dots. CSS only, no images; direction-agnostic. Set the colour
+ * with `stage-indigo` or `stage-saffron`.
+ */
+.stage {
+  --stage: var(--stage-indigo);
+  --stage-line: color-mix(in oklab, white 13%, transparent);
+  --stage-grain: color-mix(in oklab, white 7%, transparent);
+  position: relative;
+  isolation: isolate;
+  background-color: var(--stage);
+  color: var(--stage-indigo-ink);
+}
+
+.stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image:
+    radial-gradient(var(--stage-grain) 0.6px, transparent 0.8px),
+    radial-gradient(var(--stage-grain) 0.6px, transparent 0.8px),
+    linear-gradient(var(--stage-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--stage-line) 1px, transparent 1px),
+    repeating-linear-gradient(
+      45deg,
+      transparent 0 calc(2.828rem - 1px),
+      var(--stage-line) calc(2.828rem - 1px) 2.828rem
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0 calc(2.828rem - 1px),
+      var(--stage-line) calc(2.828rem - 1px) 2.828rem
+    );
+  background-size:
+    5px 5px,
+    7px 7px,
+    4rem 4rem,
+    4rem 4rem,
+    auto,
+    auto;
+  background-position:
+    0 0,
+    2px 3px,
+    -1px -1px,
+    -1px -1px,
+    0 0,
+    0 0;
+  /* Fade the lattice towards the centre so the product card stays quiet. */
+  mask-image: radial-gradient(
+    ellipse 85% 80% at 50% 50%,
+    color-mix(in oklab, black 35%, transparent),
+    black
+  );
+}
+
+.stage-saffron {
+  --stage: var(--stage-saffron);
+  --stage-line: color-mix(in oklab, var(--stage-saffron-ink) 12%, transparent);
+  --stage-grain: color-mix(in oklab, var(--stage-saffron-ink) 9%, transparent);
+  color: var(--stage-saffron-ink);
+}
+
+@media (forced-colors: active) {
+  .stage::before {
+    display: none;
+  }
+}

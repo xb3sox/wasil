@@ -1,4 +1,9 @@
-import { IBM_Plex_Mono, IBM_Plex_Sans_Arabic, Inter } from "next/font/google";
+import {
+  IBM_Plex_Mono,
+  IBM_Plex_Sans_Arabic,
+  Inter,
+  Readex_Pro,
+} from "next/font/google";
 
 import { getLanguageDirection } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
@@ -18,8 +23,8 @@ const inter = Inter({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-inter",
-  // The generated "Inter Fallback" face is local Arial, which has Arabic
-  // glyphs and would win over Plex for Arabic text on non-Arabic pages.
+  // Next still emits the "Inter Fallback" face (local Arial, which has Arabic
+  // glyphs); globals.css names Plex ahead of it, so it cannot draw Arabic.
   adjustFontFallback: false,
   preload: false,
 });
@@ -29,6 +34,18 @@ const mono = IBM_Plex_Mono({
   display: "swap",
   variable: "--font-mono",
   weight: ["400", "500"],
+  preload: false,
+});
+
+// Display face for headings (brand, #60): Readex Pro. `optional`, not
+// `swap`: a late swap re-wraps the large hero heading and shifts the page
+// (CLS 0.18 on a throttled phone). If the face is not there within the block
+// period, the heading stays in Plex/Inter for that view.
+const display = Readex_Pro({
+  subsets: ["arabic", "latin"],
+  variable: "--font-display",
+  display: "optional",
+  adjustFontFallback: false,
   preload: false,
 });
 
@@ -42,7 +59,12 @@ export const BaseLayout = ({ children, locale }: BaseLayoutProps) => {
     <html
       lang={locale}
       dir={getLanguageDirection(locale)}
-      className={cn(arabic.variable, inter.variable, mono.variable)}
+      className={cn(
+        arabic.variable,
+        inter.variable,
+        mono.variable,
+        display.variable,
+      )}
       data-scroll-behavior="smooth"
       data-theme={appConfig.theme.color}
       suppressHydrationWarning

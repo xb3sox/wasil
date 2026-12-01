@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslation } from "@workspace/i18n";
+import { cn } from "@workspace/ui";
 import { Button, buttonVariants } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 
@@ -115,15 +116,23 @@ export function ThreadHeader({
         conversation={conversation}
         canManage={canManage}
       />
+      {/* Phones show only the actions this conversation's state allows, and
+          wrap instead of scrolling sideways; wider screens keep every action
+          visible (disabled when it does not apply). A button that stops
+          applying while focused stays until focus leaves it, so focus is
+          never dropped. */}
       <div
         role="group"
         aria-label={t("inbox.actionsLabel")}
-        className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 lg:flex-wrap"
+        className="flex flex-wrap gap-2"
       >
         <Button
           size="sm"
           focusableWhenDisabled
-          className={disabledStyle}
+          className={cn(
+            disabledStyle,
+            !actions.takeover && "max-sm:not-focus:hidden",
+          )}
           disabled={busy || !actions.takeover}
           onClick={() => onAction("takeover")}
         >
@@ -133,7 +142,10 @@ export function ThreadHeader({
         <Button
           size="sm"
           focusableWhenDisabled
-          className={disabledStyle}
+          className={cn(
+            disabledStyle,
+            !actions.resumeAi && "max-sm:not-focus:hidden",
+          )}
           variant="outline"
           disabled={busy || !actions.resumeAi}
           onClick={() => onAction("resume-ai")}
@@ -144,7 +156,10 @@ export function ThreadHeader({
         <Button
           size="sm"
           focusableWhenDisabled
-          className={disabledStyle}
+          className={cn(
+            disabledStyle,
+            !actions.resolve && "max-sm:not-focus:hidden",
+          )}
           variant="outline"
           disabled={busy || !actions.resolve}
           onClick={() => onAction("resolve")}
@@ -155,7 +170,10 @@ export function ThreadHeader({
         <Button
           size="sm"
           focusableWhenDisabled
-          className={disabledStyle}
+          className={cn(
+            disabledStyle,
+            !actions.reopen && "max-sm:not-focus:hidden",
+          )}
           variant="outline"
           disabled={busy || !actions.reopen}
           onClick={() => onAction("reopen")}
@@ -166,7 +184,10 @@ export function ThreadHeader({
         <Button
           size="sm"
           focusableWhenDisabled
-          className={disabledStyle}
+          className={cn(
+            disabledStyle,
+            assignedToMe && "max-sm:not-focus:hidden",
+          )}
           variant="ghost"
           disabled={busy || assignedToMe}
           onClick={onAssignMe}

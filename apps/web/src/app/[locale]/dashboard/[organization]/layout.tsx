@@ -169,18 +169,12 @@ async function OrganizationWorkspace({
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <DashboardSidebar
-        user={user}
-        menu={items}
-        organization={activeOrganization}
-      />
+      <DashboardSidebar menu={items} organization={activeOrganization} />
       <SidebarInset id="main" tabIndex={-1} className="outline-none">
         <DashboardActionBar
           menu={items}
-          organization={{
-            id: activeOrganization.id,
-            slug: activeOrganization.slug,
-          }}
+          user={user}
+          organization={activeOrganization}
         />
         <DashboardInset>
           <ActiveOrganizationProvider organization={activeOrganization}>

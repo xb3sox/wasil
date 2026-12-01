@@ -132,12 +132,12 @@ function InboxShell({
   return (
     <div
       data-inbox-root
-      className="bg-card relative flex h-[calc(100dvh-10rem)] min-h-[32rem] w-full overflow-hidden rounded-xl border lg:h-[calc(100dvh-9rem)]"
+      className="bg-background relative flex h-[calc(100dvh-3.5rem-var(--banner-height,0px))] min-h-[28rem] w-full overflow-hidden md:h-[calc(100dvh-4.5rem-var(--banner-height,0px))] md:rounded-b-xl"
     >
       <aside
         aria-label={t("inbox.listLabel")}
         className={cn(
-          "min-w-0 flex-col lg:flex lg:w-80 lg:shrink-0 lg:border-e",
+          "min-w-0 flex-col lg:flex lg:w-80 lg:shrink-0 lg:border-e xl:w-96",
           selectedId ? "hidden" : "flex w-full",
         )}
       >

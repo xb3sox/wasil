@@ -11,7 +11,8 @@ import type { PageHealth } from "../helpers/page-health";
 
 const SETTLE_MS = 1_500;
 
-const USER_MENU = '[data-slot="sidebar"] [aria-haspopup="menu"]';
+// The user menu is the avatar button at the end of the top bar (#271).
+const USER_MENU = 'header [aria-haspopup="menu"][aria-label^="Account menu"]';
 
 /** A fresh workspace through the API, with one agent so the palette has one. */
 const withWorkspace = async (
@@ -193,9 +194,7 @@ test("command palette closes on Escape and returns focus to the search button", 
 }) => {
   await withWorkspace(page, async ({ routes }) => {
     await gotoWorkspace(page, routes.index);
-    const button = page.getByRole("button", {
-      name: /^Search pages and agents/,
-    });
+    const button = page.getByRole("button", { name: "Search", exact: true });
     await button.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Search" });

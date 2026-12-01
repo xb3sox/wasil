@@ -47,8 +47,10 @@
   "goToDashboard": "الانتقال إلى لوحة التحكم",
   "shell": {
     "help": "المساعدة والتواصل",
+    "userMenu": "قائمة الحساب: {{name}} ({{email}})",
+    "switchWorkspace": "تبديل مساحة العمل",
     "palette": {
-      "open": "ابحث في الصفحات والوكلاء (Ctrl K)",
+      "open": "بحث في الصفحات والوكلاء (Ctrl K)",
       "title": "بحث",
       "description": "انتقل إلى صفحة أو وكيل.",
       "placeholder": "ابحث في الصفحات والوكلاء...",

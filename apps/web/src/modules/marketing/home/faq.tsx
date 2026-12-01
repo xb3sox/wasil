@@ -11,9 +11,14 @@ import { getTranslation } from "~/lib/i18n";
 import { TurboLink } from "~/modules/common/turbo-link";
 
 import { FAQ_ITEMS } from "./faq-items";
-import { Container, SectionIntro } from "./primitives";
+import { Container, SectionTitle } from "./primitives";
 
-/** Server-rendered; the Accordion primitive is the only client code here. */
+/**
+ * FAQ (#271, section 11). Server-rendered; the Accordion primitive is the
+ * only client code here. A sticky title column beside a ruled list, no card:
+ * structure ported from Tailark veil `faqs/two` (github.com/tailark/blocks,
+ * MIT, (c) 2025 Irung), to logical properties.
+ */
 export const Faq = async () => {
   const { t } = await getTranslation({ ns: "marketing" });
 
@@ -21,15 +26,11 @@ export const Faq = async () => {
     <section
       id="faq"
       aria-labelledby="faq-title"
-      className="bg-muted/40 scroll-mt-20 border-y py-16 sm:py-24"
+      className="scroll-mt-20 py-20 sm:py-28"
     >
-      <Container className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16">
-        <div className="flex flex-col gap-4">
-          <SectionIntro
-            id="faq-title"
-            eyebrow={t("landing.faq.eyebrow")}
-            title={t("landing.faq.title")}
-          />
+      <Container className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-16">
+        <div className="flex flex-col gap-4 lg:sticky lg:top-28 lg:self-start">
+          <SectionTitle id="faq-title" text={t("landing.faq.title")} />
           <p className="text-muted-foreground">
             {t("landing.faq.more")}{" "}
             <TurboLink
@@ -41,10 +42,10 @@ export const Faq = async () => {
           </p>
         </div>
 
-        <Accordion className="bg-card rounded-xl border px-5 shadow-sm sm:px-6">
+        <Accordion className="border-t">
           {FAQ_ITEMS.map((item) => (
-            <AccordionItem key={item} value={item}>
-              <AccordionTrigger className="focus-visible:outline-ring py-5 text-base font-semibold hover:no-underline focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid">
+            <AccordionItem key={item} value={item} className="border-b">
+              <AccordionTrigger className="focus-visible:outline-ring py-5 text-base font-semibold hover:no-underline focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid sm:text-lg">
                 {t(`landing.faq.items.${item}.q`)}
               </AccordionTrigger>
               <AccordionContent className="text-muted-foreground pb-5 text-base text-pretty">

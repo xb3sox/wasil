@@ -1,11 +1,19 @@
 "use client";
 
+// Ported from coss ui `tabs` (https://coss.com/ui, MIT, cosscom/ui): Base UI
+// tabs with a sliding indicator. One tab system for the app (#271):
+// `default` is the segmented control, `line` the underline tabs. Adapted to
+// Wasil tokens, the solid focus outline and logical properties; the
+// indicator is positioned with Base UI's measured offsets (physical px), so
+// it stays correct in RTL.
+
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cva } from "class-variance-authority";
 
 import { cn } from "@workspace/ui";
 
 import type { VariantProps } from "class-variance-authority";
+import type { CSSProperties } from "react";
 
 function Tabs({
   className,
@@ -26,12 +34,12 @@ function Tabs({
 }
 
 const tabsListVariants = cva(
-  "group/tabs-list text-muted-foreground inline-flex w-fit items-center justify-center rounded-lg p-[3px] group-data-horizontal/tabs:h-9 group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col data-[variant=line]:rounded-none",
+  "group/tabs-list text-muted-foreground relative z-0 inline-flex w-fit items-center justify-center gap-0.5 group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col",
   {
     variants: {
       variant: {
-        default: "bg-muted",
-        line: "gap-1 bg-transparent",
+        default: "bg-muted rounded-lg p-0.5 group-data-horizontal/tabs:h-9",
+        line: "gap-1 rounded-none border-b group-data-horizontal/tabs:h-10",
       },
     },
     defaultVariants: {
@@ -40,9 +48,19 @@ const tabsListVariants = cva(
   },
 );
 
+/** Base UI exposes the active tab's box as CSS variables on the indicator. */
+const indicatorStyle: CSSProperties = {
+  left: 0,
+  bottom: 0,
+  width: "var(--active-tab-width)",
+  height: "var(--active-tab-height)",
+  translate: "var(--active-tab-left) calc(-1 * var(--active-tab-bottom))",
+};
+
 function TabsList({
   className,
   variant = "default",
+  children,
   ...props
 }: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
   return (
@@ -51,7 +69,19 @@ function TabsList({
       data-variant={variant}
       className={cn(tabsListVariants({ variant }), className)}
       {...props}
-    />
+    >
+      {children}
+      <TabsPrimitive.Indicator
+        data-slot="tab-indicator"
+        style={indicatorStyle}
+        className={cn(
+          "ease-wasil pointer-events-none absolute transition-[width,translate] duration-(--duration-enter) motion-reduce:transition-none",
+          variant === "line"
+            ? "bg-primary z-10 h-0.5! translate-y-px"
+            : "bg-background dark:bg-input -z-1 rounded-md shadow-sm",
+        )}
+      />
+    </TabsPrimitive.List>
   );
 }
 
@@ -60,10 +90,10 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
       className={cn(
-        "focus-visible:outline-ring text-foreground/60 hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground relative inline-flex h-[calc(100%-1px)] flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-md border border-transparent px-2.5 py-1.5 text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity] group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid disabled:pointer-events-none disabled:opacity-50 group-data-[variant=default]/tabs-list:data-active:shadow-sm group-data-[variant=line]/tabs-list:data-active:shadow-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent",
-        "data-active:bg-background dark:data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 data-active:text-foreground",
-        "after:bg-foreground after:absolute after:opacity-0 after:transition-opacity group-data-[orientation=horizontal]/tabs:after:inset-x-0 group-data-[orientation=horizontal]/tabs:after:bottom-[-5px] group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=vertical]/tabs:after:-end-1 group-data-[orientation=vertical]/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
+        "text-muted-foreground hover:text-foreground data-active:text-foreground relative inline-flex h-full flex-1 cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-md border border-transparent px-2.5 py-1 text-sm font-medium whitespace-nowrap transition-colors duration-(--duration-micro) group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50",
+        "focus-visible:outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid",
+        "group-data-[variant=line]/tabs-list:hover:bg-accent/60 group-data-[variant=line]/tabs-list:h-8 group-data-[variant=line]/tabs-list:flex-none group-data-[variant=line]/tabs-list:px-3",
+        "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -75,7 +105,10 @@ function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
   return (
     <TabsPrimitive.Panel
       data-slot="tabs-content"
-      className={cn("flex-1 text-sm outline-none", className)}
+      className={cn(
+        "focus-visible:outline-ring flex-1 rounded-md text-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid",
+        className,
+      )}
       {...props}
     />
   );
