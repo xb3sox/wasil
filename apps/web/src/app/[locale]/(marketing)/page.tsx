@@ -13,6 +13,7 @@ import { Dialects } from "~/modules/marketing/home/dialects";
 import { Faq } from "~/modules/marketing/home/faq";
 import { FAQ_ITEMS } from "~/modules/marketing/home/faq-items";
 import { Handoff } from "~/modules/marketing/home/handoff";
+import { HashScroll } from "~/modules/marketing/home/hash-scroll";
 import { Hero } from "~/modules/marketing/home/hero";
 import { Leads } from "~/modules/marketing/home/leads";
 import { Deferred } from "~/modules/marketing/home/primitives";
@@ -74,6 +75,7 @@ export default function HomePage() {
     <>
       <JsonLd />
       <Hero />
+      <HashScroll />
       <Deferred className="[contain-intrinsic-size:auto_36rem] sm:[contain-intrinsic-size:auto_19rem] lg:[contain-intrinsic-size:auto_12rem]">
         <ProofStrip />
       </Deferred>
