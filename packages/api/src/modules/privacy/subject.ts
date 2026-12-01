@@ -17,9 +17,12 @@ import * as z from "zod";
 
 import { and, count, eq, gt, or, sql } from "@workspace/db";
 import {
+  agent,
   appointmentRequest,
+  channelConnection,
   contact,
   conversation,
+  dataSource,
   lead,
   message,
   messageAttachment,
@@ -168,21 +171,13 @@ export const SUBJECT_CANDIDATE_KINDS = [
 ] as const;
 
 /**
- * A record that holds the identifier itself (or, for a matched lead, the
- * conversation it was captured in). Ids and non-identifying facts only: the
- * owner tells people apart in the inbox / leads pages.
+ * A record that holds the identifier itself. Ids and non-identifying facts
+ * only: the owner tells people apart in the inbox / leads pages.
  */
 export interface SubjectCandidate {
   kind: (typeof SUBJECT_CANDIDATE_KINDS)[number];
   id: string;
-  matchedBy:
-    | "id"
-    | "email"
-    | "phone"
-    | "handoffEmail"
-    | "leadConversation"
-    | "leadContact"
-    | "conversationContact";
+  matchedBy: "id" | "email" | "phone" | "handoffEmail";
   channel: string | null;
   createdAt: Date;
 }
@@ -192,32 +187,38 @@ const ID_LOOKUPS: ReadonlySet<SubjectLookupType> = new Set<SubjectLookupType>([
   "conversationId",
 ]);
 
-/** The lookup's candidates, workspace-filtered. */
+/**
+ * The lookup's candidates, workspace-filtered. By id: exactly that record.
+ * By email / phone: only records that hold the identifier themselves (a
+ * contact, a lead, a conversation's handoff email), never a record reached
+ * through one of them.
+ */
 export async function findCandidates(
   exec: Executor,
   workspaceId: string,
   lookup: SubjectLookup,
 ): Promise<SubjectCandidate[]> {
   const value = lookup.value.trim();
+  const contactFields = {
+    id: contact.id,
+    channel: contact.channel,
+    createdAt: contact.createdAt,
+  };
+  const conversationFields = {
+    id: conversation.id,
+    channel: conversation.channel,
+    createdAt: conversation.createdAt,
+  };
   if (lookup.type === "contactId") {
     const rows = await exec
-      .select({
-        id: contact.id,
-        channel: contact.channel,
-        createdAt: contact.createdAt,
-      })
+      .select(contactFields)
       .from(contact)
       .where(and(eq(contact.workspaceId, workspaceId), eq(contact.id, value)));
     return rows.map((row) => ({ kind: "contact", matchedBy: "id", ...row }));
   }
   if (lookup.type === "conversationId") {
     const rows = await exec
-      .select({
-        id: conversation.id,
-        channel: conversation.channel,
-        createdAt: conversation.createdAt,
-        contactId: conversation.contactId,
-      })
+      .select(conversationFields)
       .from(conversation)
       .where(
         and(
@@ -225,31 +226,11 @@ export async function findCandidates(
           eq(conversation.id, value),
         ),
       );
-    const [thread] = rows;
-    if (!thread) return [];
-    const { contactId: ownerId, ...threadRow } = thread;
-    // The thread's contact (and so the visitor's other threads) is offered,
-    // never added unasked: the default pick is this thread only.
-    const owners = ownerId
-      ? await exec
-          .select({
-            id: contact.id,
-            channel: contact.channel,
-            createdAt: contact.createdAt,
-          })
-          .from(contact)
-          .where(
-            and(eq(contact.workspaceId, workspaceId), eq(contact.id, ownerId)),
-          )
-      : [];
-    return [
-      { kind: "conversation", matchedBy: "id", ...threadRow },
-      ...owners.map((row) => ({
-        kind: "contact" as const,
-        matchedBy: "conversationContact" as const,
-        ...row,
-      })),
-    ];
+    return rows.map((row) => ({
+      kind: "conversation",
+      matchedBy: "id",
+      ...row,
+    }));
   }
 
   const isEmail = lookup.type === "email";
@@ -259,11 +240,7 @@ export async function findCandidates(
   if (keys.length === 0) return [];
   const matchedBy: SubjectCandidate["matchedBy"] = isEmail ? "email" : "phone";
   const contacts = await exec
-    .select({
-      id: contact.id,
-      channel: contact.channel,
-      createdAt: contact.createdAt,
-    })
+    .select(contactFields)
     .from(contact)
     .where(
       and(
@@ -274,13 +251,7 @@ export async function findCandidates(
       ),
     );
   const leads = await exec
-    .select({
-      id: lead.id,
-      channel: lead.source,
-      createdAt: lead.createdAt,
-      conversationId: lead.conversationId,
-      contactId: lead.contactId,
-    })
+    .select({ id: lead.id, channel: lead.source, createdAt: lead.createdAt })
     .from(lead)
     .where(
       and(
@@ -292,11 +263,7 @@ export async function findCandidates(
     );
   const handoffs = isEmail
     ? await exec
-        .select({
-          id: conversation.id,
-          channel: conversation.channel,
-          createdAt: conversation.createdAt,
-        })
+        .select(conversationFields)
         .from(conversation)
         .where(
           and(
@@ -305,49 +272,6 @@ export async function findCandidates(
           ),
         )
     : [];
-  const handoffIds = new Set(handoffs.map((row) => row.id));
-  const leadConversationIds = leads
-    .map((row) => row.conversationId)
-    .filter((id): id is string => id !== null && !handoffIds.has(id));
-  const leadConversations =
-    leadConversationIds.length > 0
-      ? await exec
-          .select({
-            id: conversation.id,
-            channel: conversation.channel,
-            createdAt: conversation.createdAt,
-          })
-          .from(conversation)
-          .where(
-            and(
-              eq(conversation.workspaceId, workspaceId),
-              anyOf(conversation.id, leadConversationIds),
-            ),
-          )
-      : [];
-
-  // A matched lead's contact (e.g. a widget visitor who left only a phone):
-  // listed so the owner can pick it, never added on their behalf.
-  const contactIdsSeen = new Set(contacts.map((row) => row.id));
-  const leadContactIds = leads
-    .map((row) => row.contactId)
-    .filter((id): id is string => id !== null && !contactIdsSeen.has(id));
-  const leadContacts =
-    leadContactIds.length > 0
-      ? await exec
-          .select({
-            id: contact.id,
-            channel: contact.channel,
-            createdAt: contact.createdAt,
-          })
-          .from(contact)
-          .where(
-            and(
-              eq(contact.workspaceId, workspaceId),
-              anyOf(contact.id, leadContactIds),
-            ),
-          )
-      : [];
 
   return [
     ...contacts.map((row) => ({
@@ -355,24 +279,10 @@ export async function findCandidates(
       matchedBy,
       ...row,
     })),
-    ...leadContacts.map((row) => ({
-      kind: "contact" as const,
-      matchedBy: "leadContact" as const,
-      ...row,
-    })),
-    ...leads.map(({ conversationId: _linked, contactId: _owner, ...row }) => ({
-      kind: "lead" as const,
-      matchedBy,
-      ...row,
-    })),
+    ...leads.map((row) => ({ kind: "lead" as const, matchedBy, ...row })),
     ...handoffs.map((row) => ({
       kind: "conversation" as const,
       matchedBy: "handoffEmail" as const,
-      ...row,
-    })),
-    ...leadConversations.map((row) => ({
-      kind: "conversation" as const,
-      matchedBy: "leadConversation" as const,
       ...row,
     })),
   ];
@@ -398,16 +308,13 @@ export async function resolveSelection(
     candidates.filter((row) => row.kind === kind).map((row) => row.id);
   if (!picked) {
     if (ID_LOOKUPS.has(lookup.type) || candidates.length === 0) {
-      // By id: exactly that record (related ones are only offered).
-      const exact = candidates.filter((row) => row.matchedBy === "id");
-      const pick = (kind: SubjectCandidate["kind"]) =>
-        exact.filter((row) => row.kind === kind).map((row) => row.id);
+      // By id: exactly that record (or nothing).
       return {
         candidates,
         selection: {
-          contactIds: pick("contact"),
-          conversationIds: pick("conversation"),
-          leadIds: pick("lead"),
+          contactIds: of("contact"),
+          conversationIds: of("conversation"),
+          leadIds: of("lead"),
         },
       };
     }
@@ -848,6 +755,8 @@ interface SectionSpec {
   table: PgTable;
   id: PgColumn;
   columns: Record<string, PgColumn>;
+  /** Reference columns, checked against this workspace (`ownReferences`). */
+  refs?: Partial<Record<string, RefTarget>>;
   where: SQL | undefined;
   /** Stable order, ending in the id. */
   order: PgColumn[];
@@ -918,6 +827,61 @@ function exportChanged(): HttpException {
   });
 }
 
+const REF_TABLES = {
+  agent,
+  channelConnection,
+  contact,
+  conversation,
+  dataSource,
+} as const;
+
+type RefTarget = keyof typeof REF_TABLES | "message";
+
+/**
+ * Keeps a reference column's value only when the row it points at is in
+ * this workspace (a message: through its conversation), else null. Some
+ * links are not tenant-qualified in the schema yet, and a foreign
+ * workspace's id must never appear in this export.
+ */
+async function ownReferences(
+  exec: Executor,
+  workspaceId: string,
+  rows: Record<string, unknown>[],
+  refs: SectionSpec["refs"] = {},
+): Promise<void> {
+  for (const [field, target] of Object.entries(refs)) {
+    if (!target) continue;
+    const ids = rows
+      .map((row) => row[field])
+      .filter((value): value is string => typeof value === "string");
+    if (ids.length === 0) continue;
+    let own: { id: string }[];
+    if (target === "message") {
+      own = await exec
+        .select({ id: message.id })
+        .from(message)
+        .innerJoin(conversation, eq(conversation.id, message.conversationId))
+        .where(
+          and(
+            eq(conversation.workspaceId, workspaceId),
+            anyOf(message.id, ids),
+          ),
+        );
+    } else {
+      const table = REF_TABLES[target];
+      own = await exec
+        .select({ id: table.id })
+        .from(table)
+        .where(and(eq(table.workspaceId, workspaceId), anyOf(table.id, ids)));
+    }
+    const owned = new Set(own.map((row) => row.id));
+    for (const row of rows) {
+      const value = row[field];
+      if (typeof value === "string" && !owned.has(value)) row[field] = null;
+    }
+  }
+}
+
 function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
   const byId = (
     name: ExportSection,
@@ -925,12 +889,14 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
     id: PgColumn,
     columns: Record<string, PgColumn>,
     where: SQL | undefined,
+    refs?: SectionSpec["refs"],
   ): SectionSpec => ({
     name,
     table,
     id,
     columns,
     where,
+    refs,
     order: [id],
     after: (anchor) => gt(id, anchor),
     maxRows: SUBJECT_EXPORT_MAX_ROWS,
@@ -978,6 +944,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         updatedAt: lead.updatedAt,
       },
       and(eq(lead.workspaceId, workspaceId), inIds(lead.id, scope.leadIds)),
+      { conversationId: "conversation", contactId: "contact" },
     ),
     byId(
       "appointments",
@@ -1001,6 +968,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         eq(appointmentRequest.workspaceId, workspaceId),
         inIds(appointmentRequest.id, scope.appointmentIds),
       ),
+      { conversationId: "conversation", contactId: "contact" },
     ),
     byId(
       "whatsappOptOuts",
@@ -1020,6 +988,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         eq(whatsappOptOut.workspaceId, workspaceId),
         inIds(whatsappOptOut.contactId, scope.contactIds),
       ),
+      { connectionId: "channelConnection" },
     ),
     byId(
       "conversations",
@@ -1048,6 +1017,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         eq(conversation.workspaceId, workspaceId),
         inIds(conversation.id, conversations),
       ),
+      { agentId: "agent", contactId: "contact" },
     ),
     byId(
       "feedback",
@@ -1065,6 +1035,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         eq(messageFeedback.workspaceId, workspaceId),
         inIds(messageFeedback.conversationId, conversations),
       ),
+      { messageId: "message" },
     ),
     byId(
       "notifications",
@@ -1100,6 +1071,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         eq(unresolvedInquiry.workspaceId, workspaceId),
         inIds(unresolvedInquiry.lastConversationId, conversations),
       ),
+      { resolvedSourceId: "dataSource" },
     ),
     byId(
       "attachments",
@@ -1122,6 +1094,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         eq(messageAttachment.workspaceId, workspaceId),
         inIds(messageAttachment.conversationId, conversations),
       ),
+      { messageId: "message" },
     ),
     {
       name: "messages",
@@ -1153,8 +1126,10 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         id: toolInvocation.id,
         conversationId: toolInvocation.conversationId,
         status: toolInvocation.status,
+        // What the assistant sent on the subject's behalf. The tool's result
+        // is left out: it is an upstream system's response, which can hold
+        // other people's data.
         inputArgs: toolInvocation.inputArgs,
-        outputResult: toolInvocation.outputResult,
         createdAt: toolInvocation.createdAt,
       },
       where: and(
@@ -1285,6 +1260,7 @@ export async function exportSubject(
             .from(spec.table)
             .where(and(spec.where, inIds(spec.id, fit.ids)))
             .orderBy(...spec.order);
+          await ownReferences(tx, workspaceId, data[spec.name], spec.refs);
         }
         if (fit.ids.length < sizes.length) {
           after[spec.name] = fit.ids.at(-1) ?? anchor;

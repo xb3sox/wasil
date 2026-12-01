@@ -716,8 +716,8 @@ describe("export", () => {
       200,
     );
     expect(byContact.counts).toEqual(FULL_COUNTS);
-    // A conversation id never reaches up to its contact or sibling threads;
-    // the contact is only offered as a candidate.
+    // A conversation id is exactly that thread: never its contact or sibling
+    // threads, not even as a candidate.
     const threadLookup = {
       type: "conversationId",
       value: s.conversationIds[0]!,
@@ -732,15 +732,13 @@ describe("export", () => {
       leads: 1,
       whatsappOptOuts: 0,
     });
-    expect(byThread.candidates).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          kind: "contact",
-          id: s.contactId,
-          matchedBy: "conversationContact",
-        }),
-      ]),
-    );
+    expect(byThread.candidates).toEqual([
+      expect.objectContaining({
+        kind: "conversation",
+        id: s.conversationIds[0],
+        matchedBy: "id",
+      }),
+    ]);
     const file = await json<ExportFile>(
       call(ownerA, privacy(orgA, "export"), { lookup: threadLookup }),
       200,
@@ -749,6 +747,9 @@ describe("export", () => {
       s.conversationIds[0],
     ]);
     expect(file.data.contacts).toEqual([]);
+    // Tool results (an upstream system's response) are never exported.
+    expect(file.data.toolInvocations).toHaveLength(1);
+    expect(file.data.toolInvocations![0]).not.toHaveProperty("outputResult");
   });
 
   it("returns 404 for an unknown subject and writes no audit event", async () => {
@@ -839,7 +840,8 @@ describe("one person, never a second one", () => {
       );
       expect(listed.selection).toBeNull();
       expect(listed.candidates.map((c) => c.id).sort(byText)).toEqual(
-        [mine!.id, theirs!.id, theirThread.id].sort(byText),
+        // Only records holding the number: never the lead's conversation.
+        [mine!.id, theirs!.id].sort(byText),
       );
       const refused = await json<{ code: string }>(
         call(ownerA, privacy(orgA, "export"), { lookup }),
@@ -1058,7 +1060,7 @@ describe("tenant isolation", () => {
     const aConversation = s.conversationIds[0]!;
     const aMessage = await seedMessage(aConversation, "A's message");
     const bConversation = await seedConversation(orgB, agentB);
-    await seedMessage(bConversation.id, "B's own message");
+    const bMessage = await seedMessage(bConversation.id, "B's own message");
     const bEmail = `b-cross-${RUN_ID}@example.com`;
 
     // On main these links are not tenant-qualified in the schema yet, so a
@@ -1094,6 +1096,18 @@ describe("tenant isolation", () => {
       }),
     );
     await tryInsert(() => seedAttachment(orgB, agentB, aConversation));
+    // An A row referencing B's message: exported, without B's id.
+    const aFeedbackId = crypto.randomUUID();
+    const aFeedbackLinked = await tryInsert(() =>
+      db.insert(messageFeedback).values({
+        id: aFeedbackId,
+        workspaceId: orgA,
+        agentId: agentA,
+        conversationId: aConversation,
+        messageId: bMessage.id,
+        rating: "down",
+      }),
+    );
     const [bNote] = await db
       .insert(notification)
       .values({
@@ -1135,6 +1149,13 @@ describe("tenant isolation", () => {
       true,
     );
     for (const row of bAttachments) expect(aIds.has(row.id)).toBe(false);
+    expect(JSON.stringify(aFile)).not.toContain(bMessage.id);
+    expect(JSON.stringify(aFile)).not.toContain(bConversation.id);
+    if (aFeedbackLinked) {
+      expect(
+        aFile.data.feedback!.find((f) => f.id === aFeedbackId),
+      ).toMatchObject({ messageId: null });
+    }
     expect(
       aFile.data.attachments!.find((a) => a.id === foreignKeyed.id),
     ).toMatchObject({ downloadUrl: null });
@@ -1152,9 +1173,7 @@ describe("tenant isolation", () => {
       call(ownerB, privacy(orgB, "preview"), { lookup }),
       200,
     );
-    expect(listed.candidates.map((c) => c.id)).toEqual(
-      leadLinked ? [bLead!.id] : [bLead!.id, bConversation.id],
-    );
+    expect(listed.candidates.map((c) => c.id)).toEqual([bLead!.id]);
     const bFile = await json<ExportFile>(
       call(ownerB, privacy(orgB, "export"), {
         lookup,
@@ -1166,6 +1185,11 @@ describe("tenant isolation", () => {
     expect(bIds.has(aConversation)).toBe(false);
     expect(bIds.has(aMessage.id)).toBe(false);
     for (const id of s.conversationIds) expect(bIds.has(id)).toBe(false);
+    // Not even as a reference: the lead's link into A is exported as null.
+    expect(JSON.stringify(bFile)).not.toContain(aConversation);
+    expect(bFile.data.leads![0]!.conversationId).toBe(
+      leadLinked ? null : bConversation.id,
+    );
     expect(bFile.data.messages).toEqual([]);
     expect(bFile.data.conversations).toEqual([]);
     expect(bFile.data.feedback).toEqual([]);
