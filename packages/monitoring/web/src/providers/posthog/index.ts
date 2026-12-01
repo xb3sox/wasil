@@ -1,19 +1,71 @@
-import { posthog } from "posthog-js";
-
 import { env } from "./env";
 
 import type { MonitoringProviderClientStrategy } from "../types";
+import type { PostHog } from "posthog-js";
 
 const exceptionAutocapture = {
   capture_unhandled_errors: true,
   capture_unhandled_rejections: true,
 } as const;
 
-const reset = () => {
-  if (!posthog.__loaded) {
+/**
+ * posthog-js is fetched only once `initialize()` runs (the app calls it after
+ * the visitor grants measurement consent, and `disable()` on withdrawal), so
+ * it stays out of first-load JS. Until then every call is a no-op: nothing is
+ * loaded, stored or sent.
+ */
+let loading: Promise<PostHog> | undefined;
+let starting: Promise<void> | undefined;
+let isEnabled = false;
+/** Bumped on withdrawal, so calls queued under an earlier grant are dropped. */
+let generation = 0;
+
+const load = () =>
+  (loading ??= import("posthog-js").then(({ posthog }) => posthog));
+
+/** Runs `callback` on the initialised client; drops it if there is none. */
+const whenLoaded = async (callback: (posthog: PostHog) => void) => {
+  if (!loading) {
     return;
   }
+  const queuedIn = generation;
 
+  try {
+    const posthog = await loading;
+    if (posthog.__loaded && queuedIn === generation) {
+      callback(posthog);
+    }
+  } catch {
+    // A failed chunk load means PostHog is off for this page: nothing to do.
+  }
+};
+
+const start = async (key: string) => {
+  try {
+    const posthog = await load();
+
+    // Consent withdrawn while loading: initialise on the next grant instead.
+    if (!isEnabled) {
+      starting = undefined;
+      return;
+    }
+
+    if (posthog.__loaded) {
+      posthog.startExceptionAutocapture(exceptionAutocapture);
+      return;
+    }
+
+    posthog.init(key, {
+      api_host: env.NEXT_PUBLIC_POSTHOG_HOST,
+      capture_exceptions: exceptionAutocapture,
+    });
+  } catch {
+    loading = undefined;
+    starting = undefined;
+  }
+};
+
+const reset = (posthog: PostHog) => {
   const hasOptedOut = posthog.has_opted_out_capturing();
   const hasOptedIn = posthog.has_opted_in_capturing();
 
@@ -28,27 +80,36 @@ const reset = () => {
 
 export const strategy = {
   captureException: (exception) => {
-    posthog.captureException(exception);
+    void whenLoaded((posthog) => posthog.captureException(exception));
   },
   identify: <T extends { id: string }>(user: T | null) => {
-    if (user) {
-      posthog.identify(user.id);
-    } else {
-      reset();
-    }
+    void whenLoaded((posthog) => {
+      if (user) {
+        posthog.identify(user.id);
+      } else {
+        reset(posthog);
+      }
+    });
   },
+  /** Resolves once PostHog is initialised (or skipped). Safe to call again. */
   initialize: () => {
-    if (posthog.__loaded) {
-      posthog.startExceptionAutocapture(exceptionAutocapture);
-      return;
-    }
-    if (!env.NEXT_PUBLIC_POSTHOG_KEY) {
-      return;
+    const key = env.NEXT_PUBLIC_POSTHOG_KEY;
+    if (typeof window === "undefined" || !key) {
+      return Promise.resolve();
     }
 
-    posthog.init(env.NEXT_PUBLIC_POSTHOG_KEY, {
-      api_host: env.NEXT_PUBLIC_POSTHOG_HOST,
-      capture_exceptions: exceptionAutocapture,
+    isEnabled = true;
+    return (starting ??= start(key));
+  },
+  /** Consent withdrawn: never initialise, and stop capturing if running. */
+  disable: () => {
+    isEnabled = false;
+    generation += 1;
+    void whenLoaded((posthog) => {
+      // Skipped if consent was granted again in the meantime.
+      if (!isEnabled && !posthog.has_opted_out_capturing()) {
+        posthog.opt_out_capturing();
+      }
     });
   },
   onRouterTransitionStart: () => {

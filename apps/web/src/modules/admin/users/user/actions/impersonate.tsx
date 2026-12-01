@@ -18,7 +18,8 @@ export const Impersonate = ({ id }: ImpersonateProps) => {
   const impersonate = useMutation({
     ...admin.mutations.users.impersonate,
     onSuccess: () => {
-      window.open(pathsConfig.index, "_blank");
+      // The dashboard mounts the impersonation banner (with its End button).
+      window.open(pathsConfig.dashboard.user.index, "_blank");
     },
   });
 

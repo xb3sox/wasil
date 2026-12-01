@@ -11,6 +11,9 @@ export const strategy = {
   identify: (user: Sentry.User | null) => {
     Sentry.setUser(user);
   },
+  disable: () => {
+    /* Sentry is not gated on consent here: nothing to stop. */
+  },
   initialize: () => {
     const environment = env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
 

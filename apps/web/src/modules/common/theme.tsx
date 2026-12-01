@@ -1,25 +1,20 @@
 "use client";
 
 import { useTheme } from "next-themes";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
-import { useBreakpoint } from "@workspace/ui-web";
 import { Button } from "@workspace/ui-web/button";
-import { Drawer, DrawerTrigger, DrawerContent } from "@workspace/ui-web/drawer";
+import { useThemeModeShortcut } from "@workspace/ui-web/hooks/use-theme-mode-shortcut";
 import { Icons } from "@workspace/ui-web/icons";
-import {
-  Popover,
-  PopoverTrigger,
-  PopoverContent,
-} from "@workspace/ui-web/popover";
-import { useThemeModeShortcut } from "@workspace/ui-web/theme";
-import { ThemeCustomizer } from "@workspace/ui-web/theme";
 
 import { appConfig } from "~/config/app";
 import { useThemeConfig } from "~/lib/providers/theme";
 
+import type { ThemePanel as ThemePanelType } from "./theme-panel";
 import type { ThemeConfig, ThemeMode } from "@workspace/ui";
+
+const loadPanel = () => import("./theme-panel");
 
 const Trigger = (props: React.ComponentProps<typeof Button>) => {
   const { t } = useTranslation("common");
@@ -35,81 +30,23 @@ const Trigger = (props: React.ComponentProps<typeof Button>) => {
   );
 };
 
-const Customizer = () => {
-  const { t } = useTranslation("common");
-  const { config, setConfig } = useThemeConfig();
-  const { setTheme: setMode, theme: mode } = useTheme();
-
-  const onChange = (config: ThemeConfig) => {
-    setConfig(config);
-    setMode(config.mode);
-  };
-
-  return (
-    <>
-      <div className="flex items-start">
-        <div className="space-y-1 pe-2">
-          <div className="text-base leading-none font-semibold tracking-tight">
-            {t("theme.customization.title")}
-          </div>
-          <div className="text-muted-foreground text-xs">
-            {t("theme.customization.description")}
-          </div>
-        </div>
-
-        <Button
-          variant="ghost"
-          size="icon"
-          className="ms-auto"
-          onClick={() => {
-            onChange(appConfig.theme);
-          }}
-        >
-          <Icons.Undo2 className="size-4" />
-          <span className="sr-only">{t("reset")}</span>
-        </Button>
-      </div>
-      <ThemeCustomizer
-        defaultConfig={appConfig.theme}
-        config={{
-          ...config,
-          mode: (mode as ThemeMode | undefined) ?? appConfig.theme.mode,
-        }}
-        onChange={onChange}
-      />
-    </>
-  );
-};
-
-const ThemeControlsProvider = ({ render }: { render: React.ReactElement }) => {
-  const isDesktop = useBreakpoint("md");
-
-  if (isDesktop) {
-    return (
-      <Popover>
-        <PopoverTrigger render={render} />
-        <PopoverContent align="end" className="w-88 rounded-lg p-6">
-          <Customizer />
-        </PopoverContent>
-      </Popover>
-    );
-  }
-
-  return (
-    <Drawer>
-      <DrawerTrigger render={render} />
-      <DrawerContent className="p-6 pt-0">
-        <div className="space-y-4 pt-4">
-          <Customizer />
-        </div>
-      </DrawerContent>
-    </Drawer>
-  );
-};
-
 const ThemeControls = () => {
   const { config, setConfig } = useThemeConfig();
   const { setTheme, theme } = useTheme();
+  // The panel (popover/drawer, sliders) loads on first open; until then the
+  // trigger alone is rendered and stays focusable while the panel loads.
+  const [Panel, setPanel] = useState<typeof ThemePanelType | null>(null);
+  const [open, setOpen] = useState(false);
+
+  const openPanel = async () => {
+    try {
+      const { ThemePanel } = await loadPanel();
+      setPanel(() => ThemePanel);
+      setOpen(true);
+    } catch {
+      // Chunk failed to load (offline): the trigger stays; a retry reloads.
+    }
+  };
 
   const onChange = useCallback(
     (config: ThemeConfig) => {
@@ -127,7 +64,18 @@ const ThemeControls = () => {
     onChange,
   );
 
-  return <ThemeControlsProvider render={<Trigger />} />;
+  if (!Panel) {
+    // Same popup semantics as the panel's trigger, before the panel loads.
+    return (
+      <Trigger
+        aria-haspopup="dialog"
+        aria-expanded={false}
+        onClick={() => void openPanel()}
+      />
+    );
+  }
+
+  return <Panel open={open} onOpenChange={setOpen} render={<Trigger />} />;
 };
 
-export { ThemeControls, Customizer, ThemeControlsProvider };
+export { ThemeControls };

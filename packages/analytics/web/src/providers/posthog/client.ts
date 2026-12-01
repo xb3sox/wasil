@@ -1,9 +1,26 @@
-import { posthog } from "posthog-js";
-
 import { env } from "./env";
 
+import type { AllowedPropertyValues } from "@workspace/analytics";
+import type { PostHog } from "posthog-js";
+
+/**
+ * posthog-js is fetched only after the visitor grants measurement consent (the
+ * Provider reports it with `setPostHogConsent`), so it stays out of every
+ * page's first-load JS. Until then nothing is loaded, stored or sent: capture
+ * calls are dropped and only the latest identity call is remembered.
+ */
+let client: PostHog | undefined;
+let loading: Promise<PostHog> | undefined;
 let initScheduled = false;
-const pendingReadyCallbacks: Array<() => void> = [];
+let isConsented = false;
+const pendingReadyCallbacks: Array<(posthog: PostHog) => void> = [];
+
+interface Identity {
+  id: string;
+  traits?: Record<string, AllowedPropertyValues>;
+}
+/** Latest identity call made before PostHog was ready; null means reset. */
+let pendingIdentity: Identity | null | undefined;
 
 const getInitOptions = () => ({
   api_host: env.NEXT_PUBLIC_POSTHOG_HOST,
@@ -14,42 +31,115 @@ const getInitOptions = () => ({
   disable_session_recording: true,
   opt_out_capturing_by_default: true,
   opt_out_persistence_by_default: true,
-  loaded: () => {
-    for (const callback of pendingReadyCallbacks) {
-      callback();
-    }
-    pendingReadyCallbacks.length = 0;
-  },
 });
+
+const isReady = (posthog: PostHog | undefined): posthog is PostHog =>
+  isConsented && posthog?.__loaded === true;
+
+/** Consent first, then the current identity, then queued captures. */
+const onReady = (posthog: PostHog) => {
+  if (!posthog.has_opted_in_capturing()) {
+    posthog.opt_in_capturing();
+  }
+
+  if (pendingIdentity === null) {
+    resetPostHog();
+  } else if (pendingIdentity) {
+    posthog.identify(pendingIdentity.id, pendingIdentity.traits);
+  }
+  pendingIdentity = undefined;
+
+  for (const callback of pendingReadyCallbacks.splice(0)) {
+    callback(posthog);
+  }
+};
+
+const start = async (key: string) => {
+  try {
+    loading ??= import("posthog-js").then(({ posthog }) => (client = posthog));
+    const posthog = await loading;
+
+    // Consent withdrawn while loading: start again on the next grant.
+    if (!isConsented) {
+      initScheduled = false;
+      return;
+    }
+
+    // Monitoring initialises it first when it runs, as it always did.
+    if (!posthog.__loaded) {
+      posthog.init(key, getInitOptions());
+    }
+    if (posthog.__loaded) {
+      onReady(posthog);
+    }
+  } catch {
+    loading = undefined;
+    initScheduled = false;
+  }
+};
 
 export const initPostHog = () => {
   const key = env.NEXT_PUBLIC_POSTHOG_KEY;
-  if (typeof window === "undefined" || posthog.__loaded || !key) {
+  if (typeof window === "undefined" || !key || !isConsented) {
     return;
   }
 
-  posthog.init(key, getInitOptions());
+  void start(key);
+};
+
+/** Reported by the Provider whenever measurement consent changes. */
+export const setPostHogConsent = (consented: boolean) => {
+  isConsented = consented;
+
+  if (consented) {
+    // Granted again after a withdrawal: opt back in right away.
+    if (client?.__loaded) {
+      onReady(client);
+    }
+    return;
+  }
+
+  // Captures queued under consent must not be sent after a withdrawal.
+  pendingReadyCallbacks.length = 0;
+  if (client?.__loaded && !client.has_opted_out_capturing()) {
+    client.opt_out_capturing();
+  }
 };
 
 export const resetPostHog = () => {
-  if (!posthog.__loaded) {
+  if (!client?.__loaded) {
     return;
   }
 
-  const hasOptedOut = posthog.has_opted_out_capturing();
-  const hasOptedIn = posthog.has_opted_in_capturing();
+  const hasOptedOut = client.has_opted_out_capturing();
+  const hasOptedIn = client.has_opted_in_capturing();
 
-  posthog.reset();
+  client.reset();
 
   if (hasOptedOut) {
-    posthog.opt_out_capturing();
+    client.opt_out_capturing();
   } else if (hasOptedIn) {
-    posthog.opt_in_capturing({ captureEventName: false });
+    client.opt_in_capturing({ captureEventName: false });
+  }
+};
+
+/** Identifies (or resets, with null) now, or once PostHog is ready. */
+export const identifyPostHog = (identity: Identity | null) => {
+  if (!isReady(client)) {
+    pendingIdentity = identity;
+    return;
+  }
+
+  pendingIdentity = undefined;
+  if (identity) {
+    client.identify(identity.id, identity.traits);
+  } else {
+    resetPostHog();
   }
 };
 
 export const schedulePostHogInit = () => {
-  if (typeof window === "undefined" || initScheduled || posthog.__loaded) {
+  if (typeof window === "undefined" || initScheduled || isReady(client)) {
     return;
   }
 
@@ -64,17 +154,29 @@ export const schedulePostHogInit = () => {
   }
 };
 
-export const onPostHogReady = (callback: () => void) => {
-  // No key: PostHog never loads, so the callback would only pile up.
-  if (typeof window === "undefined" || !env.NEXT_PUBLIC_POSTHOG_KEY) {
+/**
+ * Runs `callback` once PostHog is ready under consent, without starting it.
+ * Dropped without consent (or without a key).
+ */
+export const whenPostHogReady = (callback: (posthog: PostHog) => void) => {
+  if (
+    typeof window === "undefined" ||
+    !env.NEXT_PUBLIC_POSTHOG_KEY ||
+    !isConsented
+  ) {
     return;
   }
 
-  if (posthog.__loaded) {
-    callback();
+  if (isReady(client)) {
+    callback(client);
     return;
   }
 
   pendingReadyCallbacks.push(callback);
+};
+
+/** Runs `callback` once PostHog is ready, starting it if needed. */
+export const onPostHogReady = (callback: (posthog: PostHog) => void) => {
+  whenPostHogReady(callback);
   schedulePostHogInit();
 };

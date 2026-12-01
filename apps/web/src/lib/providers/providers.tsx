@@ -9,12 +9,9 @@ import {
 import { DirectionProvider } from "@workspace/ui-web/direction";
 
 import { appConfig } from "~/config/app";
-import { QueryClientProvider } from "~/lib/query/client";
 
 import { AnalyticsProvider } from "./analytics";
 import { ConsentProvider } from "./consent";
-import { FlagsProvider } from "./flags";
-import { MonitoringProvider } from "./monitoring";
 import { MotionProvider } from "./motion";
 import { ROOT_NAMESPACES } from "./namespaces";
 import { ThemeProvider } from "./theme";
@@ -40,19 +37,14 @@ export const Providers = async ({ children, locale }: ProvidersProps) => {
           ns={ROOT_NAMESPACES}
           resources={resources}
         >
-          <QueryClientProvider>
-            <NuqsAdapter>
-              <AnalyticsProvider nonce={nonce}>
-                <MonitoringProvider>
-                  <FlagsProvider>
-                    <ThemeProvider nonce={nonce}>
-                      <MotionProvider>{children}</MotionProvider>
-                    </ThemeProvider>
-                  </FlagsProvider>
-                </MonitoringProvider>
-              </AnalyticsProvider>
-            </NuqsAdapter>
-          </QueryClientProvider>
+          {/* Session-bound providers live in AppSegmentProviders (app-segment.tsx). */}
+          <NuqsAdapter>
+            <AnalyticsProvider nonce={nonce}>
+              <ThemeProvider nonce={nonce}>
+                <MotionProvider>{children}</MotionProvider>
+              </ThemeProvider>
+            </AnalyticsProvider>
+          </NuqsAdapter>
         </I18nProvider>
       </ConsentProvider>
     </DirectionProvider>

@@ -1,10 +1,5 @@
-import { APP_NAMESPACES } from "~/lib/providers/namespaces";
-import { SegmentTranslations } from "~/lib/providers/translations";
+import { AppSegmentProviders } from "~/lib/providers/app-segment";
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return (
-    <SegmentTranslations namespaces={APP_NAMESPACES}>
-      {children}
-    </SegmentTranslations>
-  );
+  return <AppSegmentProviders>{children}</AppSegmentProviders>;
 }

@@ -1,5 +1,7 @@
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
 
+import { reset as resetAnalytics } from "@workspace/analytics-web";
+
 import { authClient } from "~/lib/auth/client";
 
 const KEY = "auth";
@@ -87,8 +89,13 @@ const mutations = {
   },
   signOut: mutationOptions({
     mutationKey: [KEY, "signOut"],
-    mutationFn: (params: Parameters<typeof authClient.signOut>[0]) =>
-      authClient.signOut(params),
+    mutationFn: async (params: Parameters<typeof authClient.signOut>[0]) => {
+      const result = await authClient.signOut(params);
+      // Clear the analytics identity before callers navigate to marketing
+      // pages, which do not mount the session tracker that would reset it.
+      resetAnalytics();
+      return result;
+    },
   }),
   signUp: {
     email: mutationOptions({

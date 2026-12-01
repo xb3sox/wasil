@@ -35,13 +35,17 @@ export const ImpersonatingBanner = () => {
   });
 
   useEffect(() => {
-    if (isImpersonating) {
-      document.body.style.setProperty("--banner-height", "2.5rem");
-      document.body.style.paddingTop = "2.5rem";
-    } else {
+    if (!isImpersonating) {
+      return;
+    }
+
+    document.body.style.setProperty("--banner-height", "2.5rem");
+    document.body.style.paddingTop = "2.5rem";
+    // Rendered by the signed-in segments: leaving them removes the banner.
+    return () => {
       document.body.style.removeProperty("--banner-height");
       document.body.style.paddingTop = "0";
-    }
+    };
   }, [isImpersonating]);
 
   if (!isImpersonating) {

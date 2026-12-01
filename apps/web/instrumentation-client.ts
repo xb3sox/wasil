@@ -1,4 +1,2 @@
-import { initialize } from "@workspace/monitoring-web";
-initialize();
-
+// PostHog monitoring starts only after measurement consent (lib/providers/analytics.tsx).
 export { onRouterTransitionStart } from "@workspace/monitoring-web";

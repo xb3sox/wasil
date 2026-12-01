@@ -3,8 +3,7 @@ import { Icons } from "@workspace/ui-web/icons";
 import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
 import { noindexMetadata } from "~/lib/metadata";
-import { APP_NAMESPACES } from "~/lib/providers/namespaces";
-import { SegmentTranslations } from "~/lib/providers/translations";
+import { AppSegmentProviders } from "~/lib/providers/app-segment";
 import { AuthChatVignette } from "~/modules/auth/layout/chat-vignette";
 import { TurboLink } from "~/modules/common/turbo-link";
 
@@ -19,7 +18,7 @@ export default async function AuthLayout({
   const { t } = await getTranslation({ ns: "common" });
 
   return (
-    <SegmentTranslations namespaces={APP_NAMESPACES}>
+    <AppSegmentProviders>
       <main
         className="grid w-full flex-1 lg:grid-cols-2"
         data-consent-placement="auth"
@@ -44,6 +43,6 @@ export default async function AuthLayout({
           <AuthChatVignette />
         </aside>
       </main>
-    </SegmentTranslations>
+    </AppSegmentProviders>
   );
 }
