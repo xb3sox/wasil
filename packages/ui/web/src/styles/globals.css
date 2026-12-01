@@ -29,9 +29,10 @@
       scroll-behavior: auto;
     }
 
-    *,
-    *::before,
-    *::after {
+    /* `data-motion="force"`: dev-only override on the landing directions. */
+    :root:not([data-motion="force"]) *,
+    :root:not([data-motion="force"]) *::before,
+    :root:not([data-motion="force"]) *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-property:

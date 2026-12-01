@@ -1,0 +1,507 @@
+/*
+ * Dev-only landing directions. Every rule here animates only under
+ * html[data-motion] (set by MotionIsland); without it each scene shows
+ * its final state. `data-seen` = has entered the viewport once,
+ * `data-in` = on screen now (loops pause off screen).
+ */
+
+/* The route rider slides a full-width wrapper; clip it to the page. */
+.root {
+  overflow-x: clip;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dir: 1;
+}
+
+:global([dir="rtl"]) .root {
+  --dir: -1;
+}
+
+/* ---------- shared entrance: rise from a visible default ---------- */
+:global(html[data-motion]) [data-seen] .rise {
+  animation: rise 700ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+    filter: blur(4px);
+  }
+}
+
+/* ================= Direction 1: the route line ================= */
+
+.track {
+  position: relative;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  transform-origin: var(--origin, left);
+}
+
+:global([dir="rtl"]) .track {
+  --origin: right;
+}
+
+:global(html[data-motion]) [data-seen] .track {
+  animation: draw 1100ms var(--ease) both;
+}
+
+@keyframes draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* A wrapper as wide as the track slides by its own width: the rider dot at
+   its start edge travels the whole line, in either direction. */
+.rider {
+  position: absolute;
+  inset-block: -6px;
+  inset-inline: 0;
+  pointer-events: none;
+}
+
+.riderDot {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--color-background);
+  border: 4px solid var(--color-primary);
+  box-shadow: 0 2px 8px
+    color-mix(in oklab, var(--color-primary) 40%, transparent);
+}
+
+:global(html[data-motion]) .rider.loop {
+  animation: ride 10s var(--ease) infinite;
+}
+
+@keyframes ride {
+  0%,
+  6% {
+    transform: translateX(0);
+  }
+  24%,
+  30% {
+    transform: translateX(calc(var(--dir) * 33.333%));
+  }
+  48%,
+  54% {
+    transform: translateX(calc(var(--dir) * 66.666%));
+  }
+  72%,
+  92% {
+    transform: translateX(calc(var(--dir) * 100%));
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+.station {
+  transition:
+    color 300ms var(--ease),
+    opacity 300ms var(--ease);
+}
+
+/* Each stop lights while the rider is there. --s = 0..3 */
+:global(html[data-motion]) .stop.loop {
+  animation: stopLit 10s linear infinite;
+  animation-delay: calc(var(--s) * 2.4s - 0.4s);
+}
+
+@keyframes stopLit {
+  0% {
+    opacity: 0.45;
+    transform: translateY(6px);
+  }
+  6%,
+  30% {
+    opacity: 1;
+    transform: none;
+  }
+  40%,
+  100% {
+    opacity: 0.45;
+    transform: translateY(0);
+  }
+}
+
+/* Dialect branches converging on one answer */
+.branch {
+  height: 2px;
+  background: var(--color-border);
+  position: relative;
+  overflow: hidden;
+  transform-origin: var(--origin, left);
+}
+
+:global([dir="rtl"]) .branch {
+  --origin: right;
+}
+
+:global(html[data-motion]) [data-seen] .branch {
+  animation: draw 900ms var(--ease) both;
+  animation-delay: calc(var(--i) * 160ms + 200ms);
+}
+
+.branch::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 30%;
+  background: var(--color-primary);
+  transform: translateX(calc(var(--dir) * 400%));
+}
+
+:global(html[data-motion]) [data-in] .branch::after {
+  animation: pulse 6s var(--ease) infinite;
+  animation-delay: calc(var(--i) * 1.4s);
+}
+
+@keyframes pulse {
+  0% {
+    transform: translateX(calc(var(--dir) * -100%));
+  }
+  25%,
+  100% {
+    transform: translateX(calc(var(--dir) * 400%));
+  }
+}
+
+/* Handoff: the conversation travels from the widget to the inbox */
+.transfer {
+  position: relative;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-primary) 25%, transparent);
+}
+
+.transferToken {
+  position: absolute;
+  inset-block-start: -10px;
+  inset-inline-start: 0;
+  height: 24px;
+  width: 24px;
+  border-radius: 999px;
+  background: var(--color-accent-saffron, #f2a516);
+  border: 3px solid var(--color-background);
+  opacity: 0;
+}
+
+:global(html[data-motion]) .transferToken.loop {
+  animation: transfer 9s var(--ease) infinite;
+}
+
+@keyframes transfer {
+  0%,
+  50% {
+    opacity: 0;
+    inset-inline-start: 0;
+  }
+  54% {
+    opacity: 1;
+    inset-inline-start: 0;
+  }
+  70% {
+    opacity: 1;
+    inset-inline-start: calc(100% - 24px);
+  }
+  76%,
+  100% {
+    opacity: 0;
+    inset-inline-start: calc(100% - 24px);
+  }
+}
+
+/* Messages that play out in sequence inside a 9 s story. --t = start % */
+:global(html[data-motion]) .beat.loop {
+  animation: beat 9s var(--ease) infinite;
+  animation-delay: calc(var(--t) * 90ms - 9s);
+}
+
+@keyframes beat {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  5%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  97%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.inboxNew {
+  transition: background-color 300ms var(--ease);
+}
+
+:global(html[data-motion]) .inboxNew.loop {
+  animation: inboxArrive 9s var(--ease) infinite;
+}
+
+@keyframes inboxArrive {
+  0%,
+  72% {
+    opacity: 0;
+    transform: translateY(-12px);
+    background-color: color-mix(
+      in oklab,
+      var(--color-primary) 18%,
+      transparent
+    );
+  }
+  78% {
+    opacity: 1;
+    transform: none;
+    background-color: color-mix(
+      in oklab,
+      var(--color-primary) 18%,
+      transparent
+    );
+  }
+  92% {
+    background-color: transparent;
+  }
+  97%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ================= Direction 2: cut cards + recording ================= */
+
+.cutStack {
+  display: grid;
+}
+
+.cutStack > * {
+  grid-area: 1 / 1;
+}
+
+/* At rest only the first card shows; with motion they cut in turn. */
+.cut:not(:first-child) {
+  visibility: hidden;
+}
+
+:global(html[data-motion]) .cut.loop {
+  visibility: visible;
+  animation: cut 8s linear infinite;
+  animation-delay: calc(var(--s) * 2s - 8s);
+}
+
+@keyframes cut {
+  0%,
+  24.9% {
+    visibility: visible;
+    opacity: 1;
+  }
+  25%,
+  100% {
+    visibility: hidden;
+    opacity: 0;
+  }
+}
+
+:global(html[data-motion]) .cut.loop .cutInk {
+  animation: wipe 8s var(--ease) infinite;
+  animation-delay: calc(var(--s) * 2s - 8s);
+}
+
+@keyframes wipe {
+  0% {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(0.15em);
+  }
+  4%,
+  100% {
+    clip-path: inset(-0.3em -0.2em -0.4em -0.2em);
+    transform: none;
+  }
+}
+
+.idea {
+  clip-path: inset(-0.3em -0.2em -0.4em -0.2em);
+}
+
+:global(html[data-motion]) [data-seen] .idea {
+  animation: ideaWipe 900ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 120ms);
+}
+
+@keyframes ideaWipe {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(0.3em);
+  }
+}
+
+.rule {
+  height: 1px;
+  background: var(--color-border);
+  transform-origin: var(--origin, left);
+}
+
+:global([dir="rtl"]) .rule {
+  --origin: right;
+}
+
+:global(html[data-motion]) [data-seen] .rule {
+  animation: draw 1200ms var(--ease) both;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--color-muted);
+}
+
+/* ================= Direction 3: dialect constellation ================= */
+
+.voice {
+  transition: opacity 400ms var(--ease);
+}
+
+:global(html[data-motion]) .voice.loop {
+  animation: voice 8s var(--ease) infinite;
+  animation-delay: calc(var(--s) * 2s - 8s);
+}
+
+@keyframes voice {
+  0% {
+    opacity: 0.28;
+    filter: blur(0);
+  }
+  4%,
+  22% {
+    opacity: 1;
+    color: var(--color-foreground);
+  }
+  30%,
+  100% {
+    opacity: 0.28;
+  }
+}
+
+.wire {
+  stroke: var(--color-primary);
+  stroke-width: 1.5;
+  fill: none;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  opacity: 0.35;
+}
+
+:global(html[data-motion]) .wire.loop {
+  animation: wire 8s var(--ease) infinite;
+  animation-delay: calc(var(--s) * 2s - 8s);
+}
+
+@keyframes wire {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  14%,
+  22% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  30%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.35;
+  }
+}
+
+.hub {
+  transition: box-shadow 300ms var(--ease);
+}
+
+:global(html[data-motion]) .hub.loop {
+  animation: hub 2s var(--ease) infinite;
+}
+
+@keyframes hub {
+  0%,
+  10% {
+    box-shadow: 0 12px 32px -16px
+      color-mix(in oklab, var(--color-primary) 30%, transparent);
+  }
+  20% {
+    box-shadow: 0 18px 48px -12px
+      color-mix(in oklab, var(--color-primary) 55%, transparent);
+  }
+  60%,
+  100% {
+    box-shadow: 0 12px 32px -16px
+      color-mix(in oklab, var(--color-primary) 30%, transparent);
+  }
+}
+
+/* Sources being added, then the answer that cites them (9 s story) */
+:global(html[data-motion]) .added.loop {
+  animation: added 9s var(--ease) infinite;
+  animation-delay: calc(var(--t) * 90ms - 9s);
+}
+
+@keyframes added {
+  0% {
+    opacity: 0;
+    transform: translateX(calc(var(--dir) * 24px));
+  }
+  4%,
+  92% {
+    opacity: 1;
+    transform: none;
+  }
+  98%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.check {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+}
+
+:global(html[data-motion]) .added.loop .check {
+  animation: tick 9s var(--ease) infinite;
+  animation-delay: inherit;
+}
+
+@keyframes tick {
+  0%,
+  6% {
+    stroke-dashoffset: 24;
+  }
+  12%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+:global(html[data-motion]) .root .loop {
+  animation-play-state: paused;
+}
+
+:global(html[data-motion]) .root [data-in] .loop {
+  animation-play-state: running;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :global(html:not([data-motion])) .root * {
+    animation: none !important;
+  }
+}

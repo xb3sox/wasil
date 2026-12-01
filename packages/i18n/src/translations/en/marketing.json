@@ -372,6 +372,26 @@
       },
       "note": "We don't show compliance badges we haven't earned. Questions about your data or the Saudi PDPL? Contact us, or",
       "link": "read the privacy policy"
+    },
+    "directions": {
+      "stations": {
+        "ask": "A customer asks",
+        "search": "Checks your sources",
+        "answer": "Answers with its source",
+        "team": "Hands off to your team"
+      },
+      "handoffTitle": "When a customer needs a person, the conversation moves to your team",
+      "handoffBody": "The customer asks for a person, automatic replies pause, and the whole conversation shows up in your inbox.",
+      "sourcesTitle": "Your own sources, not guesses",
+      "sources": {
+        "site": "Store website",
+        "faq": "FAQ",
+        "shipping": "Shipping policy"
+      },
+      "oneAnswer": "One answer",
+      "videoLabel": "Short silent recording of the Wasil interface: a customer asks, the agent answers and names its source, then the conversation moves to the team inbox.",
+      "pause": "Pause motion",
+      "play": "Play motion"
     }
   }
 }

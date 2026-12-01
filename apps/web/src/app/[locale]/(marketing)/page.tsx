@@ -10,6 +10,10 @@ import { Bento } from "~/modules/marketing/home/bento";
 import { Channels } from "~/modules/marketing/home/channels";
 import { FinalCta, PricingNote } from "~/modules/marketing/home/closing";
 import { Dialects } from "~/modules/marketing/home/dialects";
+import {
+  isDirection,
+  LandingDirection,
+} from "~/modules/marketing/home/directions";
 import { Faq } from "~/modules/marketing/home/faq";
 import { FAQ_ITEMS } from "~/modules/marketing/home/faq-items";
 import { Handoff } from "~/modules/marketing/home/handoff";
@@ -70,18 +74,35 @@ const JsonLd = async () => {
  * then desktop) are close to the real ones: hash links scroll by them before
  * the blocks render.
  */
-export default function HomePage() {
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ direction?: string }>;
+}) {
+  // Dev-only design directions; production never reads the query, so the
+  // page stays static there.
+  const direction =
+    process.env.NODE_ENV === "development"
+      ? (await searchParams).direction
+      : undefined;
+
   return (
     <>
       <JsonLd />
-      <Hero />
+      {isDirection(direction) ? (
+        <LandingDirection direction={direction} />
+      ) : (
+        <>
+          <Hero />
+          <Deferred className="[contain-intrinsic-size:auto_36rem] sm:[contain-intrinsic-size:auto_19rem] lg:[contain-intrinsic-size:auto_12rem]">
+            <ProofStrip />
+          </Deferred>
+          <Deferred className="[contain-intrinsic-size:auto_44rem] sm:[contain-intrinsic-size:auto_45rem] lg:[contain-intrinsic-size:auto_36rem]">
+            <Dialects />
+          </Deferred>
+        </>
+      )}
       <HashScroll />
-      <Deferred className="[contain-intrinsic-size:auto_36rem] sm:[contain-intrinsic-size:auto_19rem] lg:[contain-intrinsic-size:auto_12rem]">
-        <ProofStrip />
-      </Deferred>
-      <Deferred className="[contain-intrinsic-size:auto_44rem] sm:[contain-intrinsic-size:auto_45rem] lg:[contain-intrinsic-size:auto_36rem]">
-        <Dialects />
-      </Deferred>
       <Deferred className="[contain-intrinsic-size:auto_106rem] sm:[contain-intrinsic-size:auto_109rem] lg:[contain-intrinsic-size:auto_78rem]">
         <Trained />
       </Deferred>
