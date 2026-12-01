@@ -48,7 +48,11 @@ export const LeaveOrganization = ({
   }
 
   return (
-    <SettingsCard variant="destructive" disabled={!canCurrentMemberLeave}>
+    <SettingsCard
+      variant="destructive"
+      disabled={!canCurrentMemberLeave}
+      className="text-start"
+    >
       <SettingsCardHeader>
         <SettingsCardTitle>{t("leave.title")}</SettingsCardTitle>
         <SettingsCardDescription>

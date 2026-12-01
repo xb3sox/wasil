@@ -15,6 +15,7 @@ import {
 import { pathsConfig } from "~/config/paths";
 import {
   SettingsCard,
+  SettingsCardContent,
   SettingsCardDescription,
   SettingsCardHeader,
   SettingsCardTitle,
@@ -47,7 +48,7 @@ export const InvoicesList = ({
         </SettingsCardDescription>
       </SettingsCardHeader>
 
-      <div className="-mt-2 border-t">
+      <SettingsCardContent className="bg-card rounded-lg border">
         {invoices.length ? (
           <Table>
             <TableHeader>
@@ -105,7 +106,7 @@ export const InvoicesList = ({
             {t("invoice.list.empty")}
           </p>
         )}
-      </div>
+      </SettingsCardContent>
     </SettingsCard>
   );
 };

@@ -14,8 +14,11 @@ const AuthError = async ({
 
   return (
     <div className="flex flex-col items-center justify-center gap-4">
-      <Icons.CircleX className="text-destructive size-24" strokeWidth={1.2} />
-      <h1 className="text-center text-2xl font-semibold">
+      <Icons.CircleX
+        className="text-destructive bg-destructive/10 size-12 rounded-lg p-2.5"
+        strokeWidth={1.2}
+      />
+      <h1 className="font-heading text-center text-3xl font-semibold">
         {t("error.general")}
       </h1>
 
@@ -27,7 +30,7 @@ const AuthError = async ({
 
       <TurboLink
         href={pathsConfig.auth.login}
-        className="text-muted-foreground hover:text-primary mt-3 text-sm font-medium underline underline-offset-4"
+        className="text-muted-foreground hover:text-primary mt-3 inline-flex min-h-8 items-center text-sm font-medium underline underline-offset-4"
       >
         {t("goToLogin")}
       </TurboLink>

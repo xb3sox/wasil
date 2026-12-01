@@ -107,7 +107,7 @@ export const PasswordLoginForm = memo<PasswordLoginFormProps>(
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel
                   htmlFor="password-login-password"
-                  className="flex w-full items-center justify-between"
+                  className="flex min-h-6 w-full items-center justify-between"
                 >
                   {t("password")}
                 </FieldLabel>
@@ -136,7 +136,7 @@ export const PasswordLoginForm = memo<PasswordLoginFormProps>(
 
           <TurboLink
             href={pathsConfig.auth.forgotPassword}
-            className="text-muted-foreground hover:text-primary absolute end-0 top-0 text-sm underline underline-offset-4"
+            className="text-muted-foreground hover:text-primary absolute end-0 top-0 inline-flex min-h-6 items-center text-sm underline underline-offset-4"
           >
             {t("account.password.forgot.label")}
           </TurboLink>

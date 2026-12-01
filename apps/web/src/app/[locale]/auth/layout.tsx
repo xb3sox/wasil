@@ -20,26 +20,26 @@ export default async function AuthLayout({
   return (
     <AppSegmentProviders>
       <main
-        className="grid w-full flex-1 lg:grid-cols-2"
+        className="bg-background grid w-full flex-1 lg:grid-cols-2"
         data-consent-placement="auth"
       >
-        <section className="flex h-full flex-col items-center justify-center p-6 lg:p-10">
-          <header className="-mt-1 mb-auto flex self-start justify-self-start">
+        <section className="flex min-w-0 flex-col items-center px-6 py-8 sm:px-10 lg:py-10">
+          <header className="flex w-full max-w-md">
             <TurboLink
               href={pathsConfig.index}
-              className="flex shrink-0 items-center gap-3"
+              className="flex min-h-10 shrink-0 items-center gap-3"
               aria-label={t("home")}
             >
               <Icons.Logo className="text-primary h-8" />
               <Icons.LogoText className="text-foreground h-4" />
             </TurboLink>
           </header>
-          <div className="mt-16 mb-auto flex w-full max-w-md flex-col gap-6 pb-16">
+          <div className="my-auto flex w-full max-w-md flex-col gap-6 py-10 sm:py-14">
             {children}
           </div>
         </section>
 
-        <aside className="bg-muted/60 hidden flex-col items-center border-s p-10 pt-24 lg:flex">
+        <aside className="stage hidden min-w-0 flex-col items-center border-s px-10 pt-24 pb-12 lg:flex">
           <AuthChatVignette />
         </aside>
       </main>

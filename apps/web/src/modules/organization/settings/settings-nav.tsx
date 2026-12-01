@@ -45,7 +45,7 @@ export function SettingsNav({
               <TurboLink
                 href={section.href}
                 aria-current={isActive ? "page" : undefined}
-                className="text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground block border-b-2 border-transparent px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors"
+                className="text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground block rounded-t-md border-be-2 border-transparent px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-colors"
               >
                 {section.label}
               </TurboLink>

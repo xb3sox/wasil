@@ -6,6 +6,7 @@ import { Icons } from "@workspace/ui-web/icons";
 
 import {
   SettingsCard,
+  SettingsCardContent,
   SettingsCardHeader,
   SettingsCardTitle,
   SettingsCardDescription,
@@ -41,7 +42,7 @@ export const BillingEmpty = () => {
         </SettingsCardDescription>
       </SettingsCardHeader>
 
-      <div className="-mt-2 flex flex-col gap-3 border-t p-6">
+      <SettingsCardContent className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">
           {t("settings.notEnabled.limitsTitle")}
         </h3>
@@ -53,7 +54,7 @@ export const BillingEmpty = () => {
             </li>
           ))}
         </ul>
-      </div>
+      </SettingsCardContent>
     </SettingsCard>
   );
 };

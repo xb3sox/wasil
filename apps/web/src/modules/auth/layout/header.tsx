@@ -7,9 +7,11 @@ interface AuthHeaderProps {
 
 export const AuthHeader = memo<AuthHeaderProps>(({ title, description }) => {
   return (
-    <div>
-      <h1 className="text-3xl font-bold tracking-tighter">{title}</h1>
-      <p className="text-muted-foreground mt-2 text-sm">{description}</p>
+    <div className="space-y-3 border-be pb-5">
+      <h1 className="font-heading text-3xl font-semibold sm:text-4xl">
+        {title}
+      </h1>
+      <p className="text-muted-foreground text-sm">{description}</p>
     </div>
   );
 });

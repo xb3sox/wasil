@@ -56,7 +56,7 @@ export const ForgotPasswordForm = () => {
           </p>
           <TurboLink
             href={pathsConfig.auth.login}
-            className="text-muted-foreground hover:text-primary -mt-1 text-sm font-medium underline underline-offset-4"
+            className="text-muted-foreground hover:text-primary -mt-1 inline-flex min-h-6 items-center text-sm font-medium underline underline-offset-4"
           >
             {t("login.cta")}
           </TurboLink>
@@ -127,7 +127,7 @@ export const ForgotPasswordForm = () => {
           <div className="flex items-center justify-center pt-2">
             <TurboLink
               href={pathsConfig.auth.login}
-              className="text-muted-foreground hover:text-primary ps-2 text-sm font-medium underline underline-offset-4"
+              className="text-muted-foreground hover:text-primary inline-flex min-h-6 items-center ps-2 text-sm font-medium underline underline-offset-4"
             >
               {t("account.password.forgot.back")}
             </TurboLink>

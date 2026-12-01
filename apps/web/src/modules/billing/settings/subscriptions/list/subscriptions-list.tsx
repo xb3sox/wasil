@@ -8,6 +8,7 @@ import { useTranslation } from "@workspace/i18n";
 import { billing } from "~/modules/billing/lib/api";
 import {
   SettingsCard,
+  SettingsCardContent,
   SettingsCardHeader,
   SettingsCardTitle,
   SettingsCardDescription,
@@ -43,7 +44,7 @@ export const SubscriptionsList = ({
         </SettingsCardDescription>
       </SettingsCardHeader>
 
-      <div className="-mt-2 flex flex-col divide-y border-t">
+      <SettingsCardContent className="bg-card divide-y rounded-lg border">
         {subscriptions.map((subscription) => (
           <SubscriptionsListItem
             key={subscription.id}
@@ -52,7 +53,7 @@ export const SubscriptionsList = ({
             referenceType={referenceType}
           />
         ))}
-      </div>
+      </SettingsCardContent>
     </SettingsCard>
   );
 };
