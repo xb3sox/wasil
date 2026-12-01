@@ -117,14 +117,20 @@ export function AgentNav({ agentId }: { agentId: string }) {
           {links.map((item) => {
             const active = item === selected;
             return (
-              <Link
+              <Button
                 key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className="text-muted-foreground hover:text-foreground aria-[current=page]:text-primary focus-visible:outline-ring aria-[current=page]:border-primary inline-flex min-h-10 shrink-0 items-center border-b-2 border-transparent px-3 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-3"
+                variant="link"
+                nativeButton={false}
+                render={
+                  <Link
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                  />
+                }
+                className="text-muted-foreground hover:text-foreground aria-[current=page]:text-primary aria-[current=page]:border-primary min-h-10 rounded-none border-b-2 border-transparent px-3 py-0 hover:no-underline focus-visible:-outline-offset-3 active:scale-100"
               >
                 {item.label}
-              </Link>
+              </Button>
             );
           })}
         </div>
