@@ -48,15 +48,11 @@ const eraseBodySchema = z.object({
   /** Must repeat the identifier exactly: an explicit, subject-bound "yes". */
   confirmation: z.string().max(254),
   /**
-   * What the preview showed and the owner agreed to erase: the exact
-   * contact, conversation and lead ids. A mismatch (another person shares an
-   * identifier, or records changed) is refused before anything is deleted.
+   * The preview's `confirmToken`: binds the erase to exactly the records the
+   * owner saw. A mismatch (another person shares an identifier, or records
+   * changed) is refused before anything is deleted.
    */
-  expected: z.object({
-    contactIds: z.array(id).max(10_000),
-    conversationIds: z.array(id).max(10_000),
-    leadIds: z.array(id).max(10_000),
-  }),
+  confirmToken: z.string().min(1).max(1_024),
 });
 
 /** Owners and admins only: these routes read or destroy a person's data. */
@@ -121,7 +117,7 @@ export const privacyRouter = new Hono<{ Variables: { user: User } }>()
     adminOf,
     validate("json", eraseBodySchema),
     async (c) => {
-      const { lookup, confirmation, expected } = c.req.valid("json");
+      const { lookup, confirmation, confirmToken } = c.req.valid("json");
       if (confirmation.trim() !== lookup.value.trim()) {
         throw new HttpException(HttpStatusCode.BAD_REQUEST, {
           code: "privacy.confirmation_mismatch",
@@ -129,7 +125,9 @@ export const privacyRouter = new Hono<{ Variables: { user: User } }>()
         });
       }
       return c.json(
-        await eraseSubject(actorOf(c), lookup as SubjectLookup, { expected }),
+        await eraseSubject(actorOf(c), lookup as SubjectLookup, {
+          confirmToken,
+        }),
       );
     },
   );

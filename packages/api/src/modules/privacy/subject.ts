@@ -20,6 +20,7 @@ import * as z from "zod";
 import { and, count, eq, gt, inArray, or, sql } from "@workspace/db";
 import {
   appointmentRequest,
+  auditEvent,
   contact,
   conversation,
   lead,
@@ -574,10 +575,12 @@ export async function previewSubject(
 ): Promise<{
   found: boolean;
   counts: SubjectCounts;
-  /** Ids only (no contact details): echo them back to erase as `expected`. */
+  /** Ids only (no contact details), so the owner can tell people apart. */
   contactIds: string[];
   conversationIds: string[];
   leadIds: string[];
+  /** Send back to erase: binds it to exactly these records. */
+  confirmToken: string;
 }> {
   return db.transaction(
     async (tx) => {
@@ -588,6 +591,7 @@ export async function previewSubject(
         contactIds: [...scope.contactIds].sort(),
         conversationIds: [...scope.conversationIds].sort(),
         leadIds: [...scope.leadIds].sort(),
+        confirmToken: signConfirmToken(workspaceId, lookup.type, scope),
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -648,10 +652,29 @@ function cursorMac(body: string): Buffer {
   return createHmac("sha256", cursorKey).update(body).digest();
 }
 
-function signCursor(payload: ExportCursorPayload): string {
+/** An opaque server-issued token: base64url(JSON).HMAC. */
+function signToken(payload: object): string {
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
   return `${body}.${cursorMac(body).toString("base64url")}`;
 }
+
+/** The token's JSON payload, or null if it was not issued by this server. */
+function verifyToken(token: string): unknown {
+  const [body, mac, extra] = token.split(".");
+  if (!body || !mac || extra !== undefined) return null;
+  const expected = cursorMac(body);
+  const given = Buffer.from(mac, "base64url");
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+    return null;
+  }
+  try {
+    return JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+const signCursor = (payload: ExportCursorPayload): string => signToken(payload);
 
 const cursorPayloadSchema = z.object({
   v: z.literal(1),
@@ -674,20 +697,7 @@ function readCursor(
     code: "privacy.export_cursor_invalid",
     message: "This export cursor is not valid; start the export again",
   });
-  const [body, mac, extra] = token.split(".");
-  if (!body || !mac || extra !== undefined) throw invalid;
-  const expected = cursorMac(body);
-  const given = Buffer.from(mac, "base64url");
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
-    throw invalid;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-  } catch {
-    throw invalid;
-  }
-  const result = cursorPayloadSchema.safeParse(parsed);
+  const result = cursorPayloadSchema.safeParse(verifyToken(token));
   if (
     !result.success ||
     result.data.workspaceId !== workspaceId ||
@@ -765,6 +775,61 @@ export function scopeDigest(scope: SubjectScope): string {
     hash.update("|");
   }
   return hash.digest("base64url");
+}
+
+/**
+ * Digest of the exact records an erase is confirmed for (contact,
+ * conversation and lead ids). Ids only: no personal data.
+ */
+function confirmDigest(scope: SubjectScope): string {
+  const hash = createHash("sha256");
+  for (const ids of [scope.contactIds, scope.conversationIds, scope.leadIds]) {
+    hash.update([...ids].sort().join(","));
+    hash.update("|");
+  }
+  return hash.digest("base64url");
+}
+
+const confirmTokenSchema = z.object({
+  v: z.literal(1),
+  kind: z.literal("erase"),
+  workspaceId: z.string(),
+  lookupType: z.enum(SUBJECT_LOOKUP_TYPES),
+  digest: z.string(),
+});
+
+/** Issued by preview: what the owner saw, bound to exact record ids. */
+function signConfirmToken(
+  workspaceId: string,
+  lookupType: SubjectLookupType,
+  scope: SubjectScope,
+): string {
+  return signToken({
+    v: 1,
+    kind: "erase",
+    workspaceId,
+    lookupType,
+    digest: confirmDigest(scope),
+  });
+}
+
+function readConfirmToken(
+  token: string,
+  workspaceId: string,
+  lookupType: SubjectLookupType,
+): string {
+  const result = confirmTokenSchema.safeParse(verifyToken(token));
+  if (
+    !result.success ||
+    result.data.workspaceId !== workspaceId ||
+    result.data.lookupType !== lookupType
+  ) {
+    throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+      code: "privacy.confirm_token_invalid",
+      message: "This confirmation is not valid; preview again",
+    });
+  }
+  return result.data.digest;
 }
 
 function exportChanged(): HttpException {
@@ -1068,7 +1133,11 @@ export async function exportSubject(
   const page = await db.transaction(
     async (tx) => {
       const scope = await resolveSubject(tx, workspaceId, lookup);
-      if (isEmptyScope(scope)) return null;
+      if (isEmptyScope(scope)) {
+        // Erased between pages: the download is invalid, not "not found".
+        if (cursor) throw exportChanged();
+        return null;
+      }
       const digest = scopeDigest(scope);
       const specs = sectionSpecs(workspaceId, scope);
       const fingerprint = await sectionsFingerprint(tx, specs);
@@ -1305,31 +1374,6 @@ export interface SubjectEraseResult {
   knowledgeSourcesToReview: string[];
 }
 
-/** What the owner saw in the preview and agreed to erase. */
-export interface SubjectEraseExpectation {
-  contactIds: string[];
-  conversationIds: string[];
-  leadIds: string[];
-}
-
-const sameIds = (actual: string[], expected: string[]): boolean => {
-  const set = new Set(actual);
-  const want = new Set(expected);
-  return set.size === want.size && [...want].every((id) => set.has(id));
-};
-
-/** The exact records the preview returned: ids, not counts. */
-function matchesExpectation(
-  scope: SubjectScope,
-  expected: SubjectEraseExpectation,
-): boolean {
-  return (
-    sameIds(scope.contactIds, expected.contactIds) &&
-    sameIds(scope.conversationIds, expected.conversationIds) &&
-    sameIds(scope.leadIds, expected.leadIds)
-  );
-}
-
 /**
  * Hard-deletes everything the workspace holds about the subject.
  *
@@ -1358,8 +1402,8 @@ export async function eraseSubject(
   lookup: SubjectLookup,
   deps: {
     deleteObject?: StoredObjectDeleter;
-    /** The route always passes the preview the owner confirmed. */
-    expected?: SubjectEraseExpectation;
+    /** The route always passes the preview's token the owner confirmed. */
+    confirmToken?: string;
   } = {},
 ): Promise<SubjectEraseResult> {
   const { workspaceId } = actor;
@@ -1368,8 +1412,15 @@ export async function eraseSubject(
 
   // Checked once, before anything irreversible: the scope may only grow
   // later (seeded), never be second-guessed after files are gone.
+  const confirmed = deps.confirmToken
+    ? readConfirmToken(deps.confirmToken, workspaceId, lookup.type)
+    : undefined;
   const initial = await resolveSubject(db, workspaceId, lookup);
-  if (deps.expected && !matchesExpectation(initial, deps.expected)) {
+  if (confirmed && confirmDigest(initial) !== confirmed) {
+    // A replay of an erase that already committed (e.g. its response was
+    // lost) gets that erase's result back.
+    const done = await previousErase(workspaceId, confirmed);
+    if (done) return done;
     throw new HttpException(HttpStatusCode.CONFLICT, {
       code: "privacy.scope_changed",
       message:
@@ -1394,7 +1445,7 @@ export async function eraseSubject(
   const progress = { deleted: 0 };
   try {
     return await eraseSubjectSteps(
-      { actor, lookup, receiptId, audit, initial },
+      { actor, lookup, receiptId, audit, initial, confirmed },
       deleteObject,
       progress,
     );
@@ -1484,6 +1535,38 @@ async function assertConfirmedScope(
   }
 }
 
+/**
+ * The committed erase this confirmation already produced, if any (found by
+ * the confirmation digest in its audit event).
+ */
+async function previousErase(
+  workspaceId: string,
+  digest: string,
+): Promise<SubjectEraseResult | null> {
+  const [event] = await db
+    .select({ resourceId: auditEvent.resourceId, diff: auditEvent.diff })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.workspaceId, workspaceId),
+        eq(auditEvent.action, "privacy.subject_erased"),
+        sql`${auditEvent.diff} ->> 'confirmDigest' = ${digest}`,
+      ),
+    )
+    .limit(1);
+  if (!event) return null;
+  const diff = (event.diff ?? {}) as {
+    counts?: SubjectCounts;
+    knowledgeSourcesToReview?: string[];
+  };
+  if (!diff.counts) return null;
+  return {
+    receiptId: event.resourceId,
+    counts: diff.counts,
+    knowledgeSourcesToReview: diff.knowledgeSourcesToReview ?? [],
+  };
+}
+
 /** Postgres deadlock / serialization failure: the transaction can be retried. */
 function isRetryableTxError(error: unknown): boolean {
   for (let e: unknown = error; e instanceof Error; e = e.cause) {
@@ -1498,6 +1581,7 @@ async function eraseSubjectSteps(
     lookup: SubjectLookup;
     receiptId: string;
     initial: SubjectScope;
+    confirmed: string | undefined;
     audit: (
       action: string,
       diff: Record<string, unknown>,
@@ -1541,7 +1625,11 @@ async function eraseSubjectSteps(
         // as short a time as possible.
         await ctx.audit(
           "privacy.subject_erased",
-          { counts: { ...counts }, knowledgeSourcesToReview },
+          {
+            counts: { ...counts },
+            knowledgeSourcesToReview,
+            confirmDigest: ctx.confirmed ?? null,
+          },
           tx,
         );
         return { receiptId, counts, knowledgeSourcesToReview };

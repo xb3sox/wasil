@@ -157,6 +157,7 @@ interface EraseExpectation {
   contactIds: string[];
   conversationIds: string[];
   leadIds: string[];
+  confirmToken: string;
 }
 
 /** What the owner sees in the preview and confirms (empty if refused). */
@@ -167,14 +168,14 @@ async function previewExpectation(
 ): Promise<EraseExpectation> {
   const res = await call(actor, privacy(orgId, "preview"), { lookup });
   if (res.status !== 200) {
-    return { contactIds: [], conversationIds: [], leadIds: [] };
+    return {
+      contactIds: [],
+      conversationIds: [],
+      leadIds: [],
+      confirmToken: "refused",
+    };
   }
-  const body = (await res.json()) as EraseExpectation;
-  return {
-    contactIds: body.contactIds,
-    conversationIds: body.conversationIds,
-    leadIds: body.leadIds,
-  };
+  return (await res.json()) as EraseExpectation;
 }
 
 /** The erase route, confirming the current preview unless told otherwise. */
@@ -189,7 +190,11 @@ async function erase(
 ) {
   const expected =
     body.expected ?? (await previewExpectation(actor, orgId, body.lookup));
-  return call(actor, privacy(orgId, "erase"), { ...body, expected });
+  return call(actor, privacy(orgId, "erase"), {
+    lookup: body.lookup,
+    confirmation: body.confirmation,
+    confirmToken: expected.confirmToken,
+  });
 }
 
 let ownerA: Actor;
@@ -871,6 +876,12 @@ describe("export", () => {
         first!.next!,
       ),
     ).rejects.toMatchObject({ code: "privacy.export_cursor_invalid" });
+    // Erased between pages: the continuation is refused, not "not found".
+    const third = await exportSubject(actorA, lookup, { budgetBytes: 300 });
+    await eraseSubject(actorA, lookup);
+    await expect(
+      exportSubject(actorA, lookup, { budgetBytes: 300 }, third!.next!),
+    ).rejects.toMatchObject({ code: "privacy.export_changed" });
   });
 
   it("finds the same person by phone, contact id or conversation id", async () => {
@@ -1269,7 +1280,7 @@ describe("erase", () => {
     const s = await seedSubject("confirm");
     const lookup = { type: "email", value: s.email };
     await json(call(ownerA, privacy(orgA, "erase"), { lookup }), 422);
-    // No `expected` (the confirmed preview): refused by validation.
+    // No `confirmToken` (the confirmed preview): refused by validation.
     await json(
       call(ownerA, privacy(orgA, "erase"), { lookup, confirmation: s.email }),
       422,
@@ -1380,6 +1391,37 @@ describe("erase", () => {
       { action: "privacy.subject_erase_started", resourceId: again.receiptId },
       { action: "privacy.subject_erased", resourceId: again.receiptId },
     ]);
+  });
+
+  it("replaying a committed erase returns its result; a forged token is refused", async () => {
+    const s = await seedSubject("replay");
+    const lookup = { type: "contactId", value: s.contactId };
+    const expected = await previewExpectation(ownerA, orgA, lookup);
+    const body = { lookup, confirmation: s.contactId, expected };
+    const first = await json<{ receiptId: string; counts: object }>(
+      erase(ownerA, orgA, body),
+      200,
+    );
+    expect(await remaining(s)).toEqual(GONE);
+    // The response was lost; the client sends the same request again.
+    const again = await json<{ receiptId: string; counts: object }>(
+      erase(ownerA, orgA, body),
+      200,
+    );
+    expect(again).toMatchObject({
+      receiptId: first.receiptId,
+      counts: first.counts,
+    });
+    const [payload, mac] = expected.confirmToken.split(".");
+    await json(
+      erase(ownerA, orgA, {
+        ...body,
+        expected: { ...expected, confirmToken: `${payload}x.${mac}` },
+      }),
+      400,
+    );
+    // B cannot use A's token.
+    await json(erase(ownerB, orgB, body), 400);
   });
 
   it("refuses, before deleting anything, when the records differ from the confirmed preview", async () => {
@@ -1533,7 +1575,7 @@ describe("erase", () => {
         { workspaceId: orgA, userId: ownerA.id },
         { type: "email", value: s.email },
         {
-          expected,
+          confirmToken: expected.confirmToken,
           deleteObject: async () => {
             if (sibling) return;
             const [row] = await db
@@ -1567,7 +1609,7 @@ describe("erase", () => {
         { workspaceId: orgA, userId: ownerA.id },
         { type: "email", value: s.email },
         {
-          expected,
+          confirmToken: expected.confirmToken,
           deleteObject: async () => {
             if (late) return;
             // Another visitor submits the same email in a new widget chat.

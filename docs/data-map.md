@@ -59,10 +59,12 @@ signed the export fails (502). Secrets are never included (the subject
 tables hold none).
 
 Erase: hard delete, no anonymised remainder. Requires `confirmation` equal
-to the identifier and `expected` = the exact contact, conversation and lead
-ids the preview returned: a family sharing an email shows up as
-two contact ids in the preview, and a mismatch is refused (409) before
-anything is deleted. The rows step keeps every record whose files were
+to the identifier and `confirmToken` from the preview: a server-signed
+token bound to the exact contact, conversation and lead ids the preview
+returned (it also lists those ids, so a family sharing an email shows up as
+two contact ids). A mismatch is refused (409) before anything is deleted;
+replaying the request of an erase that already committed returns that
+erase's receipt and counts. The rows step keeps every record whose files were
 already deleted in scope, even if an identifier was edited meanwhile, also
 finds threads created for a locked contact while it was scanning, and
 refuses (409) if anything matched after the confirmation that does not hang
