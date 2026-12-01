@@ -18,7 +18,7 @@ request URLs are logged.
 
 **Who is "the subject".** The closure of "the same person" over contacts,
 conversations and leads: a contact gives its email / phone / widget visitor
-id, a conversation its contact and widget visitor id, a lead its email /
+id, a conversation its contact, widget visitor id and handoff email, a lead its email /
 phone, contact and conversation; rounds repeat until nothing new is found
 (a still-growing match is refused with 422). Appointments follow the found
 contacts and conversations. Phones match by digits (leading `00` dropped),

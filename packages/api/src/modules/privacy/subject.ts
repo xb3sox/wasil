@@ -154,6 +154,13 @@ function digitsOf(column: typeof contact.phone | typeof lead.phone) {
 // Resolution
 // ---------------------------------------------------------------------------
 
+/** A conversation's handoff email, lower-cased, without the opt-out mark. */
+function handoffEmailOf() {
+  return sql<
+    string | null
+  >`nullif(lower(trim(regexp_replace(coalesce(${conversation.escalatedTo}, ''), ':unsubscribed$', ''))), '')`;
+}
+
 /** Rounds before a still-growing match is refused as too broad. */
 const MAX_RESOLVE_ROUNDS = 6;
 
@@ -265,6 +272,9 @@ export async function resolveSubject(
             inArray(conversation.channel, [...VISITOR_KEYED_CHANNELS]),
           )
         : undefined,
+      // The handoff email a visitor left (before #244 it could be the
+      // only record of their email; ":unsubscribed" marks an opt-out).
+      emails.size > 0 ? anyOf(handoffEmailOf(), [...emails]) : undefined,
     );
     if (conversationMatch) {
       const rows = await exec
@@ -273,6 +283,7 @@ export async function resolveSubject(
           contactId: conversation.contactId,
           visitorId: conversation.visitorId,
           channel: conversation.channel,
+          handoffEmail: handoffEmailOf(),
         })
         .from(conversation)
         .where(
@@ -281,6 +292,7 @@ export async function resolveSubject(
       for (const row of rows) {
         conversationIds.add(row.id);
         if (row.contactId) contactIds.add(row.contactId);
+        if (row.handoffEmail) emails.add(row.handoffEmail);
         if (row.visitorId && isVisitorKeyed(row.channel)) {
           visitorIds.add(row.visitorId);
         }

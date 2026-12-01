@@ -959,6 +959,25 @@ describe("export", () => {
     ).rejects.toMatchObject({ code: "privacy.export_changed" });
   });
 
+  it("finds a contactless conversation by the handoff email it holds", async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const email = `Handoff-${tag}-${RUN_ID}@Example.com`;
+    const conv = await seedConversation(orgA, agentA, {
+      escalatedTo: `${email.toLowerCase()}:unsubscribed`,
+    });
+    await seedMessage(conv.id, "please email me");
+    const lookup = { type: "email", value: email };
+    const { counts } = await json<{ counts: Record<string, number> }>(
+      call(ownerA, privacy(orgA, "preview"), { lookup }),
+      200,
+    );
+    expect(counts).toMatchObject({ conversations: 1, messages: 1 });
+    await json(erase(ownerA, orgA, { lookup, confirmation: email }), 200);
+    expect(
+      await db.select().from(conversation).where(eq(conversation.id, conv.id)),
+    ).toEqual([]);
+  });
+
   it("finds the same person by phone, contact id or conversation id", async () => {
     const s = await seedSubject("lookups");
     for (const lookup of [
