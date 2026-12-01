@@ -72,7 +72,13 @@ describe("deploy helpers", () => {
     expect(isDomainAllowed(["acme.example"], "acme.example")).toBe(true);
     expect(isDomainAllowed(["*.acme.example"], "www.acme.example")).toBe(true);
     expect(isDomainAllowed(["*.acme.example"], "acme.example")).toBe(true);
-    expect(isDomainAllowed(["acme.example"], "acme.example:8080")).toBe(true);
+    expect(isDomainAllowed(["acme.example"], "acme.example:8443")).toBe(false);
+    expect(isDomainAllowed(["*.acme.example"], "www.acme.example:8443")).toBe(
+      false,
+    );
+    expect(isDomainAllowed(["acme.example:8443"], "acme.example:8443")).toBe(
+      true,
+    );
     expect(isDomainAllowed(["acme.example"], "www.acme.example")).toBe(false);
     expect(isDomainAllowed(["evilacme.example"], "acme.example")).toBe(false);
     expect(isDomainAllowed([], "acme.example")).toBe(false);

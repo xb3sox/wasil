@@ -33,19 +33,24 @@ export function siteDomain(site: string | null | undefined): string | null {
   return isValidDomain(domain) ? domain : null;
 }
 
-/** Whether an entry of the allowlist already lets this host embed the widget. */
+/**
+ * Whether an entry of the allowlist already lets this host embed the widget.
+ * Mirrors the widget's origin check: a port is part of the host, so
+ * `example.com` does not cover `example.com:8443`.
+ */
 export function isDomainAllowed(
   allowed: readonly string[],
   domain: string,
 ): boolean {
-  const hostname = domain.replace(/:[0-9]+$/, "");
   return allowed.some((entry) => {
     const pattern = entry.trim().toLowerCase();
     if (pattern.startsWith("*.")) {
       const suffix = pattern.slice(2);
-      return hostname === suffix || hostname.endsWith(`.${suffix}`);
+      return (
+        suffix !== "" && (domain === suffix || domain.endsWith(`.${suffix}`))
+      );
     }
-    return pattern === domain || pattern === hostname;
+    return pattern === domain;
   });
 }
 

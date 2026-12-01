@@ -250,7 +250,11 @@ const HOST_NOT_FOUND_CODES = new Set([
   "EAI_NODATA",
 ]);
 
-function isHostNotFoundError(error: unknown): boolean {
+/**
+ * Whether a DNS lookup failed because the name does not exist (not because
+ * the resolver is unavailable). Callers decide what that means for them.
+ */
+export function isHostNotFoundError(error: unknown): boolean {
   const code =
     typeof error === "object" && error !== null && "code" in error
       ? error.code
@@ -354,20 +358,7 @@ export async function resolveAndValidatePublicUrl(
   }
 
   const resolveDns = deps.resolveDns ?? defaultResolveDns;
-  let resolved: LookupAddress[];
-  try {
-    resolved = await resolveDns(cleanHost);
-  } catch (error) {
-    // A name that does not exist is the caller's mistake (typed 4xx, like an
-    // empty answer); a resolver outage is not, and stays a server error.
-    if (isHostNotFoundError(error)) {
-      throw new HttpException(HttpStatusCode.FORBIDDEN, {
-        code: "ssrf.dns_resolution_failed",
-        message: "Hostname could not be resolved",
-      });
-    }
-    throw error;
-  }
+  const resolved = await resolveDns(cleanHost);
   if (resolved.length === 0) {
     throw new HttpException(HttpStatusCode.FORBIDDEN, {
       code: "ssrf.dns_resolution_failed",

@@ -455,7 +455,7 @@
         "domainsTitle": "Allow your website first",
         "domainsBody": "The chat only loads on websites you allow, so nobody else can put your agent on their site. Add your domain in Deploy.",
         "domainsAction": "Allow my domain",
-        "domainsSiteBody": "The chat only loads on websites you allow, so nobody else can put your agent on their site. Allow the website your agent read:",
+        "domainsSiteBody": "The chat only loads on websites you allow, so nobody else can put your agent on their site. Allow your website:",
         "domainAllowed": "Allowed",
         "allowingDomain": "Allowing...",
         "domainsExactHint": "This covers this exact address only. Add www or other subdomains in Deploy.",

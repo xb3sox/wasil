@@ -1,4 +1,8 @@
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { HttpException } from "@workspace/shared/utils";
+
 import {
+  isHostNotFoundError,
   resolveAndValidatePublicUrl,
   safeHttpRequest,
 } from "../core/safe-http";
@@ -266,15 +270,37 @@ async function fetchRobotsRules(
  * Validates a seed URL (public host, allowed scheme) and returns it in the
  * canonical form the crawl stores, without fetching anything.
  */
+/**
+ * The public-address check for a website to read. A name that does not exist
+ * is the person's typo: the typed "could not be resolved" refusal (4xx), not
+ * a server error. A resolver outage still fails as one.
+ */
+async function validateSeed(
+  seedUrl: string,
+  deps: Pick<SafeHttpDeps, "resolveDns">,
+) {
+  try {
+    return await resolveAndValidatePublicUrl(
+      seedUrl,
+      {},
+      { resolveDns: deps.resolveDns },
+    );
+  } catch (error) {
+    if (isHostNotFoundError(error)) {
+      throw new HttpException(HttpStatusCode.FORBIDDEN, {
+        code: "ssrf.dns_resolution_failed",
+        message: "Hostname could not be resolved",
+      });
+    }
+    throw error;
+  }
+}
+
 export async function resolveCrawlSeed(
   seedUrl: string,
   deps: Pick<SafeHttpDeps, "resolveDns"> = {},
 ): Promise<{ seedUrl: string; origin: string }> {
-  const validated = await resolveAndValidatePublicUrl(
-    seedUrl,
-    {},
-    { resolveDns: deps.resolveDns },
-  );
+  const validated = await validateSeed(seedUrl, deps);
   return {
     seedUrl: canonicalizeUrl(validated.url.toString()),
     origin: validated.url.origin,
@@ -291,11 +317,7 @@ export async function crawlWebsite(
   },
   deps: SafeHttpDeps = {},
 ): Promise<CrawlWebsiteResult> {
-  const validatedSeed = await resolveAndValidatePublicUrl(
-    input.seedUrl,
-    {},
-    { resolveDns: deps.resolveDns },
-  );
+  const validatedSeed = await validateSeed(input.seedUrl, deps);
   const seedOrigin = validatedSeed.url.origin;
   const maxDepth = Math.min(
     MAX_ALLOWED_DEPTH,

@@ -1513,7 +1513,7 @@ function EmbedCard({
 }: {
   orgId: string;
   agentId: string;
-  /** The read website's host, offered as a one-click allowed domain. */
+  /** The added website's host, offered as a one-click allowed domain. */
   domain: string | null;
   deployHref: string;
   channelsHref: string;
@@ -1614,6 +1614,7 @@ function AllowSiteDomain({
   const queryClient = useQueryClient();
   const { activeMember } = useActiveOrganization();
   const [error, setError] = useState<DomainErrorKey | null>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
   const queryKey = agentDomainsKey(orgId, agentId);
   const canEdit = authClient.organization.checkRolePermission({
     permissions: { agent: ["update"] },
@@ -1639,6 +1640,8 @@ function AllowSiteDomain({
     onSuccess: async () => {
       setError(null);
       await queryClient.invalidateQueries({ queryKey });
+      // The pressed button is gone now: keep keyboard focus on the result.
+      resultRef.current?.focus();
     },
     onError: (e: Error) => {
       setError(e instanceof DomainRequestError ? e.key : "domainError");
@@ -1665,7 +1668,13 @@ function AllowSiteDomain({
           >
             {domain}
           </span>
-          <div role="status" aria-live="polite">
+          <div
+            ref={resultRef}
+            tabIndex={-1}
+            role="status"
+            aria-live="polite"
+            className="focus-visible:ring-ring rounded-sm outline-none focus-visible:ring-2"
+          >
             {allowed && (
               <span className="text-success flex items-center gap-1 text-sm font-medium">
                 <Icons.CircleCheck className="size-4" aria-hidden />
