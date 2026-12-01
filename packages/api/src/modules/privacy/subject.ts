@@ -15,19 +15,17 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
-import { and, count, eq, gt, isNull, or, sql } from "@workspace/db";
+import { and, count, eq, gt, inArray, isNull, or, sql } from "@workspace/db";
 import {
   agent,
   appointmentRequest,
   channelConnection,
   contact,
   conversation,
-  dataSource,
   lead,
   message,
   messageAttachment,
   messageFeedback,
-  notification,
   toolInvocation,
   unresolvedInquiry,
   whatsappOptOut,
@@ -82,7 +80,6 @@ export interface SubjectCounts {
   appointments: number;
   feedback: number;
   whatsappOptOuts: number;
-  notifications: number;
   toolInvocations: number;
   unresolvedInquiries: number;
 }
@@ -468,11 +465,6 @@ export function isEmptyScope(scope: SubjectScope): boolean {
   );
 }
 
-/** Notification deep links point at a conversation, lead or appointment. */
-function notificationRefs(scope: SubjectScope): string[] {
-  return [...scope.conversationIds, ...scope.leadIds, ...scope.appointmentIds];
-}
-
 const none = sql`false`;
 
 /**
@@ -489,11 +481,18 @@ function anyOf(column: Column | SQL, ids: Iterable<string>): SQL {
 const inIds = (column: Column, ids: string[]): SQL => anyOf(column, ids);
 
 /**
+ * What the visitor exchanged in the visible thread: their messages and the
+ * assistant's and staff replies. Internal staff notes (`note`) and state
+ * events (`system`) are staff-only and never exported.
+ */
+const VISIBLE_SENDERS = ["visitor", "agent", "human"] as const;
+
+/**
  * Messages carry no workspace column: they are scoped through their
  * conversation's workspace explicitly, never by the id list alone.
  */
 function messagesOf(workspaceId: string, conversationIds: string[]): SQL {
-  return sql`${inIds(message.conversationId, conversationIds)} and ${message.conversationId} in (select ${conversation.id} from ${conversation} where ${conversation.workspaceId} = ${workspaceId})`;
+  return sql`${inIds(message.conversationId, conversationIds)} and ${inArray(message.senderType, [...VISIBLE_SENDERS])} and ${message.conversationId} in (select ${conversation.id} from ${conversation} where ${conversation.workspaceId} = ${workspaceId})`;
 }
 
 async function countWhere(
@@ -503,7 +502,6 @@ async function countWhere(
     | typeof messageAttachment
     | typeof messageFeedback
     | typeof whatsappOptOut
-    | typeof notification
     | typeof toolInvocation
     | typeof unresolvedInquiry,
   where: SQL | undefined,
@@ -522,7 +520,6 @@ export async function countSubject(
     attachments,
     feedback,
     whatsappOptOuts,
-    notifications,
     toolInvocations,
     unresolvedInquiries,
   ] = await Promise.all([
@@ -553,14 +550,6 @@ export async function countSubject(
     ),
     countWhere(
       exec,
-      notification,
-      and(
-        eq(notification.workspaceId, workspaceId),
-        inIds(notification.resourceRef, notificationRefs(scope)),
-      ),
-    ),
-    countWhere(
-      exec,
       toolInvocation,
       and(
         eq(toolInvocation.workspaceId, workspaceId),
@@ -586,7 +575,6 @@ export async function countSubject(
     appointments: scope.appointmentIds.length,
     feedback,
     whatsappOptOuts,
-    notifications,
     toolInvocations,
     unresolvedInquiries,
   };
@@ -656,7 +644,6 @@ export const SUBJECT_EXPORT_SECTIONS = [
   "whatsappOptOuts",
   "conversations",
   "feedback",
-  "notifications",
   "unresolvedInquiries",
   "attachments",
   "messages",
@@ -877,7 +864,6 @@ const REF_TABLES = {
   channelConnection,
   contact,
   conversation,
-  dataSource,
 } as const;
 
 type RefTarget = keyof typeof REF_TABLES | "message";
@@ -981,7 +967,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         company: lead.company,
         status: lead.status,
         interest: lead.interest,
-        notes: lead.notes,
         source: lead.source,
         // Not `metadata`: capture internals (message ids) and whatever the
         // embedding site sent, not attributable to this person.
@@ -1003,7 +988,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         requestedAt: appointmentRequest.requestedAt,
         requestedTimeText: appointmentRequest.requestedTimeText,
         timezone: appointmentRequest.timezone,
-        notes: appointmentRequest.notes,
         status: appointmentRequest.status,
         confirmedAt: appointmentRequest.confirmedAt,
         createdAt: appointmentRequest.createdAt,
@@ -1049,11 +1033,11 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         status: conversation.status,
         handlingMode: conversation.handlingMode,
         title: conversation.title,
-        escalationReason: conversation.escalationReason,
         // The visitor's handoff email; a trailing ":unsubscribed" records
-        // that they opted out of handoff emails.
+        // that they opted out of handoff emails. Not exported, as staff-only:
+        // the escalation reason, the AI summary, staff notes on leads and
+        // appointments, staff notifications, the inquiry's triage state.
         escalatedTo: conversation.escalatedTo,
-        aiSummary: conversation.aiSummary,
         csatRating: conversation.csatRating,
         csatAt: conversation.csatAt,
         lastMessageAt: conversation.lastMessageAt,
@@ -1084,23 +1068,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
       { messageId: "message" },
     ),
     byId(
-      "notifications",
-      notification,
-      notification.id,
-      {
-        id: notification.id,
-        type: notification.type,
-        title: notification.title,
-        body: notification.body,
-        resourceRef: notification.resourceRef,
-        createdAt: notification.createdAt,
-      },
-      and(
-        eq(notification.workspaceId, workspaceId),
-        inIds(notification.resourceRef, notificationRefs(scope)),
-      ),
-    ),
-    byId(
       "unresolvedInquiries",
       unresolvedInquiry,
       unresolvedInquiry.id,
@@ -1108,16 +1075,12 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         id: unresolvedInquiry.id,
         lastConversationId: unresolvedInquiry.lastConversationId,
         sampleQuestion: unresolvedInquiry.sampleQuestion,
-        status: unresolvedInquiry.status,
-        // A Q&A source staff wrote from this question (may quote it).
-        resolvedSourceId: unresolvedInquiry.resolvedSourceId,
         lastSeenAt: unresolvedInquiry.lastSeenAt,
       },
       and(
         eq(unresolvedInquiry.workspaceId, workspaceId),
         inIds(unresolvedInquiry.lastConversationId, conversations),
       ),
-      { resolvedSourceId: "dataSource" },
     ),
     byId(
       "attachments",
@@ -1134,7 +1097,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         // Metadata only: no storage key and no download URL (a URL would be
         // a bearer link). Files are fetched through the workspace's
         // authorized attachment routes.
-        visionSummary: messageAttachment.visionSummary,
         createdAt: messageAttachment.createdAt,
       },
       and(

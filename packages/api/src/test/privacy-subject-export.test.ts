@@ -214,6 +214,7 @@ async function seedAttachment(
     sizeBytes: 10,
     sha256: "0".repeat(64),
     storagePath,
+    visionSummary: "STAFF-ONLY vision summary",
   });
   return { id, storagePath };
 }
@@ -250,6 +251,8 @@ async function seedSubject(label: string): Promise<Subject> {
     csatRating: "up",
     csatAt: new Date(),
     escalatedTo: `${email.toLowerCase()}:unsubscribed`,
+    aiSummary: "STAFF-ONLY summary",
+    escalationReason: "STAFF-ONLY reason",
   });
   const unlinked = await seedConversation(orgA, agentA, {
     contactId: c!.id,
@@ -261,6 +264,19 @@ async function seedSubject(label: string): Promise<Subject> {
     visitorId: `wa-thread-${tag}`,
   });
   const m1 = await seedMessage(linked.id, `Hi, I am ${name}`);
+  // Staff-only rows on the thread: never exported or counted.
+  await db.insert(message).values([
+    {
+      conversationId: linked.id,
+      senderType: "note",
+      content: "STAFF-ONLY: third party Fatima called about this",
+    },
+    {
+      conversationId: linked.id,
+      senderType: "system",
+      content: "STAFF-ONLY: handed off",
+    },
+  ]);
   await seedMessage(unlinked.id, `My number is ${local}`);
   await seedMessage(whatsapp.id, "Hello from WhatsApp");
   await db.insert(messageFeedback).values({
@@ -284,6 +300,7 @@ async function seedSubject(label: string): Promise<Subject> {
       visitorId,
       name,
       email: email.toLowerCase(),
+      notes: "STAFF-ONLY: VIP, owes invoice",
     })
     .returning();
   // The contact's phone stored in local format (lookups use E.164).
@@ -303,13 +320,13 @@ async function seedSubject(label: string): Promise<Subject> {
     conversationId: linked.id,
     contactId: c!.id,
     service: "cleaning",
-    notes: `for ${name}`,
+    notes: "STAFF-ONLY: call back after 5",
   });
   await db.insert(notification).values([
     {
       workspaceId: orgA,
       type: "lead",
-      title: `New lead: ${name}`,
+      title: `STAFF-ONLY New lead: ${name}`,
       resourceRef: l2!.id,
     },
     {
@@ -363,7 +380,6 @@ const FULL_COUNTS = {
   appointments: 1,
   feedback: 1,
   whatsappOptOuts: 1,
-  notifications: 2,
   toolInvocations: 1,
   unresolvedInquiries: 1,
 };
@@ -597,6 +613,23 @@ describe("export", () => {
       expect(row).not.toHaveProperty("visitorId");
     }
     expect(JSON.stringify(file)).not.toContain("wa-thread-");
+    // Staff-only content stays out: internal notes and state events,
+    // notifications, staff notes on leads / appointments, AI summaries,
+    // attachment vision summaries.
+    expect(JSON.stringify(file)).not.toContain("STAFF-ONLY");
+    expect(file.data).not.toHaveProperty("notifications");
+    expect(
+      file.data.messages!.every((m) =>
+        ["visitor", "agent", "human"].includes(String(m.senderType)),
+      ),
+    ).toBe(true);
+    for (const row of [...file.data.leads!, ...file.data.appointments!]) {
+      expect(row).not.toHaveProperty("notes");
+    }
+    for (const row of file.data.conversations!) {
+      expect(row).not.toHaveProperty("aiSummary");
+      expect(row).not.toHaveProperty("escalationReason");
+    }
     // Attachments are metadata only: no storage key, no bearer URL.
     for (const attachment of file.data.attachments!) {
       expect(Object.keys(attachment).sort(byText)).toEqual(
@@ -609,7 +642,6 @@ describe("export", () => {
           "mimeType",
           "sha256",
           "sizeBytes",
-          "visionSummary",
         ].sort(byText),
       );
     }
@@ -1159,7 +1191,12 @@ describe("export cursor", () => {
     await db
       .update(message)
       .set({ providerMessageId: `wamid-${crypto.randomUUID()}` })
-      .where(eq(message.conversationId, s.conversationIds[0]!));
+      .where(
+        and(
+          eq(message.conversationId, s.conversationIds[0]!),
+          eq(message.senderType, "visitor"),
+        ),
+      );
     await expect(
       exportSubject(actorA, lookup, { budgetBytes: 300, continueFrom: cursor }),
     ).resolves.toMatchObject({ counts: FULL_COUNTS });
@@ -1179,7 +1216,7 @@ describe("export cursor", () => {
     const second = await firstPage(s);
     await db
       .update(lead)
-      .set({ notes: "edited after the first page" })
+      .set({ name: "edited after the first page" })
       .where(eq(lead.id, s.leadIds[0]!));
     await expect(
       exportSubject(actorA, lookup, {
@@ -1339,7 +1376,6 @@ describe("tenant isolation", () => {
       attachments: aFile.data.attachments!.length,
       feedback: aFile.data.feedback!.length,
       leads: aFile.data.leads!.length,
-      notifications: aFile.data.notifications!.length,
     });
 
     // B exports its lead: no conversation, message or row of A comes along,
