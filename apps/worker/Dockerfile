@@ -1,16 +1,59 @@
-FROM node:24-alpine
+# syntax=docker/dockerfile:1.12
+#
+# Wasil background worker (ingestion, WhatsApp outbox, appointment notices,
+# Moyasar reconciliation), ADR-011. Build from the REPO ROOT:
+#
+#   docker build -f apps/worker/Dockerfile -t wasil-worker:<sha> .
+#
+# The build takes no configuration and no secrets: the worker reads everything
+# at start, and the production-config guard runs first (apps/worker/src/cli.ts).
+# It runs its TypeScript sources through tsx, like
+# `pnpm --filter @workspace/worker start`.
+#
+# The same image runs the database migrations (drizzle-kit comes with
+# @workspace/db): see docs/runbooks/deploy.md.
 
+ARG NODE_IMAGE=node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+
+# ---------------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS base
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+WORKDIR /app
+# pnpm version comes from package.json#packageManager.
+COPY package.json ./
+RUN corepack enable && corepack install
+
+# ---------------------------------------------------------------------------
+# Download every package named in the lockfile (cached until the lockfile
+# changes). The store is part of this layer, so a CI layer cache restores it.
+FROM base AS fetch
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm fetch --store-dir /pnpm/store
+
+# ---------------------------------------------------------------------------
+FROM fetch AS install
+COPY . .
+# The workspace uses nodeLinker: hoisted, which installs every project's
+# dependencies (a --filter does not narrow it), so this image carries the
+# whole workspace node_modules, drizzle-kit for the migrations included. A
+# bundled worker would be much smaller (follow-up). --ignore-scripts: the root
+# postinstall runs `pnpm dlx sherif@latest` (an unpinned network fetch, lint
+# only); no worker dependency needs an install script.
+RUN pnpm install --frozen-lockfile --offline --ignore-scripts \
+      --store-dir /pnpm/store
+
+# ---------------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS runner
+ENV NODE_ENV=production \
+    NODE_OPTIONS="--max-old-space-size=512"
 WORKDIR /app
 
-ENV NODE_OPTIONS="--max-old-space-size=512"
-
-RUN corepack enable
-
-COPY . .
-
-RUN pnpm install --frozen-lockfile --prod=false --filter @workspace/worker...
-
-ENV NODE_ENV=production
+# Root-owned, read-only for the worker; it writes only its heartbeat file in
+# the OS temp directory.
+COPY --from=install /app/package.json ./package.json
+COPY --from=install /app/node_modules ./node_modules
+COPY --from=install /app/packages ./packages
+COPY --from=install /app/apps/worker ./apps/worker
 
 USER node
 

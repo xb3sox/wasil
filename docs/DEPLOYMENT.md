@@ -84,17 +84,7 @@ CHATWOOT_WEBHOOK_SECRET="<secret>"
 
 ## 3. Staging Deployment Procedure
 
-1. **Database Migration:**
-   ```bash
-   pnpm with-env pnpm --filter @workspace/db db:migrate
-   ```
-2. **Docker Compose Staging Stack Setup:**
-   Run full container stack:
-   ```bash
-   docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d
-   ```
-3. **Health Check Verification:**
-   Verify `/api/health` returns HTTP 200. Signed in as a global admin, `/api/status` returns the metrics and database health as JSON.
+Superseded by [`docs/runbooks/deploy.md`](runbooks/deploy.md) (ADR-011: one Docker host running `apps/web/Dockerfile` and `apps/worker/Dockerfile`): build, migrate from the worker image, start web and worker, check `/api/health` and the worker health. There is no `docker-compose.staging.yml`; the root `docker-compose.yml` is the local development stack only. The `CI / Publish / Web` workflow (`.github/workflows/publish-web.yml`) still deploys to Vercel and is not the deploy path under ADR-011; `CI / Docker images` builds both images on pull requests without pushing them (no registry chosen yet, #135).
 
 ---
 

@@ -12,3 +12,19 @@ dist
 coverage
 **/coverage
 *.log
+
+# Not needed to build or run the images (keeps the context small and the
+# layer cache stable).
+.github
+.agents
+.claude
+.cursor
+.vscode
+.codegraph
+docs
+apps/web/test-results
+apps/web/playwright-report
+**/*.tsbuildinfo
+.cache
+**/.cache
+**/.content-collections

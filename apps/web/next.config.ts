@@ -1,4 +1,5 @@
 import { withConsentManifest } from "@c15t/nextjs/build";
+import path from "node:path";
 
 import { FRAME_DENY_SOURCE, getSecurityHeaders } from "./src/lib/security";
 
@@ -26,6 +27,13 @@ const INTERNAL_PACKAGES = [
 
 const config: NextConfig = {
   reactStrictMode: true,
+  /**
+   * Self-contained server for the Docker image (apps/web/Dockerfile, ADR-011).
+   * Traced from the monorepo root so workspace packages and the hoisted
+   * node_modules are included.
+   */
+  output: "standalone",
+  outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
   /** Auto-memoize components via React Compiler (Rust path in Turbopack) */
   reactCompiler: true,
   turbopack: {

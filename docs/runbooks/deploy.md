@@ -1,0 +1,148 @@
+# Deploy runbook (web + worker on a Docker host)
+
+ADR-011 runs Wasil on a single Docker host: a web container (Next.js + Hono API), a worker container, Postgres 18 with pgvector and S3-compatible storage. The host, region and domain are still an owner decision (#135), so this runbook is host-agnostic and **has not been run against a real staging host yet**. What has been run: both images build in CI (`CI / Docker images`, `.github/workflows/docker-images.yml`), and the same images were started locally against the local Postgres and S3 (see [Local dry run](#local-dry-run)).
+
+The launch gate (backups, alerts, load test, rollback drill) is [`go-live.md`](go-live.md); this page is only how to build, migrate, start and check a release.
+
+## Images
+
+| Image  | Dockerfile               | Build needs                                                | Runs                                                      |
+| ------ | ------------------------ | ---------------------------------------------------------- | --------------------------------------------------------- |
+| web    | `apps/web/Dockerfile`    | the full web configuration (build args + BuildKit secrets) | `node apps/web/server.js` (Next.js standalone), port 3000 |
+| worker | `apps/worker/Dockerfile` | nothing                                                    | `node --import tsx src/cli.ts`; also runs the migrations  |
+
+Both: `node:24.23.0-alpine3.24` pinned by digest, pnpm from `package.json#packageManager` (corepack), frozen lockfile, install scripts off, run as the `node` user with root-owned app files, `HEALTHCHECK` built in. Build both from the **repo root** and tag them with the commit SHA (keep at least the last 3 for [rollback](#rollback)).
+
+### Why the web build needs configuration
+
+`next build` runs in production mode and loads `apps/web/env.config.ts`, which runs the production-config guard (`packages/api/src/production-config.ts`, rules in `docs/OPERATIONS.md` section 4) with the web scope. The build stops with one error listing every missing or unsafe setting. On top of that, `NEXT_PUBLIC_*` values are inlined into the browser bundle at build time, so **build one web image per environment** (staging and production images differ even at the same SHA).
+
+How secrets reach the build without ending up in the image:
+
+- **Secrets** are [BuildKit secrets](https://docs.docker.com/build/building/secrets/) (`--secret id=NAME,env=NAME`). The Dockerfile mounts each one as an environment variable for the single `turbo build` step only. They are never `ARG` or `ENV`, so they are not in any layer, in `docker history` or in the image config. Next.js inlines only `NEXT_PUBLIC_*` into its output; server code reads the rest from the runtime environment. CI checks this on every build: it greps the saved image layers and history for each test secret value.
+- **Non-secret settings** (public URLs, names, provider choices, S3 bucket and endpoint) are build args. They are visible in `docker history`, which is fine for them.
+- **`ALLOW_LOCAL_PRODUCTION`** is a build arg for CI and local image tests only (it relaxes the https/localhost rules while `URL` is localhost). Never pass it for a real environment. It exists in the build stage only, not in the final image.
+
+```bash
+# On the build machine, with the environment's values loaded from the secret
+# store into the shell (never typed on the command line or echoed).
+# Secrets: passed by NAME; BuildKit reads each from the shell's environment.
+SHA=$(git rev-parse --short HEAD)
+docker build -f apps/web/Dockerfile -t wasil-web:$SHA \
+  --build-arg URL --build-arg BETTER_AUTH_URL --build-arg NEXT_PUBLIC_URL --build-arg CONTACT_EMAIL \
+  --build-arg EMAIL_FROM --build-arg TRUSTED_PROXY_PROVIDER \
+  --build-arg S3_BUCKET --build-arg S3_ENDPOINT --build-arg S3_REGION \
+  --build-arg NODEMAILER_HOST --build-arg NODEMAILER_PORT \
+  --build-arg AI_CHAT_PROVIDER --build-arg AI_EMBEDDING_PROVIDER \
+  --build-arg AI_CHAT_MODEL --build-arg AI_MODEL_PRICES \
+  --build-arg NEXT_PUBLIC_POSTHOG_KEY --build-arg NEXT_PUBLIC_POSTHOG_HOST \
+  --secret id=DATABASE_URL,env=DATABASE_URL \
+  --secret id=BETTER_AUTH_SECRET,env=BETTER_AUTH_SECRET \
+  --secret id=SECRETS_ENCRYPTION_KEY,env=SECRETS_ENCRYPTION_KEY \
+  --secret id=S3_ACCESS_KEY_ID,env=S3_ACCESS_KEY_ID \
+  --secret id=S3_SECRET_ACCESS_KEY,env=S3_SECRET_ACCESS_KEY \
+  --secret id=NODEMAILER_USER,env=NODEMAILER_USER \
+  --secret id=NODEMAILER_PASSWORD,env=NODEMAILER_PASSWORD \
+  --secret id=MOYASAR_SECRET_KEY,env=MOYASAR_SECRET_KEY \
+  --secret id=MOYASAR_WEBHOOK_SECRET,env=MOYASAR_WEBHOOK_SECRET \
+  --secret id=OPENAI_API_KEY,env=OPENAI_API_KEY \
+  .
+docker build -f apps/worker/Dockerfile -t wasil-worker:$SHA .
+```
+
+A `--build-arg NAME` without `=value` takes the value from the shell; an unset one stays unset. `OPENAI_API_KEY` is the only optional secret (needed when a provider is `openai`). The build does not connect to the database, S3, the mail server or any provider; it only checks the values.
+
+## Environment
+
+Generated from the presets the code reads (`packages/*/src/**/env.ts`, `apps/web/env.config.ts`), the production rules in `packages/api/src/production-config.ts` and the env lists in `turbo.json`. Formats and rules: `docs/OPERATIONS.md` section 4. Required means the production guard refuses to build or start without it. Columns: **B** web build, **W** web runtime, **K** worker runtime. Secrets: **S**.
+
+| Variable                                                                                                                                                                        | B   | W   | K   | S    | Required      | Notes                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | --- | --- | ---- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                                                                                                                                  | x   | x   | x   | S    | yes           | `postgres://` URL of the app role                                                                                                        |
+| `BETTER_AUTH_SECRET`                                                                                                                                                            | x   | x   | x   | S    | yes           | 32+ chars, per environment                                                                                                               |
+| `SECRETS_ENCRYPTION_KEY`                                                                                                                                                        | x   | x   | x   | S    | yes           | 32+ chars (`openssl rand -hex 32`); losing it makes stored channel secrets unreadable                                                    |
+| `URL`                                                                                                                                                                           | x   | x   | x   |      | yes           | public https origin                                                                                                                      |
+| `BETTER_AUTH_URL`                                                                                                                                                               | x   | x   | x   |      | yes (runtime) | the public origin (same as `URL`); without it the containerized web app rejects sign-in with `invalidOrigin` (seen in the local dry run) |
+| `TRUSTED_PROXY_PROVIDER`                                                                                                                                                        | x   | x   | x   |      | yes           | `none`, `cloudflare`, `vercel` or `forwarded`; match the proxy in front of the host                                                      |
+| `NEXT_PUBLIC_URL`, `NEXT_PUBLIC_PRODUCT_NAME`                                                                                                                                   | x   | x   |     |      | yes           | inlined into the browser bundle                                                                                                          |
+| `CONTACT_EMAIL`                                                                                                                                                                 | x   | x   |     |      | yes           | web only                                                                                                                                 |
+| `S3_BUCKET`, `S3_ENDPOINT`                                                                                                                                                      | x   | x   | x   |      | yes           | endpoint is an http(s) URL; bucket versioning: see `go-live.md` S3 recipe                                                                |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`                                                                                                                                      | x   | x   | x   | S    | yes           |                                                                                                                                          |
+| `S3_REGION`                                                                                                                                                                     | x   | x   | x   |      | no            |                                                                                                                                          |
+| `EMAIL_FROM`, `NODEMAILER_HOST`, `NODEMAILER_PORT`                                                                                                                              | x   | x   | x   |      | yes           | verification and password reset mail                                                                                                     |
+| `NODEMAILER_USER`, `NODEMAILER_PASSWORD`                                                                                                                                        | x   | x   | x   | S    | yes           |                                                                                                                                          |
+| `AI_CHAT_PROVIDER`, `AI_EMBEDDING_PROVIDER`                                                                                                                                     | x   | x   | x   |      | yes\*         | `openai` or `offline`; \*or just `OPENAI_API_KEY`                                                                                        |
+| `OPENAI_API_KEY`                                                                                                                                                                | x   | x   | x   | S    | if openai     |                                                                                                                                          |
+| `AI_BASE_URL`, `AI_CHAT_MODEL`, `AI_UTILITY_MODEL`, `AI_EMBEDDING_MODEL`, `AI_EMBEDDING_DIMENSIONS`, `AI_MODEL_PRICES`                                                          | x   | x   | x   |      | no            | a live model without a built-in price needs `AI_MODEL_PRICES`                                                                            |
+| `MOYASAR_SECRET_KEY`, `MOYASAR_WEBHOOK_SECRET`                                                                                                                                  | x   | x   | x   | S    | yes           | Moyasar is the selected provider (#261); `sk_test_` on staging                                                                           |
+| `MOYASAR_PUBLISHABLE_KEY`                                                                                                                                                       | x   | x   |     |      | no            | `pk_test_` / `pk_live_`                                                                                                                  |
+| `MOYASAR_LOG_WEBHOOK_VERIFICATION_CODE`                                                                                                                                         |     | x   |     |      | no            | only while verifying the webhook (G22), then remove                                                                                      |
+| `ZATCA_SELLER_*`, `ZATCA_INVOICE_PREFIX`                                                                                                                                        |     | x   | x   |      | no            | invoicing stays off until the profile is complete (`docs/OPERATIONS.md` section 3)                                                       |
+| `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`                                                                                                                           | x   | x   |     |      | no            | error tracking (G8); a new key needs a new image                                                                                         |
+| `NEXT_PUBLIC_DEFAULT_LOCALE`, `NEXT_PUBLIC_THEME_MODE`, `NEXT_PUBLIC_THEME_COLOR`, `NEXT_PUBLIC_AUTH_*`, `NEXT_PUBLIC_GOOGLE_ONE_TAP_CLIENT_ID`, `NEXT_PUBLIC_C15T_BACKEND_URL` | x   | x   |     |      | no            | build-time defaults in `apps/web/env.config.ts`                                                                                          |
+| `PRODUCT_NAME`, `DEFAULT_LOCALE`, `EMAIL_THEME`                                                                                                                                 | x   | x   | x   |      | no            | defaults: `Wasil`, `ar`                                                                                                                  |
+| `CHATWOOT_*`, `OTEL_EXPORTER_OTLP_*`, `GOOGLE_*` / `GITHUB_*` / `APPLE_*` OAuth, `AUTH_ANONYMOUS`, `CSP_REPORT_ONLY`                                                            |     | x   | x   | some | no            | optional integrations, validated only when set                                                                                           |
+| `WHATSAPP_SIMULATOR_ENABLED`, `AUTH_RATE_LIMIT_MULTIPLIER`, `IP_RATE_LIMIT_MULTIPLIER`, `ALLOW_LOCAL_PRODUCTION`, `SKIP_ENV_VALIDATION`                                         |     |     |     |      | **unset**     | test knobs: leave unset (the guard rejects the first three)                                                                              |
+| `NODE_ENV`, `PORT`, `HOSTNAME`                                                                                                                                                  |     | x   | x   |      | set           | set by the images (`production`, `3000`, `0.0.0.0`)                                                                                      |
+
+Keep all of these in the host's secret store (one set per environment) and pass them to the containers as environment variables (`--env-file` from a file readable only by the deploy user, or the host's secret mechanism). Never bake them into an image or commit them.
+
+## Deploy steps
+
+Order: **build → migrate → web + worker → checks**. The previous release keeps running until the migration is done, unless the release says otherwise (next section).
+
+### 1. Read the release's migrations
+
+List the new files in `packages/db/migrations` since the running release. Most migrations are additive and the previous images keep working on the new schema. When a migration is not (a drop or rename, or one whose PR says to run it with the app stopped), stop the web and worker containers before step 2 and start the new ones right after it. Example: the tenant-isolation migrations planned in #247 (`0045`, `0046`, not merged yet) are marked "run with the app stopped".
+
+### 2. Migrate (before starting the new images)
+
+Run from the **new worker image**, with the target `DATABASE_URL` (drizzle-kit applies the migrations in `packages/db/migrations`, forward only):
+
+```bash
+docker run --rm --env-file /etc/wasil/staging.env -w /app/packages/db \
+  wasil-worker:$SHA node /app/node_modules/drizzle-kit/bin.cjs migrate
+docker run --rm --env-file /etc/wasil/staging.env -w /app/packages/db \
+  wasil-worker:$SHA node --import tsx src/scripts/status.ts
+# Under "Pending migrations:" expect "(none)". The script exits 0 either way, so read the output.
+```
+
+The env file path is an example; use the host's secret mechanism. The `CI / Publish db` workflow is the alternative from a checkout (`go-live.md` [Migrations](go-live.md#migrations)).
+
+### 3. Start web and worker
+
+```bash
+docker run -d --name wasil-web --restart unless-stopped \
+  --env-file /etc/wasil/staging.env -p 127.0.0.1:3000:3000 wasil-web:$SHA
+docker run -d --name wasil-worker --restart unless-stopped --stop-timeout 45 \
+  --env-file /etc/wasil/staging.env wasil-worker:$SHA
+```
+
+- The web container listens on port 3000 inside; put the TLS proxy (Caddy, Traefik, the platform's router) in front and set `TRUSTED_PROXY_PROVIDER` to match it.
+- The worker has no port. Give it a stop grace period above its 30 s drain (`--stop-timeout 45`, compose `stop_grace_period: 45s`).
+- Run one worker per environment (job claims use `FOR UPDATE SKIP LOCKED`, so a second one is safe but not needed).
+- Replacing a running release: start the new worker after the old one has stopped, and switch the proxy to the new web container once it is healthy.
+
+### 4. Post-deploy checks
+
+1. **Production-config guard:** a missing or unsafe setting shows up as `Invalid production configuration (N problems)` with the variable names (never values) in `docker logs`. The **worker** exits at start. The **web** server keeps running, but the guard runs on every request (from `env.config.ts` in the proxy), so every route, `/api/health` included, answers 500 and the container turns `unhealthy`. Fix the env and restart.
+2. **Web health:** `docker inspect --format '{{.State.Health.Status}}' wasil-web` is `healthy`, and from outside `curl -fsS https://<domain>/api/health` returns `{"status":"ok"}`. This is liveness only (it does not touch the database), so also load `https://<domain>/ar` and sign in once with a test account.
+3. **Worker:** `docker inspect --format '{{.State.Health.Status}}' wasil-worker` is `healthy` (heartbeat file, about 1 min after start), and `docker logs wasil-worker` shows `Starting Wasil background ingestion worker` with none of the alert lines from `go-live.md` [Worker](go-live.md#worker).
+4. **Migrations:** the step 2 status output shows no pending migrations (G4 evidence).
+
+## Rollback
+
+Follow `go-live.md` [Rollback plan](go-live.md#rollback-plan): redeploy the previous `wasil-web:<sha>` and `wasil-worker:<sha>` together. The database is not rolled back when the release's migrations were checked as compatible with the previous images (step 1); otherwise it needs the restore path described there. Never run a destructive migration as a rollback.
+
+## Local dry run
+
+Run on a developer machine against the local compose stack (Postgres on host port 54329, RustFS S3 on 19000), with the images on their own network and port so the shared compose containers are not touched. Test-format values only, with `URL=http://localhost:<port>` and `ALLOW_LOCAL_PRODUCTION=true` (both containers reach the host through `host.docker.internal`).
+
+Recorded result (2026-12-01, this PR, Docker Desktop on Windows):
+
+- Image sizes: web **249 MB**; worker **1.47 GB** (the previous single-stage worker image was 1.96 GB). The worker carries the whole hoisted workspace `node_modules` (see the comment in its Dockerfile).
+- Migrate and status from the worker image into a fresh scratch database on the local Postgres: `migrations applied successfully!`, then `Pending migrations: (none)`.
+- Web and worker started side by side: both `healthy`, both run as `node`, no restarts. Web: `/api/health` 200, `/ar` and `/en` 200, `/ar/legal/privacy-policy` 200, `/widget.js` and `/_next/static` chunks 200, a sign-in with a wrong password 401 (the database answered), S3 endpoint reachable from the container. Worker log: `Starting Wasil background ingestion worker`.
+- Guard: web without `BETTER_AUTH_SECRET` kept running and answered 500 on `/api/health` with the guard error in its log; worker without `MOYASAR_SECRET_KEY` exited at start with the guard error.
+- Build secrets: the image was built with unique marker values for every secret; none of them appears in `docker history`, the image config or any layer.
+- Against the shared local development database, which holds five migrations newer than this branch's journal (applied from other branches), `drizzle-kit migrate` exited 1 **without an error message** (the same from a host checkout). Expect the same after rolling back to an older image: do not re-run an older image's migrate step against a newer schema.
