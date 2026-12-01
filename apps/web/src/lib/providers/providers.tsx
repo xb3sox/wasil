@@ -16,6 +16,7 @@ import { ConsentProvider } from "./consent";
 import { FlagsProvider } from "./flags";
 import { MonitoringProvider } from "./monitoring";
 import { MotionProvider } from "./motion";
+import { ROOT_NAMESPACES } from "./namespaces";
 import { ThemeProvider } from "./theme";
 
 interface ProvidersProps {
@@ -24,7 +25,8 @@ interface ProvidersProps {
 }
 
 export const Providers = async ({ children, locale }: ProvidersProps) => {
-  const resources = await loadLocaleResources(locale);
+  // Only what every page needs; segments add theirs via SegmentTranslations.
+  const resources = await loadLocaleResources(locale, ROOT_NAMESPACES);
   // Set by src/proxy.ts; next-themes stamps it on its inline theme script and
   // script-based analytics providers on their <script> tag.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
@@ -35,6 +37,7 @@ export const Providers = async ({ children, locale }: ProvidersProps) => {
         <I18nProvider
           locale={locale}
           defaultLocale={appConfig.locale}
+          ns={ROOT_NAMESPACES}
           resources={resources}
         >
           <QueryClientProvider>

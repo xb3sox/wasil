@@ -17,7 +17,10 @@ import { TurboLink } from "~/modules/common/turbo-link";
 import type { NavigationLinkItem, NavigationProps } from "./types";
 
 export const Navigation = ({ links }: NavigationProps) => {
-  const { t } = useTranslation();
+  // Explicit namespaces: calling the hook without any waits on every namespace
+  // and lazy-loads the ones marketing pages do not ship. Labels are typed as
+  // app-wide keys, so translate through the instance.
+  const { i18n } = useTranslation(["common", "marketing"]);
   return (
     <NavigationMenu className="hidden lg:flex">
       <NavigationMenuList>
@@ -30,13 +33,15 @@ export const Navigation = ({ links }: NavigationProps) => {
                     href={link.href}
                     className={navigationMenuTriggerStyle()}
                   >
-                    {t(link.label)}
+                    {i18n.t(link.label)}
                   </TurboLink>
                 }
               />
             ) : (
               <>
-                <NavigationMenuTrigger>{t(link.label)}</NavigationMenuTrigger>
+                <NavigationMenuTrigger>
+                  {i18n.t(link.label)}
+                </NavigationMenuTrigger>
                 <NavigationMenuContent>
                   <ul className="w-80">
                     {link.items.map((item) => (
@@ -62,7 +67,10 @@ export const Item = ({
   icon: Icon,
   ...props
 }: React.ComponentProps<typeof TurboLink> & NavigationLinkItem) => {
-  const { t } = useTranslation();
+  // Explicit namespaces: calling the hook without any waits on every namespace
+  // and lazy-loads the ones marketing pages do not ship. Labels are typed as
+  // app-wide keys, so translate through the instance.
+  const { i18n } = useTranslation(["common", "marketing"]);
   return (
     <NavigationMenuLink
       render={
@@ -81,13 +89,13 @@ export const Item = ({
             </div>
             <div className="w-full min-w-0">
               <span className="relative w-fit text-sm leading-none font-medium">
-                {t(title)}
+                {i18n.t(title)}
                 {isExternal(href) && (
                   <Icons.ArrowUpRight className="ms-0.5 -mt-1 inline size-2.5 rtl:-scale-x-100" />
                 )}
               </span>
               <p className="text-muted-foreground truncate text-sm leading-snug">
-                {t(description)}
+                {i18n.t(description)}
               </p>
             </div>
           </div>

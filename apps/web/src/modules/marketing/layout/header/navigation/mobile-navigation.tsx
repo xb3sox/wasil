@@ -33,7 +33,10 @@ export const MobileNavigation = ({
 }: NavigationProps & {
   initialSession: Session | null;
 }) => {
-  const { t } = useTranslation();
+  // Explicit namespaces: calling the hook without any waits on every namespace
+  // and lazy-loads the ones marketing pages do not ship. Labels are typed as
+  // app-wide keys, so translate through the instance.
+  const { i18n } = useTranslation(["common", "marketing"]);
   const [open, setOpen] = useState(false);
 
   return (
@@ -62,7 +65,7 @@ export const MobileNavigation = ({
                           "justify-between text-base font-medium hover:no-underline",
                         )}
                       >
-                        {t(link.label)}
+                        {i18n.t(link.label)}
                       </AccordionTrigger>
                       <AccordionContent className="py-2 [&_a]:no-underline">
                         <ul className="flex flex-col">
@@ -86,7 +89,7 @@ export const MobileNavigation = ({
                     )}
                     onClick={() => setOpen(false)}
                   >
-                    {t(link.label)}
+                    {i18n.t(link.label)}
                   </TurboLink>
                 )}
               </NavigationMenuItem>
@@ -100,7 +103,7 @@ export const MobileNavigation = ({
             className={buttonVariants({ variant: "outline" })}
             onClick={() => setOpen(false)}
           >
-            {t("marketing:nav.signIn")}
+            {i18n.t("marketing:nav.signIn")}
           </TurboLink>
           <CtaButton initialSession={initialSession} />
         </div>
