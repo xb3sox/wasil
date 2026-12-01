@@ -60,16 +60,15 @@ tables hold none).
 
 Erase: hard delete, no anonymised remainder. Requires `confirmation` equal
 to the identifier and `confirmToken` from the preview: a server-signed
-token bound to the exact contact, conversation and lead ids the preview
-returned (it also lists those ids, so a family sharing an email shows up as
-two contact ids). A mismatch is refused (409) before anything is deleted;
-replaying the request of an erase that already committed returns that
-erase's receipt and counts. The rows step keeps every record whose files were
-already deleted in scope, even if an identifier was edited meanwhile, also
-finds threads created for a locked contact while it was scanning, and
-refuses (409) if anything matched after the confirmation that does not hang
-off a confirmed contact or conversation by foreign key (a new contact, or a
-contactless thread / lead that only shares the email, phone or visitor id). Order: stored objects first (outside any transaction),
+token bound to the identifier and to the exact contact, conversation and
+lead ids the preview returned (it also lists those ids, so a family sharing
+an email shows up as two contact ids). A different scope is refused (409)
+before anything is deleted. One confirmation commits once: a concurrent or
+replayed request (lost response) gets the committed erase's receipt and
+counts. The rows step erases exactly the confirmed records plus what hangs
+off them by foreign key (a new thread or lead of a confirmed contact or
+conversation, also one created while the scan ran); a new person reached
+only through the shared identifier is left alone. Order: stored objects first (outside any transaction),
 then all rows in ONE transaction that locks the subject's contacts and
 conversations; if an attachment was added in between, the transaction rolls
 back, deletes the new object and retries. Storage first because the

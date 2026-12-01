@@ -1422,6 +1422,36 @@ describe("erase", () => {
     );
     // B cannot use A's token.
     await json(erase(ownerB, orgB, body), 400);
+    // Nor can A use it for another identifier (it is bound to the lookup).
+    const other = await seedSubject("replay-other");
+    await json(
+      erase(ownerA, orgA, {
+        lookup: { type: "contactId", value: other.contactId },
+        confirmation: other.contactId,
+        expected,
+      }),
+      400,
+    );
+    expect(await remaining(other)).toEqual(FULL);
+  });
+
+  it("two concurrent erases with one confirmation commit once and return the same receipt", async () => {
+    const s = await seedSubject("concurrent");
+    const lookup = { type: "contactId" as const, value: s.contactId };
+    const { confirmToken } = await previewExpectation(ownerA, orgA, lookup);
+    const actorA = { workspaceId: orgA, userId: ownerA.id };
+    const [one, two] = await Promise.all([
+      eraseSubject(actorA, lookup, { confirmToken }),
+      eraseSubject(actorA, lookup, { confirmToken }),
+    ]);
+    expect(two.receiptId).toBe(one.receiptId);
+    expect(two.counts).toEqual(one.counts);
+    expect(await remaining(s)).toEqual(GONE);
+    const erased = (await privacyEvents(orgA)).filter(
+      (e) =>
+        e.action === "privacy.subject_erased" && e.resourceId === one.receiptId,
+    );
+    expect(erased).toHaveLength(1);
   });
 
   it("refuses, before deleting anything, when the records differ from the confirmed preview", async () => {
@@ -1563,72 +1593,72 @@ describe("erase", () => {
     ).toHaveLength(1);
   });
 
-  it("never erases a person who appears after the confirmation", async () => {
+  it("erases only the confirmed person when another appears during the erase", async () => {
     const s = await seedSubject("late-person");
     const expected = await previewExpectation(ownerA, orgA, {
       type: "email",
       value: s.email,
     });
     let sibling: string | undefined;
-    await expect(
-      eraseSubject(
-        { workspaceId: orgA, userId: ownerA.id },
-        { type: "email", value: s.email },
-        {
-          confirmToken: expected.confirmToken,
-          deleteObject: async () => {
-            if (sibling) return;
-            const [row] = await db
-              .insert(contact)
-              .values({
-                workspaceId: orgA,
-                name: "Sibling",
-                email: s.email.toLowerCase(),
-              })
-              .returning();
-            sibling = row!.id;
-          },
+    const result = await eraseSubject(
+      { workspaceId: orgA, userId: ownerA.id },
+      { type: "email", value: s.email },
+      {
+        confirmToken: expected.confirmToken,
+        deleteObject: async () => {
+          if (sibling) return;
+          const [row] = await db
+            .insert(contact)
+            .values({
+              workspaceId: orgA,
+              name: "Sibling",
+              email: s.email.toLowerCase(),
+            })
+            .returning();
+          sibling = row!.id;
         },
-      ),
-    ).rejects.toMatchObject({ code: "privacy.scope_changed" });
+      },
+    );
+    // Only the confirmed person was erased.
+    expect(result.counts).toMatchObject({ contacts: 1, conversations: 3 });
     expect(
       await db.select().from(contact).where(eq(contact.id, sibling!)),
     ).toHaveLength(1);
-    expect(await remaining(s)).toMatchObject({ contacts: 1, conversations: 3 });
+    expect(await remaining(s)).toEqual(GONE);
   });
 
-  it("never erases a contactless thread that only shares the email after the confirmation", async () => {
+  it("leaves a contactless thread that only shares the email after the confirmation", async () => {
     const s = await seedSubject("late-lead");
     const expected = await previewExpectation(ownerA, orgA, {
       type: "email",
       value: s.email,
     });
     let late: { conversationId: string; leadId: string } | undefined;
-    await expect(
-      eraseSubject(
-        { workspaceId: orgA, userId: ownerA.id },
-        { type: "email", value: s.email },
-        {
-          confirmToken: expected.confirmToken,
-          deleteObject: async () => {
-            if (late) return;
-            // Another visitor submits the same email in a new widget chat.
-            const conv = await seedConversation(orgA, agentA);
-            const [row] = await db
-              .insert(lead)
-              .values({
-                workspaceId: orgA,
-                agentId: agentA,
-                visitorId: conv.visitorId,
-                email: s.email.toLowerCase(),
-                conversationId: conv.id,
-              })
-              .returning();
-            late = { conversationId: conv.id, leadId: row!.id };
-          },
+    const result = await eraseSubject(
+      { workspaceId: orgA, userId: ownerA.id },
+      { type: "email", value: s.email },
+      {
+        confirmToken: expected.confirmToken,
+        deleteObject: async () => {
+          if (late) return;
+          // Another visitor submits the same email in a new widget chat.
+          const conv = await seedConversation(orgA, agentA);
+          const [row] = await db
+            .insert(lead)
+            .values({
+              workspaceId: orgA,
+              agentId: agentA,
+              visitorId: conv.visitorId,
+              email: s.email.toLowerCase(),
+              conversationId: conv.id,
+            })
+            .returning();
+          late = { conversationId: conv.id, leadId: row!.id };
         },
-      ),
-    ).rejects.toMatchObject({ code: "privacy.scope_changed" });
+      },
+    );
+    // Only the confirmed person was erased.
+    expect(result.counts).toMatchObject({ contacts: 1, conversations: 3 });
     expect(
       await db.select().from(lead).where(eq(lead.id, late!.leadId)),
     ).toHaveLength(1);
