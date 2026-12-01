@@ -66,8 +66,8 @@ test("embedded widget opens in Arabic, right-to-left, and answers or shows its e
 
     const launcher = page.getByRole("button", { name: "افتح المحادثة" });
     await expect(launcher).toBeVisible({ timeout: 15_000 });
-    // No custom brand colour: the Wasil teal token, not a server default.
-    await expect(launcher).toHaveCSS("background-color", "rgb(7, 111, 111)");
+    // No custom brand colour: the Wasil indigo token, not a server default.
+    await expect(launcher).toHaveCSS("background-color", "rgb(57, 80, 151)");
     await launcher.click();
 
     const dialog = page.getByRole("dialog", { name: "مساعد واصل" });

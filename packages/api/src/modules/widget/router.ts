@@ -367,7 +367,7 @@ function serializePublicAgent(found: typeof agent.$inferSelect) {
     description: found.description,
     visionEnabled: found.visionEnabled,
     // No primaryColor fallback: clients use their own default (the widget's
-    // is the Wasil teal token).
+    // is the Wasil indigo token).
     branding: found.branding ?? {
       position: "bottom-right" as const,
       showPoweredBy: true,

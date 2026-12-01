@@ -67,23 +67,23 @@ describe("theme and contrast", () => {
     const pairs = {
       light: [
         ["#171f28", "#fafaf7"],
-        ["#171f28", "#e7f8f5"],
-        ["#171f28", "#ddf2ed"],
-        ["#fbfaf6", "#076f6f"],
+        ["#171f28", "#ecf2fe"],
+        ["#171f28", "#e9eefc"],
+        ["#fbfaf6", "#395097"],
         ["#5e6771", "#ffffff"],
-        ["#5e6771", "#e7f8f5"],
-        ["#004444", "#ddf2ed"],
+        ["#5e6771", "#ecf2fe"],
+        ["#273871", "#e9eefc"],
         ["#975800", "#ffffff"],
         ["#c9302d", "#ffffff"],
       ],
       dark: [
         ["#ecebe7", "#0d131a"],
-        ["#ecebe7", "#0e2626"],
-        ["#ecebe7", "#163333"],
-        ["#01151b", "#4eb9ad"],
+        ["#ecebe7", "#1c2338"],
+        ["#ecebe7", "#232d47"],
+        ["#0c111f", "#8da8f1"],
         ["#9299a1", "#151c24"],
-        ["#9299a1", "#0e2626"],
-        ["#b3e3dc", "#163333"],
+        ["#9299a1", "#1c2338"],
+        ["#c9d7fa", "#232d47"],
         ["#dea143", "#151c24"],
         ["#ea6a64", "#151c24"],
       ],
@@ -97,7 +97,7 @@ describe("theme and contrast", () => {
 
   it("keeps the CSS tokens in sync with the tested values", () => {
     const css = readFileSync(new URL("styles.css", import.meta.url), "utf8");
-    for (const hex of ["#076f6f", "#fbfaf6", "#4eb9ad", "#01151b", "#e7f8f5"]) {
+    for (const hex of ["#395097", "#fbfaf6", "#8da8f1", "#0c111f", "#ecf2fe"]) {
       expect(css).toContain(hex);
     }
   });
