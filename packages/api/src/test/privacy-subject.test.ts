@@ -54,6 +54,7 @@ import {
 const storage = vi.hoisted(() => ({
   deleted: [] as string[],
   failDeletes: false,
+  versioned: false,
 }));
 
 vi.mock("@workspace/storage/server", async (importOriginal) => {
@@ -603,12 +604,19 @@ afterAll(async () => {
 beforeEach(() => {
   storage.deleted = [];
   storage.failDeletes = false;
+  storage.versioned = false;
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input instanceof Request ? input.url : input));
       if (url.hostname !== "storage.test") return realFetch(input, init);
       if (storage.failDeletes) return new Response(null, { status: 503 });
+      if (storage.versioned) {
+        return new Response(null, {
+          status: 204,
+          headers: { "x-amz-delete-marker": "true" },
+        });
+      }
       storage.deleted.push(decodeURIComponent(url.pathname.slice(1)));
       return new Response(null, { status: 204 });
     },
@@ -1753,6 +1761,20 @@ describe("erase", () => {
       },
     ]);
     expect(events[1]!.resourceId).toBe(events[0]!.resourceId);
+  });
+
+  it("refuses to erase when storage keeps object versions (a delete marker is not a deletion)", async () => {
+    const s = await seedSubject("versioned");
+    storage.versioned = true;
+    const res = await json<{ code: string }>(
+      erase(ownerA, orgA, {
+        lookup: { type: "contactId", value: s.contactId },
+        confirmation: s.contactId,
+      }),
+      502,
+    );
+    expect(res.code).toBe("privacy.storage_delete_failed");
+    expect(await remaining(s)).toEqual(FULL);
   });
 
   it("a storage failure part-way stops deleting, erases no rows and audits the deleted files", async () => {

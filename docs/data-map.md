@@ -92,19 +92,30 @@ conversation_id)` one (migrations 0045 and 0046; a WhatsApp send job
 carries its message's conversation for that). Deleting one workspace's rows can
 therefore never cascade into, or clear a link on, another workspace's rows.
 
-Audit: `privacy.subject_exported` / `privacy.subject_erased`, resource type
-`data_subject`, resource id = a random receipt id returned to the caller.
-Every erase first commits `privacy.subject_erase_started` with the
-confirmed record ids (internal ids, no contact details; nothing is deleted
-if it cannot be written), then `privacy.subject_erased` in the erase
-transaction, or `privacy.subject_erase_failed` (files confirmed deleted,
-error code) if it fails; all three share the receipt id. A started event
-without an outcome marks an erase whose stored files may be partly gone.
+Audit: resource type `data_subject`, resource id = a random receipt id
+returned to the caller. No event holds an email, phone, name, request IP or
+user agent.
 
-Export memory is bounded: messages and tool calls are sized in the database
-first and only the rows that fit the 25 MB budget are loaded.
-The diff holds the lookup type and row counts only: no email, phone, name or
-contact id, and no request IP or user agent.
+- `privacy.subject_exported`: one per page; lookup type, counts, rows sent
+  per section, whether it continued a cursor and whether it completed.
+- `privacy.subject_erase_started`: committed before anything is deleted
+  (nothing is deleted if it cannot be written); lookup type, a keyed
+  (server-secret HMAC) confirmation key, and the confirmed contact,
+  conversation and lead **ids** (random internal ids, kept so a failed
+  attempt can be resumed; they point at nothing after the erase).
+- `privacy.subject_erased`: the last statement of the erase transaction;
+  counts, the confirmation key and `knowledgeSourcesToReview`.
+- `privacy.subject_erase_failed` (files confirmed deleted, error code) or
+  `privacy.subject_erase_replayed` (a concurrent / repeated request got the
+  committed result) close a started event under the same receipt. A
+  started event without an outcome marks an erase whose stored files may be
+  partly gone.
+
+Storage requirement: the attachments bucket must not keep object versions
+(S3 versioning off). A key-only DELETE on a versioned bucket only adds a
+delete marker and the bytes stay recoverable, so the erase checks the
+DELETE answer and refuses (502, no rows touched) when storage reports a
+delete marker.
 
 Not covered by slice 1:
 

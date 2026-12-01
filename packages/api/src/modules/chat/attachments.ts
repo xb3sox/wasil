@@ -275,8 +275,8 @@ export async function analyzeImageForVision(
 }
 
 /**
- * Deletes one stored object through a presigned DELETE. S3 answers 204 for
- * a missing key, so a retry is safe.
+ * Permanently deletes one stored object through a presigned DELETE. S3
+ * answers 204 for a missing key, so a retry is safe.
  */
 export async function deleteStoredObject(path: string): Promise<void> {
   const { url } = await getDeleteUrl({ path });
@@ -286,6 +286,12 @@ export async function deleteStoredObject(path: string): Promise<void> {
   });
   if (!res.ok && res.status !== 404) {
     throw new Error(`Storage delete failed (${res.status})`);
+  }
+  // A versioned bucket answers a key-only DELETE with a delete marker: the
+  // bytes stay recoverable, so this is not a deletion (PDPL erase relies on
+  // it). The bucket must not keep versions.
+  if (res.headers.get("x-amz-delete-marker") === "true") {
+    throw new Error("Storage keeps object versions; the object is recoverable");
   }
 }
 
