@@ -599,10 +599,15 @@ describe("export", () => {
     expect(file.data.leads!.map((l) => String(l.id)).sort(byText)).toEqual(
       [...s.leadIds].sort(byText),
     );
-    // Internal fields stay out: message / lead metadata (internal links).
+    // Internal fields stay out: message / lead metadata (internal links)
+    // and thread keys (a WhatsApp one embeds connection and contact ids).
     for (const row of [...file.data.messages!, ...file.data.leads!]) {
       expect(row).not.toHaveProperty("metadata");
     }
+    for (const row of [...file.data.contacts!, ...file.data.conversations!]) {
+      expect(row).not.toHaveProperty("visitorId");
+    }
+    expect(JSON.stringify(file)).not.toContain("wa-thread-");
     for (const attachment of file.data.attachments!) {
       expect(attachment).not.toHaveProperty("storagePath");
       expect(String(attachment.downloadUrl)).toMatch(
@@ -1268,6 +1273,24 @@ describe("tenant isolation", () => {
       aConversation,
       orgB,
     );
+    // An A attachment whose key is another A thread's file is never signed.
+    const otherThread = await seedAttachment(
+      orgA,
+      agentA,
+      s.conversationIds[1]!,
+    );
+    const misKeyedId = crypto.randomUUID();
+    await db.insert(messageAttachment).values({
+      id: misKeyedId,
+      workspaceId: orgA,
+      agentId: agentA,
+      conversationId: aConversation,
+      filename: "elsewhere.png",
+      mimeType: "image/png",
+      sizeBytes: 10,
+      sha256: "0".repeat(64),
+      storagePath: otherThread.storagePath,
+    });
     const bAttachments = await db
       .select({ id: messageAttachment.id })
       .from(messageAttachment)
@@ -1302,6 +1325,13 @@ describe("tenant isolation", () => {
     expect(
       aFile.data.attachments!.find((a) => a.id === foreignKeyed.id),
     ).toMatchObject({ downloadUrl: null });
+    expect(
+      aFile.data.attachments!.find((a) => a.id === misKeyedId),
+    ).toMatchObject({ downloadUrl: null });
+    // The thread's own attachment still gets its URL.
+    expect(
+      aFile.data.attachments!.filter((a) => a.downloadUrl !== null),
+    ).toHaveLength(1);
     expect(aFile.counts).toMatchObject({
       attachments: aFile.data.attachments!.length,
       feedback: aFile.data.feedback!.length,

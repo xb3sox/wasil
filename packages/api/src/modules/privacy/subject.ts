@@ -966,7 +966,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         name: contact.name,
         email: contact.email,
         phone: contact.phone,
-        visitorId: contact.visitorId,
         channel: contact.channel,
         createdAt: contact.createdAt,
         updatedAt: contact.updatedAt,
@@ -1052,7 +1051,8 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         id: conversation.id,
         agentId: conversation.agentId,
         contactId: conversation.contactId,
-        visitorId: conversation.visitorId,
+        // Not `visitorId`: an internal thread key (a WhatsApp one embeds
+        // connection and contact ids).
         channel: conversation.channel,
         status: conversation.status,
         handlingMode: conversation.handlingMode,
@@ -1359,7 +1359,7 @@ export async function exportSubject(
         ...row,
         downloadUrl:
           typeof storagePath === "string" &&
-          isWorkspaceObjectKey(workspaceId, storagePath)
+          isAttachmentKeyOf(workspaceId, row, storagePath)
             ? await signUrl(storagePath)
             : null,
       })),
@@ -1410,13 +1410,24 @@ export async function exportSubject(
 }
 
 /**
- * Attachment keys are `workspaces/<workspace id>/...` (see
- * `uploadConversationAttachment`). Defence in depth: a key outside that
- * prefix is never signed, since it cannot be this workspace's object.
+ * An attachment's own object key, exactly as uploads write it
+ * (`uploadConversationAttachment`):
+ * `workspaces/<workspace>/conversations/<conversation>/attachments/<id>.<ext>`.
+ * Defence in depth: a row whose key names another workspace, thread or
+ * attachment gets no download URL, so a mislinked row never hands out
+ * someone else's file.
  */
-export function isWorkspaceObjectKey(
+export function isAttachmentKeyOf(
   workspaceId: string,
+  row: { id?: unknown; conversationId?: unknown },
   path: string,
 ): boolean {
-  return path.startsWith(`workspaces/${workspaceId}/`);
+  if (typeof row.id !== "string" || typeof row.conversationId !== "string") {
+    return false;
+  }
+  const prefix = `workspaces/${workspaceId}/conversations/${row.conversationId}/attachments/${row.id}.`;
+  return (
+    path.startsWith(prefix) &&
+    /^[a-z0-9]{1,10}$/i.test(path.slice(prefix.length))
+  );
 }
