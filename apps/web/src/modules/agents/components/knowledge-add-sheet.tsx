@@ -72,7 +72,7 @@ export function KnowledgeAddSheet({
         className="data-[side=left]:w-full data-[side=right]:w-full data-[side=left]:sm:max-w-lg data-[side=right]:sm:max-w-lg"
       >
         <SheetHeader className="pe-12">
-          <SheetTitle className="text-base">
+          <SheetTitle className="font-heading text-lg">
             {t("agents.sources.sheet.title")}
           </SheetTitle>
           <SheetDescription>
@@ -86,12 +86,16 @@ export function KnowledgeAddSheet({
           >
             <TabsList
               aria-label={t("agents.sources.sheet.tabsLabel")}
-              className="h-auto w-full"
+              className="grid h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4"
             >
               {SOURCE_TABS.map((name) => {
                 const Icon = TAB_ICONS[name];
                 return (
-                  <TabsTrigger key={name} value={name} className="px-1.5">
+                  <TabsTrigger
+                    key={name}
+                    value={name}
+                    className="min-h-8 px-1.5"
+                  >
                     <Icon aria-hidden className="hidden sm:block" />
                     {t(`agents.sources.tabs.${name}`)}
                   </TabsTrigger>

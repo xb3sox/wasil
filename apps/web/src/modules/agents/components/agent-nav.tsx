@@ -6,33 +6,21 @@ import { usePathname } from "next/navigation";
 import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
-import { Badge } from "@workspace/ui-web/badge";
+import { cn } from "@workspace/ui";
 import { Button } from "@workspace/ui-web/button";
+import { Icons } from "@workspace/ui-web/icons";
+import { tabsListVariants } from "@workspace/ui-web/tabs";
 import { toast } from "@workspace/ui-web/toast";
 
 import { pathsConfig } from "~/config/paths";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
-const agentDetailSchema = z.object({
-  agent: z.object({
-    id: z.string(),
-    name: z.string(),
-    slug: z.string(),
-    status: z.string(),
-    currentReleaseId: z.string().nullable(),
-  }),
-});
+import { agentDetailQuery } from "../lib/agent-detail";
+import { AgentStatus } from "./agent-status";
 
 const apiErrorSchema = z.object({
   message: z.string().optional(),
 });
-
-const AGENT_STATUSES = ["draft", "active", "paused", "archived"] as const;
-
-const isAgentStatus = (
-  status: string,
-): status is (typeof AGENT_STATUSES)[number] =>
-  (AGENT_STATUSES as readonly string[]).includes(status);
 
 export function AgentNav({ agentId }: { agentId: string }) {
   const { t } = useTranslation("dashboard");
@@ -42,17 +30,7 @@ export function AgentNav({ agentId }: { agentId: string }) {
   const orgId = activeOrganization?.id ?? "";
   const orgSlug = activeOrganization?.slug ?? "";
 
-  const detailQuery = useQuery({
-    queryKey: ["agent", orgId, agentId],
-    enabled: !!orgId && !!agentId,
-    queryFn: async () => {
-      const res = await fetch(`/api/organizations/${orgId}/agents/${agentId}`, {
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to load agent");
-      return agentDetailSchema.parse(await res.json());
-    },
-  });
+  const detailQuery = useQuery(agentDetailQuery(orgId, agentId));
 
   const publishMutation = useMutation({
     mutationFn: async () => {
@@ -97,54 +75,60 @@ export function AgentNav({ agentId }: { agentId: string }) {
     { label: t("agents.deploy.nav"), href: routes.deploy(agentId) },
     { label: t("channels.agentTab.nav"), href: routes.channels(agentId) },
   ];
+  const selected =
+    links.find((item) => pathname.endsWith(item.href)) ?? links[0];
+  const agent = detailQuery.data?.agent;
 
   return (
-    <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <h1 className="text-xl font-semibold">
-            {detailQuery.data?.agent.name ?? t("agents.defaultName")}
-          </h1>
-          {detailQuery.data?.agent.status && (
-            <Badge
-              variant={
-                detailQuery.data.agent.status === "active"
-                  ? "default"
-                  : "secondary"
-              }
-            >
-              {isAgentStatus(detailQuery.data.agent.status)
-                ? t(`agents.agentStatus.${detailQuery.data.agent.status}`)
-                : detailQuery.data.agent.status}
-            </Badge>
-          )}
+    <header className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="bg-accent text-accent-foreground grid size-11 shrink-0 place-items-center rounded-lg">
+            <Icons.Brain aria-hidden className="size-5" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
+              {selected?.label}
+            </h1>
+            <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <bdi className="break-all">
+                {agent?.name ?? t("agents.defaultName")}
+              </bdi>
+              {agent && <AgentStatus status={agent.status} />}
+            </div>
+          </div>
         </div>
-        <nav aria-label={t("agents.navLabel")} className="flex flex-wrap gap-2">
+        <Button
+          disabled={!orgId || publishMutation.isPending}
+          onClick={() => publishMutation.mutate()}
+        >
+          {publishMutation.isPending
+            ? t("agents.publishing")
+            : t("agents.publish")}
+        </Button>
+      </div>
+      <nav aria-label={t("agents.navLabel")} className="overflow-x-auto">
+        <div
+          className={cn(
+            tabsListVariants({ variant: "line" }),
+            "min-w-full justify-start px-1 pt-1",
+          )}
+        >
           {links.map((item) => {
-            const active = pathname.endsWith(item.href);
+            const active = item === selected;
             return (
-              <Button
+              <Link
                 key={item.href}
-                variant={active ? "default" : "outline"}
-                size="sm"
-                nativeButton={false}
-                render={<Link href={item.href} />}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className="text-muted-foreground hover:text-foreground aria-[current=page]:text-primary focus-visible:outline-ring aria-[current=page]:border-primary inline-flex min-h-10 shrink-0 items-center border-b-2 border-transparent px-3 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-3"
               >
                 {item.label}
-              </Button>
+              </Link>
             );
           })}
-        </nav>
-      </div>
-      <Button
-        size="sm"
-        disabled={!orgId || publishMutation.isPending}
-        onClick={() => publishMutation.mutate()}
-      >
-        {publishMutation.isPending
-          ? t("agents.publishing")
-          : t("agents.publish")}
-      </Button>
-    </div>
+        </div>
+      </nav>
+    </header>
   );
 }

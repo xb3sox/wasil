@@ -7,7 +7,6 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Button } from "@workspace/ui-web/button";
-import { Card, CardContent } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Spinner } from "@workspace/ui-web/spinner";
@@ -34,6 +33,7 @@ import {
   sourcesKey,
 } from "../lib/knowledge-api";
 import { isActive } from "../lib/upload-queue";
+import { AgentEmptyState } from "./agent-empty-state";
 import { KnowledgeAddSheet } from "./knowledge-add-sheet";
 import {
   DeleteSourceDialog,
@@ -200,12 +200,10 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
     reader.crawl.status === "queued" || reader.crawl.status === "reading";
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold tracking-tight">
-            {t("agents.sources.title")}
-          </h2>
+          <h2 className="text-lg font-semibold">{t("agents.sources.title")}</h2>
           <p className="text-muted-foreground text-sm">
             {t("agents.sources.description")}
           </p>
@@ -280,26 +278,18 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
           </AlertDescription>
         </Alert>
       ) : sources.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
-            <Icons.BookOpen
-              aria-hidden
-              className="text-muted-foreground size-8"
-            />
-            <div className="flex flex-col gap-1">
-              <h3 className="font-medium">{t("agents.knowledgeEmptyTitle")}</h3>
-              <p className="text-muted-foreground max-w-md text-sm">
-                {t("agents.sources.empty.description")}
-              </p>
-            </div>
-            <Button
-              onClick={(event) => openSheet("website", event.currentTarget)}
-            >
-              <Icons.Plus />
-              {t("agents.addSources")}
-            </Button>
-          </CardContent>
-        </Card>
+        <AgentEmptyState
+          icon={<Icons.BookOpen />}
+          title={t("agents.knowledgeEmptyTitle")}
+          description={t("agents.sources.empty.description")}
+        >
+          <Button
+            onClick={(event) => openSheet("website", event.currentTarget)}
+          >
+            <Icons.Plus />
+            {t("agents.addSources")}
+          </Button>
+        </AgentEmptyState>
       ) : (
         <KnowledgeSourceList
           sources={sources}
