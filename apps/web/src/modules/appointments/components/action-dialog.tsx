@@ -167,7 +167,7 @@ function ActionDialogBody({
     >
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle className="font-heading">
             {t(`appointments.dialog.${action}.${noun}`)}
           </DialogTitle>
           <DialogDescription>

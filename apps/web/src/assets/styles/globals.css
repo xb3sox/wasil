@@ -244,3 +244,14 @@ html:root[data-theme] {
     padding-block-start: var(--consent-auth-reserve);
   }
 }
+
+/* Give first-visit consent its own row above the dashboard on phones. */
+@media (width < 40rem) {
+  html:has([data-consent-placement="dashboard"])
+    [data-testid="consent-banner-root"][data-variant="floating"] {
+    position: static;
+    order: -1;
+    flex-shrink: 0;
+    z-index: auto;
+  }
+}

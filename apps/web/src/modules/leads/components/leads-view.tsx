@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
+import { Card } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import {
@@ -18,6 +19,7 @@ import {
   TableRow,
 } from "@workspace/ui-web/table";
 
+import { AgentEmptyState } from "~/modules/agents/components/agent-empty-state";
 import {
   AgentSelect,
   DateRangeFilter,
@@ -33,7 +35,6 @@ import {
 } from "~/modules/common/records/use-workspace-lookups";
 import { TurboLink as Link } from "~/modules/common/turbo-link";
 import { ChannelIcon } from "~/modules/inbox/components/conversation-meta";
-import { Notice } from "~/modules/inbox/components/notice";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
@@ -102,9 +103,9 @@ function Leads({
   };
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4">
+    <div className="flex w-full min-w-0 flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
           {t("leads.title")}
         </h1>
         <p className="text-muted-foreground text-sm">
@@ -112,7 +113,7 @@ function Leads({
         </p>
       </header>
 
-      <div className="flex flex-col gap-3">
+      <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
           <SearchField
             value={searchInput}
@@ -140,32 +141,33 @@ function Leads({
           label={t("leads.statusFilterLabel")}
           labelOf={(s) => t(`leads.status.${s}`)}
         />
-      </div>
+      </Card>
 
       {query.isError ? (
-        <Notice
+        <AgentEmptyState
+          icon={<Icons.TriangleAlert />}
           title={t("leads.listError")}
-          action={
-            <Button variant="outline" onClick={() => void query.refetch()}>
-              {t("records.retry")}
-            </Button>
-          }
-        />
+        >
+          <Button variant="outline" onClick={() => void query.refetch()}>
+            {t("records.retry")}
+          </Button>
+        </AgentEmptyState>
       ) : isLoading ? (
         <ListSkeleton label={t("leads.loading")} />
       ) : rows.length === 0 ? (
         hasFilters ? (
-          <Notice
+          <AgentEmptyState
+            icon={<Icons.Filter />}
             title={t("leads.emptyFilteredTitle")}
             description={t("leads.emptyFilteredDescription")}
-            action={
-              <Button variant="outline" onClick={clearFilters}>
-                {t("records.clearFilters")}
-              </Button>
-            }
-          />
+          >
+            <Button variant="outline" onClick={clearFilters}>
+              {t("records.clearFilters")}
+            </Button>
+          </AgentEmptyState>
         ) : (
-          <Notice
+          <AgentEmptyState
+            icon={<Icons.UsersRound />}
             title={t("leads.emptyTitle")}
             description={t("leads.emptyDescription")}
           />
@@ -224,10 +226,10 @@ function LeadsTable({ rows, hrefFor, selectedId, agentName }: RowsProps) {
   const { t, i18n } = useTranslation("dashboard");
   const router = useRouter();
   return (
-    <div className="bg-card hidden overflow-hidden rounded-xl border lg:block">
+    <div className="bg-card hidden overflow-hidden rounded-lg border lg:block">
       <Table>
         <TableCaption className="sr-only">{t("leads.tableLabel")}</TableCaption>
-        <TableHeader>
+        <TableHeader className="bg-muted/60">
           <TableRow>
             <TableHead scope="col">{t("leads.fields.name")}</TableHead>
             <TableHead scope="col">{t("leads.columns.contact")}</TableHead>
@@ -245,7 +247,7 @@ function LeadsTable({ rows, hrefFor, selectedId, agentName }: RowsProps) {
                 key={lead.id}
                 data-lead-id={lead.id}
                 data-state={lead.id === selectedId ? "selected" : undefined}
-                className="cursor-pointer"
+                className="hover:bg-accent/60 data-[state=selected]:bg-accent cursor-pointer"
                 onClick={(event) => {
                   if ((event.target as HTMLElement).closest("a,button")) return;
                   router.push(hrefFor(lead.id), { scroll: false });
@@ -255,7 +257,7 @@ function LeadsTable({ rows, hrefFor, selectedId, agentName }: RowsProps) {
                   <Link
                     href={hrefFor(lead.id)}
                     scroll={false}
-                    className="focus-visible:outline-ring block truncate font-medium outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    className="focus-visible:outline-ring block min-h-6 min-w-6 truncate font-medium outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     <bdi>{leadLabel(lead, t("leads.guest"))}</bdi>
                   </Link>
@@ -324,10 +326,16 @@ function LeadsCards({ rows, hrefFor, selectedId, agentName }: RowsProps) {
               href={hrefFor(lead.id)}
               scroll={false}
               aria-current={lead.id === selectedId ? "true" : undefined}
-              className="bg-card hover:bg-accent/60 focus-visible:outline-ring flex flex-col gap-2 rounded-xl border p-3 outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
+              className="bg-card hover:bg-accent/60 focus-visible:outline-ring aria-[current=true]:bg-accent flex flex-col gap-3 rounded-lg border p-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
             >
-              <div className="flex items-start gap-2">
-                <span className="min-w-0 flex-1 truncate font-medium">
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden
+                  className="bg-accent text-accent-foreground grid size-8 shrink-0 place-items-center rounded-lg"
+                >
+                  <Icons.UserRound className="size-4" />
+                </span>
+                <span className="min-w-0 flex-1 truncate font-semibold">
                   <bdi>{leadLabel(lead, t("leads.guest"))}</bdi>
                 </span>
                 <LeadStatusBadge status={lead.status} />
@@ -338,7 +346,7 @@ function LeadsCards({ rows, hrefFor, selectedId, agentName }: RowsProps) {
                   <bdi>{preview}</bdi>
                 </p>
               ) : null}
-              <div className="text-muted-foreground flex items-center gap-2 text-xs">
+              <div className="text-muted-foreground flex flex-wrap items-center gap-2 border-t pt-3 text-xs">
                 <ChannelLabel channel={lead.source} />
                 <span aria-hidden>·</span>
                 <span className="min-w-0 truncate">
@@ -403,7 +411,7 @@ function ListSkeleton({ label }: { label: string }) {
       {Array.from({ length: 6 }, (_, i) => (
         <div
           key={i}
-          className="bg-card flex flex-col gap-2 rounded-xl border p-3"
+          className="bg-card flex flex-col gap-2 rounded-lg border p-3"
         >
           <Skeleton className="h-5 w-1/3" />
           <Skeleton className="h-4 w-1/2" />
@@ -416,7 +424,7 @@ function ListSkeleton({ label }: { label: string }) {
 
 function ViewSkeleton() {
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4">
+    <div className="flex w-full min-w-0 flex-col gap-6">
       <Skeleton className="h-8 w-48" />
       <Skeleton className="h-10 w-full" />
       <Skeleton className="h-64 w-full" />
