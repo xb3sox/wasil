@@ -134,12 +134,11 @@ jobs:
             -e MOYASAR_SECRET_KEY -e MOYASAR_WEBHOOK_SECRET \
             wasil-web:ci
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3000/api/health; then echo; break; fi
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/health)" = 200 ] && break
             sleep 2
           done
-          curl -fsS http://127.0.0.1:3000/api/health
           # Static assets and public files are served by the standalone server.
-          for path in /widget.js /ar /ar/legal/privacy-policy; do
+          for path in /api/health /widget.js /ar /ar/legal/privacy-policy; do
             code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:3000$path")
             echo "$path $code"
             [ "$code" = 200 ] || { echo "::error::$path answered $code"; exit 1; }

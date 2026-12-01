@@ -11,7 +11,7 @@ The launch gate (backups, alerts, load test, rollback drill) is [`go-live.md`](g
 | web    | `apps/web/Dockerfile`    | the full web configuration (build args + BuildKit secrets) | `node apps/web/server.js` (Next.js standalone), port 3000 |
 | worker | `apps/worker/Dockerfile` | nothing                                                    | `node --import tsx src/cli.ts`; also runs the migrations  |
 
-Both: `node:24.23.0-alpine3.24` pinned by digest, pnpm from `package.json#packageManager` (corepack), frozen lockfile, install scripts off, run as the `node` user with root-owned app files, `HEALTHCHECK` built in. Build both from the **repo root** and tag them with the commit SHA (keep at least the last 3 for [rollback](#rollback)).
+Both: `node:24.23.0-alpine3.24` pinned by digest, pnpm from `package.json#packageManager` (corepack), frozen lockfile, install scripts off, run as the `node` user with root-owned app files, `HEALTHCHECK` built in. Build release images from a **fresh clone** of the release commit (never a working tree with local files: `.dockerignore` drops env files, keys and `node_modules`, but anything else untracked would enter the build context). Build both from the **repo root** and tag them with the commit SHA (keep at least the last 3 for [rollback](#rollback)).
 
 ### Why the web build needs configuration
 
@@ -128,19 +128,19 @@ docker run -d --name wasil-worker --restart unless-stopped --stop-timeout 45 \
 - The web container listens on port 3000 inside; put the TLS proxy (Caddy, Traefik, the platform's router) in front and set `TRUSTED_PROXY_PROVIDER` to match it.
 - The worker has no port. Give it a stop grace period above its 30 s drain (`--stop-timeout 45`, compose `stop_grace_period: 45s`).
 - Run one worker per environment (job claims use `FOR UPDATE SKIP LOCKED`, so a second one is safe but not needed).
-- **Replacing a running release** (single host, short gap): `docker stop --time 45 wasil-worker && docker rm wasil-worker`, `docker stop wasil-web && docker rm wasil-web`, then the two `docker run` commands above with the new SHA. Without a gap: start the new web as `wasil-web-<sha>` on another host port (`-p 127.0.0.1:3001:3000`), wait until it is `healthy`, switch the proxy upstream to it, then remove the old web container; the worker is always stopped before the new one starts.
+- **Replacing a running release** (single host, short gap): `docker stop --time 45 wasil-worker && docker rm wasil-worker`, `docker stop wasil-web && docker rm wasil-web`, then the two `docker run` commands above with the new SHA. Without a gap: start the new web as `wasil-web-<sha>` on another host port (`-p 127.0.0.1:3001:3000`), wait until it is `healthy`, switch the proxy upstream to it, then remove the old web container; the worker is always stopped before the new one starts. Write down the live web container name and host port (and the previous SHA) in the deploy record: the checks below and a rollback use them (`wasil-web` and `3000` in the commands here are the stop-and-replace defaults).
 - **Rolling back** is the same replacement with the previous SHA (see [Rollback](#rollback)).
 
 ### 4. Post-deploy checks
 
 1. **Production-config guard:** a missing or unsafe setting shows up as `Invalid production configuration (N problems)` with the variable names (never values) in `docker logs`. The **worker** exits at start. The **web** server keeps running, but the guard runs on every request (from `env.config.ts` in the proxy), so every route, `/api/health` included, answers 500 and the container turns `unhealthy`. Fix the env and restart.
-2. **Web health:** `docker inspect --format '{{.State.Health.Status}}' wasil-web` is `healthy`, and from outside `curl -fsS https://<domain>/api/health` returns `{"status":"ok"}`. This is liveness only (it does not touch the database), so also load `https://<domain>/ar` and sign in once with a test account.
+2. **Web health:** `docker inspect --format '{{.State.Health.Status}}' <live web container>` is `healthy`, and from outside `curl -fsS https://<domain>/api/health` returns `{"status":"ok"}`. This is liveness only (it does not touch the database), so also load `https://<domain>/ar` and sign in once with a test account.
 3. **Worker:** `docker inspect --format '{{.State.Health.Status}}' wasil-worker` is `healthy` (heartbeat file, about 1 min after start), and `docker logs wasil-worker` shows `Starting Wasil background ingestion worker` with none of the alert lines from `go-live.md` [Worker](go-live.md#worker).
 4. **Migrations:** the step 2 status output shows no pending migrations (G4 evidence).
 
 ## Rollback
 
-Follow `go-live.md` [Rollback plan](go-live.md#rollback-plan): redeploy the previous `wasil-web:<sha>` and `wasil-worker:<sha>` together. The database is not rolled back when the release's migrations were checked as compatible with the previous images (step 1); otherwise it needs the restore path described there. Never run a destructive migration as a rollback.
+Follow `go-live.md` [Rollback plan](go-live.md#rollback-plan): redeploy the previous `wasil-web:<sha>` and `wasil-worker:<sha>` together, replacing the live containers recorded at deploy time as in step 3. The database is not rolled back when the release's migrations were checked as compatible with the previous images (step 1); otherwise it needs the restore path described there. Never run a destructive migration as a rollback.
 
 ## Local dry run
 

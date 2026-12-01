@@ -5,6 +5,11 @@
 .env.*
 **/.env
 **/.env.*
+# Other local credential files.
+**/*.pem
+**/*.key
+**/.dev.vars*
+**/.npmrc
 node_modules
 **/node_modules
 .turbo
