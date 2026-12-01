@@ -678,6 +678,33 @@ describe("export", () => {
     }
   });
 
+  it("keeps each page's rows, as sent, within the byte budget", async () => {
+    const s = await seedSubject("budget");
+    const actorA = { workspaceId: orgA, userId: ownerA.id };
+    const lookup = { type: "contactId" as const, value: s.contactId };
+    const budget = 6_000;
+    let cursor: string | undefined;
+    let pages = 0;
+    for (;;) {
+      const page = await exportSubject(actorA, lookup, {
+        budgetBytes: budget,
+        continueFrom: cursor,
+      });
+      pages += 1;
+      const rows = Object.values(page!.data).flat();
+      const bytes = rows.reduce(
+        (n, row) => n + Buffer.byteLength(JSON.stringify(row)),
+        0,
+      );
+      // Only a single row larger than the budget may exceed it.
+      if (rows.length > 1) expect(bytes).toBeLessThanOrEqual(budget);
+      if (!page!.next) break;
+      cursor = page!.next;
+      expect(pages).toBeLessThan(50);
+    }
+    expect(pages).toBeGreaterThan(1);
+  });
+
   it("finds a contactless conversation by the handoff email it holds", async () => {
     const tag = crypto.randomUUID().slice(0, 8);
     const email = `Handoff-${tag}-${RUN_ID}@Example.com`;

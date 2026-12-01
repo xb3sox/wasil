@@ -95,10 +95,15 @@ export type StoredObjectSigner = (path: string) => Promise<string>;
 export const SUBJECT_EXPORT_MAX_MESSAGES = 20_000;
 export const SUBJECT_EXPORT_MAX_ROWS = 5_000;
 /**
- * Byte budget of one export page (rows as stored; the envelope is tiny).
+ * Byte budget of one export page (rows as sent; the envelope is tiny).
  * What does not fit continues on the next page.
  */
 export const SUBJECT_EXPORT_MAX_BYTES = 25 * 1024 * 1024;
+/**
+ * Allowance for an attachment's signed download URL, which replaces its
+ * stored key in the response (a presigned S3 URL is well under this).
+ */
+const SIGNED_URL_MAX_BYTES = 4_096;
 /** An export cursor is valid this long after its page. */
 export const EXPORT_CURSOR_TTL_MS = 60 * 60_000;
 
@@ -766,11 +771,21 @@ interface SectionSpec {
   maxRows: number;
   /** The anchor row must still exist (order is not by id alone). */
   anchorRequired: boolean;
+  /** Bytes a row gains in the response (an attachment's signed URL). */
+  extraBytesPerRow: number;
 }
 
-/** A section's exported columns of one row, as one JSON value. */
+/**
+ * A section's exported columns of one row, as the JSON object the response
+ * carries (field names included), so a page's size is measured as sent.
+ */
 function projection(spec: SectionSpec): SQL {
-  return sql`json_build_array(${sql.join(Object.values(spec.columns), sql`, `)})`;
+  return sql`json_build_object(${sql.join(
+    Object.entries(spec.columns).map(
+      ([name, column]) => sql`${name}::text, ${column}`,
+    ),
+    sql`, `,
+  )})`;
 }
 
 /**
@@ -908,6 +923,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
     after: (anchor) => gt(id, anchor),
     maxRows: SUBJECT_EXPORT_MAX_ROWS,
     anchorRequired: false,
+    extraBytesPerRow: name === "attachments" ? SIGNED_URL_MAX_BYTES : 0,
   });
   const conversations = scope.conversationIds;
   return [
@@ -1124,6 +1140,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         sql`(${message.conversationId}, ${message.createdAt}, ${message.id}) > (select a.conversation_id, a.created_at, a.id from message a join conversation ac on ac.id = a.conversation_id where a.id = ${anchor} and ac.workspace_id = ${workspaceId})`,
       maxRows: SUBJECT_EXPORT_MAX_MESSAGES,
       anchorRequired: true,
+      extraBytesPerRow: 0,
     },
     {
       name: "toolInvocations",
@@ -1148,6 +1165,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         sql`(${toolInvocation.createdAt}, ${toolInvocation.id}) > (select a.created_at, a.id from tool_invocation a where a.id = ${anchor} and a.workspace_id = ${workspaceId})`,
       maxRows: SUBJECT_EXPORT_MAX_ROWS,
       anchorRequired: true,
+      extraBytesPerRow: 0,
     },
   ];
 }
@@ -1248,7 +1266,7 @@ export async function exportSubject(
         const sizes = await tx
           .select({
             id: sql<string>`${spec.id}`,
-            bytes: sql<number>`octet_length(${projection(spec)}::text)`,
+            bytes: sql<number>`octet_length(${projection(spec)}::text) + ${spec.extraBytesPerRow}`,
           })
           .from(spec.table)
           .where(and(spec.where, anchor ? spec.after(anchor) : undefined))
