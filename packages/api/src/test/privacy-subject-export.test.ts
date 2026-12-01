@@ -37,17 +37,6 @@ import {
   phoneDigitCandidates,
 } from "../modules/privacy/subject";
 
-vi.mock("@workspace/storage/server", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@workspace/storage/server")>();
-  return {
-    ...actual,
-    getSignedUrl: async ({ path }: { path: string }) => ({
-      url: `https://storage.test/${path}?signed=1`,
-    }),
-  };
-});
-
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
 const RUN_ID = crypto.randomUUID().slice(0, 8);
@@ -559,13 +548,13 @@ describe("export", () => {
       call(adminA, privacy(orgA, "preview"), { lookup }),
       200,
     );
-    // By email: the contact, the lead with that email and the thread whose
-    // handoff email it is are the candidates; nothing is counted yet.
+    // By email: the contact and the lead with that email are the
+    // candidates (the handoff thread has a contact, so it is not one);
+    // nothing is counted yet.
     expect(listed.selection).toBeNull();
     expect(listed.counts).toBeNull();
     expect(listed.candidates.map((c) => c.kind).sort(byText)).toEqual([
       "contact",
-      "conversation",
       "lead",
     ]);
     const select = pickAll(listed.candidates);
@@ -608,12 +597,23 @@ describe("export", () => {
       expect(row).not.toHaveProperty("visitorId");
     }
     expect(JSON.stringify(file)).not.toContain("wa-thread-");
+    // Attachments are metadata only: no storage key, no bearer URL.
     for (const attachment of file.data.attachments!) {
-      expect(attachment).not.toHaveProperty("storagePath");
-      expect(String(attachment.downloadUrl)).toMatch(
-        new RegExp(`^https://storage\\.test/workspaces/${orgA}/.+\\?signed=1$`),
+      expect(Object.keys(attachment).sort(byText)).toEqual(
+        [
+          "conversationId",
+          "createdAt",
+          "filename",
+          "id",
+          "messageId",
+          "mimeType",
+          "sha256",
+          "sizeBytes",
+          "visionSummary",
+        ].sort(byText),
       );
     }
+    expect(JSON.stringify(file)).not.toContain("workspaces/");
     // The handoff email and its unsubscribe state are the subject's data.
     expect(file.data.conversations!.map((row) => row.escalatedTo)).toContain(
       `${s.email.toLowerCase()}:unsubscribed`,
@@ -703,17 +703,15 @@ describe("export", () => {
     const s = await seedSubject("budget");
     const actorA = { workspaceId: orgA, userId: ownerA.id };
     const lookup = { type: "contactId" as const, value: s.contactId };
-    const budget = 6_000;
+    const budget = 1_500;
     let cursor: string | undefined;
     let pages = 0;
-    const attachments: number[] = [];
     for (;;) {
       const page = await exportSubject(actorA, lookup, {
         budgetBytes: budget,
         continueFrom: cursor,
       });
       pages += 1;
-      attachments.push(page!.data.attachments.length);
       const rows = Object.values(page!.data).flat();
       const bytes = rows.reduce(
         (n, row) => n + Buffer.byteLength(JSON.stringify(row)),
@@ -726,9 +724,6 @@ describe("export", () => {
       expect(pages).toBeLessThan(50);
     }
     expect(pages).toBeGreaterThan(1);
-    // Each attachment reserves room for its signed URL: the two fit the
-    // budget alone but not together, so the second continues on a later page.
-    expect(attachments.filter((n) => n > 0)).toEqual([1, 1]);
   });
 
   it("finds a contactless conversation by the handoff email it holds", async () => {
@@ -815,23 +810,6 @@ describe("export", () => {
       }),
       404,
     );
-    expect(await exportEvents(orgA)).toHaveLength(before);
-  });
-
-  it("fails without an audit event when attachment links cannot be signed", async () => {
-    const s = await seedSubject("sign-fail");
-    const before = (await exportEvents(orgA)).length;
-    await expect(
-      exportSubject(
-        { workspaceId: orgA, userId: ownerA.id },
-        { type: "contactId", value: s.contactId },
-        {
-          signUrl: async () => {
-            throw new Error("signer down");
-          },
-        },
-      ),
-    ).rejects.toMatchObject({ status: 502 });
     expect(await exportEvents(orgA)).toHaveLength(before);
   });
 });
@@ -1028,6 +1006,63 @@ describe("one person, never a second one", () => {
       200,
     );
     expect(idsOf(file).has(theirs.id)).toBe(false);
+  });
+
+  it("a handoff email never makes a thread with a contact a candidate", async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const email = `typed-${tag}-${RUN_ID}@example.com`;
+    // Someone else's thread (linked to their contact) where this email was
+    // typed as the handoff address.
+    const [someone] = await db
+      .insert(contact)
+      .values({ workspaceId: orgA, name: "Someone" })
+      .returning();
+    const linked = await seedConversation(orgA, agentA, {
+      contactId: someone!.id,
+      escalatedTo: email,
+    });
+    const listed = await json<Preview>(
+      call(ownerA, privacy(orgA, "preview"), {
+        lookup: { type: "email", value: email },
+      }),
+      200,
+    );
+    expect(listed.candidates).toEqual([]);
+    const refused = await json<{ code: string }>(
+      call(ownerA, privacy(orgA, "export"), {
+        lookup: { type: "email", value: email },
+        select: { contactIds: [], conversationIds: [linked.id], leadIds: [] },
+      }),
+      400,
+    );
+    expect(refused.code).toBe("privacy.selection_invalid");
+  });
+
+  it("a stored number with an extension never matches a longer number", async () => {
+    const tag = String(Math.floor(Math.random() * 1e6)).padStart(6, "0");
+    const base = `05${tag}67`;
+    await db.insert(lead).values({
+      workspaceId: orgA,
+      agentId: agentA,
+      visitorId: `ext-${tag}`,
+      phone: `${base} ext 89`,
+    });
+    // The number plus the extension digits is another person's number.
+    const listed = await json<Preview>(
+      call(ownerA, privacy(orgA, "preview"), {
+        lookup: { type: "phone", value: `${base}89` },
+      }),
+      200,
+    );
+    expect(listed.candidates).toEqual([]);
+    // A typed extension is not a phone lookup at all.
+    await json(
+      call(ownerA, privacy(orgA, "preview"), {
+        lookup: { type: "phone", value: `${base} ext 89` },
+      }),
+      422,
+    );
+    expect(phoneDigitCandidates(`${base} ext 89`)).toEqual([]);
   });
 
   it("a pick outside the identifier's candidates is refused", async () => {
@@ -1266,31 +1301,8 @@ describe("tenant isolation", () => {
         resourceRef: aConversation,
       })
       .returning();
-    // An A attachment whose key names B is never signed.
-    const foreignKeyed = await seedAttachment(
-      orgA,
-      agentA,
-      aConversation,
-      orgB,
-    );
-    // An A attachment whose key is another A thread's file is never signed.
-    const otherThread = await seedAttachment(
-      orgA,
-      agentA,
-      s.conversationIds[1]!,
-    );
-    const misKeyedId = crypto.randomUUID();
-    await db.insert(messageAttachment).values({
-      id: misKeyedId,
-      workspaceId: orgA,
-      agentId: agentA,
-      conversationId: aConversation,
-      filename: "elsewhere.png",
-      mimeType: "image/png",
-      sizeBytes: 10,
-      sha256: "0".repeat(64),
-      storagePath: otherThread.storagePath,
-    });
+    // An A attachment whose key names B: its key never leaves the server.
+    await seedAttachment(orgA, agentA, aConversation, orgB);
     const bAttachments = await db
       .select({ id: messageAttachment.id })
       .from(messageAttachment)
@@ -1322,16 +1334,7 @@ describe("tenant isolation", () => {
     expect(
       aFile.data.feedback!.find((f) => f.id === aFeedbackId),
     ).toMatchObject({ messageId: null });
-    expect(
-      aFile.data.attachments!.find((a) => a.id === foreignKeyed.id),
-    ).toMatchObject({ downloadUrl: null });
-    expect(
-      aFile.data.attachments!.find((a) => a.id === misKeyedId),
-    ).toMatchObject({ downloadUrl: null });
-    // The thread's own attachment still gets its URL.
-    expect(
-      aFile.data.attachments!.filter((a) => a.downloadUrl !== null),
-    ).toHaveLength(1);
+    expect(JSON.stringify(aFile)).not.toContain(`workspaces/${orgB}`);
     expect(aFile.counts).toMatchObject({
       attachments: aFile.data.attachments!.length,
       feedback: aFile.data.feedback!.length,

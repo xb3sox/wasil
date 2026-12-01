@@ -15,7 +15,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
-import { and, count, eq, gt, or, sql } from "@workspace/db";
+import { and, count, eq, gt, isNull, or, sql } from "@workspace/db";
 import {
   agent,
   appointmentRequest,
@@ -35,7 +35,6 @@ import {
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
-import { getSignedUrl } from "@workspace/storage/server";
 
 import { deriveServerKey, recordAuditEvent } from "../audit/service";
 import { normalizePhone } from "../chat/directives";
@@ -88,9 +87,6 @@ export interface SubjectCounts {
   unresolvedInquiries: number;
 }
 
-/** Short-lived download URL for one stored object. */
-export type StoredObjectSigner = (path: string) => Promise<string>;
-
 /** Rows per section per export page (bounds the id lists of one page). */
 export const SUBJECT_EXPORT_MAX_MESSAGES = 20_000;
 export const SUBJECT_EXPORT_MAX_ROWS = 5_000;
@@ -99,11 +95,6 @@ export const SUBJECT_EXPORT_MAX_ROWS = 5_000;
  * What does not fit continues on the next page.
  */
 export const SUBJECT_EXPORT_MAX_BYTES = 25 * 1024 * 1024;
-/**
- * Allowance for an attachment's signed download URL, which replaces its
- * stored key in the response (a presigned S3 URL is well under this).
- */
-const SIGNED_URL_MAX_BYTES = 4_096;
 /** An export cursor is valid this long after its page. */
 export const EXPORT_CURSOR_TTL_MS = 60 * 60_000;
 
@@ -126,7 +117,7 @@ export function normalizeSubjectEmail(value: string): string {
 export function phoneDigitCandidates(value: string): string[] {
   const normalized = normalizePhone(value);
   if (!normalized) return [];
-  let digits = normalized.replace(/\D/g, "");
+  let digits = normalized.replace(/^\+/, "");
   if (digits.startsWith("00")) digits = digits.slice(2);
   const out = new Set([digits]);
   if (/^05\d{8}$/.test(digits)) out.add(`966${digits.slice(1)}`);
@@ -135,11 +126,17 @@ export function phoneDigitCandidates(value: string): string[] {
 }
 
 /**
- * A stored phone as ASCII digits, without a leading `00` (see above). Phones
- * are stored as typed, so Arabic-Indic and Persian digits are mapped first.
+ * A stored phone as ASCII digits, without a leading `+` / `00` (see above),
+ * by the same rule as `normalizePhone` for typed ones: Arabic-Indic and
+ * Persian digits mapped, spaces / dashes / dots / brackets dropped, then
+ * only `+` and 7-20 digits allowed. Anything else (an extension, a note)
+ * matches nothing, so `05… ext 89` never reads as a longer number.
  */
 function digitsOf(column: typeof contact.phone | typeof lead.phone) {
-  return sql<string>`regexp_replace(regexp_replace(translate(coalesce(${column}, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'), '[^0-9]', '', 'g'), '^00', '')`;
+  const compact = sql`regexp_replace(translate(coalesce(${column}, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'), '[[:space:]().-]', '', 'g')`;
+  return sql<
+    string | null
+  >`case when ${compact} ~ '^[+]?[0-9]{7,20}$' then regexp_replace(regexp_replace(${compact}, '^[+]', ''), '^00', '') end`;
 }
 
 // ---------------------------------------------------------------------------
@@ -273,6 +270,9 @@ export async function findCandidates(
         .where(
           and(
             eq(conversation.workspaceId, workspaceId),
+            // Contactless threads only: a handoff email is typed by whoever
+            // chats, so it never vouches for a thread with a known contact.
+            isNull(conversation.contactId),
             anyOf(handoffEmailOf(), keys),
           ),
         )
@@ -648,11 +648,6 @@ export async function previewSubject(
 
 export const SUBJECT_EXPORT_FORMAT = "wasil-subject-export-v1";
 
-async function signStoredObject(path: string): Promise<string> {
-  const { url } = await getSignedUrl({ path });
-  return url;
-}
-
 /** Export sections, in page order: personal records first, bulk last. */
 export const SUBJECT_EXPORT_SECTIONS = [
   "contacts",
@@ -798,8 +793,6 @@ interface SectionSpec {
   maxRows: number;
   /** The anchor row must still exist (order is not by id alone). */
   anchorRequired: boolean;
-  /** Bytes a row gains in the response (an attachment's signed URL). */
-  extraBytesPerRow: number;
 }
 
 /**
@@ -953,7 +946,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
     after: (anchor) => gt(id, anchor),
     maxRows: SUBJECT_EXPORT_MAX_ROWS,
     anchorRequired: false,
-    extraBytesPerRow: name === "attachments" ? SIGNED_URL_MAX_BYTES : 0,
   });
   const conversations = scope.conversationIds;
   return [
@@ -1139,8 +1131,9 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         mimeType: messageAttachment.mimeType,
         sizeBytes: messageAttachment.sizeBytes,
         sha256: messageAttachment.sha256,
-        // Signed into a download URL below, never sent as is.
-        storagePath: messageAttachment.storagePath,
+        // Metadata only: no storage key and no download URL (a URL would be
+        // a bearer link). Files are fetched through the workspace's
+        // authorized attachment routes.
         visionSummary: messageAttachment.visionSummary,
         createdAt: messageAttachment.createdAt,
       },
@@ -1172,7 +1165,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         sql`(${message.conversationId}, ${message.createdAt}, ${message.id}) > (select a.conversation_id, a.created_at, a.id from message a join conversation ac on ac.id = a.conversation_id where a.id = ${anchor} and ac.workspace_id = ${workspaceId})`,
       maxRows: SUBJECT_EXPORT_MAX_MESSAGES,
       anchorRequired: true,
-      extraBytesPerRow: 0,
     },
     {
       name: "toolInvocations",
@@ -1197,7 +1189,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         sql`(${toolInvocation.createdAt}, ${toolInvocation.id}) > (select a.created_at, a.id from tool_invocation a where a.id = ${anchor} and a.workspace_id = ${workspaceId})`,
       maxRows: SUBJECT_EXPORT_MAX_ROWS,
       anchorRequired: true,
-      extraBytesPerRow: 0,
     },
   ];
 }
@@ -1228,7 +1219,7 @@ export function idsWithinBudget(
  * one snapshot. Every section is sized in SQL before it is loaded and the
  * page stops at the byte budget; whatever did not fit is resumable through
  * `next` (all sections), so an export is complete exactly when `next` is
- * null. Attachments are a manifest (metadata + short-lived signed URL),
+ * null. Attachments are a manifest (metadata only, no storage key or URL),
  * never inlined. Returns null when nothing matches.
  */
 export async function exportSubject(
@@ -1237,7 +1228,6 @@ export async function exportSubject(
   options: {
     select?: SubjectSelection;
     continueFrom?: string;
-    signUrl?: StoredObjectSigner;
     budgetBytes?: number;
   } = {},
 ): Promise<SubjectExport | null> {
@@ -1246,7 +1236,6 @@ export async function exportSubject(
   const cursor = continueFrom
     ? readCursor(continueFrom, actor, lookup.type)
     : undefined;
-  const signUrl = options.signUrl ?? signStoredObject;
   const budget = options.budgetBytes ?? SUBJECT_EXPORT_MAX_BYTES;
 
   const page = await db.transaction(
@@ -1300,7 +1289,7 @@ export async function exportSubject(
         const sizes = await tx
           .select({
             id: sql<string>`${spec.id}`,
-            bytes: sql<number>`octet_length(${projection(spec)}::text) + ${spec.extraBytesPerRow}`,
+            bytes: sql<number>`octet_length(${projection(spec)}::text)`,
           })
           .from(spec.table)
           .where(and(spec.where, anchor ? spec.after(anchor) : undefined))
@@ -1353,24 +1342,6 @@ export async function exportSubject(
   if (!page) return null;
 
   const { selection, counts, data, next } = page;
-  try {
-    data.attachments = await Promise.all(
-      data.attachments.map(async ({ storagePath, ...row }) => ({
-        ...row,
-        downloadUrl:
-          typeof storagePath === "string" &&
-          isAttachmentKeyOf(workspaceId, row, storagePath)
-            ? await signUrl(storagePath)
-            : null,
-      })),
-    );
-  } catch {
-    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
-      code: "privacy.export_sign_failed",
-      message: "Could not prepare the attachment downloads; try again",
-    });
-  }
-
   const receiptId = generateId();
   await recordAuditEvent({
     workspaceId,
@@ -1407,27 +1378,4 @@ export async function exportSubject(
     next,
     data,
   };
-}
-
-/**
- * An attachment's own object key, exactly as uploads write it
- * (`uploadConversationAttachment`):
- * `workspaces/<workspace>/conversations/<conversation>/attachments/<id>.<ext>`.
- * Defence in depth: a row whose key names another workspace, thread or
- * attachment gets no download URL, so a mislinked row never hands out
- * someone else's file.
- */
-export function isAttachmentKeyOf(
-  workspaceId: string,
-  row: { id?: unknown; conversationId?: unknown },
-  path: string,
-): boolean {
-  if (typeof row.id !== "string" || typeof row.conversationId !== "string") {
-    return false;
-  }
-  const prefix = `workspaces/${workspaceId}/conversations/${row.conversationId}/attachments/${row.id}.`;
-  return (
-    path.startsWith(prefix) &&
-    /^[a-z0-9]{1,10}$/i.test(path.slice(prefix.length))
-  );
 }
