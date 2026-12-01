@@ -11,7 +11,7 @@ The launch gate (backups, alerts, load test, rollback drill) is [`go-live.md`](g
 | web    | `apps/web/Dockerfile`    | the full web configuration (build args + BuildKit secrets) | `node apps/web/server.js` (Next.js standalone), port 3000 |
 | worker | `apps/worker/Dockerfile` | nothing                                                    | `node --import tsx src/cli.ts`; also runs the migrations  |
 
-Both: `node:24.23.0-alpine3.24` pinned by digest, pnpm from `package.json#packageManager` (corepack), frozen lockfile, install scripts off, run as the `node` user with root-owned app files, `HEALTHCHECK` built in. Build release images from a **fresh clone** of the release commit (never a working tree with local files: `.dockerignore` drops env files, keys and `node_modules`, but anything else untracked would enter the build context). Build both from the **repo root** and tag them with the commit SHA (keep at least the last 3 for [rollback](#rollback)).
+Both: `node:24.23.0-alpine3.24` pinned by digest, pnpm from `package.json#packageManager` (corepack), frozen lockfile, install scripts off, run as the `node` user with root-owned app files, `HEALTHCHECK` built in. Build release images from a **fresh clone** of the release commit (never a working tree with local files: `.dockerignore` drops env files, keys and `node_modules`, but anything else untracked would enter the build context). Build both from the **repo root**. Tag the worker with the commit SHA and the web image with environment and SHA (`wasil-web:staging-<sha>`), because the web image differs per environment; keep at least the last 3 of each for [rollback](#rollback), and once a registry exists, deploy by digest.
 
 ### Why the web build needs configuration
 
@@ -28,7 +28,8 @@ How secrets reach the build without ending up in the image:
 # store into the shell (never typed on the command line or echoed).
 # Secrets: passed by NAME; BuildKit reads each from the shell's environment.
 SHA=$(git rev-parse --short HEAD)
-docker build -f apps/web/Dockerfile -t wasil-web:$SHA \
+ENV_NAME=staging   # the web image is per environment: tag it so
+docker build -f apps/web/Dockerfile -t wasil-web:$ENV_NAME-$SHA \
   --build-arg URL --build-arg BETTER_AUTH_URL --build-arg NEXT_PUBLIC_URL \
   --build-arg NEXT_PUBLIC_PRODUCT_NAME --build-arg CONTACT_EMAIL \
   --build-arg EMAIL_FROM --build-arg TRUSTED_PROXY_PROVIDER \
@@ -120,7 +121,7 @@ The env file path is an example; use the host's secret mechanism.
 
 ```bash
 docker run -d --name wasil-web --restart unless-stopped \
-  --env-file /etc/wasil/staging.env -p 127.0.0.1:3000:3000 wasil-web:$SHA
+  --env-file /etc/wasil/staging.env -p 127.0.0.1:3000:3000 wasil-web:$ENV_NAME-$SHA
 docker run -d --name wasil-worker --restart unless-stopped --stop-timeout 45 \
   --env-file /etc/wasil/staging.env wasil-worker:$SHA
 ```
@@ -128,7 +129,7 @@ docker run -d --name wasil-worker --restart unless-stopped --stop-timeout 45 \
 - The web container listens on port 3000 inside; put the TLS proxy (Caddy, Traefik, the platform's router) in front and set `TRUSTED_PROXY_PROVIDER` to match it.
 - The worker has no port. Give it a stop grace period above its 30 s drain (`--stop-timeout 45`, compose `stop_grace_period: 45s`).
 - Run one worker per environment (job claims use `FOR UPDATE SKIP LOCKED`, so a second one is safe but not needed).
-- **Replacing a running release** (single host, short gap): `docker stop --time 45 wasil-worker && docker rm wasil-worker`, `docker stop wasil-web && docker rm wasil-web`, then the two `docker run` commands above with the new SHA. Without a gap: start the new web as `wasil-web-<sha>` on another host port (`-p 127.0.0.1:3001:3000`), wait until it is `healthy`, switch the proxy upstream to it, then remove the old web container; the worker is always stopped before the new one starts. Write down the live web container name and host port (and the previous SHA) in the deploy record: the checks below and a rollback use them (`wasil-web` and `3000` in the commands here are the stop-and-replace defaults).
+- **Replacing a running release** (single host, short gap): `docker stop --time 45 wasil-worker && docker rm wasil-worker`, `docker stop wasil-web && docker rm wasil-web`, then the two `docker run` commands above with the new SHA. Without a gap: start the new web as `wasil-web-<sha>` on another host port (`-p 127.0.0.1:3001:3000`), wait until it is `healthy`, then run a database-backed check against it before any traffic moves (`curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H 'origin: <URL>' -d '{"email":"no-such-user@example.com","password":"not-a-real-password"}' http://127.0.0.1:3001/api/auth/sign-in/email` must print `401`, which means the database answered); switch the proxy upstream to it, and remove the old web container only after the public checks in step 4 pass; the worker is always stopped before the new one starts. Write down the live web container name and host port (and the previous SHA) in the deploy record: the checks below and a rollback use them (`wasil-web` and `3000` in the commands here are the stop-and-replace defaults).
 - **Rolling back** is the same replacement with the previous SHA (see [Rollback](#rollback)).
 
 ### 4. Post-deploy checks
@@ -140,7 +141,7 @@ docker run -d --name wasil-worker --restart unless-stopped --stop-timeout 45 \
 
 ## Rollback
 
-Follow `go-live.md` [Rollback plan](go-live.md#rollback-plan): redeploy the previous `wasil-web:<sha>` and `wasil-worker:<sha>` together, replacing the live containers recorded at deploy time as in step 3. The database is not rolled back when the release's migrations were checked as compatible with the previous images (step 1); otherwise it needs the restore path described there. Never run a destructive migration as a rollback.
+Follow `go-live.md` [Rollback plan](go-live.md#rollback-plan): redeploy the previous `wasil-web:<env>-<sha>` and `wasil-worker:<sha>` together, replacing the live containers recorded at deploy time as in step 3. The database is not rolled back when the release's migrations were checked as compatible with the previous images (step 1); otherwise it needs the restore path described there. Never run a destructive migration as a rollback.
 
 ## Local dry run
 
