@@ -15,7 +15,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
-import { and, count, eq, gt, inArray, isNull, or, sql } from "@workspace/db";
+import { and, count, eq, gt, isNull, or, sql } from "@workspace/db";
 import {
   agent,
   appointmentRequest,
@@ -26,8 +26,6 @@ import {
   message,
   messageAttachment,
   messageFeedback,
-  toolInvocation,
-  unresolvedInquiry,
   whatsappOptOut,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -80,8 +78,6 @@ export interface SubjectCounts {
   appointments: number;
   feedback: number;
   whatsappOptOuts: number;
-  toolInvocations: number;
-  unresolvedInquiries: number;
 }
 
 /** Rows per section per export page (bounds the id lists of one page). */
@@ -481,18 +477,21 @@ function anyOf(column: Column | SQL, ids: Iterable<string>): SQL {
 const inIds = (column: Column, ids: string[]): SQL => anyOf(column, ids);
 
 /**
- * What the visitor exchanged in the visible thread: their messages and the
- * assistant's and staff replies. Internal staff notes (`note`) and state
- * events (`system`) are staff-only and never exported.
+ * What the visitor exchanged in the visible thread: their own messages, and
+ * assistant / staff replies that went out (not still pending or failed).
+ * Internal staff notes (`note`) and state events (`system`) are staff-only
+ * and never exported.
  */
-const VISIBLE_SENDERS = ["visitor", "agent", "human"] as const;
+function visibleToVisitor(): SQL {
+  return sql`(${message.senderType} = 'visitor' or (${message.senderType} in ('agent', 'human') and ${message.deliveryStatus} not in ('pending', 'failed')))`;
+}
 
 /**
  * Messages carry no workspace column: they are scoped through their
  * conversation's workspace explicitly, never by the id list alone.
  */
 function messagesOf(workspaceId: string, conversationIds: string[]): SQL {
-  return sql`${inIds(message.conversationId, conversationIds)} and ${inArray(message.senderType, [...VISIBLE_SENDERS])} and ${message.conversationId} in (select ${conversation.id} from ${conversation} where ${conversation.workspaceId} = ${workspaceId})`;
+  return sql`${inIds(message.conversationId, conversationIds)} and ${visibleToVisitor()} and ${message.conversationId} in (select ${conversation.id} from ${conversation} where ${conversation.workspaceId} = ${workspaceId})`;
 }
 
 async function countWhere(
@@ -501,9 +500,7 @@ async function countWhere(
     | typeof message
     | typeof messageAttachment
     | typeof messageFeedback
-    | typeof whatsappOptOut
-    | typeof toolInvocation
-    | typeof unresolvedInquiry,
+    | typeof whatsappOptOut,
   where: SQL | undefined,
 ): Promise<number> {
   const [row] = await exec.select({ n: count() }).from(table).where(where);
@@ -515,14 +512,7 @@ export async function countSubject(
   workspaceId: string,
   scope: SubjectScope,
 ): Promise<SubjectCounts> {
-  const [
-    messages,
-    attachments,
-    feedback,
-    whatsappOptOuts,
-    toolInvocations,
-    unresolvedInquiries,
-  ] = await Promise.all([
+  const [messages, attachments, feedback, whatsappOptOuts] = await Promise.all([
     countWhere(exec, message, messagesOf(workspaceId, scope.conversationIds)),
     countWhere(
       exec,
@@ -548,22 +538,6 @@ export async function countSubject(
         inIds(whatsappOptOut.contactId, scope.contactIds),
       ),
     ),
-    countWhere(
-      exec,
-      toolInvocation,
-      and(
-        eq(toolInvocation.workspaceId, workspaceId),
-        inIds(toolInvocation.conversationId, scope.conversationIds),
-      ),
-    ),
-    countWhere(
-      exec,
-      unresolvedInquiry,
-      and(
-        eq(unresolvedInquiry.workspaceId, workspaceId),
-        inIds(unresolvedInquiry.lastConversationId, scope.conversationIds),
-      ),
-    ),
   ]);
 
   return {
@@ -575,8 +549,6 @@ export async function countSubject(
     appointments: scope.appointmentIds.length,
     feedback,
     whatsappOptOuts,
-    toolInvocations,
-    unresolvedInquiries,
   };
 }
 
@@ -644,10 +616,8 @@ export const SUBJECT_EXPORT_SECTIONS = [
   "whatsappOptOuts",
   "conversations",
   "feedback",
-  "unresolvedInquiries",
   "attachments",
   "messages",
-  "toolInvocations",
 ] as const satisfies readonly (keyof SubjectCounts)[];
 
 export type ExportSection = (typeof SUBJECT_EXPORT_SECTIONS)[number];
@@ -1036,11 +1006,12 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         // The visitor's handoff email; a trailing ":unsubscribed" records
         // that they opted out of handoff emails. Not exported, as staff-only:
         // the escalation reason, the AI summary, staff notes on leads and
-        // appointments, staff notifications, the inquiry's triage state.
+        // appointments, staff notifications, the internal knowledge-gap
+        // queue, tool runs (staff can run tools on a thread), and the last
+        // activity time (internal events move it).
         escalatedTo: conversation.escalatedTo,
         csatRating: conversation.csatRating,
         csatAt: conversation.csatAt,
-        lastMessageAt: conversation.lastMessageAt,
         createdAt: conversation.createdAt,
       },
       and(
@@ -1066,21 +1037,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         inIds(messageFeedback.conversationId, conversations),
       ),
       { messageId: "message" },
-    ),
-    byId(
-      "unresolvedInquiries",
-      unresolvedInquiry,
-      unresolvedInquiry.id,
-      {
-        id: unresolvedInquiry.id,
-        lastConversationId: unresolvedInquiry.lastConversationId,
-        sampleQuestion: unresolvedInquiry.sampleQuestion,
-        lastSeenAt: unresolvedInquiry.lastSeenAt,
-      },
-      and(
-        eq(unresolvedInquiry.workspaceId, workspaceId),
-        inIds(unresolvedInquiry.lastConversationId, conversations),
-      ),
     ),
     byId(
       "attachments",
@@ -1126,30 +1082,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
       after: (anchor) =>
         sql`(${message.conversationId}, ${message.createdAt}, ${message.id}) > (select a.conversation_id, a.created_at, a.id from message a join conversation ac on ac.id = a.conversation_id where a.id = ${anchor} and ac.workspace_id = ${workspaceId})`,
       maxRows: SUBJECT_EXPORT_MAX_MESSAGES,
-      anchorRequired: true,
-    },
-    {
-      name: "toolInvocations",
-      table: toolInvocation,
-      id: toolInvocation.id,
-      columns: {
-        id: toolInvocation.id,
-        conversationId: toolInvocation.conversationId,
-        status: toolInvocation.status,
-        // That a tool ran in the subject's conversation, not its arguments
-        // or result: staff can call a tool with any arguments on a thread,
-        // and a result is an upstream system's response; neither is
-        // attributable to this person.
-        createdAt: toolInvocation.createdAt,
-      },
-      where: and(
-        eq(toolInvocation.workspaceId, workspaceId),
-        inIds(toolInvocation.conversationId, conversations),
-      ),
-      order: [toolInvocation.createdAt, toolInvocation.id],
-      after: (anchor) =>
-        sql`(${toolInvocation.createdAt}, ${toolInvocation.id}) > (select a.created_at, a.id from tool_invocation a where a.id = ${anchor} and a.workspace_id = ${workspaceId})`,
-      maxRows: SUBJECT_EXPORT_MAX_ROWS,
       anchorRequired: true,
     },
   ];

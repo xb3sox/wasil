@@ -264,8 +264,25 @@ async function seedSubject(label: string): Promise<Subject> {
     visitorId: `wa-thread-${tag}`,
   });
   const m1 = await seedMessage(linked.id, `Hi, I am ${name}`);
-  // Staff-only rows on the thread: never exported or counted.
+  // Replies that reached the visitor are theirs too.
   await db.insert(message).values([
+    { conversationId: linked.id, senderType: "agent", content: "AI reply" },
+    {
+      conversationId: unlinked.id,
+      senderType: "human",
+      content: "Staff reply",
+      deliveryStatus: "delivered",
+    },
+  ]);
+  // Staff-only rows on the thread: never exported or counted, nor a staff
+  // reply that never went out.
+  await db.insert(message).values([
+    {
+      conversationId: whatsapp.id,
+      senderType: "human",
+      content: "STAFF-ONLY: template that failed",
+      deliveryStatus: "failed",
+    },
     {
       conversationId: linked.id,
       senderType: "note",
@@ -374,14 +391,12 @@ async function seedSubject(label: string): Promise<Subject> {
 const FULL_COUNTS = {
   contacts: 1,
   conversations: 3,
-  messages: 3,
+  messages: 5,
   attachments: 2,
   leads: 2,
   appointments: 1,
   feedback: 1,
   whatsappOptOuts: 1,
-  toolInvocations: 1,
-  unresolvedInquiries: 1,
 };
 
 async function exportEvents(workspaceId: string) {
@@ -618,6 +633,10 @@ describe("export", () => {
     // attachment vision summaries.
     expect(JSON.stringify(file)).not.toContain("STAFF-ONLY");
     expect(file.data).not.toHaveProperty("notifications");
+    // Assistant and delivered staff replies are included.
+    expect(
+      file.data.messages!.map((m) => String(m.senderType)).sort(byText),
+    ).toEqual(["agent", "human", "visitor", "visitor", "visitor"]);
     expect(
       file.data.messages!.every((m) =>
         ["visitor", "agent", "human"].includes(String(m.senderType)),
@@ -829,9 +848,7 @@ describe("export", () => {
     ]);
     expect(file.data.contacts).toEqual([]);
     // Tool arguments and results are never exported (not attributable).
-    expect(file.data.toolInvocations).toHaveLength(1);
-    expect(file.data.toolInvocations![0]).not.toHaveProperty("outputResult");
-    expect(file.data.toolInvocations![0]).not.toHaveProperty("inputArgs");
+    expect(file.data).not.toHaveProperty("toolInvocations");
   });
 
   it("returns 404 for an unknown subject and writes no audit event", async () => {
