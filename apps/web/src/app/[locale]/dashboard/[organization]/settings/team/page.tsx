@@ -42,7 +42,10 @@ export default async function MembersPage({
       />
       <InviteMember organizationId={activeOrganization.id} />
 
-      <Tabs defaultValue="members" className="mt-4 w-full">
+      <Tabs
+        defaultValue="members"
+        className="mt-4 w-full [contain:inline-size]"
+      >
         <TabsList>
           <TabsTrigger value="members">{t("members.title")}</TabsTrigger>
           <TabsTrigger value="invitations">
