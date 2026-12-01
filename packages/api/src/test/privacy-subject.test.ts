@@ -297,6 +297,7 @@ async function seedSubject(label: string): Promise<Subject> {
     visitorId,
     csatRating: "up",
     csatAt: new Date(),
+    escalatedTo: `${email.toLowerCase()}:unsubscribed`,
   });
   const unlinked = await seedConversation(orgA, agentA, { visitorId });
   const whatsapp = await seedConversation(orgA, agentA, {
@@ -809,6 +810,10 @@ describe("export", () => {
     expect(file.data.unresolvedInquiries![0]).toMatchObject({
       sampleQuestion: `Can ${s.name} get a refund?`,
     });
+    // The handoff email and its unsubscribe state are the subject's data.
+    expect(file.data.conversations!.map((row) => row.escalatedTo)).toContain(
+      `${s.email.toLowerCase()}:unsubscribed`,
+    );
 
     const events = await privacyEvents(orgA);
     const exported = events.find((e) => e.resourceId === file.receiptId);

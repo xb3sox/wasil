@@ -950,6 +950,9 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         handlingMode: conversation.handlingMode,
         title: conversation.title,
         escalationReason: conversation.escalationReason,
+        // The visitor's handoff email; a trailing ":unsubscribed" records
+        // that they opted out of handoff emails.
+        escalatedTo: conversation.escalatedTo,
         aiSummary: conversation.aiSummary,
         csatRating: conversation.csatRating,
         csatAt: conversation.csatAt,
