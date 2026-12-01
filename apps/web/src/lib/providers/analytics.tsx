@@ -1,7 +1,7 @@
 "use client";
 
 import { useConsent } from "@c15t/nextjs";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Provider } from "@workspace/analytics-web";
 import {
@@ -25,11 +25,14 @@ export const AnalyticsProvider = ({
 }) => {
   const consented = useConsent("measurement");
   const [isStarted, setIsStarted] = useState(false);
+  /** Bumped on withdrawal; a scheduled start from an earlier grant checks it. */
+  const grant = useRef(0);
 
-  // Withdrawal must take effect in the same commit: a passive effect could run
-  // after an in-flight posthog-js import has already initialised it.
+  // Withdrawal must take effect in the same commit: a passive effect (or its
+  // cleanup) could run after an in-flight import or a scheduled start.
   useLayoutEffect(() => {
     if (!consented) {
+      grant.current += 1;
       disableMonitoring();
     }
   }, [consented]);
@@ -46,11 +49,15 @@ export const AnalyticsProvider = ({
     }
 
     let isCancelled = false;
+    const token = grant.current;
     const start = async () => {
+      if (grant.current !== token) {
+        return;
+      }
       // Monitoring initialises PostHog first, as it did when it ran eagerly;
       // analytics is enabled only once that has finished.
       await initializeMonitoring();
-      if (!isCancelled) {
+      if (!isCancelled && grant.current === token) {
         setIsStarted(true);
       }
     };
