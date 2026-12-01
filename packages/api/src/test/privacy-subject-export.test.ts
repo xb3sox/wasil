@@ -392,13 +392,6 @@ async function exportEvents(workspaceId: string) {
     .orderBy(auditEvent.sequenceNumber);
 }
 
-/** Whether a write the database may refuse went through. */
-const tryInsert = (insert: () => Promise<unknown>) =>
-  insert().then(
-    () => true,
-    () => false,
-  );
-
 /** Every id across every section of an export page. */
 function idsOf(file: Pick<ExportFile, "data">): Set<string> {
   const ids = new Set<string>();
@@ -648,6 +641,7 @@ describe("export", () => {
     const s = await seedSubject("tiny-pages");
     const actorA = { workspaceId: orgA, userId: ownerA.id };
     const lookup = { type: "contactId" as const, value: s.contactId };
+    const before = (await exportEvents(orgA)).length;
     const seen: Record<string, Set<string>> = {};
     let cursor: string | undefined;
     let counts: Record<string, number> = {};
@@ -673,6 +667,24 @@ describe("export", () => {
     }
     expect(pages).toBeGreaterThan(5);
     expect(counts).toEqual(FULL_COUNTS);
+    // One audit event per page: who, which records, first / last page.
+    const events = (await exportEvents(orgA)).slice(before);
+    expect(events).toHaveLength(pages);
+    for (const [i, event] of events.entries()) {
+      expect(event).toMatchObject({
+        actorId: ownerA.id,
+        diff: {
+          lookupType: "contactId",
+          subject: {
+            contactIds: [s.contactId],
+            conversationIds: [],
+            leadIds: [],
+          },
+          continued: i > 0,
+          complete: i === pages - 1,
+        },
+      });
+    }
     for (const [section, n] of Object.entries(counts)) {
       expect({ section, n: seen[section]?.size ?? 0 }).toEqual({ section, n });
     }
@@ -933,6 +945,64 @@ describe("one person, never a second one", () => {
     expect(picked.data.messages!.map((m) => m.content)).toEqual(["my message"]);
   });
 
+  it("a lead or appointment on the thread that names another contact stays out", async () => {
+    const [me] = await db
+      .insert(contact)
+      .values({ workspaceId: orgA, name: "Me" })
+      .returning();
+    const [other] = await db
+      .insert(contact)
+      .values({ workspaceId: orgA, name: "Other", email: "other@example.com" })
+      .returning();
+    const thread = await seedConversation(orgA, agentA, { contactId: me!.id });
+    const leads = await db
+      .insert(lead)
+      .values([
+        // Names someone else: not this thread's person.
+        {
+          workspaceId: orgA,
+          agentId: agentA,
+          visitorId: thread.visitorId,
+          conversationId: thread.id,
+          contactId: other!.id,
+          name: "Other",
+        },
+        // Names no contact: captured in this thread.
+        {
+          workspaceId: orgA,
+          agentId: agentA,
+          visitorId: thread.visitorId,
+          conversationId: thread.id,
+          name: "Unnamed",
+        },
+      ])
+      .returning();
+    const [otherAppointment] = await db
+      .insert(appointmentRequest)
+      .values({
+        workspaceId: orgA,
+        agentId: agentA,
+        conversationId: thread.id,
+        contactId: other!.id,
+        service: "other's booking",
+      })
+      .returning();
+    for (const lookup of [
+      { type: "conversationId", value: thread.id },
+      { type: "contactId", value: me!.id },
+    ]) {
+      const file = await json<ExportFile>(
+        call(ownerA, privacy(orgA, "export"), { lookup }),
+        200,
+      );
+      const ids = idsOf(file);
+      expect(ids.has(leads[0]!.id)).toBe(false);
+      expect(ids.has(leads[1]!.id)).toBe(true);
+      expect(ids.has(otherAppointment!.id)).toBe(false);
+      expect(JSON.stringify(file)).not.toContain("other@example.com");
+    }
+  });
+
   it("a shared mailbox (another visitor's handoff email) is never pulled in through the contact", async () => {
     const tag = crypto.randomUUID().slice(0, 8);
     const email = `family-${tag}-${RUN_ID}@example.com`;
@@ -1051,12 +1121,15 @@ describe("export cursor", () => {
     ).resolves.toMatchObject({ counts: FULL_COUNTS });
     // A new message in an existing conversation (scope ids unchanged).
     const late = await seedMessage(s.conversationIds[0]!, "late message");
+    const before = (await exportEvents(orgA)).length;
     await expect(
       exportSubject(actorA, lookup, {
         budgetBytes: 300,
         continueFrom: cursor,
       }),
     ).rejects.toMatchObject({ code: "privacy.export_changed" });
+    // A refused page is not audited as an export.
+    expect(await exportEvents(orgA)).toHaveLength(before);
     await db.delete(message).where(eq(message.id, late.id));
     // Same row set again, but an edit to an already delivered row.
     const second = await firstPage(s);
@@ -1142,8 +1215,7 @@ describe("tenant isolation", () => {
     const bEmail = `b-cross-${RUN_ID}@example.com`;
 
     // On main these links are not tenant-qualified in the schema yet, so a
-    // buggy writer could store them. Where the database already refuses one
-    // (a later migration), there is nothing to leak.
+    // buggy writer can store them; every one is created here for real.
     const [bLead] = await db
       .insert(lead)
       .values({
@@ -1152,40 +1224,30 @@ describe("tenant isolation", () => {
         visitorId: "b-cross",
         name: "B lead",
         email: bEmail,
-        conversationId: bConversation.id,
+        conversationId: aConversation,
       })
       .returning();
-    const leadLinked = await tryInsert(() =>
-      db
-        .update(lead)
-        .set({ conversationId: aConversation })
-        .where(eq(lead.id, bLead!.id)),
-    );
     const bFeedbackId = crypto.randomUUID();
-    await tryInsert(() =>
-      db.insert(messageFeedback).values({
-        id: bFeedbackId,
-        workspaceId: orgB,
-        agentId: agentB,
-        conversationId: aConversation,
-        messageId: aMessage.id,
-        rating: "up",
-        comment: "B feedback",
-      }),
-    );
-    await tryInsert(() => seedAttachment(orgB, agentB, aConversation));
+    await db.insert(messageFeedback).values({
+      id: bFeedbackId,
+      workspaceId: orgB,
+      agentId: agentB,
+      conversationId: aConversation,
+      messageId: aMessage.id,
+      rating: "up",
+      comment: "B feedback",
+    });
+    await seedAttachment(orgB, agentB, aConversation);
     // An A row referencing B's message: exported, without B's id.
     const aFeedbackId = crypto.randomUUID();
-    const aFeedbackLinked = await tryInsert(() =>
-      db.insert(messageFeedback).values({
-        id: aFeedbackId,
-        workspaceId: orgA,
-        agentId: agentA,
-        conversationId: aConversation,
-        messageId: bMessage.id,
-        rating: "down",
-      }),
-    );
+    await db.insert(messageFeedback).values({
+      id: aFeedbackId,
+      workspaceId: orgA,
+      agentId: agentA,
+      conversationId: aConversation,
+      messageId: bMessage.id,
+      rating: "down",
+    });
     const [bNote] = await db
       .insert(notification)
       .values({
@@ -1211,6 +1273,7 @@ describe("tenant isolation", () => {
           eq(messageAttachment.conversationId, aConversation),
         ),
       );
+    expect(bAttachments).toHaveLength(1);
 
     // A exports the thread: none of B's rows are in it.
     const aFile = await json<ExportFile>(
@@ -1229,11 +1292,9 @@ describe("tenant isolation", () => {
     for (const row of bAttachments) expect(aIds.has(row.id)).toBe(false);
     expect(JSON.stringify(aFile)).not.toContain(bMessage.id);
     expect(JSON.stringify(aFile)).not.toContain(bConversation.id);
-    if (aFeedbackLinked) {
-      expect(
-        aFile.data.feedback!.find((f) => f.id === aFeedbackId),
-      ).toMatchObject({ messageId: null });
-    }
+    expect(
+      aFile.data.feedback!.find((f) => f.id === aFeedbackId),
+    ).toMatchObject({ messageId: null });
     expect(
       aFile.data.attachments!.find((a) => a.id === foreignKeyed.id),
     ).toMatchObject({ downloadUrl: null });
@@ -1265,9 +1326,7 @@ describe("tenant isolation", () => {
     for (const id of s.conversationIds) expect(bIds.has(id)).toBe(false);
     // Not even as a reference: the lead's link into A is exported as null.
     expect(JSON.stringify(bFile)).not.toContain(aConversation);
-    expect(bFile.data.leads![0]!.conversationId).toBe(
-      leadLinked ? null : bConversation.id,
-    );
+    expect(bFile.data.leads![0]!.conversationId).toBeNull();
     expect(bFile.data.messages).toEqual([]);
     expect(bFile.data.conversations).toEqual([]);
     expect(bFile.data.feedback).toEqual([]);

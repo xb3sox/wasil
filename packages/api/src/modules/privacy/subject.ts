@@ -362,6 +362,19 @@ export async function resolveSelection(
  * The rows the picked records own, following foreign keys that point at
  * them only (see `SubjectSelection`), each one inside this workspace.
  */
+/**
+ * A record reached through its conversation belongs to that thread's
+ * person only when it names no contact or the thread's own contact: a lead
+ * or appointment that names someone else stays out.
+ */
+function sameContactAsThread(
+  workspaceId: string,
+  contactId: Column,
+  conversationId: Column,
+): SQL {
+  return sql`(${contactId} is null or ${contactId} in (select c.contact_id from conversation c where c.id = ${conversationId} and c.workspace_id = ${workspaceId}))`;
+}
+
 export async function scopeOf(
   exec: Executor,
   workspaceId: string,
@@ -408,7 +421,14 @@ export async function scopeOf(
         or(
           inIds(lead.id, selection.leadIds),
           inIds(lead.contactId, contacts),
-          inIds(lead.conversationId, [...conversations]),
+          and(
+            inIds(lead.conversationId, [...conversations]),
+            sameContactAsThread(
+              workspaceId,
+              lead.contactId,
+              lead.conversationId,
+            ),
+          ),
         ),
       ),
     );
@@ -420,7 +440,14 @@ export async function scopeOf(
         eq(appointmentRequest.workspaceId, workspaceId),
         or(
           inIds(appointmentRequest.contactId, contacts),
-          inIds(appointmentRequest.conversationId, [...conversations]),
+          and(
+            inIds(appointmentRequest.conversationId, [...conversations]),
+            sameContactAsThread(
+              workspaceId,
+              appointmentRequest.contactId,
+              appointmentRequest.conversationId,
+            ),
+          ),
         ),
       ),
     );
@@ -1129,7 +1156,8 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         senderType: message.senderType,
         content: message.content,
         deliveryStatus: message.deliveryStatus,
-        metadata: message.metadata,
+        // Not `metadata`: internal links (reply targets, directive
+        // outcomes, notices) that are not the subject's data.
         createdAt: message.createdAt,
       },
       where: messagesOf(workspaceId, conversations),
@@ -1235,12 +1263,14 @@ export async function exportSubject(
       }
       const digest = scopeDigest(scope);
       const specs = sectionSpecs(workspaceId, scope);
-      const fingerprint = await sectionsFingerprint(tx, specs);
-      if (
-        cursor &&
-        (cursor.scope !== digest || cursor.fingerprint !== fingerprint)
-      ) {
-        throw exportChanged();
+      // Only a paged export needs the fingerprint (a one-page export, the
+      // usual case, never hashes its rows).
+      let fingerprint: string | null = null;
+      if (cursor) {
+        fingerprint = await sectionsFingerprint(tx, specs);
+        if (cursor.scope !== digest || cursor.fingerprint !== fingerprint) {
+          throw exportChanged();
+        }
       }
       const counts = await countSubject(tx, workspaceId, scope);
 
@@ -1306,7 +1336,8 @@ export async function exportSubject(
               selection: picked,
               exp: Date.now() + EXPORT_CURSOR_TTL_MS,
               scope: digest,
-              fingerprint,
+              fingerprint:
+                fingerprint ?? (await sectionsFingerprint(tx, specs)),
               after,
             })
           : null;
