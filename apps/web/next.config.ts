@@ -59,11 +59,6 @@ const config: NextConfig = {
     turbopackRustReactCompiler: true,
     /** Required when `[locale]` is the root layout (Next.js 16.3 pattern) */
     globalNotFound: true,
-    /**
-     * Inline the stylesheet in <head>: on slow mobile links the separate
-     * render-blocking CSS request was the largest share of landing LCP (#94).
-     */
-    inlineCss: true,
   },
 
   /**

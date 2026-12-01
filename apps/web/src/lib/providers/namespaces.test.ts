@@ -189,6 +189,21 @@ describe("translation namespaces shipped per segment", () => {
     expect(missing(used, ROOT_NAMESPACES)).toEqual([]);
   });
 
+  it("root and marketing payloads stay free of the app-only namespaces", () => {
+    const providers = readFileSync(
+      join(SRC, "lib/providers/providers.tsx"),
+      "utf8",
+    );
+
+    expect(providers).toMatch(
+      /loadLocaleResources\(\s*locale,\s*ROOT_NAMESPACES\s*\)/,
+    );
+    expect([...ROOT_NAMESPACES, ...MARKETING_NAMESPACES]).toEqual([
+      "common",
+      "marketing",
+    ]);
+  });
+
   it("marketing pages read only the root and marketing namespaces", () => {
     const { used, files } = collectNamespaces(
       filesIn(join(APP, "(marketing)")),
