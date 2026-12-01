@@ -306,16 +306,23 @@ async function lockAttachment(
   );
 }
 
+/**
+ * Signs the PUT first (the presigned URL is valid 60 s), then `beforePut`
+ * (queues the key's cleanup), then uploads: no PUT can start later than
+ * 60 s after the cleanup entry exists, far inside its grace period.
+ */
 async function defaultUploadAttachmentToStorage(
   path: string,
   contentType: string,
   buffer: Buffer,
+  beforePut: () => Promise<void>,
 ): Promise<void> {
   const { url } = await getUploadUrl({
     path,
     contentType,
     contentLength: buffer.byteLength,
   });
+  await beforePut();
 
   const res = await fetch(url, {
     method: "PUT",
@@ -610,15 +617,29 @@ export async function uploadConversationAttachment(
   // and the queue row goes in the same transaction that stores the
   // attachment row. If this request dies anywhere in between (a crash, a
   // PUT that completes after we gave up), the worker removes the object.
-  await db.insert(storageDeletion).values({
-    workspaceId: input.workspaceId,
-    storagePath,
-    nextAttemptAt: sql`${dbClockUtc()} + interval '1 hour'`,
-  });
+  // The grace period (1 h) outlasts the presigned PUT (60 s, signed before
+  // queueing) plus its 10 s timeout, so no PUT can land after the worker
+  // has handled the key.
+  const queueCleanup = async () => {
+    await db.insert(storageDeletion).values({
+      workspaceId: input.workspaceId,
+      storagePath,
+      nextAttemptAt: sql`${dbClockUtc()} + interval '1 hour'`,
+    });
+  };
 
-  const uploadFn = deps.uploadToStorage ?? defaultUploadAttachmentToStorage;
   try {
-    await uploadFn(storagePath, validated.mimeType, input.buffer);
+    if (deps.uploadToStorage) {
+      await queueCleanup();
+      await deps.uploadToStorage(storagePath, validated.mimeType, input.buffer);
+    } else {
+      await defaultUploadAttachmentToStorage(
+        storagePath,
+        validated.mimeType,
+        input.buffer,
+        queueCleanup,
+      );
+    }
   } catch (error) {
     // Storage may have stored the object and only the answer was lost
     // (e.g. a timeout): no row will ever name it, so remove it again (best

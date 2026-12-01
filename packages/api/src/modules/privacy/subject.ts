@@ -1562,6 +1562,54 @@ async function lockPickable(
   picked: SubjectSelection | undefined,
 ): Promise<void> {
   const value = lookup.value.trim();
+  if (lookup.type === "email" || lookup.type === "phone") {
+    // Every record holding the identifier, locked: a concurrent edit of one
+    // either committed already (FOR UPDATE re-checks the match after
+    // waiting, and the candidate read below sees the new value) or waits
+    // for this erase. Conversations, then contacts, then leads.
+    const isEmail = lookup.type === "email";
+    const keys = isEmail
+      ? [normalizeSubjectEmail(value)]
+      : phoneDigitCandidates(value);
+    if (keys.length > 0) {
+      if (isEmail) {
+        await tx
+          .select({ id: conversation.id })
+          .from(conversation)
+          .where(
+            and(
+              eq(conversation.workspaceId, workspaceId),
+              anyOf(handoffEmailOf(), keys),
+            ),
+          )
+          .for("update");
+      }
+      await tx
+        .select({ id: contact.id })
+        .from(contact)
+        .where(
+          and(
+            eq(contact.workspaceId, workspaceId),
+            isEmail
+              ? anyOf(sql`lower(${contact.email})`, keys)
+              : anyOf(digitsOf(contact.phone), keys),
+          ),
+        )
+        .for("update");
+      await tx
+        .select({ id: lead.id })
+        .from(lead)
+        .where(
+          and(
+            eq(lead.workspaceId, workspaceId),
+            isEmail
+              ? anyOf(sql`lower(${lead.email})`, keys)
+              : anyOf(digitsOf(lead.phone), keys),
+          ),
+        )
+        .for("update");
+    }
+  }
   const conversationIds = [
     ...(picked?.conversationIds ?? []),
     ...(lookup.type === "conversationId" ? [value] : []),
@@ -1862,14 +1910,27 @@ async function eraseInquiryOccurrences(
   for (const row of rows) {
     if (row.resolvedSourceId) sources.push(row.resolvedSourceId);
     const [other] = (await tx.execute(sql`
-      SELECT m.content, m.conversation_id AS "conversationId"
-      FROM unresolved_inquiry ui
-      JOIN conversation c ON c.agent_id = ui.agent_id AND c.workspace_id = ui.workspace_id
-      JOIN message m ON m.conversation_id = c.id AND m.sender_type = 'visitor'
-      WHERE ui.id = ${row.id}
-        AND NOT (c.id = any(${mine}::text[]))
-        AND ${normalizedQuestionOf(sql`m.content`)} = ui.normalized_question
-      ORDER BY m.created_at DESC, m.id DESC
+      WITH asked AS MATERIALIZED (
+        SELECT m.id, m.content, m.conversation_id, m.created_at
+        FROM unresolved_inquiry ui
+        JOIN conversation c ON c.agent_id = ui.agent_id AND c.workspace_id = ui.workspace_id
+        JOIN message m ON m.conversation_id = c.id AND m.sender_type = 'visitor'
+        WHERE ui.id = ${row.id}
+          AND NOT (c.id = any(${mine}::text[]))
+          AND ${normalizedQuestionOf(sql`m.content`)} = ui.normalized_question
+      )
+      SELECT a.content, a.conversation_id AS "conversationId"
+      FROM asked a
+      -- An asker the item counts: the agent's next reply was a refusal.
+      WHERE (
+        SELECT r.is_refusal FROM message r
+        WHERE r.conversation_id = a.conversation_id
+          AND r.sender_type = 'agent'
+          AND (r.created_at, r.id) > (a.created_at, a.id)
+        ORDER BY r.created_at, r.id
+        LIMIT 1
+      ) IS TRUE
+      ORDER BY a.created_at DESC, a.id DESC
       LIMIT 1
     `)) as unknown as { content: string; conversationId: string }[];
     if (!other) {
@@ -1915,16 +1976,6 @@ async function deleteSubjectRows(
   scope: SubjectScope,
 ): Promise<string[]> {
   const sourceIds = new Set<string>();
-  for (const ids of chunks(notificationRefs(scope), DELETE_CHUNK)) {
-    await tx
-      .delete(notification)
-      .where(
-        and(
-          eq(notification.workspaceId, workspaceId),
-          inArray(notification.resourceRef, ids),
-        ),
-      );
-  }
   for (const ids of chunks(scope.conversationIds, DELETE_CHUNK)) {
     await tx
       .delete(toolInvocation)
@@ -1972,6 +2023,19 @@ async function deleteSubjectRows(
       .delete(contact)
       .where(
         and(eq(contact.workspaceId, workspaceId), inArray(contact.id, ids)),
+      );
+  }
+  // Last: a writer that held a message / job lock (e.g. a WhatsApp delivery
+  // failure) and inserted a notification has committed by now, since the
+  // conversation deletes above waited for it.
+  for (const ids of chunks(notificationRefs(scope), DELETE_CHUNK)) {
+    await tx
+      .delete(notification)
+      .where(
+        and(
+          eq(notification.workspaceId, workspaceId),
+          inArray(notification.resourceRef, ids),
+        ),
       );
   }
   return [...sourceIds].sort();

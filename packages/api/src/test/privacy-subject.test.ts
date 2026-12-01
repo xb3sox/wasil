@@ -287,6 +287,17 @@ async function seedMessage(conversationId: string, content: string) {
   return row!;
 }
 
+/** An agent reply, a second later (a refusal or an answer). */
+async function seedReply(conversationId: string, isRefusal: boolean) {
+  await db.insert(message).values({
+    conversationId,
+    senderType: "agent",
+    content: isRefusal ? "Sorry, I don't know." : "Here is the answer.",
+    isRefusal,
+    createdAt: new Date(Date.now() + 1_000),
+  });
+}
+
 async function seedAttachment(conversationId: string) {
   const id = crypto.randomUUID();
   const storagePath = `workspaces/${orgA}/conversations/${conversationId}/attachments/${id}.png`;
@@ -1729,12 +1740,17 @@ describe("erase", () => {
       .select()
       .from(unresolvedInquiry)
       .where(eq(unresolvedInquiry.id, s.inquiryId));
-    // Someone else (another thread of the same agent) asked it too.
+    // Someone else (another thread of the same agent) asked it too and got
+    // a refusal; a third visitor asked it and got an answer (not counted).
     const other = await seedConversation(orgA, agentA);
     await seedMessage(
       other.id,
       `  ${inquiry!.normalizedQuestion.toUpperCase()} `,
     );
+    await seedReply(other.id, true);
+    const answered = await seedConversation(orgA, agentA);
+    await seedMessage(answered.id, inquiry!.normalizedQuestion);
+    await seedReply(answered.id, false);
     await db
       .update(unresolvedInquiry)
       .set({ occurrenceCount: 3 })
@@ -1788,6 +1804,30 @@ describe("erase", () => {
       occurrenceCount: 2,
       lastConversationId: bob.id,
     });
+  });
+
+  it("deletes an unresolved question when the only other askers were answered", async () => {
+    const s = await seedSubject("inquiry-answered");
+    const [inquiry] = await db
+      .select()
+      .from(unresolvedInquiry)
+      .where(eq(unresolvedInquiry.id, s.inquiryId));
+    const answered = await seedConversation(orgA, agentA);
+    await seedMessage(answered.id, inquiry!.normalizedQuestion);
+    await seedReply(answered.id, false);
+    await json(
+      erase(ownerA, orgA, {
+        lookup: { type: "contactId", value: s.contactId },
+        confirmation: s.contactId,
+      }),
+      200,
+    );
+    expect(
+      await db
+        .select()
+        .from(unresolvedInquiry)
+        .where(eq(unresolvedInquiry.id, s.inquiryId)),
+    ).toEqual([]);
   });
 
   it("deletes an unresolved question only this person asked, however often", async () => {
