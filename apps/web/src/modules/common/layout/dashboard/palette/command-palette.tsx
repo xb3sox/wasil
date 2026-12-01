@@ -114,7 +114,9 @@ export const CommandPalette = ({ menu, organization }: CommandPaletteProps) => {
       <Button
         type="button"
         variant="outline"
-        aria-label={t("shell.palette.open")}
+        // The visible "Search" is the name (label-in-name); the longer
+        // description is the tooltip and the shortcut is announced.
+        title={t("shell.palette.open")}
         aria-keyshortcuts="Control+K Meta+K"
         onClick={() => toggle(true)}
         className={cn(
@@ -122,7 +124,7 @@ export const CommandPalette = ({ menu, organization }: CommandPaletteProps) => {
         )}
       >
         <Icons.Search aria-hidden className="size-4 shrink-0" />
-        <span className="hidden text-sm lg:inline">{t("search")}</span>
+        <span className="text-sm max-lg:sr-only">{t("search")}</span>
         <kbd
           aria-hidden
           dir="ltr"

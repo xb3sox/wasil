@@ -96,16 +96,12 @@
       "replay": "Replay the example"
     },
     "how": {
-      "eyebrow": "How it works",
-      "title": "From your website link to a live agent, in three steps",
-      "subtitle": "No coding. You start from your website link.",
       "stepLabel": "Step {{step}}",
       "steps": {
         "paste": {
           "title": "Paste your website link",
           "description": "Wasil reads your site's pages and builds the agent's knowledge from them. You can add PDF files as well.",
-          "field": "Your website",
-          "reading": "Reading your pages"
+          "field": "Your website"
         },
         "preview": {
           "title": "Preview it before you publish",
@@ -121,14 +117,6 @@
       }
     },
     "grounded": {
-      "eyebrow": "Answers from your sources",
-      "title": "It answers from your sources, and is designed to say when they have no answer",
-      "body": "The agent builds its answers from your website pages and the files you add, and can show the sources it drew on. When it finds nothing in your sources to back an answer, it is set up to say so instead of guessing. The customer can also tap “Talk to a person” in the chat, and the conversation goes to your team.",
-      "points": {
-        "source": "Answers can point to the sources they came from",
-        "refuse": "Designed to tell the customer when your sources don't cover a question",
-        "control": "You choose what it learns from"
-      },
       "panel": "Knowledge sources",
       "sources": {
         "site": "Website pages",
@@ -182,7 +170,6 @@
       "customerName": "Noura"
     },
     "leads": {
-      "eyebrow": "Leads and appointment requests",
       "title": "From a question in chat to a lead your team follows up",
       "body": "When a visitor leaves a phone number or email in chat, the agent can save them as a lead. When they ask for an appointment and give the service and a time that suits them, it can record an appointment request, and your team decides whether to confirm it.",
       "mockLabel": "Example lead and appointment request captured from chat",
@@ -197,13 +184,16 @@
         "title": "Appointment request",
         "when": "Tomorrow, 5:30 pm",
         "service": "Dental check-up"
+      },
+      "chat": {
+        "q": "Do you do teeth whitening? I'd also like a check-up tomorrow evening. I'm Khalid, ⁦+966 5• ••• 1234⁩.",
+        "a": "Thanks, Khalid. I've passed your details and a check-up request for tomorrow at 5:30 pm to the clinic team. They'll contact you to confirm."
       }
     },
     "channels": {
-      "eyebrow": "Channels and control",
       "title": "Live on your website today",
       "available": "Available now",
-      "soon": "Not launched yet",
+      "soon": "Coming soon",
       "website": {
         "title": "Website chat",
         "body": "One script tag on a site where you can add scripts, once its domain is on the agent's allowed list. It supports Arabic, right-to-left layout and dark mode."
@@ -211,15 +201,6 @@
       "whatsapp": {
         "title": "WhatsApp",
         "body": "WhatsApp hasn't launched yet. Today the agent runs on your website."
-      },
-      "publish": {
-        "title": "You decide when it goes live",
-        "body": "Preview the agent before you publish it, and update its sources as your content changes."
-      },
-      "data": {
-        "title": "Your data",
-        "body": "Questions about your data? Read our privacy policy or contact us.",
-        "link": "Read the privacy policy"
       }
     },
     "pricing": {
@@ -229,7 +210,6 @@
       "cta": "Ask us about plans"
     },
     "faq": {
-      "eyebrow": "Questions",
       "title": "Before you start",
       "more": "Didn't find your answer?",
       "moreLink": "Contact us",
@@ -278,6 +258,120 @@
       "tagline": "Answers from your own content, with your team a click away.",
       "product": "Product",
       "account": "Account"
+    },
+    "proof": {
+      "label": "What Wasil does today",
+      "items": {
+        "rtl": {
+          "title": "Arabic first, right to left",
+          "body": "The dashboard and the chat widget are built right to left, in Arabic and English."
+        },
+        "sources": {
+          "title": "Answers can show their source",
+          "body": "An answer can point to the page or file it came from."
+        },
+        "unsure": {
+          "title": "Says when it can't verify",
+          "body": "When your sources don't cover a question, it says so and offers your team."
+        },
+        "install": {
+          "title": "One line to install",
+          "body": "Add one script tag to your site once its domain is on the agent's allowed list."
+        }
+      }
+    },
+    "trained": {
+      "title": "It learns from your site and files. Its answers can show their source.",
+      "body": "Paste your website link and add PDF files, then preview the agent before anyone else sees it. When your sources don't cover a question, it is set up to say so instead of guessing.",
+      "previewLabel": "Example preview: an answer with its source, and a question the sources don't cover",
+      "unsureQ": "Do you deliver to Bahrain?"
+    },
+    "features": {
+      "title": "Everything around the conversation. Built for the team that answers it.",
+      "analytics": {
+        "conversations": "Conversations",
+        "handoffs": "Handed to your team"
+      },
+      "items": {
+        "analytics": {
+          "lead": "Analytics",
+          "rest": "shows conversations and handoffs per day, and how customers rate the answers."
+        },
+        "notify": {
+          "lead": "Notifications",
+          "rest": "tell your team about handoffs, new leads and appointment requests."
+        },
+        "replies": {
+          "lead": "Saved replies",
+          "rest": "go into a reply when you type a slash."
+        },
+        "labels": {
+          "lead": "Labels",
+          "rest": "sort conversations by topic and filter the inbox."
+        },
+        "prechat": {
+          "lead": "A pre-chat form",
+          "rest": "asks visitors for their details before the first message."
+        },
+        "hosted": {
+          "lead": "A hosted chat page",
+          "rest": "gives your agent a link you can share anywhere."
+        },
+        "export": {
+          "lead": "Export",
+          "rest": "your conversations as CSV or JSON."
+        }
+      },
+      "notify": {
+        "handoff": "Noura asked for a person",
+        "lead": "New lead: Khalid A.",
+        "appointment": "Appointment request: tomorrow, 5:30 pm"
+      },
+      "replies": {
+        "delivery": "Delivery times",
+        "returns": "Returns and exchanges",
+        "hours": "Opening hours",
+        "query": "deliv"
+      },
+      "labels": {
+        "delivery": "Delivery",
+        "returns": "Returns",
+        "vip": "Repeat customer"
+      },
+      "prechat": {
+        "start": "Start chat"
+      },
+      "hosted": {
+        "greeting": "Hi! Ask me about delivery, returns or sizes.",
+        "prompts": {
+          "delivery": "Delivery times",
+          "returns": "Returning an item"
+        }
+      }
+    },
+    "security": {
+      "title": "Each business's data stays its own, and you decide what the agent sees.",
+      "body": "What Wasil does today to keep your workspace and your customers' conversations in your hands.",
+      "items": {
+        "isolation": {
+          "title": "Separate workspaces",
+          "body": "Conversations, sources and leads are visible only to members of their own workspace."
+        },
+        "domains": {
+          "title": "Only on your sites",
+          "body": "The chat widget answers only on domains you add to the agent's allowed list."
+        },
+        "sources": {
+          "title": "Sources you control",
+          "body": "Add or remove the pages and files the agent learns from at any time."
+        },
+        "abuse": {
+          "title": "Limits on the public chat",
+          "body": "Repeated requests to the public chat are rate-limited, to curb abuse."
+        }
+      },
+      "note": "We don't show compliance badges we haven't earned. Questions about your data or the Saudi PDPL? Contact us, or",
+      "link": "read the privacy policy"
     }
   }
 }

@@ -1,5 +1,8 @@
 import {
   ArrowRight,
+  Gauge,
+  Languages,
+  Link2,
   Inbox,
   Mail,
   Phone,
@@ -117,6 +120,9 @@ import { Icons as GlobalIcons } from "@workspace/ui/assets";
 export const Icons = {
   ...GlobalIcons,
   Bell,
+  Gauge,
+  Languages,
+  Link2,
   Tag,
   Keyboard,
   Pencil,

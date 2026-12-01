@@ -32,49 +32,64 @@ export const Deferred = ({ className, ...props }: ComponentProps<"div">) => (
   />
 );
 
+/**
+ * A landing h2 in the display face. Two-tone by default: the lead clause in
+ * ink, the continuation in the brand highlight. No eyebrow above it.
+ */
+export const SectionTitle = ({
+  id,
+  text,
+  size = "lg",
+  tone = true,
+  className,
+}: {
+  id: string;
+  text: string;
+  size?: "md" | "lg" | "xl";
+  tone?: boolean;
+  className?: string;
+}) => (
+  <h2
+    id={id}
+    className={cn(
+      "font-heading font-semibold tracking-[-0.02em] text-balance",
+      size === "md" && "text-2xl leading-tight sm:text-3xl rtl:leading-snug",
+      size === "lg" &&
+        "text-3xl leading-[1.1] sm:text-4xl lg:text-[2.75rem] rtl:leading-[1.3]",
+      size === "xl" &&
+        "text-4xl leading-[1.05] sm:text-5xl lg:text-6xl rtl:leading-[1.25]",
+      className,
+    )}
+  >
+    {tone ? <TwoTone text={text} /> : text}
+  </h2>
+);
+
+/**
+ * A colour stage (themes/brand.css): a saturated panel with the lattice and
+ * grain, only ever behind a product scene. Cards on it keep `bg-card`.
+ */
+export const Stage = ({
+  tone = "indigo",
+  className,
+  ...props
+}: ComponentProps<"div"> & { tone?: "indigo" | "saffron" }) => (
+  <div
+    {...props}
+    className={cn(
+      "stage overflow-hidden rounded-2xl",
+      tone === "saffron" && "stage-saffron",
+      className,
+    )}
+  />
+);
+
+/** Small label above a heading. Not used on the landing (#271). */
 export const Eyebrow = ({ className, ...props }: ComponentProps<"p">) => (
   <p
     {...props}
     className={cn("text-primary text-sm font-semibold", className)}
   />
-);
-
-/** Eyebrow, h2 and an optional lead paragraph for one landing section. */
-export const SectionIntro = ({
-  id,
-  eyebrow,
-  title,
-  body,
-  className,
-  align = "start",
-}: {
-  id: string;
-  eyebrow: string;
-  title: string;
-  body?: string;
-  className?: string;
-  align?: "start" | "center";
-}) => (
-  <div
-    className={cn(
-      "flex max-w-2xl flex-col gap-3",
-      align === "center" && "mx-auto items-center text-center",
-      className,
-    )}
-  >
-    <Eyebrow>{eyebrow}</Eyebrow>
-    <h2
-      id={id}
-      className="font-heading text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-4xl rtl:leading-snug"
-    >
-      {title}
-    </h2>
-    {body ? (
-      <p className="text-muted-foreground text-base text-pretty sm:text-lg">
-        {body}
-      </p>
-    ) : null}
-  </div>
 );
 
 /**
@@ -145,22 +160,6 @@ export const ExampleTag = ({
     <Icons.Info aria-hidden className="size-3.5 shrink-0" />
     {children}
   </span>
-);
-
-export const CheckList = ({ items }: { items: string[] }) => (
-  <ul className="flex flex-col gap-3">
-    {items.map((item) => (
-      <li key={item} className="flex items-start gap-3 text-base">
-        <span
-          aria-hidden
-          className="bg-ai text-ai-foreground mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full rtl:mt-1"
-        >
-          <Icons.Check className="size-3.5" />
-        </span>
-        <span>{item}</span>
-      </li>
-    ))}
-  </ul>
 );
 
 /**

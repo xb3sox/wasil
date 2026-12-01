@@ -194,9 +194,7 @@ test("command palette closes on Escape and returns focus to the search button", 
 }) => {
   await withWorkspace(page, async ({ routes }) => {
     await gotoWorkspace(page, routes.index);
-    const button = page.getByRole("button", {
-      name: /^Search pages and agents/,
-    });
+    const button = page.getByRole("button", { name: "Search", exact: true });
     await button.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Search" });

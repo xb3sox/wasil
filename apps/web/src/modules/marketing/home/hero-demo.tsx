@@ -8,7 +8,8 @@ import { SourceChip, Words } from "./primitives";
 import type { CSSProperties, ReactNode } from "react";
 
 /**
- * The hero's live chat (#271, section 1): a store's website agent answers
+ * The hero's live chat (#271, section 1), on the indigo stage (CSS only,
+ * no image on the LCP path): a store's website agent answers
  * from a source, says when it cannot verify something, and hands over to the
  * team. It is server-rendered in its final state, so it paints as a static
  * card (the poster); after load the CSS timeline replays it once: message
@@ -87,8 +88,8 @@ export const HeroDemo = async () => {
       <ChatStage
         trigger="load"
         replayLabel={t("landing.demo.replay")}
-        replayClassName="bottom-1.5 end-1.5 sm:bottom-2.5 sm:end-3"
-        className="rounded-3xl bg-[color-mix(in_oklab,var(--primary)_10%,var(--background))] p-3 pb-12 sm:p-6 sm:pb-14"
+        replayClassName="bottom-1.5 end-1.5 text-(--stage-indigo-ink) hover:bg-white/12 hover:text-(--stage-indigo-ink) focus-visible:outline-(--stage-indigo-ink) sm:bottom-3 sm:end-3"
+        className="stage rounded-2xl p-4 pb-14 sm:p-8 sm:pb-16 lg:p-10 lg:pb-16"
       >
         <div
           role="group"

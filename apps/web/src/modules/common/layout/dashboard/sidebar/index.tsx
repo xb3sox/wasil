@@ -17,6 +17,7 @@ import { SidebarMenu } from "@workspace/ui-web/sidebar";
 import { SidebarContent, SidebarHeader } from "@workspace/ui-web/sidebar";
 import { Sidebar } from "@workspace/ui-web/sidebar";
 
+import { appConfig } from "~/config/app";
 import { pathsConfig } from "~/config/paths";
 import { TurboLink } from "~/modules/common/turbo-link";
 import {
@@ -206,19 +207,17 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
 );
 
 /** The mark and wordmark, linking to the site; the wordmark hides when collapsed. */
-export const SidebarLogo = () => {
-  const { t } = useTranslation("common");
-  return (
-    <TurboLink
-      href={pathsConfig.index}
-      aria-label={t("home")}
-      className="focus-visible:outline-ring flex h-12 items-center gap-2.5 rounded-md px-2 outline-none group-data-[collapsible=icon]:px-0 focus-visible:outline-2"
-    >
-      <Icons.Logo aria-hidden className="text-primary size-8 shrink-0" />
-      <Icons.LogoText
-        aria-hidden
-        className="text-foreground h-4 group-data-[collapsible=icon]:hidden"
-      />
-    </TurboLink>
-  );
-};
+export const SidebarLogo = () => (
+  <TurboLink
+    href={pathsConfig.index}
+    className="focus-visible:outline-ring flex h-12 items-center gap-2.5 rounded-md px-2 outline-none group-data-[collapsible=icon]:px-0 focus-visible:outline-2 focus-visible:outline-solid"
+  >
+    {/* The name comes from text, not aria-label (label-in-name). */}
+    <span className="sr-only">{appConfig.name}</span>
+    <Icons.Logo aria-hidden className="text-primary size-8 shrink-0" />
+    <Icons.LogoText
+      aria-hidden
+      className="text-foreground h-4 group-data-[collapsible=icon]:hidden"
+    />
+  </TurboLink>
+);

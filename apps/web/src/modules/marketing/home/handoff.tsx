@@ -28,13 +28,13 @@ export const Handoff = async () => {
     <section
       id="inbox"
       aria-labelledby="inbox-title"
-      className="night dark scroll-mt-20 py-16 sm:py-24"
+      className="night dark scroll-mt-20 py-20 sm:py-28"
     >
       <Container className="flex flex-col gap-12">
-        <div className="flex max-w-3xl flex-col gap-4">
+        <div className="reveal flex max-w-3xl flex-col gap-4">
           <h2
             id="inbox-title"
-            className="font-heading text-3xl leading-tight font-semibold tracking-[-0.02em] text-balance sm:text-4xl lg:text-5xl rtl:leading-snug"
+            className="font-heading text-3xl leading-[1.1] font-semibold tracking-[-0.02em] text-balance sm:text-4xl lg:text-5xl rtl:leading-[1.3]"
           >
             <TwoTone text={t("landing.inbox.title")} />
           </h2>

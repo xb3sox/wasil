@@ -65,17 +65,14 @@ export function ThreadLabels({
         <LabelChip key={label.id} name={label.name} color={label.color} />
       ))}
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="xs"
-              aria-label={t("inbox.labels.edit")}
-            />
-          }
-        >
+        <PopoverTrigger render={<Button variant="ghost" size="xs" />}>
           <Icons.Tag aria-hidden />
+          {/* Visible text first, then the action (label-in-name). */}
           {conversation.labels.length === 0 ? t("inbox.labels.none") : null}
+          <span className="sr-only">
+            {conversation.labels.length === 0 ? ", " : null}
+            {t("inbox.labels.edit")}
+          </span>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-64 gap-3 p-3">
           <PopoverTitle>{t("inbox.labels.pickerTitle")}</PopoverTitle>

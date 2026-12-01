@@ -24,17 +24,21 @@ html:not(:lang(ar)) {
     ui-sans-serif, system-ui, sans-serif;
 }
 
-/* Landing motion (#271). One easing (ease-wasil), one rise distance, opacity
-   and transform (plus a light blur) only. Everything is server-rendered in
-   its final state; motion is opt-in:
+/* Landing motion (#271). One easing (--ease-wasil) and one rise distance
+   (--rise, themes/brand.css) for every entrance. Everything is
+   server-rendered in its final state; motion is opt-in and plays once:
    - Headline words rise on load (transform + blur only, never opacity, so
      the LCP text is painted on the first frame).
-   - Chat scenes play a CSS timeline only once their stage has `data-live`
-     (set after load by a tiny client island, or when scrolled into view).
-     Each step sets --at; typed answers stagger per word (--i). Never per
-     letter: Arabic letters join.
-   Reduced motion: none of this runs, the final state stays. */
-@media (prefers-reduced-motion: no-preference) {
+   - Scenes (chat, bento mini UIs) play a CSS timeline only once their stage
+     has `data-live` (set after load by a tiny client island, or when
+     scrolled into view). Each step sets --at; typed answers stagger per
+     word (--i). Never per letter: Arabic letters join.
+   - Section blocks marked `.reveal` rise in from the inline start as they
+     scroll into view (`--dir` flips it: from the right in RTL), only where
+     scroll-driven animations exist.
+   Reduced motion, print, or no support: none of this runs, the final state
+   stays. Nothing loops. */
+@media screen and (prefers-reduced-motion: no-preference) {
   .word-rise > span {
     display: inline-block;
     animation: word-rise 720ms var(--ease-wasil)
@@ -63,11 +67,29 @@ html:not(:lang(ar)) {
   [data-live] [data-thinking] > span:nth-child(3) {
     animation-delay: calc(var(--at, 0ms) + 0.26s);
   }
+
+  /* Bars grow from their baseline; meters fill from the inline start. */
+  [data-live] [data-grow] {
+    transform-origin: 50% 100%;
+    animation: grow-y 640ms var(--ease-wasil) var(--at, 0ms) both;
+  }
+  [data-live] [data-fill] {
+    transform-origin: calc(50% - var(--dir) * 50%) 50%;
+    animation: grow-x 900ms var(--ease-wasil) var(--at, 0ms) both;
+  }
+
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: reveal var(--ease-wasil) both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+  }
 }
 
 @keyframes word-rise {
   from {
-    transform: translateY(0.3em);
+    transform: translateY(var(--rise));
     filter: blur(4px);
   }
   to {
@@ -79,10 +101,39 @@ html:not(:lang(ar)) {
 @keyframes chat-pop {
   from {
     opacity: 0;
-    transform: translateY(0.75rem) scale(0.97);
+    transform: translateY(var(--rise)) scale(0.97);
   }
   to {
     opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    translate: calc(var(--dir) * -1 * var(--rise)) var(--rise);
+  }
+  to {
+    opacity: 1;
+    translate: none;
+  }
+}
+
+@keyframes grow-y {
+  from {
+    transform: scaleY(0.08);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
     transform: none;
   }
 }

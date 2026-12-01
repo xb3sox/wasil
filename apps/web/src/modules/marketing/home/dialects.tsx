@@ -10,12 +10,13 @@ import { getTranslation } from "~/lib/i18n";
 
 import { ChatStage } from "./chat-stage";
 import { Agent, at, Customer } from "./hero-demo";
-import { Container, SourceChip } from "./primitives";
+import { Container, SectionTitle, SourceChip } from "./primitives";
 
 const DIALECTS = ["gulf", "levant", "egypt", "msa"] as const;
 
 /**
- * Dialect tabs (#271, section 3): the same customer question typed in four
+ * Dialect tabs (#271, section 3), the chat on a saffron stage: the same
+ * customer question typed in four
  * dialects, and the one answer the agent gives from the same source. The
  * questions vary; the answer does not (the agent answers in clear Arabic, it
  * does not imitate the dialect). Each panel replays its small chat when it
@@ -30,16 +31,11 @@ export const Dialects = async () => {
     <section
       id="arabic"
       aria-labelledby="arabic-title"
-      className="bg-muted/40 scroll-mt-20 border-y py-16 sm:py-24"
+      className="bg-muted/40 scroll-mt-20 border-y py-20 sm:py-28"
     >
       <Container className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-16">
-        <div className="flex max-w-xl flex-col gap-4 lg:sticky lg:top-28">
-          <h2
-            id="arabic-title"
-            className="font-heading text-3xl leading-tight font-semibold tracking-[-0.02em] text-balance sm:text-4xl rtl:leading-snug"
-          >
-            {t("landing.dialects.title")}
-          </h2>
+        <div className="reveal flex max-w-xl flex-col gap-5 lg:sticky lg:top-28">
+          <SectionTitle id="arabic-title" text={t("landing.dialects.title")} />
           <p className="text-muted-foreground text-base text-pretty sm:text-lg">
             {t("landing.dialects.body")}
           </p>
@@ -59,13 +55,16 @@ export const Dialects = async () => {
           </TabsList>
           {DIALECTS.map((id) => (
             <TabsContent key={id} value={id}>
-              <ChatStage trigger="view">
+              <ChatStage
+                trigger="view"
+                className="stage stage-saffron rounded-2xl p-3 sm:p-8"
+              >
                 <div
                   role="group"
                   aria-label={t("landing.dialects.panelLabel", {
                     dialect: t(`landing.dialects.names.${id}`),
                   })}
-                  className="bg-card rounded-2xl border p-4 sm:p-6"
+                  className="bg-card text-card-foreground rounded-xl p-4 shadow-lg sm:p-6"
                 >
                   <ol className="flex flex-col gap-3">
                     <Customer

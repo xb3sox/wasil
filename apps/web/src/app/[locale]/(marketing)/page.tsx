@@ -6,19 +6,19 @@ import { getLocale, getTranslation } from "~/lib/i18n";
 import { buildLandingJsonLd } from "~/lib/json-ld";
 import { getMetadata, seoOptions } from "~/lib/metadata";
 import { toAbsoluteUrl } from "~/lib/seo";
+import { Bento } from "~/modules/marketing/home/bento";
+import { Channels } from "~/modules/marketing/home/channels";
 import { FinalCta, PricingNote } from "~/modules/marketing/home/closing";
 import { Dialects } from "~/modules/marketing/home/dialects";
 import { Faq } from "~/modules/marketing/home/faq";
 import { FAQ_ITEMS } from "~/modules/marketing/home/faq-items";
 import { Handoff } from "~/modules/marketing/home/handoff";
 import { Hero } from "~/modules/marketing/home/hero";
-import { HowItWorks } from "~/modules/marketing/home/how-it-works";
+import { Leads } from "~/modules/marketing/home/leads";
 import { Deferred } from "~/modules/marketing/home/primitives";
-import {
-  Channels,
-  Grounded,
-  LeadsAndAppointments,
-} from "~/modules/marketing/home/proof";
+import { ProofStrip } from "~/modules/marketing/home/proof-strip";
+import { Security } from "~/modules/marketing/home/security";
+import { Trained } from "~/modules/marketing/home/trained";
 
 export const generateMetadata = getMetadata({
   title: "marketing:landing.meta.title",
@@ -60,38 +60,51 @@ const JsonLd = async () => {
   );
 };
 
+/**
+ * The landing (#271): hero, proof strip, dialects, trained on your content
+ * (the "how it works" target), handoff (night band), leads, bento, channels,
+ * security (night band), pricing note, FAQ, final call to action.
+ *
+ * Every block below the hero is `Deferred`. Its placeholder heights (phone,
+ * then desktop) are close to the real ones: hash links scroll by them before
+ * the blocks render.
+ */
 export default function HomePage() {
   return (
     <>
       <JsonLd />
       <Hero />
-      <Deferred>
-        <HowItWorks />
+      <Deferred className="[contain-intrinsic-size:auto_36rem] sm:[contain-intrinsic-size:auto_19rem] lg:[contain-intrinsic-size:auto_12rem]">
+        <ProofStrip />
       </Deferred>
-      <Deferred>
-        <Grounded />
-      </Deferred>
-      {/* Placeholder heights close to the real ones (phone, then desktop):
-          hash links scroll by them before the sections render. */}
-      <Deferred className="[contain-intrinsic-size:auto_41rem] lg:[contain-intrinsic-size:auto_31rem]">
+      <Deferred className="[contain-intrinsic-size:auto_44rem] sm:[contain-intrinsic-size:auto_45rem] lg:[contain-intrinsic-size:auto_36rem]">
         <Dialects />
       </Deferred>
-      <Deferred className="[contain-intrinsic-size:auto_82rem] lg:[contain-intrinsic-size:auto_52rem]">
+      <Deferred className="[contain-intrinsic-size:auto_106rem] sm:[contain-intrinsic-size:auto_109rem] lg:[contain-intrinsic-size:auto_78rem]">
+        <Trained />
+      </Deferred>
+      <Deferred className="[contain-intrinsic-size:auto_80rem] sm:[contain-intrinsic-size:auto_67rem] lg:[contain-intrinsic-size:auto_54rem]">
         <Handoff />
       </Deferred>
-      <Deferred>
-        <LeadsAndAppointments />
+      <Deferred className="[contain-intrinsic-size:auto_66rem] sm:[contain-intrinsic-size:auto_60rem] lg:[contain-intrinsic-size:auto_42rem]">
+        <Leads />
       </Deferred>
-      <Deferred>
+      <Deferred className="[contain-intrinsic-size:auto_150rem] sm:[contain-intrinsic-size:auto_110rem] lg:[contain-intrinsic-size:auto_87rem]">
+        <Bento />
+      </Deferred>
+      <Deferred className="[contain-intrinsic-size:auto_60rem] sm:[contain-intrinsic-size:auto_66rem] lg:[contain-intrinsic-size:auto_44rem]">
         <Channels />
       </Deferred>
-      <Deferred>
+      <Deferred className="[contain-intrinsic-size:auto_78rem] sm:[contain-intrinsic-size:auto_58rem] lg:[contain-intrinsic-size:auto_46rem]">
+        <Security />
+      </Deferred>
+      <Deferred className="[contain-intrinsic-size:auto_18rem] sm:[contain-intrinsic-size:auto_16rem] lg:[contain-intrinsic-size:auto_12.5rem]">
         <PricingNote />
       </Deferred>
-      <Deferred>
+      <Deferred className="[contain-intrinsic-size:auto_52rem] sm:[contain-intrinsic-size:auto_57rem] lg:[contain-intrinsic-size:auto_50rem]">
         <Faq />
       </Deferred>
-      <Deferred>
+      <Deferred className="[contain-intrinsic-size:auto_39rem] sm:[contain-intrinsic-size:auto_43rem] lg:[contain-intrinsic-size:auto_43rem]">
         <FinalCta />
       </Deferred>
     </>
