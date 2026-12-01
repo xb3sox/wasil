@@ -23,6 +23,60 @@ export function isValidDomain(domain: string): boolean {
 }
 
 /**
+ * The host to allow for the website the agent read (exactly that host:
+ * `www.` and other subdomains are separate entries), or null when it can't
+ * be allowed as is.
+ */
+export function siteDomain(site: string | null | undefined): string | null {
+  if (!site) return null;
+  const domain = normalizeDomainInput(site);
+  return isValidDomain(domain) ? domain : null;
+}
+
+/**
+ * Whether an entry of the allowlist already lets this host embed the widget.
+ * Mirrors the widget's origin check: a port is part of the host, so
+ * `example.com` does not cover `example.com:8443`.
+ */
+export function isDomainAllowed(
+  allowed: readonly string[],
+  domain: string,
+): boolean {
+  return allowed.some((entry) => {
+    const pattern = entry.trim().toLowerCase();
+    if (pattern.startsWith("*.")) {
+      const suffix = pattern.slice(2);
+      return (
+        suffix !== "" && (domain === suffix || domain.endsWith(`.${suffix}`))
+      );
+    }
+    return pattern === domain;
+  });
+}
+
+/**
+ * The go-live step's "allowed" state. The host this page saved counts until a
+ * list loaded after the save says otherwise (so a failed reload still shows
+ * it, and a teammate removing it later shows the button again).
+ */
+export function isSiteDomainAllowed({
+  domain,
+  saved,
+  allowed,
+  allowedAt,
+}: {
+  domain: string;
+  /** The host this page saved and when (ms). */
+  saved: { domain: string; at: number } | null;
+  allowed: readonly string[] | undefined;
+  /** When `allowed` was loaded (ms; 0 when never). */
+  allowedAt: number;
+}): boolean {
+  if (saved?.domain === domain && allowedAt < saved.at) return true;
+  return !!allowed && isDomainAllowed(allowed, domain);
+}
+
+/**
  * The tag widget.js reads: `data-agent-id` on its own script element.
  * `defer` (not `async`) because the widget appends to document.body on load.
  */

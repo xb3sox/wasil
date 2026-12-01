@@ -242,6 +242,26 @@ export function matchesHostPattern(hostname: string, pattern: string): boolean {
   return normalizedHost === normalizedPattern;
 }
 
+/** getaddrinfo/resolver codes meaning "this name has no address". */
+const HOST_NOT_FOUND_CODES = new Set([
+  "ENOTFOUND",
+  "ENODATA",
+  "EAI_NONAME",
+  "EAI_NODATA",
+]);
+
+/**
+ * Whether a DNS lookup failed because the name does not exist (not because
+ * the resolver is unavailable). Callers decide what that means for them.
+ */
+export function isHostNotFoundError(error: unknown): boolean {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? error.code
+      : undefined;
+  return typeof code === "string" && HOST_NOT_FOUND_CODES.has(code);
+}
+
 async function defaultResolveDns(hostname: string): Promise<LookupAddress[]> {
   return dnsLookup(hostname, { all: true });
 }

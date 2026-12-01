@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ApiError, classifyApiError } from "./api-error";
+import { ApiError, apiErrorFromChatError, classifyApiError } from "./api-error";
 import {
   buildFlowSearch,
   canonicalSeedUrl,
@@ -290,6 +290,7 @@ describe("classifyApiError", () => {
     ["billing.agent_quota_exceeded", "agentQuota"],
     ["knowledge.source_limit_reached", "sourceLimit"],
     ["billing.storage_quota_exceeded", "storageQuota"],
+    ["abuse.spend_cap_exceeded", "spendCap"],
     ["something.else", "server"],
   ])("maps %s", (code, kind) => {
     expect(
@@ -301,5 +302,21 @@ describe("classifyApiError", () => {
     expect(
       classifyApiError(new TypeError("fetch failed"), { emailVerified: true }),
     ).toBe("network");
+  });
+
+  it("reads the API refusal the chat transport carries in its message", () => {
+    const refused = apiErrorFromChatError(
+      new Error(
+        JSON.stringify({
+          code: "abuse.spend_cap_exceeded",
+          message: "Monthly AI spend cap reached for this workspace.",
+          status: 429,
+        }),
+      ),
+    );
+    expect(refused).toBeInstanceOf(ApiError);
+    expect(classifyApiError(refused, { emailVerified: true })).toBe("spendCap");
+    expect(apiErrorFromChatError(new Error("Failed to fetch"))).toBeNull();
+    expect(apiErrorFromChatError(new Error('{"text":"hi"}'))).toBeNull();
   });
 });

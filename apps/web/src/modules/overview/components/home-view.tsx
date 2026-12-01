@@ -1,8 +1,11 @@
+import { cookies } from "next/headers";
+
 import { Button } from "@workspace/ui-web/button";
 import { Card, CardContent, CardHeader } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
 
 import { pathsConfig } from "~/config/paths";
+import { getSession } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
@@ -15,6 +18,7 @@ import {
   summarizeSeries,
 } from "../lib/format";
 import { setupComplete, setupSteps } from "../lib/setup";
+import { isSetupHidden, setupHiddenCookie } from "../lib/setup-visibility";
 import { ConversationsChart } from "./conversations-chart-lazy";
 import {
   loadOverview,
@@ -23,6 +27,7 @@ import {
   OverviewError,
   PeriodSwitch,
 } from "./overview-parts";
+import { SetupHideButton, SetupVisibility } from "./setup-visibility";
 
 import type { OverviewPeriod } from "../lib/format";
 import type { SetupStep } from "../lib/setup";
@@ -45,9 +50,11 @@ export async function HomeView({
   organizationId: string;
   period: OverviewPeriod;
 }) {
-  const [{ t, i18n }, overview] = await Promise.all([
+  const [{ t, i18n }, overview, session, cookieStore] = await Promise.all([
     getTranslation({ ns: "dashboard" }),
     loadOverview(organizationId, period),
+    getSession(),
+    cookies(),
   ]);
   const locale = i18n.language;
   const paths = pathsConfig.dashboard.organization(slug);
@@ -65,6 +72,10 @@ export async function HomeView({
 
   const steps = setupSteps(overview.setup);
   const hasAgent = overview.setup.agentCount > 0;
+  const setupCookie = setupHiddenCookie(
+    session?.user.id ?? "anonymous",
+    organizationId,
+  );
 
   return (
     <div className="flex w-full flex-col gap-6">
@@ -87,13 +98,24 @@ export async function HomeView({
       </div>
 
       {!setupComplete(steps) && (
-        <SetupCard
-          t={t}
-          steps={steps}
-          setup={overview.setup}
-          paths={paths}
-          locale={locale}
-        />
+        <SetupVisibility
+          defaultHidden={isSetupHidden(cookieStore.get(setupCookie)?.value)}
+          cookieName={setupCookie}
+          title={t("home.setup.title")}
+          progress={t("home.setup.progress", {
+            done: formatCount(steps.filter((step) => step.done).length, locale),
+            total: formatCount(steps.length, locale),
+          })}
+          showLabel={t("home.setup.show")}
+        >
+          <SetupCard
+            t={t}
+            steps={steps}
+            setup={overview.setup}
+            paths={paths}
+            locale={locale}
+          />
+        </SetupVisibility>
       )}
 
       {hasAgent && (
@@ -235,14 +257,20 @@ function SetupCard({
   return (
     <Card data-testid="home-setup">
       <CardHeader className="gap-1 space-y-0">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">{t("home.setup.title")}</h2>
-          <p className="text-muted-foreground text-sm tabular-nums">
-            {t("home.setup.progress", {
-              done: formatCount(done, locale),
-              total: formatCount(steps.length, locale),
-            })}
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="text-muted-foreground text-sm tabular-nums">
+              {t("home.setup.progress", {
+                done: formatCount(done, locale),
+                total: formatCount(steps.length, locale),
+              })}
+            </p>
+            <SetupHideButton
+              label={t("home.setup.hide")}
+              description={t("home.setup.hideLabel")}
+            />
+          </div>
         </div>
         <p className="text-muted-foreground text-sm">
           {t("home.setup.description")}

@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   buildEmbedSnippet,
   buildHostedChatUrl,
+  isDomainAllowed,
+  isSiteDomainAllowed,
   isValidDomain,
   normalizeDomainInput,
+  siteDomain,
 } from "./deploy";
 
 describe("deploy helpers", () => {
@@ -47,5 +50,70 @@ describe("deploy helpers", () => {
     for (const bad of ["", "com", "exa mple.com", "*.", "http://x.com"]) {
       expect(isValidDomain(bad)).toBe(false);
     }
+  });
+
+  it("takes the website's own host as the domain to allow", () => {
+    expect(siteDomain("https://acme.example/")).toBe("acme.example");
+    expect(siteDomain("https://www.Acme.example/about?x=1")).toBe(
+      "www.acme.example",
+    );
+    expect(siteDomain("http://shop.example.com:8080/")).toBe(
+      "shop.example.com:8080",
+    );
+    // Arabic domain names are allowed in the form browsers send (punycode).
+    expect(siteDomain("https://مثال.السعودية/")).toBe(
+      "xn--mgbh0fb.xn--mgberp4a5d4ar",
+    );
+    expect(siteDomain(null)).toBeNull();
+    expect(siteDomain("https://localhost/")).toBe("localhost");
+    expect(siteDomain("not a site")).toBeNull();
+  });
+
+  it("knows when the allowlist already covers the host", () => {
+    expect(isDomainAllowed(["acme.example"], "acme.example")).toBe(true);
+    expect(isDomainAllowed(["*.acme.example"], "www.acme.example")).toBe(true);
+    expect(isDomainAllowed(["*.acme.example"], "acme.example")).toBe(true);
+    expect(isDomainAllowed(["acme.example"], "acme.example:8443")).toBe(false);
+    expect(isDomainAllowed(["*.acme.example"], "www.acme.example:8443")).toBe(
+      false,
+    );
+    expect(isDomainAllowed(["acme.example:8443"], "acme.example:8443")).toBe(
+      true,
+    );
+    expect(isDomainAllowed(["acme.example"], "www.acme.example")).toBe(false);
+    expect(isDomainAllowed(["evilacme.example"], "acme.example")).toBe(false);
+    expect(isDomainAllowed([], "acme.example")).toBe(false);
+  });
+
+  it("counts a saved host until a list loaded after the save says otherwise", () => {
+    const domain = "acme.example";
+    const saved = { domain, at: 2_000 };
+    // Saved, and reloading the list failed: still allowed.
+    expect(
+      isSiteDomainAllowed({ domain, saved, allowed: [], allowedAt: 1_000 }),
+    ).toBe(true);
+    expect(
+      isSiteDomainAllowed({ domain, saved, allowed: undefined, allowedAt: 0 }),
+    ).toBe(true);
+    // A later list without it (a teammate removed it): not allowed.
+    expect(
+      isSiteDomainAllowed({ domain, saved, allowed: [], allowedAt: 3_000 }),
+    ).toBe(false);
+    expect(
+      isSiteDomainAllowed({
+        domain,
+        saved,
+        allowed: [domain],
+        allowedAt: 3_000,
+      }),
+    ).toBe(true);
+    expect(
+      isSiteDomainAllowed({
+        domain,
+        saved: null,
+        allowed: undefined,
+        allowedAt: 0,
+      }),
+    ).toBe(false);
   });
 });

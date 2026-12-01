@@ -42,6 +42,9 @@
       "title": "Get your agent live",
       "description": "Four steps from a new agent to one answering your customers.",
       "progress": "{{done}} of {{total}} done",
+      "hide": "Hide",
+      "hideLabel": "Hide the setup checklist",
+      "show": "Show setup steps",
       "done": "Done",
       "notDone": "Not done yet",
       "create": {
@@ -452,6 +455,11 @@
         "domainsTitle": "Allow your website first",
         "domainsBody": "The chat only loads on websites you allow, so nobody else can put your agent on their site. Add your domain in Deploy.",
         "domainsAction": "Allow my domain",
+        "domainsSiteBody": "The chat only loads on websites you allow, so nobody else can put your agent on their site. Allow your website:",
+        "domainAllowed": "Allowed",
+        "allowingDomain": "Allowing...",
+        "domainsExactHint": "This covers this exact address only. Add www or other subdomains in Deploy.",
+        "domainsManage": "Manage domains",
         "whatsappBody": "Prefer WhatsApp? Connect a number so the agent answers there too.",
         "whatsappAction": "Connect WhatsApp",
         "openOverview": "Go to agent overview"
@@ -478,6 +486,7 @@
         "agentQuota": "Your plan's agent limit is reached. Upgrade the plan or remove an agent.",
         "sourceLimit": "This agent has reached its source limit for your plan.",
         "storageQuota": "Your workspace storage is full for this plan.",
+        "spendCap": "Your workspace reached its monthly AI spend limit.",
         "network": "We couldn't reach the server. Check your connection and try again.",
         "server": "Something went wrong. Please try again."
       },

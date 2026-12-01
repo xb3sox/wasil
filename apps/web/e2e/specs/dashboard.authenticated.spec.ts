@@ -93,11 +93,27 @@ test("user creates an organization and an agent, and opens the inbox", async ({
     await expect(page.getByLabel("Embed code for this agent")).toContainText(
       "data-agent-id=",
     );
+    const liveUrl = page.url();
     await page.getByRole("button", { name: "Allow my domain" }).click();
     await expect(page).toHaveURL(/\/agents\/[^/]+\/deploy$/);
     await expect(
       page.getByRole("heading", { name: "Put the agent on your website" }),
     ).toBeVisible();
+
+    // With a website added, its host is allowed in one click, and stays.
+    const host = `shop-${runId}.example`;
+    await page.goto(
+      `${liveUrl}&site=${encodeURIComponent(`https://${host}/`)}`,
+    );
+    const allowCard = page.getByTestId("allow-site-domain");
+    await expect(allowCard).toContainText(host);
+    await allowCard.getByRole("button", { name: "Allow my domain" }).click();
+    await expect(allowCard.getByRole("status")).toHaveText("Allowed");
+    await expect(allowCard.getByRole("status")).toBeFocused();
+    await page.reload();
+    await expect(
+      page.getByTestId("allow-site-domain").getByRole("status"),
+    ).toHaveText("Allowed");
 
     await page.goto(localized(organization.agents.index));
     await expect(page.getByText("E2E Support Bot").first()).toBeVisible();

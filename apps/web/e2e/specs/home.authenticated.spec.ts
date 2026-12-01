@@ -36,6 +36,19 @@ test("a fresh workspace Home shows the setup steps, then tracks the agent", asyn
       setup.getByRole("heading", { name: "Get your agent live" }),
     ).toBeVisible();
     await expect(setup).toContainText("0 of 4 done");
+
+    // Hidden by this member, it stays hidden after a reload and comes back.
+    await setup
+      .getByRole("button", { name: "Hide the setup checklist" })
+      .click();
+    const hidden = page.getByTestId("home-setup-hidden");
+    await expect(hidden).toContainText("0 of 4 done");
+    await page.reload();
+    await expect(setup).toHaveCount(0);
+    await hidden.getByRole("button", { name: "Show setup steps" }).click();
+    await expect(setup).toBeVisible();
+    await page.reload();
+    await expect(setup).toBeVisible();
     await expect(setup.locator('[data-step="create"]')).toHaveAttribute(
       "data-state",
       "todo",

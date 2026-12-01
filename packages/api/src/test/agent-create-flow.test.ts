@@ -59,10 +59,22 @@ vi.mock("../modules/knowledge/crawler", async (importOriginal) => {
     await importOriginal<typeof import("../modules/knowledge/crawler")>();
   return {
     ...actual,
-    resolveCrawlSeed: async (seedUrl: string) => ({
-      seedUrl: actual.canonicalizeUrl(seedUrl),
-      origin: new URL(seedUrl).origin,
-    }),
+    // `.invalid` names go through the real seed check with a resolver that
+    // answers like getaddrinfo for a name that does not exist (no real DNS).
+    resolveCrawlSeed: async (seedUrl: string) =>
+      new URL(seedUrl).hostname.endsWith(".invalid")
+        ? actual.resolveCrawlSeed(seedUrl, {
+            resolveDns: (hostname) =>
+              Promise.reject(
+                Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), {
+                  code: "ENOTFOUND",
+                }),
+              ),
+          })
+        : {
+            seedUrl: actual.canonicalizeUrl(seedUrl),
+            origin: new URL(seedUrl).origin,
+          },
     crawlWebsite: async ({
       seedUrl,
       maxPages,
@@ -470,6 +482,24 @@ describe("URL-first agent creation API", () => {
       lastError: z.string().nullable(),
       metadata: z.record(z.string(), z.unknown()).nullable(),
     }),
+  });
+
+  it("refuses a website whose name does not resolve with a typed 4xx, storing nothing", async () => {
+    const { agent } = await create({ name: "nowhere", language: "en" });
+    const res = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://no-such-site.invalid/" } },
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      code: "ssrf.dns_resolution_failed",
+    });
+    const sources = await db
+      .select({ id: dataSource.id })
+      .from(dataSource)
+      .where(eq(dataSource.agentId, agent.id));
+    expect(sources).toEqual([]);
   });
 
   it("queues the website reading without crawling in the request; the worker reads it", async () => {

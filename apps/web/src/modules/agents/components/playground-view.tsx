@@ -39,6 +39,9 @@ import { Switch } from "@workspace/ui-web/switch";
 import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
+import { useApiErrorText } from "../hooks/use-api-error-text";
+import { apiErrorFromChatError } from "../lib/api-error";
+
 import type { UIMessage } from "ai";
 import type { KeyboardEvent } from "react";
 
@@ -75,6 +78,7 @@ export function PlaygroundView({
   className?: string;
 }) {
   const { t, i18n } = useTranslation("dashboard");
+  const errorText = useApiErrorText();
   // Server notices (a timed-out turn) follow this page's language.
   const locale = i18n.language;
   const { activeOrganization } = useActiveOrganization();
@@ -273,7 +277,7 @@ export function PlaygroundView({
           role="alert"
           className="border-destructive/50 bg-destructive/10 text-destructive flex items-center justify-between rounded-lg border px-4 py-2 text-sm"
         >
-          <span>{error.message}</span>
+          <span>{chatErrorText(error, errorText)}</span>
           <Button variant="outline" size="sm" onClick={() => void regenerate()}>
             {t("agents.retry")}
           </Button>
@@ -419,4 +423,10 @@ export function PlaygroundView({
       </InputGroup>
     </div>
   );
+}
+
+/** A refused request (spend cap, quota) in the page's language. */
+function chatErrorText(error: Error, errorText: (error: unknown) => string) {
+  const apiError = apiErrorFromChatError(error);
+  return apiError ? errorText(apiError) : error.message;
 }
