@@ -272,7 +272,7 @@
         },
         "unsure": {
           "title": "Says when it can't verify",
-          "body": "When your sources don't cover a question, it says so and offers your team."
+          "body": "When your sources don't cover a question, it is set up to say so, and the customer can ask for a person."
         },
         "install": {
           "title": "One line to install",

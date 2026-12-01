@@ -89,7 +89,7 @@ export default function HomePage() {
       <Deferred className="[contain-intrinsic-size:auto_66rem] sm:[contain-intrinsic-size:auto_60rem] lg:[contain-intrinsic-size:auto_42rem]">
         <Leads />
       </Deferred>
-      <Deferred className="[contain-intrinsic-size:auto_150rem] sm:[contain-intrinsic-size:auto_110rem] lg:[contain-intrinsic-size:auto_87rem]">
+      <Deferred className="[contain-intrinsic-size:auto_141rem] sm:[contain-intrinsic-size:auto_110rem] lg:[contain-intrinsic-size:auto_87rem]">
         <Bento />
       </Deferred>
       <Deferred className="[contain-intrinsic-size:auto_60rem] sm:[contain-intrinsic-size:auto_66rem] lg:[contain-intrinsic-size:auto_44rem]">
