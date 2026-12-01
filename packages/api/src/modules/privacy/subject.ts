@@ -1150,10 +1150,10 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         id: toolInvocation.id,
         conversationId: toolInvocation.conversationId,
         status: toolInvocation.status,
-        // What the assistant sent on the subject's behalf. The tool's result
-        // is left out: it is an upstream system's response, which can hold
-        // other people's data.
-        inputArgs: toolInvocation.inputArgs,
+        // That a tool ran in the subject's conversation, not its arguments
+        // or result: staff can call a tool with any arguments on a thread,
+        // and a result is an upstream system's response; neither is
+        // attributable to this person.
         createdAt: toolInvocation.createdAt,
       },
       where: and(

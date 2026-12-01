@@ -685,12 +685,14 @@ describe("export", () => {
     const budget = 6_000;
     let cursor: string | undefined;
     let pages = 0;
+    const attachments: number[] = [];
     for (;;) {
       const page = await exportSubject(actorA, lookup, {
         budgetBytes: budget,
         continueFrom: cursor,
       });
       pages += 1;
+      attachments.push(page!.data.attachments.length);
       const rows = Object.values(page!.data).flat();
       const bytes = rows.reduce(
         (n, row) => n + Buffer.byteLength(JSON.stringify(row)),
@@ -703,6 +705,9 @@ describe("export", () => {
       expect(pages).toBeLessThan(50);
     }
     expect(pages).toBeGreaterThan(1);
+    // Each attachment reserves room for its signed URL: the two fit the
+    // budget alone but not together, so the second continues on a later page.
+    expect(attachments.filter((n) => n > 0)).toEqual([1, 1]);
   });
 
   it("finds a contactless conversation by the handoff email it holds", async () => {
@@ -775,9 +780,10 @@ describe("export", () => {
       s.conversationIds[0],
     ]);
     expect(file.data.contacts).toEqual([]);
-    // Tool results (an upstream system's response) are never exported.
+    // Tool arguments and results are never exported (not attributable).
     expect(file.data.toolInvocations).toHaveLength(1);
     expect(file.data.toolInvocations![0]).not.toHaveProperty("outputResult");
+    expect(file.data.toolInvocations![0]).not.toHaveProperty("inputArgs");
   });
 
   it("returns 404 for an unknown subject and writes no audit event", async () => {
