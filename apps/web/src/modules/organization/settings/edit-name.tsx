@@ -7,7 +7,7 @@ import { Controller, useForm } from "react-hook-form";
 import { MemberRole, updateOrganizationSchema } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
-import { Field, FieldError } from "@workspace/ui-web/field";
+import { Field, FieldError, FieldLabel } from "@workspace/ui-web/field";
 import { Input } from "@workspace/ui-web/input";
 import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
@@ -96,6 +96,9 @@ export const EditName = ({ organizationId }: { organizationId: string }) => {
             control={form.control}
             render={({ field, fieldState }) => (
               <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor="organization-edit-name">
+                  {t("common:name")}
+                </FieldLabel>
                 <Input
                   {...field}
                   id="organization-edit-name"

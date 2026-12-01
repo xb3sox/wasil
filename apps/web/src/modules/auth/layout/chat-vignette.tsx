@@ -24,7 +24,7 @@ export const AuthChatVignette = async () => {
       className="flex w-full max-w-md flex-col gap-3"
     >
       <MockFrame label={t("landing.demo.label")}>
-        <div className="flex items-center gap-3 border-b px-4 py-3">
+        <div className="flex items-center gap-3 border-be px-4 py-3">
           <span
             aria-hidden
             className="bg-primary text-primary-foreground flex size-9 shrink-0 items-center justify-center rounded-full"
@@ -77,7 +77,7 @@ export const AuthChatVignette = async () => {
           </Message>
         </div>
       </MockFrame>
-      <figcaption className="text-muted-foreground flex items-center justify-center gap-1.5 text-center text-xs">
+      <figcaption className="flex items-center justify-center gap-1.5 text-center text-xs text-(--stage-indigo-ink)">
         <Icons.Info aria-hidden className="size-3.5 shrink-0" />
         {t("landing.demo.caption")}
       </figcaption>

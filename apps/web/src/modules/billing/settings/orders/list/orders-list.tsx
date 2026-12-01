@@ -8,6 +8,7 @@ import { useTranslation } from "@workspace/i18n";
 import { billing } from "~/modules/billing/lib/api";
 import {
   SettingsCard,
+  SettingsCardContent,
   SettingsCardHeader,
   SettingsCardTitle,
   SettingsCardDescription,
@@ -42,7 +43,7 @@ export const OrdersList = ({
         </SettingsCardDescription>
       </SettingsCardHeader>
 
-      <div className="-mt-2 flex flex-col divide-y border-t">
+      <SettingsCardContent className="bg-card divide-y rounded-lg border">
         {orders.map((order) => (
           <OrdersListItem
             key={order.id}
@@ -51,7 +52,7 @@ export const OrdersList = ({
             referenceId={referenceId}
           />
         ))}
-      </div>
+      </SettingsCardContent>
     </SettingsCard>
   );
 };

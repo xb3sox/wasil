@@ -10,6 +10,7 @@ import {
 import { getOrganization } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
+import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-heading";
 import { InvitationsDataTable } from "~/modules/organization/invitations/data-table/invitations-data-table";
 import { MembersDataTable } from "~/modules/organization/members/data-table/members-data-table";
 import { InviteMember } from "~/modules/organization/members/invite-member";
@@ -35,6 +36,10 @@ export default async function MembersPage({
 
   return (
     <>
+      <SettingsHeading
+        title={t("members.title")}
+        description={t("members.header.description")}
+      />
       <InviteMember organizationId={activeOrganization.id} />
 
       <Tabs defaultValue="members" className="mt-4 w-full">

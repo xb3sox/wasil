@@ -58,24 +58,21 @@ export const TwoFactorAuthentication = () => {
   );
 
   return (
-    <SettingsCard className="h-fit w-full overflow-hidden">
-      <SettingsCardHeader className="flex flex-row items-start justify-between gap-2">
-        <div className="space-y-1.5">
-          <SettingsCardTitle>{t("account.twoFactor.title")}</SettingsCardTitle>
-          <SettingsCardDescription>
-            {t("account.twoFactor.description")}
-          </SettingsCardDescription>
-        </div>
+    <SettingsCard>
+      <SettingsCardHeader>
+        <SettingsCardTitle>{t("account.twoFactor.title")}</SettingsCardTitle>
+        <SettingsCardDescription>
+          {t("account.twoFactor.description")}
+        </SettingsCardDescription>
+      </SettingsCardHeader>
 
+      <SettingsCardContent className="space-y-4">
         <TwoFactorSwitch
           onSubmit={enabled ? onDisable : onEnable}
           open={twoFactorOpen}
           onOpenChange={setTwoFactorOpen}
         />
         <TotpModal open={totpOpen} onOpenChange={setTotpOpen} />
-      </SettingsCardHeader>
-
-      <SettingsCardContent className="space-y-4">
         <TotpTile />
         <BackupCodesTile />
       </SettingsCardContent>

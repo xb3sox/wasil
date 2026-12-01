@@ -5,18 +5,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Button, buttonVariants } from "@workspace/ui-web/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { appConfig } from "~/config/app";
 import { pathsConfig } from "~/config/paths";
+import {
+  SettingsCard,
+  SettingsCardContent,
+  SettingsCardDescription,
+  SettingsCardHeader,
+  SettingsCardTitle,
+} from "~/modules/common/layout/dashboard/settings-card";
+import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-heading";
 import { useSelectedParam } from "~/modules/common/records/use-selected-param";
 import { useAgents } from "~/modules/common/records/use-workspace-lookups";
 import { TurboLink as Link } from "~/modules/common/turbo-link";
@@ -87,27 +88,28 @@ function Channels({
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {t("channels.title")}
-        </h1>
-        <p className="text-muted-foreground text-sm">
-          {t("channels.description")}
-        </p>
-      </header>
+      <SettingsHeading
+        title={t("channels.title")}
+        description={t("channels.description")}
+      />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("channels.website.title")}</CardTitle>
-          <CardDescription>{t("channels.website.description")}</CardDescription>
-        </CardHeader>
-        <CardContent>
+      <SettingsCard>
+        <SettingsCardHeader>
+          <SettingsCardTitle>{t("channels.website.title")}</SettingsCardTitle>
+          <SettingsCardDescription>
+            {t("channels.website.description")}
+          </SettingsCardDescription>
+        </SettingsCardHeader>
+        <SettingsCardContent>
           {agentsPending ? (
             <Skeleton className="h-12 w-full" />
           ) : agents.length === 0 ? (
             <p className="text-muted-foreground text-sm">
               {t("channels.website.empty")}{" "}
-              <Link href={routes.agents.index} className="underline">
+              <Link
+                href={routes.agents.index}
+                className="inline-flex min-h-6 items-center underline"
+              >
                 {t("channels.website.createAgent")}
               </Link>
             </p>
@@ -141,17 +143,19 @@ function Channels({
               ))}
             </ul>
           )}
-        </CardContent>
-      </Card>
+        </SettingsCardContent>
+      </SettingsCard>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("channels.whatsapp.title")}</CardTitle>
-          <CardDescription>
+      <SettingsCard>
+        <SettingsCardHeader>
+          <SettingsCardTitle>{t("channels.whatsapp.title")}</SettingsCardTitle>
+          <SettingsCardDescription>
             {t("channels.whatsapp.description")}
-          </CardDescription>
+          </SettingsCardDescription>
+        </SettingsCardHeader>
+        <SettingsCardContent className="flex flex-col gap-4">
           {canManage ? (
-            <div className="pt-1">
+            <div>
               <Link
                 href={connect.hrefFor("1")}
                 scroll={false}
@@ -162,8 +166,6 @@ function Channels({
               </Link>
             </div>
           ) : null}
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
           <Alert variant="primary">
             <Icons.Info aria-hidden="true" />
             <AlertTitle>{t("channels.honesty.title")}</AlertTitle>
@@ -212,8 +214,8 @@ function Channels({
               ))}
             </ul>
           )}
-        </CardContent>
-      </Card>
+        </SettingsCardContent>
+      </SettingsCard>
 
       {canManage && connections.length > 0 ? (
         <StuckSendsPanel

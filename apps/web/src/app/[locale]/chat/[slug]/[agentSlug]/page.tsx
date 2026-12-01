@@ -32,7 +32,7 @@ export default async function WorkspaceHostedAgentChatPage({
     (await headers()).get(HOSTED_CHAT_AGENT_HEADER) ?? undefined;
 
   return (
-    <main className="mx-auto flex min-h-svh w-full max-w-4xl flex-col px-4 py-6">
+    <main className="bg-background flex min-h-svh w-full flex-col px-4 py-6">
       <Suspense
         fallback={<Skeleton className="mx-auto h-[80svh] w-full max-w-3xl" />}
       >

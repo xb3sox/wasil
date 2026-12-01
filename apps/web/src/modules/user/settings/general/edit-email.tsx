@@ -9,7 +9,7 @@ import { emailSchema } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
 import { Badge } from "@workspace/ui-web/badge";
 import { Button } from "@workspace/ui-web/button";
-import { Field, FieldError } from "@workspace/ui-web/field";
+import { Field, FieldError, FieldLabel } from "@workspace/ui-web/field";
 import { Input } from "@workspace/ui-web/input";
 import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
@@ -60,7 +60,7 @@ export const EditEmail = memo<EditEmailProps>((props) => {
   return (
     <SettingsCard>
       <SettingsCardHeader>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <SettingsCardTitle>{t("email")}</SettingsCardTitle>
           <Badge variant={props.user.emailVerified ? "success" : "destructive"}>
             {props.user.emailVerified ? t("verified") : t("unverified")}
@@ -77,7 +77,7 @@ export const EditEmail = memo<EditEmailProps>((props) => {
               }
               disabled={sendVerification.isPending}
               type="button"
-              className="h-auto px-3 py-1 text-xs"
+              className="h-auto min-h-6 px-3 py-1 text-xs"
             >
               {sendVerification.isPending
                 ? t("account.email.confirm.loading")
@@ -106,6 +106,7 @@ export const EditEmail = memo<EditEmailProps>((props) => {
             control={form.control}
             render={({ field, fieldState }) => (
               <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor="user-edit-email">{t("email")}</FieldLabel>
                 <Input
                   {...field}
                   id="user-edit-email"

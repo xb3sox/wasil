@@ -6,6 +6,7 @@ import { Progress, ProgressLabel } from "@workspace/ui-web/progress";
 import { formatBytes } from "~/modules/agents/lib/knowledge";
 import {
   SettingsCard,
+  SettingsCardContent,
   SettingsCardDescription,
   SettingsCardHeader,
   SettingsCardTitle,
@@ -71,7 +72,7 @@ export const UsageMeters = ({
         </SettingsCardDescription>
       </SettingsCardHeader>
 
-      <div className="-mt-2 grid gap-5 border-t p-6 sm:grid-cols-3">
+      <SettingsCardContent className="grid max-w-lg gap-5">
         {meters.map((meter) => {
           const text = t("settings.usage.value", {
             used: meter.format(meter.used),
@@ -95,7 +96,7 @@ export const UsageMeters = ({
             </Progress>
           );
         })}
-      </div>
+      </SettingsCardContent>
     </SettingsCard>
   );
 };

@@ -1,138 +1,92 @@
-import { cva } from "class-variance-authority";
-import * as React from "react";
-import { createContext, useContext, useMemo } from "react";
-
 import { cn } from "@workspace/ui";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@workspace/ui-web/card";
 
-import type { VariantProps } from "class-variance-authority";
+import type { ComponentProps } from "react";
 
-const settingsCardVariant = cva("bg-background h-fit w-full overflow-hidden", {
-  variants: {
-    variant: {
-      default: "dark:border-input",
-      destructive: "border-destructive/25",
-    },
-  },
-  defaultVariants: {
-    variant: "default",
-  },
-});
+interface SettingsCardProps extends ComponentProps<"section"> {
+  readonly variant?: "default" | "destructive";
+  readonly disabled?: boolean;
+}
 
-const SettingsCardContext = createContext<
-  {
-    disabled: boolean;
-  } & VariantProps<typeof settingsCardVariant>
->({
-  disabled: false,
-  variant: "default",
-});
-
-const SettingsCard = ({
+export function SettingsCard({
   className,
-  variant,
-  disabled = false,
+  variant = "default",
+  disabled,
   ...props
-}: React.ComponentProps<typeof Card> &
-  VariantProps<typeof settingsCardVariant> & { disabled?: boolean }) => {
-  const value = useMemo(() => ({ disabled, variant }), [disabled, variant]);
+}: SettingsCardProps) {
   return (
-    <SettingsCardContext.Provider value={value}>
-      <Card
-        className={cn(
-          settingsCardVariant({ variant: disabled ? "default" : variant }),
-          "pb-0",
-          {
-            "text-muted-foreground cursor-not-allowed": disabled,
-          },
-          className,
-        )}
-        {...props}
-      />
-    </SettingsCardContext.Provider>
-  );
-};
-
-const SettingsCardHeader = CardHeader;
-
-const SettingsCardTitle = ({
-  className,
-  ...props
-}: React.ComponentProps<typeof CardTitle>) => (
-  <CardTitle className={cn("text-xl", className)} {...props} />
-);
-
-const SettingsCardDescription = ({
-  className,
-  ...props
-}: React.ComponentProps<typeof CardDescription>) => {
-  const { disabled } = useContext(SettingsCardContext);
-
-  return (
-    <CardDescription
+    <section
+      data-variant={variant}
+      data-disabled={disabled || undefined}
       className={cn(
-        "pb-1.5 text-sm",
-        {
-          "text-foreground": !disabled,
-        },
+        "group/settings grid w-full min-w-0 items-start gap-x-8 gap-y-4 border-bs py-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]",
+        "data-[variant=destructive]:border-destructive/30 data-[variant=destructive]:bg-destructive/5 data-[variant=destructive]:rounded-lg data-[variant=destructive]:border data-[variant=destructive]:px-5",
         className,
       )}
       {...props}
     />
   );
-};
+}
 
-const SettingsCardContent = ({
+export function SettingsCardHeader({
   className,
   ...props
-}: React.ComponentProps<typeof CardContent>) => {
-  return <CardContent className={cn("-mt-4", className)} {...props} />;
-};
-
-const settingsCardFooterVariant = cva(
-  "flex min-h-14 cursor-auto justify-between gap-10 border-t py-3 text-sm leading-tight [.border-t]:pt-3",
-  {
-    variants: {
-      variant: {
-        default: "bg-accent text-muted-foreground dark:bg-accent/75",
-        destructive:
-          "border-t-destructive/25 bg-destructive/15 dark:bg-destructive/20 border-t",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  },
-);
-
-const SettingsCardFooter = ({
-  className,
-  ...props
-}: React.ComponentProps<typeof CardFooter>) => {
-  const { variant, disabled } = useContext(SettingsCardContext);
+}: ComponentProps<"header">) {
   return (
-    <CardFooter
+    <header
       className={cn(
-        settingsCardFooterVariant({ variant: disabled ? "default" : variant }),
+        "min-w-0 space-y-1.5 lg:col-start-1 lg:row-span-2",
         className,
       )}
       {...props}
     />
   );
-};
+}
 
-export {
-  SettingsCard,
-  SettingsCardHeader,
-  SettingsCardContent,
-  SettingsCardFooter,
-  SettingsCardTitle,
-  SettingsCardDescription,
-};
+export function SettingsCardTitle({
+  children,
+  className,
+  ...props
+}: ComponentProps<"h2">) {
+  return (
+    <h2
+      className={cn(
+        "font-heading group-data-[disabled=true]/settings:text-muted-foreground group-data-[variant=destructive]/settings:text-destructive text-base font-semibold",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+    </h2>
+  );
+}
+
+export function SettingsCardDescription({
+  className,
+  ...props
+}: ComponentProps<"p">) {
+  return (
+    <p className={cn("text-muted-foreground text-sm", className)} {...props} />
+  );
+}
+
+export function SettingsCardContent({
+  className,
+  ...props
+}: ComponentProps<"div">) {
+  return <div className={cn("min-w-0 lg:col-start-2", className)} {...props} />;
+}
+
+export function SettingsCardFooter({
+  className,
+  ...props
+}: ComponentProps<"div">) {
+  return (
+    <div
+      className={cn(
+        "text-muted-foreground flex min-w-0 flex-wrap items-center justify-between gap-3 text-sm lg:col-start-2",
+        className,
+      )}
+      {...props}
+    />
+  );
+}

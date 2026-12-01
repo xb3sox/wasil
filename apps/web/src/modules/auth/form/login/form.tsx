@@ -129,7 +129,7 @@ export const LoginCta = () => {
               ? `${pathsConfig.auth.login}?${searchParams.toString()}`
               : pathsConfig.auth.login
           }
-          className="hover:text-primary ps-2 font-medium underline underline-offset-4"
+          className="hover:text-primary inline-flex min-h-6 items-center ps-2 font-medium underline underline-offset-4"
         >
           {t("login.cta")}!
         </TurboLink>

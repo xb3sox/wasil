@@ -16,6 +16,7 @@ import {
 } from "~/modules/common/avatar-form";
 import {
   SettingsCard,
+  SettingsCardContent,
   SettingsCardDescription,
   SettingsCardFooter,
   SettingsCardHeader,
@@ -39,14 +40,20 @@ export const EditAvatar = memo<EditAvatarProps>((props) => {
 
   return (
     <SettingsCard>
-      <SettingsCardHeader className="block">
+      <SettingsCardHeader>
+        <SettingsCardTitle>{t("avatar")}</SettingsCardTitle>
+        <SettingsCardDescription className="whitespace-pre-line">
+          {t("account.avatar.description")}
+        </SettingsCardDescription>
+      </SettingsCardHeader>
+      <SettingsCardContent>
         <AvatarForm
           id={props.user.id}
           scope="user"
           image={props.user.image}
           update={(image) => updateUser.mutateAsync({ image })}
         >
-          <div className="relative float-end">
+          <div className="relative w-fit">
             <AvatarFormInput
               onUpload={() => {
                 toast.add({
@@ -69,14 +76,9 @@ export const EditAvatar = memo<EditAvatarProps>((props) => {
               }}
             />
           </div>
-          <SettingsCardTitle>{t("avatar")}</SettingsCardTitle>
-          <SettingsCardDescription className="py-1.5 whitespace-pre-line">
-            {t("account.avatar.description")}
-          </SettingsCardDescription>
-
           <AvatarFormErrorMessage className="mt-1" />
         </AvatarForm>
-      </SettingsCardHeader>
+      </SettingsCardContent>
 
       <SettingsCardFooter>{t("account.avatar.info")}</SettingsCardFooter>
     </SettingsCard>

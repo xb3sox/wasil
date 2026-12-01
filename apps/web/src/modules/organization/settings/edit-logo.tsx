@@ -16,6 +16,7 @@ import {
 } from "~/modules/common/avatar-form";
 import {
   SettingsCard,
+  SettingsCardContent,
   SettingsCardDescription,
   SettingsCardFooter,
   SettingsCardHeader,
@@ -56,7 +57,13 @@ export const EditLogo = ({ organizationId }: { organizationId: string }) => {
 
   return (
     <SettingsCard disabled={!hasUpdatePermission}>
-      <SettingsCardHeader className="block">
+      <SettingsCardHeader>
+        <SettingsCardTitle>{t("common:logo")}</SettingsCardTitle>
+        <SettingsCardDescription className="whitespace-pre-line">
+          {t("logo.description")}
+        </SettingsCardDescription>
+      </SettingsCardHeader>
+      <SettingsCardContent>
         <AvatarForm
           id={activeOrganization.id}
           scope="organization"
@@ -68,7 +75,7 @@ export const EditLogo = ({ organizationId }: { organizationId: string }) => {
             })
           }
         >
-          <div className="relative float-end">
+          <div className="relative w-fit">
             <AvatarFormInput
               onUpload={async () => {
                 toast.add({ title: t("logo.update.success"), type: "success" });
@@ -113,14 +120,9 @@ export const EditLogo = ({ organizationId }: { organizationId: string }) => {
               />
             )}
           </div>
-          <SettingsCardTitle>{t("common:logo")}</SettingsCardTitle>
-          <SettingsCardDescription className="py-1.5 whitespace-pre-line">
-            {t("logo.description")}
-          </SettingsCardDescription>
-
           <AvatarFormErrorMessage className="mt-1" />
         </AvatarForm>
-      </SettingsCardHeader>
+      </SettingsCardContent>
 
       <SettingsCardFooter>
         {hasUpdatePermission ? t("logo.info") : t("logo.missingPermission")}

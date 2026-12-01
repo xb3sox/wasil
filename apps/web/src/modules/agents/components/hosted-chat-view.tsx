@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
+import { Avatar, AvatarFallback, AvatarImage } from "@workspace/ui-web/avatar";
 import { Badge } from "@workspace/ui-web/badge";
 import { Bubble, BubbleContent } from "@workspace/ui-web/bubble";
 import { Button } from "@workspace/ui-web/button";
@@ -95,10 +96,6 @@ const POLL_IDLE_MS = 15_000;
 // Same deadline as the widget's history read.
 const HISTORY_READ_TIMEOUT_MS = 10_000;
 
-function resolvePrimaryColor(color?: string): string {
-  return color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#2563eb";
-}
-
 function getOrCreateVisitorId(visitorStorageKey: string): string {
   if (typeof window === "undefined") return "vis_hosted";
   const existing = window.sessionStorage.getItem(visitorStorageKey);
@@ -115,7 +112,6 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const storageKey = `wasil:hosted:${agent.id}`;
   const tokenStorageKey = `wasil:hosted:tok:${agent.id}`;
   const visitorStorageKey = `wasil:hosted:vis:${agent.id}`;
-  const accentColor = resolvePrimaryColor(agent.branding?.primaryColor);
 
   const [input, setInput] = useState("");
   const [visitorEmail, setVisitorEmail] = useState("");
@@ -598,7 +594,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     }
   };
 
-  const prompts = agent.suggestedPrompts ?? [];
+  const prompts = agent.suggestedPrompts?.length
+    ? agent.suggestedPrompts
+    : [t("agents.hostedSuggestedHelp"), t("agents.hostedSuggestedContact")];
   const needsPreChat =
     preChatFields.length > 0 && !preChat && !conversationId && !isRestoring;
 
@@ -619,16 +617,21 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100svh-4rem)] w-full max-w-3xl flex-col gap-4">
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3">
-        <div className="flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="size-3 rounded-full"
-            style={{ backgroundColor: accentColor }}
-          />
-          <div>
-            <h1 className="text-base font-semibold">{agent.name}</h1>
+    <div className="mx-auto flex h-[calc(100svh-3rem)] min-h-[34rem] w-full max-w-3xl flex-col gap-4">
+      <header className="bg-card flex flex-wrap items-center justify-between gap-4 rounded-lg border px-4 py-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <Avatar aria-hidden="true" size="lg">
+            {agent.branding?.avatarUrl && (
+              <AvatarImage src={agent.branding.avatarUrl} alt="" />
+            )}
+            <AvatarFallback className="bg-ai text-ai-foreground">
+              <Icons.Bot className="size-5" />
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0 wrap-anywhere" dir="auto">
+            <h1 className="font-heading text-lg font-semibold sm:text-xl">
+              {agent.name}
+            </h1>
             {agent.description ? (
               <p className="text-muted-foreground text-xs">
                 {agent.description}
@@ -637,7 +640,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           </div>
         </div>
         {conversationId && visitorToken && handling === "ai" ? (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Input
               type="email"
               aria-label={t("agents.hostedEmailLabel")}
@@ -708,28 +711,36 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       ) : (
         <>
           <MessageScrollerProvider autoScroll>
-            <MessageScroller>
+            <MessageScroller className="min-h-36 flex-1">
               <MessageScrollerViewport>
                 <MessageScrollerContent className="gap-4 py-2">
-                  {messagesToDisplay.length === 0 && !isLoading ? (
-                    <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-4 py-12 text-center text-sm">
-                      <Icons.MessageCircle className="size-8 opacity-60" />
-                      <p>{t("agents.hostedEmpty")}</p>
-                      {prompts.length > 0 ? (
-                        <div className="flex flex-wrap justify-center gap-2">
-                          {prompts.map((promptText) => (
-                            <Button
-                              key={promptText}
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => submit(promptText)}
-                            >
-                              {promptText}
-                            </Button>
-                          ))}
-                        </div>
-                      ) : null}
+                  {messagesToDisplay.length === 0 &&
+                  !isLoading &&
+                  !isRestoring ? (
+                    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 py-8 text-center">
+                      <div className="bg-ai text-ai-foreground flex size-12 items-center justify-center rounded-lg">
+                        <Icons.MessageCircle aria-hidden className="size-5" />
+                      </div>
+                      <h2 className="font-heading text-xl font-semibold">
+                        {t("agents.hostedGreeting")}
+                      </h2>
+                      <p className="text-muted-foreground text-sm">
+                        {t("agents.hostedEmpty")}
+                      </p>
+                      <div className="mt-2 flex max-w-lg flex-wrap justify-center gap-2">
+                        {prompts.map((promptText) => (
+                          <Button
+                            key={promptText}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="hover:bg-accent hover:text-accent-foreground h-auto min-h-8 max-w-full whitespace-normal"
+                            onClick={() => submit(promptText)}
+                          >
+                            {promptText}
+                          </Button>
+                        ))}
+                      </div>
                     </div>
                   ) : (
                     messagesToDisplay.map((msg, msgIdx) => {
@@ -762,16 +773,14 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                                   {t("agents.hostedTeamMember")}
                                 </span>
                               ) : null}
-                              <Bubble
-                                variant={
-                                  isUser
-                                    ? "muted"
-                                    : isHuman
-                                      ? "outline"
-                                      : "ghost"
-                                }
-                              >
-                                <BubbleContent>
+                              <Bubble variant={isUser ? "muted" : "outline"}>
+                                <BubbleContent
+                                  className={
+                                    !isUser && !isHuman
+                                      ? "bg-ai! text-ai-foreground! border-transparent!"
+                                      : undefined
+                                  }
+                                >
                                   {isUser ? (
                                     text
                                   ) : (
@@ -892,7 +901,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
             </Card>
           )}
 
-          <InputGroup>
+          <InputGroup className="bg-card rounded-lg p-1 shadow-sm">
             <InputGroupTextarea
               aria-label={t("agents.hostedMessageLabel")}
               placeholder={t("agents.hostedMessagePlaceholder")}
@@ -912,7 +921,10 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                 disabled={!input.trim() || isLoading || isOverLimit}
                 onClick={() => submit(input)}
               >
-                <Icons.SendHorizontal className="size-4" />
+                <Icons.SendHorizontal
+                  aria-hidden
+                  className="size-4 rtl:-scale-x-100"
+                />
               </InputGroupButton>
             </InputGroupAddon>
           </InputGroup>
@@ -999,10 +1011,10 @@ export function HostedChatView({
     return (
       <Card className="mx-auto mt-12 w-full max-w-md text-center">
         <CardHeader>
-          <CardTitle className="flex items-center justify-center gap-2">
+          <h1 className="font-heading flex items-center justify-center gap-2 text-xl font-semibold">
             <Icons.AlertTriangle className="size-5" />
             {t("agents.hostedNotFoundTitle")}
-          </CardTitle>
+          </h1>
           <CardDescription>
             {t("agents.hostedNotFoundDescription")}
           </CardDescription>
