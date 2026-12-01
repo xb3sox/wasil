@@ -1,4 +1,10 @@
-import { IBM_Plex_Mono, IBM_Plex_Sans_Arabic, Inter } from "next/font/google";
+import {
+  Alexandria,
+  IBM_Plex_Mono,
+  IBM_Plex_Sans_Arabic,
+  Inter,
+  Readex_Pro,
+} from "next/font/google";
 
 import { getLanguageDirection } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
@@ -32,6 +38,25 @@ const mono = IBM_Plex_Mono({
   preload: false,
 });
 
+// Display faces for headings (#60 brand options, #271 mockups). Only the face
+// the active brand's --font-heading uses is ever downloaded: brand A uses
+// Alexandria, brand B (`<html data-brand="b">`) uses Readex Pro.
+const displayA = Alexandria({
+  subsets: ["arabic", "latin"],
+  display: "swap",
+  variable: "--font-display-a",
+  adjustFontFallback: false,
+  preload: false,
+});
+
+const displayB = Readex_Pro({
+  subsets: ["arabic", "latin"],
+  display: "swap",
+  variable: "--font-display-b",
+  adjustFontFallback: false,
+  preload: false,
+});
+
 interface BaseLayoutProps {
   readonly locale: string;
   readonly children: React.ReactNode;
@@ -42,7 +67,13 @@ export const BaseLayout = ({ children, locale }: BaseLayoutProps) => {
     <html
       lang={locale}
       dir={getLanguageDirection(locale)}
-      className={cn(arabic.variable, inter.variable, mono.variable)}
+      className={cn(
+        arabic.variable,
+        inter.variable,
+        mono.variable,
+        displayA.variable,
+        displayB.variable,
+      )}
       data-scroll-behavior="smooth"
       data-theme={appConfig.theme.color}
       suppressHydrationWarning

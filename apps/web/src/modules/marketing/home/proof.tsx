@@ -1,6 +1,5 @@
 import { cn } from "@workspace/ui";
 import { Icons } from "@workspace/ui-web/icons";
-import { Marker, MarkerContent, MarkerIcon } from "@workspace/ui-web/marker";
 
 import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
@@ -12,7 +11,6 @@ import {
   ExampleTag,
   MockFrame,
   SectionIntro,
-  SourceChip,
 } from "./primitives";
 
 import type { ReactNode } from "react";
@@ -102,184 +100,6 @@ export const Grounded = async () => {
             >
               {t("landing.demo.a2")}
             </p>
-          </div>
-        </MockFrame>
-      }
-    />
-  );
-};
-
-export const ArabicFirst = async () => {
-  const { t } = await getTranslation({ ns: "marketing" });
-
-  return (
-    <ProofSection
-      id="arabic"
-      flip
-      className="bg-muted/40 border-y"
-      intro={
-        <>
-          <SectionIntro
-            id="arabic-title"
-            eyebrow={t("landing.arabic.eyebrow")}
-            title={t("landing.arabic.title")}
-            body={t("landing.arabic.body")}
-          />
-          <ul className="flex flex-wrap gap-2">
-            {[
-              t("landing.arabic.traits.rtl"),
-              t("landing.arabic.traits.bilingual"),
-              t("landing.arabic.traits.dark"),
-            ].map((trait) => (
-              <li
-                key={trait}
-                className="bg-card rounded-full border px-3 py-1 text-sm"
-              >
-                {trait}
-              </li>
-            ))}
-          </ul>
-        </>
-      }
-      visual={
-        <figure className="flex flex-col gap-3">
-          <MockFrame label={t("landing.example")}>
-            <div
-              lang="ar"
-              dir="rtl"
-              className="flex flex-col gap-4 px-5 py-6 text-start leading-[1.8]"
-            >
-              <p className="bg-secondary text-secondary-foreground ms-auto w-fit max-w-[85%] rounded-xl px-4 py-2.5 text-base">
-                {t("landing.arabic.q")}
-              </p>
-              <div className="flex max-w-[92%] flex-col gap-2">
-                <p className="bg-ai text-ai-foreground w-fit rounded-xl px-4 py-2.5 text-base">
-                  {t("landing.arabic.a")}
-                </p>
-                <SourceChip
-                  label={t("landing.arabic.sourceLabel")}
-                  name={t("landing.arabic.sourceName")}
-                />
-              </div>
-            </div>
-          </MockFrame>
-          <figcaption className="flex flex-col gap-2">
-            <ExampleTag>{t("landing.example")}</ExampleTag>
-            <span className="text-muted-foreground text-sm text-pretty">
-              {t("landing.arabic.gloss")}
-            </span>
-          </figcaption>
-        </figure>
-      }
-    />
-  );
-};
-
-export const SharedInbox = async () => {
-  const { t } = await getTranslation({ ns: ["marketing", "dashboard"] });
-  const rows = [
-    {
-      key: "one",
-      state: t("dashboard:inbox.handling.human"),
-      active: true,
-    },
-    {
-      key: "two",
-      state: t("dashboard:inbox.handling.ai"),
-      active: false,
-    },
-    {
-      key: "three",
-      state: t("dashboard:inbox.handling.closed"),
-      active: false,
-    },
-  ] as const;
-
-  return (
-    <ProofSection
-      id="inbox"
-      intro={
-        <SectionIntro
-          id="inbox-title"
-          eyebrow={t("landing.inbox.eyebrow")}
-          title={t("landing.inbox.title")}
-          body={t("landing.inbox.body")}
-        />
-      }
-      visual={
-        <MockFrame
-          label={t("landing.inbox.mockLabel")}
-          className="grid sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]"
-        >
-          <div className="hidden border-e sm:block">
-            <p className="text-muted-foreground border-b px-4 py-3 text-xs font-semibold">
-              {t("landing.inbox.list")}
-            </p>
-            <ul>
-              {rows.map((row) => (
-                <li
-                  key={row.key}
-                  className={cn(
-                    "flex flex-col gap-1 border-b px-4 py-3",
-                    row.active && "bg-accent text-accent-foreground",
-                  )}
-                >
-                  <span className="flex items-center justify-between gap-2 text-sm font-medium">
-                    <span className="truncate">
-                      {t(`landing.inbox.rows.${row.key}.name`)}
-                    </span>
-                    <span className="text-muted-foreground text-2xs shrink-0">
-                      {row.state}
-                    </span>
-                  </span>
-                  <span className="text-muted-foreground truncate text-xs">
-                    {t(`landing.inbox.rows.${row.key}.preview`)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="flex min-w-0 flex-col">
-            <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
-              <span className="min-w-0 truncate text-sm font-semibold">
-                {t("landing.inbox.rows.one.name")}
-                <span className="text-muted-foreground ms-2 text-xs font-normal">
-                  {t("dashboard:inbox.channels.widget")}
-                </span>
-              </span>
-              <span className="border-input bg-background inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium">
-                <Icons.Bot aria-hidden className="size-3.5" />
-                {t("dashboard:inbox.actions.resumeAi")}
-              </span>
-            </div>
-            <div className="flex flex-col gap-3 px-4 py-5 text-sm">
-              <p
-                dir="auto"
-                className="bg-secondary text-secondary-foreground w-fit max-w-[88%] rounded-xl px-3 py-2"
-              >
-                {t("landing.inbox.thread.q")}
-              </p>
-              <Marker className="justify-center text-xs">
-                <MarkerIcon>
-                  <Icons.UserCheck className="text-warning" />
-                </MarkerIcon>
-                <MarkerContent className="text-center">
-                  {t("dashboard:inbox.systemEvents.takeover")}
-                </MarkerContent>
-              </Marker>
-              <div className="ms-auto flex max-w-[88%] flex-col items-end gap-1">
-                <span className="text-muted-foreground text-xs font-medium">
-                  {t("landing.inbox.thread.staff")}
-                </span>
-                <p
-                  dir="auto"
-                  className="bg-primary text-primary-foreground rounded-xl px-3 py-2"
-                >
-                  {t("landing.inbox.thread.reply")}
-                </p>
-              </div>
-            </div>
           </div>
         </MockFrame>
       }

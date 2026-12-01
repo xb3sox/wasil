@@ -93,6 +93,7 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
 
     return (
       <Sidebar
+        variant="inset"
         collapsible="icon"
         className="top-(--banner-height,0px) h-[calc(100svh-var(--banner-height,0px))]"
       >

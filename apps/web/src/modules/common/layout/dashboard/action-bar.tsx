@@ -11,6 +11,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@workspace/ui-web/breadcrumb";
+import { Separator } from "@workspace/ui-web/separator";
 import { SidebarTrigger } from "@workspace/ui-web/sidebar";
 
 import { TurboLink } from "~/modules/common/turbo-link";
@@ -73,9 +74,15 @@ export const DashboardActionBar = ({
   const last = breadcrumbs?.at(-1);
 
   return (
-    <header className="bg-background sticky top-(--banner-height,0px) z-10 flex h-14 w-full shrink-0 items-center justify-between gap-2 border-b px-4 transition-[width,height] ease-linear md:px-6 lg:px-7">
-      <SidebarTrigger className="max-md:size-11 md:-ms-1 pointer-coarse:size-11" />
-      <div className="absolute left-1/2 max-w-[calc(100%-12rem)] -translate-x-1/2 overflow-hidden lg:max-w-[calc(100%-30rem)]">
+    // Sticky top bar (shadcn sidebar-16 pattern, MIT): trigger and a
+    // start-aligned breadcrumb, then search and notifications at the end.
+    <header className="bg-background/95 supports-backdrop-filter:bg-background/80 sticky top-(--banner-height,0px) z-10 flex h-14 w-full shrink-0 items-center gap-2 border-b px-3 backdrop-blur md:rounded-t-xl md:px-4">
+      <SidebarTrigger className="max-md:size-11 pointer-coarse:size-11" />
+      <Separator
+        orientation="vertical"
+        className="me-1 data-[orientation=vertical]:h-4"
+      />
+      <div className="min-w-0 flex-1 overflow-hidden">
         {breadcrumbs ? (
           <Breadcrumb>
             <BreadcrumbList>

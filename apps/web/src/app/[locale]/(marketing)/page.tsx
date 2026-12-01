@@ -7,17 +7,17 @@ import { buildLandingJsonLd } from "~/lib/json-ld";
 import { getMetadata, seoOptions } from "~/lib/metadata";
 import { toAbsoluteUrl } from "~/lib/seo";
 import { FinalCta, PricingNote } from "~/modules/marketing/home/closing";
+import { Dialects } from "~/modules/marketing/home/dialects";
 import { Faq } from "~/modules/marketing/home/faq";
 import { FAQ_ITEMS } from "~/modules/marketing/home/faq-items";
+import { Handoff } from "~/modules/marketing/home/handoff";
 import { Hero } from "~/modules/marketing/home/hero";
 import { HowItWorks } from "~/modules/marketing/home/how-it-works";
 import { Deferred } from "~/modules/marketing/home/primitives";
 import {
-  ArabicFirst,
   Channels,
   Grounded,
   LeadsAndAppointments,
-  SharedInbox,
 } from "~/modules/marketing/home/proof";
 
 export const generateMetadata = getMetadata({
@@ -72,10 +72,10 @@ export default function HomePage() {
         <Grounded />
       </Deferred>
       <Deferred>
-        <ArabicFirst />
+        <Dialects />
       </Deferred>
       <Deferred>
-        <SharedInbox />
+        <Handoff />
       </Deferred>
       <Deferred>
         <LeadsAndAppointments />

@@ -70,7 +70,7 @@ export function PeriodSwitch({
 }) {
   return (
     <nav aria-label={label}>
-      <ul className="bg-muted inline-flex gap-1 rounded-lg p-1">
+      <ul className="bg-muted inline-flex gap-0.5 rounded-lg p-0.5">
         {periods.map((days) => {
           const current = days === period;
           return (
@@ -80,8 +80,8 @@ export function PeriodSwitch({
                 aria-current={current ? "page" : undefined}
                 className={
                   current
-                    ? "bg-background text-foreground inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium shadow-xs"
-                    : "text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
+                    ? "bg-background dark:bg-input text-foreground inline-flex min-h-8 items-center rounded-md px-3 text-sm font-medium shadow-sm"
+                    : "text-muted-foreground hover:text-foreground focus-visible:outline-ring inline-flex min-h-8 items-center rounded-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid"
                 }
               >
                 {periodLabel(days)}
@@ -121,17 +121,29 @@ export function Metric({
   value,
   note,
   delta,
+  empty,
+  children,
 }: {
   label: string;
   value: string;
   note?: string | null;
   delta?: { delta: Delta; label: string } | null;
+  /** Shown instead of a zero when there is no data yet (never zeros as data). */
+  empty?: string | null;
+  children?: React.ReactNode;
 }) {
   return (
     <Card className="flex flex-col gap-1 p-4">
       <dt className="text-muted-foreground text-sm">{label}</dt>
-      <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
-      {delta && <DeltaNote delta={delta.delta} label={delta.label} />}
+      {empty ? (
+        <dd className="text-muted-foreground flex min-h-8 items-center text-sm">
+          {empty}
+        </dd>
+      ) : (
+        <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
+      )}
+      {children}
+      {!empty && delta && <DeltaNote delta={delta.delta} label={delta.label} />}
       {note && <dd className="text-muted-foreground text-xs">{note}</dd>}
     </Card>
   );

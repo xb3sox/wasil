@@ -1,7 +1,9 @@
+import { Fragment } from "react";
+
 import { cn } from "@workspace/ui";
 import { Icons } from "@workspace/ui-web/icons";
 
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
 
 /** Page-width wrapper: 16 px gutters on phones, 24/32 px above. */
 export const Container = ({ className, ...props }: ComponentProps<"div">) => (
@@ -63,7 +65,7 @@ export const SectionIntro = ({
     <Eyebrow>{eyebrow}</Eyebrow>
     <h2
       id={id}
-      className="text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-4xl rtl:leading-snug"
+      className="font-heading text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-4xl rtl:leading-snug"
     >
       {title}
     </h2>
@@ -160,3 +162,63 @@ export const CheckList = ({ items }: { items: string[] }) => (
     ))}
   </ul>
 );
+
+/**
+ * Text split into word spans carrying their index (--i) for the CSS
+ * stagger. Words only, never letters (Arabic letters join); the spaces stay
+ * as text so the accessible name and copy/paste are unchanged.
+ */
+export const Words = ({
+  text,
+  offset = 0,
+}: {
+  text: string;
+  offset?: number;
+}) => {
+  const words = text.split(" ");
+  return words.map((word, index) => (
+    <Fragment key={`${index}-${word}`}>
+      <span style={{ "--i": index + offset } as CSSProperties}>{word}</span>
+      {index < words.length - 1 ? " " : null}
+    </Fragment>
+  ));
+};
+
+/**
+ * Splits a headline after its first clause ("،", "," or ".") into a lead in
+ * ink and a continuation in the brand highlight. Same text, one sentence.
+ */
+export const splitHeadline = (text: string): [string, string] => {
+  const match = /[،,.]\s/.exec(text);
+  if (!match) return [text, ""];
+  const cut = match.index + 1;
+  return [text.slice(0, cut), text.slice(cut).trimStart()];
+};
+
+export const TwoTone = ({
+  text,
+  animate = false,
+}: {
+  text: string;
+  animate?: boolean;
+}) => {
+  const [lead, rest] = splitHeadline(text);
+  const leadCount = lead.split(" ").length;
+  return (
+    <>
+      <span className={cn(animate && "word-rise")}>
+        {animate ? <Words text={lead} /> : lead}
+      </span>
+      {rest ? (
+        <>
+          {" "}
+          <span
+            className={cn("text-(--brand-highlight)", animate && "word-rise")}
+          >
+            {animate ? <Words text={rest} offset={leadCount} /> : rest}
+          </span>
+        </>
+      ) : null}
+    </>
+  );
+};

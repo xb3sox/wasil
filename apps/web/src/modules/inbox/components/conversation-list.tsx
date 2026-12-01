@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@workspace/ui-web/select";
 import { Skeleton } from "@workspace/ui-web/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@workspace/ui-web/tabs";
 
 import { pathsConfig } from "~/config/paths";
 
@@ -66,7 +67,7 @@ export function ConversationList({
   canManage: boolean;
   onOpenHelp: () => void;
 }) {
-  const { t } = useTranslation("dashboard");
+  const { t } = useTranslation(["dashboard", "common"]);
   const [view, setView] = useState<InboxView>("open");
   const [searchInput, setSearchInput] = useState("");
   const typed = searchInput.trim();
@@ -116,6 +117,9 @@ export function ConversationList({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-3 border-b p-3">
+        <h1 className="font-heading px-1 text-lg font-semibold">
+          {t("common:inbox")}
+        </h1>
         <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <Icons.Search
@@ -143,23 +147,24 @@ export function ConversationList({
             <Icons.Keyboard aria-hidden />
           </Button>
         </div>
-        <div
-          role="group"
-          aria-label={t("inbox.viewsLabel")}
-          className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1"
+        <Tabs
+          value={view}
+          onValueChange={(next) => {
+            const match = INBOX_VIEWS.find((id) => id === next);
+            if (match) setView(match);
+          }}
         >
-          {INBOX_VIEWS.map((id) => (
-            <Button
-              key={id}
-              size="sm"
-              variant={view === id ? "default" : "outline"}
-              aria-pressed={view === id}
-              onClick={() => setView(id)}
-            >
-              {t(`inbox.views.${id}`)}
-            </Button>
-          ))}
-        </div>
+          <TabsList
+            aria-label={t("inbox.viewsLabel")}
+            className="w-full [scrollbar-width:none] justify-start overflow-x-auto"
+          >
+            {INBOX_VIEWS.map((id) => (
+              <TabsTrigger key={id} value={id} className="flex-none px-2.5">
+                {t(`inbox.views.${id}`)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
         {labels.length > 0 || canManage ? (
           <div className="flex items-center gap-2">
             {labels.length > 0 ? (

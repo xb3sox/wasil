@@ -16,5 +16,9 @@
     "lib": "~/lib",
     "ui": "@workspace/ui-web/components",
     "utils": "@workspace/ui"
+  },
+  "registries": {
+    "@coss": "https://coss.com/ui/r/{name}.json",
+    "@blocks-so": "https://blocks.so/r/{name}.json"
   }
 }

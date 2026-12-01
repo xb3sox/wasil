@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { Button } from "@workspace/ui-web/button";
 import { Card, CardContent, CardHeader } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
+import { Progress } from "@workspace/ui-web/progress";
 
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
@@ -81,7 +82,9 @@ export async function HomeView({
     <div className="flex w-full flex-col gap-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">{t("home.heading")}</h1>
+          <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
+            {t("home.heading")}
+          </h1>
           <p className="text-muted-foreground text-sm">
             {t("home.description")}
           </p>
@@ -357,8 +360,23 @@ function Metrics({
   period: OverviewPeriod;
 }) {
   const { totals, previousTotals, aiReplyQuota } = overview;
+  // No delta when the previous period had nothing to compare against.
   const delta = (key: keyof typeof totals) =>
-    metricDelta(t, totals[key], previousTotals[key], period, locale);
+    previousTotals[key] === 0
+      ? null
+      : metricDelta(t, totals[key], previousTotals[key], period, locale);
+  // A zero in both periods is "no data yet", not a fact worth a big number.
+  const empty = (key: keyof typeof totals) =>
+    totals[key] === 0 && previousTotals[key] === 0
+      ? t("home.metrics.noData")
+      : null;
+  const quotaPercent =
+    aiReplyQuota.limit > 0
+      ? Math.min(
+          100,
+          Math.round((aiReplyQuota.used / aiReplyQuota.limit) * 100),
+        )
+      : 0;
   const handedOffShare = formatShare(
     totals.handedOff,
     totals.conversations,
@@ -379,12 +397,14 @@ function Metrics({
           label={t("home.metrics.conversations")}
           value={formatCount(totals.conversations, locale)}
           delta={delta("conversations")}
+          empty={empty("conversations")}
           note={t("home.metrics.conversationsNote")}
         />
         <Metric
           label={t("home.metrics.handedOff")}
           value={formatCount(totals.handedOff, locale)}
           delta={delta("handedOff")}
+          empty={empty("handedOff")}
           note={
             handedOffShare &&
             t("home.metrics.share", { percent: handedOffShare })
@@ -394,6 +414,7 @@ function Metrics({
           label={t("home.metrics.unanswered")}
           value={formatCount(totals.unanswered, locale)}
           delta={delta("unanswered")}
+          empty={empty("unanswered")}
           note={
             unansweredShare &&
             t("home.metrics.unansweredShare", { percent: unansweredShare })
@@ -403,11 +424,13 @@ function Metrics({
           label={t("home.metrics.leads")}
           value={formatCount(totals.leads, locale)}
           delta={delta("leads")}
+          empty={empty("leads")}
         />
         <Metric
           label={t("home.metrics.appointments")}
           value={formatCount(totals.appointments, locale)}
           delta={delta("appointments")}
+          empty={empty("appointments")}
         />
         <Metric
           label={t("home.metrics.aiReplies")}
@@ -416,7 +439,19 @@ function Metrics({
             limit: formatCount(aiReplyQuota.limit, locale),
           })}
           note={t("home.metrics.aiRepliesNote")}
-        />
+        >
+          <dd className="py-1">
+            <Progress
+              value={quotaPercent}
+              aria-label={t("home.metrics.aiReplies")}
+              className={
+                quotaPercent >= 90
+                  ? "[&_[data-slot=progress-indicator]]:bg-warning"
+                  : undefined
+              }
+            />
+          </dd>
+        </Metric>
       </dl>
     </section>
   );

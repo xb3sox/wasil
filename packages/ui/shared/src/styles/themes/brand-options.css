@@ -1,0 +1,121 @@
+/*
+ * Brand options for owner review (#60, #271). TEMPORARY: once the owner picks
+ * one, its values move into colors/wasil.ts (and DESIGN.md / BRAND.md) and
+ * this file is deleted.
+ *
+ * A (default, no attribute): deep teal on warm paper, Alexandria display,
+ *   12 px radius, soft ink shadows. Colour tokens are the generated ones.
+ * B (`<html data-brand="b">`): indigo ink with a saffron highlight,
+ *   Readex Pro display, 8 px radius, flatter (border-led) elevation.
+ *
+ * Token names are unchanged; B only overrides values. Every text pair is
+ * AA (4.5:1) in light and dark; see design-audit/mockups/README.md.
+ */
+
+:root {
+  /* Display face for h1/h2 and landing headlines; falls back to the UI stack. */
+  --heading-face: var(--font-display-a, var(--font-sans)), var(--font-sans);
+  /* Highlight used by two-tone headlines and the night band. */
+  --brand-highlight: oklch(0.49 0.082 195);
+  --brand-highlight-night: oklch(0.8 0.1 185);
+  --elevation-sm:
+    0 1px 2px 0 color-mix(in oklab, var(--foreground) 8%, transparent),
+    0 1px 1px -1px color-mix(in oklab, var(--foreground) 6%, transparent);
+  --elevation-lg:
+    0 12px 32px -8px color-mix(in oklab, var(--foreground) 16%, transparent),
+    0 4px 8px -4px color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+:root[data-brand="b"] {
+  --heading-face: var(--font-display-b, var(--font-sans)), var(--font-sans);
+  --radius: 0.5rem;
+  --brand-highlight: oklch(0.45 0.12 268);
+  --brand-highlight-night: oklch(0.82 0.13 80);
+  --elevation-sm: 0 1px 0 0
+    color-mix(in oklab, var(--foreground) 6%, transparent);
+  --elevation-lg:
+    0 8px 24px -10px color-mix(in oklab, var(--foreground) 22%, transparent),
+    0 0 0 1px color-mix(in oklab, var(--foreground) 6%, transparent);
+
+  --primary: oklch(0.45 0.12 268);
+  --primary-foreground: oklch(0.985 0.005 95);
+  --accent: oklch(0.95 0.02 268);
+  --accent-foreground: oklch(0.38 0.1 268);
+  --ai: oklch(0.96 0.018 268);
+  --ai-foreground: oklch(0.36 0.1 268);
+  --ring: oklch(0.45 0.12 268);
+  --chart-1: oklch(0.5 0.12 268);
+  --sidebar-primary: oklch(0.45 0.12 268);
+  --sidebar-primary-foreground: oklch(0.985 0.005 95);
+  --sidebar-accent: oklch(0.94 0.022 268);
+  --sidebar-accent-foreground: oklch(0.38 0.1 268);
+  --sidebar-ring: oklch(0.45 0.12 268);
+}
+
+:root[data-brand="b"].dark {
+  --brand-highlight: oklch(0.8 0.1 268);
+  --primary: oklch(0.74 0.11 268);
+  --primary-foreground: oklch(0.18 0.03 268);
+  --accent: oklch(0.3 0.05 268);
+  --accent-foreground: oklch(0.88 0.05 268);
+  --ai: oklch(0.26 0.04 268);
+  --ai-foreground: oklch(0.88 0.05 268);
+  --ring: oklch(0.74 0.11 268);
+  --chart-1: oklch(0.74 0.11 268);
+  --sidebar-primary: oklch(0.74 0.11 268);
+  --sidebar-primary-foreground: oklch(0.16 0.03 268);
+  --sidebar-accent: oklch(0.28 0.04 268);
+  --sidebar-accent-foreground: oklch(0.9 0.04 268);
+  --sidebar-ring: oklch(0.74 0.11 268);
+}
+
+:root.dark {
+  --brand-highlight: oklch(0.72 0.1 185);
+}
+
+/*
+ * The night band: a constant ink-navy surface in both themes (owner decision,
+ * #271). It reuses the dark token values so every component inside renders
+ * as it does in dark mode; add the `dark` class next to `night` so `dark:`
+ * utilities apply too.
+ */
+.night {
+  color-scheme: dark;
+  --background: oklch(0.17 0.02 255);
+  --foreground: oklch(0.95 0.006 100);
+  --card: oklch(0.215 0.022 252);
+  --card-foreground: oklch(0.95 0.006 100);
+  --popover: oklch(0.215 0.022 252);
+  --popover-foreground: oklch(0.95 0.006 100);
+  --primary: oklch(0.72 0.1 185);
+  --primary-foreground: oklch(0.18 0.03 220);
+  --secondary: oklch(0.27 0.02 250);
+  --secondary-foreground: oklch(0.94 0.006 100);
+  --muted: oklch(0.25 0.02 252);
+  --muted-foreground: oklch(0.72 0.015 250);
+  --accent: oklch(0.3 0.035 195);
+  --accent-foreground: oklch(0.88 0.05 185);
+  --warning: oklch(0.75 0.13 75);
+  --warning-foreground: oklch(0.2 0.04 70);
+  --success: oklch(0.7 0.13 158);
+  --success-foreground: oklch(0.18 0.03 220);
+  --info: oklch(0.74 0.11 235);
+  --ai: oklch(0.25 0.03 195);
+  --ai-foreground: oklch(0.88 0.05 185);
+  --border: oklch(0.3 0.02 252);
+  --input: oklch(0.3 0.02 252);
+  --ring: oklch(0.72 0.1 185);
+  --brand-highlight: var(--brand-highlight-night);
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+:root[data-brand="b"] .night {
+  --primary: oklch(0.74 0.11 268);
+  --primary-foreground: oklch(0.18 0.03 268);
+  --accent: oklch(0.3 0.05 268);
+  --accent-foreground: oklch(0.88 0.05 268);
+  --ai: oklch(0.26 0.04 268);
+  --ai-foreground: oklch(0.88 0.05 268);
+  --ring: oklch(0.74 0.11 268);
+}
