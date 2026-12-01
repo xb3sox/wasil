@@ -142,6 +142,28 @@ for (const {
       );
     });
 
+    // Sections below the hero render lazily (content-visibility: auto); hash
+    // targets must still land in view, clear of the sticky header.
+    test("hash links land on their deferred sections", async ({ page }) => {
+      const expectClearOfHeader = async (id: string) => {
+        const target = page.locator(`#${id}`);
+        await expect(target).toBeInViewport();
+        await expect
+          .poll(async () => {
+            const header = await page.locator("header").first().boundingBox();
+            const box = await target.boundingBox();
+            return !!header && !!box && box.y >= header.y + header.height - 1;
+          })
+          .toBe(true);
+      };
+
+      await page.locator(`header a[href$="#how-it-works"]`).first().click();
+      await expectClearOfHeader("how-it-works");
+
+      await page.goto(`${localized(pathsConfig.index, locale)}#faq`);
+      await expectClearOfHeader("faq");
+    });
+
     test("publishes a self canonical and hreflang alternates", async ({
       page,
     }) => {
