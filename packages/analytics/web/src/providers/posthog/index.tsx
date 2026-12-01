@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 import {
   identifyPostHog,
@@ -21,10 +21,13 @@ const PageView = dynamic(
 
 export const strategy = {
   Provider: ({ children, enabled = true }) => {
-    useEffect(() => {
-      // Never loaded without consent; once loaded, a withdrawal opts out.
+    // A layout effect, so the flag is set before child effects (PageView)
+    // run. Never loaded without consent; once loaded, a withdrawal opts out.
+    useLayoutEffect(() => {
       setPostHogConsent(enabled);
+    }, [enabled]);
 
+    useEffect(() => {
       if (enabled) {
         schedulePostHogInit();
       }

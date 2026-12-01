@@ -177,6 +177,24 @@ describe("PostHog before and after consent", () => {
     expect(posthog.capture).not.toHaveBeenCalled();
   });
 
+  it("never sends a capture queued before a withdrawal, even after re-grant", async () => {
+    const { analytics, client } = await loadModules();
+    gate = new Promise<void>((resolve) => (release = resolve));
+
+    client.setPostHogConsent(true);
+    client.schedulePostHogInit();
+    analytics.track("queued_before_withdrawal", {});
+    client.setPostHogConsent(false);
+    client.setPostHogConsent(true);
+    release();
+    await flush();
+    client.schedulePostHogInit();
+    await flush();
+
+    expect(posthog.init).toHaveBeenCalledTimes(1);
+    expect(posthog.capture).not.toHaveBeenCalled();
+  });
+
   it("uses the analytics defaults when analytics starts PostHog alone", async () => {
     const { client } = await loadModules();
 
