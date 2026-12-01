@@ -15,12 +15,16 @@ export const Container = ({ className, ...props }: ComponentProps<"div">) => (
  * Below-the-fold block: the browser skips its layout and paint until it nears
  * the viewport, so the first paint only lays out the hero. The intrinsic size
  * is a placeholder height that the real one replaces once rendered.
+ *
+ * When the URL targets an element on the page (e.g. /ar#faq), every block
+ * renders normally: otherwise the browser scrolls to the fragment using the
+ * placeholder heights and lands in the wrong place once the real ones arrive.
  */
 export const Deferred = ({ className, ...props }: ComponentProps<"div">) => (
   <div
     {...props}
     className={cn(
-      "[contain-intrinsic-size:auto_50rem] [content-visibility:auto]",
+      "[contain-intrinsic-size:auto_50rem] [content-visibility:auto] [main:has(:target)_&]:[content-visibility:visible]",
       className,
     )}
   />
