@@ -267,6 +267,8 @@ async function seedSubject(label: string): Promise<Subject> {
   // Replies that reached the visitor are theirs too.
   await db.insert(message).values([
     { conversationId: linked.id, senderType: "agent", content: "AI reply" },
+    // An empty assistant turn (saved, never shown): not the visitor's.
+    { conversationId: unlinked.id, senderType: "agent", content: " " },
     {
       conversationId: unlinked.id,
       senderType: "human",
@@ -645,7 +647,11 @@ describe("export", () => {
     for (const row of [...file.data.leads!, ...file.data.appointments!]) {
       expect(row).not.toHaveProperty("notes");
     }
+    for (const row of file.data.leads!)
+      expect(row).not.toHaveProperty("status");
     for (const row of file.data.conversations!) {
+      expect(row).not.toHaveProperty("status");
+      expect(row).not.toHaveProperty("handlingMode");
       expect(row).not.toHaveProperty("aiSummary");
       expect(row).not.toHaveProperty("escalationReason");
     }

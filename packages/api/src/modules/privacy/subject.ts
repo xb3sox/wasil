@@ -478,12 +478,13 @@ const inIds = (column: Column, ids: string[]): SQL => anyOf(column, ids);
 
 /**
  * What the visitor exchanged in the visible thread: their own messages, and
- * assistant / staff replies that went out (not still pending or failed).
+ * assistant / staff replies that went out (not still pending or failed),
+ * never an empty turn.
  * Internal staff notes (`note`) and state events (`system`) are staff-only
  * and never exported.
  */
 function visibleToVisitor(): SQL {
-  return sql`(${message.senderType} = 'visitor' or (${message.senderType} in ('agent', 'human') and ${message.deliveryStatus} not in ('pending', 'failed')))`;
+  return sql`btrim(${message.content}) <> '' and (${message.senderType} = 'visitor' or (${message.senderType} in ('agent', 'human') and ${message.deliveryStatus} not in ('pending', 'failed')))`;
 }
 
 /**
@@ -935,7 +936,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         email: lead.email,
         phone: lead.phone,
         company: lead.company,
-        status: lead.status,
         interest: lead.interest,
         source: lead.source,
         // Not `metadata`: capture internals (message ids) and whatever the
@@ -1000,15 +1000,14 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         // Not `visitorId`: an internal thread key (a WhatsApp one embeds
         // connection and contact ids).
         channel: conversation.channel,
-        status: conversation.status,
-        handlingMode: conversation.handlingMode,
         title: conversation.title,
         // The visitor's handoff email; a trailing ":unsubscribed" records
         // that they opted out of handoff emails. Not exported, as staff-only:
         // the escalation reason, the AI summary, staff notes on leads and
         // appointments, staff notifications, the internal knowledge-gap
-        // queue, tool runs (staff can run tools on a thread), and the last
-        // activity time (internal events move it).
+        // queue, tool runs (staff can run tools on a thread), the last
+        // activity time (internal events move it), and staff triage / routing
+        // state (lead status, thread status and handling mode).
         escalatedTo: conversation.escalatedTo,
         csatRating: conversation.csatRating,
         csatAt: conversation.csatAt,
