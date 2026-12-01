@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   buildEmbedSnippet,
   buildHostedChatUrl,
+  isDomainAllowed,
   isValidDomain,
   normalizeDomainInput,
+  siteDomain,
 } from "./deploy";
 
 describe("deploy helpers", () => {
@@ -47,5 +49,32 @@ describe("deploy helpers", () => {
     for (const bad of ["", "com", "exa mple.com", "*.", "http://x.com"]) {
       expect(isValidDomain(bad)).toBe(false);
     }
+  });
+
+  it("takes the website's own host as the domain to allow", () => {
+    expect(siteDomain("https://acme.example/")).toBe("acme.example");
+    expect(siteDomain("https://www.Acme.example/about?x=1")).toBe(
+      "www.acme.example",
+    );
+    expect(siteDomain("http://shop.example.com:8080/")).toBe(
+      "shop.example.com:8080",
+    );
+    // Arabic domain names are allowed in the form browsers send (punycode).
+    expect(siteDomain("https://مثال.السعودية/")).toBe(
+      "xn--mgbh0fb.xn--mgberp4a5d4ar",
+    );
+    expect(siteDomain(null)).toBeNull();
+    expect(siteDomain("https://localhost/")).toBe("localhost");
+    expect(siteDomain("not a site")).toBeNull();
+  });
+
+  it("knows when the allowlist already covers the host", () => {
+    expect(isDomainAllowed(["acme.example"], "acme.example")).toBe(true);
+    expect(isDomainAllowed(["*.acme.example"], "www.acme.example")).toBe(true);
+    expect(isDomainAllowed(["*.acme.example"], "acme.example")).toBe(true);
+    expect(isDomainAllowed(["acme.example"], "acme.example:8080")).toBe(true);
+    expect(isDomainAllowed(["acme.example"], "www.acme.example")).toBe(false);
+    expect(isDomainAllowed(["evilacme.example"], "acme.example")).toBe(false);
+    expect(isDomainAllowed([], "acme.example")).toBe(false);
   });
 });

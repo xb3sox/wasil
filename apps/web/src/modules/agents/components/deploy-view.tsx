@@ -42,6 +42,13 @@ import {
   normalizeDomainInput,
 } from "../lib/deploy";
 import {
+  addAgentDomain,
+  agentDomainsKey,
+  agentDomainsUrl,
+  DomainRequestError,
+  fetchAgentDomains,
+} from "../lib/domains-api";
+import {
   DEFAULT_PRE_CHAT_SETTING,
   hasEnabledField,
   PRE_CHAT_KEYS,
@@ -49,6 +56,7 @@ import {
 } from "../lib/pre-chat";
 import { CopyButton } from "./copy-button";
 
+import type { DomainErrorKey } from "../lib/domains-api";
 import type { PreChatKey, PreChatSetting } from "../lib/pre-chat";
 
 const agentSchema = z.object({
@@ -59,10 +67,6 @@ const agentSchema = z.object({
     status: z.string(),
     currentReleaseId: z.string().nullable(),
   }),
-});
-
-const domainsSchema = z.object({
-  domains: z.array(z.object({ id: z.string(), domain: z.string() })),
 });
 
 const activitySchema = z.object({ lastConversationAt: z.string().nullable() });
@@ -77,18 +81,6 @@ const GUIDES = [
 ] as const;
 const GENERIC_NOTE_GUIDES = new Set<string>(["salla", "zid"]);
 const STEPS = ["step1", "step2", "step3", "step4"] as const;
-
-type DomainErrorKey =
-  | "domainExists"
-  | "domainForbidden"
-  | "domainInvalid"
-  | "domainError";
-
-class DomainRequestError extends Error {
-  constructor(readonly key: DomainErrorKey) {
-    super(key);
-  }
-}
 
 const subscribeNothing = () => () => undefined;
 const readOrigin = () => window.location.origin;
@@ -209,39 +201,16 @@ function DomainsCard({
   const queryClient = useQueryClient();
   const [value, setValue] = useState("");
   const [error, setError] = useState<DomainErrorKey | null>(null);
-  const base = (id: string) =>
-    `/api/organizations/${id}/agents/${agentId}/domains`;
-  const queryKey = ["agent-domains", orgId, agentId];
+  const queryKey = agentDomainsKey(orgId, agentId);
 
   const query = useQuery({
     queryKey,
     enabled: !!orgId && !!agentId,
-    queryFn: async () => {
-      const res = await fetch(base(orgId), { credentials: "include" });
-      if (!res.ok) throw new Error(`Failed to load domains (${res.status})`);
-      return domainsSchema.parse(await res.json());
-    },
+    queryFn: () => fetchAgentDomains(orgId, agentId),
   });
 
   const addMutation = useMutation({
-    mutationFn: async (domain: string) => {
-      const res = await fetch(base(orgId), {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ domain }),
-      });
-      if (res.ok) return;
-      throw new DomainRequestError(
-        res.status === 409
-          ? "domainExists"
-          : res.status === 403
-            ? "domainForbidden"
-            : res.status === 422
-              ? "domainInvalid"
-              : "domainError",
-      );
-    },
+    mutationFn: (domain: string) => addAgentDomain(orgId, agentId, domain),
     onSuccess: async () => {
       setValue("");
       setError(null);
@@ -255,10 +224,13 @@ function DomainsCard({
 
   const removeMutation = useMutation({
     mutationFn: async (domainId: string) => {
-      const res = await fetch(`${base(orgId)}/${domainId}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
+      const res = await fetch(
+        `${agentDomainsUrl(orgId, agentId)}/${domainId}`,
+        {
+          method: "DELETE",
+          credentials: "include",
+        },
+      );
       if (!res.ok) {
         throw new DomainRequestError(
           res.status === 403 ? "domainForbidden" : "domainError",

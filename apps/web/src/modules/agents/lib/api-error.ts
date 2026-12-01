@@ -30,6 +30,30 @@ export async function toApiError(res: Response): Promise<ApiError> {
   );
 }
 
+const chatErrorBodySchema = apiErrorBodySchema.extend({
+  status: z.number().int(),
+});
+
+/**
+ * The chat transport (AI SDK) rejects with the response body as the error
+ * message. Rebuilds the API error from it, or null for any other failure.
+ */
+export function apiErrorFromChatError(error: Error): ApiError | null {
+  let body: unknown;
+  try {
+    body = JSON.parse(error.message);
+  } catch {
+    return null;
+  }
+  const parsed = chatErrorBodySchema.safeParse(body);
+  if (!parsed.success) return null;
+  return new ApiError(
+    parsed.data.status,
+    parsed.data.code,
+    parsed.data.errorMessage ?? parsed.data.message ?? "",
+  );
+}
+
 export type ApiErrorKind =
   | "verifyEmail"
   | "forbidden"
@@ -41,6 +65,7 @@ export type ApiErrorKind =
   | "agentQuota"
   | "sourceLimit"
   | "storageQuota"
+  | "spendCap"
   | "network"
   | "server";
 
@@ -66,5 +91,6 @@ export function classifyApiError(
   if (code === "billing.agent_quota_exceeded") return "agentQuota";
   if (code === "knowledge.source_limit_reached") return "sourceLimit";
   if (code === "billing.storage_quota_exceeded") return "storageQuota";
+  if (code === "abuse.spend_cap_exceeded") return "spendCap";
   return "server";
 }

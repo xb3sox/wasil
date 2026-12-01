@@ -23,6 +23,33 @@ export function isValidDomain(domain: string): boolean {
 }
 
 /**
+ * The host to allow for the website the agent read (exactly that host:
+ * `www.` and other subdomains are separate entries), or null when it can't
+ * be allowed as is.
+ */
+export function siteDomain(site: string | null | undefined): string | null {
+  if (!site) return null;
+  const domain = normalizeDomainInput(site);
+  return isValidDomain(domain) ? domain : null;
+}
+
+/** Whether an entry of the allowlist already lets this host embed the widget. */
+export function isDomainAllowed(
+  allowed: readonly string[],
+  domain: string,
+): boolean {
+  const hostname = domain.replace(/:[0-9]+$/, "");
+  return allowed.some((entry) => {
+    const pattern = entry.trim().toLowerCase();
+    if (pattern.startsWith("*.")) {
+      const suffix = pattern.slice(2);
+      return hostname === suffix || hostname.endsWith(`.${suffix}`);
+    }
+    return pattern === domain || pattern === hostname;
+  });
+}
+
+/**
  * The tag widget.js reads: `data-agent-id` on its own script element.
  * `defer` (not `async`) because the widget appends to document.body on load.
  */

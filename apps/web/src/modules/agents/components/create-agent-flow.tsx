@@ -1,6 +1,11 @@
 "use client";
 
-import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   useParams,
   usePathname,
@@ -18,6 +23,7 @@ import {
 } from "react";
 import * as z from "zod";
 
+import { MemberRole } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
 import {
   AGENT_TEMPLATES,
@@ -49,6 +55,7 @@ import {
 } from "@workspace/ui-web/tabs";
 
 import { pathsConfig } from "~/config/paths";
+import { authClient } from "~/lib/auth/client";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
@@ -68,7 +75,13 @@ import {
   parseFlowParams,
   websiteReadingState,
 } from "../lib/create-flow";
-import { buildEmbedSnippet } from "../lib/deploy";
+import { buildEmbedSnippet, isDomainAllowed, siteDomain } from "../lib/deploy";
+import {
+  addAgentDomain,
+  agentDomainsKey,
+  DomainRequestError,
+  fetchAgentDomains,
+} from "../lib/domains-api";
 import { flowAgentSchema } from "../lib/flow-agent";
 import { summarizeKnowledge } from "../lib/knowledge";
 import { crawlWebsite, fetchSources, sourcesKey } from "../lib/knowledge-api";
@@ -86,6 +99,7 @@ import type {
   FlowParams,
   FlowStep,
 } from "../lib/create-flow";
+import type { DomainErrorKey } from "../lib/domains-api";
 import type { FlowAgent } from "../lib/flow-agent";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { AgentTemplateId, AgentTone } from "@workspace/shared/constants";
@@ -451,6 +465,7 @@ export function CreateAgentFlow() {
         <LiveStep
           headingRef={headingRef}
           orgId={orgId}
+          site={params.site}
           agentQuery={agentQuery}
           deployHref={routes.deploy(agentId)}
           channelsHref={routes.channels(agentId)}
@@ -1339,6 +1354,7 @@ function WebsiteStatus({
 function LiveStep({
   headingRef,
   orgId,
+  site,
   agentQuery,
   deployHref,
   channelsHref,
@@ -1348,6 +1364,8 @@ function LiveStep({
 }: {
   headingRef: StepHeadingProps["headingRef"];
   orgId: string;
+  /** The website read on the knowledge step, if any. */
+  site: string | null;
   agentQuery: AgentQuery;
   deployHref: string;
   channelsHref: string;
@@ -1458,7 +1476,9 @@ function LiveStep({
 
           {published && (
             <EmbedCard
+              orgId={orgId}
               agentId={agent.agent.id}
+              domain={siteDomain(site)}
               deployHref={deployHref}
               channelsHref={channelsHref}
             />
@@ -1485,11 +1505,16 @@ function LiveStep({
 
 /** The embed code right where the owner publishes, plus what it still needs. */
 function EmbedCard({
+  orgId,
   agentId,
+  domain,
   deployHref,
   channelsHref,
 }: {
+  orgId: string;
   agentId: string;
+  /** The read website's host, offered as a one-click allowed domain. */
+  domain: string | null;
   deployHref: string;
   channelsHref: string;
 }) {
@@ -1525,22 +1550,31 @@ function EmbedCard({
           <CopyButton text={snippet} label={t("agents.deploy.copySnippet")} />
         </div>
 
-        <Alert>
-          <Icons.Info />
-          <AlertTitle>{t("agents.create.live.domainsTitle")}</AlertTitle>
-          <AlertDescription className="flex flex-col items-start gap-3">
-            <p>{t("agents.create.live.domainsBody")}</p>
-            <Button
-              size="sm"
-              variant="outline"
-              nativeButton={false}
-              render={<TurboLink href={deployHref} />}
-            >
-              {t("agents.create.live.domainsAction")}
-              <Icons.ArrowRight className="rtl:-scale-x-100" />
-            </Button>
-          </AlertDescription>
-        </Alert>
+        {domain ? (
+          <AllowSiteDomain
+            orgId={orgId}
+            agentId={agentId}
+            domain={domain}
+            deployHref={deployHref}
+          />
+        ) : (
+          <Alert>
+            <Icons.Info />
+            <AlertTitle>{t("agents.create.live.domainsTitle")}</AlertTitle>
+            <AlertDescription className="flex flex-col items-start gap-3">
+              <p>{t("agents.create.live.domainsBody")}</p>
+              <Button
+                size="sm"
+                variant="outline"
+                nativeButton={false}
+                render={<TurboLink href={deployHref} />}
+              >
+                {t("agents.create.live.domainsAction")}
+                <Icons.ArrowRight className="rtl:-scale-x-100" />
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
 
         <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-muted-foreground text-sm">
@@ -1557,5 +1591,120 @@ function EmbedCard({
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * One click adds the website the agent read to its allowed domains (the
+ * widget and the hosted chat frame only load there). Same API and checks as
+ * the Deploy page; only members who can edit agents see the button.
+ */
+function AllowSiteDomain({
+  orgId,
+  agentId,
+  domain,
+  deployHref,
+}: {
+  orgId: string;
+  agentId: string;
+  domain: string;
+  deployHref: string;
+}) {
+  const { t } = useTranslation("dashboard");
+  const queryClient = useQueryClient();
+  const { activeMember } = useActiveOrganization();
+  const [error, setError] = useState<DomainErrorKey | null>(null);
+  const queryKey = agentDomainsKey(orgId, agentId);
+  const canEdit = authClient.organization.checkRolePermission({
+    permissions: { agent: ["update"] },
+    role: activeMember?.role ?? MemberRole.MEMBER,
+  });
+
+  const query = useQuery({
+    queryKey,
+    enabled: !!orgId && !!agentId,
+    queryFn: () => fetchAgentDomains(orgId, agentId),
+  });
+
+  const allow = useMutation({
+    mutationFn: async () => {
+      try {
+        await addAgentDomain(orgId, agentId, domain);
+      } catch (e) {
+        // Already in the list (another tab, a teammate): that is the goal.
+        if (e instanceof DomainRequestError && e.key === "domainExists") return;
+        throw e;
+      }
+    },
+    onSuccess: async () => {
+      setError(null);
+      await queryClient.invalidateQueries({ queryKey });
+    },
+    onError: (e: Error) => {
+      setError(e instanceof DomainRequestError ? e.key : "domainError");
+    },
+  });
+
+  const allowed =
+    !!query.data &&
+    isDomainAllowed(
+      query.data.domains.map((entry) => entry.domain),
+      domain,
+    );
+
+  return (
+    <Alert data-testid="allow-site-domain">
+      {allowed ? <Icons.CircleCheck /> : <Icons.Info />}
+      <AlertTitle>{t("agents.create.live.domainsTitle")}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <p>{t("agents.create.live.domainsSiteBody")}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            dir="ltr"
+            className="bg-muted text-foreground rounded-md border px-2 py-1 font-mono text-xs break-all"
+          >
+            {domain}
+          </span>
+          <div role="status" aria-live="polite">
+            {allowed && (
+              <span className="text-success flex items-center gap-1 text-sm font-medium">
+                <Icons.CircleCheck className="size-4" aria-hidden />
+                {t("agents.create.live.domainAllowed")}
+              </span>
+            )}
+          </div>
+          {!allowed && canEdit && (
+            <Button
+              size="sm"
+              disabled={allow.isPending || query.isPending}
+              onClick={() => allow.mutate()}
+            >
+              {allow.isPending && <Spinner aria-hidden />}
+              {allow.isPending
+                ? t("agents.create.live.allowingDomain")
+                : t("agents.create.live.domainsAction")}
+            </Button>
+          )}
+        </div>
+        {error && (
+          <p role="alert" className="text-destructive text-sm">
+            {t(`agents.deploy.${error}`)}
+          </p>
+        )}
+        {!allowed && !canEdit && activeMember && (
+          <p className="text-sm">{t("agents.deploy.domainsReadOnly")}</p>
+        )}
+        <p className="text-xs">{t("agents.create.live.domainsExactHint")}</p>
+        <Button
+          size="sm"
+          variant="outline"
+          nativeButton={false}
+          render={<TurboLink href={deployHref} />}
+        >
+          {t("agents.create.live.domainsManage")}
+          <Icons.ArrowRight className="rtl:-scale-x-100" />
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
