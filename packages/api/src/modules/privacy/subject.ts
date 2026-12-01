@@ -818,6 +818,9 @@ function projection(spec: SectionSpec): SQL {
 /**
  * Count + content hash of every section's exported rows: a continuation
  * page whose sections gained, lost or changed any exported row is refused.
+ * Row ids are random, so without it a row inserted between pages could
+ * sort before the anchor and be skipped. It costs one pass over this one
+ * person's rows, and only paged exports pay it (see `exportSubject`).
  */
 
 async function sectionsFingerprint(
@@ -989,7 +992,8 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         interest: lead.interest,
         notes: lead.notes,
         source: lead.source,
-        metadata: lead.metadata,
+        // Not `metadata`: capture internals (message ids) and whatever the
+        // embedding site sent, not attributable to this person.
         createdAt: lead.createdAt,
         updatedAt: lead.updatedAt,
       },

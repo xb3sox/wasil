@@ -599,6 +599,10 @@ describe("export", () => {
     expect(file.data.leads!.map((l) => String(l.id)).sort(byText)).toEqual(
       [...s.leadIds].sort(byText),
     );
+    // Internal fields stay out: message / lead metadata (internal links).
+    for (const row of [...file.data.messages!, ...file.data.leads!]) {
+      expect(row).not.toHaveProperty("metadata");
+    }
     for (const attachment of file.data.attachments!) {
       expect(attachment).not.toHaveProperty("storagePath");
       expect(String(attachment.downloadUrl)).toMatch(
