@@ -203,6 +203,7 @@ async function seedAttachment(
   agentId: string,
   conversationId: string,
   keyWorkspaceId = workspaceId,
+  messageId: string | null = null,
 ) {
   const id = crypto.randomUUID();
   const storagePath = `workspaces/${keyWorkspaceId}/conversations/${conversationId}/attachments/${id}.png`;
@@ -211,6 +212,7 @@ async function seedAttachment(
     workspaceId,
     agentId,
     conversationId,
+    messageId,
     filename: "id-card.png",
     mimeType: "image/png",
     sizeBytes: 10,
@@ -298,7 +300,7 @@ async function seedSubject(label: string): Promise<Subject> {
       content: "STAFF-ONLY: handed off",
     },
   ]);
-  await seedMessage(unlinked.id, `My number is ${local}`);
+  const m2 = await seedMessage(unlinked.id, `My number is ${local}`);
   await seedMessage(whatsapp.id, "Hello from WhatsApp");
   await db.insert(messageFeedback).values({
     workspaceId: orgA,
@@ -308,8 +310,20 @@ async function seedSubject(label: string): Promise<Subject> {
     rating: "down",
     comment: "not helpful",
   });
-  await seedAttachment(orgA, agentA, linked.id);
-  await seedAttachment(orgA, agentA, unlinked.id);
+  // Sent with the visitor's messages, plus one staff upload never sent
+  // (staff-only: not exported or counted).
+  await seedAttachment(orgA, agentA, linked.id, orgA, m1.id);
+  await seedAttachment(orgA, agentA, unlinked.id, orgA, m2.id);
+  await db.insert(messageAttachment).values({
+    workspaceId: orgA,
+    agentId: agentA,
+    conversationId: linked.id,
+    filename: "STAFF-ONLY-internal.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 10,
+    sha256: "1".repeat(64),
+    storagePath: `workspaces/${orgA}/conversations/${linked.id}/attachments/${crypto.randomUUID()}.pdf`,
+  });
 
   const [l1] = await db
     .insert(lead)
@@ -415,16 +429,6 @@ async function exportEvents(workspaceId: string) {
     )
     .orderBy(auditEvent.sequenceNumber);
 }
-
-/** A cursor's expiry (its payload is readable; only the MAC is secret). */
-const expOf = (token: string) =>
-  (
-    JSON.parse(
-      Buffer.from(token.split(".")[0]!, "base64url").toString("utf8"),
-    ) as {
-      exp: number;
-    }
-  ).exp;
 
 /** Every id across every section of an export page. */
 function idsOf(file: Pick<ExportFile, "data">): Set<string> {
@@ -674,6 +678,7 @@ describe("export", () => {
     // notifications, staff notes on leads / appointments, AI summaries,
     // attachment vision summaries.
     expect(JSON.stringify(file)).not.toContain("STAFF-ONLY");
+    expect(file.data.attachments).toHaveLength(2);
     expect(file.data).not.toHaveProperty("notifications");
     // Assistant and delivered staff replies are included.
     expect(
@@ -1086,6 +1091,55 @@ describe("one person, never a second one", () => {
     }
   });
 
+  it("a contactless thread brings its contactless leads and appointments only", async () => {
+    const thread = await seedConversation(orgA, agentA);
+    await seedMessage(thread.id, "book me in");
+    const [someone] = await db
+      .insert(contact)
+      .values({ workspaceId: orgA, name: "Someone" })
+      .returning();
+    const leads = await db
+      .insert(lead)
+      .values([
+        {
+          workspaceId: orgA,
+          agentId: agentA,
+          visitorId: thread.visitorId,
+          conversationId: thread.id,
+          name: "Visitor",
+        },
+        {
+          workspaceId: orgA,
+          agentId: agentA,
+          visitorId: thread.visitorId,
+          conversationId: thread.id,
+          contactId: someone!.id,
+          name: "Someone",
+        },
+      ])
+      .returning();
+    const [appt] = await db
+      .insert(appointmentRequest)
+      .values({
+        workspaceId: orgA,
+        agentId: agentA,
+        conversationId: thread.id,
+        service: "cleaning",
+      })
+      .returning();
+    const file = await json<ExportFile>(
+      call(ownerA, privacy(orgA, "export"), {
+        lookup: { type: "conversationId", value: thread.id },
+      }),
+      200,
+    );
+    const ids = idsOf(file);
+    expect(ids.has(leads[0]!.id)).toBe(true);
+    expect(ids.has(appt!.id)).toBe(true);
+    expect(ids.has(leads[1]!.id)).toBe(false);
+    expect(file.counts).toMatchObject({ leads: 1, appointments: 1 });
+  });
+
   it("exports a handoff email only when it is the person's own, and customer-visible appointment states only", async () => {
     const tag = crypto.randomUUID().slice(0, 8);
     const own = `own-${tag}-${RUN_ID}@example.com`;
@@ -1247,20 +1301,18 @@ describe("export cursor", () => {
       call(ownerA, privacy(orgA, "export"), { lookup, continueFrom: cursor }),
       200,
     );
-    // Edited (e.g. "every section done"): the signature no longer matches.
-    const [payload, mac] = cursor.split(".");
-    const forged = JSON.parse(
-      Buffer.from(payload!, "base64url").toString("utf8"),
-    ) as Record<string, unknown>;
-    forged.after = {};
-    const forgedBody = Buffer.from(JSON.stringify(forged)).toString(
-      "base64url",
-    );
+    // Opaque: nothing readable (no staff id, no row anchors).
+    const raw = Buffer.from(cursor, "base64url").toString("latin1");
+    expect(raw).not.toContain(ownerA.id);
+    expect(raw).not.toContain(orgA);
+    expect(raw).not.toContain(s.contactId);
+    // Edited: one flipped byte fails authentication.
+    const bytes = Buffer.from(cursor, "base64url");
+    bytes.writeUInt8(bytes.readUInt8(bytes.length - 1) ^ 1, bytes.length - 1);
     const invalid = [
-      // Tampered payload, same MAC.
       call(ownerA, privacy(orgA, "export"), {
         lookup,
-        continueFrom: `${forgedBody}.${mac}`,
+        continueFrom: bytes.toString("base64url"),
       }),
       // Another admin of the same workspace.
       call(adminA, privacy(orgA, "export"), { lookup, continueFrom: cursor }),
@@ -1283,25 +1335,28 @@ describe("export cursor", () => {
     const s = await seedSubject("cursor-expiry");
     const { lookup, cursor } = await firstPage(s);
     const actorA = { workspaceId: orgA, userId: ownerA.id };
-    let next: string | null = cursor;
-    // Replaying the first cursor twice, and following the chain, keeps
-    // the same deadline.
-    for (let i = 0; i < 3 && next; i += 1) {
-      const page = await exportSubject(actorA, lookup, {
-        budgetBytes: 300,
-        continueFrom: i === 1 ? cursor : next,
-      });
-      if (page!.next) expect(expOf(page!.next)).toBe(expOf(cursor));
-      next = page!.next;
-    }
+    const start = Date.now();
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      vi.setSystemTime(Date.now() + EXPORT_CURSOR_TTL_MS + 1_000);
-      const body = await json<{ code: string }>(
-        call(ownerA, privacy(orgA, "export"), { lookup, continueFrom: cursor }),
-        400,
-      );
-      expect(body.code).toBe("privacy.export_cursor_expired");
+      // 50 minutes in, a replay of the first cursor still works and mints a
+      // successor; 61 minutes in, that successor is expired too.
+      vi.setSystemTime(start + 50 * 60_000);
+      const later = await exportSubject(actorA, lookup, {
+        budgetBytes: 300,
+        continueFrom: cursor,
+      });
+      expect(later!.next).not.toBeNull();
+      vi.setSystemTime(start + EXPORT_CURSOR_TTL_MS + 1_000);
+      for (const token of [cursor, later!.next!]) {
+        const body = await json<{ code: string }>(
+          call(ownerA, privacy(orgA, "export"), {
+            lookup,
+            continueFrom: token,
+          }),
+          400,
+        );
+        expect(body.code).toBe("privacy.export_cursor_expired");
+      }
     } finally {
       vi.useRealTimers();
     }

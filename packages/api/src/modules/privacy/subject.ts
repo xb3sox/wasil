@@ -12,7 +12,12 @@
  * log, a log line or an error message: audit events carry the lookup TYPE,
  * the picked record ids, a random receipt id and row counts only.
  */
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from "node:crypto";
 import * as z from "zod";
 
 import { and, count, eq, gt, isNull, or, sql } from "@workspace/db";
@@ -353,6 +358,19 @@ export async function resolveSelection(
  * The rows the picked records own, following foreign keys that point at
  * them only (see `SubjectSelection`), each one inside this workspace.
  */
+/**
+ * A contactless thread has one visitor: its rows that name no contact are
+ * that visitor's. A row naming a contact comes only through that contact.
+ */
+function contactlessOnThread(
+  workspaceId: string,
+  contactId: Column,
+  conversationId: Column,
+  conversationIds: string[],
+): SQL {
+  return sql`(${contactId} is null and ${inIds(conversationId, conversationIds)} and ${conversationId} in (select c.id from conversation c where c.workspace_id = ${workspaceId} and c.contact_id is null))`;
+}
+
 export async function scopeOf(
   exec: Executor,
   workspaceId: string,
@@ -396,7 +414,16 @@ export async function scopeOf(
     .where(
       and(
         eq(lead.workspaceId, workspaceId),
-        or(inIds(lead.id, selection.leadIds), inIds(lead.contactId, contacts)),
+        or(
+          inIds(lead.id, selection.leadIds),
+          inIds(lead.contactId, contacts),
+          contactlessOnThread(
+            workspaceId,
+            lead.contactId,
+            lead.conversationId,
+            [...conversations],
+          ),
+        ),
       ),
     );
   const appointments = await exec
@@ -405,7 +432,15 @@ export async function scopeOf(
     .where(
       and(
         eq(appointmentRequest.workspaceId, workspaceId),
-        inIds(appointmentRequest.contactId, contacts),
+        or(
+          inIds(appointmentRequest.contactId, contacts),
+          contactlessOnThread(
+            workspaceId,
+            appointmentRequest.contactId,
+            appointmentRequest.conversationId,
+            [...conversations],
+          ),
+        ),
       ),
     );
   return {
@@ -455,6 +490,14 @@ function visibleToVisitor(): SQL {
  * Messages carry no workspace column: they are scoped through their
  * conversation's workspace explicitly, never by the id list alone.
  */
+/**
+ * Attachments on a message the subject saw (see `visibleToVisitor`): an
+ * upload staff made on the thread without sending it stays out.
+ */
+function attachmentsOf(workspaceId: string, conversationIds: string[]): SQL {
+  return sql`${eq(messageAttachment.workspaceId, workspaceId)} and ${inIds(messageAttachment.conversationId, conversationIds)} and ${messageAttachment.messageId} in (select ${message.id} from ${message} where ${messagesOf(workspaceId, conversationIds)})`;
+}
+
 function messagesOf(workspaceId: string, conversationIds: string[]): SQL {
   return sql`${inIds(message.conversationId, conversationIds)} and ${visibleToVisitor()} and ${message.conversationId} in (select ${conversation.id} from ${conversation} where ${conversation.workspaceId} = ${workspaceId})`;
 }
@@ -482,10 +525,7 @@ export async function countSubject(
     countWhere(
       exec,
       messageAttachment,
-      and(
-        eq(messageAttachment.workspaceId, workspaceId),
-        inIds(messageAttachment.conversationId, scope.conversationIds),
-      ),
+      attachmentsOf(workspaceId, scope.conversationIds),
     ),
     countWhere(
       exec,
@@ -610,7 +650,7 @@ export const EXPORTED_FIELDS = {
   leads: {
     id: REF,
     contactId: REF,
-    conversationId: REF,
+    conversationId: `${REF} (a picked contact's lead, or a contactless thread's)`,
     name: PROVIDED,
     email: PROVIDED,
     phone: PROVIDED,
@@ -629,9 +669,7 @@ export const EXPORTED_FIELDS = {
     requestedTimeText: PROVIDED,
     timezone: PROVIDED,
     status: `${SAW} (customer-visible states only)`,
-    confirmedAt: SAW,
     createdAt: "when they asked",
-    updatedAt: "when it last changed",
   },
   whatsappOptOuts: {
     id: REF,
@@ -738,31 +776,45 @@ interface ExportCursorPayload {
 }
 
 const CURSOR_KEY_SALT = "wasil-export-cursor";
-const CURSOR_KEY_INFO = "wasil-export-cursor-hmac-sha256-v1";
+const CURSOR_KEY_INFO = "wasil-export-cursor-aes-256-gcm-v2";
 let cursorKey: Buffer | null = null;
 
-function cursorMac(body: string): Buffer {
+function cursorKeyOf(): Buffer {
   cursorKey ??= deriveServerKey(CURSOR_KEY_SALT, CURSOR_KEY_INFO);
-  return createHmac("sha256", cursorKey).update(body).digest();
+  return cursorKey;
 }
 
-/** An opaque server-issued token: base64url(JSON).HMAC. */
+/**
+ * An opaque server-issued token: AES-256-GCM over the JSON payload
+ * (base64url of iv | tag | ciphertext). Nothing in it is readable by the
+ * holder (no staff id, no row anchors), and any edit fails the tag.
+ */
 function signToken(payload: object): string {
-  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  return `${body}.${cursorMac(body).toString("base64url")}`;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", cursorKeyOf(), iv);
+  const body = Buffer.concat([
+    cipher.update(JSON.stringify(payload), "utf8"),
+    cipher.final(),
+  ]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 }
 
 /** The token's JSON payload, or null if it was not issued by this server. */
 function verifyToken(token: string): unknown {
-  const [body, mac, extra] = token.split(".");
-  if (!body || !mac || extra !== undefined) return null;
-  const expected = cursorMac(body);
-  const given = Buffer.from(mac, "base64url");
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
-    return null;
-  }
   try {
-    return JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    const raw = Buffer.from(token, "base64url");
+    if (raw.length < 29) return null;
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      cursorKeyOf(),
+      raw.subarray(0, 12),
+    );
+    decipher.setAuthTag(raw.subarray(12, 28));
+    const json = Buffer.concat([
+      decipher.update(raw.subarray(28)),
+      decipher.final(),
+    ]).toString("utf8");
+    return JSON.parse(json);
   } catch {
     return null;
   }
@@ -922,22 +974,17 @@ function exportChanged(): HttpException {
   });
 }
 
-const REF_TABLES = {
-  contact,
-  conversation,
-} as const;
-
-type RefTarget = keyof typeof REF_TABLES | "message";
+type RefTarget = "contact" | "conversation" | "message";
 
 /**
- * Keeps a reference column's value only when the row it points at is in
- * this workspace (a message: through its conversation), else null. Some
- * links are not tenant-qualified in the schema yet, and a foreign
- * workspace's id must never appear in this export.
+ * Keeps a reference column's value only when it points at a row of this
+ * export (a picked contact, a thread in scope, a message the subject saw),
+ * else null: never another person's or another workspace's id.
  */
 async function ownReferences(
   exec: Executor,
   workspaceId: string,
+  scope: SubjectScope,
   rows: Record<string, unknown>[],
   refs: SectionSpec["refs"] = {},
 ): Promise<void> {
@@ -947,29 +994,26 @@ async function ownReferences(
       .map((row) => row[field])
       .filter((value): value is string => typeof value === "string");
     if (ids.length === 0) continue;
-    let own: { id: string }[];
+    let kept: Set<string>;
     if (target === "message") {
-      own = await exec
+      const visible = await exec
         .select({ id: message.id })
         .from(message)
-        .innerJoin(conversation, eq(conversation.id, message.conversationId))
         .where(
           and(
-            eq(conversation.workspaceId, workspaceId),
+            messagesOf(workspaceId, scope.conversationIds),
             anyOf(message.id, ids),
           ),
         );
+      kept = new Set(visible.map((row) => row.id));
     } else {
-      const table = REF_TABLES[target];
-      own = await exec
-        .select({ id: table.id })
-        .from(table)
-        .where(and(eq(table.workspaceId, workspaceId), anyOf(table.id, ids)));
+      kept = new Set(
+        target === "contact" ? scope.contactIds : scope.conversationIds,
+      );
     }
-    const owned = new Set(own.map((row) => row.id));
     for (const row of rows) {
       const value = row[field];
-      if (typeof value === "string" && !owned.has(value)) row[field] = null;
+      if (typeof value === "string" && !kept.has(value)) row[field] = null;
     }
   }
 }
@@ -1049,9 +1093,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         requestedTimeText: appointmentRequest.requestedTimeText,
         timezone: appointmentRequest.timezone,
         status: appointmentRequest.status,
-        confirmedAt: appointmentRequest.confirmedAt,
         createdAt: appointmentRequest.createdAt,
-        updatedAt: appointmentRequest.updatedAt,
       },
       and(
         eq(appointmentRequest.workspaceId, workspaceId),
@@ -1141,10 +1183,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         // authorized attachment routes.
         createdAt: messageAttachment.createdAt,
       },
-      and(
-        eq(messageAttachment.workspaceId, workspaceId),
-        inIds(messageAttachment.conversationId, conversations),
-      ),
+      attachmentsOf(workspaceId, conversations),
       { messageId: "message" },
     ),
     {
@@ -1288,7 +1327,13 @@ export async function exportSubject(
             .from(spec.table)
             .where(and(spec.where, inIds(spec.id, fit.ids)))
             .orderBy(...spec.order);
-          await ownReferences(tx, workspaceId, data[spec.name], spec.refs);
+          await ownReferences(
+            tx,
+            workspaceId,
+            scope,
+            data[spec.name],
+            spec.refs,
+          );
         }
         if (fit.ids.length < sizes.length) {
           after[spec.name] = fit.ids.at(-1) ?? anchor;
