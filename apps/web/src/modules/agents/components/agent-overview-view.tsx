@@ -10,34 +10,18 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
+import { Progress } from "@workspace/ui-web/progress";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
+import { agentDetailQuery } from "../lib/agent-detail";
+import { AgentEmptyState } from "./agent-empty-state";
 import { AgentOperationalPanel } from "./agent-operational-panel";
-
-const overviewSchema = z.object({
-  agent: z.object({
-    id: z.string(),
-    name: z.string(),
-    slug: z.string(),
-    status: z.string(),
-  }),
-  latestVersion: z
-    .object({
-      versionNumber: z.number(),
-      modelName: z.string(),
-      temperature: z.number(),
-      systemPrompt: z.string(),
-      refusalPhrase: z.string(),
-    })
-    .nullable(),
-});
 
 const overviewSourcesSchema = z.object({
   sources: z.array(z.object({ id: z.string(), status: z.string() })),
@@ -71,24 +55,26 @@ function KnowledgeCard({
   const ready = sources.filter((source) => source.status === "ready").length;
 
   return (
-    <Card>
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <Card className="border-primary/20">
+      <CardHeader className="gap-4 space-y-0 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
         <div className="flex flex-col gap-1.5">
-          <CardTitle className="flex items-center gap-2">
+          <h2 className="flex items-center gap-2 font-semibold">
             <Icons.BookOpen className="size-4" />
             {t("agents.knowledge")}
-          </CardTitle>
-          <CardDescription className="min-h-5">
+          </h2>
+          <CardDescription>
             {sourcesQuery.isLoading
               ? null
               : sourcesQuery.isError
                 ? t("agents.knowledgeLoadError")
                 : sources.length === 0
                   ? t("agents.overviewKnowledgeEmpty")
-                  : t("agents.overviewKnowledgeCount", {
-                      total: sources.length,
-                      ready,
-                    })}
+                  : ready === 0
+                    ? t("agents.overviewKnowledgePending")
+                    : t("agents.overviewKnowledgeCount", {
+                        total: sources.length,
+                        ready,
+                      })}
           </CardDescription>
         </div>
         <Button
@@ -100,6 +86,14 @@ function KnowledgeCard({
           {t("agents.addSources")}
         </Button>
       </CardHeader>
+      {sources.length > 0 && !sourcesQuery.isError && (
+        <CardContent className="px-4 pb-4 sm:px-5 sm:pb-5">
+          <Progress
+            aria-label={t("agents.knowledgeReadiness")}
+            value={(ready / sources.length) * 100}
+          />
+        </CardContent>
+      )}
     </Card>
   );
 }
@@ -110,24 +104,24 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
   const orgId = activeOrganization?.id ?? "";
   const orgSlug = activeOrganization?.slug ?? "";
 
-  const query = useQuery({
-    queryKey: ["agent", orgId, agentId],
-    enabled: !!orgId && !!agentId,
-    queryFn: async () => {
-      const res = await fetch(`/api/organizations/${orgId}/agents/${agentId}`, {
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to load agent details");
-      return overviewSchema.parse(await res.json());
-    },
-  });
+  const query = useQuery(agentDetailQuery(orgId, agentId));
 
   if (!orgId || query.isLoading) {
     return <Skeleton className="h-48 w-full" />;
   }
 
   const data = query.data;
-  if (!data) return null;
+  if (!data)
+    return (
+      <AgentEmptyState
+        icon={<Icons.TriangleAlert />}
+        title={t("agents.loadError")}
+      >
+        <Button variant="outline" onClick={() => void query.refetch()}>
+          {t("agents.retry")}
+        </Button>
+      </AgentEmptyState>
+    );
   const routes = pathsConfig.dashboard.organization(orgSlug).agents;
 
   return (
@@ -137,15 +131,16 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
         agentId={agentId}
         href={`${routes.knowledge(agentId)}?add=website`}
       />
+      <AgentOperationalPanel agentId={agentId} />
       <Card>
-        <CardHeader>
-          <CardTitle>{t("agents.overviewTitle")}</CardTitle>
+        <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
+          <h2 className="font-semibold">{t("agents.overviewTitle")}</h2>
           <CardDescription>
             {t("agents.overviewDescription", { slug: data.agent.slug })}
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          {data.latestVersion && (
+        <CardContent className="flex flex-col gap-4 px-4 pb-4 sm:px-5 sm:pb-5">
+          {data.latestVersion ? (
             <div className="grid gap-4 md:grid-cols-2">
               <div>
                 <p className="text-muted-foreground text-xs font-medium">
@@ -178,6 +173,10 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
                 <p className="text-sm">{data.latestVersion.refusalPhrase}</p>
               </div>
             </div>
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              {t("home.metrics.noData")}
+            </p>
           )}
           <div className="flex flex-wrap gap-2">
             <Button
@@ -194,7 +193,6 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
               {t("agents.playground")}
             </Button>
           </div>
-          <AgentOperationalPanel agentId={agentId} />
         </CardContent>
       </Card>
     </div>

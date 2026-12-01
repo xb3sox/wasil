@@ -9,7 +9,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
 import { Skeleton } from "@workspace/ui-web/skeleton";
@@ -54,98 +53,109 @@ export function AgentChannelsTab({ agentId }: { agentId: string }) {
         </p>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("channels.website.title")}</CardTitle>
-          <CardDescription>
-            {t("channels.agentTab.websiteBody")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Link
-            href={routes.agents.deploy(agentId)}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            {t("channels.website.openDeploy")}
-            <Icons.ArrowUpRight
-              aria-hidden="true"
-              className="rtl:-scale-x-100"
-            />
-          </Link>
-        </CardContent>
-      </Card>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Card className="min-w-0">
+          <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
+            <h3 className="flex items-center gap-2 font-semibold">
+              <Icons.Globe2 aria-hidden className="text-primary size-4" />
+              {t("channels.website.title")}
+            </h3>
+            <CardDescription>
+              {t("channels.agentTab.websiteBody")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="px-4 pb-4 sm:px-5 sm:pb-5">
+            <Link
+              href={routes.agents.deploy(agentId)}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              {t("channels.website.openDeploy")}
+              <Icons.ArrowUpRight
+                aria-hidden="true"
+                className="rtl:-scale-x-100"
+              />
+            </Link>
+          </CardContent>
+        </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("channels.whatsapp.title")}</CardTitle>
-          <CardDescription>
-            {t("channels.agentTab.whatsappBody")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {!activeMember ? (
-            <Skeleton className="h-12 w-full" />
-          ) : !canManage ? (
-            <p className="text-muted-foreground text-sm">
-              {t("channels.whatsapp.restrictedBody")}
-            </p>
-          ) : query.isPending ? (
-            <Skeleton className="h-12 w-full" />
-          ) : query.isError ? (
-            <p className="text-destructive text-sm">
-              {t("channels.whatsapp.loadError")}
-            </p>
-          ) : routed.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              {t("channels.agentTab.none")}
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {routed.map((connection) => {
-                const label =
-                  connection.displayPhoneNumber ?? connection.phoneNumberId;
-                return (
-                  <li
-                    key={connection.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 ps-3"
-                  >
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <bdi dir="ltr" className="font-medium">
-                        {label}
-                      </bdi>
-                      <ModeBadge sandbox={connection.sandbox} />
-                      <StatusBadge status={connection.status} />
-                    </div>
-                    <Link
-                      href={`${routes.channels}?connection=${encodeURIComponent(connection.id)}`}
-                      className={buttonVariants({
-                        variant: "outline",
-                        size: "sm",
-                      })}
-                      aria-label={t("channels.whatsapp.manageFor", {
-                        name: label,
-                      })}
+        <Card className="min-w-0">
+          <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
+            <h3 className="flex items-center gap-2 font-semibold">
+              <Icons.MessageCircle
+                aria-hidden
+                className="text-primary size-4"
+              />
+              {t("channels.whatsapp.title")}
+            </h3>
+            <CardDescription>
+              {t("channels.agentTab.whatsappBody")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
+            {!activeMember ? (
+              <Skeleton className="h-12 w-full" />
+            ) : !canManage ? (
+              <p className="text-muted-foreground text-sm">
+                {t("channels.whatsapp.restrictedBody")}
+              </p>
+            ) : query.isPending ? (
+              <Skeleton className="h-12 w-full" />
+            ) : query.isError ? (
+              <p className="text-destructive text-sm">
+                {t("channels.whatsapp.loadError")}
+              </p>
+            ) : routed.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                {t("channels.agentTab.none")}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {routed.map((connection) => {
+                  const label =
+                    connection.displayPhoneNumber ?? connection.phoneNumberId;
+                  return (
+                    <li
+                      key={connection.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 ps-3"
                     >
-                      {t("channels.whatsapp.manage")}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {canManage ? (
-            <div>
-              <Link
-                href={`${routes.channels}?connect=1`}
-                className={buttonVariants({ variant: "ghost", size: "sm" })}
-              >
-                <Icons.Plus aria-hidden="true" />
-                {t("channels.whatsapp.connect")}
-              </Link>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <bdi dir="ltr" className="font-medium">
+                          {label}
+                        </bdi>
+                        <ModeBadge sandbox={connection.sandbox} />
+                        <StatusBadge status={connection.status} />
+                      </div>
+                      <Link
+                        href={`${routes.channels}?connection=${encodeURIComponent(connection.id)}`}
+                        className={buttonVariants({
+                          variant: "outline",
+                          size: "sm",
+                        })}
+                        aria-label={t("channels.whatsapp.manageFor", {
+                          name: label,
+                        })}
+                      >
+                        {t("channels.whatsapp.manage")}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {canManage ? (
+              <div>
+                <Link
+                  href={`${routes.channels}?connect=1`}
+                  className={buttonVariants({ variant: "ghost", size: "sm" })}
+                >
+                  <Icons.Plus aria-hidden="true" />
+                  {t("channels.whatsapp.connect")}
+                </Link>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

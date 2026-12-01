@@ -14,7 +14,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@workspace/ui-web/card";
 import { Checkbox } from "@workspace/ui-web/checkbox";
 import { Icons } from "@workspace/ui-web/icons";
@@ -35,6 +34,7 @@ import { authClient } from "~/lib/auth/client";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
+import { agentDetailQuery } from "../lib/agent-detail";
 import {
   buildEmbedSnippet,
   buildHostedChatUrl,
@@ -54,22 +54,11 @@ import {
   PRE_CHAT_KEYS,
   preChatSettingSchema,
 } from "../lib/pre-chat";
+import { widgetActivityQuery } from "../lib/widget-activity";
 import { CopyButton } from "./copy-button";
 
 import type { DomainErrorKey } from "../lib/domains-api";
 import type { PreChatKey, PreChatSetting } from "../lib/pre-chat";
-
-const agentSchema = z.object({
-  agent: z.object({
-    id: z.string(),
-    name: z.string(),
-    slug: z.string(),
-    status: z.string(),
-    currentReleaseId: z.string().nullable(),
-  }),
-});
-
-const activitySchema = z.object({ lastConversationAt: z.string().nullable() });
 
 const GUIDES = [
   "html",
@@ -118,27 +107,16 @@ export function CodeBlock({ code, label }: { code: string; label: string }) {
 
 function StatusCard({ orgId, agentId }: { orgId: string; agentId: string }) {
   const { t, i18n } = useTranslation("dashboard");
-  const query = useQuery({
-    queryKey: ["widget-activity", orgId, agentId],
-    enabled: !!orgId && !!agentId,
-    queryFn: async () => {
-      const res = await fetch(
-        `/api/organizations/${orgId}/agents/${agentId}/widget-activity`,
-        { credentials: "include" },
-      );
-      if (!res.ok) throw new Error(`Failed to load status (${res.status})`);
-      return activitySchema.parse(await res.json());
-    },
-  });
+  const query = useQuery(widgetActivityQuery(orgId, agentId));
 
   const last = query.data?.lastConversationAt ?? null;
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>{t("agents.deploy.statusTitle")}</CardTitle>
+      <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
+        <h3 className="font-semibold">{t("agents.deploy.statusTitle")}</h3>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
         {query.isPending ? (
           <Skeleton className="h-10 w-full" />
         ) : query.isError ? (
@@ -151,7 +129,7 @@ function StatusCard({ orgId, agentId }: { orgId: string; agentId: string }) {
             <div className="flex flex-col gap-1">
               <div>
                 {last ? (
-                  <Badge variant="default">
+                  <Badge variant="success">
                     {t("agents.deploy.statusDetected", {
                       time: formatRelativeTime(last, i18n.language),
                     })}
@@ -266,13 +244,13 @@ function DomainsCard({
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>{t("agents.deploy.domainsTitle")}</CardTitle>
+      <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
+        <h3 className="font-semibold">{t("agents.deploy.domainsTitle")}</h3>
         <CardDescription>
           {t("agents.deploy.domainsDescription")}
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex flex-col gap-4 px-4 pb-4 sm:px-5 sm:pb-5">
         {query.isPending ? (
           <Skeleton className="h-16 w-full" />
         ) : query.isError ? (
@@ -464,11 +442,11 @@ function PreChatFormEditor({
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>{t("agents.preChat.title")}</CardTitle>
+      <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
+        <h3 className="font-semibold">{t("agents.preChat.title")}</h3>
         <CardDescription>{t("agents.preChat.description")}</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-4 pb-4 sm:px-5 sm:pb-5">
         <form
           noValidate
           className="flex flex-col gap-4"
@@ -580,16 +558,16 @@ function GuidesCard() {
   const { t } = useTranslation("dashboard");
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>{t("agents.deploy.guidesTitle")}</CardTitle>
+      <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
+        <h3 className="font-semibold">{t("agents.deploy.guidesTitle")}</h3>
         <CardDescription>
           {t("agents.deploy.guidesDescription")}
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-4 pb-4 sm:px-5 sm:pb-5">
         <Tabs defaultValue="html">
           <div className="overflow-x-auto overflow-y-hidden">
-            <TabsList className="w-max">
+            <TabsList variant="line" className="w-max">
               {GUIDES.map((id) => (
                 <TabsTrigger key={id} value={id}>
                   {t(`agents.deploy.guides.${id}.name`)}
@@ -632,17 +610,7 @@ export function DeployView({ agentId }: { agentId: string }) {
     serverOrigin,
   );
 
-  const agentQuery = useQuery({
-    queryKey: ["agent", orgId, agentId],
-    enabled: !!orgId && !!agentId,
-    queryFn: async () => {
-      const res = await fetch(`/api/organizations/${orgId}/agents/${agentId}`, {
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to load agent");
-      return agentSchema.parse(await res.json());
-    },
-  });
+  const agentQuery = useQuery(agentDetailQuery(orgId, agentId));
 
   const canEdit = authClient.organization.checkRolePermission({
     permissions: { agent: ["update"] },
@@ -697,53 +665,70 @@ export function DeployView({ agentId }: { agentId: string }) {
 
       <StatusCard orgId={orgId} agentId={agentId} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("agents.deploy.snippetTitle")}</CardTitle>
-          <CardDescription>
-            {t("agents.deploy.snippetDescription")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <CodeBlock
-            code={snippet}
-            label={t("agents.deploy.snippetCodeLabel")}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <CopyButton text={snippet} label={t("agents.deploy.copySnippet")} />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("agents.deploy.hostedTitle")}</CardTitle>
-          <CardDescription>
-            {t("agents.deploy.hostedDescription")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <CodeBlock
-            code={hostedUrl}
-            label={t("agents.deploy.hostedLinkLabel")}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <CopyButton text={hostedUrl} label={t("agents.deploy.copyLink")} />
-            <a
-              href={hostedUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-            >
-              <Icons.ArrowUpRight
-                aria-hidden="true"
-                className="rtl:-scale-x-100"
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card className="min-w-0">
+          <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
+            <h3 className="flex items-center gap-2 font-semibold">
+              <Icons.Globe2 aria-hidden className="text-primary size-4" />
+              {t("agents.deploy.snippetTitle")}
+            </h3>
+            <CardDescription>
+              {t("agents.deploy.snippetDescription")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
+            <CodeBlock
+              code={snippet}
+              label={t("agents.deploy.snippetCodeLabel")}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <CopyButton
+                text={snippet}
+                label={t("agents.deploy.copySnippet")}
               />
-              {t("agents.deploy.openLink")}
-            </a>
-          </div>
-        </CardContent>
-      </Card>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="min-w-0">
+          <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
+            <h3 className="flex items-center gap-2 font-semibold">
+              <Icons.MessageCircle
+                aria-hidden
+                className="text-primary size-4"
+              />
+              {t("agents.deploy.hostedTitle")}
+            </h3>
+            <CardDescription>
+              {t("agents.deploy.hostedDescription")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
+            <CodeBlock
+              code={hostedUrl}
+              label={t("agents.deploy.hostedLinkLabel")}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <CopyButton
+                text={hostedUrl}
+                label={t("agents.deploy.copyLink")}
+              />
+              <a
+                href={hostedUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                <Icons.ArrowUpRight
+                  aria-hidden="true"
+                  className="rtl:-scale-x-100"
+                />
+                {t("agents.deploy.openLink")}
+              </a>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
 
       <DomainsCard
         orgId={orgId}

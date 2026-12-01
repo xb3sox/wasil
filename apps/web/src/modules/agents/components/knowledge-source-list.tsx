@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useTranslation } from "@workspace/i18n";
 import { Badge } from "@workspace/ui-web/badge";
 import { Button } from "@workspace/ui-web/button";
+import { Card } from "@workspace/ui-web/card";
 import {
   Dialog,
   DialogContent,
@@ -56,18 +57,20 @@ export function KnowledgeSourceList({
   onDelete: (source: KnowledgeSource) => void;
 }) {
   return (
-    <ul className="flex flex-col gap-3">
-      {sources.map((source) => (
-        <SourceRow
-          key={source.id}
-          source={source}
-          now={now}
-          retrying={retryingIds.has(source.id)}
-          onRetry={onRetry}
-          onDelete={onDelete}
-        />
-      ))}
-    </ul>
+    <Card>
+      <ul className="divide-y">
+        {sources.map((source) => (
+          <SourceRow
+            key={source.id}
+            source={source}
+            now={now}
+            retrying={retryingIds.has(source.id)}
+            onRetry={onRetry}
+            onDelete={onDelete}
+          />
+        ))}
+      </ul>
+    </Card>
   );
 }
 
@@ -126,8 +129,8 @@ function SourceRow({
   ].filter((part): part is string => part !== null);
 
   return (
-    <li className="bg-card flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-start">
-      <span className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+    <li className="flex flex-wrap items-start gap-3 p-4">
+      <span className="bg-accent text-accent-foreground flex size-9 shrink-0 items-center justify-center rounded-lg">
         <Icon aria-hidden className="size-4" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -164,7 +167,7 @@ function SourceRow({
             <button
               type="button"
               aria-expanded={showReason}
-              className="text-primary focus-visible:outline-ring rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+              className="text-primary focus-visible:outline-ring inline-flex min-h-6 min-w-6 items-center rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
               onClick={() => setShowReason((value) => !value)}
             >
               {showReason

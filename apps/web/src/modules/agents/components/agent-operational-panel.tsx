@@ -7,6 +7,7 @@ import * as z from "zod";
 import { useTranslation } from "@workspace/i18n";
 import { Badge } from "@workspace/ui-web/badge";
 import { Button } from "@workspace/ui-web/button";
+import { Card } from "@workspace/ui-web/card";
 import { Input } from "@workspace/ui-web/input";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import { toast } from "@workspace/ui-web/toast";
@@ -124,11 +125,12 @@ export function AgentOperationalPanel({ agentId }: { agentId: string }) {
 
   const metrics = analyticsQuery.data?.analytics;
   const openInquiries = inquiriesQuery.data?.inquiries ?? [];
+  const noData = t("home.metrics.noData");
 
   return (
-    <div className="space-y-6 border-t pt-6">
+    <Card className="space-y-5 p-4 sm:p-5">
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold">{t("agents.analyticsTitle")}</h3>
+        <h2 className="font-semibold">{t("agents.analyticsTitle")}</h2>
         {analyticsQuery.isPending ? (
           <Skeleton className="h-20 w-full" />
         ) : analyticsQuery.isError ? (
@@ -145,47 +147,63 @@ export function AgentOperationalPanel({ agentId }: { agentId: string }) {
             </Button>
           </div>
         ) : metrics ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-lg border p-3">
-              <div className="text-muted-foreground text-xs">
+          <dl className="bg-border grid grid-cols-2 gap-px overflow-hidden rounded-lg border sm:grid-cols-4">
+            <div className="bg-card p-3">
+              <dt className="text-muted-foreground text-xs">
                 {t("agents.resolutionRate")}
-              </div>
-              <div className="text-base font-semibold">
+              </dt>
+              <dd className="text-sm font-semibold tabular-nums">
                 {metrics.resolutionRate !== null
                   ? `${Math.round(metrics.resolutionRate * 100)}%`
-                  : "\u2014"}
-              </div>
+                  : noData}
+              </dd>
             </div>
-            <div className="rounded-lg border p-3">
-              <div className="text-muted-foreground text-xs">
+            <div className="bg-card p-3">
+              <dt className="text-muted-foreground text-xs">
                 {t("agents.avgLatency")} / {t("agents.p95Latency")}
-              </div>
-              <div className="text-base font-semibold">
-                {`${metrics.avgLatencyMs}ms / ${metrics.p95LatencyMs}ms`}
-              </div>
+              </dt>
+              <dd className="text-sm font-semibold tabular-nums">
+                {metrics.avgLatencyMs || metrics.p95LatencyMs ? (
+                  <bdi>{`${metrics.avgLatencyMs}ms / ${metrics.p95LatencyMs}ms`}</bdi>
+                ) : (
+                  noData
+                )}
+              </dd>
             </div>
-            <div className="rounded-lg border p-3">
-              <div className="text-muted-foreground text-xs">
+            <div className="bg-card p-3">
+              <dt className="text-muted-foreground text-xs">
                 {t("agents.totalCost")}
-              </div>
-              <div className="text-base font-semibold">
-                ${metrics.totalEstimatedCostUsd.toFixed(4)}
-              </div>
+              </dt>
+              <dd className="text-sm font-semibold tabular-nums">
+                {metrics.totalAgentMessages ? (
+                  <bdi>${metrics.totalEstimatedCostUsd.toFixed(4)}</bdi>
+                ) : (
+                  noData
+                )}
+              </dd>
             </div>
-            <div className="rounded-lg border p-3">
-              <div className="text-muted-foreground text-xs">
+            <div className="bg-card p-3">
+              <dt className="text-muted-foreground text-xs">
                 {t("agents.totalLeads")} / {t("agents.openInquiries")}
-              </div>
-              <div className="text-base font-semibold">
-                {metrics.totalLeads} / {metrics.openInquiries}
-              </div>
+              </dt>
+              <dd className="text-sm font-semibold tabular-nums">
+                {metrics.totalConversations ||
+                metrics.totalLeads ||
+                metrics.openInquiries ? (
+                  <bdi>
+                    {metrics.totalLeads} / {metrics.openInquiries}
+                  </bdi>
+                ) : (
+                  noData
+                )}
+              </dd>
             </div>
-          </div>
+          </dl>
         ) : null}
       </div>
 
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold">{t("agents.inquiriesTitle")}</h3>
+        <h2 className="font-semibold">{t("agents.inquiriesTitle")}</h2>
         {inquiriesQuery.isPending ? (
           <Skeleton className="h-16 w-full" />
         ) : inquiriesQuery.isError ? (
@@ -261,6 +279,6 @@ export function AgentOperationalPanel({ agentId }: { agentId: string }) {
           </div>
         )}
       </div>
-    </div>
+    </Card>
   );
 }
