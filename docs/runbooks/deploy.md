@@ -19,7 +19,7 @@ Both: `node:24.23.0-alpine3.24` pinned by digest, pnpm from `package.json#packag
 
 How secrets reach the build without ending up in the image:
 
-- **Secrets** are [BuildKit secrets](https://docs.docker.com/build/building/secrets/) (`--secret id=NAME,env=NAME`). The Dockerfile mounts each one as an environment variable for the single `turbo build` step only. They are never `ARG` or `ENV`, so they are not in any layer, in `docker history` or in the image config. Next.js inlines only `NEXT_PUBLIC_*` into its output; server code reads the rest from the runtime environment. CI checks this on every build: it greps the saved image layers and history for each test secret value.
+- **Secrets** are [BuildKit secrets](https://docs.docker.com/build/building/secrets/) (`--secret id=NAME,env=NAME`). The Dockerfile mounts each one as an environment variable for the single `turbo build` step only. They are never `ARG` or `ENV`, so they are not in any layer, in `docker history` or in the image config. Next.js inlines only `NEXT_PUBLIC_*` into its output; server code reads the rest from the runtime environment. Two checks back this up: the build step itself fails when any build output contains one of the secret values (values of 16+ characters), and CI greps the saved image layers, history and config for each of its unique test secret values.
 - **Non-secret settings** (public URLs, names, provider choices, S3 bucket and endpoint) are build args. They are visible in `docker history`, which is fine for them.
 - **`ALLOW_LOCAL_PRODUCTION`** is a build arg for CI and local image tests only (it relaxes the https/localhost rules while `URL` is localhost). Never pass it for a real environment. It exists in the build stage only, not in the final image.
 
@@ -29,7 +29,8 @@ How secrets reach the build without ending up in the image:
 # Secrets: passed by NAME; BuildKit reads each from the shell's environment.
 SHA=$(git rev-parse --short HEAD)
 docker build -f apps/web/Dockerfile -t wasil-web:$SHA \
-  --build-arg URL --build-arg BETTER_AUTH_URL --build-arg NEXT_PUBLIC_URL --build-arg CONTACT_EMAIL \
+  --build-arg URL --build-arg BETTER_AUTH_URL --build-arg NEXT_PUBLIC_URL \
+  --build-arg NEXT_PUBLIC_PRODUCT_NAME --build-arg CONTACT_EMAIL \
   --build-arg EMAIL_FROM --build-arg TRUSTED_PROXY_PROVIDER \
   --build-arg S3_BUCKET --build-arg S3_ENDPOINT --build-arg S3_REGION \
   --build-arg NODEMAILER_HOST --build-arg NODEMAILER_PORT \
@@ -50,7 +51,7 @@ docker build -f apps/web/Dockerfile -t wasil-web:$SHA \
 docker build -f apps/worker/Dockerfile -t wasil-worker:$SHA .
 ```
 
-A `--build-arg NAME` without `=value` takes the value from the shell; an unset one stays unset. `OPENAI_API_KEY` is the only optional secret (needed when a provider is `openai`). The build does not connect to the database, S3, the mail server or any provider; it only checks the values.
+A `--build-arg NAME` without `=value` takes the value from the shell; an unset one stays unset. `OPENAI_API_KEY` is the only optional secret (needed when a provider is `openai`). The build does not need the database, S3, the mail server or the payment and AI providers (the local test build used a database URL with credentials that do not exist); it only checks the values. It does download the Google Fonts used by `next/font/google`, so a build needs internet access and depends on that service (pinning or vendoring the fonts is a follow-up). BuildKit can reuse the build layer when only a secret changed, skipping the build-time check; the output does not depend on secret values, and the same guard runs again when the containers start.
 
 ## Environment
 
@@ -73,17 +74,21 @@ Generated from the presets the code reads (`packages/*/src/**/env.ts`, `apps/web
 | `NODEMAILER_USER`, `NODEMAILER_PASSWORD`                                                                                                                                        | x   | x   | x   | S    | yes           |                                                                                                                                          |
 | `AI_CHAT_PROVIDER`, `AI_EMBEDDING_PROVIDER`                                                                                                                                     | x   | x   | x   |      | yes\*         | `openai` or `offline`; \*or just `OPENAI_API_KEY`                                                                                        |
 | `OPENAI_API_KEY`                                                                                                                                                                | x   | x   | x   | S    | if openai     |                                                                                                                                          |
-| `AI_BASE_URL`, `AI_CHAT_MODEL`, `AI_UTILITY_MODEL`, `AI_EMBEDDING_MODEL`, `AI_EMBEDDING_DIMENSIONS`, `AI_MODEL_PRICES`                                                          | x   | x   | x   |      | no            | a live model without a built-in price needs `AI_MODEL_PRICES`                                                                            |
+| `AI_BASE_URL`, `AI_CHAT_MODEL`, `AI_UTILITY_MODEL`, `AI_MODEL_PRICES`                                                                                                           | x   | x   | x   |      | no            | checked by the guard at build and start; a live model without a built-in price needs `AI_MODEL_PRICES`                                   |
+| `AI_EMBEDDING_MODEL`, `AI_EMBEDDING_DIMENSIONS`                                                                                                                                 |     | x   | x   |      | no            |                                                                                                                                          |
 | `MOYASAR_SECRET_KEY`, `MOYASAR_WEBHOOK_SECRET`                                                                                                                                  | x   | x   | x   | S    | yes           | Moyasar is the selected provider (#261); `sk_test_` on staging                                                                           |
 | `MOYASAR_PUBLISHABLE_KEY`                                                                                                                                                       | x   | x   |     |      | no            | `pk_test_` / `pk_live_`                                                                                                                  |
 | `MOYASAR_LOG_WEBHOOK_VERIFICATION_CODE`                                                                                                                                         |     | x   |     |      | no            | only while verifying the webhook (G22), then remove                                                                                      |
 | `ZATCA_SELLER_*`, `ZATCA_INVOICE_PREFIX`                                                                                                                                        |     | x   | x   |      | no            | invoicing stays off until the profile is complete (`docs/OPERATIONS.md` section 3)                                                       |
 | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`                                                                                                                           | x   | x   |     |      | no            | error tracking (G8); a new key needs a new image                                                                                         |
 | `NEXT_PUBLIC_DEFAULT_LOCALE`, `NEXT_PUBLIC_THEME_MODE`, `NEXT_PUBLIC_THEME_COLOR`, `NEXT_PUBLIC_AUTH_*`, `NEXT_PUBLIC_GOOGLE_ONE_TAP_CLIENT_ID`, `NEXT_PUBLIC_C15T_BACKEND_URL` | x   | x   |     |      | no            | build-time defaults in `apps/web/env.config.ts`                                                                                          |
-| `PRODUCT_NAME`, `DEFAULT_LOCALE`, `EMAIL_THEME`                                                                                                                                 | x   | x   | x   |      | no            | defaults: `Wasil`, `ar`                                                                                                                  |
-| `CHATWOOT_*`, `OTEL_EXPORTER_OTLP_*`, `GOOGLE_*` / `GITHUB_*` / `APPLE_*` OAuth, `AUTH_ANONYMOUS`, `CSP_REPORT_ONLY`                                                            |     | x   | x   | some | no            | optional integrations, validated only when set                                                                                           |
+| `PRODUCT_NAME`, `DEFAULT_LOCALE`                                                                                                                                                | x   | x   | x   |      | no            | defaults `Wasil`, `ar` (build args with the same defaults)                                                                               |
+| `EMAIL_THEME`                                                                                                                                                                   |     | x   | x   |      | no            |                                                                                                                                          |
+| `CHATWOOT_*`, `OTEL_EXPORTER_OTLP_*`, `GOOGLE_*` / `GITHUB_*` / `APPLE_*` OAuth, `AUTH_ANONYMOUS`                                                                               |     | x   | x   | some | no            | optional integrations, validated only when set                                                                                           |
+| `CSP_REPORT_ONLY`                                                                                                                                                               |     | x   |     |      | no            | web only                                                                                                                                 |
 | `WHATSAPP_SIMULATOR_ENABLED`, `AUTH_RATE_LIMIT_MULTIPLIER`, `IP_RATE_LIMIT_MULTIPLIER`, `ALLOW_LOCAL_PRODUCTION`, `SKIP_ENV_VALIDATION`                                         |     |     |     |      | **unset**     | test knobs: leave unset (the guard rejects the first three)                                                                              |
-| `NODE_ENV`, `PORT`, `HOSTNAME`                                                                                                                                                  |     | x   | x   |      | set           | set by the images (`production`, `3000`, `0.0.0.0`)                                                                                      |
+| `NODE_ENV`                                                                                                                                                                      |     | x   | x   |      | set           | `production`, set by both images                                                                                                         |
+| `PORT`, `HOSTNAME`                                                                                                                                                              |     | x   |     |      | set           | `3000`, `0.0.0.0`, set by the web image                                                                                                  |
 
 Keep all of these in the host's secret store (one set per environment) and pass them to the containers as environment variables (`--env-file` from a file readable only by the deploy user, or the host's secret mechanism). Never bake them into an image or commit them.
 
@@ -107,7 +112,9 @@ docker run --rm --env-file /etc/wasil/staging.env -w /app/packages/db \
 # Under "Pending migrations:" expect "(none)". The script exits 0 either way, so read the output.
 ```
 
-The env file path is an example; use the host's secret mechanism. The `CI / Publish db` workflow is the alternative from a checkout (`go-live.md` [Migrations](go-live.md#migrations)).
+The env file path is an example; use the host's secret mechanism.
+
+**Database roles:** migration `0016` runs `CREATE EXTENSION IF NOT EXISTS vector`, and `vector` is not a trusted extension, so on a fresh managed database where the app role is not a superuser, an administrator creates it once first (`CREATE EXTENSION IF NOT EXISTS vector;` in the app database). The migrating role must own the schema objects it alters (in practice: the app role, which created them). CI and the local dry run migrate as a superuser, so they do not prove this on a real host. The `CI / Publish db` workflow is the alternative from a checkout (`go-live.md` [Migrations](go-live.md#migrations)).
 
 ### 3. Start web and worker
 
@@ -121,7 +128,8 @@ docker run -d --name wasil-worker --restart unless-stopped --stop-timeout 45 \
 - The web container listens on port 3000 inside; put the TLS proxy (Caddy, Traefik, the platform's router) in front and set `TRUSTED_PROXY_PROVIDER` to match it.
 - The worker has no port. Give it a stop grace period above its 30 s drain (`--stop-timeout 45`, compose `stop_grace_period: 45s`).
 - Run one worker per environment (job claims use `FOR UPDATE SKIP LOCKED`, so a second one is safe but not needed).
-- Replacing a running release: start the new worker after the old one has stopped, and switch the proxy to the new web container once it is healthy.
+- **Replacing a running release** (single host, short gap): `docker stop --time 45 wasil-worker && docker rm wasil-worker`, `docker stop wasil-web && docker rm wasil-web`, then the two `docker run` commands above with the new SHA. Without a gap: start the new web as `wasil-web-<sha>` on another host port (`-p 127.0.0.1:3001:3000`), wait until it is `healthy`, switch the proxy upstream to it, then remove the old web container; the worker is always stopped before the new one starts.
+- **Rolling back** is the same replacement with the previous SHA (see [Rollback](#rollback)).
 
 ### 4. Post-deploy checks
 

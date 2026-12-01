@@ -1,6 +1,10 @@
 .git
+# Env files at any depth: Next.js copies a loaded apps/web/.env* into the
+# standalone output, so none may reach the build context.
 .env
 .env.*
+**/.env
+**/.env.*
 node_modules
 **/node_modules
 .turbo
