@@ -242,6 +242,22 @@ export function matchesHostPattern(hostname: string, pattern: string): boolean {
   return normalizedHost === normalizedPattern;
 }
 
+/** getaddrinfo/resolver codes meaning "this name has no address". */
+const HOST_NOT_FOUND_CODES = new Set([
+  "ENOTFOUND",
+  "ENODATA",
+  "EAI_NONAME",
+  "EAI_NODATA",
+]);
+
+function isHostNotFoundError(error: unknown): boolean {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? error.code
+      : undefined;
+  return typeof code === "string" && HOST_NOT_FOUND_CODES.has(code);
+}
+
 async function defaultResolveDns(hostname: string): Promise<LookupAddress[]> {
   return dnsLookup(hostname, { all: true });
 }
@@ -338,7 +354,20 @@ export async function resolveAndValidatePublicUrl(
   }
 
   const resolveDns = deps.resolveDns ?? defaultResolveDns;
-  const resolved = await resolveDns(cleanHost);
+  let resolved: LookupAddress[];
+  try {
+    resolved = await resolveDns(cleanHost);
+  } catch (error) {
+    // A name that does not exist is the caller's mistake (typed 4xx, like an
+    // empty answer); a resolver outage is not, and stays a server error.
+    if (isHostNotFoundError(error)) {
+      throw new HttpException(HttpStatusCode.FORBIDDEN, {
+        code: "ssrf.dns_resolution_failed",
+        message: "Hostname could not be resolved",
+      });
+    }
+    throw error;
+  }
   if (resolved.length === 0) {
     throw new HttpException(HttpStatusCode.FORBIDDEN, {
       code: "ssrf.dns_resolution_failed",
