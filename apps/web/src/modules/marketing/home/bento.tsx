@@ -128,7 +128,7 @@ const Cell = ({
     </h3>
     <div
       aria-hidden
-      className="relative flex min-h-44 items-end justify-center"
+      className="relative flex items-end justify-center sm:min-h-44"
     >
       {children}
     </div>

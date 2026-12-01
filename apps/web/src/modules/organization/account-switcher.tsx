@@ -82,7 +82,7 @@ export const AccountSwitcher = memo<AccountSwitcherProps>(
               isTopbar ? (
                 <Button
                   variant="ghost"
-                  className="data-popup-open:bg-accent max-w-44 min-w-0 gap-2 px-1.5 sm:max-w-56 pointer-coarse:h-11"
+                  className="data-popup-open:bg-accent max-w-44 min-w-0 shrink gap-2 px-1.5 sm:max-w-56 pointer-coarse:h-11"
                 />
               ) : (
                 <SidebarMenuButton

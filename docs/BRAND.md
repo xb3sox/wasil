@@ -46,15 +46,15 @@ with one indigo-ink accent; saffron only as the highlight inside the night
 band. Product evidence over decoration. (Brand B, owner decision
 2026-12-01, #60.)
 
-| Role                            | Light                                | Dark                     |
-| ------------------------------- | ------------------------------------ | ------------------------ |
-| Paper (background)              | `oklch(0.984 0.004 95)`              | `oklch(0.185 0.016 250)` |
-| Ink (foreground)                | `oklch(0.235 0.022 252)`             | `oklch(0.94 0.006 100)`  |
-| Indigo ink (primary)            | `oklch(0.45 0.12 268)`               | `oklch(0.74 0.11 268)`   |
-| Saffron (night highlight)       | `oklch(0.82 0.13 80)` on the night band, both themes |   |
-| Success / warning / destructive | green / amber / red at AA            | lifted for dark          |
-| Info (citations)                | sky `oklch(0.52 0.12 240)`           | `oklch(0.74 0.11 235)`   |
-| AI surface                      | indigo tint `oklch(0.96 0.018 268)`  | `oklch(0.26 0.04 268)`   |
+| Role                            | Light                                                | Dark                     |
+| ------------------------------- | ---------------------------------------------------- | ------------------------ |
+| Paper (background)              | `oklch(0.984 0.004 95)`                              | `oklch(0.185 0.016 250)` |
+| Ink (foreground)                | `oklch(0.235 0.022 252)`                             | `oklch(0.94 0.006 100)`  |
+| Indigo ink (primary)            | `oklch(0.45 0.12 268)`                               | `oklch(0.74 0.11 268)`   |
+| Saffron (night highlight)       | `oklch(0.82 0.13 80)` on the night band, both themes |                          |
+| Success / warning / destructive | green / amber / red at AA                            | lifted for dark          |
+| Info (citations)                | sky `oklch(0.52 0.12 240)`                           | `oklch(0.74 0.11 235)`   |
+| AI surface                      | indigo tint `oklch(0.96 0.018 268)`                  | `oklch(0.26 0.04 268)`   |
 
 Every listed text pair meets WCAG AA (4.5:1). The indigo button is 7.26:1
 in light and 8.07:1 in dark. DESIGN.md has the full table.

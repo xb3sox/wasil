@@ -18,9 +18,9 @@ const badgeVariants = cva(
         secondary:
           "bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80 border-transparent",
         destructive:
-          "focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 text-destructive border-transparent bg-[color-mix(in_oklab,var(--destructive)_8%,var(--card))] dark:bg-[color-mix(in_oklab,var(--destructive)_15%,var(--card))] [a]:hover:bg-[color-mix(in_oklab,var(--destructive)_14%,var(--card))]",
+          "focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 text-destructive border-transparent bg-[color-mix(in_oklab,var(--destructive)_8%,var(--card))] dark:bg-[color-mix(in_oklab,var(--destructive)_15%,var(--card))] [a]:hover:bg-[color-mix(in_oklab,var(--destructive)_10%,var(--card))]",
         success:
-          "focus-visible:ring-success/20 dark:focus-visible:ring-success/40 text-success border-transparent bg-[color-mix(in_oklab,var(--success)_8%,var(--card))] dark:bg-[color-mix(in_oklab,var(--success)_15%,var(--card))] [a]:hover:bg-[color-mix(in_oklab,var(--success)_14%,var(--card))]",
+          "focus-visible:ring-success/20 dark:focus-visible:ring-success/40 text-success border-transparent bg-[color-mix(in_oklab,var(--success)_8%,var(--card))] dark:bg-[color-mix(in_oklab,var(--success)_15%,var(--card))] [a]:hover:bg-[color-mix(in_oklab,var(--success)_10%,var(--card))]",
         outline:
           "border-border text-foreground [a]:hover:bg-accent [a]:hover:text-accent-foreground",
         ghost:

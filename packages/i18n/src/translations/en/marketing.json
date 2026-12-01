@@ -355,15 +355,15 @@
       "items": {
         "isolation": {
           "title": "Separate workspaces",
-          "body": "Conversations, sources and leads are visible only to members of their own workspace."
+          "body": "One workspace's conversations, sources and leads can't be opened from another workspace."
         },
         "domains": {
           "title": "Only on your sites",
-          "body": "The chat widget answers only on domains you add to the agent's allowed list."
+          "body": "When embedded on another site, the chat widget works only on domains on the agent's allowed list."
         },
         "sources": {
           "title": "Sources you control",
-          "body": "Add or remove the pages and files the agent learns from at any time."
+          "body": "Add or remove the pages and files the agent learns from."
         },
         "abuse": {
           "title": "Limits on the public chat",

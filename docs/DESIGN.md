@@ -28,38 +28,38 @@ are gone. Users still choose light, dark or system.
 
 ## Colour tokens (OKLCH `L C H`)
 
-| Token                                    | Light                           | Dark                          | Use                                         |
-| ---------------------------------------- | ------------------------------- | ----------------------------- | ------------------------------------------- |
-| `background` (paper)                     | 0.984 0.004 95                  | 0.185 0.016 250               | Page canvas                                 |
-| `foreground` (ink)                       | 0.235 0.022 252                 | 0.94 0.006 100                | Body text                                   |
-| `card` / `popover`                       | 1 0 0                           | 0.225 0.018 250               | Raised surfaces                             |
-| `card-foreground` / `popover-foreground` | 0.235 0.022 252                 | 0.94 0.006 100                |                                             |
-| `primary` (indigo ink)                   | 0.45 0.12 268                   | 0.74 0.11 268                 | Primary actions, links, active nav          |
-| `primary-foreground`                     | 0.985 0.005 95                  | 0.18 0.03 268                 | Text on primary                             |
-| `secondary`                              | 0.955 0.008 100                 | 0.27 0.02 250                 | Secondary buttons                           |
-| `secondary-foreground`                   | 0.3 0.02 252                    | 0.94 0.006 100                |                                             |
-| `muted`                                  | 0.962 0.006 100                 | 0.26 0.018 250                | Quiet fills                                 |
-| `muted-foreground`                       | 0.51 0.02 250                   | 0.68 0.015 250                | Secondary text, captions                    |
-| `accent`                                 | 0.95 0.02 268                   | 0.3 0.05 268                  | Hover and selected rows                     |
-| `accent-foreground`                      | 0.38 0.1 268                    | 0.88 0.05 268                 |                                             |
-| `success` / `-foreground`                | 0.52 0.12 155 / 0.99 0 0        | 0.7 0.13 158 / 0.18 0.03 220  | Resolved, connected                         |
-| `warning` / `-foreground`                | 0.52 0.12 65 / 0.99 0 0         | 0.75 0.13 75 / 0.2 0.04 70    | Handoff, window closing                     |
-| `destructive` / `-foreground`            | 0.55 0.19 27 / 0.99 0 0         | 0.68 0.16 25 / 0.18 0.03 220  | Errors, delete                              |
-| `info` / `-foreground`                   | 0.52 0.12 240 / 0.99 0 0        | 0.74 0.11 235 / 0.18 0.03 220 | Citations, notices (sky)                    |
-| `ai` / `-foreground`                     | 0.96 0.018 268 / 0.36 0.1 268   | 0.26 0.04 268 / 0.88 0.05 268 | Indigo tint for AI-authored bubbles         |
-| `border` / `input`                       | 0.9 0.008 100                   | 0.31 0.018 250                | Hairlines, field borders                    |
-| `ring`                                   | 0.45 0.12 268 (solid)           | 0.74 0.11 268 (solid)         | Focus outline                               |
-| `chart-1`                                | 0.5 0.12 268                    | 0.74 0.11 268                 | Default single-hue series                   |
-| `chart-2`                                | 0.62 0.12 165                   | 0.7 0.12 165                  |                                             |
-| `chart-3`                                | 0.66 0.13 85                    | 0.78 0.13 85                  |                                             |
-| `chart-4`                                | 0.6 0.15 30                     | 0.68 0.15 30                  |                                             |
-| `chart-5`                                | 0.45 0.06 250                   | 0.65 0.07 250                 |                                             |
-| `sidebar`                                | 0.975 0.006 100                 | 0.16 0.014 250                |                                             |
-| `sidebar-foreground`                     | 0.28 0.02 252                   | 0.9 0.006 100                 |                                             |
-| `sidebar-primary` / `-foreground`        | 0.45 0.12 268 / 0.985 0.005 95  | 0.74 0.11 268 / 0.16 0.03 268 |                                             |
-| `sidebar-accent` / `-foreground`         | 0.94 0.022 268 / 0.38 0.1 268   | 0.28 0.04 268 / 0.9 0.04 268  |                                             |
-| `sidebar-border`                         | 0.905 0.008 100                 | 0.28 0.016 250                |                                             |
-| `sidebar-ring`                           | 0.45 0.12 268                   | 0.74 0.11 268                 |                                             |
+| Token                                    | Light                          | Dark                          | Use                                 |
+| ---------------------------------------- | ------------------------------ | ----------------------------- | ----------------------------------- |
+| `background` (paper)                     | 0.984 0.004 95                 | 0.185 0.016 250               | Page canvas                         |
+| `foreground` (ink)                       | 0.235 0.022 252                | 0.94 0.006 100                | Body text                           |
+| `card` / `popover`                       | 1 0 0                          | 0.225 0.018 250               | Raised surfaces                     |
+| `card-foreground` / `popover-foreground` | 0.235 0.022 252                | 0.94 0.006 100                |                                     |
+| `primary` (indigo ink)                   | 0.45 0.12 268                  | 0.74 0.11 268                 | Primary actions, links, active nav  |
+| `primary-foreground`                     | 0.985 0.005 95                 | 0.18 0.03 268                 | Text on primary                     |
+| `secondary`                              | 0.955 0.008 100                | 0.27 0.02 250                 | Secondary buttons                   |
+| `secondary-foreground`                   | 0.3 0.02 252                   | 0.94 0.006 100                |                                     |
+| `muted`                                  | 0.962 0.006 100                | 0.26 0.018 250                | Quiet fills                         |
+| `muted-foreground`                       | 0.51 0.02 250                  | 0.68 0.015 250                | Secondary text, captions            |
+| `accent`                                 | 0.95 0.02 268                  | 0.3 0.05 268                  | Hover and selected rows             |
+| `accent-foreground`                      | 0.38 0.1 268                   | 0.88 0.05 268                 |                                     |
+| `success` / `-foreground`                | 0.52 0.12 155 / 0.99 0 0       | 0.7 0.13 158 / 0.18 0.03 220  | Resolved, connected                 |
+| `warning` / `-foreground`                | 0.52 0.12 65 / 0.99 0 0        | 0.75 0.13 75 / 0.2 0.04 70    | Handoff, window closing             |
+| `destructive` / `-foreground`            | 0.55 0.19 27 / 0.99 0 0        | 0.68 0.16 25 / 0.18 0.03 220  | Errors, delete                      |
+| `info` / `-foreground`                   | 0.52 0.12 240 / 0.99 0 0       | 0.74 0.11 235 / 0.18 0.03 220 | Citations, notices (sky)            |
+| `ai` / `-foreground`                     | 0.96 0.018 268 / 0.36 0.1 268  | 0.26 0.04 268 / 0.88 0.05 268 | Indigo tint for AI-authored bubbles |
+| `border` / `input`                       | 0.9 0.008 100                  | 0.31 0.018 250                | Hairlines, field borders            |
+| `ring`                                   | 0.45 0.12 268 (solid)          | 0.74 0.11 268 (solid)         | Focus outline                       |
+| `chart-1`                                | 0.5 0.12 268                   | 0.74 0.11 268                 | Default single-hue series           |
+| `chart-2`                                | 0.62 0.12 165                  | 0.7 0.12 165                  |                                     |
+| `chart-3`                                | 0.66 0.13 85                   | 0.78 0.13 85                  |                                     |
+| `chart-4`                                | 0.6 0.15 30                    | 0.68 0.15 30                  |                                     |
+| `chart-5`                                | 0.45 0.06 250                  | 0.65 0.07 250                 |                                     |
+| `sidebar`                                | 0.975 0.006 100                | 0.16 0.014 250                |                                     |
+| `sidebar-foreground`                     | 0.28 0.02 252                  | 0.9 0.006 100                 |                                     |
+| `sidebar-primary` / `-foreground`        | 0.45 0.12 268 / 0.985 0.005 95 | 0.74 0.11 268 / 0.16 0.03 268 |                                     |
+| `sidebar-accent` / `-foreground`         | 0.94 0.022 268 / 0.38 0.1 268  | 0.28 0.04 268 / 0.9 0.04 268  |                                     |
+| `sidebar-border`                         | 0.905 0.008 100                | 0.28 0.016 250                |                                     |
+| `sidebar-ring`                           | 0.45 0.12 268                  | 0.74 0.11 268                 |                                     |
 
 Neutrals and status colours are ported from the wasil v1 app
 (`src/app/globals.css`). The accent family (`primary`, `accent`, `ai`,
@@ -146,11 +146,11 @@ light primary button to about 3.9:1, so do not use one on filled buttons.
 
 ## Typography
 
-| Role                           | Family               | Weights                                         | Loaded as                     |
-| ------------------------------ | -------------------- | ----------------------------------------------- | ----------------------------- |
-| Arabic and UI                  | IBM Plex Sans Arabic | 400, 500, 600, 700 (`arabic` + `latin` subsets) | `--font-arabic`               |
-| Latin                          | Inter (variable)     | variable                                        | `--font-inter`                |
-| Mono (IDs, code, token counts) | IBM Plex Mono        | 400, 500                                        | `--font-mono` (not preloaded) |
+| Role                           | Family               | Weights                                         | Loaded as                         |
+| ------------------------------ | -------------------- | ----------------------------------------------- | --------------------------------- |
+| Arabic and UI                  | IBM Plex Sans Arabic | 400, 500, 600, 700 (`arabic` + `latin` subsets) | `--font-arabic`                   |
+| Latin                          | Inter (variable)     | variable                                        | `--font-inter`                    |
+| Mono (IDs, code, token counts) | IBM Plex Mono        | 400, 500                                        | `--font-mono` (not preloaded)     |
 | Display (h1, h2, landing)      | Readex Pro           | variable (`arabic` + `latin` subsets)           | `--font-display` → `font-heading` |
 
 Plex, Inter and Plex Mono load through `next/font/google` with `display: swap`.
@@ -219,10 +219,10 @@ Defined in `packages/ui/shared/src/styles/themes/brand.css`.
   grain, all CSS gradients, faded towards the centre with a mask; hidden in
   forced-colours mode. Product cards on a stage keep `bg-card`.
 
-| Stage            | Light            | Dark             | Caption ink on stage |
-| ---------------- | ---------------- | ---------------- | -------------------- |
-| `stage-indigo`   | 0.42 0.14 268    | 0.36 0.12 268    | paper, 8.41 / 10.67:1 |
-| `stage-saffron`  | 0.84 0.13 80     | 0.74 0.12 78     | brown ink, 10.09 / 7.80:1 |
+| Stage           | Light         | Dark          | Caption ink on stage      |
+| --------------- | ------------- | ------------- | ------------------------- |
+| `stage-indigo`  | 0.42 0.14 268 | 0.36 0.12 268 | paper, 8.41 / 10.67:1     |
+| `stage-saffron` | 0.84 0.13 80  | 0.74 0.12 78  | brown ink, 10.09 / 7.80:1 |
 
 axe reports text over the lattice as "incomplete", not as a pass, so these
 pairs are computed by hand. Worst case, with text directly on a lattice line
