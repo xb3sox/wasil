@@ -1,7 +1,7 @@
 "use client";
 
 import { useConsent } from "@c15t/nextjs";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 import { Provider } from "@workspace/analytics-web";
 import {
@@ -26,9 +26,16 @@ export const AnalyticsProvider = ({
   const consented = useConsent("measurement");
   const [isStarted, setIsStarted] = useState(false);
 
-  useEffect(() => {
+  // Withdrawal must take effect in the same commit: a passive effect could run
+  // after an in-flight posthog-js import has already initialised it.
+  useLayoutEffect(() => {
     if (!consented) {
       disableMonitoring();
+    }
+  }, [consented]);
+
+  useEffect(() => {
+    if (!consented) {
       return;
     }
 

@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+import { act, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vitest";
+
+import { AnalyticsProvider } from "./analytics";
+
+const { consent, disable, initialize } = vi.hoisted(() => ({
+  consent: { measurement: true },
+  disable: vi.fn<() => void>(),
+  // Never resolves: monitoring is still starting when consent is withdrawn.
+  initialize: vi.fn<() => Promise<void>>(() => new Promise(() => {})),
+}));
+
+vi.mock("@c15t/nextjs", () => ({ useConsent: () => consent.measurement }));
+vi.mock("@workspace/analytics-web", () => ({
+  Provider: ({ children }: { children: React.ReactNode }) => children,
+}));
+vi.mock("@workspace/monitoring-web", () => ({ disable, initialize }));
+
+/** A child passive effect: runs after every layout effect of the commit. */
+const Probe = ({
+  isConsented,
+  seen,
+}: {
+  isConsented: boolean;
+  seen: string[];
+}) => {
+  useEffect(() => {
+    seen.push(`${isConsented}:${disable.mock.calls.length}`);
+  }, [isConsented, seen]);
+  return null;
+};
+
+describe("AnalyticsProvider consent withdrawal", () => {
+  it("disables monitoring in the withdrawal commit, before passive effects", async () => {
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+    const root = createRoot(document.createElement("div"));
+    const seen: string[] = [];
+    const render = () =>
+      root.render(
+        <AnalyticsProvider>
+          <Probe isConsented={consent.measurement} seen={seen} />
+        </AnalyticsProvider>,
+      );
+
+    await act(async () => render());
+    expect(disable).not.toHaveBeenCalled();
+
+    consent.measurement = false;
+    await act(async () => render());
+
+    // The probe's passive effect already saw the disable call.
+    expect(seen).toEqual(["true:0", "false:1"]);
+    await act(async () => root.unmount());
+  });
+});
