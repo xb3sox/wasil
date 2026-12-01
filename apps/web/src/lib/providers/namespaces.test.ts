@@ -66,8 +66,19 @@ const resolveImport = (from: string, specifier = "") => {
       ? withExtension(join(UI_WEB, rest))
       : withExtension(join(UI_WEB, "components", rest));
   }
+  // ui-web's own subpath imports (package.json "imports").
+  if (specifier.startsWith("#") && from.startsWith(UI_WEB)) {
+    return withExtension(join(UI_WEB, specifier.slice(1)));
+  }
   return undefined;
 };
+
+/** Edges into code this walker must see; an unresolved one is a test bug. */
+const mustResolve = (specifier = "") =>
+  specifier.startsWith("~/") ||
+  specifier.startsWith(".") ||
+  specifier.startsWith("#") ||
+  specifier.startsWith("@workspace/ui-web");
 
 const quoted = (text = "") =>
   [...text.matchAll(QUOTED)].flatMap((m) => (m[1] ? [m[1]] : []));
@@ -129,6 +140,12 @@ const collectNamespaces = (entries: string[]) => {
       for (const match of source.matchAll(pattern)) {
         const target = resolveImport(next.file, match[1]);
         if (target) queue.push({ file: target, isClient });
+        else if (
+          mustResolve(match[1]) &&
+          !/\.(css|svg|json)$/.test(match[1] ?? "")
+        ) {
+          throw new Error(`Unresolved import ${match[1]} in ${next.file}`);
+        }
       }
     }
   }
@@ -149,6 +166,16 @@ const filesIn = (dir: string): string[] =>
 const missing = (used: Map<string, string>, shipped: readonly string[]) =>
   [...used].filter(([namespace]) => !shipped.includes(namespace));
 
+/** Files that name an exempted export (imported, aliased or rendered). */
+const exemptionBreakers = (files: Set<string>) =>
+  Object.entries(UNRENDERED).flatMap(([exempt, { via }]) =>
+    [...files].filter(
+      (file) =>
+        file !== exempt &&
+        new RegExp(String.raw`\b${via}\b`).test(readFileSync(file, "utf8")),
+    ),
+  );
+
 describe("translation namespaces shipped per segment", () => {
   it("root layout, error and not-found read only the root namespaces", () => {
     const { used, files } = collectNamespaces(
@@ -158,6 +185,7 @@ describe("translation namespaces shipped per segment", () => {
     );
 
     expect(files.size).toBeGreaterThan(10);
+    expect(exemptionBreakers(files)).toEqual([]);
     expect(missing(used, ROOT_NAMESPACES)).toEqual([]);
   });
 
@@ -168,14 +196,7 @@ describe("translation namespaces shipped per segment", () => {
 
     expect(files.size).toBeGreaterThan(20);
     expect(used.has("marketing")).toBe(true);
-    // The exemptions above hold only while nothing here renders those exports.
-    for (const [exempt, { via }] of Object.entries(UNRENDERED)) {
-      const renderers = [...files].filter(
-        (file) =>
-          file !== exempt && readFileSync(file, "utf8").includes(`<${via}`),
-      );
-      expect(renderers).toEqual([]);
-    }
+    expect(exemptionBreakers(files)).toEqual([]);
     expect(
       missing(used, [...ROOT_NAMESPACES, ...MARKETING_NAMESPACES]),
     ).toEqual([]);
