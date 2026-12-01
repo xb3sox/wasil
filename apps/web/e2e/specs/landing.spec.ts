@@ -13,6 +13,8 @@ const cases = [
     cta: "أنشئ وكيلك",
     faq: "هل يعمل على واتساب؟",
     answer: "ليس بعد.",
+    privacyFaq: "كيف تتعاملون مع بياناتي؟",
+    privacyLink: "سياسة الخصوصية",
   },
   {
     locale: "en",
@@ -21,10 +23,21 @@ const cases = [
     cta: "Create your agent",
     faq: "Does it work on WhatsApp?",
     answer: "Not yet.",
+    privacyFaq: "How do you handle my data?",
+    privacyLink: "privacy policy",
   },
 ] as const;
 
-for (const { locale, dir, h1, cta, faq, answer } of cases) {
+for (const {
+  locale,
+  dir,
+  h1,
+  cta,
+  faq,
+  answer,
+  privacyFaq,
+  privacyLink,
+} of cases) {
   // Own test without the shared beforeEach: the watcher must see the first
   // document load of a fresh context.
   test(`signed out: /${locale} landing hydrates without errors or reloads`, async ({
@@ -115,6 +128,18 @@ for (const { locale, dir, h1, cta, faq, answer } of cases) {
       await page.keyboard.press("Enter");
       await expect(question).toHaveAttribute("aria-expanded", "false");
       await expect(answerText).toBeHidden();
+    });
+
+    test("the server-rendered FAQ links its answer to the privacy policy", async ({
+      page,
+    }) => {
+      await page.getByRole("button", { name: privacyFaq }).click();
+      await expect(
+        page.locator("#faq").getByRole("link", { name: privacyLink }),
+      ).toHaveAttribute(
+        "href",
+        localized(pathsConfig.marketing.legal("privacy-policy"), locale),
+      );
     });
 
     test("publishes a self canonical and hreflang alternates", async ({
