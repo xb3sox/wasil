@@ -41,18 +41,21 @@ const mono = IBM_Plex_Mono({
 // Display faces for headings (#60 brand options, #271 mockups). Only the face
 // the active brand's --font-heading uses is ever downloaded: brand A uses
 // Alexandria, brand B (`<html data-brand="b">`) uses Readex Pro.
+// `optional`, not `swap`: a late swap re-wraps the large hero heading and
+// shifts the page (CLS 0.18 on a throttled phone). If the face is not there
+// within the block period, the heading stays in Plex/Inter for that view.
 const displayA = Alexandria({
   subsets: ["arabic", "latin"],
-  display: "swap",
   variable: "--font-display-a",
+  display: "optional",
   adjustFontFallback: false,
   preload: false,
 });
 
 const displayB = Readex_Pro({
   subsets: ["arabic", "latin"],
-  display: "swap",
   variable: "--font-display-b",
+  display: "optional",
   adjustFontFallback: false,
   preload: false,
 });

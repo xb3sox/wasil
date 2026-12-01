@@ -68,7 +68,6 @@
     "hero": {
       "eyebrow": "AI customer service, Arabic first",
       "title": "Your customers ask. Wasil answers in Arabic.",
-      "subtitle": "An AI agent that answers visitors on your website from your own content and can show the sources behind its answers. It is designed to say so when your content doesn't cover a question, and your team can step in and take over a conversation.",
       "primaryCta": "Create your agent",
       "secondaryCta": "See how it works",
       "trust": {
@@ -92,7 +91,6 @@
       "a2": "I could not verify that from the available sources.",
       "q3": "Can I talk to a person?",
       "handoff": "In your team's inbox: waiting for a team member, automatic replies paused.",
-      "composer": "Write a message",
       "caption": "Illustrative example with sample data, not a real customer conversation.",
       "thinking": "Checking the store's content",
       "replay": "Replay the example"
@@ -139,21 +137,6 @@
       },
       "ready": "Ready"
     },
-    "arabic": {
-      "eyebrow": "Built Arabic-first",
-      "title": "Ask it the way your customers ask",
-      "body": "Wasil's dashboard and the chat widget on your site are built for Arabic and right-to-left from the start. The agent replies in Arabic or English. Judge the quality yourself: test it with your customers' real questions before you publish.",
-      "sourceLabel": "المصدر",
-      "q": "عندكم موعد بكرة العصر؟ ودي أكشف عند دكتور الأسنان",
-      "a": "عيادة الأسنان تستقبل المواعيد غدًا من 4 إلى 9 مساءً. أستطيع تسجيل طلب موعد لك، ويؤكده فريق العيادة معك. ما الوقت المناسب لك؟",
-      "sourceName": "مواعيد العيادات",
-      "gloss": "A sample question in Saudi dialect, the way customers often type. In English: “Do you have a slot tomorrow afternoon? I'd like to see the dentist.”",
-      "traits": {
-        "rtl": "Right-to-left dashboard and widget",
-        "bilingual": "Arabic and English",
-        "dark": "Light and dark widget"
-      }
-    },
     "dialects": {
       "title": "Ask it the way your customers ask",
       "body": "Customers write in their own dialect. The same question, typed four ways, gets one answer from the same source.",
@@ -175,15 +158,9 @@
       "panelLabel": "Example ({{dialect}}): the customer's question and the agent's answer"
     },
     "inbox": {
-      "eyebrow": "Shared inbox",
       "title": "Your team steps in when it matters, and the agent picks up after",
       "body": "Customer conversations land in one shared inbox. A customer can tap “Talk to a person” in the chat, and the conversation then waits for your team. Take over a conversation with one click to pause automatic replies, then hand it back to the agent when you're done.",
-      "list": "Conversations",
       "rows": {
-        "one": {
-          "name": "Noura",
-          "preview": "Can I change my delivery address?"
-        },
         "two": {
           "name": "Guest",
           "preview": "Do you have this in size L?"
@@ -197,8 +174,7 @@
         "q": "My order arrived with the wrong colour. What do I do now?",
         "reply": "Sorry about that, Noura. I've arranged an exchange; a courier will collect it tomorrow.",
         "staff": "Sara"
-      },
-      "mockLabel": "Example of the shared inbox with a conversation taken over"
+      }
     },
     "handoff": {
       "widget": "Chat on your website",

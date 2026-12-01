@@ -36,7 +36,11 @@ export function ChatStage({
   useEffect(() => {
     const element = ref.current;
     if (!element || window.matchMedia(REDUCED).matches) return;
-    const start = () => element.setAttribute("data-live", "");
+    // Re-checked at start: the preference can change while load/idle/view is pending.
+    const start = () => {
+      if (window.matchMedia(REDUCED).matches) return;
+      element.setAttribute("data-live", "");
+    };
 
     if (trigger === "view") {
       const observer = new IntersectionObserver(

@@ -15,7 +15,6 @@ import {
   SelectValue,
 } from "@workspace/ui-web/select";
 import { Skeleton } from "@workspace/ui-web/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@workspace/ui-web/tabs";
 
 import { pathsConfig } from "~/config/paths";
 
@@ -147,24 +146,25 @@ export function ConversationList({
             <Icons.Keyboard aria-hidden />
           </Button>
         </div>
-        <Tabs
-          value={view}
-          onValueChange={(next) => {
-            const match = INBOX_VIEWS.find((id) => id === next);
-            if (match) setView(match);
-          }}
+        {/* Filters, not tabs: they narrow the one list below, so a group of
+            pressed buttons (styled as the coss segmented control). */}
+        <div
+          role="group"
+          aria-label={t("inbox.viewsLabel")}
+          className="bg-muted flex [scrollbar-width:none] gap-0.5 overflow-x-auto rounded-lg p-0.5"
         >
-          <TabsList
-            aria-label={t("inbox.viewsLabel")}
-            className="w-full [scrollbar-width:none] justify-start overflow-x-auto"
-          >
-            {INBOX_VIEWS.map((id) => (
-              <TabsTrigger key={id} value={id} className="flex-none px-2.5">
-                {t(`inbox.views.${id}`)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+          {INBOX_VIEWS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={view === id}
+              onClick={() => setView(id)}
+              className="text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground dark:aria-pressed:bg-input focus-visible:outline-ring inline-flex h-8 shrink-0 items-center rounded-md px-2.5 text-sm font-medium whitespace-nowrap transition-colors duration-(--duration-micro) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid aria-pressed:shadow-sm"
+            >
+              {t(`inbox.views.${id}`)}
+            </button>
+          ))}
+        </div>
         {labels.length > 0 || canManage ? (
           <div className="flex items-center gap-2">
             {labels.length > 0 ? (

@@ -47,11 +47,12 @@ export const Dialects = async () => {
 
         <Tabs defaultValue="gulf" className="gap-4">
           <TabsList
+            variant="line"
             aria-label={t("landing.dialects.tabsLabel")}
-            className="bg-background w-full border sm:w-fit"
+            className="w-full [scrollbar-width:none] justify-start overflow-x-auto overflow-y-hidden"
           >
             {DIALECTS.map((id) => (
-              <TabsTrigger key={id} value={id} className="px-3 sm:px-4">
+              <TabsTrigger key={id} value={id}>
                 {t(`landing.dialects.names.${id}`)}
               </TabsTrigger>
             ))}
