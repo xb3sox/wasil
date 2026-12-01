@@ -142,9 +142,12 @@ export function phoneDigitCandidates(value: string): string[] {
   return [...out];
 }
 
-/** A stored phone as digits, without a leading `00` (see above). */
+/**
+ * A stored phone as ASCII digits, without a leading `00` (see above). Phones
+ * are stored as typed, so Arabic-Indic and Persian digits are mapped first.
+ */
 function digitsOf(column: typeof contact.phone | typeof lead.phone) {
-  return sql<string>`regexp_replace(regexp_replace(coalesce(${column}, ''), '\\D', '', 'g'), '^00', '')`;
+  return sql<string>`regexp_replace(regexp_replace(translate(coalesce(${column}, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'), '[^0-9]', '', 'g'), '^00', '')`;
 }
 
 // ---------------------------------------------------------------------------

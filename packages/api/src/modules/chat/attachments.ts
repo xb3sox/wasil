@@ -599,7 +599,24 @@ export async function uploadConversationAttachment(
   const storagePath = `workspaces/${input.workspaceId}/conversations/${input.conversationId}/attachments/${attachmentId}.${validated.ext}`;
 
   const uploadFn = deps.uploadToStorage ?? defaultUploadAttachmentToStorage;
-  await uploadFn(storagePath, validated.mimeType, input.buffer);
+  try {
+    await uploadFn(storagePath, validated.mimeType, input.buffer);
+  } catch (error) {
+    // Storage may have stored the object and only the answer was lost
+    // (e.g. a timeout): no row will ever name it, so remove it again (best
+    // effort; S3 answers 204 for a key that was never written).
+    const deleteFn = deps.deleteFromStorage ?? deleteStoredObject;
+    await deleteFn(storagePath).catch((deleteError: unknown) => {
+      logger.warn(
+        {
+          storagePath,
+          error: deleteError instanceof Error ? deleteError.message : "unknown",
+        },
+        "Could not delete an attachment object after a failed upload",
+      );
+    });
+    throw error;
+  }
 
   // From here until the row is stored, a failure (e.g. the conversation was
   // erased meanwhile, so the row's FK check fails) would leave an object

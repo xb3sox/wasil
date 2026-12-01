@@ -634,6 +634,31 @@ describe("phone matching", () => {
   });
 });
 
+describe("stored phones in Arabic-Indic digits", () => {
+  it("are found by the same number typed in either digit set", async () => {
+    const tag = String(Math.floor(Math.random() * 1e8)).padStart(8, "0");
+    const ascii = `05${tag}`;
+    const arabic = ascii.replace(/[0-9]/g, (d) =>
+      String.fromCharCode(0x0660 + Number(d)),
+    );
+    await db.insert(lead).values({
+      workspaceId: orgA,
+      agentId: agentA,
+      visitorId: `ar-${tag}`,
+      phone: arabic,
+    });
+    for (const value of [ascii, arabic, `+966${ascii.slice(1)}`]) {
+      const { counts } = await json<{ counts: { leads: number } }>(
+        call(ownerA, privacy(orgA, "preview"), {
+          lookup: { type: "phone", value },
+        }),
+        200,
+      );
+      expect({ value, leads: counts.leads }).toEqual({ value, leads: 1 });
+    }
+  });
+});
+
 describe("export size bound", () => {
   it("takes the leading rows that fit the page budget, and one oversized row on an empty page", () => {
     const rows = [
@@ -1761,6 +1786,38 @@ describe("erase", () => {
     expect(isWorkspaceObjectKey(orgA, `workspaces/${orgA}/a.png`)).toBe(true);
     expect(isWorkspaceObjectKey(orgA, `workspaces/${orgB}/a.png`)).toBe(false);
     expect(isWorkspaceObjectKey(orgA, `workspaces/${orgA}x/a.png`)).toBe(false);
+  });
+
+  it("an upload whose storage answer was lost removes the object again", async () => {
+    const s = await seedSubject("upload-timeout");
+    const removed: string[] = [];
+    await expect(
+      uploadConversationAttachment(
+        {
+          workspaceId: orgA,
+          agentId: agentA,
+          conversationId: s.conversationIds[0]!,
+          conversationStatus: "active",
+          filename: "timeout.png",
+          buffer: Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+            "base64",
+          ),
+          visionEnabled: false,
+          actorType: "system",
+        },
+        {
+          uploadToStorage: async () => {
+            throw new Error("timeout");
+          },
+          deleteFromStorage: async (path) => {
+            removed.push(path);
+          },
+        },
+      ),
+    ).rejects.toThrow("timeout");
+    expect(removed).toHaveLength(1);
+    expect(removed[0]).toContain(s.conversationIds[0]!);
   });
 
   it("an upload whose commit was acknowledged late keeps its object", async () => {
