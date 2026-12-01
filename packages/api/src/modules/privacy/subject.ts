@@ -217,16 +217,14 @@ export async function resolveSubject(
 
     const contactMatch = or(
       contactIds.size + seedContactIds.length > 0
-        ? inArray(contact.id, [...contactIds, ...seedContactIds])
+        ? anyOf(contact.id, [...contactIds, ...seedContactIds])
         : undefined,
       emails.size > 0
-        ? inArray(sql`lower(${contact.email})`, [...emails])
+        ? anyOf(sql`lower(${contact.email})`, [...emails])
         : undefined,
-      phones.size > 0
-        ? inArray(digitsOf(contact.phone), [...phones])
-        : undefined,
+      phones.size > 0 ? anyOf(digitsOf(contact.phone), [...phones]) : undefined,
       visitorIds.size > 0
-        ? inArray(contact.visitorId, [...visitorIds])
+        ? anyOf(contact.visitorId, [...visitorIds])
         : undefined,
     );
     if (contactMatch) {
@@ -252,18 +250,18 @@ export async function resolveSubject(
         candidateConversationIds.size +
         seedConversationIds.length >
         0
-        ? inArray(conversation.id, [
+        ? anyOf(conversation.id, [
             ...conversationIds,
             ...candidateConversationIds,
             ...seedConversationIds,
           ])
         : undefined,
       contactIds.size > 0
-        ? inArray(conversation.contactId, [...contactIds])
+        ? anyOf(conversation.contactId, [...contactIds])
         : undefined,
       visitorIds.size > 0
         ? and(
-            inArray(conversation.visitorId, [...visitorIds]),
+            anyOf(conversation.visitorId, [...visitorIds]),
             inArray(conversation.channel, [...VISITOR_KEYED_CHANNELS]),
           )
         : undefined,
@@ -290,19 +288,17 @@ export async function resolveSubject(
     }
 
     const leadMatch = or(
-      contactIds.size > 0
-        ? inArray(lead.contactId, [...contactIds])
-        : undefined,
+      contactIds.size > 0 ? anyOf(lead.contactId, [...contactIds]) : undefined,
       conversationIds.size > 0
-        ? inArray(lead.conversationId, [...conversationIds])
+        ? anyOf(lead.conversationId, [...conversationIds])
         : undefined,
       emails.size > 0
-        ? inArray(sql`lower(${lead.email})`, [...emails])
+        ? anyOf(sql`lower(${lead.email})`, [...emails])
         : undefined,
-      phones.size > 0 ? inArray(digitsOf(lead.phone), [...phones]) : undefined,
+      phones.size > 0 ? anyOf(digitsOf(lead.phone), [...phones]) : undefined,
       visitorIds.size > 0
         ? and(
-            inArray(lead.visitorId, [...visitorIds]),
+            anyOf(lead.visitorId, [...visitorIds]),
             inArray(lead.source, [...VISITOR_KEYED_CHANNELS]),
           )
         : undefined,
@@ -383,10 +379,10 @@ export async function resolveSubject(
 
   const appointmentMatch = or(
     contactIds.size > 0
-      ? inArray(appointmentRequest.contactId, [...contactIds])
+      ? anyOf(appointmentRequest.contactId, [...contactIds])
       : undefined,
     conversationIds.size > 0
-      ? inArray(appointmentRequest.conversationId, [...conversationIds])
+      ? anyOf(appointmentRequest.conversationId, [...conversationIds])
       : undefined,
   );
   const appointments = appointmentMatch
@@ -425,9 +421,18 @@ function notificationRefs(scope: SubjectScope): string[] {
 
 const none = sql`false`;
 
-function inIds(column: Column, ids: string[]): SQL {
-  return ids.length > 0 ? inArray(column, ids) : none;
+/**
+ * `column = any($1)` with ONE bound text[] (deduplicated): id sets of any
+ * size, never near the bind-parameter limit. Empty = matches nothing.
+ */
+function anyOf(column: Column | SQL, ids: Iterable<string>): SQL {
+  const list = [...new Set(ids)];
+  return list.length > 0
+    ? sql`${column} = any(${sql.param(list)}::text[])`
+    : none;
 }
+
+const inIds = (column: Column, ids: string[]): SQL => anyOf(column, ids);
 
 async function countWhere(
   exec: Executor,
@@ -1329,7 +1334,7 @@ async function attachmentPaths(
     .where(
       and(
         eq(messageAttachment.workspaceId, workspaceId),
-        inArray(messageAttachment.conversationId, conversationIds),
+        anyOf(messageAttachment.conversationId, conversationIds),
       ),
     );
   return rows
@@ -1560,7 +1565,7 @@ async function lockConfirmedScope(
       .where(
         and(
           eq(conversation.workspaceId, workspaceId),
-          inArray(conversation.contactId, contacts),
+          anyOf(conversation.contactId, contacts),
         ),
       )
       .for("update");

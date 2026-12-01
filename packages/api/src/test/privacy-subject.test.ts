@@ -634,6 +634,40 @@ describe("phone matching", () => {
   });
 });
 
+describe("very large subjects", () => {
+  it("resolves, previews and erases past the bind-parameter limit", async () => {
+    const [c] = await db
+      .insert(contact)
+      .values({ workspaceId: orgA, name: "Large" })
+      .returning();
+    const n = 33_000;
+    await db.execute(sql`
+      INSERT INTO conversation (id, workspace_id, agent_id, visitor_id, contact_id, channel, updated_at)
+      SELECT 'big-' || ${RUN_ID} || '-' || g, ${orgA}, ${agentA}, 'v-big-' || g, ${c!.id}, 'whatsapp', now()
+      FROM generate_series(1, ${n}) AS g
+    `);
+    await db.execute(sql`
+      INSERT INTO lead (id, workspace_id, agent_id, visitor_id, name, conversation_id, updated_at)
+      SELECT 'big-lead-' || ${RUN_ID} || '-' || g, ${orgA}, ${agentA}, 'v-big-' || g, 'L', 'big-' || ${RUN_ID} || '-' || g, now()
+      FROM generate_series(1, ${n}) AS g
+    `);
+    const lookup = { type: "contactId", value: c!.id };
+    const expected = await previewExpectation(ownerA, orgA, lookup);
+    expect(expected.conversationIds).toHaveLength(n);
+    expect(expected.leadIds).toHaveLength(n);
+    const erased = await json<{ counts: Record<string, number> }>(
+      erase(ownerA, orgA, { lookup, confirmation: c!.id, expected }),
+      200,
+    );
+    expect(erased.counts).toMatchObject({ conversations: n, leads: n });
+    const [left] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(conversation)
+      .where(eq(conversation.contactId, c!.id));
+    expect(left!.n).toBe(0);
+  }, 180_000);
+});
+
 describe("stored phones in Arabic-Indic digits", () => {
   it("are found by the same number typed in either digit set", async () => {
     const tag = String(Math.floor(Math.random() * 1e8)).padStart(8, "0");
