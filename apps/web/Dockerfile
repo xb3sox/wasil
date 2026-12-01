@@ -98,7 +98,8 @@ ENV NODE_ENV=production
 # `turbo build` runs the cms and theme builds first (^build). Loose env mode:
 # Next reads settings (CONTACT_EMAIL, ...) that turbo.json does not list.
 # Then, still inside this step, fail if any build output contains a secret
-# value or the database password (values under 16 characters are skipped:
+# value or the database password (NODEMAILER_USER is left out: often a
+# public mailbox address; values under 16 characters are skipped:
 # too likely to match by chance; the public CI fixtures listed in
 # production-config.ts trip it, so image builds use their own test values).
 # A scan error fails too. The output never depends on secret values, so
@@ -118,7 +119,7 @@ RUN --mount=type=secret,id=DATABASE_URL,env=DATABASE_URL,required=true \
  && DATABASE_PASSWORD="$(node -e 'try{process.stdout.write(decodeURIComponent(new URL(process.env.DATABASE_URL).password))}catch{}')" \
  && export DATABASE_PASSWORD \
  && for name in DATABASE_URL DATABASE_PASSWORD BETTER_AUTH_SECRET \
-      SECRETS_ENCRYPTION_KEY S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY NODEMAILER_USER \
+      SECRETS_ENCRYPTION_KEY S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY \
       NODEMAILER_PASSWORD MOYASAR_SECRET_KEY MOYASAR_WEBHOOK_SECRET OPENAI_API_KEY; do \
       value="$(printenv "$name" || true)"; \
       [ "${#value}" -ge 16 ] || continue; \
