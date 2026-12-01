@@ -149,7 +149,7 @@ Run on a developer machine against the local compose stack (Postgres on host por
 
 Recorded result (2026-12-01, this PR, Docker Desktop on Windows):
 
-- Image sizes: web **249 MB**; worker **1.47 GB** (the previous single-stage worker image was 1.96 GB). The worker carries the whole hoisted workspace `node_modules` (see the comment in its Dockerfile).
+- Image sizes as Docker Desktop reports them: web **249 MB**; worker **1.47 GB** (the previous single-stage worker image: 1.96 GB). The CI runner's Docker reports the unpacked size: web **352 MB**, worker **2.21 GB**. The worker carries the whole hoisted workspace `node_modules` (see the comment in its Dockerfile).
 - Migrate and status from the worker image into a fresh scratch database on the local Postgres: `migrations applied successfully!`, then `Pending migrations: (none)`.
 - Web and worker started side by side: both `healthy`, both run as `node`, no restarts. Web: `/api/health` 200, `/ar` and `/en` 200, `/ar/legal/privacy-policy` 200, `/widget.js` and `/_next/static` chunks 200, a sign-in with a wrong password 401 (the database answered), S3 endpoint reachable from the container. Worker log: `Starting Wasil background ingestion worker`.
 - Guard: web without `BETTER_AUTH_SECRET` kept running and answered 500 on `/api/health` with the guard error in its log; worker without `MOYASAR_SECRET_KEY` exited at start with the guard error.
