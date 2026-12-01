@@ -63,15 +63,15 @@ differs from the source, so always commit both.
 
 ## Contrast (WCAG 2, tokens from `docs/BRAND.md`)
 
-| Pair                             | Light | Dark  |
-| -------------------------------- | ----- | ----- |
-| Text on page background          | 15.90 | 15.65 |
-| Text on assistant bubble         | 15.16 | 13.30 |
-| Text on staff bubble             | 14.25 | 11.32 |
-| Button text on teal (user, send) | 5.72  | 7.89  |
-| Muted text on card (footer)      | 5.75  | 5.96  |
-| Muted text on assistant bubble   | 5.24  | 5.51  |
-| Warning banner text on card      | 5.66  | 7.59  |
-| Error text on card               | 5.32  | 5.51  |
-| Focus ring (teal) on card        | 5.98  | 7.25  |
-| Selected rating (accent fill)    | 9.42  | 9.60  |
+| Pair                               | Light | Dark  |
+| ---------------------------------- | ----- | ----- |
+| Text on page background            | 15.90 | 15.65 |
+| Text on assistant bubble           | 14.80 | 13.07 |
+| Text on staff bubble               | 14.33 | 11.45 |
+| Button text on indigo (user, send) | 7.26  | 8.07  |
+| Muted text on card (footer)        | 5.75  | 5.96  |
+| Muted text on assistant bubble     | 5.12  | 5.41  |
+| Warning banner text on card        | 5.66  | 7.59  |
+| Error text on card                 | 5.32  | 5.51  |
+| Focus ring (indigo) on card        | 7.59  | 7.36  |
+| Selected rating (accent fill)      | 9.57  | 9.48  |

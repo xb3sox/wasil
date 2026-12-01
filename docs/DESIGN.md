@@ -154,11 +154,12 @@ light primary button to about 3.9:1, so do not use one on filled buttons.
 | Display (h1, h2, landing)      | Readex Pro           | variable (`arabic` + `latin` subsets)           | `--font-display` → `font-heading` |
 
 Plex, Inter and Plex Mono load through `next/font/google` with `display: swap`.
-Readex Pro (SIL OFL 1.1) loads with `display: optional` and no preload: a late
-swap re-wraps the large hero heading (CLS 0.18 on a throttled phone), so on a
-slow first visit headings stay in Plex/Inter for that view.
-`--heading-face` names the real face first, never the next/font variable,
-whose generated Arial fallback would draw Arabic headings while it loads.
+Readex Pro (SIL OFL 1.1) loads with `display: optional` and no preload
+(a hero-only preload would download a second font file; not taken until
+measured). A late swap re-wraps the large hero heading (CLS 0.18 on a throttled phone), so on a slow first visit
+headings stay in Plex/Inter for that view.
+`--heading-face` names the real face first so the next/font Arial fallback
+doesn't draw Arabic headings while the font loads.
 Geist, Geist Mono and Source Serif 4 are removed, and so is the serif option
 in the theme customizer.
 

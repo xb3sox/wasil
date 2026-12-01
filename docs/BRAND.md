@@ -79,8 +79,7 @@ in light and 8.07:1 in dark. DESIGN.md has the full table.
   glyphs in ink for empty states.
 - **Icons:** lucide, 1.5 px stroke, 16 or 20 px. Directional icons mirror in
   RTL.
-- **Mark:** the logo files are still drawn in v1 teal. Recolouring them to
-  indigo is an open owner decision (#271); until then use them unchanged.
+- **Mark:** the logo and app icons use the brand B indigo palette.
 
 ## 5. States
 
