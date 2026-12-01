@@ -5,6 +5,8 @@ export interface MonitoringProviderClientStrategy extends MonitoringProviderStra
     href: string,
     navigationType: string,
   ) => void | Promise<void>;
+  /** Stop monitoring after the visitor withdraws consent. */
+  disable: () => void;
 }
 
 export interface MonitoringProviderServerStrategy extends Omit<

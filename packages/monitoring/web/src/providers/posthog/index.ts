@@ -10,22 +10,28 @@ const exceptionAutocapture = {
 
 /**
  * posthog-js is fetched only once `initialize()` runs (the app calls it after
- * the visitor grants measurement consent), so it stays out of first-load JS.
- * Until then every call is a no-op: nothing is loaded, stored or sent.
+ * the visitor grants measurement consent, and `disable()` on withdrawal), so
+ * it stays out of first-load JS. Until then every call is a no-op: nothing is
+ * loaded, stored or sent.
  */
 let loading: Promise<PostHog> | undefined;
+let starting: Promise<void> | undefined;
+let isEnabled = false;
 
 const load = () =>
   (loading ??= import("posthog-js").then(({ posthog }) => posthog));
 
-/** Runs `callback` once posthog-js is loaded; drops it if it never will be. */
+/** Runs `callback` on the initialised client; drops it if there is none. */
 const whenLoaded = async (callback: (posthog: PostHog) => void) => {
   if (!loading) {
     return;
   }
 
   try {
-    callback(await loading);
+    const posthog = await loading;
+    if (posthog.__loaded) {
+      callback(posthog);
+    }
   } catch {
     // A failed chunk load means PostHog is off for this page: nothing to do.
   }
@@ -34,6 +40,12 @@ const whenLoaded = async (callback: (posthog: PostHog) => void) => {
 const start = async (key: string) => {
   try {
     const posthog = await load();
+
+    // Consent withdrawn while loading: initialise on the next grant instead.
+    if (!isEnabled) {
+      starting = undefined;
+      return;
+    }
 
     if (posthog.__loaded) {
       posthog.startExceptionAutocapture(exceptionAutocapture);
@@ -46,14 +58,11 @@ const start = async (key: string) => {
     });
   } catch {
     loading = undefined;
+    starting = undefined;
   }
 };
 
 const reset = (posthog: PostHog) => {
-  if (!posthog.__loaded) {
-    return;
-  }
-
   const hasOptedOut = posthog.has_opted_out_capturing();
   const hasOptedIn = posthog.has_opted_in_capturing();
 
@@ -79,13 +88,24 @@ export const strategy = {
       }
     });
   },
+  /** Resolves once PostHog is initialised (or skipped). Safe to call again. */
   initialize: () => {
     const key = env.NEXT_PUBLIC_POSTHOG_KEY;
     if (typeof window === "undefined" || !key) {
-      return;
+      return Promise.resolve();
     }
 
-    void start(key);
+    isEnabled = true;
+    return (starting ??= start(key));
+  },
+  /** Consent withdrawn: never initialise, and stop capturing if running. */
+  disable: () => {
+    isEnabled = false;
+    void whenLoaded((posthog) => {
+      if (!posthog.has_opted_out_capturing()) {
+        posthog.opt_out_capturing();
+      }
+    });
   },
   onRouterTransitionStart: () => {
     /* PostHog does not provide a way to capture router transitions yet */

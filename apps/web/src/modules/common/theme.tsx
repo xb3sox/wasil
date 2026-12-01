@@ -1,7 +1,6 @@
 "use client";
 
 import { useTheme } from "next-themes";
-import dynamic from "next/dynamic";
 import { useCallback, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
@@ -12,14 +11,10 @@ import { useThemeModeShortcut } from "@workspace/ui-web/theme";
 import { appConfig } from "~/config/app";
 import { useThemeConfig } from "~/lib/providers/theme";
 
+import type { ThemePanel as ThemePanelType } from "./theme-panel";
 import type { ThemeConfig, ThemeMode } from "@workspace/ui";
 
 const loadPanel = () => import("./theme-panel");
-
-const ThemePanel = dynamic(() => loadPanel().then((mod) => mod.ThemePanel), {
-  ssr: false,
-  loading: () => <Trigger aria-busy />,
-});
 
 const Trigger = (props: React.ComponentProps<typeof Button>) => {
   const { t } = useTranslation("common");
@@ -38,8 +33,20 @@ const Trigger = (props: React.ComponentProps<typeof Button>) => {
 const ThemeControls = () => {
   const { config, setConfig } = useThemeConfig();
   const { setTheme, theme } = useTheme();
-  // null until first opened: the panel (popover/drawer, sliders) loads then.
-  const [open, setOpen] = useState<boolean | null>(null);
+  // The panel (popover/drawer, sliders) loads on first open; until then the
+  // trigger alone is rendered and stays focusable while the panel loads.
+  const [Panel, setPanel] = useState<typeof ThemePanelType | null>(null);
+  const [open, setOpen] = useState(false);
+
+  const openPanel = async () => {
+    try {
+      const { ThemePanel } = await loadPanel();
+      setPanel(() => ThemePanel);
+      setOpen(true);
+    } catch {
+      // Chunk failed to load (offline): the trigger stays; a retry reloads.
+    }
+  };
 
   const onChange = useCallback(
     (config: ThemeConfig) => {
@@ -57,17 +64,11 @@ const ThemeControls = () => {
     onChange,
   );
 
-  if (open === null) {
-    return (
-      <Trigger
-        onClick={() => setOpen(true)}
-        onFocus={() => void loadPanel()}
-        onPointerEnter={() => void loadPanel()}
-      />
-    );
+  if (!Panel) {
+    return <Trigger onClick={() => void openPanel()} />;
   }
 
-  return <ThemePanel open={open} onOpenChange={setOpen} render={<Trigger />} />;
+  return <Panel open={open} onOpenChange={setOpen} render={<Trigger />} />;
 };
 
 export { ThemeControls };

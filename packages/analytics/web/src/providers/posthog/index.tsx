@@ -4,11 +4,9 @@ import dynamic from "next/dynamic";
 import { useEffect } from "react";
 
 import {
-  getPostHog,
-  hasPostHogStarted,
-  onPostHogReady,
-  resetPostHog,
+  identifyPostHog,
   schedulePostHogInit,
+  setPostHogConsent,
   whenPostHogReady,
 } from "./client";
 
@@ -24,21 +22,12 @@ const PageView = dynamic(
 export const strategy = {
   Provider: ({ children, enabled = true }) => {
     useEffect(() => {
-      if (!enabled) {
-        // Never loaded without consent; once loaded, a withdrawal opts out.
-        const posthog = getPostHog();
-        if (posthog?.__loaded && !posthog.has_opted_out_capturing()) {
-          posthog.opt_out_capturing();
-        }
-        return;
-      }
+      // Never loaded without consent; once loaded, a withdrawal opts out.
+      setPostHogConsent(enabled);
 
-      schedulePostHogInit();
-      onPostHogReady((posthog) => {
-        if (!posthog.has_opted_in_capturing()) {
-          posthog.opt_in_capturing();
-        }
-      });
+      if (enabled) {
+        schedulePostHogInit();
+      }
     }, [enabled]);
 
     return (
@@ -48,19 +37,15 @@ export const strategy = {
       </>
     );
   },
-  // Calls before consent starts PostHog are dropped (an opted-out PostHog
-  // would drop them too); identify waits, since it follows the session.
+  // Without consent captures are dropped (an opted-out PostHog drops them
+  // too); identity calls wait, latest wins, so a reset is never overtaken.
   track: (event, properties) => {
-    if (!hasPostHogStarted()) {
-      return;
-    }
-
     whenPostHogReady((posthog) => posthog.capture(event, properties));
   },
   identify: (userId, traits) => {
-    whenPostHogReady((posthog) => posthog.identify(userId, traits));
+    identifyPostHog({ id: userId, traits });
   },
   reset: () => {
-    resetPostHog();
+    identifyPostHog(null);
   },
 } satisfies AnalyticsProviderClientStrategy;

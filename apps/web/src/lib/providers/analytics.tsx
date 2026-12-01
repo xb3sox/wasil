@@ -4,7 +4,10 @@ import { useConsent } from "@c15t/nextjs";
 import { useEffect, useState } from "react";
 
 import { Provider } from "@workspace/analytics-web";
-import { initialize as initializeMonitoring } from "@workspace/monitoring-web";
+import {
+  disable as disableMonitoring,
+  initialize as initializeMonitoring,
+} from "@workspace/monitoring-web";
 
 /**
  * Starts PostHog (monitoring, then analytics) only once the visitor grants
@@ -24,15 +27,32 @@ export const AnalyticsProvider = ({
   const [isStarted, setIsStarted] = useState(false);
 
   useEffect(() => {
-    if (!consented || isStarted) {
+    if (!consented) {
+      disableMonitoring();
       return;
     }
 
-    return afterLoadIdle(() => {
-      // Monitoring initialises PostHog first, as it did when it ran eagerly.
-      initializeMonitoring();
-      setIsStarted(true);
-    });
+    if (isStarted) {
+      // Granted again after a withdrawal (a no-op once initialised).
+      void initializeMonitoring();
+      return;
+    }
+
+    let isCancelled = false;
+    const start = async () => {
+      // Monitoring initialises PostHog first, as it did when it ran eagerly;
+      // analytics is enabled only once that has finished.
+      await initializeMonitoring();
+      if (!isCancelled) {
+        setIsStarted(true);
+      }
+    };
+    const cancel = afterLoadIdle(() => void start());
+
+    return () => {
+      isCancelled = true;
+      cancel();
+    };
   }, [consented, isStarted]);
 
   return (
