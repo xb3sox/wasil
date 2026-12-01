@@ -1,6 +1,7 @@
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 
-import { useTranslation } from "@workspace/i18n";
+import { getPathname, useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 import {
   Accordion,
@@ -37,6 +38,11 @@ export const MobileNavigation = ({
   // and lazy-loads the ones marketing pages do not ship. Labels are typed as
   // app-wide keys, so translate through the instance.
   const { i18n } = useTranslation(["common", "marketing"]);
+  const pathname = usePathname();
+  const homePath = getPathname({
+    locale: i18n.language,
+    path: pathsConfig.index,
+  });
   const [open, setOpen] = useState(false);
 
   return (
@@ -54,46 +60,58 @@ export const MobileNavigation = ({
       >
         <NavigationMenu className="w-full max-w-full py-2 [&>div]:w-full">
           <NavigationMenuList className="-mx-4 flex-col space-y-1">
-            {links.map((link) => (
-              <NavigationMenuItem key={link.label} className="w-full">
-                {"items" in link ? (
-                  <Accordion>
-                    <AccordionItem value="item-1">
-                      <AccordionTrigger
-                        className={cn(
-                          navigationMenuTriggerStyle(),
-                          "justify-between text-base font-medium hover:no-underline",
-                        )}
-                      >
-                        {i18n.t(link.label)}
-                      </AccordionTrigger>
-                      <AccordionContent className="py-2 [&_a]:no-underline">
-                        <ul className="flex flex-col">
-                          {link.items.map((item) => (
-                            <Item
-                              key={item.title}
-                              {...item}
-                              onClick={() => setOpen(false)}
-                            />
-                          ))}
-                        </ul>
-                      </AccordionContent>
-                    </AccordionItem>
-                  </Accordion>
-                ) : (
-                  <TurboLink
-                    href={link.href}
-                    className={cn(
-                      navigationMenuTriggerStyle(),
-                      "w-full justify-start text-base font-medium",
-                    )}
-                    onClick={() => setOpen(false)}
-                  >
-                    {i18n.t(link.label)}
-                  </TurboLink>
-                )}
-              </NavigationMenuItem>
-            ))}
+            {links.map((link) => {
+              // A native fragment jump activates :target and fires hashchange,
+              // so deferred sections can render before the final scroll.
+              const fragment =
+                pathname === homePath &&
+                "href" in link &&
+                link.href.startsWith(`${pathsConfig.index}#`)
+                  ? link.href.slice(pathsConfig.index.length)
+                  : null;
+              const Link = fragment ? "a" : TurboLink;
+
+              return (
+                <NavigationMenuItem key={link.label} className="w-full">
+                  {"items" in link ? (
+                    <Accordion>
+                      <AccordionItem value="item-1">
+                        <AccordionTrigger
+                          className={cn(
+                            navigationMenuTriggerStyle(),
+                            "justify-between text-base font-medium hover:no-underline",
+                          )}
+                        >
+                          {i18n.t(link.label)}
+                        </AccordionTrigger>
+                        <AccordionContent className="py-2 [&_a]:no-underline">
+                          <ul className="flex flex-col">
+                            {link.items.map((item) => (
+                              <Item
+                                key={item.title}
+                                {...item}
+                                onClick={() => setOpen(false)}
+                              />
+                            ))}
+                          </ul>
+                        </AccordionContent>
+                      </AccordionItem>
+                    </Accordion>
+                  ) : (
+                    <Link
+                      href={fragment ?? link.href}
+                      className={cn(
+                        navigationMenuTriggerStyle(),
+                        "w-full justify-start text-base font-medium",
+                      )}
+                      onClick={() => setOpen(false)}
+                    >
+                      {i18n.t(link.label)}
+                    </Link>
+                  )}
+                </NavigationMenuItem>
+              );
+            })}
           </NavigationMenuList>
         </NavigationMenu>
 

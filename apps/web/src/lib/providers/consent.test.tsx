@@ -14,7 +14,8 @@ vi.mock("@c15t/nextjs/server", () => ({
 }));
 
 it("renders the page content exactly once", async () => {
-  const page = <main>Page content</main>;
+  const text = "Page content";
+  const page = <main>{text}</main>;
   const tree = await ConsentProvider({ children: page, locale: "en" });
 
   expect(renderToStaticMarkup(tree)).toBe("<main>Page content</main>");
