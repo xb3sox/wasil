@@ -360,11 +360,8 @@ function Metrics({
   period: OverviewPeriod;
 }) {
   const { totals, previousTotals, aiReplyQuota } = overview;
-  // No delta when the previous period had nothing to compare against.
   const delta = (key: keyof typeof totals) =>
-    previousTotals[key] === 0
-      ? null
-      : metricDelta(t, totals[key], previousTotals[key], period, locale);
+    metricDelta(t, totals[key], previousTotals[key], period, locale);
   // A zero in both periods is "no data yet", not a fact worth a big number.
   const empty = (key: keyof typeof totals) =>
     totals[key] === 0 && previousTotals[key] === 0

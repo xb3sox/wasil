@@ -99,18 +99,22 @@ export function PeriodSwitch({
  * handoffs is not good news): an arrow plus signed text, never colour alone.
  */
 export function DeltaNote({ delta, label }: { delta: Delta; label: string }) {
+  // Nothing to compare against ("new"): no arrow, an up-arrow next to
+  // "none in the previous period" read as a trend (#271 audit).
   const Icon =
-    delta.kind === "same"
-      ? Icons.Minus
-      : delta.kind === "change" && delta.direction === "down"
-        ? Icons.ArrowDown
-        : Icons.ArrowUp;
+    delta.kind === "new"
+      ? null
+      : delta.kind === "same"
+        ? Icons.Minus
+        : delta.direction === "down"
+          ? Icons.ArrowDown
+          : Icons.ArrowUp;
   return (
     <dd
       data-slot="metric-delta"
       className="text-muted-foreground flex items-center gap-1 text-xs"
     >
-      <Icon aria-hidden className="size-3 flex-none" />
+      {Icon ? <Icon aria-hidden className="size-3 flex-none" /> : null}
       <span>{label}</span>
     </dd>
   );
