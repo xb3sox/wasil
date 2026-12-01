@@ -5,10 +5,15 @@ import { cn } from "@workspace/ui";
 import { buttonVariants } from "@workspace/ui-web/button";
 
 import { pathsConfig } from "~/config/paths";
-import { authClient, type Session } from "~/lib/auth/client";
 import { TurboLink } from "~/modules/common/turbo-link";
 
-/** Sign-up for visitors, the dashboard for signed-in users. */
+import type { Session } from "~/lib/auth/client";
+
+/**
+ * Sign-up for visitors, the dashboard for signed-in users. The session comes
+ * from the marketing layout (read per request on the server), so marketing
+ * pages do not ship or start the auth client.
+ */
 export const CtaButton = ({
   initialSession,
   label,
@@ -19,9 +24,7 @@ export const CtaButton = ({
   label?: string;
 }) => {
   const { t } = useTranslation(["common", "marketing"]);
-  authClient.hydrateSession(initialSession);
-  const { data, isPending, isRefetching } = authClient.useSession();
-  const session = isPending && !isRefetching ? initialSession : data;
+  const session = initialSession;
 
   return (
     <TurboLink

@@ -1,12 +1,17 @@
 "use client";
 
 import { useConsent } from "@c15t/nextjs";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
-import { identify, Provider, reset } from "@workspace/analytics-web";
+import { Provider } from "@workspace/analytics-web";
+import { initialize as initializeMonitoring } from "@workspace/monitoring-web";
 
-import { authClient } from "~/lib/auth/client";
-
+/**
+ * Starts PostHog (monitoring, then analytics) only once the visitor grants
+ * measurement consent, and only after the page has loaded and gone idle, so
+ * posthog-js is never part of first-load JS. Identity is set by
+ * `SessionProviders` in the signed-in segments.
+ */
 export const AnalyticsProvider = ({
   children,
   nonce,
@@ -15,29 +20,48 @@ export const AnalyticsProvider = ({
   /** CSP nonce for providers that load a <script> tag. */
   nonce?: string;
 }) => {
-  const session = authClient.useSession();
-  const enabled = useConsent("measurement");
+  const consented = useConsent("measurement");
+  const [isStarted, setIsStarted] = useState(false);
 
   useEffect(() => {
-    if (session.isPending) {
+    if (!consented || isStarted) {
       return;
     }
 
-    if (!enabled) {
-      return reset();
-    }
-
-    if (session.data?.user) {
-      const { id, email, name } = session.data.user;
-      identify(id, { email, name });
-    } else {
-      reset();
-    }
-  }, [session, enabled]);
+    return afterLoadIdle(() => {
+      // Monitoring initialises PostHog first, as it did when it ran eagerly.
+      initializeMonitoring();
+      setIsStarted(true);
+    });
+  }, [consented, isStarted]);
 
   return (
-    <Provider enabled={enabled} nonce={nonce}>
+    <Provider enabled={consented && isStarted} nonce={nonce}>
       {children}
     </Provider>
   );
+};
+
+/** Runs `callback` once the page has loaded and the main thread is idle. */
+const afterLoadIdle = (callback: () => void) => {
+  let cancel: (() => void) | undefined;
+
+  const schedule = () => {
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(callback, { timeout: 4000 });
+      cancel = () => window.cancelIdleCallback(id);
+    } else {
+      const id = window.setTimeout(callback, 2000);
+      cancel = () => window.clearTimeout(id);
+    }
+  };
+
+  if (document.readyState === "complete") {
+    schedule();
+  } else {
+    window.addEventListener("load", schedule, { once: true });
+    cancel = () => window.removeEventListener("load", schedule);
+  }
+
+  return () => cancel?.();
 };

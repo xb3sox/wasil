@@ -9,8 +9,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
 import { noindexMetadata } from "~/lib/metadata";
-import { APP_NAMESPACES } from "~/lib/providers/namespaces";
-import { SegmentTranslations } from "~/lib/providers/translations";
+import { AppSegmentProviders } from "~/lib/providers/app-segment";
 import { getSidebarDefaultOpen } from "~/lib/sidebar";
 import { DashboardActionBar } from "~/modules/common/layout/dashboard/action-bar";
 import { DashboardInset } from "~/modules/common/layout/dashboard/inset";
@@ -61,14 +60,14 @@ export default async function AdminLayout({
   const defaultOpen = await getSidebarDefaultOpen();
 
   return (
-    <SegmentTranslations namespaces={APP_NAMESPACES}>
+    <AppSegmentProviders>
       <SidebarProvider defaultOpen={defaultOpen}>
         <SkipLink />
         <Suspense fallback={<WorkspaceSkeleton />}>
           <AdminWorkspace>{children}</AdminWorkspace>
         </Suspense>
       </SidebarProvider>
-    </SegmentTranslations>
+    </AppSegmentProviders>
   );
 }
 
