@@ -71,10 +71,12 @@ export default function HomePage() {
       <Deferred>
         <Grounded />
       </Deferred>
-      <Deferred>
+      {/* Placeholder heights close to the real ones (phone, then desktop):
+          hash links scroll by them before the sections render. */}
+      <Deferred className="[contain-intrinsic-size:auto_41rem] lg:[contain-intrinsic-size:auto_31rem]">
         <Dialects />
       </Deferred>
-      <Deferred>
+      <Deferred className="[contain-intrinsic-size:auto_82rem] lg:[contain-intrinsic-size:auto_52rem]">
         <Handoff />
       </Deferred>
       <Deferred>

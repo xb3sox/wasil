@@ -362,11 +362,15 @@ function Metrics({
   const { totals, previousTotals, aiReplyQuota } = overview;
   const delta = (key: keyof typeof totals) =>
     metricDelta(t, totals[key], previousTotals[key], period, locale);
-  // A zero in both periods is "no data yet", not a fact worth a big number.
+  // "No data yet" only when the metric's base is empty in both periods (no
+  // conversations, or no AI replies for unanswered): a busy workspace with
+  // zero handoffs shows 0, which is a real result.
+  const noData = t("home.metrics.noData");
+  const noConversations =
+    totals.conversations === 0 && previousTotals.conversations === 0;
+  const noReplies = totals.aiReplies === 0 && previousTotals.aiReplies === 0;
   const empty = (key: keyof typeof totals) =>
-    totals[key] === 0 && previousTotals[key] === 0
-      ? t("home.metrics.noData")
-      : null;
+    (key === "unanswered" ? noReplies : noConversations) ? noData : null;
   const quotaPercent =
     aiReplyQuota.limit > 0
       ? Math.min(

@@ -5,14 +5,23 @@
 
 /* Brand type stack (fonts load in modules/common/layout/base.tsx).
    IBM Plex Sans Arabic leads and covers Arabic glyphs; Inter is the Latin
-   face. English pages lead with Inter and keep Plex for any Arabic text. */
+   face. English pages lead with Inter and keep Plex for any Arabic text.
+
+   The real faces are named first, before the next/font variables: each
+   variable is '"Face", "Face Fallback"', and the generated fallback is
+   local(Arial) with no unicode-range (Next ignores adjustFontFallback:false
+   here). In 'var(--font-inter), var(--font-arabic)' that Arial fallback sat
+   ahead of Plex and drew every Arabic glyph on /en (#271 audit, P0). The
+   variables stay after the names as the metric-adjusted fallbacks. */
 html {
   --font-sans:
-    var(--font-arabic), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    "IBM Plex Sans Arabic", "Inter", var(--font-arabic), var(--font-inter),
+    ui-sans-serif, system-ui, sans-serif;
 }
 html:not(:lang(ar)) {
   --font-sans:
-    var(--font-inter), var(--font-arabic), ui-sans-serif, system-ui, sans-serif;
+    "Inter", "IBM Plex Sans Arabic", var(--font-inter), var(--font-arabic),
+    ui-sans-serif, system-ui, sans-serif;
 }
 
 /* Landing motion (#271). One easing (ease-wasil), one rise distance, opacity

@@ -13,8 +13,10 @@
  */
 
 :root {
-  /* Display face for h1/h2 and landing headlines; falls back to the UI stack. */
-  --heading-face: var(--font-display-a, var(--font-sans)), var(--font-sans);
+  /* Display face for h1/h2 and landing headlines; falls back to the UI stack.
+     Named directly, not var(--font-display-a): that variable carries an
+     Arial fallback face that would draw the heading while the face loads. */
+  --heading-face: "Alexandria", var(--font-sans);
   /* Highlight used by two-tone headlines and the night band. */
   --brand-highlight: oklch(0.49 0.082 195);
   --brand-highlight-night: oklch(0.8 0.1 185);
@@ -27,7 +29,7 @@
 }
 
 :root[data-brand="b"] {
-  --heading-face: var(--font-display-b, var(--font-sans)), var(--font-sans);
+  --heading-face: "Readex Pro", var(--font-sans);
   --radius: 0.5rem;
   --brand-highlight: oklch(0.45 0.12 268);
   --brand-highlight-night: oklch(0.82 0.13 80);
