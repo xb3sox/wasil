@@ -195,6 +195,23 @@ describe("PostHog before and after consent", () => {
     expect(posthog.capture).not.toHaveBeenCalled();
   });
 
+  it("drops an exception queued before a withdrawal, even after re-grant", async () => {
+    const { monitoring } = await loadModules();
+    gate = new Promise<void>((resolve) => (release = resolve));
+
+    const started = monitoring.initialize();
+    monitoring.captureException(new Error("before withdrawal"));
+    monitoring.disable();
+    void monitoring.initialize();
+    release();
+    await started;
+    await flush();
+
+    expect(posthog.init).toHaveBeenCalledTimes(1);
+    expect(posthog.captureException).not.toHaveBeenCalled();
+    expect(posthog.opt_out_capturing).not.toHaveBeenCalled();
+  });
+
   it("uses the analytics defaults when analytics starts PostHog alone", async () => {
     const { client } = await loadModules();
 

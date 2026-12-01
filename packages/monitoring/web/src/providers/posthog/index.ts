@@ -17,6 +17,8 @@ const exceptionAutocapture = {
 let loading: Promise<PostHog> | undefined;
 let starting: Promise<void> | undefined;
 let isEnabled = false;
+/** Bumped on withdrawal, so calls queued under an earlier grant are dropped. */
+let generation = 0;
 
 const load = () =>
   (loading ??= import("posthog-js").then(({ posthog }) => posthog));
@@ -26,10 +28,11 @@ const whenLoaded = async (callback: (posthog: PostHog) => void) => {
   if (!loading) {
     return;
   }
+  const queuedIn = generation;
 
   try {
     const posthog = await loading;
-    if (posthog.__loaded) {
+    if (posthog.__loaded && queuedIn === generation) {
       callback(posthog);
     }
   } catch {
@@ -101,8 +104,10 @@ export const strategy = {
   /** Consent withdrawn: never initialise, and stop capturing if running. */
   disable: () => {
     isEnabled = false;
+    generation += 1;
     void whenLoaded((posthog) => {
-      if (!posthog.has_opted_out_capturing()) {
+      // Skipped if consent was granted again in the meantime.
+      if (!isEnabled && !posthog.has_opted_out_capturing()) {
         posthog.opt_out_capturing();
       }
     });
