@@ -3,20 +3,32 @@
 -- conversation / contact / message (e.g. a PDPL subject erase) can never
 -- cascade into, or SET NULL on, another workspace's rows.
 --
+-- Run with the app stopped (nothing is deployed yet; migrations run before
+-- traffic): this takes exclusive locks on message and its referencing tables
+-- in turn, and a concurrent writer could deadlock against it.
+--
 -- Hand-ordered: the UNIQUE (id, conversation_id) target must exist before the
 -- composite FKs that reference it (drizzle-kit emits it after).
 ALTER TABLE "message" ADD CONSTRAINT "message_id_conversation_unique" UNIQUE("id","conversation_id");--> statement-breakpoint
--- Existing rows. A NULLABLE reference that points into another workspace (or,
--- for message ids, another conversation) is invalid by definition: it is
--- cleared here, which keeps the row and is exactly what the FK would do if
--- the referenced row were deleted. A NOT NULL reference cannot be cleared and
--- its owner is ambiguous, so it is NOT deleted: the ADD CONSTRAINT below
--- fails the migration (naming the table and key) for an operator to resolve.
+-- Existing rows. Only CROSS-WORKSPACE links are changed: a NULLABLE reference
+-- that points into another workspace is invalid by definition and is cleared
+-- here (the row is kept; it is what the FK would do if the referenced row
+-- were deleted). A NOT NULL one cannot be cleared and its owner is ambiguous,
+-- so it is NOT deleted: the ADD CONSTRAINT below fails the migration (naming
+-- the table and key) for an operator to resolve.
+--
+-- Same-workspace links are left untouched. A message link is qualified by
+-- (message_id, conversation_id), because message has no workspace_id; a
+-- same-workspace link to a message in ANOTHER conversation cannot satisfy it.
+-- No writer creates one (attachments are linked to their own conversation's
+-- message, chat/service.ts; appointments and feedback use their own
+-- conversation's message), so if one exists the ADD CONSTRAINT fails the
+-- migration for an operator instead of silently changing it.
 UPDATE "lead" SET "conversation_id" = NULL FROM "conversation" c WHERE c."id" = "lead"."conversation_id" AND c."workspace_id" <> "lead"."workspace_id";--> statement-breakpoint
 UPDATE "tool_invocation" SET "conversation_id" = NULL FROM "conversation" c WHERE c."id" = "tool_invocation"."conversation_id" AND c."workspace_id" <> "tool_invocation"."workspace_id";--> statement-breakpoint
 UPDATE "unresolved_inquiry" SET "last_conversation_id" = NULL FROM "conversation" c WHERE c."id" = "unresolved_inquiry"."last_conversation_id" AND c."workspace_id" <> "unresolved_inquiry"."workspace_id";--> statement-breakpoint
-UPDATE "message_attachment" SET "message_id" = NULL FROM "message" m WHERE m."id" = "message_attachment"."message_id" AND m."conversation_id" <> "message_attachment"."conversation_id";--> statement-breakpoint
-UPDATE "appointment_request" SET "source_message_id" = NULL FROM "message" m WHERE m."id" = "appointment_request"."source_message_id" AND m."conversation_id" <> "appointment_request"."conversation_id";--> statement-breakpoint
+UPDATE "message_attachment" SET "message_id" = NULL FROM "message" m JOIN "conversation" c ON c."id" = m."conversation_id" WHERE m."id" = "message_attachment"."message_id" AND c."workspace_id" <> "message_attachment"."workspace_id";--> statement-breakpoint
+UPDATE "appointment_request" SET "source_message_id" = NULL FROM "message" m JOIN "conversation" c ON c."id" = m."conversation_id" WHERE m."id" = "appointment_request"."source_message_id" AND c."workspace_id" <> "appointment_request"."workspace_id";--> statement-breakpoint
 ALTER TABLE "whatsapp_opt_out" DROP CONSTRAINT "whatsapp_opt_out_contact_id_contact_id_fk";
 --> statement-breakpoint
 ALTER TABLE "chatwoot_mapping" DROP CONSTRAINT "chatwoot_mapping_conversation_id_conversation_id_fk";

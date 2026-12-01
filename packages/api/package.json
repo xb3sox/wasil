@@ -14,6 +14,7 @@
     "./worker": "./src/modules/knowledge/indexer.ts",
     "./whatsapp-outbox": "./src/modules/whatsapp/outbox.ts",
     "./appointment-email-outbox": "./src/modules/appointments/notice-email.ts",
+    "./storage-deletion": "./src/modules/privacy/storage-deletion.ts",
     "./billing-reconcile": "./src/modules/billing/reconcile.ts",
     "./billing-provider": "./src/modules/billing/provider.ts"
   },

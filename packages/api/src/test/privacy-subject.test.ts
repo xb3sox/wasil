@@ -32,6 +32,7 @@ import {
   messageFeedback,
   notification,
   organization,
+  storageDeletion,
   toolInvocation,
   unresolvedInquiry,
   user,
@@ -42,9 +43,12 @@ import { db } from "@workspace/db/server";
 import { appRouter } from "../index";
 import { verifyWorkspaceAuditChain } from "../modules/audit/service";
 import { uploadConversationAttachment } from "../modules/chat/attachments";
+import { processStorageDeletions } from "../modules/privacy/storage-deletion";
 import {
   eraseSubject,
   exportSubject,
+  ERASE_CONFIRM_TTL_MS,
+  EXPORT_CURSOR_TTL_MS,
   idsWithinBudget,
   isWorkspaceObjectKey,
   phoneDigitCandidates,
@@ -154,29 +158,62 @@ function pgCode(error: unknown): string {
 const privacy = (orgId: string, action: string) =>
   `/api/organizations/${orgId}/privacy/subject/${action}`;
 
-interface EraseExpectation {
+interface Selection {
   contactIds: string[];
   conversationIds: string[];
   leadIds: string[];
-  confirmToken: string;
 }
 
-/** What the owner sees in the preview and confirms (empty if refused). */
+interface Candidate {
+  kind: "contact" | "conversation" | "lead";
+  id: string;
+  matchedBy: string;
+}
+
+interface EraseExpectation {
+  candidates: Candidate[];
+  selection: Selection | null;
+  counts: Record<string, number> | null;
+  confirmToken: string;
+  select?: Selection;
+}
+
+/** Every candidate of a preview, as a pick. */
+function pickAll(candidates: Candidate[]): Selection {
+  const of = (kind: Candidate["kind"]) =>
+    candidates.filter((row) => row.kind === kind).map((row) => row.id);
+  return {
+    contactIds: of("contact"),
+    conversationIds: of("conversation"),
+    leadIds: of("lead"),
+  };
+}
+
+/**
+ * What the owner sees in the preview and confirms (a refused preview gives
+ * an unusable token). An email / phone lookup picks `select`, or every
+ * candidate.
+ */
 async function previewExpectation(
   actor: Actor,
   orgId: string,
   lookup: { type: string; value: string },
+  select?: Selection,
 ): Promise<EraseExpectation> {
-  const res = await call(actor, privacy(orgId, "preview"), { lookup });
+  const res = await call(actor, privacy(orgId, "preview"), { lookup, select });
   if (res.status !== 200) {
     return {
-      contactIds: [],
-      conversationIds: [],
-      leadIds: [],
+      candidates: [],
+      selection: null,
+      counts: null,
       confirmToken: "refused",
     };
   }
-  return (await res.json()) as EraseExpectation;
+  const body = (await res.json()) as EraseExpectation;
+  if (body.selection === null) {
+    return previewExpectation(actor, orgId, lookup, pickAll(body.candidates));
+  }
+  return { ...body, select };
 }
 
 /** The erase route, confirming the current preview unless told otherwise. */
@@ -193,6 +230,7 @@ async function erase(
     body.expected ?? (await previewExpectation(actor, orgId, body.lookup));
   return call(actor, privacy(orgId, "erase"), {
     lookup: body.lookup,
+    select: expected.select,
     confirmation: body.confirmation,
     confirmToken: expected.confirmToken,
   });
@@ -267,11 +305,11 @@ async function seedAttachment(conversationId: string) {
 }
 
 /**
- * A subject in workspace A spread over every store: a contact, a linked
- * widget thread, an unlinked thread found through the widget visitor id, a
- * WhatsApp thread, a lead with no contact found by phone in local format,
- * an appointment, CSAT, feedback, attachments, an opt-out, notifications,
- * a tool call and an unresolved question.
+ * A subject in workspace A spread over every store, all owned by one
+ * contact (by foreign key): two widget threads, a WhatsApp thread, a lead
+ * with the email and one with the phone in local format, an appointment,
+ * CSAT, feedback, attachments, an opt-out, notifications, a tool call and
+ * an unresolved question.
  */
 async function seedSubject(label: string): Promise<Subject> {
   const tag = `${label}-${RUN_ID}-${crypto.randomUUID().slice(0, 4)}`;
@@ -299,7 +337,10 @@ async function seedSubject(label: string): Promise<Subject> {
     csatAt: new Date(),
     escalatedTo: `${email.toLowerCase()}:unsubscribed`,
   });
-  const unlinked = await seedConversation(orgA, agentA, { visitorId });
+  const unlinked = await seedConversation(orgA, agentA, {
+    contactId: c!.id,
+    visitorId,
+  });
   const whatsapp = await seedConversation(orgA, agentA, {
     contactId: c!.id,
     channel: "whatsapp",
@@ -333,13 +374,13 @@ async function seedSubject(label: string): Promise<Subject> {
       email: email.toLowerCase(),
     })
     .returning();
-  // No contact, no conversation, another visitor id: found by phone only,
-  // stored in local format while the lookup uses E.164.
+  // The contact's phone stored in local format (lookups use E.164).
   const [l2] = await db
     .insert(lead)
     .values({
       workspaceId: orgA,
       agentId: agentA,
+      contactId: c!.id,
       visitorId: `other-${tag}`,
       phone: local,
     })
@@ -511,8 +552,6 @@ async function privacyEvents(workspaceId: string) {
         inArray(auditEvent.action, [
           "privacy.subject_exported",
           "privacy.subject_erased",
-          "privacy.subject_erase_started",
-          "privacy.subject_erase_failed",
         ]),
       ),
     )
@@ -525,15 +564,12 @@ function expectNoPii(event: typeof auditEvent.$inferSelect, s: Subject) {
   expect(event.ipAddress).toBeNull();
   expect(event.userAgent).toBeNull();
   const serialized = JSON.stringify(event).toLowerCase();
-  // The erase-started event records the confirmed record ids (random
-  // internal ids, never contact details) so a failed erase can resume.
-  const recordsIds = event.action === "privacy.subject_erase_started";
   for (const value of [
     s.email.toLowerCase(),
     s.phone,
     s.phone.slice(1),
     s.name.toLowerCase(),
-    ...(recordsIds ? [] : [s.contactId]),
+    s.contactId,
   ]) {
     expect(serialized).not.toContain(value.toLowerCase());
   }
@@ -662,8 +698,7 @@ describe("very large subjects", () => {
     `);
     const lookup = { type: "contactId", value: c!.id };
     const expected = await previewExpectation(ownerA, orgA, lookup);
-    expect(expected.conversationIds).toHaveLength(n);
-    expect(expected.leadIds).toHaveLength(n);
+    expect(expected.counts).toMatchObject({ conversations: n, leads: n });
     const erased = await json<{ counts: Record<string, number> }>(
       erase(ownerA, orgA, { lookup, confirmation: c!.id, expected }),
       200,
@@ -691,13 +726,13 @@ describe("stored phones in Arabic-Indic digits", () => {
       phone: arabic,
     });
     for (const value of [ascii, arabic, `+966${ascii.slice(1)}`]) {
-      const { counts } = await json<{ counts: { leads: number } }>(
+      const { candidates } = await json<{ candidates: Candidate[] }>(
         call(ownerA, privacy(orgA, "preview"), {
           lookup: { type: "phone", value },
         }),
         200,
       );
-      expect({ value, leads: counts.leads }).toEqual({ value, leads: 1 });
+      expect({ value, leads: candidates.length }).toEqual({ value, leads: 1 });
     }
   });
 });
@@ -750,16 +785,22 @@ describe("access", () => {
 describe("export", () => {
   it("exports everything held about the subject as one JSON with an attachment manifest, audited without PII", async () => {
     const s = await seedSubject("export");
-    const preview = await json<{ found: boolean; counts: object }>(
-      call(adminA, privacy(orgA, "preview"), {
-        lookup: { type: "email", value: s.email },
-      }),
-      200,
-    );
-    expect(preview.found).toBe(true);
+    const preview = await previewExpectation(adminA, orgA, {
+      type: "email",
+      value: s.email,
+    });
+    // By email: the contact, the lead with that email and the thread whose
+    // handoff email it is are the candidates; picking all of them covers
+    // everything the contact owns.
+    expect(preview.candidates.map((c) => c.kind).sort(byText)).toEqual([
+      "contact",
+      "conversation",
+      "lead",
+    ]);
 
     const res = await call(adminA, privacy(orgA, "export"), {
       lookup: { type: "email", value: s.email },
+      select: preview.select,
     });
     expect(res.headers.get("content-disposition")).toMatch(
       /^attachment; filename="subject-export-[\w-]+\.json"$/,
@@ -891,16 +932,14 @@ describe("export", () => {
     const actorA = { workspaceId: orgA, userId: ownerA.id };
     const lookup = { type: "contactId" as const, value: s.contactId };
     const seen: Record<string, Set<string>> = {};
-    let cursor: Parameters<typeof exportSubject>[3];
+    let cursor: string | undefined;
     let counts: Record<string, number> = {};
     let pages = 0;
     for (;;) {
-      const page = await exportSubject(
-        actorA,
-        lookup,
-        { budgetBytes: 300 },
-        cursor,
-      );
+      const page = await exportSubject(actorA, lookup, {
+        budgetBytes: 300,
+        continueFrom: cursor,
+      });
       pages += 1;
       counts = page!.counts as unknown as Record<string, number>;
       for (const [section, rows] of Object.entries(page!.data)) {
@@ -930,7 +969,10 @@ describe("export", () => {
     // A new message in an existing conversation (scope ids unchanged).
     const late = await seedMessage(s.conversationIds[0]!, "late message");
     await expect(
-      exportSubject(actorA, lookup, { budgetBytes: 300 }, first!.next!),
+      exportSubject(actorA, lookup, {
+        budgetBytes: 300,
+        continueFrom: first!.next!,
+      }),
     ).rejects.toMatchObject({ code: "privacy.export_changed" });
     await db.delete(message).where(eq(message.id, late.id));
     // Same row set again, but an edit to an already delivered row.
@@ -940,22 +982,27 @@ describe("export", () => {
       .set({ notes: "edited after the first page" })
       .where(eq(lead.id, s.leadIds[0]!));
     await expect(
-      exportSubject(actorA, lookup, { budgetBytes: 300 }, second!.next!),
+      exportSubject(actorA, lookup, {
+        budgetBytes: 300,
+        continueFrom: second!.next!,
+      }),
     ).rejects.toMatchObject({ code: "privacy.export_changed" });
     // A cursor from another lookup type never applies.
     await expect(
       exportSubject(
         actorA,
         { type: "email", value: s.email },
-        { budgetBytes: 300 },
-        first!.next!,
+        { budgetBytes: 300, continueFrom: first!.next! },
       ),
     ).rejects.toMatchObject({ code: "privacy.export_cursor_invalid" });
     // Erased between pages: the continuation is refused, not "not found".
     const third = await exportSubject(actorA, lookup, { budgetBytes: 300 });
     await eraseSubject(actorA, lookup);
     await expect(
-      exportSubject(actorA, lookup, { budgetBytes: 300 }, third!.next!),
+      exportSubject(actorA, lookup, {
+        budgetBytes: 300,
+        continueFrom: third!.next!,
+      }),
     ).rejects.toMatchObject({ code: "privacy.export_changed" });
   });
 
@@ -968,10 +1015,7 @@ describe("export", () => {
     });
     await seedMessage(conv.id, "please email me");
     const lookup = { type: "email", value: email };
-    const { counts } = await json<{ counts: Record<string, number> }>(
-      call(ownerA, privacy(orgA, "preview"), { lookup }),
-      200,
-    );
+    const { counts } = await previewExpectation(ownerA, orgA, lookup);
     expect(counts).toMatchObject({ conversations: 1, messages: 1 });
     await json(erase(ownerA, orgA, { lookup, confirmation: email }), 200);
     expect(
@@ -979,19 +1023,38 @@ describe("export", () => {
     ).toEqual([]);
   });
 
-  it("finds the same person by phone, contact id or conversation id", async () => {
+  it("a contact id covers what the contact owns; a conversation id only that thread", async () => {
     const s = await seedSubject("lookups");
-    for (const lookup of [
-      { type: "phone", value: s.phone },
-      { type: "contactId", value: s.contactId },
-      { type: "conversationId", value: s.conversationIds[0] },
-    ]) {
-      const { counts } = await json<{ counts: Record<string, number> }>(
-        call(ownerA, privacy(orgA, "preview"), { lookup }),
-        200,
-      );
-      expect(counts).toMatchObject({ contacts: 1, conversations: 3, leads: 2 });
-    }
+    const byContact = await previewExpectation(ownerA, orgA, {
+      type: "contactId",
+      value: s.contactId,
+    });
+    expect(byContact.counts).toMatchObject({
+      contacts: 1,
+      conversations: 3,
+      leads: 2,
+    });
+    // By phone, picking the candidates (contact + local-format lead) covers
+    // the same records.
+    const byPhone = await previewExpectation(ownerA, orgA, {
+      type: "phone",
+      value: s.phone,
+    });
+    expect(byPhone.counts).toMatchObject({
+      contacts: 1,
+      conversations: 3,
+      leads: 2,
+    });
+    // A conversation id never reaches up to its contact or sibling threads.
+    const byThread = await previewExpectation(ownerA, orgA, {
+      type: "conversationId",
+      value: s.conversationIds[0]!,
+    });
+    expect(byThread.counts).toMatchObject({
+      contacts: 0,
+      conversations: 1,
+      leads: 1,
+    });
   });
 
   it("returns 404 for an unknown subject and writes no audit event", async () => {
@@ -1036,88 +1099,131 @@ describe("export", () => {
   });
 });
 
-describe("same-person closure", () => {
-  it("follows a lead's conversation, a shared email to another contact's phone, and 00-prefixed numbers", async () => {
-    const tag = `closure-${RUN_ID}`;
-    const email = `${tag}@example.com`;
-    // Lead with only an email, linked to a thread that has no contact.
-    const thread = await seedConversation(orgA, agentA);
-    await seedMessage(thread.id, "please call me back");
-    const threadPath = await seedAttachment(thread.id);
-    const [emailLead] = await db
+describe("one person, never a second one", () => {
+  it("two people sharing a phone stay separate: by id exactly that record, by phone a pick", async () => {
+    const tag = String(Math.floor(Math.random() * 1e8)).padStart(8, "0");
+    const local = `05${tag}`;
+    // A contact with the E.164 form and someone else's lead with the local
+    // form of the same number (a family phone).
+    const [mine] = await db
+      .insert(contact)
+      .values({
+        workspaceId: orgA,
+        name: "Mine",
+        phone: `+966${local.slice(1)}`,
+      })
+      .returning();
+    const myThread = await seedConversation(orgA, agentA, {
+      contactId: mine!.id,
+    });
+    const theirThread = await seedConversation(orgA, agentA);
+    const [theirs] = await db
       .insert(lead)
       .values({
         workspaceId: orgA,
         agentId: agentA,
-        conversationId: thread.id,
-        visitorId: thread.visitorId,
-        email,
+        visitorId: theirThread.visitorId,
+        name: "Theirs",
+        phone: local,
+        conversationId: theirThread.id,
       })
       .returning();
-    // Contact A (email only) and contact B (same email + a phone).
-    const [a, b] = await db
-      .insert(contact)
-      .values([
-        { workspaceId: orgA, email },
-        { workspaceId: orgA, email, phone: "+966511112222" },
-      ])
-      .returning();
-    // Leads reachable only through B's phone, in local and 00 form.
-    const phoneLeads = await db
-      .insert(lead)
-      .values([
-        {
-          workspaceId: orgA,
-          agentId: agentA,
-          visitorId: "x1",
-          phone: "0511112222",
-        },
-        {
-          workspaceId: orgA,
-          agentId: agentA,
-          visitorId: "x2",
-          phone: "00966511112222",
-        },
-      ])
-      .returning();
 
-    const { counts } = await json<{ counts: Record<string, number> }>(
-      call(ownerA, privacy(orgA, "preview"), {
-        lookup: { type: "contactId", value: a!.id },
-      }),
-      200,
-    );
-    expect(counts).toMatchObject({
-      contacts: 2,
+    // By contact id: exactly that contact and what it owns.
+    const byId = await previewExpectation(ownerA, orgA, {
+      type: "contactId",
+      value: mine!.id,
+    });
+    expect(byId.counts).toMatchObject({
+      contacts: 1,
       conversations: 1,
-      messages: 1,
-      attachments: 1,
-      leads: 3,
+      leads: 0,
     });
 
+    // By phone: both are candidates, nothing is erased without a pick.
+    const lookup = { type: "phone", value: local };
+    const listed = await json<{ candidates: Candidate[]; selection: null }>(
+      call(ownerA, privacy(orgA, "preview"), { lookup }),
+      200,
+    );
+    expect(listed.selection).toBeNull();
+    expect(listed.candidates.map((c) => c.id).sort(byText)).toEqual(
+      [mine!.id, theirs!.id, theirThread.id].sort(byText),
+    );
+    await json(call(ownerA, privacy(orgA, "export"), { lookup }), 400);
+    // Picking the contact erases only that person.
+    const select = { contactIds: [mine!.id], conversationIds: [], leadIds: [] };
+    const expected = await previewExpectation(ownerA, orgA, lookup, select);
+    await json(
+      erase(ownerA, orgA, { lookup, confirmation: local, expected }),
+      200,
+    );
+    expect(
+      await db
+        .select()
+        .from(conversation)
+        .where(eq(conversation.id, myThread.id)),
+    ).toEqual([]);
+    expect(
+      await db.select().from(lead).where(eq(lead.id, theirs!.id)),
+    ).toHaveLength(1);
+    expect(
+      await db
+        .select()
+        .from(conversation)
+        .where(eq(conversation.id, theirThread.id)),
+    ).toHaveLength(1);
+  });
+
+  it("a shared mailbox (another visitor's handoff email) is never pulled in through the contact", async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const email = `family-${tag}-${RUN_ID}@example.com`;
+    const [mine] = await db
+      .insert(contact)
+      .values({ workspaceId: orgA, name: "Mine", email })
+      .returning();
+    await seedConversation(orgA, agentA, { contactId: mine!.id });
+    const theirs = await seedConversation(orgA, agentA, { escalatedTo: email });
     await json(
       erase(ownerA, orgA, {
-        lookup: { type: "contactId", value: a!.id },
-        confirmation: a!.id,
+        lookup: { type: "contactId", value: mine!.id },
+        confirmation: mine!.id,
       }),
       200,
     );
-    expect(storage.deleted).toEqual([threadPath]);
-    const leftLeads = await db
-      .select({ id: lead.id })
-      .from(lead)
-      .where(inArray(lead.id, [emailLead!.id, ...phoneLeads.map((l) => l.id)]));
-    expect(leftLeads).toEqual([]);
-    const leftContacts = await db
-      .select({ id: contact.id })
-      .from(contact)
-      .where(inArray(contact.id, [a!.id, b!.id]));
-    expect(leftContacts).toEqual([]);
-    const leftThread = await db
-      .select({ id: message.id })
-      .from(message)
-      .where(eq(message.conversationId, thread.id));
-    expect(leftThread).toEqual([]);
+    expect(
+      await db
+        .select()
+        .from(conversation)
+        .where(eq(conversation.id, theirs.id)),
+    ).toHaveLength(1);
+    // By email, the mailbox's thread is a separate candidate.
+    const listed = await json<{ candidates: Candidate[] }>(
+      call(ownerA, privacy(orgA, "preview"), {
+        lookup: { type: "email", value: email },
+      }),
+      200,
+    );
+    expect(listed.candidates).toEqual([
+      expect.objectContaining({
+        kind: "conversation",
+        id: theirs.id,
+        matchedBy: "handoffEmail",
+      }),
+    ]);
+  });
+
+  it("a pick outside the identifier's candidates is refused", async () => {
+    const s = await seedSubject("bad-pick");
+    const other = await seedConversation(orgA, agentA);
+    const res = await json<{ code: string }>(
+      call(ownerA, privacy(orgA, "preview"), {
+        lookup: { type: "email", value: s.email },
+        select: { contactIds: [], conversationIds: [other.id], leadIds: [] },
+      }),
+      400,
+    );
+    expect(res.code).toBe("privacy.selection_invalid");
   });
 });
 
@@ -1482,10 +1588,10 @@ describe("erase", () => {
     expect(Object.values(again.counts).every((n) => n === 0)).toBe(true);
     expect(storage.deleted).toEqual([]);
     const events = await privacyEvents(orgA);
-    expect(events.slice(-2)).toMatchObject([
-      { action: "privacy.subject_erase_started", resourceId: again.receiptId },
-      { action: "privacy.subject_erased", resourceId: again.receiptId },
-    ]);
+    expect(events.at(-1)).toMatchObject({
+      action: "privacy.subject_erased",
+      resourceId: again.receiptId,
+    });
   });
 
   it("replaying a committed erase returns its result; a forged token is refused", async () => {
@@ -1530,6 +1636,83 @@ describe("erase", () => {
     expect(await remaining(other)).toEqual(FULL);
   });
 
+  it("a confirmation is bound to the previewing user and expires", async () => {
+    const s = await seedSubject("token-bind");
+    const lookup = { type: "contactId", value: s.contactId };
+    const expected = await previewExpectation(ownerA, orgA, lookup);
+    // Another admin of the same workspace cannot use the owner's token.
+    await json(
+      erase(adminA, orgA, { lookup, confirmation: s.contactId, expected }),
+      400,
+    );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + ERASE_CONFIRM_TTL_MS + 1_000);
+      const res = await json<{ code: string }>(
+        erase(ownerA, orgA, { lookup, confirmation: s.contactId, expected }),
+        400,
+      );
+      expect(res.code).toBe("privacy.confirm_token_expired");
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await remaining(s)).toEqual(FULL);
+  });
+
+  it("an export cursor is bound to its user and expires", async () => {
+    const s = await seedSubject("cursor-bind");
+    const lookup = { type: "contactId" as const, value: s.contactId };
+    const first = await exportSubject(
+      { workspaceId: orgA, userId: ownerA.id },
+      lookup,
+      { budgetBytes: 300 },
+    );
+    await expect(
+      exportSubject({ workspaceId: orgA, userId: adminA.id }, lookup, {
+        budgetBytes: 300,
+        continueFrom: first!.next!,
+      }),
+    ).rejects.toMatchObject({ code: "privacy.export_cursor_invalid" });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + EXPORT_CURSOR_TTL_MS + 1_000);
+      await expect(
+        exportSubject({ workspaceId: orgA, userId: ownerA.id }, lookup, {
+          budgetBytes: 300,
+          continueFrom: first!.next!,
+        }),
+      ).rejects.toMatchObject({ code: "privacy.export_cursor_expired" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("removes only this person's occurrence of a shared unresolved question", async () => {
+    const s = await seedSubject("inquiry-shared");
+    await db
+      .update(unresolvedInquiry)
+      .set({ occurrenceCount: 3 })
+      .where(eq(unresolvedInquiry.id, s.inquiryId));
+    await json(
+      erase(ownerA, orgA, {
+        lookup: { type: "contactId", value: s.contactId },
+        confirmation: s.contactId,
+      }),
+      200,
+    );
+    const [kept] = await db
+      .select()
+      .from(unresolvedInquiry)
+      .where(eq(unresolvedInquiry.id, s.inquiryId));
+    expect(kept).toMatchObject({
+      occurrenceCount: 2,
+      lastConversationId: null,
+    });
+    // The sample was this person's wording: now the shared normalized form.
+    expect(kept!.sampleQuestion).toBe(kept!.normalizedQuestion);
+    expect(kept!.sampleQuestion).not.toContain(s.name);
+  });
+
   it("two concurrent erases with one confirmation commit once and return the same receipt", async () => {
     const s = await seedSubject("concurrent");
     const lookup = { type: "contactId" as const, value: s.contactId };
@@ -1549,19 +1732,29 @@ describe("erase", () => {
     expect(erased).toHaveLength(1);
   });
 
-  it("refuses, before deleting anything, when the records differ from the confirmed preview", async () => {
+  it("refuses, before deleting anything, records other than the confirmed pick", async () => {
     const s = await seedSubject("scope-changed");
-    const lookup = { type: "contactId", value: s.contactId };
-    const expected = await previewExpectation(ownerA, orgA, lookup);
-    // Another person shares the email after the preview was taken.
-    await db.insert(contact).values({
-      workspaceId: orgA,
-      name: "Sibling",
-      email: s.email.toLowerCase(),
-    });
+    const lookup = { type: "email", value: s.email };
+    const listed = await previewExpectation(ownerA, orgA, lookup);
+    const contactOnly = {
+      contactIds: listed.select!.contactIds,
+      conversationIds: [],
+      leadIds: [],
+    };
+    const expected = await previewExpectation(
+      ownerA,
+      orgA,
+      lookup,
+      contactOnly,
+    );
     const before = (await privacyEvents(orgA)).length;
+    // The token confirmed the contact only; the request picks more.
     const res = await json<{ code: string }>(
-      erase(ownerA, orgA, { lookup, confirmation: s.contactId, expected }),
+      erase(ownerA, orgA, {
+        lookup,
+        confirmation: s.email,
+        expected: { ...expected, select: listed.select },
+      }),
       409,
     );
     expect(res.code).toBe("privacy.scope_changed");
@@ -1569,8 +1762,7 @@ describe("erase", () => {
     expect(storage.deleted).toEqual([]);
     expect(await privacyEvents(orgA)).toHaveLength(before);
   });
-
-  it("binds the confirmation to record ids: same counts, different person, refused", async () => {
+  it("binds the confirmation to the picked records: a swapped identifier is refused", async () => {
     const tag = crypto.randomUUID().slice(0, 8);
     const email = `swap-${tag}-${RUN_ID}@example.com`;
     const seedVisitor = async () => {
@@ -1590,62 +1782,21 @@ describe("erase", () => {
     const first = await seedVisitor();
     const lookup = { type: "email", value: email };
     const expected = await previewExpectation(ownerA, orgA, lookup);
-    expect(expected.leadIds).toEqual([first.lead.id]);
+    expect(expected.selection!.leadIds).toEqual([first.lead.id]);
     // Staff correct the first lead; a different visitor uses the address.
     await db
       .update(lead)
       .set({ email: `fixed-${tag}@example.com` })
       .where(eq(lead.id, first.lead.id));
     const second = await seedVisitor();
+    // The confirmed lead no longer holds the email: the pick is refused.
     await json(
       erase(ownerA, orgA, { lookup, confirmation: email, expected }),
-      409,
+      400,
     );
     expect(
       await db.select().from(lead).where(eq(lead.id, second.lead.id)),
     ).toHaveLength(1);
-  });
-
-  it("keeps every record whose files it deleted in scope, even if the identifier is edited meanwhile", async () => {
-    const tag = crypto.randomUUID().slice(0, 8);
-    const email = `edited-${tag}-${RUN_ID}@example.com`;
-    const conv = await seedConversation(orgA, agentA);
-    await seedMessage(conv.id, "hello");
-    const path = await seedAttachment(conv.id);
-    const [l] = await db
-      .insert(lead)
-      .values({
-        workspaceId: orgA,
-        agentId: agentA,
-        visitorId: `v-${tag}`,
-        email,
-        conversationId: conv.id,
-      })
-      .returning();
-    const result = await eraseSubject(
-      { workspaceId: orgA, userId: ownerA.id },
-      { type: "email", value: email },
-      {
-        deleteObject: async () => {
-          // Staff correct the lead's email while files are being deleted.
-          await db
-            .update(lead)
-            .set({ email: `fixed-${tag}@example.com` })
-            .where(eq(lead.id, l!.id));
-        },
-      },
-    );
-    expect(result.counts).toMatchObject({
-      conversations: 1,
-      leads: 1,
-      attachments: 1,
-      messages: 1,
-    });
-    expect(
-      await db.select().from(conversation).where(eq(conversation.id, conv.id)),
-    ).toEqual([]);
-    expect(await db.select().from(lead).where(eq(lead.id, l!.id))).toEqual([]);
-    expect(path).toContain(conv.id);
   });
 
   it("reports, and keeps, a knowledge source staff wrote from the subject's question", async () => {
@@ -1688,163 +1839,65 @@ describe("erase", () => {
     ).toHaveLength(1);
   });
 
-  it("erases only the confirmed person when another appears during the erase", async () => {
-    const s = await seedSubject("late-person");
-    const expected = await previewExpectation(ownerA, orgA, {
-      type: "email",
-      value: s.email,
-    });
-    let sibling: string | undefined;
-    const result = await eraseSubject(
-      { workspaceId: orgA, userId: ownerA.id },
-      { type: "email", value: s.email },
-      {
-        confirmToken: expected.confirmToken,
-        deleteObject: async () => {
-          if (sibling) return;
-          const [row] = await db
-            .insert(contact)
-            .values({
-              workspaceId: orgA,
-              name: "Sibling",
-              email: s.email.toLowerCase(),
-            })
-            .returning();
-          sibling = row!.id;
-        },
-      },
+  it("rows go first; files storage refuses stay queued and the worker sweep deletes them", async () => {
+    const s = await seedSubject("storage-fail");
+    storage.failDeletes = true;
+    const result = await json<{ receiptId: string; filesPending: number }>(
+      erase(ownerA, orgA, {
+        lookup: { type: "contactId", value: s.contactId },
+        confirmation: s.contactId,
+      }),
+      200,
     );
-    // Only the confirmed person was erased.
-    expect(result.counts).toMatchObject({ contacts: 1, conversations: 3 });
-    expect(
-      await db.select().from(contact).where(eq(contact.id, sibling!)),
-    ).toHaveLength(1);
     expect(await remaining(s)).toEqual(GONE);
-  });
-
-  it("leaves a contactless thread that only shares the email after the confirmation", async () => {
-    const s = await seedSubject("late-lead");
-    const expected = await previewExpectation(ownerA, orgA, {
-      type: "email",
-      value: s.email,
-    });
-    let late: { conversationId: string; leadId: string } | undefined;
-    const result = await eraseSubject(
-      { workspaceId: orgA, userId: ownerA.id },
-      { type: "email", value: s.email },
-      {
-        confirmToken: expected.confirmToken,
-        deleteObject: async () => {
-          if (late) return;
-          // Another visitor submits the same email in a new widget chat.
-          const conv = await seedConversation(orgA, agentA);
-          const [row] = await db
-            .insert(lead)
-            .values({
-              workspaceId: orgA,
-              agentId: agentA,
-              visitorId: conv.visitorId,
-              email: s.email.toLowerCase(),
-              conversationId: conv.id,
-            })
-            .returning();
-          late = { conversationId: conv.id, leadId: row!.id };
-        },
-      },
+    expect(result.filesPending).toBe(2);
+    const queued = await db
+      .select()
+      .from(storageDeletion)
+      .where(eq(storageDeletion.receiptId, result.receiptId));
+    expect(queued.map((row) => row.storagePath).sort(byText)).toEqual(
+      [...s.attachmentPaths].sort(byText),
     );
-    // Only the confirmed person was erased.
-    expect(result.counts).toMatchObject({ contacts: 1, conversations: 3 });
-    expect(
-      await db.select().from(lead).where(eq(lead.id, late!.leadId)),
-    ).toHaveLength(1);
+    expect(queued.every((row) => row.attempts === 1 && row.lastError)).toBe(
+      true,
+    );
+    // Storage is back; the worker's pass (forced due) deletes them.
+    storage.failDeletes = false;
+    await db
+      .update(storageDeletion)
+      .set({ nextAttemptAt: new Date(0) })
+      .where(eq(storageDeletion.receiptId, result.receiptId));
+    await processStorageDeletions({ workspaceId: orgA });
+    expect([...storage.deleted].sort(byText)).toEqual(
+      [...s.attachmentPaths].sort(byText),
+    );
     expect(
       await db
         .select()
-        .from(conversation)
-        .where(eq(conversation.id, late!.conversationId)),
-    ).toHaveLength(1);
+        .from(storageDeletion)
+        .where(eq(storageDeletion.receiptId, result.receiptId)),
+    ).toEqual([]);
   });
-
-  it("a storage failure erases nothing, and the attempt is audited", async () => {
-    const s = await seedSubject("storage-fail");
-    storage.failDeletes = true;
-    const before = (await privacyEvents(orgA)).length;
-    await json(
-      erase(ownerA, orgA, {
-        lookup: { type: "contactId", value: s.contactId },
-        confirmation: s.contactId,
-      }),
-      502,
-    );
-    expect(await remaining(s)).toEqual(FULL);
-    const events = (await privacyEvents(orgA)).slice(before);
-    expect(events).toMatchObject([
-      { action: "privacy.subject_erase_started" },
-      {
-        action: "privacy.subject_erase_failed",
-        diff: { filesDeleted: 0, code: "privacy.storage_delete_failed" },
-      },
-    ]);
-    expect(events[1]!.resourceId).toBe(events[0]!.resourceId);
-  });
-
-  it("refuses to erase when storage keeps object versions (a delete marker is not a deletion)", async () => {
+  it("a versioned bucket keeps the files queued (a delete marker is not a deletion)", async () => {
     const s = await seedSubject("versioned");
     storage.versioned = true;
-    const res = await json<{ code: string }>(
+    const result = await json<{ receiptId: string; filesPending: number }>(
       erase(ownerA, orgA, {
         lookup: { type: "contactId", value: s.contactId },
         confirmation: s.contactId,
       }),
-      502,
+      200,
     );
-    expect(res.code).toBe("privacy.storage_delete_failed");
-    expect(await remaining(s)).toEqual(FULL);
+    expect(await remaining(s)).toEqual(GONE);
+    expect(result.filesPending).toBe(2);
+    const queued = await db
+      .select()
+      .from(storageDeletion)
+      .where(eq(storageDeletion.receiptId, result.receiptId));
+    expect(queued.every((row) => row.lastError?.includes("versions"))).toBe(
+      true,
+    );
   });
-
-  it("a storage failure part-way stops deleting, erases no rows and audits the deleted files", async () => {
-    const s = await seedSubject("storage-partial");
-    const before = (await privacyEvents(orgA)).length;
-    const deleted: string[] = [];
-    let calls = 0;
-    await expect(
-      eraseSubject(
-        { workspaceId: orgA, userId: ownerA.id },
-        { type: "contactId", value: s.contactId },
-        {
-          deleteObject: async (path) => {
-            calls += 1;
-            if (calls === 1) {
-              deleted.push(path);
-              return;
-            }
-            // Fails after the first delete has been counted.
-            await new Promise((resolve) => setTimeout(resolve, 20));
-            throw new Error("503");
-          },
-        },
-      ),
-    ).rejects.toMatchObject({ code: "privacy.storage_delete_failed" });
-    expect(deleted).toHaveLength(1);
-    expect(await remaining(s)).toEqual(FULL);
-    const events = (await privacyEvents(orgA)).slice(before);
-    expect(events).toMatchObject([
-      {
-        action: "privacy.subject_erase_started",
-        diff: { lookupType: "contactId" },
-      },
-      {
-        action: "privacy.subject_erase_failed",
-        diff: {
-          lookupType: "contactId",
-          filesDeleted: 1,
-          code: "privacy.storage_delete_failed",
-        },
-      },
-    ]);
-    for (const event of events) expectNoPii(event, s);
-  });
-
   it("an attachment key outside its workspace can never be stored, signed or deleted", async () => {
     const s = await seedSubject("prefix");
     const code = await db
@@ -1993,9 +2046,11 @@ describe("erase", () => {
     expect(removed).toEqual(uploaded);
   });
 
-  it("a committed erase whose acknowledgement is lost returns its receipt, never a failure", async () => {
+  it("a committed erase whose acknowledgement is lost is answered by a retry with the same token", async () => {
     const s = await seedSubject("erase-ack");
     const lookup = { type: "contactId" as const, value: s.contactId };
+    const actorA = { workspaceId: orgA, userId: ownerA.id };
+    const { confirmToken } = await previewExpectation(ownerA, orgA, lookup);
     const before = (await privacyEvents(orgA)).length;
     const original = db.transaction.bind(db);
     let calls = 0;
@@ -2004,27 +2059,26 @@ describe("erase", () => {
       .mockImplementation(async (...args) => {
         calls += 1;
         const result = await original(...args);
-        // The erase transaction (after the started event's) commits, then the
-        // connection drops before the acknowledgement.
-        if (calls === 2) throw new Error("connection reset");
+        // The erase transaction commits, then the connection drops before
+        // the acknowledgement.
+        if (calls === 1) throw new Error("connection reset");
         return result;
       });
-    let result: Awaited<ReturnType<typeof eraseSubject>>;
     try {
-      result = await eraseSubject(
-        { workspaceId: orgA, userId: ownerA.id },
-        lookup,
-      );
+      await expect(
+        eraseSubject(actorA, lookup, { confirmToken }),
+      ).rejects.toThrow("connection reset");
     } finally {
       spy.mockRestore();
     }
     expect(await remaining(s)).toEqual(GONE);
+    const again = await eraseSubject(actorA, lookup, { confirmToken });
     const events = (await privacyEvents(orgA)).slice(before);
-    expect(events.map((e) => e.action)).toEqual([
-      "privacy.subject_erase_started",
-      "privacy.subject_erased",
-    ]);
-    expect(result.receiptId).toBe(events[1]!.resourceId);
+    expect(events.map((e) => e.action)).toEqual(["privacy.subject_erased"]);
+    expect(again).toMatchObject({
+      receiptId: events[0]!.resourceId,
+      replayed: true,
+    });
   });
 
   it("binds the confirmation to ids exactly as typed", async () => {
@@ -2040,51 +2094,6 @@ describe("erase", () => {
       400,
     );
     expect(await remaining(s)).toEqual(FULL);
-  });
-
-  it("a retry with the same confirmation resumes the recorded scope after a part-way failure", async () => {
-    const s = await seedSubject("resume");
-    const lookup = { type: "email" as const, value: s.email };
-    const { confirmToken } = await previewExpectation(ownerA, orgA, lookup);
-    const actorA = { workspaceId: orgA, userId: ownerA.id };
-    let calls = 0;
-    let visitorLead: string | undefined;
-    await expect(
-      eraseSubject(actorA, lookup, {
-        confirmToken,
-        deleteObject: async () => {
-          calls += 1;
-          if (calls === 1) {
-            // A different visitor uses the same email meanwhile.
-            const conv = await seedConversation(orgA, agentA);
-            const [row] = await db
-              .insert(lead)
-              .values({
-                workspaceId: orgA,
-                agentId: agentA,
-                visitorId: conv.visitorId,
-                email: s.email.toLowerCase(),
-                conversationId: conv.id,
-              })
-              .returning();
-            visitorLead = row!.id;
-            return;
-          }
-          await new Promise((resolve) => setTimeout(resolve, 20));
-          throw new Error("503");
-        },
-      }),
-    ).rejects.toMatchObject({ code: "privacy.storage_delete_failed" });
-    // The identifier now matches two people; the token still means one.
-    const result = await eraseSubject(actorA, lookup, {
-      confirmToken,
-      deleteObject: async () => undefined,
-    });
-    expect(result.counts).toMatchObject({ contacts: 1, conversations: 3 });
-    expect(await remaining(s)).toEqual(GONE);
-    expect(
-      await db.select().from(lead).where(eq(lead.id, visitorLead!)),
-    ).toHaveLength(1);
   });
 
   it("confirmations for two different unknown identifiers never share a result", async () => {
@@ -2104,30 +2113,5 @@ describe("erase", () => {
       receipts.push(res.receiptId);
     }
     expect(receipts[0]).not.toBe(receipts[1]);
-  });
-
-  it("an attachment added between the storage and database steps is deleted too", async () => {
-    const s = await seedSubject("race");
-    const deleted: string[] = [];
-    const race: { upload?: Promise<string> } = {};
-    const result = await eraseSubject(
-      { workspaceId: orgA, userId: ownerA.id },
-      { type: "contactId", value: s.contactId },
-      {
-        deleteObject: async (path) => {
-          deleted.push(path);
-          // A visitor uploads (once) while the erase is deleting objects.
-          race.upload ??= seedAttachment(s.conversationIds[0]!);
-          await race.upload;
-        },
-      },
-    );
-    const raced = await race.upload;
-    expect(raced).toBeDefined();
-    expect(deleted.sort(byText)).toEqual(
-      [...s.attachmentPaths, raced!].sort(byText),
-    );
-    expect(result.counts.attachments).toBe(3);
-    expect(await remaining(s)).toEqual(GONE);
   });
 });

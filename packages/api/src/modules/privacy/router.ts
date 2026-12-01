@@ -35,22 +35,39 @@ const lookupSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("conversationId"), value: id }),
 ]);
 
-const lookupBodySchema = z.object({ lookup: lookupSchema });
+/**
+ * The records the owner picked from an email / phone lookup's candidates
+ * (a lookup by id needs none).
+ */
+const selectSchema = z
+  .object({
+    contactIds: z.array(id).max(1_000).default([]),
+    conversationIds: z.array(id).max(10_000).default([]),
+    leadIds: z.array(id).max(10_000).default([]),
+  })
+  .optional();
+
+const lookupBodySchema = z.object({
+  lookup: lookupSchema,
+  select: selectSchema,
+});
 
 const exportBodySchema = z.object({
   lookup: lookupSchema,
+  select: selectSchema,
   /** The previous page's `next` (an opaque signed token). */
   continueFrom: z.string().min(1).max(8_192).optional(),
 });
 
 const eraseBodySchema = z.object({
   lookup: lookupSchema,
+  select: selectSchema,
   /** Must repeat the identifier exactly: an explicit, subject-bound "yes". */
   confirmation: z.string().max(254),
   /**
-   * The preview's `confirmToken`: binds the erase to exactly the records the
-   * owner saw. A mismatch (another person shares an identifier, or records
-   * changed) is refused before anything is deleted.
+   * The preview's `confirmToken`: binds the erase to this user, this
+   * identifier and exactly the records picked; expires. A mismatch is
+   * refused before anything is deleted.
    */
   confirmToken: z.string().min(1).max(1_024),
 });
@@ -78,26 +95,23 @@ export const privacyRouter = new Hono<{ Variables: { user: User } }>()
     "/subject/preview",
     adminOf,
     validate("json", lookupBodySchema),
-    async (c) =>
-      c.json(
-        await previewSubject(
-          c.req.param("id") ?? "",
-          c.req.valid("json").lookup as SubjectLookup,
-        ),
-      ),
+    async (c) => {
+      const { lookup, select } = c.req.valid("json");
+      return c.json(
+        await previewSubject(actorOf(c), lookup as SubjectLookup, select),
+      );
+    },
   )
   .post(
     "/subject/export",
     adminOf,
     validate("json", exportBodySchema),
     async (c) => {
-      const { lookup, continueFrom } = c.req.valid("json");
-      const result = await exportSubject(
-        actorOf(c),
-        lookup as SubjectLookup,
-        {},
+      const { lookup, select, continueFrom } = c.req.valid("json");
+      const result = await exportSubject(actorOf(c), lookup as SubjectLookup, {
+        select,
         continueFrom,
-      );
+      });
       if (!result) {
         throw new HttpException(HttpStatusCode.NOT_FOUND, {
           code: "privacy.subject_not_found",
@@ -117,7 +131,8 @@ export const privacyRouter = new Hono<{ Variables: { user: User } }>()
     adminOf,
     validate("json", eraseBodySchema),
     async (c) => {
-      const { lookup, confirmation, confirmToken } = c.req.valid("json");
+      const { lookup, select, confirmation, confirmToken } =
+        c.req.valid("json");
       if (confirmation.trim() !== lookup.value.trim()) {
         throw new HttpException(HttpStatusCode.BAD_REQUEST, {
           code: "privacy.confirmation_mismatch",
@@ -127,6 +142,7 @@ export const privacyRouter = new Hono<{ Variables: { user: User } }>()
       return c.json(
         await eraseSubject(actorOf(c), lookup as SubjectLookup, {
           confirmToken,
+          select,
         }),
       );
     },

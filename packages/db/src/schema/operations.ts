@@ -1,4 +1,4 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   bigint,
   index,
@@ -163,6 +163,39 @@ export const workspaceAbuseConfigRelations = relations(
       references: [user.id],
     }),
   }),
+);
+
+/**
+ * Stored objects whose database rows are already deleted (a PDPL subject
+ * erase, issue #76): written in the same transaction that deletes the rows,
+ * so a row never points at a missing file and no file outlives its erase.
+ * The erase deletes them right after commit; the worker retries leftovers
+ * with backoff. No foreign key: a pending deletion must outlive its
+ * workspace's rows.
+ */
+export const storageDeletion = pgTable(
+  "storage_deletion",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text().notNull(),
+    storagePath: text().notNull(),
+    /** The erase receipt that queued it. */
+    receiptId: text(),
+    attempts: integer().notNull().default(0),
+    // UTC, database clock: due time, or the lease of an attempt in flight.
+    nextAttemptAt: timestamp()
+      .notNull()
+      .default(sql`(clock_timestamp() AT TIME ZONE 'utc')`),
+    lastError: text(),
+    createdAt: timestamp()
+      .notNull()
+      .default(sql`(clock_timestamp() AT TIME ZONE 'utc')`),
+  },
+  (t) => [
+    uniqueIndex("storage_deletion_path_idx").on(t.storagePath),
+    index("storage_deletion_due_idx").on(t.nextAttemptAt),
+    index("storage_deletion_receipt_idx").on(t.receiptId),
+  ],
 );
 
 export const aiCostEventRelations = relations(aiCostEvent, ({ one }) => ({

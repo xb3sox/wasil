@@ -16,29 +16,37 @@ identifier travels in the JSON body (`{ lookup: { type, value } }`, type =
 `email | phone | contactId | conversationId`), never in the URL, because
 request URLs are logged.
 
-**Who is "the subject".** The closure of "the same person" over contacts,
-conversations and leads: a contact gives its email / phone / widget visitor
-id, a conversation its contact, widget visitor id and handoff email, a lead its email /
-phone, contact and conversation; rounds repeat until nothing new is found
-(a still-growing match is refused with 422). Appointments follow the found
-contacts and conversations. Phones match by digits (leading `00` dropped),
+**Who is "the subject".** The records the owner picks, never inferred:
+
+- A lookup by `contactId` or `conversationId` is exactly that record.
+- A lookup by `email` or `phone` returns **candidates** in the preview: the
+  contacts and leads holding it, the conversations whose handoff email it
+  is, and the conversations of matching leads. Export and erase need an
+  explicit `select` among them (400 otherwise); a pick outside them is
+  refused. Two people sharing a phone or a mailbox therefore stay separate.
+- From the picked records only foreign keys pointing **at** them are
+  followed: a picked contact's conversations, leads and appointments on a
+  picked contact or conversation, and every row hanging off those
+  conversations. Never an identifier, never upward (a lead's conversation, a
+  conversation's contact).
+
+Phones match by digits (leading `00` dropped, Arabic-Indic digits mapped),
 with Saudi local (`05…`) and international (`9665…`) forms treated as one.
-Playground threads (visitor id = staff user id) and empty visitor ids never
-expand the match. Every query is filtered by the route's workspace id.
+Every query is filtered by the route's workspace id.
 
 | Table / store                                                                   | Personal data                                                                  | Export                            | Erase                                                                                |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------ |
 | `contact`                                                                       | name, email, phone, visitor id                                                 | yes                               | delete                                                                               |
 | `conversation`                                                                  | title, AI summary, escalation reason, handoff email + unsubscribe, CSAT rating | yes                               | delete                                                                               |
 | `message`                                                                       | message text, channel metadata                                                 | yes (cap 20 000)                  | delete (cascade)                                                                     |
-| `message_attachment` + stored object                                            | file, vision summary                                                           | manifest + 1 h signed URL         | object deleted, then row                                                             |
+| `message_attachment` + stored object                                            | file, vision summary                                                           | manifest + 1 h signed URL         | row, then object (queued in `storage_deletion`)                                      |
 | `message_feedback`                                                              | rating, comment                                                                | yes                               | delete (cascade)                                                                     |
 | `lead`                                                                          | name, email, phone, company, notes                                             | yes                               | delete (FK is SET NULL, so explicit)                                                 |
 | `appointment_request`                                                           | service, time, notes                                                           | yes                               | delete                                                                               |
 | `whatsapp_opt_out`                                                              | opt-in / opt-out keyword and time                                              | yes                               | delete (cascade from contact)                                                        |
 | `notification`                                                                  | lead name / phone in title or body                                             | yes (by deep link)                | delete (no FK, explicit)                                                             |
 | `tool_invocation`                                                               | tool input / output from the chat                                              | yes                               | delete (FK is SET NULL, so explicit)                                                 |
-| `unresolved_inquiry`                                                            | the latest asker's question text                                               | yes, when this subject asked last | delete, when this subject asked last                                                 |
+| `unresolved_inquiry`                                                            | the latest asker's question text                                               | yes, when this subject asked last | their occurrence removed (item deleted if it was the only one)                       |
 | `message_source`, `whatsapp_send_job`, `conversation_label`, `chatwoot_mapping` | none of their own                                                              | no                                | delete (cascade)                                                                     |
 | `audit_event`                                                                   | ids and counts only                                                            | no                                | **kept**: legal record, append-only by trigger; the erase is recorded as a new event |
 | `tax_invoice`                                                                   | buyer = the workspace, never a visitor                                         | no                                | **kept**: legal record, append-only by trigger                                       |
@@ -59,30 +67,27 @@ signed the export fails (502). Secrets are never included (the subject
 tables hold none).
 
 Erase: hard delete, no anonymised remainder. Requires `confirmation` equal
-to the identifier and `confirmToken` from the preview: a server-signed
-token bound to the identifier and to the exact contact, conversation and
-lead ids the preview returned (it also lists those ids, so a family sharing
-an email shows up as two contact ids). A different scope is refused (409)
-before anything is deleted. The erase then works from the confirmed record
-ids only, never the identifier again: it locks them and adds only what
-hangs off them by foreign key (a new thread or lead of a confirmed contact
-or conversation, also one created while it ran); a new person reached only
-through the shared identifier is left alone. One confirmation commits once:
-a concurrent or replayed request (lost response) gets the committed erase's
-receipt and counts, and a retry after a failed attempt resumes the ids that
-attempt recorded. Order: stored objects first (outside any transaction),
-then all rows in ONE transaction that locks the subject's contacts and
-conversations; if an attachment was added in between, the transaction rolls
-back, deletes the new object and retries. Storage first because the
-attachment rows are the only record of the object keys. A storage failure
-erases no rows (502), though files deleted before it stay deleted; a
-database failure leaves rows that point at already-deleted objects, and a
-retry finishes the job. Only keys under `workspaces/<workspace id>/` are
-signed or deleted (a CHECK on `message_attachment` enforces that prefix).
-The transaction locks conversations, then contacts; a deadlock or
-serialization failure is retried (max 3, then 409). An upload whose row
-cannot be stored (its conversation was erased meanwhile) deletes its object.
-Erasing an already-erased subject succeeds with zero counts.
+to the identifier, the same `select` as the preview, and the preview's
+`confirmToken`: server-signed, bound to the user who previewed, the
+identifier and the exact picked records, unique per preview, valid 15
+minutes. A different pick is refused (409) before anything is deleted; an
+expired or foreign token is refused (400).
+
+Order: database first, files second, nothing irreversible before the
+commit. ONE transaction locks the picked conversations, then contacts (and
+threads of those contacts, so one created meanwhile is included), collects
+their attachment keys after the locks (a racing upload is either included
+or fails its FK check and removes its own object), queues the keys in
+`storage_deletion`, deletes the rows and records the audit event. After
+commit the queued objects are deleted; whatever storage refuses stays
+queued and the worker retries it with backoff (the erase answer reports
+`filesPending`). A failure before the commit changes nothing. Only keys
+under `workspaces/<workspace id>/` are signed or deleted (a CHECK on
+`message_attachment` enforces that prefix). A deadlock or serialization
+failure is retried (max 3, then 409). One confirmation commits once: a
+concurrent or repeated request (lost response) gets the committed result
+while the token is valid. Erasing records already gone succeeds with zero
+counts.
 
 Tenant isolation is enforced by the schema, not only by query filters:
 every reference from a workspace-scoped row into a conversation or contact
@@ -98,24 +103,15 @@ user agent.
 
 - `privacy.subject_exported`: one per page; lookup type, counts, rows sent
   per section, whether it continued a cursor and whether it completed.
-- `privacy.subject_erase_started`: committed before anything is deleted
-  (nothing is deleted if it cannot be written); lookup type, a keyed
-  (server-secret HMAC) confirmation key, and the confirmed contact,
-  conversation and lead **ids** (random internal ids, kept so a failed
-  attempt can be resumed; they point at nothing after the erase).
 - `privacy.subject_erased`: the last statement of the erase transaction;
-  counts, the confirmation key and `knowledgeSourcesToReview`.
-- `privacy.subject_erase_failed` (files confirmed deleted, error code) or
-  `privacy.subject_erase_replayed` (a concurrent / repeated request got the
-  committed result) close a started event under the same receipt. A
-  started event without an outcome marks an erase whose stored files may be
-  partly gone.
+  lookup type, counts, files queued, a keyed (server-secret HMAC)
+  confirmation key and `knowledgeSourcesToReview`.
 
 Storage requirement: the attachments bucket must not keep object versions
 (S3 versioning off). A key-only DELETE on a versioned bucket only adds a
-delete marker and the bytes stay recoverable, so the erase checks the
-DELETE answer and refuses (502, no rows touched) when storage reports a
-delete marker.
+delete marker and the bytes stay recoverable; such a delete is treated as a
+failure, so the object stays queued in `storage_deletion` (with the error)
+until versioning is off. The rows are already gone at that point.
 
 Not covered by slice 1:
 
@@ -127,8 +123,11 @@ Not covered by slice 1:
   (workspace content). Export shows their id on the question; erase returns
   them as `knowledgeSourcesToReview` (also in the audit event) for the owner
   to edit or delete.
-- `unresolved_inquiry` rows where a later visitor asked the same question
-  keep that visitor's wording.
+- An unresolved question is an aggregate that records only its latest
+  asker. If this subject asked it but was not the latest asker, or asked it
+  more than once, that occurrence is not identifiable and stays counted.
+  When they were the latest asker, their wording is replaced by the shared
+  normalized form (which is the same text, lower-cased).
 - Backups: erased rows persist until the backup rotation drops them.
 
 ## 2. Workspace export and erase (account closure): _pending_

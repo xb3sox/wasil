@@ -1,7 +1,8 @@
 /**
- * PDPL data-subject requests (issue #76, slice 1): export and erase
- * everything one workspace holds about one contact / visitor, found by
- * email, phone, contact id or conversation id.
+ * PDPL data-subject requests (issue #76, slice 1): export and erase what
+ * one workspace holds about one person: the records the owner picks from a
+ * lookup by email, phone, contact id or conversation id, and what those
+ * records own (see `SubjectSelection`).
  *
  * Every query is scoped by the workspace id from the route. The identifier
  * the owner typed is never written to the audit log, a log line or an error
@@ -39,8 +40,12 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import { deriveServerKey, recordAuditEvent } from "../audit/service";
-import { deleteStoredObject } from "../chat/attachments";
 import { normalizePhone } from "../chat/directives";
+import {
+  pendingStorageDeletions,
+  processStorageDeletions,
+  queueStorageDeletions,
+} from "./storage-deletion";
 
 import type { AuditTx } from "../audit/service";
 import type { Column, SQL } from "@workspace/db";
@@ -105,15 +110,12 @@ export const SUBJECT_EXPORT_MAX_ROWS = 5_000;
 export const SUBJECT_EXPORT_MAX_BYTES = 25 * 1024 * 1024;
 /** Rows per DELETE statement inside the erase transaction. */
 const DELETE_CHUNK = 200;
-/** Object deletes in flight at once. */
-const STORAGE_DELETE_CONCURRENCY = 8;
-/** Erase retries when attachments appear between storage and DB steps. */
+/** Erase retries after a deadlock / serialization failure. */
 const ERASE_MAX_ATTEMPTS = 3;
-
-// Visitor ids are only a person key on public channels. Playground rows use
-// the staff member's user id and some WhatsApp paths store "": expanding
-// through those would sweep other people's threads.
-const VISITOR_KEYED_CHANNELS = ["widget", "hosted"] as const;
+/** An erase confirmation (from preview) is valid this long. */
+export const ERASE_CONFIRM_TTL_MS = 15 * 60_000;
+/** An export cursor is valid this long after its page. */
+export const EXPORT_CURSOR_TTL_MS = 60 * 60_000;
 
 type Executor = typeof db | AuditTx;
 
@@ -161,258 +163,331 @@ function handoffEmailOf() {
   >`nullif(lower(trim(regexp_replace(coalesce(${conversation.escalatedTo}, ''), ':unsubscribed$', ''))), '')`;
 }
 
-/** Rounds before a still-growing match is refused as too broad. */
-const MAX_RESOLVE_ROUNDS = 6;
+/**
+ * The records an export or erase acts on, picked from the lookup's
+ * candidates. One rule decides everything else: from the picked records only
+ * foreign keys that point AT them are followed (a picked contact's
+ * conversations; leads and appointments on a picked contact or conversation;
+ * every row hanging off those conversations). Never an identifier (email,
+ * phone, visitor id) and never upward (a lead's conversation, a
+ * conversation's contact), so two people sharing a phone or a mailbox are
+ * never merged.
+ */
+export interface SubjectSelection {
+  contactIds: string[];
+  conversationIds: string[];
+  leadIds: string[];
+}
 
-const isVisitorKeyed = (channel: string | null) =>
-  channel !== null &&
-  (VISITOR_KEYED_CHANNELS as readonly string[]).includes(channel);
+export const SUBJECT_CANDIDATE_KINDS = [
+  "contact",
+  "conversation",
+  "lead",
+] as const;
 
 /**
- * Finds the subject's rows: the closure of "the same person" over contacts,
- * conversations and leads. A contact gives its email / phone / widget
- * visitor id; a conversation its contact and widget visitor id; a lead its
- * email / phone, contact and conversation. Rounds repeat until nothing new
- * is found (a few in practice); a match that keeps growing is refused
- * rather than erased half-way. Only rows found by a workspace-filtered query
- * enter the scope, so an id from another workspace matches nothing.
+ * A record that holds the identifier itself (or, for a matched lead, the
+ * conversation it was captured in). Ids and non-identifying facts only: the
+ * owner tells people apart in the inbox / leads pages.
  */
-export async function resolveSubject(
+export interface SubjectCandidate {
+  kind: (typeof SUBJECT_CANDIDATE_KINDS)[number];
+  id: string;
+  matchedBy: "id" | "email" | "phone" | "handoffEmail" | "leadConversation";
+  channel: string | null;
+  createdAt: Date;
+}
+
+const ID_LOOKUPS: ReadonlySet<SubjectLookupType> = new Set<SubjectLookupType>([
+  "contactId",
+  "conversationId",
+]);
+
+/** The lookup's candidates, workspace-filtered. */
+export async function findCandidates(
   exec: Executor,
   workspaceId: string,
   lookup: SubjectLookup,
-): Promise<SubjectScope> {
-  const emails = new Set<string>();
-  const phones = new Set<string>();
-  const visitorIds = new Set<string>();
-  const contactIds = new Set<string>();
-  const conversationIds = new Set<string>();
-  const leadIds = new Set<string>();
-  // Raw ids from the request only match; found rows fill the scope.
-  const seedContactIds = lookup.type === "contactId" ? [lookup.value] : [];
-  // A lead's conversation id only matches the workspace-filtered
-  // conversation query. The tenant-qualified FK (migration 0045) already
-  // keeps it inside the workspace; this is defence in depth.
-  const candidateConversationIds = new Set<string>();
-  const seedConversationIds =
-    lookup.type === "conversationId" ? [lookup.value] : [];
-
-  const addPhone = (raw: string | null) => {
-    if (!raw) return;
-    for (const candidate of phoneDigitCandidates(raw)) phones.add(candidate);
-  };
-  if (lookup.type === "email") emails.add(normalizeSubjectEmail(lookup.value));
-  if (lookup.type === "phone") addPhone(lookup.value);
-
-  const size = () =>
-    candidateConversationIds.size +
-    emails.size +
-    phones.size +
-    visitorIds.size +
-    contactIds.size +
-    conversationIds.size +
-    leadIds.size;
-
-  for (let round = 0; ; round += 1) {
-    if (round >= MAX_RESOLVE_ROUNDS) {
-      throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
-        code: "privacy.subject_too_broad",
-        message: "This identifier links too many records; use a narrower one",
-      });
-    }
-    const before = size();
-
-    const contactMatch = or(
-      contactIds.size + seedContactIds.length > 0
-        ? anyOf(contact.id, [...contactIds, ...seedContactIds])
-        : undefined,
-      emails.size > 0
-        ? anyOf(sql`lower(${contact.email})`, [...emails])
-        : undefined,
-      phones.size > 0 ? anyOf(digitsOf(contact.phone), [...phones]) : undefined,
-      visitorIds.size > 0
-        ? anyOf(contact.visitorId, [...visitorIds])
-        : undefined,
-    );
-    if (contactMatch) {
-      const rows = await exec
-        .select({
-          id: contact.id,
-          email: contact.email,
-          phone: contact.phone,
-          visitorId: contact.visitorId,
-        })
-        .from(contact)
-        .where(and(eq(contact.workspaceId, workspaceId), contactMatch));
-      for (const row of rows) {
-        contactIds.add(row.id);
-        if (row.email) emails.add(normalizeSubjectEmail(row.email));
-        addPhone(row.phone);
-        if (row.visitorId) visitorIds.add(row.visitorId);
-      }
-    }
-
-    const conversationMatch = or(
-      conversationIds.size +
-        candidateConversationIds.size +
-        seedConversationIds.length >
-        0
-        ? anyOf(conversation.id, [
-            ...conversationIds,
-            ...candidateConversationIds,
-            ...seedConversationIds,
-          ])
-        : undefined,
-      contactIds.size > 0
-        ? anyOf(conversation.contactId, [...contactIds])
-        : undefined,
-      visitorIds.size > 0
-        ? and(
-            anyOf(conversation.visitorId, [...visitorIds]),
-            inArray(conversation.channel, [...VISITOR_KEYED_CHANNELS]),
-          )
-        : undefined,
-      // The handoff email a visitor left (before #244 it could be the
-      // only record of their email; ":unsubscribed" marks an opt-out).
-      emails.size > 0 ? anyOf(handoffEmailOf(), [...emails]) : undefined,
-    );
-    if (conversationMatch) {
-      const rows = await exec
-        .select({
-          id: conversation.id,
-          contactId: conversation.contactId,
-          visitorId: conversation.visitorId,
-          channel: conversation.channel,
-          handoffEmail: handoffEmailOf(),
-        })
-        .from(conversation)
-        .where(
-          and(eq(conversation.workspaceId, workspaceId), conversationMatch),
-        );
-      for (const row of rows) {
-        conversationIds.add(row.id);
-        if (row.contactId) contactIds.add(row.contactId);
-        if (row.handoffEmail) emails.add(row.handoffEmail);
-        if (row.visitorId && isVisitorKeyed(row.channel)) {
-          visitorIds.add(row.visitorId);
-        }
-      }
-    }
-
-    const leadMatch = or(
-      contactIds.size > 0 ? anyOf(lead.contactId, [...contactIds]) : undefined,
-      conversationIds.size > 0
-        ? anyOf(lead.conversationId, [...conversationIds])
-        : undefined,
-      emails.size > 0
-        ? anyOf(sql`lower(${lead.email})`, [...emails])
-        : undefined,
-      phones.size > 0 ? anyOf(digitsOf(lead.phone), [...phones]) : undefined,
-      visitorIds.size > 0
-        ? and(
-            anyOf(lead.visitorId, [...visitorIds]),
-            inArray(lead.source, [...VISITOR_KEYED_CHANNELS]),
-          )
-        : undefined,
-    );
-    if (leadMatch) {
-      const rows = await exec
-        .select({
-          id: lead.id,
-          contactId: lead.contactId,
-          conversationId: lead.conversationId,
-          email: lead.email,
-          phone: lead.phone,
-          visitorId: lead.visitorId,
-          source: lead.source,
-        })
-        .from(lead)
-        .where(and(eq(lead.workspaceId, workspaceId), leadMatch));
-      for (const row of rows) {
-        leadIds.add(row.id);
-        if (row.contactId) contactIds.add(row.contactId);
-        if (row.conversationId)
-          candidateConversationIds.add(row.conversationId);
-        if (row.email) emails.add(normalizeSubjectEmail(row.email));
-        addPhone(row.phone);
-        if (row.visitorId && isVisitorKeyed(row.source)) {
-          visitorIds.add(row.visitorId);
-        }
-      }
-    }
-
-    if (size() === before) break;
+): Promise<SubjectCandidate[]> {
+  const value = lookup.value.trim();
+  if (lookup.type === "contactId") {
+    const rows = await exec
+      .select({
+        id: contact.id,
+        channel: contact.channel,
+        createdAt: contact.createdAt,
+      })
+      .from(contact)
+      .where(and(eq(contact.workspaceId, workspaceId), eq(contact.id, value)));
+    return rows.map((row) => ({ kind: "contact", matchedBy: "id", ...row }));
+  }
+  if (lookup.type === "conversationId") {
+    const rows = await exec
+      .select({
+        id: conversation.id,
+        channel: conversation.channel,
+        createdAt: conversation.createdAt,
+      })
+      .from(conversation)
+      .where(
+        and(
+          eq(conversation.workspaceId, workspaceId),
+          eq(conversation.id, value),
+        ),
+      );
+    return rows.map((row) => ({
+      kind: "conversation",
+      matchedBy: "id",
+      ...row,
+    }));
   }
 
-  // Ids reached through a lead or a conversation are only candidates: the
-  // scope keeps what a workspace-filtered query returns (the composite FKs
-  // already forbid cross-workspace links; defence in depth). Leads are read
-  // again from the final contacts and conversations.
-  const contactQuery = exec
-    .select({ id: contact.id })
+  const isEmail = lookup.type === "email";
+  const keys = isEmail
+    ? [normalizeSubjectEmail(value)]
+    : phoneDigitCandidates(value);
+  if (keys.length === 0) return [];
+  const matchedBy: SubjectCandidate["matchedBy"] = isEmail ? "email" : "phone";
+  const contacts = await exec
+    .select({
+      id: contact.id,
+      channel: contact.channel,
+      createdAt: contact.createdAt,
+    })
     .from(contact)
     .where(
       and(
         eq(contact.workspaceId, workspaceId),
-        inIds(contact.id, [...contactIds]),
+        isEmail
+          ? anyOf(sql`lower(${contact.email})`, keys)
+          : anyOf(digitsOf(contact.phone), keys),
       ),
     );
+  const leads = await exec
+    .select({
+      id: lead.id,
+      channel: lead.source,
+      createdAt: lead.createdAt,
+      conversationId: lead.conversationId,
+    })
+    .from(lead)
+    .where(
+      and(
+        eq(lead.workspaceId, workspaceId),
+        isEmail
+          ? anyOf(sql`lower(${lead.email})`, keys)
+          : anyOf(digitsOf(lead.phone), keys),
+      ),
+    );
+  const handoffs = isEmail
+    ? await exec
+        .select({
+          id: conversation.id,
+          channel: conversation.channel,
+          createdAt: conversation.createdAt,
+        })
+        .from(conversation)
+        .where(
+          and(
+            eq(conversation.workspaceId, workspaceId),
+            anyOf(handoffEmailOf(), keys),
+          ),
+        )
+    : [];
+  const handoffIds = new Set(handoffs.map((row) => row.id));
+  const leadConversationIds = leads
+    .map((row) => row.conversationId)
+    .filter((id): id is string => id !== null && !handoffIds.has(id));
+  const leadConversations =
+    leadConversationIds.length > 0
+      ? await exec
+          .select({
+            id: conversation.id,
+            channel: conversation.channel,
+            createdAt: conversation.createdAt,
+          })
+          .from(conversation)
+          .where(
+            and(
+              eq(conversation.workspaceId, workspaceId),
+              anyOf(conversation.id, leadConversationIds),
+            ),
+          )
+      : [];
+
+  return [
+    ...contacts.map((row) => ({
+      kind: "contact" as const,
+      matchedBy,
+      ...row,
+    })),
+    ...leads.map(({ conversationId: _linked, ...row }) => ({
+      kind: "lead" as const,
+      matchedBy,
+      ...row,
+    })),
+    ...handoffs.map((row) => ({
+      kind: "conversation" as const,
+      matchedBy: "handoffEmail" as const,
+      ...row,
+    })),
+    ...leadConversations.map((row) => ({
+      kind: "conversation" as const,
+      matchedBy: "leadConversation" as const,
+      ...row,
+    })),
+  ];
+}
+
+function selectionError(code: string, message: string): HttpException {
+  return new HttpException(HttpStatusCode.BAD_REQUEST, { code, message });
+}
+
+/**
+ * The picked records. A lookup by id picks exactly that record. A lookup by
+ * email or phone needs an explicit pick among its candidates (none matched:
+ * an empty selection); a pick outside them is refused.
+ */
+export async function resolveSelection(
+  exec: Executor,
+  workspaceId: string,
+  lookup: SubjectLookup,
+  picked?: SubjectSelection,
+): Promise<{ candidates: SubjectCandidate[]; selection: SubjectSelection }> {
+  const candidates = await findCandidates(exec, workspaceId, lookup);
+  const of = (kind: SubjectCandidate["kind"]) =>
+    candidates.filter((row) => row.kind === kind).map((row) => row.id);
+  const all: SubjectSelection = {
+    contactIds: of("contact"),
+    conversationIds: of("conversation"),
+    leadIds: of("lead"),
+  };
+  if (!picked) {
+    if (ID_LOOKUPS.has(lookup.type) || candidates.length === 0) {
+      return { candidates, selection: all };
+    }
+    throw selectionError(
+      "privacy.selection_required",
+      "Pick which of the matching records belong to this person",
+    );
+  }
+  const allowed = new Set(candidates.map((row) => row.id));
+  const ids = [
+    ...picked.contactIds,
+    ...picked.conversationIds,
+    ...picked.leadIds,
+  ];
+  const kindOk = (list: string[], kind: SubjectCandidate["kind"]) =>
+    list.every((id) => of(kind).includes(id));
+  if (
+    ids.length === 0 ||
+    !ids.every((id) => allowed.has(id)) ||
+    !kindOk(picked.contactIds, "contact") ||
+    !kindOk(picked.conversationIds, "conversation") ||
+    !kindOk(picked.leadIds, "lead")
+  ) {
+    throw selectionError(
+      "privacy.selection_invalid",
+      "Pick records from this identifier's matches",
+    );
+  }
+  return {
+    candidates,
+    selection: {
+      contactIds: [...new Set(picked.contactIds)],
+      conversationIds: [...new Set(picked.conversationIds)],
+      leadIds: [...new Set(picked.leadIds)],
+    },
+  };
+}
+
+/**
+ * The rows the picked records own, following foreign keys that point at
+ * them only (see `SubjectSelection`). With `lock` (erase), the picked
+ * conversations and contacts are locked FOR UPDATE (conversations first,
+ * the order lead capture and the inbox use), then the contacts' threads are
+ * read and locked after the contact locks: a thread created meanwhile is
+ * included and no newer one, and no new message, attachment, lead or
+ * appointment on these rows, can appear until commit (each insert's FK check
+ * needs a KEY SHARE lock).
+ */
+export async function scopeOf(
+  exec: Executor,
+  workspaceId: string,
+  selection: SubjectSelection,
+  options: { lock?: boolean } = {},
+): Promise<SubjectScope> {
   const conversationQuery = exec
     .select({ id: conversation.id })
     .from(conversation)
     .where(
       and(
         eq(conversation.workspaceId, workspaceId),
-        inIds(conversation.id, [...conversationIds]),
+        inIds(conversation.id, selection.conversationIds),
       ),
     );
-  const foundConversations = await conversationQuery;
-  const foundContacts = await contactQuery;
-  contactIds.clear();
-  for (const row of foundContacts) contactIds.add(row.id);
-  conversationIds.clear();
-  for (const row of foundConversations) conversationIds.add(row.id);
-
-  const finalLeads = await exec
+  const conversations = new Set(
+    (options.lock
+      ? await conversationQuery.for("update")
+      : await conversationQuery
+    ).map((row) => row.id),
+  );
+  const contactQuery = exec
+    .select({ id: contact.id })
+    .from(contact)
+    .where(
+      and(
+        eq(contact.workspaceId, workspaceId),
+        inIds(contact.id, selection.contactIds),
+      ),
+    );
+  const contacts = (
+    options.lock ? await contactQuery.for("update") : await contactQuery
+  ).map((row) => row.id);
+  if (contacts.length > 0) {
+    const threadQuery = exec
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(
+        and(
+          eq(conversation.workspaceId, workspaceId),
+          anyOf(conversation.contactId, contacts),
+        ),
+      );
+    const threads = options.lock
+      ? await threadQuery.for("update")
+      : await threadQuery;
+    for (const row of threads) conversations.add(row.id);
+  }
+  const leads = await exec
     .select({ id: lead.id })
     .from(lead)
     .where(
       and(
         eq(lead.workspaceId, workspaceId),
         or(
-          inIds(lead.id, [...leadIds]),
-          inIds(lead.contactId, [...contactIds]),
-          inIds(lead.conversationId, [...conversationIds]),
+          inIds(lead.id, selection.leadIds),
+          inIds(lead.contactId, contacts),
+          inIds(lead.conversationId, [...conversations]),
         ),
       ),
     );
-  leadIds.clear();
-  for (const row of finalLeads) leadIds.add(row.id);
-
-  const appointmentMatch = or(
-    contactIds.size > 0
-      ? anyOf(appointmentRequest.contactId, [...contactIds])
-      : undefined,
-    conversationIds.size > 0
-      ? anyOf(appointmentRequest.conversationId, [...conversationIds])
-      : undefined,
-  );
-  const appointments = appointmentMatch
-    ? await exec
-        .select({ id: appointmentRequest.id })
-        .from(appointmentRequest)
-        .where(
-          and(
-            eq(appointmentRequest.workspaceId, workspaceId),
-            appointmentMatch,
-          ),
-        )
-    : [];
-
+  const appointments = await exec
+    .select({ id: appointmentRequest.id })
+    .from(appointmentRequest)
+    .where(
+      and(
+        eq(appointmentRequest.workspaceId, workspaceId),
+        or(
+          inIds(appointmentRequest.contactId, contacts),
+          inIds(appointmentRequest.conversationId, [...conversations]),
+        ),
+      ),
+    );
   return {
-    contactIds: [...contactIds],
-    conversationIds: [...conversationIds],
-    leadIds: [...leadIds],
+    contactIds: contacts,
+    conversationIds: [...conversations],
+    leadIds: leads.map((row) => row.id),
     appointmentIds: appointments.map((row) => row.id),
   };
 }
@@ -552,29 +627,50 @@ export async function countSubject(
 // Preview
 // ---------------------------------------------------------------------------
 
+/**
+ * What a lookup matches. A lookup by id (or one whose identifier matches
+ * nothing) is already a selection; a lookup by email / phone lists its
+ * candidates and needs `select` before counts and a confirmation are given.
+ */
 export async function previewSubject(
-  workspaceId: string,
+  actor: PrivacyActor,
   lookup: SubjectLookup,
+  select?: SubjectSelection,
 ): Promise<{
   found: boolean;
-  counts: SubjectCounts;
-  /** Ids only (no contact details), so the owner can tell people apart. */
-  contactIds: string[];
-  conversationIds: string[];
-  leadIds: string[];
-  /** Send back to erase: binds it to exactly these records. */
-  confirmToken: string;
+  candidates: SubjectCandidate[];
+  /** Null until the owner picked (email / phone lookups). */
+  selection: SubjectSelection | null;
+  counts: SubjectCounts | null;
+  /** Send back to erase (with the same `select`); expires. */
+  confirmToken: string | null;
 }> {
+  const { workspaceId } = actor;
   return db.transaction(
     async (tx) => {
-      const scope = await resolveSubject(tx, workspaceId, lookup);
+      const candidates = await findCandidates(tx, workspaceId, lookup);
+      if (!select && !ID_LOOKUPS.has(lookup.type) && candidates.length > 0) {
+        return {
+          found: true,
+          candidates,
+          selection: null,
+          counts: null,
+          confirmToken: null,
+        };
+      }
+      const { selection } = await resolveSelection(
+        tx,
+        workspaceId,
+        lookup,
+        select,
+      );
+      const scope = await scopeOf(tx, workspaceId, selection);
       return {
-        found: !isEmptyScope(scope),
+        found: candidates.length > 0,
+        candidates,
+        selection,
         counts: await countSubject(tx, workspaceId, scope),
-        contactIds: [...scope.contactIds].sort(),
-        conversationIds: [...scope.conversationIds].sort(),
-        leadIds: [...scope.leadIds].sort(),
-        confirmToken: signConfirmToken(workspaceId, lookup, scope),
+        confirmToken: signConfirmToken(actor, lookup, selection),
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -618,9 +714,14 @@ export type ExportSection = (typeof SUBJECT_EXPORT_SECTIONS)[number];
  * the start); a section missing from `after` is complete.
  */
 interface ExportCursorPayload {
-  v: 1;
+  v: 2;
   workspaceId: string;
+  actorId: string;
   lookupType: SubjectLookupType;
+  /** The picked records (a different pick never continues this export). */
+  selection: string;
+  /** Expiry, epoch ms. */
+  exp: number;
   scope: string;
   fingerprint: string;
   after: Partial<Record<ExportSection, string | null>>;
@@ -660,9 +761,12 @@ function verifyToken(token: string): unknown {
 const signCursor = (payload: ExportCursorPayload): string => signToken(payload);
 
 const cursorPayloadSchema = z.object({
-  v: z.literal(1),
+  v: z.literal(2),
   workspaceId: z.string(),
+  actorId: z.string(),
   lookupType: z.enum(SUBJECT_LOOKUP_TYPES),
+  selection: z.string(),
+  exp: z.number(),
   scope: z.string(),
   fingerprint: z.string(),
   after: z.partialRecord(
@@ -673,7 +777,7 @@ const cursorPayloadSchema = z.object({
 
 function readCursor(
   token: string,
-  workspaceId: string,
+  actor: PrivacyActor,
   lookupType: SubjectLookupType,
 ): ExportCursorPayload {
   const invalid = new HttpException(HttpStatusCode.BAD_REQUEST, {
@@ -683,10 +787,17 @@ function readCursor(
   const result = cursorPayloadSchema.safeParse(verifyToken(token));
   if (
     !result.success ||
-    result.data.workspaceId !== workspaceId ||
+    result.data.workspaceId !== actor.workspaceId ||
+    result.data.actorId !== actor.userId ||
     result.data.lookupType !== lookupType
   ) {
     throw invalid;
+  }
+  if (result.data.exp <= Date.now()) {
+    throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+      code: "privacy.export_cursor_expired",
+      message: "This export cursor expired; start the export again",
+    });
   }
   return result.data;
 }
@@ -760,26 +871,30 @@ export function scopeDigest(scope: SubjectScope): string {
   return hash.digest("base64url");
 }
 
-/**
- * Digest of the exact records an erase is confirmed for (contact,
- * conversation and lead ids). Ids only: no personal data.
- */
-function confirmDigest(scope: SubjectScope): string {
+/** Digest of picked records (ids only, no personal data). */
+function selectionDigest(selection: SubjectSelection): string {
   const hash = createHash("sha256");
-  for (const ids of [scope.contactIds, scope.conversationIds, scope.leadIds]) {
-    hash.update([...ids].sort().join(","));
+  for (const ids of [
+    selection.contactIds,
+    selection.conversationIds,
+    selection.leadIds,
+  ]) {
+    hash.update([...new Set(ids)].sort().join(","));
     hash.update("|");
   }
   return hash.digest("base64url");
 }
 
 const confirmTokenSchema = z.object({
-  v: z.literal(1),
+  v: z.literal(2),
   kind: z.literal("erase"),
   workspaceId: z.string(),
+  actorId: z.string(),
   lookupType: z.enum(SUBJECT_LOOKUP_TYPES),
   lookup: z.string(),
   digest: z.string(),
+  nonce: z.string(),
+  exp: z.number(),
 });
 
 /** Binds a token to the identifier typed (the client knows it anyway). */
@@ -794,31 +909,38 @@ function lookupKey(lookup: SubjectLookup): string {
     .digest("base64url");
 }
 
-/** Issued by preview: what the owner saw, bound to exact record ids. */
+/**
+ * Issued by preview: this user's confirmation of these exact records for
+ * this identifier, valid for `ERASE_CONFIRM_TTL_MS`, unique per preview.
+ */
 function signConfirmToken(
-  workspaceId: string,
+  actor: PrivacyActor,
   lookup: SubjectLookup,
-  scope: SubjectScope,
+  selection: SubjectSelection,
 ): string {
   return signToken({
-    v: 1,
+    v: 2,
     kind: "erase",
-    workspaceId,
+    workspaceId: actor.workspaceId,
+    actorId: actor.userId,
     lookupType: lookup.type,
     lookup: lookupKey(lookup),
-    digest: confirmDigest(scope),
+    digest: selectionDigest(selection),
+    nonce: generateId(),
+    exp: Date.now() + ERASE_CONFIRM_TTL_MS,
   });
 }
 
 function readConfirmToken(
   token: string,
-  workspaceId: string,
+  actor: PrivacyActor,
   lookup: SubjectLookup,
 ): { digest: string; key: string } {
   const result = confirmTokenSchema.safeParse(verifyToken(token));
   if (
     !result.success ||
-    result.data.workspaceId !== workspaceId ||
+    result.data.workspaceId !== actor.workspaceId ||
+    result.data.actorId !== actor.userId ||
     result.data.lookupType !== lookup.type ||
     result.data.lookup !== lookupKey(lookup)
   ) {
@@ -827,13 +949,19 @@ function readConfirmToken(
       message: "This confirmation is not valid; preview again",
     });
   }
-  // One confirmation = this identifier + these exact records: the key for
-  // replay, resume and the commit lock (two different empty lookups never
-  // share it).
-  // Keyed (server secret): the audit log stores this key next to record
-  // ids, and an unkeyed hash would let a reader test guessed identifiers.
+  // Expired: refused, even for fetching an erase it already committed (the
+  // receipt is in the audit log).
+  if (result.data.exp <= Date.now()) {
+    throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+      code: "privacy.confirm_token_expired",
+      message: "This confirmation expired; preview again",
+    });
+  }
+  // One confirmation = one preview (nonce) of these records: the key for
+  // replay and the commit lock. Keyed with the server secret, since the
+  // audit log stores it.
   const key = cursorMac(
-    `erase-confirm|${result.data.lookup}|${result.data.digest}`,
+    `erase-confirm|${result.data.nonce}|${result.data.lookup}|${result.data.digest}`,
   ).toString("base64url");
   return { digest: result.data.digest, key };
 }
@@ -1129,19 +1257,32 @@ export function idsWithinBudget(
 export async function exportSubject(
   actor: PrivacyActor,
   lookup: SubjectLookup,
-  deps: { signUrl?: StoredObjectSigner; budgetBytes?: number } = {},
-  continueFrom?: string,
+  options: {
+    select?: SubjectSelection;
+    continueFrom?: string;
+    signUrl?: StoredObjectSigner;
+    budgetBytes?: number;
+  } = {},
 ): Promise<SubjectExport | null> {
   const { workspaceId } = actor;
+  const { continueFrom } = options;
   const cursor = continueFrom
-    ? readCursor(continueFrom, workspaceId, lookup.type)
+    ? readCursor(continueFrom, actor, lookup.type)
     : undefined;
-  const signUrl = deps.signUrl ?? signStoredObject;
-  const budget = deps.budgetBytes ?? SUBJECT_EXPORT_MAX_BYTES;
+  const signUrl = options.signUrl ?? signStoredObject;
+  const budget = options.budgetBytes ?? SUBJECT_EXPORT_MAX_BYTES;
 
   const page = await db.transaction(
     async (tx) => {
-      const scope = await resolveSubject(tx, workspaceId, lookup);
+      const { selection } = await resolveSelection(
+        tx,
+        workspaceId,
+        lookup,
+        options.select,
+      );
+      const picked = selectionDigest(selection);
+      if (cursor && cursor.selection !== picked) throw exportChanged();
+      const scope = await scopeOf(tx, workspaceId, selection);
       if (isEmptyScope(scope)) {
         // Erased between pages: the download is invalid, not "not found".
         if (cursor) throw exportChanged();
@@ -1212,9 +1353,12 @@ export async function exportSubject(
       const next =
         Object.keys(after).length > 0
           ? signCursor({
-              v: 1,
+              v: 2,
               workspaceId,
+              actorId: actor.userId,
               lookupType: lookup.type,
+              selection: picked,
+              exp: Date.now() + EXPORT_CURSOR_TTL_MS,
               scope: digest,
               fingerprint,
               after,
@@ -1282,43 +1426,6 @@ export async function exportSubject(
 // ---------------------------------------------------------------------------
 
 /**
- * Deletes the objects, `progress.deleted` counting the ones gone. The first
- * failure stops every worker (none keeps deleting after the request has
- * failed) and fails the request as a whole: no database row was touched yet,
- * but objects deleted before the failure stay deleted (a retry skips them:
- * S3 answers 204 for a missing key).
- */
-async function deleteObjects(
-  paths: string[],
-  deleteObject: StoredObjectDeleter,
-  progress: { deleted: number },
-): Promise<void> {
-  const queue = [...paths];
-  let failed = false;
-  const workers = Array.from(
-    { length: Math.min(STORAGE_DELETE_CONCURRENCY, queue.length) },
-    async () => {
-      for (let path = queue.shift(); path && !failed; path = queue.shift()) {
-        try {
-          await deleteObject(path);
-          progress.deleted += 1;
-        } catch {
-          failed = true;
-        }
-      }
-    },
-  );
-  await Promise.all(workers);
-  if (failed) {
-    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
-      code: "privacy.storage_delete_failed",
-      message:
-        "Could not delete all of the subject's stored files; no records were erased. Try again.",
-    });
-  }
-}
-
-/**
  * Attachment keys are `workspaces/<workspace id>/...` (also a CHECK on the
  * table). Defence in depth: a key outside that prefix is never signed or
  * deleted, since it cannot be this workspace's object.
@@ -1330,13 +1437,7 @@ export function isWorkspaceObjectKey(
   return path.startsWith(`workspaces/${workspaceId}/`);
 }
 
-/**
- * Object keys of the workspace's attachment rows on these conversations.
- * Keys are written as `workspaces/<workspace id>/...` (chat attachments);
- * a key outside that prefix is never deleted from storage, since it cannot
- * be this workspace's object.
- */
-
+/** Object keys of the workspace's attachment rows on these conversations. */
 async function attachmentPaths(
   exec: Executor,
   workspaceId: string,
@@ -1365,13 +1466,6 @@ function chunks<T>(items: T[], size: number): T[][] {
   return out;
 }
 
-/** Thrown inside the erase transaction to roll it back and retry. */
-class NewAttachmentsDuringErase extends Error {
-  constructor(readonly paths: string[]) {
-    super("Attachments were added during the erase");
-  }
-}
-
 export interface SubjectEraseResult {
   receiptId: string;
   counts: SubjectCounts;
@@ -1381,279 +1475,178 @@ export interface SubjectEraseResult {
    * since they may quote the subject.
    */
   knowledgeSourcesToReview: string[];
+  /**
+   * Stored files of this erase not deleted yet (storage unreachable or
+   * refusing): the worker keeps retrying them. Their rows are already gone.
+   */
+  filesPending: number;
   /** True when this returns an erase that had already committed. */
   replayed?: boolean;
 }
 
+/** Postgres deadlock / serialization failure: the transaction can be retried. */
+function isRetryableTxError(error: unknown): boolean {
+  for (let e: unknown = error; e instanceof Error; e = e.cause) {
+    if ("code" in e && (e.code === "40P01" || e.code === "40001")) return true;
+  }
+  return false;
+}
+
 /**
- * Hard-deletes everything the workspace holds about the subject.
+ * Hard-deletes the picked records and everything they own.
  *
- * Order: stored objects first, then the rows, in ONE transaction, never
- * holding a transaction across a storage call. Storage first because the
- * attachment rows are the only record of the object keys (storage has no
- * list call): a failed storage step leaves every row in place and the erase
- * can simply be retried, while a failed DB step leaves rows pointing at
- * already-deleted objects, which the retry removes. The transaction locks
- * the subject's contacts and conversations FOR UPDATE, which blocks new
- * attachment rows on them; if one landed between the two steps, it rolls
- * back, deletes the new objects and tries again.
+ * Database first, files second, nothing irreversible before the commit: ONE
+ * transaction locks the records, collects their attachment keys (after the
+ * locks, so a racing upload either is included or fails its FK check and
+ * removes its own object), queues those keys in `storage_deletion`, deletes
+ * the rows and records `privacy.subject_erased`. After the commit the queued
+ * objects are deleted; whatever storage refuses stays queued and the worker
+ * retries it. A failure before the commit changes nothing at all.
  *
- * Idempotent: erasing an already-erased subject succeeds with zero counts.
- *
- * Audit trail (no identifier, no PII): `privacy.subject_erase_started` is
- * committed BEFORE the first irreversible step (if it cannot be written,
- * nothing is deleted); `privacy.subject_erased` (counts) is the last
- * statement of the erase transaction; a call that fails after it started
- * records `privacy.subject_erase_failed` (files confirmed deleted, error
- * code) best effort. All three share the receipt id, so a started event
- * without an outcome marks an erase whose files may be partly gone.
- *
- * Confirmation: the preview's token binds the identifier and the exact
- * record ids. The started event records those ids; the rows step works
- * from them only (never the identifier again), a retry of a failed attempt
- * resumes them, and a replay of a committed one returns its result.
+ * Confirmation (the route always passes it): the preview's signed token
+ * binds the acting user, the identifier and the exact picked records, and
+ * expires. A different scope is refused (409) before anything is deleted.
+ * One token commits once: a concurrent or repeated request (lost response)
+ * gets the committed result, while the token is valid.
  */
 export async function eraseSubject(
   actor: PrivacyActor,
   lookup: SubjectLookup,
   deps: {
-    deleteObject?: StoredObjectDeleter;
-    /** The route always passes the preview's token the owner confirmed. */
     confirmToken?: string;
+    select?: SubjectSelection;
+    deleteObject?: StoredObjectDeleter;
   } = {},
 ): Promise<SubjectEraseResult> {
   const { workspaceId } = actor;
-  const deleteObject = deps.deleteObject ?? deleteStoredObject;
-  const receiptId = generateId();
-
   const confirmed = deps.confirmToken
-    ? readConfirmToken(deps.confirmToken, workspaceId, lookup)
+    ? readConfirmToken(deps.confirmToken, actor, lookup)
     : undefined;
-  let initial: SubjectScope;
   if (confirmed) {
-    // A replay of an erase that already committed (e.g. its response was
-    // lost) gets that erase's result back.
     const done = await previousErase(db, workspaceId, confirmed.key);
     if (done) return { ...done, replayed: true };
-    // A retry of an attempt that failed part-way resumes the scope that
-    // attempt recorded before deleting anything, whatever the identifier
-    // matches now.
-    const resumed = await recordedScope(db, workspaceId, confirmed.key);
-    if (resumed) {
-      initial = resumed;
-    } else {
-      initial = await resolveSubject(db, workspaceId, lookup);
-      if (confirmDigest(initial) !== confirmed.digest) {
-        throw new HttpException(HttpStatusCode.CONFLICT, {
-          code: "privacy.scope_changed",
-          message:
-            "The records found for this identifier differ from the preview; preview again before erasing",
-        });
-      }
-    }
-  } else {
-    initial = await resolveSubject(db, workspaceId, lookup);
   }
-  const audit = (action: string, diff: Record<string, unknown>, tx?: AuditTx) =>
-    recordAuditEvent(
-      {
-        workspaceId,
-        actorType: "user",
-        actorId: actor.userId,
-        action,
-        resourceType: "data_subject",
-        resourceId: receiptId,
-        diff: { lookupType: lookup.type, ...diff },
-      },
-      tx,
-    );
 
-  // Before anything irreversible: the confirmed scope (ids only) is
-  // recorded, so a failed attempt can be resumed with the same token.
-  await audit("privacy.subject_erase_started", {
-    confirmKey: confirmed?.key ?? null,
-    scope: {
-      contactIds: initial.contactIds,
-      conversationIds: initial.conversationIds,
-      leadIds: initial.leadIds,
-    },
-  });
-  const progress = { deleted: 0 };
-  try {
-    const result = await eraseSubjectSteps(
-      { actor, lookup, receiptId, audit, initial, confirmKey: confirmed?.key },
-      deleteObject,
-      progress,
-    );
-    if (result.replayed) {
-      // Closes this attempt's started event: nothing new was erased.
-      await audit("privacy.subject_erase_replayed", {
-        originalReceiptId: result.receiptId,
-      });
-    }
-    return result;
-  } catch (error) {
-    // The erase transaction may have committed with its acknowledgement
-    // lost: wait for it (it holds this receipt's lock until it ends) and
-    // return the committed result instead of recording a failure.
-    const committed = await db
-      .transaction(async (tx) => {
-        await lockReceipt(tx, workspaceId, receiptId);
-        return erasedByReceipt(tx, workspaceId, receiptId);
-      })
-      .catch(() => undefined);
-    if (committed) return committed;
-    if (committed === undefined) {
-      // The outcome cannot be read: record nothing rather than a wrong
-      // failure (the started event without an outcome marks it).
-      logger.error(
-        { workspaceId, receiptId },
-        "privacy erase outcome unknown; no failure event recorded",
-      );
-      throw error;
-    }
-    await audit("privacy.subject_erase_failed", {
-      filesDeleted: progress.deleted,
-      code:
-        error instanceof HttpException ? (error.code ?? "unknown") : "internal",
-    }).catch((auditError: unknown) => {
-      // Never mask the original failure; the log line carries no PII.
-      logger.error(
-        {
+  const receiptId = generateId();
+  for (let attempt = 1; ; attempt += 1) {
+    let committed: {
+      result: SubjectEraseResult;
+      queued: string[];
+    };
+    try {
+      committed = await db.transaction(async (tx) => {
+        if (confirmed) {
+          // One confirmation commits once: a concurrent request with the
+          // same token waits here, then gets the committed result.
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtext(${`privacy-erase:${workspaceId}:${confirmed.key}`}))`,
+          );
+          const done = await previousErase(tx, workspaceId, confirmed.key);
+          if (done) return { result: { ...done, replayed: true }, queued: [] };
+        }
+        const { selection } = await resolveSelection(
+          tx,
+          workspaceId,
+          lookup,
+          deps.select,
+        );
+        if (confirmed && selectionDigest(selection) !== confirmed.digest) {
+          throw new HttpException(HttpStatusCode.CONFLICT, {
+            code: "privacy.scope_changed",
+            message:
+              "The records differ from the preview; preview again before erasing",
+          });
+        }
+        const scope = await scopeOf(tx, workspaceId, selection, {
+          lock: true,
+        });
+        const paths = await attachmentPaths(
+          tx,
+          workspaceId,
+          scope.conversationIds,
+        );
+        const counts = await countSubject(tx, workspaceId, scope);
+        const queued = await queueStorageDeletions(tx, {
           workspaceId,
           receiptId,
-          error: auditError instanceof Error ? auditError.message : "unknown",
-        },
-        "privacy.subject_erase_failed audit write failed",
-      );
-    });
-    throw error;
+          paths,
+        });
+        const knowledgeSourcesToReview = await deleteSubjectRows(
+          tx,
+          workspaceId,
+          scope,
+        );
+        // Last statement: the audit lock is workspace-wide, so hold it for
+        // as short a time as possible.
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: actor.userId,
+            action: "privacy.subject_erased",
+            resourceType: "data_subject",
+            resourceId: receiptId,
+            diff: {
+              lookupType: lookup.type,
+              counts: { ...counts },
+              knowledgeSourcesToReview,
+              filesQueued: paths.length,
+              confirmKey: confirmed?.key ?? null,
+            },
+          },
+          tx,
+        );
+        return {
+          result: {
+            receiptId,
+            counts,
+            knowledgeSourcesToReview,
+            filesPending: paths.length,
+          },
+          queued,
+        };
+      });
+    } catch (error) {
+      if (!isRetryableTxError(error)) throw error;
+      if (attempt >= ERASE_MAX_ATTEMPTS) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "privacy.erase_busy",
+          message: "The subject's records are changing; try again",
+        });
+      }
+      continue;
+    }
+
+    const { result, queued } = committed;
+    if (queued.length > 0) {
+      // Best effort now; the worker retries whatever is left.
+      await processStorageDeletions(
+        { ids: queued },
+        { deleteObject: deps.deleteObject },
+      ).catch((error: unknown) => {
+        logger.warn(
+          {
+            workspaceId,
+            error: error instanceof Error ? error.message : "unknown",
+          },
+          "privacy erase: queued file deletions left to the worker",
+        );
+      });
+    }
+    return {
+      ...result,
+      filesPending: await pendingStorageDeletions(
+        workspaceId,
+        result.receiptId,
+      ),
+    };
   }
-}
-
-/**
- * The rows to erase, from the confirmed ids only (never the identifier
- * again): the confirmed contacts and conversations, locked FOR UPDATE
- * (conversations first, the order lead capture and the inbox use), then
- * what hangs off them by foreign key: threads of the confirmed contacts
- * (read after the contact locks, so one created meanwhile is included and
- * no newer one can appear), leads on the confirmed contacts / conversations
- * or confirmed lead ids, and their appointments. A new person reached only
- * through a shared email / phone / visitor id is never touched. Workspace
- * filtered throughout; rows already gone simply drop out.
- */
-async function lockConfirmedScope(
-  tx: AuditTx,
-  workspaceId: string,
-  confirmed: SubjectScope,
-): Promise<SubjectScope> {
-  const conversations = new Set(
-    (
-      await tx
-        .select({ id: conversation.id })
-        .from(conversation)
-        .where(
-          and(
-            eq(conversation.workspaceId, workspaceId),
-            inIds(conversation.id, confirmed.conversationIds),
-          ),
-        )
-        .for("update")
-    ).map((row) => row.id),
-  );
-  const contacts = (
-    await tx
-      .select({ id: contact.id })
-      .from(contact)
-      .where(
-        and(
-          eq(contact.workspaceId, workspaceId),
-          inIds(contact.id, confirmed.contactIds),
-        ),
-      )
-      .for("update")
-  ).map((row) => row.id);
-  if (contacts.length > 0) {
-    const threads = await tx
-      .select({ id: conversation.id })
-      .from(conversation)
-      .where(
-        and(
-          eq(conversation.workspaceId, workspaceId),
-          anyOf(conversation.contactId, contacts),
-        ),
-      )
-      .for("update");
-    for (const row of threads) conversations.add(row.id);
-  }
-  const leads = await tx
-    .select({ id: lead.id })
-    .from(lead)
-    .where(
-      and(
-        eq(lead.workspaceId, workspaceId),
-        or(
-          inIds(lead.id, confirmed.leadIds),
-          inIds(lead.contactId, contacts),
-          inIds(lead.conversationId, [...conversations]),
-        ),
-      ),
-    );
-  const appointments = await tx
-    .select({ id: appointmentRequest.id })
-    .from(appointmentRequest)
-    .where(
-      and(
-        eq(appointmentRequest.workspaceId, workspaceId),
-        or(
-          inIds(appointmentRequest.contactId, contacts),
-          inIds(appointmentRequest.conversationId, [...conversations]),
-        ),
-      ),
-    );
-  return {
-    contactIds: contacts,
-    conversationIds: [...conversations],
-    leadIds: leads.map((row) => row.id),
-    appointmentIds: appointments.map((row) => row.id),
-  };
-}
-
-/** Held by the erase transaction; the failure path waits on it. */
-async function lockReceipt(
-  tx: AuditTx,
-  workspaceId: string,
-  receiptId: string,
-): Promise<void> {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtext(${`privacy-erase-receipt:${workspaceId}:${receiptId}`}))`,
-  );
-}
-
-/** The committed erase with this receipt id, or null. */
-async function erasedByReceipt(
-  exec: Executor,
-  workspaceId: string,
-  receiptId: string,
-): Promise<SubjectEraseResult | null> {
-  const [event] = await exec
-    .select({ resourceId: auditEvent.resourceId, diff: auditEvent.diff })
-    .from(auditEvent)
-    .where(
-      and(
-        eq(auditEvent.workspaceId, workspaceId),
-        eq(auditEvent.action, "privacy.subject_erased"),
-        eq(auditEvent.resourceId, receiptId),
-      ),
-    )
-    .limit(1);
-  return event ? eraseResultOf(event) : null;
 }
 
 function eraseResultOf(event: {
   resourceId: string;
   diff: unknown;
-}): SubjectEraseResult | null {
+}): Omit<SubjectEraseResult, "filesPending"> | null {
   const diff = (event.diff ?? {}) as {
     counts?: SubjectCounts;
     knowledgeSourcesToReview?: string[];
@@ -1667,45 +1660,13 @@ function eraseResultOf(event: {
 }
 
 /**
- * The scope an earlier attempt with this confirmation recorded before it
- * deleted anything (its started event), if any.
- */
-async function recordedScope(
-  exec: Executor,
-  workspaceId: string,
-  key: string,
-): Promise<SubjectScope | null> {
-  const [event] = await exec
-    .select({ diff: auditEvent.diff })
-    .from(auditEvent)
-    .where(
-      and(
-        eq(auditEvent.workspaceId, workspaceId),
-        eq(auditEvent.action, "privacy.subject_erase_started"),
-        sql`${auditEvent.diff} ->> 'confirmKey' = ${key}`,
-      ),
-    )
-    .orderBy(auditEvent.sequenceNumber)
-    .limit(1);
-  const scope = (event?.diff as { scope?: Partial<SubjectScope> } | undefined)
-    ?.scope;
-  if (!scope) return null;
-  return {
-    contactIds: scope.contactIds ?? [],
-    conversationIds: scope.conversationIds ?? [],
-    leadIds: scope.leadIds ?? [],
-    appointmentIds: [],
-  };
-}
-
-/**
  * The committed erase this confirmation already produced, if any (found by
  * the confirmation key in its audit event).
  */
 async function previousErase(
   exec: Executor,
   workspaceId: string,
-  digest: string,
+  key: string,
 ): Promise<SubjectEraseResult | null> {
   const [event] = await exec
     .select({ resourceId: auditEvent.resourceId, diff: auditEvent.diff })
@@ -1714,101 +1675,17 @@ async function previousErase(
       and(
         eq(auditEvent.workspaceId, workspaceId),
         eq(auditEvent.action, "privacy.subject_erased"),
-        sql`${auditEvent.diff} ->> 'confirmKey' = ${digest}`,
+        sql`${auditEvent.diff} ->> 'confirmKey' = ${key}`,
       ),
     )
     .orderBy(auditEvent.sequenceNumber)
     .limit(1);
-  return event ? eraseResultOf(event) : null;
-}
-
-/** Postgres deadlock / serialization failure: the transaction can be retried. */
-function isRetryableTxError(error: unknown): boolean {
-  for (let e: unknown = error; e instanceof Error; e = e.cause) {
-    if ("code" in e && (e.code === "40P01" || e.code === "40001")) return true;
-  }
-  return false;
-}
-
-async function eraseSubjectSteps(
-  ctx: {
-    actor: PrivacyActor;
-    lookup: SubjectLookup;
-    receiptId: string;
-    initial: SubjectScope;
-    confirmKey: string | undefined;
-    audit: (
-      action: string,
-      diff: Record<string, unknown>,
-      tx?: AuditTx,
-    ) => Promise<unknown>;
-  },
-  deleteObject: StoredObjectDeleter,
-  progress: { deleted: number },
-): Promise<SubjectEraseResult> {
-  const { actor, receiptId, initial } = ctx;
-  const { workspaceId } = actor;
-
-  const deleted = new Set(
-    await attachmentPaths(db, workspaceId, initial.conversationIds),
-  );
-  await deleteObjects([...deleted], deleteObject, progress);
-
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await db.transaction(async (tx) => {
-        await lockReceipt(tx, workspaceId, receiptId);
-        // One confirmation commits once: a concurrent request with the
-        // same token waits here, then gets the committed result.
-        if (ctx.confirmKey) {
-          await tx.execute(
-            sql`select pg_advisory_xact_lock(hashtext(${`privacy-erase:${workspaceId}:${ctx.confirmKey}`}))`,
-          );
-          const done = await previousErase(tx, workspaceId, ctx.confirmKey);
-          if (done) return { ...done, replayed: true };
-        }
-        const scope = await lockConfirmedScope(tx, workspaceId, initial);
-        const extra = (
-          await attachmentPaths(tx, workspaceId, scope.conversationIds)
-        ).filter((path) => !deleted.has(path));
-        if (extra.length > 0) throw new NewAttachmentsDuringErase(extra);
-
-        const counts = await countSubject(tx, workspaceId, scope);
-        const knowledgeSourcesToReview = await deleteSubjectRows(
-          tx,
-          workspaceId,
-          scope,
-        );
-
-        // Last statement: the audit lock is workspace-wide, so hold it for
-        // as short a time as possible.
-        await ctx.audit(
-          "privacy.subject_erased",
-          {
-            counts: { ...counts },
-            knowledgeSourcesToReview,
-            confirmKey: ctx.confirmKey ?? null,
-          },
-          tx,
-        );
-        return { receiptId, counts, knowledgeSourcesToReview };
-      });
-    } catch (error) {
-      const retryable =
-        error instanceof NewAttachmentsDuringErase || isRetryableTxError(error);
-      if (!retryable) throw error;
-      if (attempt >= ERASE_MAX_ATTEMPTS) {
-        throw new HttpException(HttpStatusCode.CONFLICT, {
-          code: "privacy.erase_busy",
-          message: "The subject's records are changing; try again",
-        });
-      }
-      if (error instanceof NewAttachmentsDuringErase) {
-        await deleteObjects(error.paths, deleteObject, progress);
-        for (const path of error.paths) deleted.add(path);
-      }
-    }
-  }
+  const done = event ? eraseResultOf(event) : null;
+  if (!done) return null;
+  return {
+    ...done,
+    filesPending: await pendingStorageDeletions(workspaceId, done.receiptId),
+  };
 }
 
 /**
@@ -1845,19 +1722,58 @@ async function deleteSubjectRows(
           inArray(toolInvocation.conversationId, ids),
         ),
       );
-    // The sample question is this subject's own words. A Q&A source staff
-    // wrote from it is workspace content: kept, but reported for review.
-    const removed = await tx
-      .delete(unresolvedInquiry)
+    // An unresolved question is an aggregate over every visitor who asked
+    // it; only the latest asker is recorded. This subject's occurrence is
+    // removed: the item goes when it was the only one, otherwise its count
+    // drops, the link to this subject's thread goes, and the sample (this
+    // subject's wording) becomes the shared normalized form. A Q&A source
+    // staff wrote from it is workspace content: kept, reported for review.
+    const touched = await tx
+      .select({
+        id: unresolvedInquiry.id,
+        occurrenceCount: unresolvedInquiry.occurrenceCount,
+        resolvedSourceId: unresolvedInquiry.resolvedSourceId,
+      })
+      .from(unresolvedInquiry)
       .where(
         and(
           eq(unresolvedInquiry.workspaceId, workspaceId),
           inArray(unresolvedInquiry.lastConversationId, ids),
         ),
-      )
-      .returning({ resolvedSourceId: unresolvedInquiry.resolvedSourceId });
-    for (const row of removed) {
+      );
+    for (const row of touched) {
       if (row.resolvedSourceId) sourceIds.add(row.resolvedSourceId);
+    }
+    const only = touched
+      .filter((row) => row.occurrenceCount <= 1)
+      .map((row) => row.id);
+    const shared = touched
+      .filter((row) => row.occurrenceCount > 1)
+      .map((row) => row.id);
+    if (only.length > 0) {
+      await tx
+        .delete(unresolvedInquiry)
+        .where(
+          and(
+            eq(unresolvedInquiry.workspaceId, workspaceId),
+            inArray(unresolvedInquiry.id, only),
+          ),
+        );
+    }
+    if (shared.length > 0) {
+      await tx
+        .update(unresolvedInquiry)
+        .set({
+          occurrenceCount: sql`${unresolvedInquiry.occurrenceCount} - 1`,
+          lastConversationId: null,
+          sampleQuestion: sql`${unresolvedInquiry.normalizedQuestion}`,
+        })
+        .where(
+          and(
+            eq(unresolvedInquiry.workspaceId, workspaceId),
+            inArray(unresolvedInquiry.id, shared),
+          ),
+        );
     }
   }
   for (const ids of chunks(scope.leadIds, DELETE_CHUNK)) {
