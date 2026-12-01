@@ -289,6 +289,15 @@ export async function deleteStoredObject(path: string): Promise<void> {
   }
 }
 
+async function lockAttachment(
+  tx: { execute: (query: ReturnType<typeof sql>) => Promise<unknown> },
+  attachmentId: string,
+): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`attachment:${attachmentId}`}))`,
+  );
+}
+
 async function defaultUploadAttachmentToStorage(
   path: string,
   contentType: string,
@@ -612,6 +621,9 @@ export async function uploadConversationAttachment(
     );
 
     created = await db.transaction(async (tx) => {
+      // Held until this transaction ends (commit or abort): the cleanup
+      // below waits on it before deciding the row is absent.
+      await lockAttachment(tx, attachmentId);
       const [saved] = await tx
         .insert(messageAttachment)
         .values({
@@ -653,14 +665,16 @@ export async function uploadConversationAttachment(
     // only when the row is confirmed absent (an unanswerable check keeps
     // the object; an orphaned file is the safe side).
     const stored = await db
-      .select({ id: messageAttachment.id })
-      .from(messageAttachment)
-      .where(eq(messageAttachment.id, attachmentId))
-      .limit(1)
-      .then(
-        (rows) => rows.length > 0,
-        () => true,
-      );
+      .transaction(async (tx) => {
+        await lockAttachment(tx, attachmentId);
+        const rows = await tx
+          .select({ id: messageAttachment.id })
+          .from(messageAttachment)
+          .where(eq(messageAttachment.id, attachmentId))
+          .limit(1);
+        return rows.length > 0;
+      })
+      .catch(() => true);
     if (stored) throw error;
     const deleteFn = deps.deleteFromStorage ?? deleteStoredObject;
     await deleteFn(storagePath).catch((deleteError: unknown) => {

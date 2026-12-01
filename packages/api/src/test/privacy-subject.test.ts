@@ -1855,6 +1855,55 @@ describe("erase", () => {
     expect(removed).toEqual(uploaded);
   });
 
+  it("a committed erase whose acknowledgement is lost returns its receipt, never a failure", async () => {
+    const s = await seedSubject("erase-ack");
+    const lookup = { type: "contactId" as const, value: s.contactId };
+    const before = (await privacyEvents(orgA)).length;
+    const original = db.transaction.bind(db);
+    let calls = 0;
+    const spy = vi
+      .spyOn(db, "transaction")
+      .mockImplementation(async (...args) => {
+        calls += 1;
+        const result = await original(...args);
+        // The erase transaction (after the started event's) commits, then the
+        // connection drops before the acknowledgement.
+        if (calls === 2) throw new Error("connection reset");
+        return result;
+      });
+    let result: Awaited<ReturnType<typeof eraseSubject>>;
+    try {
+      result = await eraseSubject(
+        { workspaceId: orgA, userId: ownerA.id },
+        lookup,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await remaining(s)).toEqual(GONE);
+    const events = (await privacyEvents(orgA)).slice(before);
+    expect(events.map((e) => e.action)).toEqual([
+      "privacy.subject_erase_started",
+      "privacy.subject_erased",
+    ]);
+    expect(result.receiptId).toBe(events[1]!.resourceId);
+  });
+
+  it("binds the confirmation to ids exactly as typed", async () => {
+    const s = await seedSubject("case");
+    const lookup = { type: "contactId", value: s.contactId };
+    const expected = await previewExpectation(ownerA, orgA, lookup);
+    await json(
+      erase(ownerA, orgA, {
+        lookup: { type: "contactId", value: s.contactId.toUpperCase() },
+        confirmation: s.contactId.toUpperCase(),
+        expected,
+      }),
+      400,
+    );
+    expect(await remaining(s)).toEqual(FULL);
+  });
+
   it("a retry with the same confirmation resumes the recorded scope after a part-way failure", async () => {
     const s = await seedSubject("resume");
     const lookup = { type: "email" as const, value: s.email };

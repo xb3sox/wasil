@@ -764,8 +764,13 @@ const confirmTokenSchema = z.object({
 
 /** Binds a token to the identifier typed (the client knows it anyway). */
 function lookupKey(lookup: SubjectLookup): string {
+  // Emails compare case-insensitively; ids and phones exactly as typed.
+  const value =
+    lookup.type === "email"
+      ? normalizeSubjectEmail(lookup.value)
+      : lookup.value.trim();
   return createHash("sha256")
-    .update(`${lookup.type}:${lookup.value.trim().toLowerCase()}`)
+    .update(`${lookup.type}:${value}`)
     .digest("base64url");
 }
 
@@ -1465,6 +1470,25 @@ export async function eraseSubject(
     }
     return result;
   } catch (error) {
+    // The erase transaction may have committed with its acknowledgement
+    // lost: wait for it (it holds this receipt's lock until it ends) and
+    // return the committed result instead of recording a failure.
+    const committed = await db
+      .transaction(async (tx) => {
+        await lockReceipt(tx, workspaceId, receiptId);
+        return erasedByReceipt(tx, workspaceId, receiptId);
+      })
+      .catch(() => undefined);
+    if (committed) return committed;
+    if (committed === undefined) {
+      // The outcome cannot be read: record nothing rather than a wrong
+      // failure (the started event without an outcome marks it).
+      logger.error(
+        { workspaceId, receiptId },
+        "privacy erase outcome unknown; no failure event recorded",
+      );
+      throw error;
+    }
     await audit("privacy.subject_erase_failed", {
       filesDeleted: progress.deleted,
       code:
@@ -1572,6 +1596,53 @@ async function lockConfirmedScope(
   };
 }
 
+/** Held by the erase transaction; the failure path waits on it. */
+async function lockReceipt(
+  tx: AuditTx,
+  workspaceId: string,
+  receiptId: string,
+): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`privacy-erase-receipt:${workspaceId}:${receiptId}`}))`,
+  );
+}
+
+/** The committed erase with this receipt id, or null. */
+async function erasedByReceipt(
+  exec: Executor,
+  workspaceId: string,
+  receiptId: string,
+): Promise<SubjectEraseResult | null> {
+  const [event] = await exec
+    .select({ resourceId: auditEvent.resourceId, diff: auditEvent.diff })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.workspaceId, workspaceId),
+        eq(auditEvent.action, "privacy.subject_erased"),
+        eq(auditEvent.resourceId, receiptId),
+      ),
+    )
+    .limit(1);
+  return event ? eraseResultOf(event) : null;
+}
+
+function eraseResultOf(event: {
+  resourceId: string;
+  diff: unknown;
+}): SubjectEraseResult | null {
+  const diff = (event.diff ?? {}) as {
+    counts?: SubjectCounts;
+    knowledgeSourcesToReview?: string[];
+  };
+  if (!diff.counts) return null;
+  return {
+    receiptId: event.resourceId,
+    counts: diff.counts,
+    knowledgeSourcesToReview: diff.knowledgeSourcesToReview ?? [],
+  };
+}
+
 /**
  * The scope an earlier attempt with this confirmation recorded before it
  * deleted anything (its started event), if any.
@@ -1625,17 +1696,7 @@ async function previousErase(
     )
     .orderBy(auditEvent.sequenceNumber)
     .limit(1);
-  if (!event) return null;
-  const diff = (event.diff ?? {}) as {
-    counts?: SubjectCounts;
-    knowledgeSourcesToReview?: string[];
-  };
-  if (!diff.counts) return null;
-  return {
-    receiptId: event.resourceId,
-    counts: diff.counts,
-    knowledgeSourcesToReview: diff.knowledgeSourcesToReview ?? [],
-  };
+  return event ? eraseResultOf(event) : null;
 }
 
 /** Postgres deadlock / serialization failure: the transaction can be retried. */
@@ -1673,8 +1734,7 @@ async function eraseSubjectSteps(
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await db.transaction(async (tx) => {
-        // Seeded with the scope whose files were deleted: an identifier
-        // edited meanwhile can never leave those records behind.
+        await lockReceipt(tx, workspaceId, receiptId);
         // One confirmation commits once: a concurrent request with the
         // same token waits here, then gets the committed result.
         if (ctx.confirmKey) {
