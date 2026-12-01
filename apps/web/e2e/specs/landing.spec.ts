@@ -5,6 +5,21 @@ import { pathsConfig } from "~/config/paths";
 import { localized } from "../constants";
 import { watchPageHealth } from "../helpers/page-health";
 
+import type { Page } from "@playwright/test";
+
+/** The section is in view and not hidden under the sticky header. */
+const expectClearOfHeader = async (target: Page, id: string) => {
+  const section = target.locator(`#${id}`);
+  await expect(section).toBeInViewport();
+  await expect
+    .poll(async () => {
+      const header = await target.locator("header").first().boundingBox();
+      const box = await section.boundingBox();
+      return !!header && !!box && box.y >= header.y + header.height - 1;
+    })
+    .toBe(true);
+};
+
 const cases = [
   {
     locale: "ar",
@@ -144,24 +159,26 @@ for (const {
 
     // Sections below the hero render lazily (content-visibility: auto); hash
     // targets must still land in view, clear of the sticky header.
-    test("hash links land on their deferred sections", async ({ page }) => {
-      const expectClearOfHeader = async (id: string) => {
-        const target = page.locator(`#${id}`);
-        await expect(target).toBeInViewport();
-        await expect
-          .poll(async () => {
-            const header = await page.locator("header").first().boundingBox();
-            const box = await target.boundingBox();
-            return !!header && !!box && box.y >= header.y + header.height - 1;
-          })
-          .toBe(true);
-      };
-
+    test("hash links land on their deferred sections", async ({
+      page,
+      context,
+    }) => {
+      // Desktop header link.
       await page.locator(`header a[href$="#how-it-works"]`).first().click();
-      await expectClearOfHeader("how-it-works");
+      await expectClearOfHeader(page, "how-it-works");
 
-      await page.goto(`${localized(pathsConfig.index, locale)}#faq`);
-      await expectClearOfHeader("faq");
+      // Phone: through the hamburger menu.
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto(localized(pathsConfig.index, locale));
+      await page.locator("header button[aria-expanded]").last().click();
+      await page.getByRole("dialog").locator(`a[href$="#faq"]`).first().click();
+      await expectClearOfHeader(page, "faq");
+
+      // Fresh document opened at the fragment: placeholder heights still apply.
+      const fresh = await context.newPage();
+      await fresh.goto(`${localized(pathsConfig.index, locale)}#faq`);
+      await expectClearOfHeader(fresh, "faq");
+      await fresh.close();
     });
 
     test("publishes a self canonical and hreflang alternates", async ({
