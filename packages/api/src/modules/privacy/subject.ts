@@ -193,7 +193,13 @@ export const SUBJECT_CANDIDATE_KINDS = [
 export interface SubjectCandidate {
   kind: (typeof SUBJECT_CANDIDATE_KINDS)[number];
   id: string;
-  matchedBy: "id" | "email" | "phone" | "handoffEmail" | "leadConversation";
+  matchedBy:
+    | "id"
+    | "email"
+    | "phone"
+    | "handoffEmail"
+    | "leadConversation"
+    | "leadContact";
   channel: string | null;
   createdAt: Date;
 }
@@ -269,6 +275,7 @@ export async function findCandidates(
       channel: lead.source,
       createdAt: lead.createdAt,
       conversationId: lead.conversationId,
+      contactId: lead.contactId,
     })
     .from(lead)
     .where(
@@ -315,13 +322,41 @@ export async function findCandidates(
           )
       : [];
 
+  // A matched lead's contact (e.g. a widget visitor who left only a phone):
+  // listed so the owner can pick it, never added on their behalf.
+  const contactIdsSeen = new Set(contacts.map((row) => row.id));
+  const leadContactIds = leads
+    .map((row) => row.contactId)
+    .filter((id): id is string => id !== null && !contactIdsSeen.has(id));
+  const leadContacts =
+    leadContactIds.length > 0
+      ? await exec
+          .select({
+            id: contact.id,
+            channel: contact.channel,
+            createdAt: contact.createdAt,
+          })
+          .from(contact)
+          .where(
+            and(
+              eq(contact.workspaceId, workspaceId),
+              anyOf(contact.id, leadContactIds),
+            ),
+          )
+      : [];
+
   return [
     ...contacts.map((row) => ({
       kind: "contact" as const,
       matchedBy,
       ...row,
     })),
-    ...leads.map(({ conversationId: _linked, ...row }) => ({
+    ...leadContacts.map((row) => ({
+      kind: "contact" as const,
+      matchedBy: "leadContact" as const,
+      ...row,
+    })),
+    ...leads.map(({ conversationId: _linked, contactId: _owner, ...row }) => ({
       kind: "lead" as const,
       matchedBy,
       ...row,
@@ -670,7 +705,7 @@ export async function previewSubject(
         candidates,
         selection,
         counts: await countSubject(tx, workspaceId, scope),
-        confirmToken: signConfirmToken(actor, lookup, selection),
+        confirmToken: signConfirmToken(actor, lookup, selection, scope),
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -893,6 +928,8 @@ const confirmTokenSchema = z.object({
   lookupType: z.enum(SUBJECT_LOOKUP_TYPES),
   lookup: z.string(),
   digest: z.string(),
+  /** The records the picked ones own, as previewed. */
+  scope: z.string(),
   nonce: z.string(),
   exp: z.number(),
 });
@@ -917,6 +954,7 @@ function signConfirmToken(
   actor: PrivacyActor,
   lookup: SubjectLookup,
   selection: SubjectSelection,
+  scope: SubjectScope,
 ): string {
   return signToken({
     v: 2,
@@ -926,6 +964,7 @@ function signConfirmToken(
     lookupType: lookup.type,
     lookup: lookupKey(lookup),
     digest: selectionDigest(selection),
+    scope: scopeDigest(scope),
     nonce: generateId(),
     exp: Date.now() + ERASE_CONFIRM_TTL_MS,
   });
@@ -935,7 +974,7 @@ function readConfirmToken(
   token: string,
   actor: PrivacyActor,
   lookup: SubjectLookup,
-): { digest: string; key: string } {
+): { digest: string; scope: string; key: string } {
   const result = confirmTokenSchema.safeParse(verifyToken(token));
   if (
     !result.success ||
@@ -963,7 +1002,7 @@ function readConfirmToken(
   const key = cursorMac(
     `erase-confirm|${result.data.nonce}|${result.data.lookup}|${result.data.digest}`,
   ).toString("base64url");
-  return { digest: result.data.digest, key };
+  return { digest: result.data.digest, scope: result.data.scope, key };
 }
 
 function exportChanged(): HttpException {
@@ -1560,6 +1599,15 @@ export async function eraseSubject(
         const scope = await scopeOf(tx, workspaceId, selection, {
           lock: true,
         });
+        // The owned records too: a thread, lead or appointment added since
+        // the preview needs a fresh preview, never a silent wider erase.
+        if (confirmed && scopeDigest(scope) !== confirmed.scope) {
+          throw new HttpException(HttpStatusCode.CONFLICT, {
+            code: "privacy.scope_changed",
+            message:
+              "The records changed since the preview; preview again before erasing",
+          });
+        }
         const paths = await attachmentPaths(
           tx,
           workspaceId,
@@ -1688,6 +1736,100 @@ async function previousErase(
   };
 }
 
+/** A visitor message normalized the way unresolved questions are keyed. */
+const normalizedQuestionOf = (content: SQL | Column) =>
+  sql`left(regexp_replace(lower(regexp_replace(${content}, '^\\s+|\\s+$', '', 'g')), '\\s+', ' ', 'g'), 500)`;
+
+/**
+ * Unresolved questions are aggregates over every visitor of an agent who
+ * asked the same (normalized) question. For each one this person asked
+ * (one of their visitor messages, or their thread is the latest asker),
+ * locked against concurrent upserts: if nobody outside their conversations
+ * asked it, the item is deleted; otherwise their occurrences are taken off
+ * the count and, when they were the latest asker, the sample and link move
+ * to the latest other asker's message. Returns the Q&A sources staff wrote
+ * from deleted / adjusted items (kept, reported for review).
+ */
+async function eraseInquiryOccurrences(
+  tx: AuditTx,
+  workspaceId: string,
+  conversationIds: string[],
+): Promise<string[]> {
+  if (conversationIds.length === 0) return [];
+  const mine = sql.param(conversationIds);
+  const rows = (await tx.execute(sql`
+    WITH asked AS (
+      SELECT c.agent_id, ${normalizedQuestionOf(sql`m.content`)} AS q, count(*)::int AS n
+      FROM message m JOIN conversation c ON c.id = m.conversation_id
+      WHERE c.workspace_id = ${workspaceId}
+        AND c.id = any(${mine}::text[])
+        AND m.sender_type = 'visitor'
+      GROUP BY 1, 2
+    )
+    SELECT ui.id, ui.occurrence_count AS "occurrenceCount",
+           ui.resolved_source_id AS "resolvedSourceId",
+           (ui.last_conversation_id = any(${mine}::text[])) AS "wasLatest",
+           coalesce(asked.n, 1) AS "mine"
+    FROM unresolved_inquiry ui
+    LEFT JOIN asked
+      ON asked.agent_id = ui.agent_id AND asked.q = ui.normalized_question
+    WHERE ui.workspace_id = ${workspaceId}
+      AND (asked.q IS NOT NULL OR ui.last_conversation_id = any(${mine}::text[]))
+    ORDER BY ui.id
+    FOR UPDATE OF ui
+  `)) as unknown as {
+    id: string;
+    occurrenceCount: number;
+    resolvedSourceId: string | null;
+    wasLatest: boolean;
+    mine: number;
+  }[];
+  const sources: string[] = [];
+  for (const row of rows) {
+    if (row.resolvedSourceId) sources.push(row.resolvedSourceId);
+    const [other] = (await tx.execute(sql`
+      SELECT m.content, m.conversation_id AS "conversationId"
+      FROM unresolved_inquiry ui
+      JOIN conversation c ON c.agent_id = ui.agent_id AND c.workspace_id = ui.workspace_id
+      JOIN message m ON m.conversation_id = c.id AND m.sender_type = 'visitor'
+      WHERE ui.id = ${row.id}
+        AND NOT (c.id = any(${mine}::text[]))
+        AND ${normalizedQuestionOf(sql`m.content`)} = ui.normalized_question
+      ORDER BY m.created_at DESC, m.id DESC
+      LIMIT 1
+    `)) as unknown as { content: string; conversationId: string }[];
+    if (!other) {
+      await tx
+        .delete(unresolvedInquiry)
+        .where(
+          and(
+            eq(unresolvedInquiry.workspaceId, workspaceId),
+            eq(unresolvedInquiry.id, row.id),
+          ),
+        );
+      continue;
+    }
+    await tx
+      .update(unresolvedInquiry)
+      .set({
+        occurrenceCount: sql`greatest(${unresolvedInquiry.occurrenceCount} - ${row.mine}, 1)`,
+        ...(row.wasLatest
+          ? {
+              sampleQuestion: other.content.trim().slice(0, 1000),
+              lastConversationId: other.conversationId,
+            }
+          : {}),
+      })
+      .where(
+        and(
+          eq(unresolvedInquiry.workspaceId, workspaceId),
+          eq(unresolvedInquiry.id, row.id),
+        ),
+      );
+  }
+  return sources;
+}
+
 /**
  * Deletes in foreign-key order. Conversation deletes cascade to messages
  * (and so message sources, WhatsApp send jobs and pending outbox emails),
@@ -1722,59 +1864,13 @@ async function deleteSubjectRows(
           inArray(toolInvocation.conversationId, ids),
         ),
       );
-    // An unresolved question is an aggregate over every visitor who asked
-    // it; only the latest asker is recorded. This subject's occurrence is
-    // removed: the item goes when it was the only one, otherwise its count
-    // drops, the link to this subject's thread goes, and the sample (this
-    // subject's wording) becomes the shared normalized form. A Q&A source
-    // staff wrote from it is workspace content: kept, reported for review.
-    const touched = await tx
-      .select({
-        id: unresolvedInquiry.id,
-        occurrenceCount: unresolvedInquiry.occurrenceCount,
-        resolvedSourceId: unresolvedInquiry.resolvedSourceId,
-      })
-      .from(unresolvedInquiry)
-      .where(
-        and(
-          eq(unresolvedInquiry.workspaceId, workspaceId),
-          inArray(unresolvedInquiry.lastConversationId, ids),
-        ),
-      );
-    for (const row of touched) {
-      if (row.resolvedSourceId) sourceIds.add(row.resolvedSourceId);
-    }
-    const only = touched
-      .filter((row) => row.occurrenceCount <= 1)
-      .map((row) => row.id);
-    const shared = touched
-      .filter((row) => row.occurrenceCount > 1)
-      .map((row) => row.id);
-    if (only.length > 0) {
-      await tx
-        .delete(unresolvedInquiry)
-        .where(
-          and(
-            eq(unresolvedInquiry.workspaceId, workspaceId),
-            inArray(unresolvedInquiry.id, only),
-          ),
-        );
-    }
-    if (shared.length > 0) {
-      await tx
-        .update(unresolvedInquiry)
-        .set({
-          occurrenceCount: sql`${unresolvedInquiry.occurrenceCount} - 1`,
-          lastConversationId: null,
-          sampleQuestion: sql`${unresolvedInquiry.normalizedQuestion}`,
-        })
-        .where(
-          and(
-            eq(unresolvedInquiry.workspaceId, workspaceId),
-            inArray(unresolvedInquiry.id, shared),
-          ),
-        );
-    }
+  }
+  for (const sourceId of await eraseInquiryOccurrences(
+    tx,
+    workspaceId,
+    scope.conversationIds,
+  )) {
+    sourceIds.add(sourceId);
   }
   for (const ids of chunks(scope.leadIds, DELETE_CHUNK)) {
     await tx

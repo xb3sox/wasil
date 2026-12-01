@@ -1,6 +1,9 @@
 /**
  * Durable deletion of stored objects whose rows are already gone (issue #76).
  *
+ * Uploads use it too: a key is queued (due in an hour) before its PUT and
+ * dequeued in the transaction that stores its attachment row.
+ *
  * The PDPL erase writes one `storage_deletion` row per object in the same
  * transaction that deletes the attachment rows, then deletes the objects
  * right after commit. Whatever is left (storage down, a crash, a versioned
@@ -27,6 +30,8 @@ const BACKOFF_BASE_MS = 60_000;
 const BACKOFF_MAX_MS = 6 * 60 * 60_000;
 /** Deletions per sweep pass. */
 const SWEEP_BATCH = 50;
+/** Rows per queueing INSERT (well under the bind-parameter limit). */
+const QUEUE_CHUNK = 1_000;
 
 export interface StorageDeletionDependencies {
   /** Permanently deletes one object; succeeds when it is already gone. */
@@ -53,23 +58,28 @@ export async function queueStorageDeletions(
   tx: AuditTx,
   input: { workspaceId: string; receiptId: string; paths: string[] },
 ): Promise<string[]> {
-  if (input.paths.length === 0) return [];
-  const rows = await tx
-    .insert(storageDeletion)
-    .values(
-      input.paths.map((storagePath) => ({
-        workspaceId: input.workspaceId,
-        receiptId: input.receiptId,
-        storagePath,
-      })),
-    )
-    .onConflictDoUpdate({
-      // Already queued (e.g. by an earlier erase): due again now.
-      target: storageDeletion.storagePath,
-      set: { nextAttemptAt: dbClockUtc() },
-    })
-    .returning({ id: storageDeletion.id });
-  return rows.map((row) => row.id);
+  const ids: string[] = [];
+  // Chunked: one multi-row INSERT binds 3 parameters per row.
+  for (let i = 0; i < input.paths.length; i += QUEUE_CHUNK) {
+    const rows = await tx
+      .insert(storageDeletion)
+      .values(
+        input.paths.slice(i, i + QUEUE_CHUNK).map((storagePath) => ({
+          workspaceId: input.workspaceId,
+          receiptId: input.receiptId,
+          storagePath,
+        })),
+      )
+      .onConflictDoUpdate({
+        // Already queued (an upload's pending entry, an earlier erase): due
+        // now, under this erase.
+        target: storageDeletion.storagePath,
+        set: { nextAttemptAt: dbClockUtc(), receiptId: input.receiptId },
+      })
+      .returning({ id: storageDeletion.id });
+    ids.push(...rows.map((row) => row.id));
+  }
+  return ids;
 }
 
 async function claimNext(filter: SQL | undefined) {

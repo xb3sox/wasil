@@ -696,14 +696,28 @@ describe("very large subjects", () => {
       SELECT 'big-lead-' || ${RUN_ID} || '-' || g, ${orgA}, ${agentA}, 'v-big-' || g, 'L', 'big-' || ${RUN_ID} || '-' || g, now()
       FROM generate_series(1, ${n}) AS g
     `);
+    // More attachments than one queueing INSERT can bind.
+    const files = 1_500;
+    await db.execute(sql`
+      INSERT INTO message_attachment (id, workspace_id, agent_id, conversation_id, filename, mime_type, size_bytes, sha256, storage_path)
+      SELECT 'big-att-' || ${RUN_ID} || '-' || g, ${orgA}, ${agentA}, 'big-' || ${RUN_ID} || '-' || g, 'f.png', 'image/png', 1, repeat('0', 64),
+             'workspaces/' || ${orgA} || '/big/' || ${RUN_ID} || '-' || g || '.png'
+      FROM generate_series(1, ${files}) AS g
+    `);
     const lookup = { type: "contactId", value: c!.id };
     const expected = await previewExpectation(ownerA, orgA, lookup);
     expect(expected.counts).toMatchObject({ conversations: n, leads: n });
-    const erased = await json<{ counts: Record<string, number> }>(
-      erase(ownerA, orgA, { lookup, confirmation: c!.id, expected }),
-      200,
-    );
-    expect(erased.counts).toMatchObject({ conversations: n, leads: n });
+    const erased = await json<{
+      counts: Record<string, number>;
+      filesPending: number;
+    }>(erase(ownerA, orgA, { lookup, confirmation: c!.id, expected }), 200);
+    expect(erased.counts).toMatchObject({
+      conversations: n,
+      leads: n,
+      attachments: files,
+    });
+    expect(erased.filesPending).toBe(0);
+    expect(storage.deleted).toHaveLength(files);
     const [left] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(conversation)
@@ -1689,6 +1703,16 @@ describe("erase", () => {
 
   it("removes only this person's occurrence of a shared unresolved question", async () => {
     const s = await seedSubject("inquiry-shared");
+    const [inquiry] = await db
+      .select()
+      .from(unresolvedInquiry)
+      .where(eq(unresolvedInquiry.id, s.inquiryId));
+    // Someone else (another thread of the same agent) asked it too.
+    const other = await seedConversation(orgA, agentA);
+    await seedMessage(
+      other.id,
+      `  ${inquiry!.normalizedQuestion.toUpperCase()} `,
+    );
     await db
       .update(unresolvedInquiry)
       .set({ occurrenceCount: 3 })
@@ -1706,13 +1730,87 @@ describe("erase", () => {
       .where(eq(unresolvedInquiry.id, s.inquiryId));
     expect(kept).toMatchObject({
       occurrenceCount: 2,
-      lastConversationId: null,
+      lastConversationId: other.id,
+      sampleQuestion: inquiry!.normalizedQuestion.toUpperCase(),
     });
-    // The sample was this person's wording: now the shared normalized form.
-    expect(kept!.sampleQuestion).toBe(kept!.normalizedQuestion);
     expect(kept!.sampleQuestion).not.toContain(s.name);
   });
 
+  it("deletes an unresolved question only this person asked, however often", async () => {
+    const s = await seedSubject("inquiry-own");
+    await db
+      .update(unresolvedInquiry)
+      .set({ occurrenceCount: 2 })
+      .where(eq(unresolvedInquiry.id, s.inquiryId));
+    await json(
+      erase(ownerA, orgA, {
+        lookup: { type: "contactId", value: s.contactId },
+        confirmation: s.contactId,
+      }),
+      200,
+    );
+    expect(
+      await db
+        .select()
+        .from(unresolvedInquiry)
+        .where(eq(unresolvedInquiry.id, s.inquiryId)),
+    ).toEqual([]);
+  });
+
+  it("refuses when the records the pick owns changed since the preview", async () => {
+    const s = await seedSubject("scope-grew");
+    const lookup = { type: "contactId", value: s.contactId };
+    const expected = await previewExpectation(ownerA, orgA, lookup);
+    const late = await seedConversation(orgA, agentA, {
+      contactId: s.contactId,
+    });
+    const res = await json<{ code: string }>(
+      erase(ownerA, orgA, { lookup, confirmation: s.contactId, expected }),
+      409,
+    );
+    expect(res.code).toBe("privacy.scope_changed");
+    expect(await remaining(s)).toEqual(FULL);
+    expect(
+      await db.select().from(conversation).where(eq(conversation.id, late.id)),
+    ).toHaveLength(1);
+  });
+
+  it("lists a matched lead's contact as a candidate (never adds it unasked)", async () => {
+    const tag = String(Math.floor(Math.random() * 1e8)).padStart(8, "0");
+    const local = `05${tag}`;
+    // A widget visitor who left only a phone: the number is on the lead,
+    // the contact holds their name.
+    const [owner] = await db
+      .insert(contact)
+      .values({ workspaceId: orgA, name: "Phone-only visitor" })
+      .returning();
+    const [l] = await db
+      .insert(lead)
+      .values({
+        workspaceId: orgA,
+        agentId: agentA,
+        visitorId: `v-${tag}`,
+        phone: local,
+        contactId: owner!.id,
+      })
+      .returning();
+    const listed = await json<{ candidates: Candidate[] }>(
+      call(ownerA, privacy(orgA, "preview"), {
+        lookup: { type: "phone", value: local },
+      }),
+      200,
+    );
+    expect(listed.candidates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "lead", id: l!.id }),
+        expect.objectContaining({
+          kind: "contact",
+          id: owner!.id,
+          matchedBy: "leadContact",
+        }),
+      ]),
+    );
+  });
   it("two concurrent erases with one confirmation commit once and return the same receipt", async () => {
     const s = await seedSubject("concurrent");
     const lookup = { type: "contactId" as const, value: s.contactId };
@@ -2004,6 +2102,13 @@ describe("erase", () => {
         ),
       );
     expect(rows).toHaveLength(1);
+    // The stored row names the object: nothing is queued for deletion.
+    expect(
+      await db
+        .select()
+        .from(storageDeletion)
+        .where(eq(storageDeletion.storagePath, rows[0]!.storagePath)),
+    ).toEqual([]);
   });
 
   it("an upload whose row cannot be stored (conversation erased) deletes its object", async () => {
@@ -2044,6 +2149,13 @@ describe("erase", () => {
     ).rejects.toBeDefined();
     expect(uploaded).toHaveLength(1);
     expect(removed).toEqual(uploaded);
+    // Also durable: the key stays queued (due later) in case that delete
+    // had not reached storage.
+    const pending = await db
+      .select()
+      .from(storageDeletion)
+      .where(eq(storageDeletion.storagePath, uploaded[0]!));
+    expect(pending).toHaveLength(1);
   });
 
   it("a committed erase whose acknowledgement is lost is answered by a retry with the same token", async () => {

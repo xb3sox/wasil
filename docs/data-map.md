@@ -21,7 +21,7 @@ request URLs are logged.
 - A lookup by `contactId` or `conversationId` is exactly that record.
 - A lookup by `email` or `phone` returns **candidates** in the preview: the
   contacts and leads holding it, the conversations whose handoff email it
-  is, and the conversations of matching leads. Export and erase need an
+  is, and the conversations and contacts of matching leads. Export and erase need an
   explicit `select` among them (400 otherwise); a pick outside them is
   refused. Two people sharing a phone or a mailbox therefore stay separate.
 - From the picked records only foreign keys pointing **at** them are
@@ -46,7 +46,7 @@ Every query is filtered by the route's workspace id.
 | `whatsapp_opt_out`                                                              | opt-in / opt-out keyword and time                                              | yes                               | delete (cascade from contact)                                                        |
 | `notification`                                                                  | lead name / phone in title or body                                             | yes (by deep link)                | delete (no FK, explicit)                                                             |
 | `tool_invocation`                                                               | tool input / output from the chat                                              | yes                               | delete (FK is SET NULL, so explicit)                                                 |
-| `unresolved_inquiry`                                                            | the latest asker's question text                                               | yes, when this subject asked last | their occurrence removed (item deleted if it was the only one)                       |
+| `unresolved_inquiry`                                                            | the latest asker's question text                                               | yes, when this subject asked last | their occurrences removed (item deleted if nobody else asked)                        |
 | `message_source`, `whatsapp_send_job`, `conversation_label`, `chatwoot_mapping` | none of their own                                                              | no                                | delete (cascade)                                                                     |
 | `audit_event`                                                                   | ids and counts only                                                            | no                                | **kept**: legal record, append-only by trigger; the erase is recorded as a new event |
 | `tax_invoice`                                                                   | buyer = the workspace, never a visitor                                         | no                                | **kept**: legal record, append-only by trigger                                       |
@@ -69,19 +69,24 @@ tables hold none).
 Erase: hard delete, no anonymised remainder. Requires `confirmation` equal
 to the identifier, the same `select` as the preview, and the preview's
 `confirmToken`: server-signed, bound to the user who previewed, the
-identifier and the exact picked records, unique per preview, valid 15
-minutes. A different pick is refused (409) before anything is deleted; an
-expired or foreign token is refused (400).
+identifier, the exact picked records and the records they own as
+previewed, unique per preview, valid 15 minutes. A different pick, or a
+thread / lead / appointment added to the picked records since the preview,
+is refused (409) before anything is deleted; an expired or foreign token is
+refused (400).
 
 Order: database first, files second, nothing irreversible before the
 commit. ONE transaction locks the picked conversations, then contacts (and
-threads of those contacts, so one created meanwhile is included), collects
+threads of those contacts), collects
 their attachment keys after the locks (a racing upload is either included
 or fails its FK check and removes its own object), queues the keys in
 `storage_deletion`, deletes the rows and records the audit event. After
 commit the queued objects are deleted; whatever storage refuses stays
 queued and the worker retries it with backoff (the erase answer reports
-`filesPending`). A failure before the commit changes nothing. Only keys
+`filesPending`). A failure before the commit changes nothing. Uploads use
+the same queue: the key is queued (due in an hour) before the PUT and
+dequeued in the transaction that stores the attachment row, so an upload
+that dies half-way never leaves an object nothing names. Only keys
 under `workspaces/<workspace id>/` are signed or deleted (a CHECK on
 `message_attachment` enforces that prefix). A deadlock or serialization
 failure is retried (max 3, then 409). One confirmation commits once: a
@@ -123,11 +128,12 @@ Not covered by slice 1:
   (workspace content). Export shows their id on the question; erase returns
   them as `knowledgeSourcesToReview` (also in the audit event) for the owner
   to edit or delete.
-- An unresolved question is an aggregate that records only its latest
-  asker. If this subject asked it but was not the latest asker, or asked it
-  more than once, that occurrence is not identifiable and stays counted.
-  When they were the latest asker, their wording is replaced by the shared
-  normalized form (which is the same text, lower-cased).
+- An unresolved question is an aggregate keyed by the normalized question.
+  Erase finds the ones this person asked (their visitor messages, or their
+  thread as latest asker): with no other asker the item is deleted;
+  otherwise their occurrences come off the count and the sample / link move
+  to the latest other asker's message. The normalized key is then other
+  visitors' identical text.
 - Backups: erased rows persist until the backup rotation drops them.
 
 ## 2. Workspace export and erase (account closure): _pending_

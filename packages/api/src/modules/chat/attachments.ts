@@ -6,7 +6,9 @@ import { and, asc, eq, sql } from "@workspace/db";
 import {
   aiCostEvent,
   chatwootMapping,
+  dbClockUtc,
   messageAttachment,
+  storageDeletion,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
@@ -604,6 +606,16 @@ export async function uploadConversationAttachment(
   const attachmentId = generateId();
   const storagePath = `workspaces/${input.workspaceId}/conversations/${input.conversationId}/attachments/${attachmentId}.${validated.ext}`;
 
+  // Durable before the PUT: the key is queued for deletion an hour from now
+  // and the queue row goes in the same transaction that stores the
+  // attachment row. If this request dies anywhere in between (a crash, a
+  // PUT that completes after we gave up), the worker removes the object.
+  await db.insert(storageDeletion).values({
+    workspaceId: input.workspaceId,
+    storagePath,
+    nextAttemptAt: sql`${dbClockUtc()} + interval '1 hour'`,
+  });
+
   const uploadFn = deps.uploadToStorage ?? defaultUploadAttachmentToStorage;
   try {
     await uploadFn(storagePath, validated.mimeType, input.buffer);
@@ -647,6 +659,10 @@ export async function uploadConversationAttachment(
       // Held until this transaction ends (commit or abort): the cleanup
       // below waits on it before deciding the row is absent.
       await lockAttachment(tx, attachmentId);
+      // The row now names the object: it is no longer pending deletion.
+      await tx
+        .delete(storageDeletion)
+        .where(eq(storageDeletion.storagePath, storagePath));
       const [saved] = await tx
         .insert(messageAttachment)
         .values({
