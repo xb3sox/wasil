@@ -5,8 +5,8 @@ import { useCallback, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
+import { useThemeModeShortcut } from "@workspace/ui-web/hooks/use-theme-mode-shortcut";
 import { Icons } from "@workspace/ui-web/icons";
-import { useThemeModeShortcut } from "@workspace/ui-web/theme";
 
 import { appConfig } from "~/config/app";
 import { useThemeConfig } from "~/lib/providers/theme";
@@ -65,7 +65,14 @@ const ThemeControls = () => {
   );
 
   if (!Panel) {
-    return <Trigger onClick={() => void openPanel()} />;
+    // Same popup semantics as the panel's trigger, before the panel loads.
+    return (
+      <Trigger
+        aria-haspopup="dialog"
+        aria-expanded={false}
+        onClick={() => void openPanel()}
+      />
+    );
   }
 
   return <Panel open={open} onOpenChange={setOpen} render={<Trigger />} />;

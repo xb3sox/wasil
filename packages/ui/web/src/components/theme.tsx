@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { memo, useCallback } from "react";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ThemeFont, ThemeMode, ThemeRadius, cn } from "@workspace/ui";
@@ -10,7 +10,6 @@ import { Button } from "#components/button";
 import { Icons } from "#components/icons";
 import { Label } from "#components/label";
 import { Slider } from "#components/slider";
-import { useThemeKeyboardShortcut } from "#hooks/use-theme-keyboard-shortcut";
 
 import type { ThemeConfig } from "@workspace/ui";
 
@@ -20,31 +19,9 @@ interface ThemeCustomizerProps {
   readonly onChange: (config: ThemeConfig) => void;
 }
 
-const getResolvedThemeMode = (mode: ThemeMode) => {
-  if (mode === ThemeMode.SYSTEM) {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? ThemeMode.DARK
-      : ThemeMode.LIGHT;
-  }
-
-  return mode;
-};
-
-export const useThemeModeShortcut = (
-  config: ThemeConfig,
-  onChange: (config: ThemeConfig) => void,
-) => {
-  const toggleMode = useCallback(() => {
-    const resolvedMode = getResolvedThemeMode(config.mode);
-
-    onChange({
-      ...config,
-      mode: resolvedMode === ThemeMode.DARK ? ThemeMode.LIGHT : ThemeMode.DARK,
-    });
-  }, [config, onChange]);
-
-  useThemeKeyboardShortcut(toggleMode);
-};
+// Kept here for existing imports; lives in a hook file so it can be used
+// without pulling the customizer (sliders) into a bundle.
+export { useThemeModeShortcut } from "#hooks/use-theme-mode-shortcut";
 
 const MODE_ICONS = {
   [ThemeMode.LIGHT]: Icons.Sun,
