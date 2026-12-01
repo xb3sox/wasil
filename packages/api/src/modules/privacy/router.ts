@@ -3,6 +3,7 @@ import * as z from "zod";
 
 import { MemberRole } from "@workspace/auth";
 import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
 
 import {
@@ -69,6 +70,32 @@ const adminOf = <P extends string>(
     role: MemberRole.ADMIN,
   })(c, next);
 
+/** The Postgres error code (SQLSTATE) behind a wrapped query error. */
+function sqlStateOf(error: unknown): string | undefined {
+  for (let e: unknown = error; e instanceof Error; e = e.cause) {
+    if ("code" in e && typeof e.code === "string") return e.code;
+  }
+  return undefined;
+}
+
+/**
+ * A failed query's error carries its bound parameters (the email or phone
+ * typed): it never reaches the shared error handler, logs or monitoring.
+ * Only the SQLSTATE is logged.
+ */
+async function withoutQueryDetails<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof HttpException) throw error;
+    logger.error({ sqlState: sqlStateOf(error) }, "privacy.subject_failed");
+    throw new HttpException(HttpStatusCode.INTERNAL_SERVER_ERROR, {
+      code: "privacy.subject_failed",
+      message: "Could not read this person's data; try again",
+    });
+  }
+}
+
 function actorOf(c: Context<{ Variables: { user: User } }>): PrivacyActor {
   return {
     workspaceId: c.req.param("id") ?? "",
@@ -89,7 +116,11 @@ export const privacyRouter = new Hono<{ Variables: { user: User } }>()
     async (c) => {
       const { lookup, select } = c.req.valid("json");
       c.header("cache-control", "no-store");
-      return c.json(await previewSubject(actorOf(c), lookup, select));
+      return c.json(
+        await withoutQueryDetails(() =>
+          previewSubject(actorOf(c), lookup, select),
+        ),
+      );
     },
   )
   .post(
@@ -98,10 +129,9 @@ export const privacyRouter = new Hono<{ Variables: { user: User } }>()
     validate("json", exportBodySchema),
     async (c) => {
       const { lookup, select, continueFrom } = c.req.valid("json");
-      const result = await exportSubject(actorOf(c), lookup, {
-        select,
-        continueFrom,
-      });
+      const result = await withoutQueryDetails(() =>
+        exportSubject(actorOf(c), lookup, { select, continueFrom }),
+      );
       if (!result) {
         throw new HttpException(HttpStatusCode.NOT_FOUND, {
           code: "privacy.subject_not_found",

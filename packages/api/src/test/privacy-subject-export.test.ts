@@ -27,6 +27,7 @@ import {
   whatsappOptOut,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { logger } from "@workspace/shared/logger";
 
 import { appRouter } from "../index";
 import {
@@ -781,6 +782,41 @@ describe("export", () => {
   });
 });
 
+describe("query failures", () => {
+  it("never echo the typed identifier to the caller or the logs", async () => {
+    const email = `secret-${RUN_ID}@example.com`;
+    const errorLog = vi.spyOn(logger, "error");
+    // A query error message carries its bound parameters.
+    const transaction = vi
+      .spyOn(db, "transaction")
+      .mockRejectedValueOnce(
+        new Error(`Failed query: select 1 params: ${email}`),
+      );
+    try {
+      const res = await call(ownerA, privacy(orgA, "preview"), {
+        lookup: { type: "email", value: email },
+      });
+      const text = await res.text();
+      expect(res.status).toBe(500);
+      expect(text).not.toContain(email);
+      expect(transaction).toHaveBeenCalled();
+      const logged = errorLog.mock.calls
+        .flat()
+        .map((arg) =>
+          arg instanceof Error
+            ? `${arg.message} ${String(arg.cause)}`
+            : JSON.stringify(arg),
+        )
+        .join(" | ");
+      expect(logged).toContain("privacy.subject_failed");
+      expect(logged).not.toContain(email);
+    } finally {
+      transaction.mockRestore();
+      errorLog.mockRestore();
+    }
+  });
+});
+
 describe("one person, never a second one", () => {
   it("two people sharing a phone stay separate: by id exactly that record, by phone a pick", async () => {
     const tag = String(Math.floor(Math.random() * 1e8)).padStart(8, "0");
@@ -971,6 +1007,15 @@ describe("export cursor", () => {
     const s = await seedSubject("cursor-changed");
     const actorA = { workspaceId: orgA, userId: ownerA.id };
     const { lookup, cursor } = await firstPage(s);
+    // A column the export leaves out (a delivery receipt's provider id)
+    // does not invalidate it.
+    await db
+      .update(message)
+      .set({ providerMessageId: `wamid-${crypto.randomUUID()}` })
+      .where(eq(message.conversationId, s.conversationIds[0]!));
+    await expect(
+      exportSubject(actorA, lookup, { budgetBytes: 300, continueFrom: cursor }),
+    ).resolves.toMatchObject({ counts: FULL_COUNTS });
     // A new message in an existing conversation (scope ids unchanged).
     const late = await seedMessage(s.conversationIds[0]!, "late message");
     await expect(

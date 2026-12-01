@@ -768,10 +768,16 @@ interface SectionSpec {
   anchorRequired: boolean;
 }
 
+/** A section's exported columns of one row, as one JSON value. */
+function projection(spec: SectionSpec): SQL {
+  return sql`json_build_array(${sql.join(Object.values(spec.columns), sql`, `)})`;
+}
+
 /**
- * Count + content hash of every section's full row set: a continuation page
- * whose sections gained, lost or changed any row is refused.
+ * Count + content hash of every section's exported rows: a continuation
+ * page whose sections gained, lost or changed any exported row is refused.
  */
+
 async function sectionsFingerprint(
   tx: Executor,
   specs: SectionSpec[],
@@ -781,8 +787,9 @@ async function sectionsFingerprint(
     const [row] = await tx
       .select({
         n: sql<string>`count(*)::text`,
-        // Row content, not just ids: an edit to a delivered row also counts.
-        h: sql<string>`coalesce(sum(hashtext(row_to_json(${spec.table})::text)::bigint), 0)::text`,
+        // Exported content, not just ids: an edit to a delivered field also
+        // counts; a column the export leaves out does not.
+        h: sql<string>`coalesce(md5(string_agg(md5(${projection(spec)}::text), ',' order by ${spec.id})), '')`,
       })
       .from(spec.table)
       .where(spec.where);
@@ -1241,7 +1248,7 @@ export async function exportSubject(
         const sizes = await tx
           .select({
             id: sql<string>`${spec.id}`,
-            bytes: sql<number>`octet_length(row_to_json(${spec.table})::text)`,
+            bytes: sql<number>`octet_length(${projection(spec)}::text)`,
           })
           .from(spec.table)
           .where(and(spec.where, anchor ? spec.after(anchor) : undefined))
