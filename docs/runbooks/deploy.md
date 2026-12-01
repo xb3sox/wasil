@@ -115,7 +115,7 @@ docker run --rm --env-file /etc/wasil/staging.env -w /app/packages/db \
 
 The env file path is an example; use the host's secret mechanism.
 
-**Database roles:** migration `0016` runs `CREATE EXTENSION IF NOT EXISTS vector`, and `vector` is not a trusted extension, so on a fresh managed database where the app role is not a superuser, an administrator creates it once first (`CREATE EXTENSION IF NOT EXISTS vector;` in the app database). The migrating role must own the schema objects it alters (in practice: the app role, which created them). CI and the local dry run migrate as a superuser, so they do not prove this on a real host. The `CI / Publish db` workflow is the alternative from a checkout (`go-live.md` [Migrations](go-live.md#migrations)).
+**Database roles:** migration `0016` runs `CREATE EXTENSION IF NOT EXISTS vector`, and `vector` is not a trusted extension, so on a fresh managed database where the app role is not a superuser, an administrator creates it once first (`CREATE EXTENSION IF NOT EXISTS vector;` in the app database). The migrating role must own the schema objects it alters (in practice: the app role, which created them). CI and the local dry run migrate as a superuser, so they do not prove this on a real host. Do **not** use the `CI / Publish db` workflow here: it always migrates the `Production` environment's `DATABASE_URL`. It is for production only (`go-live.md` [Migrations](go-live.md#migrations)); staging migrates with the command above against the staging database.
 
 ### 3. Start web and worker
 
