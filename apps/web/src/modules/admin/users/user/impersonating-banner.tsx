@@ -10,7 +10,6 @@ import { Spinner } from "@workspace/ui-web/spinner";
 
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
-import { admin } from "~/modules/admin/lib/api";
 
 export const ImpersonatingBanner = () => {
   const { t } = useTranslation("common");
@@ -20,8 +19,11 @@ export const ImpersonatingBanner = () => {
   const userId = session.data?.user.id;
   const isImpersonating = !!session.data?.session.impersonatedBy;
 
+  // Calls the auth client directly: importing the admin API module here would
+  // put its schemas in every page's first-load JS (this sits in the root layout).
   const stop = useMutation({
-    ...admin.mutations.users.stopImpersonating,
+    mutationKey: ["admin", "users", "impersonate", "stop"],
+    mutationFn: () => authClient.admin.stopImpersonating(),
     onSuccess: async () => {
       await session.refetch();
       router.replace(
