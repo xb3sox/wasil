@@ -75,7 +75,11 @@ import {
   parseFlowParams,
   websiteReadingState,
 } from "../lib/create-flow";
-import { buildEmbedSnippet, isDomainAllowed, siteDomain } from "../lib/deploy";
+import {
+  buildEmbedSnippet,
+  isSiteDomainAllowed,
+  siteDomain,
+} from "../lib/deploy";
 import {
   addAgentDomain,
   agentDomainsKey,
@@ -1614,6 +1618,8 @@ function AllowSiteDomain({
   const queryClient = useQueryClient();
   const { activeMember } = useActiveOrganization();
   const [error, setError] = useState<DomainErrorKey | null>(null);
+  // Saved by this page: shown as allowed even if reloading the list fails.
+  const [saved, setSaved] = useState<string | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const queryKey = agentDomainsKey(orgId, agentId);
   const canEdit = authClient.organization.checkRolePermission({
@@ -1639,6 +1645,7 @@ function AllowSiteDomain({
     },
     onSuccess: async () => {
       setError(null);
+      setSaved(domain);
       await queryClient.invalidateQueries({ queryKey });
       // The pressed button is gone now: keep keyboard focus on the result.
       resultRef.current?.focus();
@@ -1648,12 +1655,11 @@ function AllowSiteDomain({
     },
   });
 
-  const allowed =
-    !!query.data &&
-    isDomainAllowed(
-      query.data.domains.map((entry) => entry.domain),
-      domain,
-    );
+  const allowed = isSiteDomainAllowed({
+    domain,
+    saved,
+    allowed: query.data?.domains.map((entry) => entry.domain),
+  });
 
   return (
     <Alert data-testid="allow-site-domain">

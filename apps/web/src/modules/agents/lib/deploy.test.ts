@@ -4,6 +4,7 @@ import {
   buildEmbedSnippet,
   buildHostedChatUrl,
   isDomainAllowed,
+  isSiteDomainAllowed,
   isValidDomain,
   normalizeDomainInput,
   siteDomain,
@@ -82,5 +83,21 @@ describe("deploy helpers", () => {
     expect(isDomainAllowed(["acme.example"], "www.acme.example")).toBe(false);
     expect(isDomainAllowed(["evilacme.example"], "acme.example")).toBe(false);
     expect(isDomainAllowed([], "acme.example")).toBe(false);
+  });
+
+  it("counts a saved host as allowed even if the list could not reload", () => {
+    const domain = "acme.example";
+    expect(
+      isSiteDomainAllowed({ domain, saved: domain, allowed: undefined }),
+    ).toBe(true);
+    expect(
+      isSiteDomainAllowed({ domain, saved: null, allowed: undefined }),
+    ).toBe(false);
+    expect(
+      isSiteDomainAllowed({ domain, saved: null, allowed: [domain] }),
+    ).toBe(true);
+    expect(
+      isSiteDomainAllowed({ domain, saved: "other.example", allowed: [] }),
+    ).toBe(false);
   });
 });

@@ -55,6 +55,22 @@ export function isDomainAllowed(
 }
 
 /**
+ * The go-live step's "allowed" state: the host this page just saved counts
+ * even when reloading the list failed; otherwise the list decides.
+ */
+export function isSiteDomainAllowed({
+  domain,
+  saved,
+  allowed,
+}: {
+  domain: string;
+  saved: string | null;
+  allowed: readonly string[] | undefined;
+}): boolean {
+  return saved === domain || (!!allowed && isDomainAllowed(allowed, domain));
+}
+
+/**
  * The tag widget.js reads: `data-agent-id` on its own script element.
  * `defer` (not `async`) because the widget appends to document.body on load.
  */
