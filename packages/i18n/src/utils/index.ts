@@ -44,18 +44,19 @@ export const isLocaleSupported = (
 
 export const loadLocaleResources = async (
   locale: string,
+  namespaces: readonly (typeof config.namespaces)[number][] = config.namespaces,
 ): Promise<Resource> => {
   const language = isLocaleSupported(locale) ? locale : config.defaultLocale;
 
-  const namespaces = await Promise.all(
-    config.namespaces.map(async (namespace) => {
+  const loaded = await Promise.all(
+    namespaces.map(async (namespace) => {
       const data = await loadTranslation(language, namespace);
       return [namespace, data] as const;
     }),
   );
 
   return {
-    [language]: Object.fromEntries(namespaces),
+    [language]: Object.fromEntries(loaded),
   };
 };
 

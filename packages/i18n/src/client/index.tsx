@@ -4,8 +4,9 @@ import dayjs from "dayjs";
 import * as i18next from "i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import resourcesToBackend from "i18next-resources-to-backend";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
+  I18nContext,
   I18nextProvider,
   initReactI18next,
   useTranslation as useTranslationBase,
@@ -254,6 +255,34 @@ export const I18nProvider = ({
   }
 
   return <I18nextProvider i18n={i18nClient}>{children}</I18nextProvider>;
+};
+
+/**
+ * Adds a route segment's namespaces to the provider's instance before its
+ * children render, so the root layout only ships the namespaces every page
+ * needs and each segment ships its own. Idempotent: bundles already in the
+ * store (e.g. after client-side navigation) are left untouched.
+ */
+export const I18nNamespaces = ({
+  children,
+  resources,
+}: {
+  children: React.ReactNode;
+  resources: Resource;
+}) => {
+  // The context, not useTranslation(): that would request every default
+  // namespace and lazy-load the ones this page deliberately left out.
+  const { i18n } = useContext(I18nContext);
+
+  for (const [language, namespaces] of Object.entries(resources)) {
+    for (const [namespace, data] of Object.entries(namespaces)) {
+      if (!i18n.hasResourceBundle(language, namespace)) {
+        i18n.addResourceBundle(language, namespace, data, true, false);
+      }
+    }
+  }
+
+  return children;
 };
 
 export type { ParseKeys as TranslationKey } from "i18next";
