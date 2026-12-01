@@ -2,7 +2,7 @@
 
 **Issue:** #142 · **Epic:** #25 Launch · **Last reviewed:** 2026-12-01
 
-Public launch happens only when every row in the gate table is **pass** with an evidence link. Nothing has been deployed yet and there is no staging environment: hosting, region and domain are an owner decision (#135), and the staging stack and deploy pipeline are #134. The drills below are written down but **have not been executed**.
+Public launch happens only when every row in the gate table is **pass** with an evidence link. Nothing has been deployed yet and there is no staging environment: hosting, region and domain are an owner decision (#135), and the deploy pipeline is #134: the web and worker images and the deploy steps are in [`deploy.md`](deploy.md), not yet run on a host. The drills below are written down but **have not been executed**.
 
 For launch purposes this runbook supersedes the Qdrant parts of `docs/BACKUP_AND_RESTORE.md` and `docs/DEPLOYMENT.md`: vectors live in Postgres with pgvector, so there is no Qdrant snapshot to back up. Chatwoot remains an optional integration.
 
@@ -46,7 +46,7 @@ For launch purposes this runbook supersedes the Qdrant parts of `docs/BACKUP_AND
 | G20 | Launch journey green                  | Eng   | The launch journey E2E (#133, `apps/web/e2e`) is green on the release commit in CI, and one manual run of the same journey passes on staging                                                                                                                           | blocked-on-staging |          |
 | G21 | Rollback plan rehearsed               | Eng   | One rollback to the previous image done on staging and timed ([plan](#rollback-plan))                                                                                                                                                                                  | blocked-on-owner   |          |
 
-G2 and G21 wait on a host (#135) as well as repo work in #134 (web Dockerfile, deploy runbook). G14 and G22 wait on Moyasar live keys (#72); G15 needs staging and a Moyasar test account.
+G2 and G21 wait on a host (#135); the images and the deploy runbook ([`deploy.md`](deploy.md), #134) exist but have not been run on one. G14 and G22 wait on Moyasar live keys (#72); G15 needs staging and a Moyasar test account.
 
 ## Recipes
 
@@ -218,7 +218,7 @@ gh issue list -R xb3sox/wasil --state open --label security --label severity:P1
 
 ### Rollback plan
 
-Blocked until the host (#135) and the deploy pipeline (#134) exist; there is no web Dockerfile yet, and `CI / Publish / Web` still targets Vercel while ADR-011 chooses a Docker host. The plan to rehearse once they exist:
+Blocked until the host (#135) exists. The images and deploy steps are in [`deploy.md`](deploy.md) (#134); `CI / Publish / Web` still targets Vercel and is not the deploy path under ADR-011. The plan to rehearse once the host exists:
 
 1. **Keep the previous release deployable:** tag every image with the commit SHA; keep at least the last 3.
 2. **Code rollback:** redeploy the previous web and worker images together. When the release's migrations were checked as compatible with the previous image (see [Migrations](#migrations)), the database is **not** rolled back.
@@ -231,7 +231,7 @@ Blocked until the host (#135) and the deploy pipeline (#134) exist; there is no 
 - No database-aware readiness endpoint; `/api/health` is liveness only.
 - Worker errors are logged only; they do not reach PostHog.
 - Sentry is not wired; PostHog is the only error tracker.
-- No web Dockerfile and no `docs/runbooks/deploy.md` yet (#134).
+- No image registry and no automated deploy to a host yet: the images build in CI only (`CI / Docker images`), and [`deploy.md`](deploy.md) is a manual procedure (#134, #135).
 - `docs/BACKUP_AND_RESTORE.md` and `docs/DEPLOYMENT.md` still describe Qdrant.
 - `db:status` exits 0 even with pending migrations, so it cannot gate a deploy script by itself.
 - No severity or `security` labels yet (proposal in [Security findings process](#security-findings-process)).
