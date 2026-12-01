@@ -55,19 +55,25 @@ export function isDomainAllowed(
 }
 
 /**
- * The go-live step's "allowed" state: the host this page just saved counts
- * even when reloading the list failed; otherwise the list decides.
+ * The go-live step's "allowed" state. The host this page saved counts until a
+ * list loaded after the save says otherwise (so a failed reload still shows
+ * it, and a teammate removing it later shows the button again).
  */
 export function isSiteDomainAllowed({
   domain,
   saved,
   allowed,
+  allowedAt,
 }: {
   domain: string;
-  saved: string | null;
+  /** The host this page saved and when (ms). */
+  saved: { domain: string; at: number } | null;
   allowed: readonly string[] | undefined;
+  /** When `allowed` was loaded (ms; 0 when never). */
+  allowedAt: number;
 }): boolean {
-  return saved === domain || (!!allowed && isDomainAllowed(allowed, domain));
+  if (saved?.domain === domain && allowedAt < saved.at) return true;
+  return !!allowed && isDomainAllowed(allowed, domain);
 }
 
 /**

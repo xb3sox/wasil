@@ -85,19 +85,35 @@ describe("deploy helpers", () => {
     expect(isDomainAllowed([], "acme.example")).toBe(false);
   });
 
-  it("counts a saved host as allowed even if the list could not reload", () => {
+  it("counts a saved host until a list loaded after the save says otherwise", () => {
     const domain = "acme.example";
+    const saved = { domain, at: 2_000 };
+    // Saved, and reloading the list failed: still allowed.
     expect(
-      isSiteDomainAllowed({ domain, saved: domain, allowed: undefined }),
+      isSiteDomainAllowed({ domain, saved, allowed: [], allowedAt: 1_000 }),
     ).toBe(true);
     expect(
-      isSiteDomainAllowed({ domain, saved: null, allowed: undefined }),
+      isSiteDomainAllowed({ domain, saved, allowed: undefined, allowedAt: 0 }),
+    ).toBe(true);
+    // A later list without it (a teammate removed it): not allowed.
+    expect(
+      isSiteDomainAllowed({ domain, saved, allowed: [], allowedAt: 3_000 }),
     ).toBe(false);
     expect(
-      isSiteDomainAllowed({ domain, saved: null, allowed: [domain] }),
+      isSiteDomainAllowed({
+        domain,
+        saved,
+        allowed: [domain],
+        allowedAt: 3_000,
+      }),
     ).toBe(true);
     expect(
-      isSiteDomainAllowed({ domain, saved: "other.example", allowed: [] }),
+      isSiteDomainAllowed({
+        domain,
+        saved: null,
+        allowed: undefined,
+        allowedAt: 0,
+      }),
     ).toBe(false);
   });
 });

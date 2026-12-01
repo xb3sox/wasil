@@ -1618,8 +1618,10 @@ function AllowSiteDomain({
   const queryClient = useQueryClient();
   const { activeMember } = useActiveOrganization();
   const [error, setError] = useState<DomainErrorKey | null>(null);
-  // Saved by this page: shown as allowed even if reloading the list fails.
-  const [saved, setSaved] = useState<string | null>(null);
+  // Saved by this page: shown as allowed until a newer list says otherwise.
+  const [saved, setSaved] = useState<{ domain: string; at: number } | null>(
+    null,
+  );
   const resultRef = useRef<HTMLDivElement>(null);
   const queryKey = agentDomainsKey(orgId, agentId);
   const canEdit = authClient.organization.checkRolePermission({
@@ -1645,7 +1647,7 @@ function AllowSiteDomain({
     },
     onSuccess: async () => {
       setError(null);
-      setSaved(domain);
+      setSaved({ domain, at: Date.now() });
       await queryClient.invalidateQueries({ queryKey });
       // The pressed button is gone now: keep keyboard focus on the result.
       resultRef.current?.focus();
@@ -1659,6 +1661,7 @@ function AllowSiteDomain({
     domain,
     saved,
     allowed: query.data?.domains.map((entry) => entry.domain),
+    allowedAt: query.dataUpdatedAt,
   });
 
   return (
