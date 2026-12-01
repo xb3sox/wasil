@@ -1,5 +1,4 @@
 import {
-  Alexandria,
   IBM_Plex_Mono,
   IBM_Plex_Sans_Arabic,
   Inter,
@@ -38,23 +37,13 @@ const mono = IBM_Plex_Mono({
   preload: false,
 });
 
-// Display faces for headings (#60 brand options, #271 mockups). Only the face
-// the active brand's --font-heading uses is ever downloaded: brand A uses
-// Alexandria, brand B (`<html data-brand="b">`) uses Readex Pro.
-// `optional`, not `swap`: a late swap re-wraps the large hero heading and
-// shifts the page (CLS 0.18 on a throttled phone). If the face is not there
-// within the block period, the heading stays in Plex/Inter for that view.
-const displayA = Alexandria({
+// Display face for headings (brand, #60): Readex Pro. `optional`, not
+// `swap`: a late swap re-wraps the large hero heading and shifts the page
+// (CLS 0.18 on a throttled phone). If the face is not there within the block
+// period, the heading stays in Plex/Inter for that view.
+const display = Readex_Pro({
   subsets: ["arabic", "latin"],
-  variable: "--font-display-a",
-  display: "optional",
-  adjustFontFallback: false,
-  preload: false,
-});
-
-const displayB = Readex_Pro({
-  subsets: ["arabic", "latin"],
-  variable: "--font-display-b",
+  variable: "--font-display",
   display: "optional",
   adjustFontFallback: false,
   preload: false,
@@ -74,8 +63,7 @@ export const BaseLayout = ({ children, locale }: BaseLayoutProps) => {
         arabic.variable,
         inter.variable,
         mono.variable,
-        displayA.variable,
-        displayB.variable,
+        display.variable,
       )}
       data-scroll-behavior="smooth"
       data-theme={appConfig.theme.color}

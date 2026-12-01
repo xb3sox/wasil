@@ -1,13 +1,13 @@
 @import "tailwindcss";
 @import "./themes/variables.css";
-@import "./themes/brand-options.css";
+@import "./themes/brand.css";
 
 @custom-variant light (&:is(.light, .light *));
 @custom-variant dark (&:is(.dark, .dark *));
 
 :root {
-  /* Radius base: sm 8 / md 10 / lg 12 / xl 16 / 2xl 20 px. */
-  --radius: 0.75rem;
+  /* Radius base 8 px: sm 4 / md 6 / lg 8 / xl 12 / 2xl 16 px. */
+  --radius: 0.5rem;
 
   /* Motion: micro (hover, press), enter (popover, dialog), sheet (drawers).
      One easing; animate opacity and transform only. */
@@ -73,7 +73,7 @@
 
   --ease-wasil: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  /* Display face for headings (brand option; see themes/brand-options.css). */
+  /* Display face for headings (Readex Pro; see themes/brand.css). */
   --font-heading: var(--heading-face);
 
   /* Micro type for metadata and eyebrows; never text-[10px]/[11px]. */

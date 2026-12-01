@@ -9,7 +9,7 @@ import { Container, TwoTone } from "./primitives";
 
 /**
  * Handoff into the inbox (#271, section 5), in the night band: a constant
- * ink-navy surface in both themes (`.night` in brand-options.css). The
+ * ink-navy surface in both themes (`.night` in themes/brand.css). The
  * customer asks for a person in the website chat, the conversation arrives in
  * the team's inbox as waiting, a teammate takes over and replies. CSS
  * timeline started when the band scrolls into view; the final state is the
