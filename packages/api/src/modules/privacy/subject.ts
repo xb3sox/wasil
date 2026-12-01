@@ -199,7 +199,8 @@ export interface SubjectCandidate {
     | "phone"
     | "handoffEmail"
     | "leadConversation"
-    | "leadContact";
+    | "leadContact"
+    | "conversationContact";
   channel: string | null;
   createdAt: Date;
 }
@@ -233,6 +234,7 @@ export async function findCandidates(
         id: conversation.id,
         channel: conversation.channel,
         createdAt: conversation.createdAt,
+        contactId: conversation.contactId,
       })
       .from(conversation)
       .where(
@@ -241,11 +243,31 @@ export async function findCandidates(
           eq(conversation.id, value),
         ),
       );
-    return rows.map((row) => ({
-      kind: "conversation",
-      matchedBy: "id",
-      ...row,
-    }));
+    const [thread] = rows;
+    if (!thread) return [];
+    const { contactId: ownerId, ...threadRow } = thread;
+    // The thread's contact (and so the visitor's other threads) is offered,
+    // never added unasked: the default pick is this thread only.
+    const owners = ownerId
+      ? await exec
+          .select({
+            id: contact.id,
+            channel: contact.channel,
+            createdAt: contact.createdAt,
+          })
+          .from(contact)
+          .where(
+            and(eq(contact.workspaceId, workspaceId), eq(contact.id, ownerId)),
+          )
+      : [];
+    return [
+      { kind: "conversation", matchedBy: "id", ...threadRow },
+      ...owners.map((row) => ({
+        kind: "contact" as const,
+        matchedBy: "conversationContact" as const,
+        ...row,
+      })),
+    ];
   }
 
   const isEmail = lookup.type === "email";
@@ -392,14 +414,20 @@ export async function resolveSelection(
   const candidates = await findCandidates(exec, workspaceId, lookup);
   const of = (kind: SubjectCandidate["kind"]) =>
     candidates.filter((row) => row.kind === kind).map((row) => row.id);
-  const all: SubjectSelection = {
-    contactIds: of("contact"),
-    conversationIds: of("conversation"),
-    leadIds: of("lead"),
-  };
   if (!picked) {
     if (ID_LOOKUPS.has(lookup.type) || candidates.length === 0) {
-      return { candidates, selection: all };
+      // By id: exactly that record (related ones are only offered).
+      const exact = candidates.filter((row) => row.matchedBy === "id");
+      const pick = (kind: SubjectCandidate["kind"]) =>
+        exact.filter((row) => row.kind === kind).map((row) => row.id);
+      return {
+        candidates,
+        selection: {
+          contactIds: pick("contact"),
+          conversationIds: pick("conversation"),
+          leadIds: pick("lead"),
+        },
+      };
     }
     throw selectionError(
       "privacy.selection_required",
@@ -1523,6 +1551,60 @@ export interface SubjectEraseResult {
   replayed?: boolean;
 }
 
+/**
+ * Locks (FOR UPDATE) the records an erase may pick: the looked-up record, or
+ * the picked ones; conversations, then contacts, then leads.
+ */
+async function lockPickable(
+  tx: AuditTx,
+  workspaceId: string,
+  lookup: SubjectLookup,
+  picked: SubjectSelection | undefined,
+): Promise<void> {
+  const value = lookup.value.trim();
+  const conversationIds = [
+    ...(picked?.conversationIds ?? []),
+    ...(lookup.type === "conversationId" ? [value] : []),
+  ];
+  const contactIds = [
+    ...(picked?.contactIds ?? []),
+    ...(lookup.type === "contactId" ? [value] : []),
+  ];
+  if (conversationIds.length > 0) {
+    await tx
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(
+        and(
+          eq(conversation.workspaceId, workspaceId),
+          anyOf(conversation.id, conversationIds),
+        ),
+      )
+      .for("update");
+  }
+  if (contactIds.length > 0) {
+    await tx
+      .select({ id: contact.id })
+      .from(contact)
+      .where(
+        and(
+          eq(contact.workspaceId, workspaceId),
+          anyOf(contact.id, contactIds),
+        ),
+      )
+      .for("update");
+  }
+  if (picked && picked.leadIds.length > 0) {
+    await tx
+      .select({ id: lead.id })
+      .from(lead)
+      .where(
+        and(eq(lead.workspaceId, workspaceId), anyOf(lead.id, picked.leadIds)),
+      )
+      .for("update");
+  }
+}
+
 /** Postgres deadlock / serialization failure: the transaction can be retried. */
 function isRetryableTxError(error: unknown): boolean {
   for (let e: unknown = error; e instanceof Error; e = e.cause) {
@@ -1583,6 +1665,10 @@ export async function eraseSubject(
           const done = await previousErase(tx, workspaceId, confirmed.key);
           if (done) return { result: { ...done, replayed: true }, queued: [] };
         }
+        // Lock what may be picked before reading the matches: an identifier
+        // edited concurrently is then either already visible to the match
+        // (and refused) or blocked until this erase commits.
+        await lockPickable(tx, workspaceId, lookup, deps.select);
         const { selection } = await resolveSelection(
           tx,
           workspaceId,
@@ -1741,14 +1827,15 @@ const normalizedQuestionOf = (content: SQL | Column) =>
   sql`left(regexp_replace(lower(regexp_replace(${content}, '^\\s+|\\s+$', '', 'g')), '\\s+', ' ', 'g'), 500)`;
 
 /**
- * Unresolved questions are aggregates over every visitor of an agent who
- * asked the same (normalized) question. For each one this person asked
- * (one of their visitor messages, or their thread is the latest asker),
- * locked against concurrent upserts: if nobody outside their conversations
- * asked it, the item is deleted; otherwise their occurrences are taken off
- * the count and, when they were the latest asker, the sample and link move
- * to the latest other asker's message. Returns the Q&A sources staff wrote
- * from deleted / adjusted items (kept, reported for review).
+ * Unresolved questions are aggregates over every visitor of an agent who got
+ * no answer to the same (normalized) question; only the latest asker's
+ * thread and wording are recorded. Where this person's thread is that
+ * latest asker (locked against concurrent upserts): if no visitor outside
+ * their conversations ever asked it, the item is deleted; otherwise one
+ * occurrence comes off the count and the sample and link move to the
+ * latest other asker's message. Earlier occurrences of theirs are not
+ * recorded anywhere and stay counted. Returns the Q&A sources staff wrote
+ * from these items (kept, reported for review).
  */
 async function eraseInquiryOccurrences(
   tx: AuditTx,
@@ -1757,33 +1844,20 @@ async function eraseInquiryOccurrences(
 ): Promise<string[]> {
   if (conversationIds.length === 0) return [];
   const mine = sql.param(conversationIds);
-  const rows = (await tx.execute(sql`
-    WITH asked AS (
-      SELECT c.agent_id, ${normalizedQuestionOf(sql`m.content`)} AS q, count(*)::int AS n
-      FROM message m JOIN conversation c ON c.id = m.conversation_id
-      WHERE c.workspace_id = ${workspaceId}
-        AND c.id = any(${mine}::text[])
-        AND m.sender_type = 'visitor'
-      GROUP BY 1, 2
+  const rows = await tx
+    .select({
+      id: unresolvedInquiry.id,
+      resolvedSourceId: unresolvedInquiry.resolvedSourceId,
+    })
+    .from(unresolvedInquiry)
+    .where(
+      and(
+        eq(unresolvedInquiry.workspaceId, workspaceId),
+        anyOf(unresolvedInquiry.lastConversationId, conversationIds),
+      ),
     )
-    SELECT ui.id, ui.occurrence_count AS "occurrenceCount",
-           ui.resolved_source_id AS "resolvedSourceId",
-           (ui.last_conversation_id = any(${mine}::text[])) AS "wasLatest",
-           coalesce(asked.n, 1) AS "mine"
-    FROM unresolved_inquiry ui
-    LEFT JOIN asked
-      ON asked.agent_id = ui.agent_id AND asked.q = ui.normalized_question
-    WHERE ui.workspace_id = ${workspaceId}
-      AND (asked.q IS NOT NULL OR ui.last_conversation_id = any(${mine}::text[]))
-    ORDER BY ui.id
-    FOR UPDATE OF ui
-  `)) as unknown as {
-    id: string;
-    occurrenceCount: number;
-    resolvedSourceId: string | null;
-    wasLatest: boolean;
-    mine: number;
-  }[];
+    .orderBy(unresolvedInquiry.id)
+    .for("update");
   const sources: string[] = [];
   for (const row of rows) {
     if (row.resolvedSourceId) sources.push(row.resolvedSourceId);
@@ -1812,13 +1886,9 @@ async function eraseInquiryOccurrences(
     await tx
       .update(unresolvedInquiry)
       .set({
-        occurrenceCount: sql`greatest(${unresolvedInquiry.occurrenceCount} - ${row.mine}, 1)`,
-        ...(row.wasLatest
-          ? {
-              sampleQuestion: other.content.trim().slice(0, 1000),
-              lastConversationId: other.conversationId,
-            }
-          : {}),
+        occurrenceCount: sql`greatest(${unresolvedInquiry.occurrenceCount} - 1, 1)`,
+        sampleQuestion: other.content.trim().slice(0, 1000),
+        lastConversationId: other.conversationId,
       })
       .where(
         and(

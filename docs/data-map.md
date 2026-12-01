@@ -18,7 +18,9 @@ request URLs are logged.
 
 **Who is "the subject".** The records the owner picks, never inferred:
 
-- A lookup by `contactId` or `conversationId` is exactly that record.
+- A lookup by `contactId` or `conversationId` is exactly that record by
+  default. A conversation's contact is offered as a candidate; picking it
+  adds that contact and what it owns (the visitor's other threads).
 - A lookup by `email` or `phone` returns **candidates** in the preview: the
   contacts and leads holding it, the conversations whose handoff email it
   is, and the conversations and contacts of matching leads. Export and erase need an
@@ -86,7 +88,11 @@ queued and the worker retries it with backoff (the erase answer reports
 `filesPending`). A failure before the commit changes nothing. Uploads use
 the same queue: the key is queued (due in an hour) before the PUT and
 dequeued in the transaction that stores the attachment row, so an upload
-that dies half-way never leaves an object nothing names. Only keys
+that dies half-way never leaves an object nothing names; an upload that
+stalls until the worker claimed its key stores nothing (409, send again).
+Before reading the matches the erase locks the looked-up / picked records,
+so an identifier edited concurrently is either seen (and the pick refused)
+or waits for the erase. Only keys
 under `workspaces/<workspace id>/` are signed or deleted (a CHECK on
 `message_attachment` enforces that prefix). A deadlock or serialization
 failure is retried (max 3, then 409). One confirmation commits once: a
@@ -128,12 +134,20 @@ Not covered by slice 1:
   (workspace content). Export shows their id on the question; erase returns
   them as `knowledgeSourcesToReview` (also in the audit event) for the owner
   to edit or delete.
-- An unresolved question is an aggregate keyed by the normalized question.
-  Erase finds the ones this person asked (their visitor messages, or their
-  thread as latest asker): with no other asker the item is deleted;
-  otherwise their occurrences come off the count and the sample / link move
-  to the latest other asker's message. The normalized key is then other
-  visitors' identical text.
+- An unresolved question is an aggregate keyed by the normalized question
+  that records only its latest asker. Where this person's thread is that
+  latest asker: with no other visitor ever asking it the item is deleted;
+  otherwise one occurrence comes off the count and the sample / link move
+  to the latest other asker's message (the normalized key is then other
+  visitors' identical text). Their earlier occurrences are not recorded
+  anywhere and stay counted.
+- An appointment notice email the worker had already started sending when
+  the erase committed can still go out (a window of seconds; the queued
+  message itself is erased).
+- Application logs: chat tracing may log visitor text with conversation ids
+  (pre-existing); they age out with log retention.
+- Deleting an agent cascades its attachment rows without queuing their
+  objects (pre-existing; follow-up).
 - Backups: erased rows persist until the backup rotation drops them.
 
 ## 2. Workspace export and erase (account closure): _pending_

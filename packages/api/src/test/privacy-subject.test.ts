@@ -1059,15 +1059,37 @@ describe("export", () => {
       conversations: 3,
       leads: 2,
     });
-    // A conversation id never reaches up to its contact or sibling threads.
-    const byThread = await previewExpectation(ownerA, orgA, {
+    // A conversation id never reaches up to its contact or sibling threads
+    // by itself; the contact is offered as a candidate to pick.
+    const threadLookup = {
       type: "conversationId",
       value: s.conversationIds[0]!,
-    });
+    };
+    const byThread = await previewExpectation(ownerA, orgA, threadLookup);
     expect(byThread.counts).toMatchObject({
       contacts: 0,
       conversations: 1,
       leads: 1,
+    });
+    expect(byThread.candidates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "contact",
+          id: s.contactId,
+          matchedBy: "conversationContact",
+        }),
+      ]),
+    );
+    const withContact = await previewExpectation(
+      ownerA,
+      orgA,
+      threadLookup,
+      pickAll(byThread.candidates),
+    );
+    expect(withContact.counts).toMatchObject({
+      contacts: 1,
+      conversations: 3,
+      leads: 2,
     });
   });
 
@@ -1736,6 +1758,38 @@ describe("erase", () => {
     expect(kept!.sampleQuestion).not.toContain(s.name);
   });
 
+  it("leaves an unresolved question alone when someone else is its latest asker", async () => {
+    const s = await seedSubject("inquiry-other");
+    const [inquiry] = await db
+      .select()
+      .from(unresolvedInquiry)
+      .where(eq(unresolvedInquiry.id, s.inquiryId));
+    // This person asked the same words (and got an answer); another
+    // visitor's refusals are what the item records.
+    await seedMessage(s.conversationIds[0]!, inquiry!.normalizedQuestion);
+    const bob = await seedConversation(orgA, agentA);
+    await seedMessage(bob.id, inquiry!.normalizedQuestion);
+    await db
+      .update(unresolvedInquiry)
+      .set({ occurrenceCount: 2, lastConversationId: bob.id })
+      .where(eq(unresolvedInquiry.id, s.inquiryId));
+    await json(
+      erase(ownerA, orgA, {
+        lookup: { type: "contactId", value: s.contactId },
+        confirmation: s.contactId,
+      }),
+      200,
+    );
+    const [kept] = await db
+      .select()
+      .from(unresolvedInquiry)
+      .where(eq(unresolvedInquiry.id, s.inquiryId));
+    expect(kept).toMatchObject({
+      occurrenceCount: 2,
+      lastConversationId: bob.id,
+    });
+  });
+
   it("deletes an unresolved question only this person asked, however often", async () => {
     const s = await seedSubject("inquiry-own");
     await db
@@ -2050,6 +2104,48 @@ describe("erase", () => {
     ).rejects.toThrow("timeout");
     expect(removed).toHaveLength(1);
     expect(removed[0]).toContain(s.conversationIds[0]!);
+  });
+
+  it("an upload that stalled until the worker claimed its key stores nothing", async () => {
+    const s = await seedSubject("upload-stalled");
+    await expect(
+      uploadConversationAttachment(
+        {
+          workspaceId: orgA,
+          agentId: agentA,
+          conversationId: s.conversationIds[0]!,
+          conversationStatus: "active",
+          filename: "stalled.png",
+          buffer: Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+            "base64",
+          ),
+          visionEnabled: false,
+          actorType: "system",
+        },
+        {
+          uploadToStorage: async (path) => {
+            // The grace period ran out: the worker claimed the key.
+            await db
+              .update(storageDeletion)
+              .set({ attempts: 1 })
+              .where(eq(storageDeletion.storagePath, path));
+          },
+          deleteFromStorage: async () => undefined,
+        },
+      ),
+    ).rejects.toMatchObject({ code: "attachment.upload_expired" });
+    expect(
+      await db
+        .select()
+        .from(messageAttachment)
+        .where(
+          and(
+            eq(messageAttachment.conversationId, s.conversationIds[0]!),
+            eq(messageAttachment.filename, "stalled.png"),
+          ),
+        ),
+    ).toEqual([]);
   });
 
   it("an upload whose commit was acknowledged late keeps its object", async () => {

@@ -659,10 +659,24 @@ export async function uploadConversationAttachment(
       // Held until this transaction ends (commit or abort): the cleanup
       // below waits on it before deciding the row is absent.
       await lockAttachment(tx, attachmentId);
-      // The row now names the object: it is no longer pending deletion.
-      await tx
+      // The row now names the object: it is no longer pending deletion. If
+      // the worker already claimed it (this upload stalled past the grace
+      // period), the object may be gone: store nothing.
+      const [unclaimed] = await tx
         .delete(storageDeletion)
-        .where(eq(storageDeletion.storagePath, storagePath));
+        .where(
+          and(
+            eq(storageDeletion.storagePath, storagePath),
+            eq(storageDeletion.attempts, 0),
+          ),
+        )
+        .returning({ id: storageDeletion.id });
+      if (!unclaimed) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "attachment.upload_expired",
+          message: "The upload took too long; send the file again",
+        });
+      }
       const [saved] = await tx
         .insert(messageAttachment)
         .values({
