@@ -4,6 +4,7 @@ import { useTranslation } from "@workspace/i18n";
 import { buttonVariants } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 
+import { appConfig } from "~/config/app";
 import { pathsConfig } from "~/config/paths";
 import { ThemeControls } from "~/modules/common/theme";
 import { TurboLink } from "~/modules/common/turbo-link";
@@ -32,7 +33,7 @@ export const Header = ({
         <TurboLink
           href={pathsConfig.index}
           className="flex shrink-0 items-center gap-3"
-          aria-label={t("common:home")}
+          aria-label={appConfig.name}
         >
           <Icons.Logo className="text-primary h-8" />
           <Icons.LogoText className="text-foreground h-4" />

@@ -21,7 +21,7 @@ export const Footer = async () => {
             <TurboLink
               href={pathsConfig.index}
               className="flex shrink-0 items-center gap-3"
-              aria-label={t("common:home")}
+              aria-label={appConfig.name}
             >
               <Icons.Logo className="text-primary h-8" />
               <Icons.LogoText className="text-foreground h-4" />

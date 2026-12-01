@@ -1,6 +1,4 @@
-"use client";
-
-import { Trans, useTranslation } from "@workspace/i18n";
+import { Trans } from "@workspace/i18n";
 import {
   Accordion,
   AccordionContent,
@@ -9,13 +7,15 @@ import {
 } from "@workspace/ui-web/accordion";
 
 import { pathsConfig } from "~/config/paths";
+import { getTranslation } from "~/lib/i18n";
 import { TurboLink } from "~/modules/common/turbo-link";
 
 import { FAQ_ITEMS } from "./faq-items";
 import { Container, SectionIntro } from "./primitives";
 
-export const Faq = () => {
-  const { t } = useTranslation("marketing");
+/** Server-rendered; the Accordion primitive is the only client code here. */
+export const Faq = async () => {
+  const { t } = await getTranslation({ ns: "marketing" });
 
   return (
     <section
@@ -50,7 +50,8 @@ export const Faq = () => {
               <AccordionContent className="text-muted-foreground pb-5 text-base text-pretty">
                 <p>
                   <Trans
-                    i18nKey={`marketing:landing.faq.items.${item}.a`}
+                    t={t}
+                    i18nKey={`landing.faq.items.${item}.a`}
                     components={{
                       policy: (
                         <TurboLink
