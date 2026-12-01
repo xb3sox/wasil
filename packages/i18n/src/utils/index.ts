@@ -60,8 +60,16 @@ export const loadLocaleResources = async (
   };
 };
 
+// Static map: indexing `z.locales` by a runtime key bundles every zod locale.
+const VALIDATION_LOCALES = {
+  ar: z.locales.ar,
+  en: z.locales.en,
+} satisfies Record<(typeof config.locales)[number], () => z.core.$ZodConfig>;
+
 export const getValidationLocale = (locale?: string) =>
-  locale && isLocaleSupported(locale) ? z.locales[locale] : z.locales.en;
+  locale && isLocaleSupported(locale)
+    ? VALIDATION_LOCALES[locale]
+    : VALIDATION_LOCALES.en;
 
 const LOCALE_PREFIX = () =>
   new RegExp(`^/(${config.locales.join("|")})(?=[/?#]|$)`);

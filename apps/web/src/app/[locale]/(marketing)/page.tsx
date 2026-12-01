@@ -11,6 +11,7 @@ import { Faq } from "~/modules/marketing/home/faq";
 import { FAQ_ITEMS } from "~/modules/marketing/home/faq-items";
 import { Hero } from "~/modules/marketing/home/hero";
 import { HowItWorks } from "~/modules/marketing/home/how-it-works";
+import { Deferred } from "~/modules/marketing/home/primitives";
 import {
   ArabicFirst,
   Channels,
@@ -64,15 +65,33 @@ export default function HomePage() {
     <>
       <JsonLd />
       <Hero />
-      <HowItWorks />
-      <Grounded />
-      <ArabicFirst />
-      <SharedInbox />
-      <LeadsAndAppointments />
-      <Channels />
-      <PricingNote />
-      <Faq />
-      <FinalCta />
+      <Deferred>
+        <HowItWorks />
+      </Deferred>
+      <Deferred>
+        <Grounded />
+      </Deferred>
+      <Deferred>
+        <ArabicFirst />
+      </Deferred>
+      <Deferred>
+        <SharedInbox />
+      </Deferred>
+      <Deferred>
+        <LeadsAndAppointments />
+      </Deferred>
+      <Deferred>
+        <Channels />
+      </Deferred>
+      <Deferred>
+        <PricingNote />
+      </Deferred>
+      <Deferred>
+        <Faq />
+      </Deferred>
+      <Deferred>
+        <FinalCta />
+      </Deferred>
     </>
   );
 }

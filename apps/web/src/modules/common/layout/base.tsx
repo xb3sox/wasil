@@ -11,6 +11,7 @@ const arabic = IBM_Plex_Sans_Arabic({
   display: "swap",
   variable: "--font-arabic",
   weight: ["400", "500", "600", "700"],
+  preload: false,
 });
 
 const inter = Inter({
@@ -20,6 +21,7 @@ const inter = Inter({
   // The generated "Inter Fallback" face is local Arial, which has Arabic
   // glyphs and would win over Plex for Arabic text on non-Arabic pages.
   adjustFontFallback: false,
+  preload: false,
 });
 
 const mono = IBM_Plex_Mono({

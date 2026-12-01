@@ -11,6 +11,21 @@ export const Container = ({ className, ...props }: ComponentProps<"div">) => (
   />
 );
 
+/**
+ * Below-the-fold block: the browser skips its layout and paint until it nears
+ * the viewport, so the first paint only lays out the hero. The intrinsic size
+ * is a placeholder height that the real one replaces once rendered.
+ */
+export const Deferred = ({ className, ...props }: ComponentProps<"div">) => (
+  <div
+    {...props}
+    className={cn(
+      "[contain-intrinsic-size:auto_50rem] [content-visibility:auto]",
+      className,
+    )}
+  />
+);
+
 export const Eyebrow = ({ className, ...props }: ComponentProps<"p">) => (
   <p
     {...props}
