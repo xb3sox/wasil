@@ -11,7 +11,8 @@ import type { PageHealth } from "../helpers/page-health";
 
 const SETTLE_MS = 1_500;
 
-const USER_MENU = '[data-slot="sidebar"] [aria-haspopup="menu"]';
+// The user menu is the avatar button at the end of the top bar (#271).
+const USER_MENU = 'header [aria-haspopup="menu"][aria-label^="Account menu"]';
 
 /** A fresh workspace through the API, with one agent so the palette has one. */
 const withWorkspace = async (

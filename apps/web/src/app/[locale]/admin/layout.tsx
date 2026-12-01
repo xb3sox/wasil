@@ -16,7 +16,6 @@ import { DashboardInset } from "~/modules/common/layout/dashboard/inset";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
 import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
 import { SkipLink } from "~/modules/common/skip-link";
-import { TurboLink } from "~/modules/common/turbo-link";
 
 const menu = [
   {
@@ -105,21 +104,9 @@ async function AdminWorkspace({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <DashboardSidebar
-        user={user}
-        menu={menu}
-        header={
-          <TurboLink
-            href={pathsConfig.index}
-            className="flex items-center gap-3 p-2 transition-[padding] group-data-[collapsible=icon]:p-0.5"
-          >
-            <Icons.Logo className="text-primary h-8 transition-[width,height]" />
-            <Icons.LogoText className="text-foreground h-4 group-data-[collapsible=icon]:hidden" />
-          </TurboLink>
-        }
-      />
+      <DashboardSidebar menu={menu} />
       <SidebarInset id="main" tabIndex={-1} className="outline-none">
-        <DashboardActionBar menu={menu} />
+        <DashboardActionBar menu={menu} user={user} switcher={false} />
         <DashboardInset>{children}</DashboardInset>
       </SidebarInset>
     </>

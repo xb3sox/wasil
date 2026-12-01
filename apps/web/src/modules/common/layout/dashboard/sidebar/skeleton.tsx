@@ -16,9 +16,6 @@ export function DashboardSidebarSkeleton() {
         <Skeleton className="h-9 w-full" />
         <Skeleton className="h-9 w-full" />
       </div>
-      <div className="p-4">
-        <Skeleton className="h-12 w-full rounded-lg" />
-      </div>
     </aside>
   );
 }

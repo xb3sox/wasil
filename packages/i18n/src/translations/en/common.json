@@ -47,6 +47,8 @@
   "goToDashboard": "Go to dashboard",
   "shell": {
     "help": "Help and contact",
+    "userMenu": "Account menu: {{name}} ({{email}})",
+    "switchWorkspace": "Switch workspace",
     "palette": {
       "open": "Search pages and agents (Ctrl K)",
       "title": "Search",

@@ -261,13 +261,18 @@ export function Thread({
         ref={scrollRef}
         role="log"
         aria-label={t("inbox.thread.label")}
+        // A scroll container must take focus so keyboard users can scroll
+        // it (WCAG 2.1.1, axe scrollable-region-focusable): the documented
+        // exception to this rule.
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
         onScroll={(e) => {
           const el = e.currentTarget;
           stickToBottom.current =
             el.scrollHeight - el.scrollTop - el.clientHeight <
             STICK_TO_BOTTOM_PX;
         }}
-        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
+        className="focus-visible:outline-ring relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2"
       >
         {messagesQuery.isError ? (
           <Notice

@@ -16,11 +16,15 @@ import { SidebarTrigger } from "@workspace/ui-web/sidebar";
 
 import { TurboLink } from "~/modules/common/turbo-link";
 import { NotificationBell } from "~/modules/inbox/components/notification-bell";
+import { AccountSwitcher } from "~/modules/organization/account-switcher";
+import { UserNavigation } from "~/modules/user/user-navigation";
 
 import { CommandPalette } from "./palette/command-palette";
 import { useMenu } from "./sidebar/use-menu";
 
 import type { Item, Menu } from "./sidebar/types";
+import type { User } from "@workspace/auth";
+import type { AccountSwitcherOrganization } from "~/modules/organization/account-switcher";
 
 const findActivePath = (
   menu: Menu,
@@ -61,10 +65,15 @@ const findActivePath = (
 
 export const DashboardActionBar = ({
   menu,
+  user,
   organization,
+  switcher = true,
 }: {
   menu: Menu;
-  organization?: { id: string; slug: string };
+  user: User;
+  organization?: AccountSwitcherOrganization;
+  /** Workspace switcher before the breadcrumb (off in the admin area). */
+  switcher?: boolean;
 }) => {
   const { t, i18n } = useTranslation("common");
   const { isActive } = useMenu(menu);
@@ -74,15 +83,34 @@ export const DashboardActionBar = ({
   const last = breadcrumbs?.at(-1);
 
   return (
-    // Sticky top bar (shadcn sidebar-16 pattern, MIT): trigger and a
-    // start-aligned breadcrumb, then search and notifications at the end.
-    <header className="bg-background/95 supports-backdrop-filter:bg-background/80 sticky top-(--banner-height,0px) z-10 flex h-14 w-full shrink-0 items-center gap-2 border-b px-3 backdrop-blur md:rounded-t-xl md:px-4">
+    // Sticky top bar (shadcn sidebar-16 pattern, MIT): trigger, the
+    // workspace switcher and a start-aligned breadcrumb, then search,
+    // notifications and the user menu at the end. Phones drop the
+    // breadcrumb (each page has its own h1).
+    <header className="bg-background/95 supports-backdrop-filter:bg-background/80 sticky top-(--banner-height,0px) z-10 flex h-14 w-full shrink-0 items-center gap-1.5 border-b px-2 backdrop-blur sm:gap-2 md:rounded-t-xl md:px-4">
       <SidebarTrigger className="max-md:size-11 pointer-coarse:size-11" />
       <Separator
         orientation="vertical"
         className="me-1 data-[orientation=vertical]:h-4"
       />
-      <div className="min-w-0 flex-1 overflow-hidden">
+      {switcher ? (
+        <>
+          <AccountSwitcher
+            user={user}
+            organization={organization}
+            variant="topbar"
+          />
+          {breadcrumbs ? (
+            <span
+              aria-hidden
+              className="text-muted-foreground/60 -mx-0.5 hidden text-lg font-light md:inline"
+            >
+              /
+            </span>
+          ) : null}
+        </>
+      ) : null}
+      <div className="min-w-0 flex-1 overflow-hidden max-md:invisible max-md:w-0">
         {breadcrumbs ? (
           <Breadcrumb>
             <BreadcrumbList>
@@ -129,6 +157,7 @@ export const DashboardActionBar = ({
             organizationSlug={organization.slug}
           />
         ) : null}
+        <UserNavigation user={user} variant="topbar" />
       </div>
     </header>
   );
