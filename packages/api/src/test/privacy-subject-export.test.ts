@@ -32,9 +32,11 @@ import { logger } from "@workspace/shared/logger";
 import { appRouter } from "../index";
 import {
   EXPORT_CURSOR_TTL_MS,
+  EXPORTED_FIELDS,
   exportSubject,
   idsWithinBudget,
   phoneDigitCandidates,
+  selectedFields,
 } from "../modules/privacy/subject";
 
 const ORIGIN = "http://localhost:3000";
@@ -414,6 +416,16 @@ async function exportEvents(workspaceId: string) {
     .orderBy(auditEvent.sequenceNumber);
 }
 
+/** A cursor's expiry (its payload is readable; only the MAC is secret). */
+const expOf = (token: string) =>
+  (
+    JSON.parse(
+      Buffer.from(token.split(".")[0]!, "base64url").toString("utf8"),
+    ) as {
+      exp: number;
+    }
+  ).exp;
+
 /** Every id across every section of an export page. */
 function idsOf(file: Pick<ExportFile, "data">): Set<string> {
   const ids = new Set<string>();
@@ -533,6 +545,23 @@ describe("phone matching", () => {
   });
 });
 
+describe("exported fields", () => {
+  it("every queried field is in the allowlist table, with a reason, and nothing else is", () => {
+    const selected = selectedFields();
+    expect(Object.keys(selected).sort(byText)).toEqual(
+      Object.keys(EXPORTED_FIELDS).sort(byText),
+    );
+    for (const [section, reasons] of Object.entries(EXPORTED_FIELDS)) {
+      expect({ section, fields: [...selected[section]!].sort(byText) }).toEqual(
+        { section, fields: Object.keys(reasons).sort(byText) },
+      );
+      for (const reason of Object.values(reasons)) {
+        expect(reason.length).toBeGreaterThan(5);
+      }
+    }
+  });
+});
+
 describe("export size bound", () => {
   it("takes the leading rows that fit the page budget, and one oversized row on an empty page", () => {
     const rows = [
@@ -630,6 +659,17 @@ describe("export", () => {
       expect(row).not.toHaveProperty("visitorId");
     }
     expect(JSON.stringify(file)).not.toContain("wa-thread-");
+    for (const [section, rows] of Object.entries(file.data)) {
+      const allowed = Object.keys(
+        EXPORTED_FIELDS[section as keyof typeof EXPORTED_FIELDS] ?? {},
+      ).sort(byText);
+      for (const row of rows) {
+        expect({ section, keys: Object.keys(row).sort(byText) }).toEqual({
+          section,
+          keys: allowed,
+        });
+      }
+    }
     // Staff-only content stays out: internal notes and state events,
     // notifications, staff notes on leads / appointments, AI summaries,
     // attachment vision summaries.
@@ -835,7 +875,7 @@ describe("export", () => {
     expect(byThread.counts).toMatchObject({
       contacts: 0,
       conversations: 1,
-      leads: 1,
+      leads: 0,
       whatsappOptOuts: 0,
     });
     expect(byThread.candidates).toEqual([
@@ -987,7 +1027,7 @@ describe("one person, never a second one", () => {
     expect(picked.data.messages!.map((m) => m.content)).toEqual(["my message"]);
   });
 
-  it("a lead or appointment on the thread that names another contact stays out", async () => {
+  it("a lead or appointment comes only through a picked contact, never through a thread", async () => {
     const [me] = await db
       .insert(contact)
       .values({ workspaceId: orgA, name: "Me" })
@@ -1039,10 +1079,61 @@ describe("one person, never a second one", () => {
       );
       const ids = idsOf(file);
       expect(ids.has(leads[0]!.id)).toBe(false);
-      expect(ids.has(leads[1]!.id)).toBe(true);
+      // A contactless lead on the thread may be someone else's form.
+      expect(ids.has(leads[1]!.id)).toBe(false);
       expect(ids.has(otherAppointment!.id)).toBe(false);
       expect(JSON.stringify(file)).not.toContain("other@example.com");
     }
+  });
+
+  it("exports a handoff email only when it is the person's own, and customer-visible appointment states only", async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const own = `own-${tag}-${RUN_ID}@example.com`;
+    const [me] = await db
+      .insert(contact)
+      .values({ workspaceId: orgA, name: "Me", email: own })
+      .returning();
+    const mine = await seedConversation(orgA, agentA, {
+      contactId: me!.id,
+      escalatedTo: `${own}:unsubscribed`,
+    });
+    const typedOther = await seedConversation(orgA, agentA, {
+      contactId: me!.id,
+      escalatedTo: `someone-else-${tag}@example.com`,
+    });
+    await db.insert(appointmentRequest).values([
+      {
+        workspaceId: orgA,
+        agentId: agentA,
+        contactId: me!.id,
+        conversationId: mine.id,
+        status: "completed",
+      },
+      {
+        workspaceId: orgA,
+        agentId: agentA,
+        contactId: me!.id,
+        conversationId: mine.id,
+        status: "confirmed",
+      },
+    ]);
+    const file = await json<ExportFile>(
+      call(ownerA, privacy(orgA, "export"), {
+        lookup: { type: "contactId", value: me!.id },
+      }),
+      200,
+    );
+    const handoff = Object.fromEntries(
+      file.data.conversations!.map((c) => [c.id, c.escalatedTo]),
+    );
+    expect(handoff[mine.id]).toBe(`${own}:unsubscribed`);
+    expect(handoff[typedOther.id]).toBeNull();
+    expect(JSON.stringify(file)).not.toContain(`someone-else-${tag}`);
+    expect(
+      file.data
+        .appointments!.map((a) => a.status)
+        .sort((a, b) => String(a).localeCompare(String(b))),
+    ).toEqual(["confirmed", null]);
   });
 
   it("a shared mailbox (another visitor's handoff email) is never pulled in through the contact", async () => {
@@ -1188,9 +1279,21 @@ describe("export cursor", () => {
     }
   });
 
-  it("expires after an hour", async () => {
+  it("expires an hour after the first page; a continuation never extends it", async () => {
     const s = await seedSubject("cursor-expiry");
     const { lookup, cursor } = await firstPage(s);
+    const actorA = { workspaceId: orgA, userId: ownerA.id };
+    let next: string | null = cursor;
+    // Replaying the first cursor twice, and following the chain, keeps
+    // the same deadline.
+    for (let i = 0; i < 3 && next; i += 1) {
+      const page = await exportSubject(actorA, lookup, {
+        budgetBytes: 300,
+        continueFrom: i === 1 ? cursor : next,
+      });
+      if (page!.next) expect(expOf(page!.next)).toBe(expOf(cursor));
+      next = page!.next;
+    }
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(Date.now() + EXPORT_CURSOR_TTL_MS + 1_000);

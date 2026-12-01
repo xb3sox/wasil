@@ -17,9 +17,7 @@ import * as z from "zod";
 
 import { and, count, eq, gt, isNull, or, sql } from "@workspace/db";
 import {
-  agent,
   appointmentRequest,
-  channelConnection,
   contact,
   conversation,
   lead,
@@ -355,19 +353,6 @@ export async function resolveSelection(
  * The rows the picked records own, following foreign keys that point at
  * them only (see `SubjectSelection`), each one inside this workspace.
  */
-/**
- * A record reached through its conversation belongs to that thread's
- * person only when it names no contact or the thread's own contact: a lead
- * or appointment that names someone else stays out.
- */
-function sameContactAsThread(
-  workspaceId: string,
-  contactId: Column,
-  conversationId: Column,
-): SQL {
-  return sql`(${contactId} is null or ${contactId} in (select c.contact_id from conversation c where c.id = ${conversationId} and c.workspace_id = ${workspaceId}))`;
-}
-
 export async function scopeOf(
   exec: Executor,
   workspaceId: string,
@@ -411,18 +396,7 @@ export async function scopeOf(
     .where(
       and(
         eq(lead.workspaceId, workspaceId),
-        or(
-          inIds(lead.id, selection.leadIds),
-          inIds(lead.contactId, contacts),
-          and(
-            inIds(lead.conversationId, [...conversations]),
-            sameContactAsThread(
-              workspaceId,
-              lead.contactId,
-              lead.conversationId,
-            ),
-          ),
-        ),
+        or(inIds(lead.id, selection.leadIds), inIds(lead.contactId, contacts)),
       ),
     );
   const appointments = await exec
@@ -431,17 +405,7 @@ export async function scopeOf(
     .where(
       and(
         eq(appointmentRequest.workspaceId, workspaceId),
-        or(
-          inIds(appointmentRequest.contactId, contacts),
-          and(
-            inIds(appointmentRequest.conversationId, [...conversations]),
-            sameContactAsThread(
-              workspaceId,
-              appointmentRequest.contactId,
-              appointmentRequest.conversationId,
-            ),
-          ),
-        ),
+        inIds(appointmentRequest.contactId, contacts),
       ),
     );
   return {
@@ -622,6 +586,134 @@ export const SUBJECT_EXPORT_SECTIONS = [
 ] as const satisfies readonly (keyof SubjectCounts)[];
 
 export type ExportSection = (typeof SUBJECT_EXPORT_SECTIONS)[number];
+
+const PROVIDED = "the subject provided it";
+const SAW = "the subject saw it";
+const REF = "links this row to another row of this export";
+
+/**
+ * The only fields an export file carries, per section, each with why it is
+ * the subject's: they provided it or they saw it. Anything else a row holds
+ * (staff notes, triage state, internal keys, links) is dropped, whatever
+ * the query selects (`allowedFields`).
+ */
+export const EXPORTED_FIELDS = {
+  contacts: {
+    id: REF,
+    name: PROVIDED,
+    email: PROVIDED,
+    phone: PROVIDED,
+    channel: "the channel they used",
+    createdAt: "when they first reached out",
+    updatedAt: "when their details last changed",
+  },
+  leads: {
+    id: REF,
+    contactId: REF,
+    conversationId: REF,
+    name: PROVIDED,
+    email: PROVIDED,
+    phone: PROVIDED,
+    company: PROVIDED,
+    interest: PROVIDED,
+    source: "the channel they used",
+    createdAt: "when they submitted it",
+    updatedAt: "when it last changed",
+  },
+  appointments: {
+    id: REF,
+    contactId: REF,
+    conversationId: REF,
+    service: PROVIDED,
+    requestedAt: PROVIDED,
+    requestedTimeText: PROVIDED,
+    timezone: PROVIDED,
+    status: `${SAW} (customer-visible states only)`,
+    confirmedAt: SAW,
+    createdAt: "when they asked",
+    updatedAt: "when it last changed",
+  },
+  whatsappOptOuts: {
+    id: REF,
+    contactId: REF,
+    optedOut: PROVIDED,
+    keyword: PROVIDED,
+    eventAt: "when they sent it",
+    createdAt: "when it was recorded",
+    updatedAt: "when it last changed",
+  },
+  conversations: {
+    id: REF,
+    contactId: REF,
+    channel: "the channel they used",
+    title: SAW,
+    escalatedTo: `${PROVIDED} (only when it is one of their own emails)`,
+    csatRating: PROVIDED,
+    csatAt: "when they rated",
+    createdAt: "when they started it",
+  },
+  feedback: {
+    id: REF,
+    conversationId: REF,
+    messageId: REF,
+    rating: PROVIDED,
+    comment: PROVIDED,
+    createdAt: "when they rated",
+  },
+  attachments: {
+    id: REF,
+    conversationId: REF,
+    messageId: REF,
+    filename: PROVIDED,
+    mimeType: PROVIDED,
+    sizeBytes: PROVIDED,
+    sha256: "identifies the file they sent",
+    createdAt: "when they sent it",
+  },
+  messages: {
+    id: REF,
+    conversationId: REF,
+    senderType: SAW,
+    content: `${PROVIDED} or ${SAW}`,
+    deliveryStatus: SAW,
+    createdAt: "when it was sent",
+  },
+} as const satisfies Record<ExportSection, Record<string, string>>;
+
+/** Appointment states the customer is told about; others export as null. */
+const CUSTOMER_APPOINTMENT_STATUSES: ReadonlySet<string> = new Set([
+  "requested",
+  "confirmed",
+  "rescheduled",
+  "cancelled",
+]);
+
+/**
+ * The fields each section's query selects (a test keeps them equal to
+ * `EXPORTED_FIELDS`).
+ */
+export function selectedFields(): Record<string, string[]> {
+  const specs = sectionSpecs("", {
+    contactIds: [],
+    conversationIds: [],
+    leadIds: [],
+    appointmentIds: [],
+  });
+  return Object.fromEntries(
+    specs.map((spec) => [spec.name, Object.keys(spec.columns)]),
+  );
+}
+
+/** Keeps only a section's allowlisted fields (see `EXPORTED_FIELDS`). */
+function allowedFields(
+  section: ExportSection,
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const allowed = Object.keys(EXPORTED_FIELDS[section]);
+  return rows.map((row) =>
+    Object.fromEntries(allowed.map((field) => [field, row[field] ?? null])),
+  );
+}
 
 /**
  * What an export cursor carries. It travels as an opaque, HMAC-signed token
@@ -831,8 +923,6 @@ function exportChanged(): HttpException {
 }
 
 const REF_TABLES = {
-  agent,
-  channelConnection,
   contact,
   conversation,
 } as const;
@@ -975,7 +1065,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
       whatsappOptOut.id,
       {
         id: whatsappOptOut.id,
-        connectionId: whatsappOptOut.connectionId,
         contactId: whatsappOptOut.contactId,
         optedOut: whatsappOptOut.optedOut,
         keyword: whatsappOptOut.keyword,
@@ -987,7 +1076,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         eq(whatsappOptOut.workspaceId, workspaceId),
         inIds(whatsappOptOut.contactId, scope.contactIds),
       ),
-      { connectionId: "channelConnection" },
     ),
     byId(
       "conversations",
@@ -995,7 +1083,6 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
       conversation.id,
       {
         id: conversation.id,
-        agentId: conversation.agentId,
         contactId: conversation.contactId,
         // Not `visitorId`: an internal thread key (a WhatsApp one embeds
         // connection and contact ids).
@@ -1017,7 +1104,7 @@ function sectionSpecs(workspaceId: string, scope: SubjectScope): SectionSpec[] {
         eq(conversation.workspaceId, workspaceId),
         inIds(conversation.id, conversations),
       ),
-      { agentId: "agent", contactId: "contact" },
+      { contactId: "contact" },
     ),
     byId(
       "feedback",
@@ -1220,13 +1307,61 @@ export async function exportSubject(
               actorId: actor.userId,
               lookupType: lookup.type,
               selection: picked,
-              exp: Date.now() + EXPORT_CURSOR_TTL_MS,
+              // Fixed at the first page: a continuation never extends it.
+              exp: cursor?.exp ?? Date.now() + EXPORT_CURSOR_TTL_MS,
               scope: digest,
               fingerprint:
                 fingerprint ?? (await sectionsFingerprint(tx, specs)),
               after,
             })
           : null;
+      // A handoff email is typed by whoever chats: it is exported only when
+      // it is one of this person's own emails (a picked contact's, a
+      // picked lead's, or the email looked up).
+      const ownEmails = new Set<string>(
+        lookup.type === "email" ? [normalizeSubjectEmail(lookup.value)] : [],
+      );
+      for (const row of [...data.contacts, ...data.leads]) {
+        if (typeof row.email === "string") {
+          ownEmails.add(normalizeSubjectEmail(row.email));
+        }
+      }
+      if (data.conversations.length > 0) {
+        const known = await tx
+          .select({ email: sql<string | null>`lower(${contact.email})` })
+          .from(contact)
+          .where(
+            and(
+              eq(contact.workspaceId, workspaceId),
+              inIds(contact.id, scope.contactIds),
+            ),
+          );
+        const leadEmails = await tx
+          .select({ email: sql<string | null>`lower(${lead.email})` })
+          .from(lead)
+          .where(
+            and(
+              eq(lead.workspaceId, workspaceId),
+              inIds(lead.id, scope.leadIds),
+            ),
+          );
+        for (const row of [...known, ...leadEmails]) {
+          if (row.email) ownEmails.add(normalizeSubjectEmail(row.email));
+        }
+      }
+      for (const row of data.conversations) {
+        const raw = typeof row.escalatedTo === "string" ? row.escalatedTo : "";
+        const email = normalizeSubjectEmail(raw.replace(/:unsubscribed$/, ""));
+        if (!ownEmails.has(email)) row.escalatedTo = null;
+      }
+      for (const row of data.appointments) {
+        if (!CUSTOMER_APPOINTMENT_STATUSES.has(String(row.status))) {
+          row.status = null;
+        }
+      }
+      for (const name of SUBJECT_EXPORT_SECTIONS) {
+        data[name] = allowedFields(name, data[name]);
+      }
       return { selection, counts, data, next };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
