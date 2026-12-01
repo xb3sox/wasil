@@ -7,6 +7,18 @@ ALTER TABLE "whatsapp_send_job" DROP CONSTRAINT "whatsapp_send_job_message_id_me
 ALTER TABLE "whatsapp_send_job" ADD COLUMN "conversation_id" text;--> statement-breakpoint
 UPDATE "whatsapp_send_job" SET "conversation_id" = m."conversation_id" FROM "message" m WHERE m."id" = "whatsapp_send_job"."message_id";--> statement-breakpoint
 ALTER TABLE "whatsapp_send_job" ALTER COLUMN "conversation_id" SET NOT NULL;--> statement-breakpoint
+-- Hand-written, for the deploy window (migrations run before the app): an
+-- app build that predates this column inserts jobs without it; fill it from
+-- the job's message so those inserts keep working. Current code sets it.
+CREATE FUNCTION "whatsapp_send_job_fill_conversation"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW."conversation_id" IS NULL THEN
+    SELECT m."conversation_id" INTO NEW."conversation_id" FROM "message" m WHERE m."id" = NEW."message_id";
+  END IF;
+  RETURN NEW;
+END;
+$$;--> statement-breakpoint
+CREATE TRIGGER "whatsapp_send_job_fill_conversation" BEFORE INSERT ON "whatsapp_send_job" FOR EACH ROW EXECUTE FUNCTION "whatsapp_send_job_fill_conversation"();--> statement-breakpoint
 -- A job whose message lives in another workspace is not deleted (owner
 -- ambiguous): this ADD CONSTRAINT fails the migration for an operator.
 ALTER TABLE "whatsapp_send_job" ADD CONSTRAINT "whatsapp_send_job_conversation_workspace_fk" FOREIGN KEY ("conversation_id","workspace_id") REFERENCES "public"."conversation"("id","workspace_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

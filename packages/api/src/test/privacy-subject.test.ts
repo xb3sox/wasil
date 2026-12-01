@@ -963,7 +963,8 @@ describe("export", () => {
     const tag = crypto.randomUUID().slice(0, 8);
     const email = `Handoff-${tag}-${RUN_ID}@Example.com`;
     const conv = await seedConversation(orgA, agentA, {
-      escalatedTo: `${email.toLowerCase()}:unsubscribed`,
+      // Stored as the visitor typed it (mixed case).
+      escalatedTo: `${email}:unsubscribed`,
     });
     await seedMessage(conv.id, "please email me");
     const lookup = { type: "email", value: email };

@@ -1019,6 +1019,25 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect(fake.calls).toHaveLength(0);
     });
 
+    it("an insert without the conversation (an app build older than migration 0046) still works", async () => {
+      const seeded = await seedOutbound({
+        workspaceId: orgA,
+        agentId: agentA,
+        connectionId: connA.id,
+        enqueue: false,
+      });
+      const [row] = await db.execute<{ conversation_id: string }>(sql`
+        INSERT INTO whatsapp_send_job (id, workspace_id, message_id, callback_id)
+        VALUES (${`wsj-legacy-${seeded.messageId}`}, ${orgA}, ${seeded.messageId}, ${`cb-${seeded.messageId}`})
+        RETURNING conversation_id
+      `);
+      const [msg] = await db
+        .select({ conversationId: message.conversationId })
+        .from(message)
+        .where(eq(message.id, seeded.messageId));
+      expect(row?.conversation_id).toBe(msg!.conversationId);
+    });
+
     it("a job whose workspace differs from its message is refused by the database", async () => {
       const seeded = await seedOutbound({
         workspaceId: orgA,
