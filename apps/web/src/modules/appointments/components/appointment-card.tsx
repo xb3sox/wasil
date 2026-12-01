@@ -67,16 +67,17 @@ export function AppointmentCard({
         aria-labelledby={headingId}
         data-appointment-id={appointment.id}
         tabIndex={-1}
-        className="bg-card focus-visible:outline-ring flex flex-col gap-3 rounded-xl border p-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
+        className="bg-card focus-visible:outline-ring flex flex-col gap-3 rounded-lg border p-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 sm:p-5"
       >
         <header className="flex items-start gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-muted-foreground text-xs">
-              {confirmed
-                ? t("appointments.kicker.appointment")
-                : t("appointments.kicker.request")}
-            </span>
-            <h3 id={headingId} className="truncate text-base font-semibold">
+          <span
+            aria-hidden
+            className="bg-accent text-accent-foreground grid size-10 shrink-0 place-items-center rounded-lg"
+          >
+            <Icons.Calendar className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1 self-center">
+            <h3 id={headingId} className="text-base font-semibold break-words">
               <bdi>
                 {appointment.service ??
                   (confirmed
@@ -86,12 +87,16 @@ export function AppointmentCard({
             </h3>
           </div>
           <Badge variant={appointmentStatusVariant(appointment.status)}>
+            <span
+              aria-hidden
+              className="size-1.5 shrink-0 rounded-full bg-current"
+            />
             {t(`appointments.status.${appointment.status}`)}
           </Badge>
         </header>
 
         {appointment.requestedTimeText ? (
-          <figure className="flex flex-col gap-1">
+          <figure className="bg-muted/60 flex flex-col gap-1 rounded-md p-3">
             <figcaption className="text-muted-foreground text-xs">
               {t("appointments.customerWords")}
             </figcaption>
@@ -130,8 +135,8 @@ export function AppointmentCard({
           </div>
         </div>
 
-        <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          {agentName ? <span>{agentName}</span> : null}
+        <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs">
+          {agentName ? <bdi>{agentName}</bdi> : null}
           <time dateTime={appointment.createdAt}>
             {t("appointments.received", {
               time: formatRelativeTime(appointment.createdAt, i18n.language),

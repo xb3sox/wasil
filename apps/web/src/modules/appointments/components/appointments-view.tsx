@@ -5,9 +5,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
+import { Card } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
+import { AgentEmptyState } from "~/modules/agents/components/agent-empty-state";
 import { errorKeyOf } from "~/modules/common/records/errors";
 import {
   AgentSelect,
@@ -16,7 +18,6 @@ import {
 } from "~/modules/common/records/filters";
 import { dayRangeToIso } from "~/modules/common/records/format";
 import { useAgents } from "~/modules/common/records/use-workspace-lookups";
-import { Notice } from "~/modules/inbox/components/notice";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { appointments } from "../lib/api";
@@ -62,7 +63,8 @@ function Appointments({
   organizationId: string;
   organizationSlug: string;
 }) {
-  const { t } = useTranslation("dashboard");
+  const { t, i18n } = useTranslation("dashboard");
+  const countFormat = new Intl.NumberFormat(i18n.language);
   const [status, setStatus] = useState<AppointmentStatus | undefined>();
   const [agentId, setAgentId] = useState<string | undefined>();
   const [range, setRange] = useState({ from: "", to: "" });
@@ -200,9 +202,9 @@ function Appointments({
   };
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4">
+    <div className="flex w-full min-w-0 flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
           {t("appointments.title")}
         </h1>
         <p className="text-muted-foreground text-sm">
@@ -210,7 +212,7 @@ function Appointments({
         </p>
       </header>
 
-      <div className="flex flex-col gap-3">
+      <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
           <AgentSelect agents={agents} value={agentId} onChange={setAgentId} />
           <DateRangeFilter
@@ -232,32 +234,33 @@ function Appointments({
           label={t("appointments.statusFilterLabel")}
           labelOf={(s) => t(`appointments.status.${s}`)}
         />
-      </div>
+      </Card>
 
       {query.isError ? (
-        <Notice
+        <AgentEmptyState
+          icon={<Icons.TriangleAlert />}
           title={t("appointments.listError")}
-          action={
-            <Button variant="outline" onClick={() => void query.refetch()}>
-              {t("records.retry")}
-            </Button>
-          }
-        />
+        >
+          <Button variant="outline" onClick={() => void query.refetch()}>
+            {t("records.retry")}
+          </Button>
+        </AgentEmptyState>
       ) : query.isPending ? (
         <ListSkeleton label={t("appointments.loading")} />
       ) : rows.length === 0 ? (
         hasFilters ? (
-          <Notice
+          <AgentEmptyState
+            icon={<Icons.Filter />}
             title={t("appointments.emptyFilteredTitle")}
             description={t("appointments.emptyFilteredDescription")}
-            action={
-              <Button variant="outline" onClick={clearFilters}>
-                {t("records.clearFilters")}
-              </Button>
-            }
-          />
+          >
+            <Button variant="outline" onClick={clearFilters}>
+              {t("records.clearFilters")}
+            </Button>
+          </AgentEmptyState>
         ) : (
-          <Notice
+          <AgentEmptyState
+            icon={<Icons.Calendar />}
             title={t("appointments.emptyTitle")}
             description={t("appointments.emptyDescription")}
           />
@@ -293,11 +296,11 @@ function Appointments({
               <div className="flex flex-col gap-0.5">
                 <h2
                   id={`appointments-group-${group.id}`}
-                  className="text-base font-semibold"
+                  className="font-heading text-base font-semibold"
                 >
                   {t(`appointments.groups.${group.id}.title`)}{" "}
                   <span className="text-muted-foreground font-normal">
-                    ({group.items.length})
+                    ({countFormat.format(group.items.length)})
                   </span>
                 </h2>
                 <p className="text-muted-foreground text-sm">
@@ -357,7 +360,7 @@ function ListSkeleton({ label }: { label: string }) {
       {Array.from({ length: 4 }, (_, i) => (
         <div
           key={i}
-          className="bg-card flex flex-col gap-3 rounded-xl border p-4"
+          className="bg-card flex flex-col gap-3 rounded-lg border p-4"
         >
           <Skeleton className="h-5 w-1/3" />
           <Skeleton className="h-4 w-1/2" />
@@ -370,7 +373,7 @@ function ListSkeleton({ label }: { label: string }) {
 
 function ViewSkeleton() {
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4">
+    <div className="flex w-full min-w-0 flex-col gap-6">
       <Skeleton className="h-8 w-48" />
       <Skeleton className="h-10 w-full" />
       <Skeleton className="h-64 w-full" />

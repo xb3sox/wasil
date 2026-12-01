@@ -4,6 +4,7 @@ import { Icons } from "@workspace/ui-web/icons";
 
 import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
+import { AgentEmptyState } from "~/modules/agents/components/agent-empty-state";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { ConversationsChart } from "~/modules/overview/components/conversations-chart-lazy";
 import {
@@ -47,9 +48,11 @@ export async function AnalyticsView({
   const href = (days: OverviewPeriod) => `${paths.analytics}?period=${days}`;
 
   const header = (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">{t("analytics.heading")}</h1>
+        <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
+          {t("analytics.heading")}
+        </h1>
         <p className="text-muted-foreground text-sm">
           {t("analytics.description")}
         </p>
@@ -61,7 +64,7 @@ export async function AnalyticsView({
         href={href}
         periodLabel={(days) => t(`home.period.${days}`)}
       />
-    </div>
+    </header>
   );
 
   if (!overview) {
@@ -146,26 +149,28 @@ function Guidance({
   actions: { href: string; label: string }[];
 }) {
   return (
-    <Card data-testid={testId}>
-      <CardHeader className="gap-1 space-y-0">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <p className="text-muted-foreground text-sm">{body}</p>
-      </CardHeader>
-      <CardContent className="flex flex-wrap gap-2">
-        {actions.map((action, index) => (
-          <Button
-            key={action.href}
-            size="sm"
-            variant={index === 0 ? "default" : "outline"}
-            nativeButton={false}
-            render={<TurboLink href={action.href} />}
-          >
-            {action.label}
-            {index === 0 && <Icons.ArrowRight className="rtl:-scale-x-100" />}
-          </Button>
-        ))}
-      </CardContent>
-    </Card>
+    <div data-testid={testId}>
+      <AgentEmptyState
+        icon={<Icons.ChartNoAxesGantt />}
+        title={title}
+        description={body}
+      >
+        <div className="flex flex-wrap justify-center gap-2">
+          {actions.map((action, index) => (
+            <Button
+              key={action.href}
+              size="sm"
+              variant={index === 0 ? "default" : "outline"}
+              nativeButton={false}
+              render={<TurboLink href={action.href} />}
+            >
+              {action.label}
+              {index === 0 && <Icons.ArrowRight className="rtl:-scale-x-100" />}
+            </Button>
+          ))}
+        </div>
+      </AgentEmptyState>
+    </div>
   );
 }
 
@@ -194,6 +199,10 @@ function Metrics({
     locale,
   );
   const ratings = csat.up + csat.down;
+  const noData = t("home.metrics.noData");
+  const noConversations =
+    totals.conversations === 0 && previousTotals.conversations === 0;
+  const noReplies = totals.aiReplies === 0 && previousTotals.aiReplies === 0;
   return (
     <section aria-labelledby="analytics-metrics">
       <h2 id="analytics-metrics" className="sr-only">
@@ -204,11 +213,13 @@ function Metrics({
           label={t("home.metrics.conversations")}
           value={formatCount(totals.conversations, locale)}
           delta={delta("conversations")}
+          empty={noConversations ? noData : null}
         />
         <Metric
           label={t("home.metrics.handedOff")}
           value={formatCount(totals.handedOff, locale)}
           delta={delta("handedOff")}
+          empty={noConversations ? noData : null}
           note={
             handedOffShare &&
             t("home.metrics.share", { percent: handedOffShare })
@@ -218,6 +229,7 @@ function Metrics({
           label={t("home.metrics.unanswered")}
           value={formatCount(totals.unanswered, locale)}
           delta={delta("unanswered")}
+          empty={noReplies ? noData : null}
           note={
             unansweredShare &&
             t("home.metrics.unansweredShare", { percent: unansweredShare })
@@ -225,10 +237,8 @@ function Metrics({
         />
         <Metric
           label={t("analytics.metrics.csat")}
-          value={
-            formatShare(csat.up, ratings, locale) ??
-            t("analytics.metrics.csatNone")
-          }
+          value={formatShare(csat.up, ratings, locale) ?? ""}
+          empty={ratings === 0 ? t("analytics.metrics.csatNone") : null}
           note={
             ratings > 0
               ? t("analytics.metrics.csatNote", {
@@ -259,8 +269,10 @@ function TrendCard({
   const last = series.at(-1)?.date;
   return (
     <Card className="min-w-0 lg:col-span-3">
-      <CardHeader className="gap-1 space-y-0">
-        <h2 className="font-semibold">{t("analytics.chart.title")}</h2>
+      <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
+        <h2 className="font-heading font-semibold">
+          {t("analytics.chart.title")}
+        </h2>
         <p className="text-muted-foreground text-sm">
           {t("analytics.chart.summary", {
             period: t(`home.period.${period}`),
@@ -277,10 +289,10 @@ function TrendCard({
           </p>
         )}
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
         <ConversationsChart series={series} withHandoffs />
-        <details className="text-sm">
-          <summary className="text-muted-foreground hover:text-foreground cursor-pointer">
+        <details className="border-t pt-2 text-sm">
+          <summary className="text-muted-foreground hover:text-foreground min-h-6 cursor-pointer py-1">
             {t("home.chart.showTable")}
           </summary>
           <div className="max-h-80 overflow-y-auto">
@@ -350,13 +362,15 @@ function ChannelsCard({
   const busiest = channels[0]?.conversations ?? 0;
   return (
     <Card className="min-w-0 lg:col-span-2">
-      <CardHeader className="gap-1 space-y-0">
-        <h2 className="font-semibold">{t("analytics.channels.title")}</h2>
+      <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
+        <h2 className="font-heading font-semibold">
+          {t("analytics.channels.title")}
+        </h2>
         <p className="text-muted-foreground text-sm">
           {t("analytics.channels.description")}
         </p>
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-4 pb-4 sm:px-5 sm:pb-5">
         <ul className="flex flex-col gap-4" data-testid="analytics-channels">
           {channels.map((row) => {
             const share = formatShare(
@@ -368,7 +382,7 @@ function ChannelsCard({
               <li
                 key={row.channel}
                 data-channel={row.channel}
-                className="flex flex-col gap-1"
+                className="flex flex-col gap-2 border-b pb-4 last:border-0 last:pb-0"
               >
                 <div className="flex items-baseline justify-between gap-2 text-sm">
                   <span className="font-medium">

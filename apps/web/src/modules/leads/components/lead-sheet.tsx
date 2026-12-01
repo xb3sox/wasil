@@ -25,12 +25,12 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Textarea } from "@workspace/ui-web/textarea";
 
 import { pathsConfig } from "~/config/paths";
+import { AgentEmptyState } from "~/modules/agents/components/agent-empty-state";
 import { CopyValue } from "~/modules/common/records/copy-value";
 import { RecordsApiError } from "~/modules/common/records/errors";
 import { formatDateTime } from "~/modules/common/records/format";
 import { TurboLink as Link } from "~/modules/common/turbo-link";
 import { ChannelIcon } from "~/modules/inbox/components/conversation-meta";
-import { Notice } from "~/modules/inbox/components/notice";
 
 import { leads } from "../lib/api";
 import { LEAD_STATUSES, leadLabel, notesChanged } from "../lib/state";
@@ -69,7 +69,7 @@ export function LeadSheet({
 
   return (
     <Sheet open={!!leadId} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="sm:max-w-md">
+      <SheetContent className="gap-0 max-sm:data-[side=left]:w-full max-sm:data-[side=right]:w-full sm:data-[side=left]:max-w-md sm:data-[side=right]:max-w-md">
         {shownId ? (
           <LeadDetailBody
             key={shownId}
@@ -115,21 +115,23 @@ function LeadDetailBody({
             {t("leads.detail.label")}
           </SheetDescription>
         </SheetHeader>
-        <Notice
-          title={
-            notFound ? t("leads.detail.notFound") : t("leads.detail.error")
-          }
-          description={
-            notFound ? t("leads.detail.notFoundDescription") : undefined
-          }
-          action={
-            notFound ? undefined : (
+        <div className="p-4 sm:p-5">
+          <AgentEmptyState
+            icon={notFound ? <Icons.UserRound /> : <Icons.TriangleAlert />}
+            title={
+              notFound ? t("leads.detail.notFound") : t("leads.detail.error")
+            }
+            description={
+              notFound ? t("leads.detail.notFoundDescription") : undefined
+            }
+          >
+            {!notFound && (
               <Button variant="outline" onClick={() => void query.refetch()}>
                 {t("records.retry")}
               </Button>
-            )
-          }
-        />
+            )}
+          </AgentEmptyState>
+        </div>
       </>
     );
   }
@@ -146,7 +148,7 @@ function LeadDetailBody({
         <div
           role="status"
           aria-label={t("records.loading")}
-          className="flex flex-col gap-4 px-4"
+          className="flex flex-col gap-4 p-4 sm:p-5"
         >
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-10 w-full" />
@@ -227,23 +229,26 @@ function LeadFields({
   }
 
   const name = leadLabel(lead, t("leads.guest"));
+  const agent = agentName(lead.agentId);
   const idBase = `lead-${lead.id}`;
 
   return (
     <>
-      <SheetHeader className="pe-12">
-        <SheetTitle className="truncate text-base">
+      <SheetHeader className="bg-card border-b px-4 py-5 pe-14 sm:ps-5">
+        <SheetTitle className="font-heading text-lg font-semibold wrap-anywhere">
           <bdi>{name}</bdi>
         </SheetTitle>
         <SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <LeadStatusBadge status={lead.status} />
           <ChannelIcon channel={lead.source} />
-          <span>{formatDateTime(lead.createdAt, i18n.language)}</span>
+          <time dateTime={lead.createdAt}>
+            {formatDateTime(lead.createdAt, i18n.language)}
+          </time>
         </SheetDescription>
       </SheetHeader>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">
-        <div className="grid gap-4 sm:grid-cols-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-5">
+        <div className="bg-card grid gap-4 rounded-lg border p-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${idBase}-status`}>
               {t("leads.fields.status")}
@@ -320,7 +325,7 @@ function LeadFields({
           {announcement}
         </span>
 
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+        <dl className="bg-card grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-center gap-x-3 gap-y-2 rounded-lg border p-3 text-sm">
           <Field label={t("leads.fields.phone")}>
             {lead.phone ? (
               <CopyValue value={lead.phone} label={t("leads.fields.phone")} />
@@ -345,7 +350,7 @@ function LeadFields({
             {t(`inbox.channels.${lead.source}`)}
           </Field>
           <Field label={t("leads.fields.agent")}>
-            {agentName(lead.agentId)}
+            {agent && <bdi>{agent}</bdi>}
           </Field>
           <Field label={t("leads.fields.created")}>
             {formatDateTime(lead.createdAt, i18n.language)}
@@ -356,7 +361,7 @@ function LeadFields({
         </dl>
 
         <form
-          className="flex flex-col gap-2"
+          className="bg-card flex flex-col gap-2 rounded-lg border p-3"
           onSubmit={(e) => {
             e.preventDefault();
             update.mutate({
