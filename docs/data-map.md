@@ -63,12 +63,14 @@ to the identifier and `confirmToken` from the preview: a server-signed
 token bound to the identifier and to the exact contact, conversation and
 lead ids the preview returned (it also lists those ids, so a family sharing
 an email shows up as two contact ids). A different scope is refused (409)
-before anything is deleted. One confirmation commits once: a concurrent or
-replayed request (lost response) gets the committed erase's receipt and
-counts. The rows step erases exactly the confirmed records plus what hangs
-off them by foreign key (a new thread or lead of a confirmed contact or
-conversation, also one created while the scan ran); a new person reached
-only through the shared identifier is left alone. Order: stored objects first (outside any transaction),
+before anything is deleted. The erase then works from the confirmed record
+ids only, never the identifier again: it locks them and adds only what
+hangs off them by foreign key (a new thread or lead of a confirmed contact
+or conversation, also one created while it ran); a new person reached only
+through the shared identifier is left alone. One confirmation commits once:
+a concurrent or replayed request (lost response) gets the committed erase's
+receipt and counts, and a retry after a failed attempt resumes the ids that
+attempt recorded. Order: stored objects first (outside any transaction),
 then all rows in ONE transaction that locks the subject's contacts and
 conversations; if an attachment was added in between, the transaction rolls
 back, deletes the new object and retries. Storage first because the
@@ -92,8 +94,9 @@ therefore never cascade into, or clear a link on, another workspace's rows.
 
 Audit: `privacy.subject_exported` / `privacy.subject_erased`, resource type
 `data_subject`, resource id = a random receipt id returned to the caller.
-Every erase first commits `privacy.subject_erase_started` (nothing is
-deleted if it cannot be written), then `privacy.subject_erased` in the erase
+Every erase first commits `privacy.subject_erase_started` with the
+confirmed record ids (internal ids, no contact details; nothing is deleted
+if it cannot be written), then `privacy.subject_erased` in the erase
 transaction, or `privacy.subject_erase_failed` (files confirmed deleted,
 error code) if it fails; all three share the receipt id. A started event
 without an outcome marks an erase whose stored files may be partly gone.

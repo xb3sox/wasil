@@ -523,12 +523,15 @@ function expectNoPii(event: typeof auditEvent.$inferSelect, s: Subject) {
   expect(event.ipAddress).toBeNull();
   expect(event.userAgent).toBeNull();
   const serialized = JSON.stringify(event).toLowerCase();
+  // The erase-started event records the confirmed record ids (random
+  // internal ids, never contact details) so a failed erase can resume.
+  const recordsIds = event.action === "privacy.subject_erase_started";
   for (const value of [
     s.email.toLowerCase(),
     s.phone,
     s.phone.slice(1),
     s.name.toLowerCase(),
-    s.contactId,
+    ...(recordsIds ? [] : [s.contactId]),
   ]) {
     expect(serialized).not.toContain(value.toLowerCase());
   }
@@ -1798,6 +1801,70 @@ describe("erase", () => {
     ).rejects.toBeDefined();
     expect(uploaded).toHaveLength(1);
     expect(removed).toEqual(uploaded);
+  });
+
+  it("a retry with the same confirmation resumes the recorded scope after a part-way failure", async () => {
+    const s = await seedSubject("resume");
+    const lookup = { type: "email" as const, value: s.email };
+    const { confirmToken } = await previewExpectation(ownerA, orgA, lookup);
+    const actorA = { workspaceId: orgA, userId: ownerA.id };
+    let calls = 0;
+    let visitorLead: string | undefined;
+    await expect(
+      eraseSubject(actorA, lookup, {
+        confirmToken,
+        deleteObject: async () => {
+          calls += 1;
+          if (calls === 1) {
+            // A different visitor uses the same email meanwhile.
+            const conv = await seedConversation(orgA, agentA);
+            const [row] = await db
+              .insert(lead)
+              .values({
+                workspaceId: orgA,
+                agentId: agentA,
+                visitorId: conv.visitorId,
+                email: s.email.toLowerCase(),
+                conversationId: conv.id,
+              })
+              .returning();
+            visitorLead = row!.id;
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          throw new Error("503");
+        },
+      }),
+    ).rejects.toMatchObject({ code: "privacy.storage_delete_failed" });
+    // The identifier now matches two people; the token still means one.
+    const result = await eraseSubject(actorA, lookup, {
+      confirmToken,
+      deleteObject: async () => undefined,
+    });
+    expect(result.counts).toMatchObject({ contacts: 1, conversations: 3 });
+    expect(await remaining(s)).toEqual(GONE);
+    expect(
+      await db.select().from(lead).where(eq(lead.id, visitorLead!)),
+    ).toHaveLength(1);
+  });
+
+  it("confirmations for two different unknown identifiers never share a result", async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const receipts: string[] = [];
+    for (const value of [
+      `none-1-${tag}@example.com`,
+      `none-2-${tag}@example.com`,
+    ]) {
+      const res = await json<{ receiptId: string }>(
+        erase(ownerA, orgA, {
+          lookup: { type: "email", value },
+          confirmation: value,
+        }),
+        200,
+      );
+      receipts.push(res.receiptId);
+    }
+    expect(receipts[0]).not.toBe(receipts[1]);
   });
 
   it("an attachment added between the storage and database steps is deleted too", async () => {

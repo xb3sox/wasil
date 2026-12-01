@@ -166,32 +166,18 @@ const isVisitorKeyed = (channel: string | null) =>
  * is found (a few in practice); a match that keeps growing is refused
  * rather than erased half-way. Only rows found by a workspace-filtered query
  * enter the scope, so an id from another workspace matches nothing.
- *
- * With `lock`, the found contact and conversation rows are then locked FOR
- * UPDATE: no attachment, message, lead or appointment can be added to them
- * (each insert's FK check needs a KEY SHARE lock) until the transaction
- * ends.
  */
 export async function resolveSubject(
   exec: Executor,
   workspaceId: string,
   lookup: SubjectLookup,
-  options: {
-    lock?: boolean;
-    /**
-     * Ids that must stay in scope even if the identifier no longer reaches
-     * them (the erase's earlier scope, whose files are already deleted).
-     * Workspace-filtered like every other id.
-     */
-    seed?: Pick<SubjectScope, "contactIds" | "conversationIds" | "leadIds">;
-  } = {},
 ): Promise<SubjectScope> {
   const emails = new Set<string>();
   const phones = new Set<string>();
   const visitorIds = new Set<string>();
-  const contactIds = new Set<string>(options.seed?.contactIds);
-  const conversationIds = new Set<string>(options.seed?.conversationIds);
-  const leadIds = new Set<string>(options.seed?.leadIds);
+  const contactIds = new Set<string>();
+  const conversationIds = new Set<string>();
+  const leadIds = new Set<string>();
   // Raw ids from the request only match; found rows fill the scope.
   const seedContactIds = lookup.type === "contactId" ? [lookup.value] : [];
   // A lead's conversation id only matches the workspace-filtered
@@ -349,9 +335,8 @@ export async function resolveSubject(
 
   // Ids reached through a lead or a conversation are only candidates: the
   // scope keeps what a workspace-filtered query returns (the composite FKs
-  // already forbid cross-workspace links; defence in depth). With `lock`, these reads lock the rows,
-  // and leads are read again afterwards: no new lead can reference a locked
-  // contact or conversation until the transaction ends.
+  // already forbid cross-workspace links; defence in depth). Leads are read
+  // again from the final contacts and conversations.
   const contactQuery = exec
     .select({ id: contact.id })
     .from(contact)
@@ -370,34 +355,12 @@ export async function resolveSubject(
         inIds(conversation.id, [...conversationIds]),
       ),
     );
-  // Lock order: conversations, then contacts, the order lead capture and
-  // the inbox take them in (a deadlock is retried by the erase anyway).
-  const foundConversations = options.lock
-    ? await conversationQuery.for("update")
-    : await conversationQuery;
-  const foundContacts = options.lock
-    ? await contactQuery.for("update")
-    : await contactQuery;
+  const foundConversations = await conversationQuery;
+  const foundContacts = await contactQuery;
   contactIds.clear();
   for (const row of foundContacts) contactIds.add(row.id);
   conversationIds.clear();
   for (const row of foundConversations) conversationIds.add(row.id);
-  if (options.lock && contactIds.size > 0) {
-    // A thread created for a locked contact after the scan above (its FK
-    // check ran before our contact lock) is found and locked here; no newer
-    // one can appear until the transaction ends.
-    const late = await exec
-      .select({ id: conversation.id })
-      .from(conversation)
-      .where(
-        and(
-          eq(conversation.workspaceId, workspaceId),
-          inArray(conversation.contactId, [...contactIds]),
-        ),
-      )
-      .for("update");
-    for (const row of late) conversationIds.add(row.id);
-  }
 
   const finalLeads = await exec
     .select({ id: lead.id })
@@ -826,7 +789,7 @@ function readConfirmToken(
   token: string,
   workspaceId: string,
   lookup: SubjectLookup,
-): string {
+): { digest: string; key: string } {
   const result = confirmTokenSchema.safeParse(verifyToken(token));
   if (
     !result.success ||
@@ -839,7 +802,13 @@ function readConfirmToken(
       message: "This confirmation is not valid; preview again",
     });
   }
-  return result.data.digest;
+  // One confirmation = this identifier + these exact records: the key for
+  // replay, resume and the commit lock (two different empty lookups never
+  // share it).
+  const key = createHash("sha256")
+    .update(`${result.data.lookup}|${result.data.digest}`)
+    .digest("base64url");
+  return { digest: result.data.digest, key };
 }
 
 function exportChanged(): HttpException {
@@ -1408,6 +1377,11 @@ export interface SubjectEraseResult {
  * records `privacy.subject_erase_failed` (files confirmed deleted, error
  * code) best effort. All three share the receipt id, so a started event
  * without an outcome marks an erase whose files may be partly gone.
+ *
+ * Confirmation: the preview's token binds the identifier and the exact
+ * record ids. The started event records those ids; the rows step works
+ * from them only (never the identifier again), a retry of a failed attempt
+ * resumes them, and a replay of a committed one returns its result.
  */
 export async function eraseSubject(
   actor: PrivacyActor,
@@ -1422,22 +1396,33 @@ export async function eraseSubject(
   const deleteObject = deps.deleteObject ?? deleteStoredObject;
   const receiptId = generateId();
 
-  // Checked once, before anything irreversible: the scope may only grow
-  // later (seeded), never be second-guessed after files are gone.
   const confirmed = deps.confirmToken
     ? readConfirmToken(deps.confirmToken, workspaceId, lookup)
     : undefined;
-  const initial = await resolveSubject(db, workspaceId, lookup);
-  if (confirmed && confirmDigest(initial) !== confirmed) {
+  let initial: SubjectScope;
+  if (confirmed) {
     // A replay of an erase that already committed (e.g. its response was
     // lost) gets that erase's result back.
-    const done = await previousErase(db, workspaceId, confirmed);
+    const done = await previousErase(db, workspaceId, confirmed.key);
     if (done) return { ...done, replayed: true };
-    throw new HttpException(HttpStatusCode.CONFLICT, {
-      code: "privacy.scope_changed",
-      message:
-        "The records found for this identifier differ from the preview; preview again before erasing",
-    });
+    // A retry of an attempt that failed part-way resumes the scope that
+    // attempt recorded before deleting anything, whatever the identifier
+    // matches now.
+    const resumed = await recordedScope(db, workspaceId, confirmed.key);
+    if (resumed) {
+      initial = resumed;
+    } else {
+      initial = await resolveSubject(db, workspaceId, lookup);
+      if (confirmDigest(initial) !== confirmed.digest) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "privacy.scope_changed",
+          message:
+            "The records found for this identifier differ from the preview; preview again before erasing",
+        });
+      }
+    }
+  } else {
+    initial = await resolveSubject(db, workspaceId, lookup);
   }
   const audit = (action: string, diff: Record<string, unknown>, tx?: AuditTx) =>
     recordAuditEvent(
@@ -1453,11 +1438,20 @@ export async function eraseSubject(
       tx,
     );
 
-  await audit("privacy.subject_erase_started", {});
+  // Before anything irreversible: the confirmed scope (ids only) is
+  // recorded, so a failed attempt can be resumed with the same token.
+  await audit("privacy.subject_erase_started", {
+    confirmKey: confirmed?.key ?? null,
+    scope: {
+      contactIds: initial.contactIds,
+      conversationIds: initial.conversationIds,
+      leadIds: initial.leadIds,
+    },
+  });
   const progress = { deleted: 0 };
   try {
     const result = await eraseSubjectSteps(
-      { actor, lookup, receiptId, audit, initial, confirmed },
+      { actor, lookup, receiptId, audit, initial, confirmKey: confirmed?.key },
       deleteObject,
       progress,
     );
@@ -1489,102 +1483,128 @@ export async function eraseSubject(
 }
 
 /**
- * The locked scope, restricted to what the owner confirmed plus records that
- * hang off it by foreign key (a new thread of a confirmed contact, a lead on
- * a confirmed contact or conversation, their appointments). Anything reached
- * only through a shared identifier (a new contact, a contactless thread or
- * lead with the same email / phone / visitor id) could be another person:
- * it is left alone, never erased without its own preview.
+ * The rows to erase, from the confirmed ids only (never the identifier
+ * again): the confirmed contacts and conversations, locked FOR UPDATE
+ * (conversations first, the order lead capture and the inbox use), then
+ * what hangs off them by foreign key: threads of the confirmed contacts
+ * (read after the contact locks, so one created meanwhile is included and
+ * no newer one can appear), leads on the confirmed contacts / conversations
+ * or confirmed lead ids, and their appointments. A new person reached only
+ * through a shared email / phone / visitor id is never touched. Workspace
+ * filtered throughout; rows already gone simply drop out.
  */
-async function restrictToConfirmed(
+async function lockConfirmedScope(
   tx: AuditTx,
   workspaceId: string,
   confirmed: SubjectScope,
-  scope: SubjectScope,
 ): Promise<SubjectScope> {
-  const contacts = new Set(
-    scope.contactIds.filter((id) => confirmed.contactIds.includes(id)),
-  );
   const conversations = new Set(
-    scope.conversationIds.filter((id) =>
-      confirmed.conversationIds.includes(id),
-    ),
+    (
+      await tx
+        .select({ id: conversation.id })
+        .from(conversation)
+        .where(
+          and(
+            eq(conversation.workspaceId, workspaceId),
+            inIds(conversation.id, confirmed.conversationIds),
+          ),
+        )
+        .for("update")
+    ).map((row) => row.id),
   );
-  const newConversations = scope.conversationIds.filter(
-    (id) => !conversations.has(id),
-  );
-  if (newConversations.length > 0) {
-    const rows = await tx
-      .select({ id: conversation.id, contactId: conversation.contactId })
+  const contacts = (
+    await tx
+      .select({ id: contact.id })
+      .from(contact)
+      .where(
+        and(
+          eq(contact.workspaceId, workspaceId),
+          inIds(contact.id, confirmed.contactIds),
+        ),
+      )
+      .for("update")
+  ).map((row) => row.id);
+  if (contacts.length > 0) {
+    const threads = await tx
+      .select({ id: conversation.id })
       .from(conversation)
       .where(
         and(
           eq(conversation.workspaceId, workspaceId),
-          inArray(conversation.id, newConversations),
+          inArray(conversation.contactId, contacts),
         ),
-      );
-    for (const row of rows) {
-      if (row.contactId && contacts.has(row.contactId)) {
-        conversations.add(row.id);
-      }
-    }
+      )
+      .for("update");
+    for (const row of threads) conversations.add(row.id);
   }
-
-  const leads = new Set(
-    scope.leadIds.filter((id) => confirmed.leadIds.includes(id)),
-  );
-  const newLeads = scope.leadIds.filter((id) => !leads.has(id));
-  if (newLeads.length > 0) {
-    const rows = await tx
-      .select({
-        id: lead.id,
-        contactId: lead.contactId,
-        conversationId: lead.conversationId,
-      })
-      .from(lead)
-      .where(
-        and(eq(lead.workspaceId, workspaceId), inArray(lead.id, newLeads)),
-      );
-    for (const row of rows) {
-      const linked =
-        (row.contactId !== null && contacts.has(row.contactId)) ||
-        (row.conversationId !== null && conversations.has(row.conversationId));
-      if (linked) leads.add(row.id);
-    }
-  }
-
-  // Appointments follow the kept contacts and conversations only.
-  const appointmentMatch = or(
-    contacts.size > 0
-      ? inArray(appointmentRequest.contactId, [...contacts])
-      : undefined,
-    conversations.size > 0
-      ? inArray(appointmentRequest.conversationId, [...conversations])
-      : undefined,
-  );
-  const appointments = appointmentMatch
-    ? await tx
-        .select({ id: appointmentRequest.id })
-        .from(appointmentRequest)
-        .where(
-          and(
-            eq(appointmentRequest.workspaceId, workspaceId),
-            appointmentMatch,
-          ),
-        )
-    : [];
-
+  const leads = await tx
+    .select({ id: lead.id })
+    .from(lead)
+    .where(
+      and(
+        eq(lead.workspaceId, workspaceId),
+        or(
+          inIds(lead.id, confirmed.leadIds),
+          inIds(lead.contactId, contacts),
+          inIds(lead.conversationId, [...conversations]),
+        ),
+      ),
+    );
+  const appointments = await tx
+    .select({ id: appointmentRequest.id })
+    .from(appointmentRequest)
+    .where(
+      and(
+        eq(appointmentRequest.workspaceId, workspaceId),
+        or(
+          inIds(appointmentRequest.contactId, contacts),
+          inIds(appointmentRequest.conversationId, [...conversations]),
+        ),
+      ),
+    );
   return {
-    contactIds: [...contacts],
+    contactIds: contacts,
     conversationIds: [...conversations],
-    leadIds: [...leads],
+    leadIds: leads.map((row) => row.id),
     appointmentIds: appointments.map((row) => row.id),
   };
 }
 
 /**
+ * The scope an earlier attempt with this confirmation recorded before it
+ * deleted anything (its started event), if any.
+ */
+async function recordedScope(
+  exec: Executor,
+  workspaceId: string,
+  key: string,
+): Promise<SubjectScope | null> {
+  const [event] = await exec
+    .select({ diff: auditEvent.diff })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.workspaceId, workspaceId),
+        eq(auditEvent.action, "privacy.subject_erase_started"),
+        sql`${auditEvent.diff} ->> 'confirmKey' = ${key}`,
+      ),
+    )
+    .orderBy(auditEvent.sequenceNumber)
+    .limit(1);
+  const scope = (event?.diff as { scope?: Partial<SubjectScope> } | undefined)
+    ?.scope;
+  if (!scope) return null;
+  return {
+    contactIds: scope.contactIds ?? [],
+    conversationIds: scope.conversationIds ?? [],
+    leadIds: scope.leadIds ?? [],
+    appointmentIds: [],
+  };
+}
+
+/**
  * The committed erase this confirmation already produced, if any (found by
- * the confirmation digest in its audit event).
+ * the confirmation key in its audit event).
  */
 async function previousErase(
   exec: Executor,
@@ -1598,7 +1618,7 @@ async function previousErase(
       and(
         eq(auditEvent.workspaceId, workspaceId),
         eq(auditEvent.action, "privacy.subject_erased"),
-        sql`${auditEvent.diff} ->> 'confirmDigest' = ${digest}`,
+        sql`${auditEvent.diff} ->> 'confirmKey' = ${digest}`,
       ),
     )
     .orderBy(auditEvent.sequenceNumber)
@@ -1630,7 +1650,7 @@ async function eraseSubjectSteps(
     lookup: SubjectLookup;
     receiptId: string;
     initial: SubjectScope;
-    confirmed: string | undefined;
+    confirmKey: string | undefined;
     audit: (
       action: string,
       diff: Record<string, unknown>,
@@ -1640,7 +1660,7 @@ async function eraseSubjectSteps(
   deleteObject: StoredObjectDeleter,
   progress: { deleted: number },
 ): Promise<SubjectEraseResult> {
-  const { actor, lookup, receiptId, initial } = ctx;
+  const { actor, receiptId, initial } = ctx;
   const { workspaceId } = actor;
 
   const deleted = new Set(
@@ -1655,22 +1675,14 @@ async function eraseSubjectSteps(
         // edited meanwhile can never leave those records behind.
         // One confirmation commits once: a concurrent request with the
         // same token waits here, then gets the committed result.
-        if (ctx.confirmed) {
+        if (ctx.confirmKey) {
           await tx.execute(
-            sql`select pg_advisory_xact_lock(hashtext(${`privacy-erase:${workspaceId}:${ctx.confirmed}`}))`,
+            sql`select pg_advisory_xact_lock(hashtext(${`privacy-erase:${workspaceId}:${ctx.confirmKey}`}))`,
           );
-          const done = await previousErase(tx, workspaceId, ctx.confirmed);
+          const done = await previousErase(tx, workspaceId, ctx.confirmKey);
           if (done) return { ...done, replayed: true };
         }
-        const scope = await restrictToConfirmed(
-          tx,
-          workspaceId,
-          initial,
-          await resolveSubject(tx, workspaceId, lookup, {
-            lock: true,
-            seed: initial,
-          }),
-        );
+        const scope = await lockConfirmedScope(tx, workspaceId, initial);
         const extra = (
           await attachmentPaths(tx, workspaceId, scope.conversationIds)
         ).filter((path) => !deleted.has(path));
@@ -1690,7 +1702,7 @@ async function eraseSubjectSteps(
           {
             counts: { ...counts },
             knowledgeSourcesToReview,
-            confirmDigest: ctx.confirmed ?? null,
+            confirmKey: ctx.confirmKey ?? null,
           },
           tx,
         );
