@@ -2,16 +2,24 @@ import { Icons } from "@workspace/ui-web/icons";
 
 import { appConfig } from "~/config/app";
 import { pathsConfig } from "~/config/paths";
-import { getTranslation } from "~/lib/i18n";
+import { getLocale, getTranslation } from "~/lib/i18n";
 import { I18nControls } from "~/modules/common/i18n/controls";
 import { TurboLink } from "~/modules/common/turbo-link";
+import { getCompanyIdentity } from "~/modules/marketing/layout/footer/company";
 import { FooterNavigation } from "~/modules/marketing/layout/footer/navigation";
 import { StatusIndicator } from "~/modules/marketing/layout/status-indicator";
+
+import env from "../../../../../env.config";
 
 export const Footer = async () => {
   const { t } = await getTranslation({
     ns: ["common", "marketing", "billing"],
   });
+  const company = getCompanyIdentity(env, await getLocale());
+  const identifiers = [
+    { key: "cr", value: company.crNumber },
+    { key: "vat", value: company.vatNumber },
+  ] as const;
 
   return (
     <footer className="mt-auto w-full border-t px-4 pt-12 pb-8 sm:px-6 md:pt-16 lg:px-8">
@@ -44,6 +52,55 @@ export const Footer = async () => {
                 &copy; {new Date().getFullYear()} {appConfig.name}.{" "}
                 {t("legal.copyright")}.
               </p>
+              <dl
+                aria-label={t("landing.footer.company.label")}
+                className="text-muted-foreground flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs sm:justify-start"
+              >
+                {company.legalName && (
+                  <div>
+                    <dt className="sr-only">
+                      {t("landing.footer.company.label")}
+                    </dt>
+                    <dd>
+                      <bdi>{company.legalName}</bdi>
+                    </dd>
+                  </div>
+                )}
+                {identifiers.map(
+                  ({ key, value }) =>
+                    value && (
+                      <div key={key} className="flex gap-1">
+                        <dt>{t(`landing.footer.company.${key}`)}</dt>
+                        <dd>
+                          <bdi dir="ltr" className="tabular-nums">
+                            {value}
+                          </bdi>
+                        </dd>
+                      </div>
+                    ),
+                )}
+                {company.address && (
+                  <div className="flex gap-1">
+                    <dt>{t("landing.footer.company.address")}</dt>
+                    <dd>
+                      <bdi>{company.address}</bdi>
+                    </dd>
+                  </div>
+                )}
+                {company.supportEmail && (
+                  <div className="flex gap-1">
+                    <dt>{t("landing.footer.company.support")}</dt>
+                    <dd>
+                      <a
+                        href={`mailto:${company.supportEmail}`}
+                        className="hover:text-foreground underline underline-offset-2"
+                      >
+                        <bdi dir="ltr">{company.supportEmail}</bdi>
+                      </a>
+                    </dd>
+                  </div>
+                )}
+              </dl>
               <StatusIndicator />
             </div>
 
