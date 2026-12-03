@@ -2,6 +2,7 @@ const ADMIN_PREFIX = "/admin";
 const AUTH_PREFIX = "/auth";
 const BLOG_PREFIX = "/blog";
 const DASHBOARD_PREFIX = "/dashboard";
+const DOCS_PREFIX = "/docs";
 const LEGAL_PREFIX = "/legal";
 
 const API_PREFIX = "/api";
@@ -29,6 +30,10 @@ const pathsConfig = {
     blog: {
       index: BLOG_PREFIX,
       post: (slug: string) => `${BLOG_PREFIX}/${slug}`,
+    },
+    docs: {
+      index: DOCS_PREFIX,
+      article: (slug: string) => `${DOCS_PREFIX}/${slug}`,
     },
     legal: (slug: string) => `${LEGAL_PREFIX}/${slug}`,
   },
@@ -91,6 +96,7 @@ export {
   DASHBOARD_PREFIX,
   ADMIN_PREFIX,
   BLOG_PREFIX,
+  DOCS_PREFIX,
   AUTH_PREFIX,
   API_PREFIX,
   LEGAL_PREFIX,

@@ -11,7 +11,7 @@ import type { SitemapRoute } from "~/lib/seo";
 
 /** Slugs of a collection with the languages each one exists in. */
 const getContentRoutes = (
-  collection: typeof CollectionType.BLOG | typeof CollectionType.LEGAL,
+  collection: CollectionType,
   toPath: (slug: string) => string,
 ): SitemapRoute[] => {
   const bySlug = new Map<string, { locales: string[]; modified: Date }>();
@@ -53,6 +53,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   );
   // An empty blog is noindex, so it is only listed in languages with posts.
   const blogLocales = getContentLocales(CollectionType.BLOG);
+  const docsLocales = getContentLocales(CollectionType.DOCS);
 
   return buildSitemap(seoOptions, [
     { path: pathsConfig.index, locales: config.locales },
@@ -61,6 +62,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
       ? [{ path: pathsConfig.marketing.blog.index, locales: blogLocales }]
       : []),
     ...blogPosts,
+    ...(docsLocales.length
+      ? [{ path: pathsConfig.marketing.docs.index, locales: docsLocales }]
+      : []),
+    ...getContentRoutes(
+      CollectionType.DOCS,
+      pathsConfig.marketing.docs.article,
+    ),
     ...getContentRoutes(CollectionType.LEGAL, pathsConfig.marketing.legal),
   ]);
 }
