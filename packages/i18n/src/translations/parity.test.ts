@@ -102,5 +102,15 @@ describe("translation parity (en vs ar)", () => {
         });
       }
     });
+
+    // A non-UTF-8 write turns every Arabic letter into "?".
+    it("has no Arabic values mangled into question marks", () => {
+      for (const [key, forms] of ar) {
+        expect({
+          key,
+          mangled: Object.values(forms).some((v) => v.includes("???")),
+        }).toEqual({ key, mangled: false });
+      }
+    });
   });
 });
