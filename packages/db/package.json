@@ -18,6 +18,7 @@
     "db:push": "drizzle-kit push",
     "db:reset": "tsx ./src/scripts/reset.ts",
     "db:seed": "tsx ./src/scripts/seed.ts",
+    "db:seed:demo": "tsx ./src/scripts/seed-demo.ts",
     "db:setup": "turbo db:migrate && turbo db:seed",
     "db:status": "tsx ./src/scripts/status.ts",
     "db:studio": "drizzle-kit studio",
