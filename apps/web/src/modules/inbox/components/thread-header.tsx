@@ -3,6 +3,12 @@
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 import { Button, buttonVariants } from "@workspace/ui-web/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@workspace/ui-web/dropdown-menu";
 import { Icons } from "@workspace/ui-web/icons";
 
 import { TurboLink as Link } from "~/modules/common/turbo-link";
@@ -58,6 +64,62 @@ export function ThreadHeader({
         name: conversation.assignee.name ?? conversation.assignee.email,
       })
     : t("inbox.unassigned");
+
+  /* The mobile row (#288): one visible action — the highest-priority one
+   * this state allows, in the same order and variants as the inline row —
+   * and the rest in an overflow menu, so the header never wraps to two
+   * rows at 390. */
+  const mobileActions: {
+    key: string;
+    label: string;
+    icon: React.ReactNode;
+    action: () => void;
+  }[] = [
+    actions.takeover && assignedToMe
+      ? null
+      : actions.takeover
+        ? {
+            key: "takeover",
+            label: t("inbox.actions.takeover"),
+            icon: <Icons.Headset aria-hidden />,
+            action: () => onAction("takeover"),
+          }
+        : null,
+    actions.resumeAi
+      ? {
+          key: "resume-ai",
+          label: t("inbox.actions.resumeAi"),
+          icon: <Icons.Bot aria-hidden />,
+          action: () => onAction("resume-ai"),
+        }
+      : null,
+    actions.resolve
+      ? {
+          key: "resolve",
+          label: t("inbox.actions.resolve"),
+          icon: <Icons.CircleCheck aria-hidden />,
+          action: () => onAction("resolve"),
+        }
+      : null,
+    actions.reopen
+      ? {
+          key: "reopen",
+          label: t("inbox.actions.reopen"),
+          icon: <Icons.Undo2 aria-hidden />,
+          action: () => onAction("reopen"),
+        }
+      : null,
+    !assignedToMe
+      ? {
+          key: "assign-me",
+          label: t("inbox.actions.assignMe"),
+          icon: <Icons.UserCheck aria-hidden />,
+          action: onAssignMe,
+        }
+      : null,
+  ].filter((item): item is NonNullable<typeof item> => item !== null);
+  const mobileFirst = mobileActions[0];
+  const mobileOverflow = mobileActions.slice(1);
 
   return (
     <header className="flex flex-col gap-3 border-b p-3">
@@ -116,22 +178,60 @@ export function ThreadHeader({
         conversation={conversation}
         canManage={canManage}
       />
-      {/* Phones show only the actions this conversation's state allows, and
-          wrap instead of scrolling sideways; wider screens keep every action
-          visible (disabled when it does not apply). A button that stops
-          applying while focused stays until focus leaves it, so focus is
-          never dropped. */}
+      {/* Phones (#288) keep the actions to one row: below `sm` the first
+          applicable action is inline and the rest fold into an overflow
+          menu; `sm`–`lg` shows only the applicable actions; from `lg` every
+          action stays visible (disabled when it does not apply). A button
+          that stops applying while focused stays until focus leaves it, so
+          focus is never dropped. */}
       <div
         role="group"
         aria-label={t("inbox.actionsLabel")}
-        className="flex flex-wrap gap-2"
+        className="flex items-center gap-2"
       >
+        {mobileFirst ? (
+          <span className="flex items-center gap-2 sm:hidden">
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={mobileFirst.action}
+            >
+              {mobileFirst.icon}
+              {mobileFirst.label}
+            </Button>
+            {mobileOverflow.length > 0 ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      size="icon-sm"
+                      variant="outline"
+                      aria-label={t("inbox.actions.more")}
+                      disabled={busy}
+                    >
+                      <Icons.Ellipsis aria-hidden className="size-4" />
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="start" className="w-44">
+                  {mobileOverflow.map((item) => (
+                    <DropdownMenuItem key={item.key} onClick={item.action}>
+                      {item.icon}
+                      {item.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </span>
+        ) : null}
         <Button
           size="sm"
           focusableWhenDisabled
           className={cn(
             disabledStyle,
-            !actions.takeover && "max-sm:not-focus:hidden",
+            "max-sm:hidden",
+            !actions.takeover && "max-lg:not-focus:hidden",
           )}
           disabled={busy || !actions.takeover}
           onClick={() => onAction("takeover")}
@@ -144,7 +244,8 @@ export function ThreadHeader({
           focusableWhenDisabled
           className={cn(
             disabledStyle,
-            !actions.resumeAi && "max-sm:not-focus:hidden",
+            "max-sm:hidden",
+            !actions.resumeAi && "max-lg:not-focus:hidden",
           )}
           variant="outline"
           disabled={busy || !actions.resumeAi}
@@ -158,7 +259,8 @@ export function ThreadHeader({
           focusableWhenDisabled
           className={cn(
             disabledStyle,
-            !actions.resolve && "max-sm:not-focus:hidden",
+            "max-sm:hidden",
+            !actions.resolve && "max-lg:not-focus:hidden",
           )}
           variant="outline"
           disabled={busy || !actions.resolve}
@@ -172,7 +274,8 @@ export function ThreadHeader({
           focusableWhenDisabled
           className={cn(
             disabledStyle,
-            !actions.reopen && "max-sm:not-focus:hidden",
+            "max-sm:hidden",
+            !actions.reopen && "max-lg:not-focus:hidden",
           )}
           variant="outline"
           disabled={busy || !actions.reopen}
@@ -186,7 +289,8 @@ export function ThreadHeader({
           focusableWhenDisabled
           className={cn(
             disabledStyle,
-            assignedToMe && "max-sm:not-focus:hidden",
+            "max-sm:hidden",
+            assignedToMe && "max-lg:not-focus:hidden",
           )}
           variant="ghost"
           disabled={busy || assignedToMe}

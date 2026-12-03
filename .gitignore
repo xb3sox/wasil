@@ -72,3 +72,6 @@ dist/
 
 # evaluation reports
 reports/
+
+# Local design-audit evidence (before/after screenshots, recordings) — never committed (#271 rules)
+design-audit/
