@@ -35,7 +35,7 @@ Guide for AI agents working on the Wasil monorepo.
 
 **DON'T:**
 
-- Commit, push, or modify git state unless explicitly asked
+- Commit, push, or modify git state unless explicitly asked (working an `agent` issue below counts as asked)
 - Run destructive commands (`reset --hard`, force-push) without permission
 - Invent ad-hoc scripts; use repo commands from the table below
 - Reformat unrelated code or make drive-by changes
@@ -44,41 +44,59 @@ Guide for AI agents working on the Wasil monorepo.
 - Use enums (prefer maps/objects)
 - Use classes (prefer functions)
 
+## Agent workflow
+
+GitHub is the source of truth: issues hold the goal, **Done when** (measurable) and dependencies (blocked-by); this repo's Project board (`gh repo view --json projectsV2`) holds priority and status. The owner picks: board order plus the `agent` label means ready.
+
+1. **Pick**: the issue number you were given, else `gh issue list -l agent --search "no:assignee -is:blocked -label:blocked -label:human sort:created-asc" --limit 1`. Skip it if it has a linked open PR. None → stop.
+2. **Claim**: `gh issue edit <n> --add-assignee @me`; board Status → `Building`.
+3. **Build**: `git worktree add` from `origin/main`, branch `<type>/<n>-<slug>`. CodeGraph before reading files. Smallest change that meets every Done-when item, with tests. Subagents only for wide search or independent review.
+4. **Verify**: `pnpm format && pnpm lint && pnpm typecheck && pnpm test`. UI: browser screenshot, clean console, axe. Sensitive paths: `security-and-hardening` review + `pnpm audit:deps`. Touched pages: Lighthouse. Architecture: core `code-reviewer` + lint.
+5. **Review**: the other vendor reviews (`codex review --base origin/main` if Claude built it; core `code-reviewer` if Codex did). Fix confirmed findings.
+6. **PR**: `Closes #<n>`, gate output, screenshots, Done-when checklist; board → `Review`. Then `gh pr merge --auto --squash`; GitHub merges when required checks pass.
+7. **Sensitive** (auth, db/migrations, billing, tenancy, data deletion, CI/workflows, dependencies, deploy): label the PR `human`, no auto-merge; the owner merges. Production releases need the owner's approval on the `Production` environment.
+8. **Feedback**: fix CI failures and review comments on the same branch. Max **2 retries** per problem, then label the issue `blocked` (or `human` for owner-only work), comment what is needed, unassign, stop.
+9. **Record**: progress as issue comments, decisions as ADRs. Never claim done without evidence.
+10. **Learn**: a mistake seen a second time becomes a lint rule, test or CI step in the same PR.
+
+No paid-API fallback; tests and CI never call real paid providers.
+
 ## Where to look first
 
-| Task              | Start here                                          |
-| ----------------- | --------------------------------------------------- |
-| Auth logic        | `packages/auth/` → then app-specific usage          |
-| API endpoints     | `packages/api/src/modules/`                         |
-| Database schema   | `packages/db/src/schema/`                           |
-| UI components     | `packages/ui/web/`                                  |
-| Billing           | `packages/billing/{shared,web}/`                    |
-| Feature flags     | `packages/flags/` → `flags-web` / `flags-extension` |
-| Translations      | `packages/i18n/src/translations/`                   |
-| Email templates   | `packages/email/src/templates/`                     |
-| Web pages         | `apps/web/src/app/[locale]/`                        |
-| Extension entries | `apps/extension/src/app/`                           |
+| Task              | Start here                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| Auth logic        | `packages/auth/` → then app-specific usage                                            |
+| API endpoints     | `packages/api/src/modules/`                                                           |
+| Database schema   | `packages/db/src/schema/`                                                             |
+| UI components     | `packages/ui/web/`                                                                    |
+| Billing           | `packages/billing/{shared,web}/`                                                      |
+| Feature flags     | `packages/flags/{shared,web}`                                                         |
+| Translations      | `packages/i18n/src/translations/`                                                     |
+| Email templates   | `packages/email/src/templates/`                                                       |
+| Web pages         | `apps/web/src/app/[locale]/`                                                          |
+| Background jobs   | `apps/worker/`                                                                        |
+| Product / quality | `PRD.md`, `ARCHITECTURE.md`, `TESTING.md`, `docs/QUALITY_GATES.md`, `docs/decisions/` |
 
 ## Project structure
 
 ```
 apps/
   web/         Next.js App Router (src/app/[locale]/{(marketing),auth,dashboard,admin})
-  extension/   WXT + React (src/app/{background,content,popup,options,sidepanel,...})
+  worker/      Background job runner (@workspace/worker)
 
 packages/
   api/         @workspace/api       Hono modules (admin,ai,auth,billing,organization,storage)
   auth/        @workspace/auth      Better Auth server + clients (src/client/web.ts)
   billing/     @workspace/billing   Shared + web (Stripe,LemonSqueezy,Polar,Moyasar)
-  flags/       @workspace/flags     OpenFeature helpers + flags-web / flags-extension
+  flags/       @workspace/flags     OpenFeature helpers + flags-web
   cms/         @workspace/cms       MDX content (blog, legal)
   db/          @workspace/db        Drizzle schema, migrations, scripts
   email/       @workspace/email     React Email templates + providers
   i18n/        @workspace/i18n      Translations + server/client utils
   shared/      @workspace/shared    Constants, schema, logger, hooks, utils
   storage/     @workspace/storage   S3 storage providers
-  analytics/   @workspace/analytics[-web|-extension]
-  monitoring/  @workspace/monitoring[-web|-extension]
+  analytics/   @workspace/analytics[-web]
+  monitoring/  @workspace/monitoring[-web]
   ui/          @workspace/ui[-web]
 
 tooling/       oxfmt, oxlint, typescript, vitest, github, scripts
@@ -91,7 +109,6 @@ tooling/       oxfmt, oxlint, typescript, vitest, github, scripts
 | Install deps       | `pnpm install`                                             |
 | Dev (all/specific) | `pnpm dev` / `pnpm --filter <app> dev`                     |
 | Build              | `pnpm build` / `pnpm --filter <app> build`                 |
-| Extension build    | `pnpm --filter extension build:chrome` / `build:firefox`   |
 | Lint/Format        | `pnpm lint` / `pnpm format`                                |
 | Fix lint/format    | `pnpm lint:fix` / `pnpm format:fix`                        |
 | Test               | `pnpm test`                                                |
@@ -117,8 +134,6 @@ Local stack (`docker-compose.yml`, project `wasil`): Postgres+pgvector (`POSTGRE
 ## App-specific
 
 **Web:** RSC by default; `use client` only when needed; `Suspense` for client components; `nuqs` for URL state; `@workspace/ui-web`. Next.js 16.4: `proxy.ts` (not middleware); error boundaries use `retry` (not `reset`); TypeScript 7 via project-local `tsc`; locale via `next/root-params` (`~/lib/i18n`).
-
-**Extension:** background for long tasks; content scripts for DOM; WXT messaging; `@workspace/ui-web`
 
 ## Troubleshooting
 
