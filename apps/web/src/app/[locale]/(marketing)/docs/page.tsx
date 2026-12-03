@@ -1,4 +1,5 @@
 import { CollectionType, DocsCategory, getContentItems } from "@workspace/cms";
+import { getPathname } from "@workspace/i18n";
 import { SortOrder } from "@workspace/shared/constants";
 import { Button } from "@workspace/ui-web/button";
 import {
@@ -43,7 +44,12 @@ export default async function Page({ params, searchParams }: PageProps) {
         <SectionDescription>{t("docs.description")}</SectionDescription>
         <form
           role="search"
-          action={pathsConfig.marketing.docs.index}
+          // Prefixed: an unprefixed URL resolves through the shared locale
+          // cookie and could land in another tab's language.
+          action={getPathname({
+            locale,
+            path: pathsConfig.marketing.docs.index,
+          })}
           className="mx-auto flex w-full max-w-xl gap-2"
         >
           <label htmlFor="docs-search" className="sr-only">
