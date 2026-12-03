@@ -163,6 +163,20 @@
     "emptyDescription": "Create your first agent from your website address.",
     "hostedChatChannel": "Hosted chat",
     "noChannelData": "No channel data yet",
+    "stats": {
+      "conversations": "Conversations",
+      "answerRate": "Answer rate",
+      "lastActivity": "Last activity"
+    },
+    "filters": {
+      "label": "Filter agents",
+      "all": "All ({{count}})",
+      "active": "Live ({{count}})",
+      "draft": "Draft ({{count}})",
+      "sinceLabel": "Active since",
+      "noResults": "No agents match these filters.",
+      "clear": "Clear filters"
+    },
     "lastUpdated": "Last updated",
     "lastWidgetActivity": "Last widget conversation",
     "activityUnavailable": "Activity unavailable",
@@ -1405,5 +1419,8 @@
       "rateLimited": "Too many attempts. Wait a minute and try again.",
       "generic": "Something went wrong. Please try again."
     }
+  },
+  "filters": {
+    "anyTime": "Any time"
   }
 }

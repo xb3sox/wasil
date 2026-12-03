@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import * as z from "zod";
 
-import { and, desc, eq, sql } from "@workspace/db";
+import { and, desc, eq, ne, sql } from "@workspace/db";
 import {
   agent,
   agentRelease,
@@ -280,13 +280,57 @@ export const agentsRouter = new Hono()
       })(c, next),
     async (c) => {
       const workspaceId = c.req.param("id") ?? "";
-      const agents = await db
-        .select()
-        .from(agent)
-        .where(eq(agent.workspaceId, workspaceId))
-        .orderBy(desc(agent.createdAt));
+      // Per-agent stats for the list (#287): conversation count (live
+      // channels only — playground is internal), the share of conversations
+      // the AI answered at least once, and the last conversation start.
+      // One grouped query, attached in memory; agent rows stay unchanged.
+      const [agents, statRows] = await Promise.all([
+        db
+          .select()
+          .from(agent)
+          .where(eq(agent.workspaceId, workspaceId))
+          .orderBy(desc(agent.createdAt)),
+        db
+          .select({
+            agentId: conversation.agentId,
+            conversations: sql<number>`count(*)::int`,
+            answered: sql<number>`(count(*) filter (where exists (select 1 from ${message} m where m.conversation_id = conversation.id and m.sender_type = 'agent')))::int`,
+            // Naive UTC timestamps leave Postgres as ISO strings with an
+            // explicit Z, so `new Date(...)` reads them as UTC everywhere.
+            lastActivityAt: sql<
+              string | null
+            >`to_char(max(${conversation.createdAt}), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+          })
+          .from(conversation)
+          .where(
+            and(
+              eq(conversation.workspaceId, workspaceId),
+              ne(conversation.channel, "playground"),
+            ),
+          )
+          .groupBy(conversation.agentId),
+      ]);
 
-      return c.json({ agents });
+      const stats = new Map(statRows.map((row) => [row.agentId, row] as const));
+
+      return c.json({
+        agents: agents.map((row) => {
+          const stat = stats.get(row.id);
+          const conversations = stat?.conversations ?? 0;
+          const answered = stat?.answered ?? 0;
+          return {
+            ...row,
+            stats: {
+              conversations,
+              answerRate:
+                conversations > 0
+                  ? Math.round((answered / conversations) * 100)
+                  : null,
+              lastActivityAt: stat?.lastActivityAt ?? null,
+            },
+          };
+        }),
+      });
     },
   )
   .post(

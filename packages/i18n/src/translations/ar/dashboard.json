@@ -163,6 +163,20 @@
     "emptyDescription": "أنشئ أول وكيل لك من عنوان موقعك.",
     "hostedChatChannel": "المحادثة المستضافة",
     "noChannelData": "لا تتوفر بيانات عن القنوات بعد",
+    "stats": {
+      "conversations": "المحادثات",
+      "answerRate": "نسبة الإجابة",
+      "lastActivity": "آخر نشاط"
+    },
+    "filters": {
+      "label": "تصفية الوكلاء",
+      "all": "الكل ({{count}})",
+      "active": "مباشر ({{count}})",
+      "draft": "مسودة ({{count}})",
+      "sinceLabel": "نشِط منذ",
+      "noResults": "لا يطابق أي وكيل هذه العوامل.",
+      "clear": "مسح العوامل"
+    },
     "lastUpdated": "آخر تحديث",
     "lastWidgetActivity": "آخر محادثة عبر الأداة",
     "activityUnavailable": "بيانات النشاط غير متاحة",
@@ -1409,5 +1423,8 @@
       "rateLimited": "محاولات كثيرة. انتظر دقيقة وحاول مرة ثانية.",
       "generic": "حدث خطأ. حاول مرة ثانية."
     }
+  },
+  "filters": {
+    "anyTime": "أي وقت"
   }
 }

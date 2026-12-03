@@ -252,3 +252,63 @@ Every interactive component handles: default, hover, focus, active,
 disabled, loading or skeleton, empty (with a next step), success, error,
 validation error (inline), permission denied, session expired, offline,
 retry, partial failure.
+
+## App system (#287)
+
+The rules every dashboard page builds on. Proof page: the Agents list.
+
+### Shell
+
+- The sidebar always keeps the main nav — it never swaps to a sub-menu.
+  Entries with children (Customers → Leads, Appointments) collapse in place
+  (shadcn `sidebar-07`); the row navigates and opens the group, the chevron
+  only toggles. Settings keeps its sub-nav inside the page, under the title.
+- `collapsible="icon"` collapses the sidebar to icons; `variant="inset"`
+  keeps the page surface. The sticky header (shadcn `sidebar-16`) carries
+  the trigger, workspace switcher, breadcrumb, search, notifications and the
+  user menu.
+- Mobile: the header shows the **full** workspace name (no truncation); the
+  breadcrumb hides (each page has its own `h1`).
+
+### PageHeader
+
+Every dashboard page leads with `PageHeader`
+(`apps/web/src/modules/common/layout/dashboard/page-header.tsx`): `h1` title,
+optional description, optional status badge, the primary action on the
+inline-end, and tabs **below** the title — never above it.
+
+### Surfaces
+
+Two card weights, no more:
+
+| Weight | Use                               | Recipe                                                     |
+| ------ | --------------------------------- | ---------------------------------------------------------- |
+| Raised | Cards on the page canvas          | `bg-card` + hairline border (+ `shadow-sm` when it floats) |
+| Flat   | Zones inside a card, quiet blocks | `bg-muted/50`, no border, `rounded-md`                     |
+
+Density: one primary column of cards, grid caps at 2 columns; never a
+full-width card with an empty half.
+
+### Actions
+
+One rule: **primary = filled, secondary = outline, tertiary = ghost.** A
+page has at most one filled action (its primary), inline-end in the
+PageHeader. A text link is never a primary action.
+
+### Patterns
+
+- **Empty** (`AgentEmptyState` shape, per #128): one sentence + one action,
+  centered, dashed border card. Includes the filtered-empty case (a clear
+  action, not a dead end).
+- **Status badge**: one tinted style per state (`success` live, `secondary`
+  otherwise); a dot plus the label.
+- **Filter bar**: a scrollable chip row (`FilterChip`, pill, one selected
+  tint) plus a localized date picker (`FilterDate`: Popover + Calendar,
+  `Intl` label). Native `mm/dd/yyyy` date inputs are banned.
+
+### Proof page: Agents list
+
+PageHeader + filter bar (status chips + last-activity date) + raised agent
+cards with a flat per-agent stats strip (conversations, answer rate, last
+activity — tabular numbers, live channels only) and the action rule applied
+(New agent filled, Knowledge outline, Playground ghost).
