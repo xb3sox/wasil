@@ -16,8 +16,8 @@ import {
 } from "@workspace/ui-web/select";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
-import { FilterChip } from "~/modules/common/layout/dashboard/filter-bar";
 import { pathsConfig } from "~/config/paths";
+import { FilterChip } from "~/modules/common/layout/dashboard/filter-bar";
 
 import { inbox } from "../lib/api";
 import { INBOX_VIEWS } from "../lib/state";

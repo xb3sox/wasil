@@ -3,7 +3,6 @@
 import { useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
-import { cn } from "@workspace/ui";
 import { Bubble, BubbleContent } from "@workspace/ui-web/bubble";
 import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";

@@ -1173,6 +1173,7 @@ describe("Issue #55: inbox module", () => {
         mine: 0,
         unassigned: 0,
         unread: 0,
+        closed: 0,
       });
       const seed = (values: Partial<typeof conversation.$inferInsert>) =>
         seedConversation(orgC, { agentId: agentC, ...values });
@@ -1193,6 +1194,7 @@ describe("Issue #55: inbox module", () => {
         mine: 1,
         unassigned: 1,
         unread: 2,
+        closed: 1,
       });
       // "mine" is per caller; the rest is the workspace's.
       expect(await counts(ownerA)).toMatchObject({ open: 3, mine: 1 });

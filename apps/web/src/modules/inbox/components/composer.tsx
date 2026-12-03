@@ -424,9 +424,7 @@ export function Composer({
                   aria-hidden
                   className="rtl:-scale-x-100"
                 />
-                {note
-                  ? t("inbox.composer.addNote")
-                  : t("inbox.composer.send")}
+                {note ? t("inbox.composer.addNote") : t("inbox.composer.send")}
               </Button>
             </div>
           </>

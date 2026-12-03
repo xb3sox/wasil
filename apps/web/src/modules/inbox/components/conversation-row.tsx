@@ -5,9 +5,9 @@ import { Avatar, AvatarFallback } from "@workspace/ui-web/avatar";
 import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { formatRelativeTime } from "../lib/format";
+import { labelDotClass } from "../lib/labels";
 import { contactLabel } from "../lib/state";
 import { ChannelIcon, HandlingBadge } from "./conversation-meta";
-import { labelDotClass } from "../lib/labels";
 
 import type { ConversationSummary } from "../lib/types";
 
@@ -60,7 +60,7 @@ export function ConversationRow({
             </span>
             <time
               dateTime={conversation.lastMessageAt}
-              className="text-muted-foreground shrink-0 text-2xs"
+              className="text-muted-foreground text-2xs shrink-0"
             >
               {formatRelativeTime(conversation.lastMessageAt, i18n.language)}
             </time>
@@ -113,13 +113,11 @@ export function ConversationRow({
             {unread > 0 ? (
               <span
                 className={cn(
-                  "bg-primary text-primary-foreground ms-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-2xs font-semibold tabular-nums",
+                  "bg-primary text-primary-foreground text-2xs ms-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-semibold tabular-nums",
                 )}
               >
                 {unread}
-                <span className="sr-only">
-                  {t("inbox.unread", { unread })}
-                </span>
+                <span className="sr-only">{t("inbox.unread", { unread })}</span>
               </span>
             ) : null}
           </div>

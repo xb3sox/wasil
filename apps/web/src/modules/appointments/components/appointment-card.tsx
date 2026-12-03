@@ -221,9 +221,7 @@ export function AppointmentRow({
                 )}
                 {t("appointments.details")}
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => router.push(conversationHref)}
-              >
+              <DropdownMenuItem onClick={() => router.push(conversationHref)}>
                 <Icons.MessageCircle aria-hidden />
                 {t("appointments.openConversation")}
               </DropdownMenuItem>
@@ -312,29 +310,29 @@ function AppointmentDetails({
         </dd>
         {contact?.phone ? (
           <>
-            <dt className="text-muted-foreground">
-              {t("leads.fields.phone")}
-            </dt>
+            <dt className="text-muted-foreground">{t("leads.fields.phone")}</dt>
             <dd className="min-w-0">
-              <CopyValue value={contact.phone} label={t("leads.fields.phone")} />
+              <CopyValue
+                value={contact.phone}
+                label={t("leads.fields.phone")}
+              />
             </dd>
           </>
         ) : null}
         {contact?.email ? (
           <>
-            <dt className="text-muted-foreground">
-              {t("leads.fields.email")}
-            </dt>
+            <dt className="text-muted-foreground">{t("leads.fields.email")}</dt>
             <dd className="min-w-0">
-              <CopyValue value={contact.email} label={t("leads.fields.email")} />
+              <CopyValue
+                value={contact.email}
+                label={t("leads.fields.email")}
+              />
             </dd>
           </>
         ) : null}
         {notes ? (
           <>
-            <dt className="text-muted-foreground">
-              {t("appointments.notes")}
-            </dt>
+            <dt className="text-muted-foreground">{t("appointments.notes")}</dt>
             <dd className="min-w-0 whitespace-pre-wrap">
               <bdi>{notes}</bdi>
             </dd>
@@ -344,7 +342,7 @@ function AppointmentDetails({
       <a
         href={conversationHref}
         data-focus-key="conversation"
-        className="text-primary hover:underline text-sm self-start"
+        className="text-primary self-start text-sm hover:underline"
       >
         {t("appointments.openConversation")}
       </a>

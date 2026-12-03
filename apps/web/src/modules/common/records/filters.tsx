@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslation } from "@workspace/i18n";
-import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 import { Input } from "@workspace/ui-web/input";
 import { Label } from "@workspace/ui-web/label";
@@ -42,7 +41,10 @@ export function StatusChips<T extends string>({
       aria-label={label}
       className="no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5"
     >
-      <FilterChip active={value === undefined} onClick={() => onChange(undefined)}>
+      <FilterChip
+        active={value === undefined}
+        onClick={() => onChange(undefined)}
+      >
         {t("records.all")}
       </FilterChip>
       {statuses.map((status) => (

@@ -191,11 +191,7 @@ export function ThreadHeader({
       >
         {mobileFirst ? (
           <span className="flex items-center gap-2 sm:hidden">
-            <Button
-              size="sm"
-              disabled={busy}
-              onClick={mobileFirst.action}
-            >
+            <Button size="sm" disabled={busy} onClick={mobileFirst.action}>
               {mobileFirst.icon}
               {mobileFirst.label}
             </Button>
