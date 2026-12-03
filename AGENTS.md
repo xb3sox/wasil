@@ -48,16 +48,17 @@ Guide for AI agents working on the Wasil monorepo.
 
 GitHub is the source of truth: issues hold the goal, **Done when** (measurable) and dependencies (blocked-by); this repo's Project board (`gh repo view --json projectsV2`) holds priority and status. The owner picks: board order plus the `agent` label means ready.
 
-1. **Pick**: the issue number you were given, else `gh issue list -l agent --search "no:assignee -is:blocked -label:blocked -label:human sort:created-asc" --limit 1`. Skip it if it has a linked open PR. None → stop.
-2. **Claim**: `gh issue edit <n> --add-assignee @me`; board Status → `Building`.
-3. **Build**: `git worktree add` from `origin/main`, branch `<type>/<n>-<slug>`. CodeGraph before reading files. Smallest change that meets every Done-when item, with tests. Subagents only for wide search or independent review.
-4. **Verify**: `pnpm format && pnpm lint && pnpm typecheck && pnpm test`. UI: browser screenshot, clean console, axe. Sensitive paths: `security-and-hardening` review + `pnpm audit:deps`. Touched pages: Lighthouse. Architecture: core `code-reviewer` + lint.
-5. **Review**: the other vendor reviews (`codex review --base origin/main` if Claude built it; core `code-reviewer` if Codex did). Fix confirmed findings.
-6. **PR**: `Closes #<n>`, gate output, screenshots, Done-when checklist; board → `Review`. Then `gh pr merge --auto --squash`; GitHub merges when required checks pass.
-7. **Sensitive** (auth, db/migrations, billing, tenancy, data deletion, CI/workflows, dependencies, deploy): label the PR `human`, no auto-merge; the owner merges. Production releases need the owner's approval on the `Production` environment.
-8. **Feedback**: fix CI failures and review comments on the same branch. Max **2 retries** per problem, then label the issue `blocked` (or `human` for owner-only work), comment what is needed, unassign, stop.
-9. **Record**: progress as issue comments, decisions as ADRs. Never claim done without evidence.
-10. **Learn**: a mistake seen a second time becomes a lint rule, test or CI step in the same PR.
+1. **Start clean**: remove your worktrees whose PR is merged or closed (clean ones only); `gh pr update-branch` your open auto-merge PRs that are behind. If the base branch's CI is red, fix that first.
+2. **Pick**: the issue number you were given, else `gh issue list -l agent --search "no:assignee -is:blocked -label:blocked -label:human sort:created-asc" --limit 1`. Skip it if it has a linked open PR. No **Done when** list → comment what is missing, label `blocked`, pick the next. None → stop.
+3. **Claim**: `gh issue edit <n> --add-assignee @me`; board Status → `Building`.
+4. **Build**: `git worktree add` from `origin/main`, branch `<type>/<n>-<slug>`. CodeGraph before reading files. Failing test first, then the smallest change that meets every Done-when item. Subagents only for wide search or independent review.
+5. **Verify**: `pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm audit:deps`. UI: browser screenshot, clean console, axe. Sensitive paths: `security-and-hardening` review. Touched pages: Lighthouse. Architecture: core `code-reviewer` + lint.
+6. **Review**: the other vendor reviews (`codex review --base origin/main` if Claude built it; core `code-reviewer` if Codex did), asked for real bugs only, not style. Fix confirmed findings.
+7. **PR**: `Closes #<n>`, gate output, screenshots, Done-when checklist; board → `Review`. Then `gh pr merge --auto --squash`; GitHub merges when required checks pass.
+8. **Sensitive** (auth, db/migrations, billing, tenancy, data deletion, CI/workflows, dependencies, deploy): label the PR `human`, no auto-merge; the owner merges. Production releases need the owner's approval on the `Production` environment.
+9. **Feedback**: fix CI failures and review comments on the same branch. Before each retry, comment what failed and what you will change. Max **2 retries** per problem, then label the issue `blocked` (or `human` for owner-only work), comment what is needed, unassign, stop.
+10. **Record**: progress as issue comments, review output in the PR (no loose files), decisions as ADRs. Never claim done without evidence.
+11. **Learn**: a mistake seen a second time becomes a lint rule, test or CI step in the same PR.
 
 No paid-API fallback; tests and CI never call real paid providers.
 
