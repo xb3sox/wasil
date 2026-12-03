@@ -23,6 +23,8 @@ pnpm services:setup
 pnpm dev
 ```
 
+Optional, dev only: `pnpm with-env pnpm -F @workspace/db db:seed:demo` fills the seeded workspace with an Arabic demo business (agents, conversations, leads, appointments, analytics data) for screenshots and videos. It is idempotent and refuses to run in production.
+
 The commands are identical in Git Bash, PowerShell, macOS and Linux. Docker Compose reads the root `.env`, so one file configures both the containers and the app.
 
 Billing uses Moyasar, and the app refuses to start without its keys. Before `pnpm dev`, uncomment and fill `MOYASAR_SECRET_KEY` (the `sk_test_...` key of a Moyasar test account) and `MOYASAR_WEBHOOK_SECRET` (any value of 16+ characters) in the root `.env`. Never put live keys in a local file.
