@@ -10,6 +10,7 @@ import { Icons } from "@workspace/ui-web/icons";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { AgentEmptyState } from "~/modules/agents/components/agent-empty-state";
+import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { errorKeyOf } from "~/modules/common/records/errors";
 import {
   AgentSelect,
@@ -29,7 +30,7 @@ import {
 } from "../lib/state";
 import { useAppointmentAction } from "../lib/use-appointment-action";
 import { ActionDialog } from "./action-dialog";
-import { AppointmentCard } from "./appointment-card";
+import { AppointmentRow } from "./appointment-card";
 
 import type { AppointmentFilters } from "../lib/api";
 import type { AppointmentAction, AppointmentStatus } from "../lib/state";
@@ -203,14 +204,10 @@ function Appointments({
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
-          {t("appointments.title")}
-        </h1>
-        <p className="text-muted-foreground text-sm">
-          {t("appointments.description")}
-        </p>
-      </header>
+      <PageHeader
+        title={t("appointments.title")}
+        description={t("appointments.description")}
+      />
 
       <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
@@ -307,9 +304,12 @@ function Appointments({
                   {t(`appointments.groups.${group.id}.description`)}
                 </p>
               </div>
-              <ul className="grid gap-3 2xl:grid-cols-2">
+              {/* #289: a compact work list — one row per appointment (time,
+                  customer, service, status, one primary action plus an
+                  overflow menu), never a wall of multi-button cards. */}
+              <ul className="flex flex-col gap-2">
                 {group.items.map((appointment) => (
-                  <AppointmentCard
+                  <AppointmentRow
                     key={appointment.id}
                     appointment={appointment}
                     organizationId={organizationId}

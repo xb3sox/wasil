@@ -13,9 +13,15 @@ import {
   SelectValue,
 } from "@workspace/ui-web/select";
 
+import {
+  FilterChip,
+  FilterDate,
+} from "~/modules/common/layout/dashboard/filter-bar";
+
 const ALL = "all";
 
-/** "All" plus one chip per status; the pressed chip is the active filter. */
+/** "All" plus one chip per status; the selected chip is the active filter
+ * (#289: the #287 filter-bar pattern — scrollable, one selected tint). */
 export function StatusChips<T extends string>({
   statuses,
   value,
@@ -32,28 +38,21 @@ export function StatusChips<T extends string>({
   const { t } = useTranslation("dashboard");
   return (
     <div
-      role="group"
+      role="toolbar"
       aria-label={label}
-      className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+      className="no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5"
     >
-      <Button
-        size="sm"
-        variant={value === undefined ? "default" : "outline"}
-        aria-pressed={value === undefined}
-        onClick={() => onChange(undefined)}
-      >
+      <FilterChip active={value === undefined} onClick={() => onChange(undefined)}>
         {t("records.all")}
-      </Button>
+      </FilterChip>
       {statuses.map((status) => (
-        <Button
+        <FilterChip
           key={status}
-          size="sm"
-          variant={value === status ? "default" : "outline"}
-          aria-pressed={value === status}
-          onClick={() => onChange(status)}
+          active={value === status}
+          onClick={() => onChange(value === status ? undefined : status)}
         >
           {labelOf(status)}
-        </Button>
+        </FilterChip>
       ))}
     </div>
   );
@@ -130,6 +129,24 @@ export function AgentSelect({
   );
 }
 
+/** Local calendar day of a Date, as the `YYYY-MM-DD` the filter range uses
+ * (never `toISOString().slice(0, 10)`: that is a UTC day and shifts by the
+ * local timezone — Riyadh is UTC+3, so "today" would come back yesterday). */
+function calendarDay(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function parseDay(day: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** A localized from–to range picker (#289: the #287 `FilterDate` pattern —
+ * Popover + Calendar with locale month names and an RTL grid; the native
+ * mm/dd/yyyy inputs are banned). */
 export function DateRangeFilter({
   from,
   to,
@@ -140,34 +157,39 @@ export function DateRangeFilter({
   onChange: (next: { from: string; to: string }) => void;
 }) {
   const { t } = useTranslation("dashboard");
+  const fromDate = parseDay(from);
+  const toDate = parseDay(to);
   return (
-    <div className="flex items-end gap-2">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <Label htmlFor="records-from" className="text-xs">
-          {t("records.from")}
-        </Label>
-        <Input
-          id="records-from"
-          type="date"
-          value={from}
-          max={to || undefined}
-          onChange={(e) => onChange({ from: e.target.value, to })}
-          className="sm:w-40"
-        />
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <Label htmlFor="records-to" className="text-xs">
-          {t("records.to")}
-        </Label>
-        <Input
-          id="records-to"
-          type="date"
-          value={to}
-          min={from || undefined}
-          onChange={(e) => onChange({ from, to: e.target.value })}
-          className="sm:w-40"
-        />
-      </div>
+    <div
+      role="group"
+      aria-label={`${t("records.from")} – ${t("records.to")}`}
+      className="flex shrink-0 items-center gap-1"
+    >
+      <FilterDate
+        label={t("records.from")}
+        value={fromDate}
+        onChange={(next) =>
+          onChange({
+            from: next ? calendarDay(next) : "",
+            // Picking a start after the end clears the end, never an empty range.
+            to: next && toDate && next > toDate ? "" : to,
+          })
+        }
+      />
+      <span aria-hidden className="text-muted-foreground px-0.5 text-xs">
+        –
+      </span>
+      <FilterDate
+        label={t("records.to")}
+        value={toDate}
+        onChange={(next) =>
+          onChange({
+            // Picking an end before the start clears the start, never an empty range.
+            from: next && fromDate && next < fromDate ? "" : from,
+            to: next ? calendarDay(next) : "",
+          })
+        }
+      />
     </div>
   );
 }
