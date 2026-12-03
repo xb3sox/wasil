@@ -5,7 +5,15 @@
     "cookies": "Cookie preferences",
     "cookiePolicy": "Cookie policy",
     "terms": "Terms and Conditions",
-    "copyright": "All rights reserved"
+    "copyright": "All rights reserved",
+    "refund": "Refund policy",
+    "dpa": "Data processing agreement",
+    "subProcessors": "Sub-processors",
+    "updated": "Last updated:",
+    "draft": {
+      "title": "Draft",
+      "description": "This page is under legal review. Its text may change before it is published."
+    }
   },
   "product": "Product",
   "success": "Success!",
@@ -260,6 +268,7 @@
     "general": "Something went wrong, please try again.",
     "apologies": "Apologies, an error occurred while processing your request. Please contact us if the issue persists.",
     "invalid": "Invalid payload!",
+    "tooManyRequests": "Too many messages. Please try again later.",
     "notFound": "Not found!",
     "resourceDoesNotExist": "The resource you are looking for does not exist.",
     "unauthorized": "You need to be logged in to access this feature!",

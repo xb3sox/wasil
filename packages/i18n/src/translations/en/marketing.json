@@ -257,7 +257,14 @@
     "footer": {
       "tagline": "Answers from your own content, with your team a click away.",
       "product": "Product",
-      "account": "Account"
+      "account": "Account",
+      "company": {
+        "label": "Company details",
+        "cr": "CR No.",
+        "vat": "VAT No.",
+        "address": "Address",
+        "support": "Support"
+      }
     },
     "proof": {
       "label": "What Wasil does today",
