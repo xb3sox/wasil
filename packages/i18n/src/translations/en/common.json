@@ -1,4 +1,25 @@
 {
+  "docs": {
+    "label": "Help centre",
+    "title": "How can we help?",
+    "description": "Short guides to setting up Wasil, adding your content and putting your agent on your website.",
+    "searchLabel": "Search the help centre",
+    "searchPlaceholder": "For example: embed code",
+    "search": "Search",
+    "clear": "Clear search",
+    "results": "Results for “{{query}}”",
+    "noResults": "No articles match “{{query}}”. Try other words or contact us.",
+    "faq": "Common questions",
+    "back": "All help articles",
+    "category": {
+      "start": "Getting started",
+      "channels": "Channels",
+      "team": "Team",
+      "billing": "Billing",
+      "security": "Security and privacy",
+      "dev": "Developers"
+    }
+  },
   "legal": {
     "label": "Legal",
     "privacy": "Privacy policy",

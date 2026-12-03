@@ -15,6 +15,7 @@ const links = [
     items: [
       { title: "marketing:nav.how", href: `${pathsConfig.index}#how-it-works` },
       { title: "marketing:nav.faq", href: `${pathsConfig.index}#faq` },
+      { title: "docs.label", href: pathsConfig.marketing.docs.index },
       {
         title: "marketing:contact.label",
         href: pathsConfig.marketing.contact,

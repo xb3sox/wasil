@@ -1,0 +1,107 @@
+import { notFound } from "next/navigation";
+
+import {
+  CollectionType,
+  getContentItemBySlug,
+  getContentItems,
+} from "@workspace/cms";
+
+import { pathsConfig } from "~/config/paths";
+import { getContentLocales } from "~/lib/content-locales";
+import { getTranslation } from "~/lib/i18n";
+import { getMetadata } from "~/lib/metadata";
+import { Mdx } from "~/modules/common/mdx";
+import { TurboLink } from "~/modules/common/turbo-link";
+import {
+  Section,
+  SectionBadge,
+  SectionDescription,
+  SectionHeader,
+  SectionTitle,
+} from "~/modules/marketing/layout/section";
+
+interface PageParams {
+  params: Promise<{
+    slug: string;
+    locale: string;
+  }>;
+}
+
+export default async function Page({ params }: PageParams) {
+  const { slug, locale } = await params;
+  const item = getContentItemBySlug({
+    collection: CollectionType.DOCS,
+    slug,
+    locale,
+  });
+
+  if (!item) {
+    return notFound();
+  }
+
+  const { t } = await getTranslation({ ns: "common", locale });
+
+  return (
+    <Section>
+      <SectionHeader>
+        <SectionBadge>{t(`docs.category.${item.category}`)}</SectionBadge>
+        <SectionTitle as="h1">{item.title}</SectionTitle>
+        <SectionDescription>{item.description}</SectionDescription>
+      </SectionHeader>
+      <Mdx mdx={item.mdx} />
+      {item.faq.length > 0 && (
+        <section
+          aria-labelledby="docs-faq"
+          className="mx-auto flex w-full max-w-3xl flex-col gap-4"
+        >
+          <h2 id="docs-faq" className="text-xl font-semibold">
+            {t("docs.faq")}
+          </h2>
+          <dl className="flex flex-col gap-4">
+            {item.faq.map(({ q, a }) => (
+              <div key={q} className="flex flex-col gap-1">
+                <dt className="font-medium">{q}</dt>
+                <dd className="text-muted-foreground">{a}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+      <div className="mx-auto w-full max-w-3xl">
+        <TurboLink
+          href={pathsConfig.marketing.docs.index}
+          className="text-primary text-sm underline-offset-4 hover:underline"
+        >
+          {t("docs.back")}
+        </TurboLink>
+      </div>
+    </Section>
+  );
+}
+
+export function generateStaticParams() {
+  const slugs = getContentItems({ collection: CollectionType.DOCS }).items.map(
+    ({ slug }) => slug,
+  );
+  return [...new Set(slugs)].map((slug) => ({ slug }));
+}
+
+export async function generateMetadata({ params }: PageParams) {
+  const { slug, locale } = await params;
+  const item = getContentItemBySlug({
+    collection: CollectionType.DOCS,
+    slug,
+    locale,
+  });
+
+  if (!item) {
+    return notFound();
+  }
+
+  return getMetadata({
+    title: item.title,
+    description: item.description,
+    canonical: pathsConfig.marketing.docs.article(item.slug),
+    availableIn: getContentLocales(CollectionType.DOCS, item.slug),
+  })({ params });
+}

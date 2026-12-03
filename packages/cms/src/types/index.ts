@@ -16,8 +16,19 @@ export const ContentTag = {
   LAUNCH: "launch",
 } as const;
 
+/** Help-centre sections; ids kept from the old help centre. */
+export const DocsCategory = {
+  START: "start",
+  CHANNELS: "channels",
+  TEAM: "team",
+  BILLING: "billing",
+  SECURITY: "security",
+  DEV: "dev",
+} as const;
+
 export type ContentStatus = (typeof ContentStatus)[keyof typeof ContentStatus];
 export type ContentTag = (typeof ContentTag)[keyof typeof ContentTag];
+export type DocsCategory = (typeof DocsCategory)[keyof typeof DocsCategory];
 
 type ContentCollectionItem<T extends CollectionType> =
   ContentCollection[T][number];
