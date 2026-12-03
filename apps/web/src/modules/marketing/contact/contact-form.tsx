@@ -22,7 +22,7 @@ import {
 import type { ContactFormPayload } from "./utils/schema";
 
 export function ContactForm() {
-  const { t } = useTranslation(["common", "marketing"]);
+  const { t, i18n } = useTranslation(["common", "marketing"]);
   const form = useForm({
     resolver: standardSchemaResolver(contactFormSchema),
     defaultValues: {
@@ -33,7 +33,7 @@ export function ContactForm() {
   });
 
   const onSubmit = async (data: ContactFormPayload) => {
-    const { error } = await sendContactForm(data);
+    const { error } = await sendContactForm(data, i18n.language);
 
     if (error) {
       return toast.add({ title: error, type: "error" });

@@ -260,6 +260,7 @@
     "general": "Something went wrong, please try again.",
     "apologies": "Apologies, an error occurred while processing your request. Please contact us if the issue persists.",
     "invalid": "Invalid payload!",
+    "tooManyRequests": "Too many messages. Please try again later.",
     "notFound": "Not found!",
     "resourceDoesNotExist": "The resource you are looking for does not exist.",
     "unauthorized": "You need to be logged in to access this feature!",
