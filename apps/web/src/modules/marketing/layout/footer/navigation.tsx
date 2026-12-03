@@ -44,6 +44,18 @@ const links = [
         href: pathsConfig.marketing.legal("cookie-policy"),
       },
       {
+        title: "legal.refund",
+        href: pathsConfig.marketing.legal("refund-policy"),
+      },
+      {
+        title: "legal.dpa",
+        href: pathsConfig.marketing.legal("data-processing-agreement"),
+      },
+      {
+        title: "legal.subProcessors",
+        href: pathsConfig.marketing.legal("sub-processors"),
+      },
+      {
         title: "legal.cookies",
         component: ConsentDialogLink,
       },

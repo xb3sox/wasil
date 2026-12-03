@@ -5,7 +5,15 @@
     "cookies": "Cookie preferences",
     "cookiePolicy": "Cookie policy",
     "terms": "Terms and Conditions",
-    "copyright": "All rights reserved"
+    "copyright": "All rights reserved",
+    "refund": "Refund policy",
+    "dpa": "Data processing agreement",
+    "subProcessors": "Sub-processors",
+    "updated": "Last updated:",
+    "draft": {
+      "title": "Draft",
+      "description": "This page is under legal review. Its text may change before it is published."
+    }
   },
   "product": "Product",
   "success": "Success!",
