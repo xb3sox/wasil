@@ -42,15 +42,63 @@ export const enforceAuth = createMiddleware<{
 });
 
 /**
+ * Reads the session bypassing Better Auth's cookie cache (#270): the cached
+ * session cookie can be up to 5 minutes stale, so a user who just lost email
+ * verification or a role would keep passing gates that trust it. Returns
+ * null when there is no session (or it vanished — revoked — between the
+ * cached read and this one).
+ */
+async function getFreshUser(headers: Headers): Promise<User | null> {
+  const session = await auth.api.getSession({
+    headers,
+    query: { disableCookieCache: true },
+  });
+  return session?.user ?? null;
+}
+
+/**
+ * Sensitive gates must not trust the cached session cookie (#270). Re-read
+ * the user fresh from the database; the caller refreshes `c.var.user` with
+ * it so the handlers behind the gate see the same truth. Falls back to the
+ * middleware-injected user only when the request carries no cookie at all
+ * (direct unit-test use without `enforceAuth`; every real route composes
+ * `enforceAuth` first, and a request that passed it always has a session
+ * cookie).
+ */
+async function freshUserFor(c: { var: { user: User }; req: { raw: Request } }) {
+  const hasCookie = c.req.raw.headers.has("cookie");
+  const fresh = await getFreshUser(c.req.raw.headers);
+  if (fresh) return fresh;
+  // A request that carried a session cookie but has no fresh session is
+  // gone (revoked mid-flight): reject rather than fall back to the stale
+  // snapshot.
+  if (hasCookie) return null;
+  return c.var.user;
+}
+
+/**
  * Blocks anonymous and unverified-email users. Use after `enforceAuth` on
  * endpoints that spend AI/embedding budget or create tenant resources.
+ * The verification is re-read from the database (#270): a cached session
+ * cookie must never keep an unverified user in.
  */
 export const enforceVerifiedUser = createMiddleware<{
   Variables: {
     user: User;
   };
 }>(async (c, next) => {
-  if (!isVerifiedUser(c.var.user)) {
+  const user = await freshUserFor(c);
+
+  if (!user) {
+    throw new HttpException(HttpStatusCode.UNAUTHORIZED, {
+      code: "error.unauthorized",
+    });
+  }
+
+  // The handlers behind the gate see the same fresh truth the gate saw.
+  c.set("user", user);
+
+  if (!isVerifiedUser(user)) {
     throw new HttpException(HttpStatusCode.FORBIDDEN, {
       code: "error.forbidden",
     });
@@ -77,14 +125,24 @@ export const enforceVerifiedUserOnWrites = createMiddleware<{
 
 /**
  * Reusable middleware that enforces that the authenticated user
- * has global admin permissions
+ * has global admin permissions. The role is re-read from the database
+ * (#270): a cached session cookie must never keep a demoted admin in.
  */
 export const enforceAdmin = createMiddleware<{
   Variables: {
     user: User;
   };
 }>(async (c, next) => {
-  const user = c.var.user;
+  const user = await freshUserFor(c);
+
+  if (!user) {
+    throw new HttpException(HttpStatusCode.UNAUTHORIZED, {
+      code: "error.unauthorized",
+    });
+  }
+
+  // The handlers behind the gate see the same fresh truth the gate saw.
+  c.set("user", user);
 
   if (!hasAdminPermission(user)) {
     throw new HttpException(HttpStatusCode.FORBIDDEN, {
