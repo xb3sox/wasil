@@ -3,11 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
-import {
-  getPathname,
-  hasLocalePrefix,
-  isLocaleSupported,
-} from "@workspace/i18n";
+import { localizeHref } from "@workspace/i18n";
 
 import type { LinkProps } from "next/link";
 import type { AnchorHTMLAttributes } from "react";
@@ -23,15 +19,7 @@ export const TurboLink = (props: TurboLinkProps) => {
   const rawHref = typeof props.href === "string" ? props.href : props.href.href;
   // Keep internal links inside the page's own locale; an unprefixed href would
   // resolve through the (shared) cookie and can land on another tab's locale.
-  const strHref =
-    rawHref?.startsWith("/") &&
-    !rawHref.startsWith("//") &&
-    !rawHref.startsWith("/api") &&
-    locale &&
-    isLocaleSupported(locale) &&
-    !hasLocalePrefix(rawHref)
-      ? getPathname({ locale, path: rawHref })
-      : rawHref;
+  const strHref = rawHref ? localizeHref(rawHref, locale) : rawHref;
 
   const conditionalPrefetch = () => {
     if (strHref) {

@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import {
@@ -26,6 +25,7 @@ import { toast } from "@workspace/ui-web/toast";
 
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import { TypedConfirmDialog } from "~/modules/common/typed-confirm/typed-confirm-dialog";
 import { organization } from "~/modules/organization/lib/api";
 
@@ -63,7 +63,7 @@ const useUpdateMemberRoleAction = (member: Member) => {
 
 const Actions = ({ member }: { member: Member }) => {
   const { t } = useTranslation(["common", "auth", "organization"]);
-  const router = useRouter();
+  const router = useLocaleRouter();
   const queryClient = useQueryClient();
 
   const UpdateMemberRole = useUpdateMemberRoleAction(member);

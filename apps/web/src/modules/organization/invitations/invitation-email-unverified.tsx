@@ -17,7 +17,7 @@ export const InvitationEmailUnverified = async ({
   invitationId,
   email,
 }: InvitationEmailUnverifiedProps) => {
-  const { t } = await getTranslation({ ns: ["organization"] });
+  const { t, i18n } = await getTranslation({ ns: ["organization"] });
 
   const searchParams = new URLSearchParams();
   searchParams.set("invitationId", invitationId);
@@ -29,6 +29,7 @@ export const InvitationEmailUnverified = async ({
         title={t("invitations.emailUnverified.title")}
         description={
           <Trans
+            i18n={i18n}
             i18nKey="invitations.emailUnverified.description"
             ns="organization"
             values={{ email }}

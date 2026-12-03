@@ -2,7 +2,6 @@
 
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { useMutation } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { memo } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -15,6 +14,7 @@ import { Input } from "@workspace/ui-web/input";
 import { Spinner } from "@workspace/ui-web/spinner";
 
 import { pathsConfig } from "~/config/paths";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 
 import { auth } from "../../lib/api";
 
@@ -22,7 +22,7 @@ import type { CtaProps, FormProps } from ".";
 
 const BackupCodeForm = memo<FormProps>(
   ({ redirectTo = pathsConfig.dashboard.user.index }) => {
-    const router = useRouter();
+    const router = useLocaleRouter();
     const { t } = useTranslation(["common", "auth"]);
     const form = useForm({
       resolver: standardSchemaResolver(backupCodeVerificationSchema),

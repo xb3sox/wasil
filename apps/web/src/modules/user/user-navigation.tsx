@@ -2,7 +2,6 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
-import { useRouter } from "next/navigation";
 import { memo } from "react";
 
 import { hasAdminPermission } from "@workspace/auth";
@@ -30,6 +29,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
 import { auth } from "~/modules/auth/lib/api";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import { useLocaleSwitch } from "~/modules/common/i18n/controls";
 import { TurboLink } from "~/modules/common/turbo-link";
 
@@ -53,7 +53,7 @@ interface UserNavigationProps {
 export const UserNavigation = memo<UserNavigationProps>(
   ({ user, variant = "sidebar" }) => {
     const { t, i18n } = useTranslation(["common", "auth"]);
-    const router = useRouter();
+    const router = useLocaleRouter();
     const { theme, setTheme } = useTheme();
     const switchLocale = useLocaleSwitch();
     const { isMobile, setOpenMobile } = useSidebar();

@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 
 import { useTranslation } from "@workspace/i18n";
 import { Badge } from "@workspace/ui-web/badge";
@@ -14,6 +13,7 @@ import { toast } from "@workspace/ui-web/toast";
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
 import { auth } from "~/modules/auth/lib/api";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import {
   SettingsCard,
   SettingsCardHeader,
@@ -27,7 +27,7 @@ import { user } from "~/modules/user/lib/api";
 export const Sessions = () => {
   const { t } = useTranslation(["common", "auth"]);
   const currentSession = authClient.useSession();
-  const router = useRouter();
+  const router = useLocaleRouter();
 
   const signOut = useMutation({
     ...auth.mutations.signOut,

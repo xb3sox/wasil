@@ -18,7 +18,7 @@ type Props = EmailVariables[typeof EmailTemplate.CHANGE_EMAIL] &
   CommonEmailProps;
 
 export const ChangeEmail = async ({ url, locale, newEmail }: Props) => {
-  const { t } = await getTranslation({ locale, ns: "auth" });
+  const { t, i18n } = await getTranslation({ locale, ns: "auth" });
   const origin = getOrigin(url);
 
   return (
@@ -30,6 +30,7 @@ export const ChangeEmail = async ({ url, locale, newEmail }: Props) => {
 
       <Text>
         <Trans
+          i18n={i18n}
           ns="auth"
           i18nKey="account.email.change.email.body"
           values={{ newEmail }}

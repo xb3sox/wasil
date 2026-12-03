@@ -28,7 +28,7 @@ import { TurboLink } from "~/modules/common/turbo-link";
 import { onPromise } from "~/utils";
 
 export const EditPassword = () => {
-  const { t } = useTranslation(["common", "auth"]);
+  const { t, i18n } = useTranslation(["common", "auth"]);
   const session = authClient.useSession();
   const userId = session.data?.user.id;
   const { data: accounts, isLoading } = useQuery({
@@ -142,6 +142,7 @@ export const EditPassword = () => {
               <div className="flex w-full items-center justify-center rounded-md border border-dashed p-6">
                 <p className="text-center text-sm">
                   <Trans
+                    i18n={i18n}
                     i18nKey="account.password.update.noPassword"
                     ns="auth"
                     components={{

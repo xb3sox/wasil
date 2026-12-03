@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 
 import { useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
@@ -10,6 +9,7 @@ import { Spinner } from "@workspace/ui-web/spinner";
 
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 
 import { auth } from "../lib/api";
 
@@ -20,7 +20,7 @@ interface AnonymousLoginProps {
 export const AnonymousLogin = ({
   redirectTo = pathsConfig.dashboard.user.index,
 }: AnonymousLoginProps) => {
-  const router = useRouter();
+  const router = useLocaleRouter();
   const { t } = useTranslation("auth");
   const { data: session } = authClient.useSession();
 

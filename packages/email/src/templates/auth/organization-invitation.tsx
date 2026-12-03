@@ -23,7 +23,7 @@ export const OrganizationInvitation = async ({
   organization,
   locale,
 }: Props) => {
-  const { t } = await getTranslation({ locale, ns: "organization" });
+  const { t, i18n } = await getTranslation({ locale, ns: "organization" });
   const origin = getOrigin(url);
 
   return (
@@ -35,6 +35,7 @@ export const OrganizationInvitation = async ({
 
       <Text>
         <Trans
+          i18n={i18n}
           i18nKey="members.invite.email.body"
           ns="organization"
           values={{ inviter, organization }}

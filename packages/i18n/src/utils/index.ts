@@ -89,3 +89,19 @@ export const getPathname = ({
 
   return `/${locale}${tail === "/" ? "" : tail}`;
 };
+
+/**
+ * Keeps an internal app path inside the given page locale. Unprefixed paths
+ * would otherwise resolve through the (shared) locale cookie, which another
+ * tab may have changed. Leaves external URLs, `/api`, already prefixed paths
+ * and unsupported locales untouched.
+ */
+export const localizeHref = (href: string, locale?: string) =>
+  href.startsWith("/") &&
+  !href.startsWith("//") &&
+  !/^\/api(?=[/?#]|$)/.test(href) &&
+  locale &&
+  isLocaleSupported(locale) &&
+  !hasLocalePrefix(href)
+    ? getPathname({ locale, path: href })
+    : href;
