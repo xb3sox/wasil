@@ -2,7 +2,6 @@
 
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { useMutation } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { memo } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -14,6 +13,7 @@ import { PasswordInput } from "@workspace/ui-web/input";
 import { Spinner } from "@workspace/ui-web/spinner";
 
 import { pathsConfig } from "~/config/paths";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import { onPromise } from "~/utils";
 
 import { auth } from "../../lib/api";
@@ -24,7 +24,7 @@ interface UpdatePasswordFormProps {
 
 export const UpdatePasswordForm = memo<UpdatePasswordFormProps>(({ token }) => {
   const { t } = useTranslation("auth");
-  const router = useRouter();
+  const router = useLocaleRouter();
   const form = useForm({
     resolver: standardSchemaResolver(updatePasswordSchema),
     defaultValues: {

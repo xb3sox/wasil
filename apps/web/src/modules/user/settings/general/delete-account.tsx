@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 
 import { isSubscriptionActive } from "@workspace/billing";
@@ -25,6 +24,7 @@ import { toast } from "@workspace/ui-web/toast";
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
 import { billing } from "~/modules/billing/lib/api";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import {
   SettingsCard,
   SettingsCardHeader,
@@ -164,7 +164,7 @@ const ConfirmModal = ({
   isAnonymous: boolean;
 }) => {
   const session = authClient.useSession();
-  const router = useRouter();
+  const router = useLocaleRouter();
   const { t } = useTranslation(["common", "auth"]);
 
   const deleteAccount = useMutation({

@@ -1,6 +1,5 @@
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { useMutation } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
 
 import { createOrganizationSchema } from "@workspace/auth";
@@ -27,6 +26,7 @@ import {
 import { Spinner } from "@workspace/ui-web/spinner";
 
 import { pathsConfig } from "~/config/paths";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 
 import { organization } from "./lib/api";
 
@@ -42,7 +42,7 @@ export const CreateOrganizationModal = ({
   render?: React.ReactElement;
 }) => {
   const { t } = useTranslation(["common", "organization"]);
-  const router = useRouter();
+  const router = useLocaleRouter();
 
   const form = useForm({
     resolver: standardSchemaResolver(createOrganizationSchema),

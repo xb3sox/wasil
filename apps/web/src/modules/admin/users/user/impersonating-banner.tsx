@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { useTranslation } from "@workspace/i18n";
@@ -10,11 +9,12 @@ import { Spinner } from "@workspace/ui-web/spinner";
 
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 
 export const ImpersonatingBanner = () => {
   const { t } = useTranslation("common");
   const session = authClient.useSession();
-  const router = useRouter();
+  const router = useLocaleRouter();
 
   const userId = session.data?.user.id;
   const isImpersonating = !!session.data?.session.impersonatedBy;

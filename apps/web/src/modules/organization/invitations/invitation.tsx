@@ -3,7 +3,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
-import { useRouter } from "next/navigation";
 
 import { Trans, useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
@@ -13,6 +12,7 @@ import { Spinner } from "@workspace/ui-web/spinner";
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
 import { AuthHeader } from "~/modules/auth/layout/header";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { organization } from "~/modules/organization/lib/api";
 import { user } from "~/modules/user/lib/api";
@@ -35,8 +35,8 @@ interface InvitationProps {
 }
 
 export const Invitation = (props: InvitationProps) => {
-  const { t } = useTranslation(["common", "organization"]);
-  const router = useRouter();
+  const { t, i18n } = useTranslation(["common", "organization"]);
+  const router = useLocaleRouter();
   const session = authClient.useSession();
   const userId = session.data?.user.id;
   const listOrganizations = authClient.useListOrganizations();
@@ -72,6 +72,7 @@ export const Invitation = (props: InvitationProps) => {
         })}
         description={
           <Trans
+            i18n={i18n}
             i18nKey="invitations.invitation.description"
             ns="organization"
             values={{

@@ -15,7 +15,7 @@ export const InvitationEmailMismatch = async ({
   invitationId,
   email,
 }: InvitationEmailMismatchProps) => {
-  const { t } = await getTranslation({ ns: ["organization"] });
+  const { t, i18n } = await getTranslation({ ns: ["organization"] });
 
   const searchParams = new URLSearchParams();
   searchParams.set("invitationId", invitationId);
@@ -31,6 +31,7 @@ export const InvitationEmailMismatch = async ({
         title={t("invitations.emailMismatch.title")}
         description={
           <Trans
+            i18n={i18n}
             i18nKey="invitations.emailMismatch.description"
             ns="organization"
             values={{ email }}

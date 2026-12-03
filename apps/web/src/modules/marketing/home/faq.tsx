@@ -20,7 +20,7 @@ import { Container, SectionTitle } from "./primitives";
  * MIT, (c) 2025 Irung), to logical properties.
  */
 export const Faq = async () => {
-  const { t } = await getTranslation({ ns: "marketing" });
+  const { t, i18n } = await getTranslation({ ns: "marketing" });
 
   return (
     <section
@@ -51,6 +51,7 @@ export const Faq = async () => {
               <AccordionContent className="text-muted-foreground pb-5 text-base text-pretty">
                 <p>
                   <Trans
+                    i18n={i18n}
                     t={t}
                     i18nKey={`landing.faq.items.${item}.a`}
                     components={{

@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 
 import { MemberRole } from "@workspace/auth";
@@ -15,6 +14,7 @@ import { toast } from "@workspace/ui-web/toast";
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
 import { billing } from "~/modules/billing/lib/api";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import {
   SettingsCard,
   SettingsCardHeader,
@@ -145,7 +145,7 @@ const ConfirmModal = ({
   organizationName: string;
 }) => {
   const { t } = useTranslation(["common", "organization"]);
-  const router = useRouter();
+  const router = useLocaleRouter();
 
   const deleteOrganization = useMutation({
     ...organization.mutations.delete,

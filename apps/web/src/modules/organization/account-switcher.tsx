@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { memo, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
@@ -30,6 +29,7 @@ import {
 
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { CreateOrganizationModal } from "~/modules/organization/create-organization";
 
@@ -61,7 +61,7 @@ export const AccountSwitcher = memo<AccountSwitcherProps>(
   ({ user, organization: serverOrganization, variant = "sidebar" }) => {
     const { t } = useTranslation(["common", "auth", "organization"]);
     const { isMobile } = useSidebar();
-    const router = useRouter();
+    const router = useLocaleRouter();
 
     const [open, setOpen] = useState(false);
     const [createOrganizationOpen, setCreateOrganizationOpen] = useState(false);

@@ -15,17 +15,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@formatjs/intl-localematcher": "0.8.4",
     "@workspace/shared": "workspace:*",
     "i18next": "26.0.8",
     "i18next-browser-languagedetector": "8.2.1",
     "i18next-resources-to-backend": "1.2.1",
-    "negotiator": "1.0.0",
     "react-i18next": "17.0.6",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@types/negotiator": "0.6.4",
     "@workspace/tsconfig": "workspace:*",
     "react": "catalog:react19",
     "react-dom": "catalog:react19",

@@ -3,7 +3,6 @@
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { useMutation } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { useRouter } from "next/navigation";
 import { memo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -20,6 +19,7 @@ import {
 import { Spinner } from "@workspace/ui-web/spinner";
 
 import { pathsConfig } from "~/config/paths";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import { onPromise } from "~/utils";
 
 import { auth } from "../../lib/api";
@@ -39,7 +39,7 @@ type Step = (typeof STEP)[keyof typeof STEP];
 export const EmailOtpLoginForm = memo<EmailOtpLoginFormProps>(
   ({ redirectTo = pathsConfig.dashboard.user.index, email: initialEmail }) => {
     const { t } = useTranslation(["common", "auth"]);
-    const router = useRouter();
+    const router = useLocaleRouter();
     const [step, setStep] = useState<Step>(STEP.REQUEST);
     const [sentEmail, setSentEmail] = useState("");
 

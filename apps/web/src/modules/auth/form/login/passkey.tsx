@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { AuthProvider } from "@workspace/auth";
@@ -14,6 +13,7 @@ import { Spinner } from "@workspace/ui-web/spinner";
 
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
+import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 
 import { auth } from "../../lib/api";
 
@@ -24,7 +24,7 @@ interface PasskeyLoginProps {
 export const PasskeyLogin = ({
   redirectTo = pathsConfig.dashboard.user.index,
 }: PasskeyLoginProps) => {
-  const router = useRouter();
+  const router = useLocaleRouter();
   const { t } = useTranslation(["auth", "common"]);
 
   const queryClient = useQueryClient();
