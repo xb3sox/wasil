@@ -146,8 +146,8 @@ jobs:
       - name: ✅ Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # Fix mode works on the agent PR's own branch.
-          ref: ${{ needs.pick.outputs.head }}
+          # Always the default branch: the local setup actions below must come
+          # from trusted code. Fix mode switches to the PR branch afterwards.
           fetch-depth: 0
           persist-credentials: false
 
@@ -185,6 +185,17 @@ jobs:
 
       - name: 🎭 Install Chromium
         run: pnpm --filter web exec playwright install --with-deps chromium
+
+      - name: 🔀 Switch to the agent PR branch
+        if: needs.pick.outputs.pr != ''
+        env:
+          HEAD_REF: ${{ needs.pick.outputs.head }}
+        run: |
+          set -euo pipefail
+          git fetch origin "refs/heads/$HEAD_REF:refs/remotes/origin/$HEAD_REF"
+          git switch -c "$HEAD_REF" --track "origin/$HEAD_REF"
+          pnpm install --frozen-lockfile --prefer-offline
+          pnpm with-env pnpm --filter @workspace/db db:migrate
 
       - name: 🤖 Agent
         timeout-minutes: 120
