@@ -1,0 +1,178 @@
+name: Agent / Build
+
+# Unattended run of the AGENTS.md "Agent workflow" on GitHub's runners, so it
+# works with the owner's PC off. One issue per run, one run at a time.
+#
+# Triggers: the owner labels an issue `agent`; every 4 hours (picks the next
+# ready issue, or exits in seconds); a manual run with an optional issue.
+#
+# Secrets (set by the owner):
+#   CLAUDE_CODE_OAUTH_TOKEN  from `claude setup-token` (Claude subscription)
+#   AGENT_GH_TOKEN           fine-grained PAT: Contents, Issues, Pull requests
+#                            read/write + account Projects read/write. It has NO
+#                            Workflows permission, so the agent cannot change CI.
+#                            A PAT (not GITHUB_TOKEN) so the agent's PRs run CI.
+#
+# Rollout week 1: the agent opens PRs but never enables auto-merge; the owner
+# merges every PR. Later weeks change only the prompt's merge rule.
+
+on:
+  issues:
+    types: [labeled]
+  schedule:
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Issue number (empty: next ready `agent` issue)"
+        required: false
+        type: string
+
+concurrency:
+  group: agent-build
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: "1"
+  TRUSTED_PROXY_PROVIDER: none
+  # Public, test-format, NON-SECRET values (same as CI). No real provider call.
+  MOYASAR_SECRET_KEY: sk_test_ci_not_a_real_key
+  MOYASAR_WEBHOOK_SECRET: ci_only_not_a_real_moyasar_webhook_secret
+  AI_CHAT_PROVIDER: offline
+  AI_EMBEDDING_PROVIDER: offline
+
+jobs:
+  pick:
+    name: 🎯 Pick
+    # Label events count only for the `agent` label, applied by the owner.
+    if: >-
+      github.event_name != 'issues' ||
+      (github.event.label.name == 'agent' &&
+       github.event.sender.login == github.repository_owner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      issue: ${{ steps.pick.outputs.issue }}
+    steps:
+      - name: 🎯 Pick a ready issue
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.AGENT_GH_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_ISSUE: ${{ github.event.issue.number }}
+          INPUT_ISSUE: ${{ inputs.issue }}
+        run: |
+          set -euo pipefail
+          n="${EVENT_ISSUE:-${INPUT_ISSUE:-}}"
+          if [ -z "$n" ]; then
+            n=$(gh issue list -R "$REPO" -l agent \
+              --search "no:assignee -is:blocked -label:blocked -label:human sort:created-asc" \
+              --limit 1 --json number -q '.[0].number // empty')
+          fi
+          if [ -z "$n" ]; then
+            echo "✅ No ready agent issues"; exit 0
+          fi
+          info=$(gh issue view "$n" -R "$REPO" --json state,assignees,labels)
+          state=$(jq -r .state <<<"$info")
+          assigned=$(jq '.assignees | length' <<<"$info")
+          ready=$(jq '[.labels[].name] | index("agent") != null and index("blocked") == null and index("human") == null' <<<"$info")
+          open_prs=$(gh pr list -R "$REPO" --state open --search "\"Closes #$n\" in:body" --json number -q length)
+          if [ "$state" != "OPEN" ] || [ "$assigned" != "0" ] || [ "$ready" != "true" ] || [ "$open_prs" != "0" ]; then
+            echo "⏭️ #$n not ready (state=$state assignees=$assigned ready=$ready open_prs=$open_prs)"; exit 0
+          fi
+          echo "issue=$n" >> "$GITHUB_OUTPUT"
+          echo "🎯 Picked #$n"
+
+  build:
+    name: 🤖 Build #${{ needs.pick.outputs.issue }}
+    needs: pick
+    if: needs.pick.outputs.issue != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: ✅ Checkout code
+        uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.AGENT_GH_TOKEN }}
+          fetch-depth: 0
+
+      - name: 🔨 Setup
+        uses: ./tooling/github/setup
+
+      - name: 📋 Setup environment
+        run: |
+          cp .env.example .env
+          cp apps/web/.env.example apps/web/.env.local
+          mkdir -p agent-artifacts
+
+      - name: 🐘 Start services
+        uses: ./tooling/github/docker
+
+      - name: 🗄️ Migrate DB
+        run: pnpm with-env pnpm --filter @workspace/db db:migrate
+
+      - name: 🎭 Install Chromium
+        run: pnpm --filter web exec playwright install --with-deps chromium
+
+      - name: 🤖 Agent
+        uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ secrets.AGENT_GH_TOKEN }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.AGENT_GH_TOKEN }}
+          claude_args: |
+            --model claude-opus-5-5
+            --max-turns 250
+          prompt: |
+            You are the single unattended agent for ${{ github.repository }}, running in
+            GitHub Actions (Ubuntu). Talk ultra short. Work issue #${{ needs.pick.outputs.issue }}.
+
+            Follow the `## Agent workflow` section of AGENTS.md exactly. This prompt only
+            adds what AGENTS.md cannot know about this runner:
+
+            - Start clean and Pick are done: the issue is already picked and checked. If it
+              has no Done-when list, comment what is missing, add label `blocked`, stop.
+            - Claim: `gh issue edit <n> --add-assignee @me`; board Project #16 (owner
+              ${{ github.repository_owner }}) Status → Building. Read option ids with
+              `gh project field-list 16 --owner ${{ github.repository_owner }} --format json`.
+            - Build in this checkout (no worktree). Branch `<type>/<n>-<slug>` from origin/main.
+            - Ready here: Docker services up, DB migrated, `.env` files copied from the
+              committed examples, Chromium installed. Use `pnpm with-env` for commands
+              that need env. Tests: `pnpm with-env pnpm test` (no SKIP_ENV_VALIDATION).
+              Typecheck: `SKIP_ENV_VALIDATION=1 pnpm typecheck`. Never print secrets.
+            - UI changes: `pnpm --filter @workspace/cms build`, then start the web dev
+              server on port 3110 in the background, screenshot ar + en at 390 and 1440 px
+              with Playwright, read console errors, run axe
+              (`axe.run(document, {runOnly:['wcag2a','wcag2aa','wcag21aa']})`, axe-core from
+              node_modules or cdnjs), stop the server. Save screenshots and reports in
+              `agent-artifacts/` (gitignored; uploaded as the run artifact; link the run in the PR:
+              ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+            - Review: `codex` is not installed here. Run the `code-reviewer` subagent on the
+              diff (real bugs only) and fix confirmed findings. The Codex GitHub app reviews
+              the PR after it opens.
+            - PR: as AGENTS.md step 7 (Closes #n, gate output tails, Done-when checklist,
+              board → Review), with one change for rollout week 1: do NOT run
+              `gh pr merge --auto`. The owner merges every PR. Sensitive paths still get
+              label `human`.
+            - Then wait once: `gh pr checks <pr> --watch --required` (max 20 minutes). If a
+              required check is red, fix it once and push.
+            - Never: edit `.github/**`, push to main, change repo settings, call real paid
+              providers (Meta, Moyasar, ZATCA, LLM APIs), read or print secrets.
+            - Stop on the same error 3 times or AGENTS.md's 2-retry rule: comment on the
+              issue what failed and what is needed, label `blocked`, unassign, stop.
+
+            Reply in 3 to 5 bullets: issue, PR link, gates with evidence, CI result, what
+            waits on the owner. Never claim done without evidence.
+
+      - name: 📎 Upload agent artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: agent-${{ needs.pick.outputs.issue }}-${{ github.run_id }}
+          path: agent-artifacts/
+          retention-days: 14
+          if-no-files-found: ignore
