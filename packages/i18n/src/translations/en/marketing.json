@@ -216,15 +216,23 @@
       "items": {
         "price": {
           "q": "How much does it cost?",
-          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, contact us."
+          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, <contact>contact us</contact>."
         },
         "arabic": {
           "q": "Does it understand Arabic dialects?",
           "a": "It replies in Arabic and English, and the dashboard and the chat widget work right-to-left. We haven't published a dialect-by-dialect quality measure yet, so we recommend testing it with your customers' real questions before you publish."
         },
+        "tone": {
+          "q": "Can I control how it talks to my customers?",
+          "a": "Yes. In the agent's settings you choose its language and write its instructions, such as tone, how formal to be and what to avoid. It still answers only from your sources, and you can preview it after every change."
+        },
         "unknown": {
           "q": "What if the agent doesn't know the answer?",
           "a": "It answers from your sources and can show the sources it drew on. When it finds nothing in your sources to back an answer, it is set up to say so instead of guessing, and the customer can ask for a person from your team. No AI model can guarantee every answer is right, which is why you preview it before publishing."
+        },
+        "wrong": {
+          "q": "What if it gives a wrong answer?",
+          "a": "Check the source the answer points to, then fix, remove or add the page or file behind it, or adjust the agent's instructions, and preview again. Customers can rate a resolved conversation as helpful or not, and analytics shows those ratings, so you can spot where the agent falls short. Your team can also take over any conversation from the inbox."
         },
         "sources": {
           "q": "Where does the agent learn about my business?",
@@ -232,7 +240,15 @@
         },
         "data": {
           "q": "How do you handle my data?",
-          "a": "Start with our <policy>privacy policy</policy>, and contact us with any question it doesn't answer."
+          "a": "Start with our <policy>privacy policy</policy>, and <contact>contact us</contact> with any question it doesn't answer."
+        },
+        "residency": {
+          "q": "Where is my data kept?",
+          "a": "We haven't published where customer data is hosted yet. Our <policy>privacy policy</policy> describes how we handle it today. If keeping data in a specific country is a requirement for you, <contact>contact us</contact> before you rely on Wasil for it."
+        },
+        "pdpl": {
+          "q": "What about Saudi Arabia's Personal Data Protection Law (PDPL)?",
+          "a": "Our review against the PDPL isn't finished, so we don't make any PDPL claim yet. Read our <policy>privacy policy</policy>, and if you need answers for your own data-protection review, <contact>contact us</contact>."
         },
         "setup": {
           "q": "Do I need a developer to set it up?",
@@ -240,11 +256,19 @@
         },
         "whatsapp": {
           "q": "Does it work on WhatsApp?",
-          "a": "Not yet. WhatsApp hasn't launched; today the agent runs on your website."
+          "a": "Yes, with manual setup. There is no one-click connection to Meta: you bring your own Meta app credentials and paste the webhook details into your Meta developer app. Live customer messages only work after Meta has verified your business."
+        },
+        "whatsappCost": {
+          "q": "What will WhatsApp cost, and what is the 24-hour window?",
+          "a": "You connect your own Meta app, so Meta sets its message charges and bills your Meta account for them. Meta's rule is the 24-hour window: a business can reply freely within 24 hours of the customer's last message, and after that it can only send approved template messages. Wasil follows this window for you."
         },
         "handoff": {
           "q": "Can my team reply themselves?",
           "a": "Yes. Customer conversations are in a shared inbox. Take over a conversation to pause automatic replies, then hand it back to the agent whenever you like."
+        },
+        "export": {
+          "q": "Am I locked in? Can I take my data with me?",
+          "a": "You can leave whenever you like. You can export conversations from the inbox one at a time as CSV or JSON, and your sources are your own pages and files. If you want your data deleted when you leave, <contact>contact us</contact>."
         }
       }
     },
