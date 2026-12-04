@@ -8,36 +8,44 @@ import { useEffect } from "react";
  * its real height (see `Deferred`), which can move the section under the
  * sticky header when fonts or wrapping make the real heights differ.
  * Chromium settles within a couple of frames; on WebKit and Firefox at 375px
- * the reveal and reflow land later, so one re-land is not enough: keep
- * landing while the target still moves — each frame scroll it into view
- * (its `scroll-margin-top` keeps it clear of the header) until its position
- * stops changing, the user takes over, or about a second passes. Does
- * nothing without a hash, so the normal first load is untouched.
+ * the reveal and reflow land later, so one re-land is not enough: watch the
+ * target's place in the document and scroll it into view again whenever
+ * layout moves it (its `scroll-margin-top` keeps it clear of the header),
+ * until it holds still for a few frames, the user takes over, or about a
+ * second passes. Watching the document position, not the viewport, keeps an
+ * in-flight smooth scroll from being restarted every frame. Does nothing
+ * without a hash, so the normal first load is untouched.
  */
 export function HashScroll() {
   useEffect(() => {
     let frame = 0;
     let last = Number.NaN;
     let tries = 0;
+    let still = 0;
     let tookOver = false;
     const events = ["wheel", "touchstart", "keydown"] as const;
 
     const settle = () => {
       const id = decodeURIComponent(window.location.hash.slice(1));
       const target = id ? document.getElementById(id) : null;
-      if (!target || tookOver) return;
-      const top = target.getBoundingClientRect().top;
-      // Stop once the target holds still for a frame (first pass always
-      // scrolls), and never fight the page for longer than ~1s.
-      if (tries++ > 0 && (top === last || tries > 60)) return;
-      last = top;
-      target.scrollIntoView();
+      if (!target || tookOver || tries++ > MAX_FRAMES) return;
+      const top = target.getBoundingClientRect().top + window.scrollY;
+      if (top === last) {
+        still += 1;
+        if (still >= STILL_FRAMES) return;
+      } else {
+        // First pass, or layout moved the target: land it again.
+        last = top;
+        still = 0;
+        target.scrollIntoView();
+      }
       frame = requestAnimationFrame(settle);
     };
 
     const land = () => {
       cancelAnimationFrame(frame);
       last = Number.NaN;
+      still = 0;
       tries = 0;
       tookOver = false;
       frame = requestAnimationFrame(settle);
@@ -64,3 +72,8 @@ export function HashScroll() {
 
   return null;
 }
+
+/** Never fight the page for longer than about a second (60 frames). */
+const MAX_FRAMES = 60;
+/** Frames the target must hold still before landing counts as done. */
+const STILL_FRAMES = 10;
