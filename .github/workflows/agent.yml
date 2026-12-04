@@ -84,13 +84,17 @@ jobs:
           if [ -z "$n" ]; then
             echo "✅ No ready agent issues"; exit 0
           fi
-          info=$(gh issue view "$n" -R "$REPO" --json state,author,assignees,labels)
+          info=$(gh issue view "$n" -R "$REPO" --json state,author,assignees,labels,closedByPullRequestsReferences)
           state=$(jq -r .state <<<"$info")
           # Public repo: only issues the owner wrote reach a run holding write tokens.
           author=$(jq -r .author.login <<<"$info")
           assigned=$(jq '.assignees | length' <<<"$info")
           ready=$(jq '[.labels[].name] | index("agent") != null and index("blocked") == null and index("human") == null' <<<"$info")
-          open_prs=$(gh pr list -R "$REPO" --state open --search "\"Closes #$n\" in:body" --json number -q length)
+          # Any open PR linked to the issue (Closes/Fixes/Resolves or the sidebar).
+          open_prs=0
+          for pr in $(jq -r '.closedByPullRequestsReferences[].number' <<<"$info"); do
+            [ "$(gh pr view "$pr" -R "$REPO" --json state -q .state)" = "OPEN" ] && open_prs=$((open_prs + 1))
+          done
           if [ "$state" != "OPEN" ] || [ "$author" != "$OWNER" ] || [ "$assigned" != "0" ] || [ "$ready" != "true" ] || [ "$open_prs" != "0" ]; then
             echo "⏭️ #$n not ready (state=$state author=$author assignees=$assigned ready=$ready open_prs=$open_prs)"; exit 0
           fi
