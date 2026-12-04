@@ -256,11 +256,11 @@
         },
         "whatsapp": {
           "q": "Does it work on WhatsApp?",
-          "a": "Not yet. WhatsApp hasn't launched; today the agent runs on your website."
+          "a": "Yes, with manual setup. There is no one-click connection to Meta: you bring your own Meta app credentials and paste the webhook details into your Meta developer app. Live customer messages only work after Meta has verified your business."
         },
         "whatsappCost": {
           "q": "What will WhatsApp cost, and what is the 24-hour window?",
-          "a": "WhatsApp hasn't launched in Wasil, so there is nothing to pay for it today. On WhatsApp, Meta sets its own message charges and rules: a business can reply freely within 24 hours of the customer's last message, and after that it can only send approved template messages. We'll explain how this applies to Wasil before WhatsApp launches."
+          "a": "You connect your own Meta app, so Meta sets its message charges and bills your Meta account for them. Meta's rule is the 24-hour window: a business can reply freely within 24 hours of the customer's last message, and after that it can only send approved template messages. Wasil follows this window for you."
         },
         "handoff": {
           "q": "Can my team reply themselves?",

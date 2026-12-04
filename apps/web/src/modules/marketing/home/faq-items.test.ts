@@ -20,16 +20,30 @@ const read = (locale: string) =>
 
 /** Words that would state a residency or PDPL claim we cannot back yet. */
 const CLAIMS = [
-  /\bcompli(ant|es|ance)\b/i,
+  /\b(comply|compli(ant|es|ance))\b/i,
   /\bcertified\b/i,
-  /\b(hosted|stored) in\b/i,
+  /\b(hosted|stored|kept|located|resides?)\b[^.]*\bin\b/i,
   /متوافق/,
-  /ممتثل/,
+  /متثل/,
+  /(محفوظة|مخزّ?نة|مستضافة) (في|داخل)/,
   /معتمد/,
   /مستضاف/,
 ];
 
 describe("landing FAQ", () => {
+  it.each([
+    "We comply with PDPL",
+    "Wasil is PDPL compliant",
+    "Our PDPL compliance is complete",
+    "Your data is hosted on servers in Saudi Arabia",
+    "Data is stored locally in the Kingdom",
+    "نمتثل لنظام حماية البيانات الشخصية",
+    "واصل متوافق مع النظام",
+    "بياناتك محفوظة داخل المملكة",
+  ])("claims guard catches %j", (sentence) => {
+    expect(CLAIMS.some((claim) => claim.test(sentence))).toBe(true);
+  });
+
   it("has 14 unique questions", () => {
     expect(FAQ_ITEMS).toHaveLength(14);
     expect(new Set(FAQ_ITEMS).size).toBe(FAQ_ITEMS.length);
