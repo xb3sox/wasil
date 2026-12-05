@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { Worker } from "node:worker_threads";
 import * as z from "zod";
 
+import { KNOWLEDGE_XLSX_CONTENT_TYPE } from "@workspace/shared/constants";
 import { env as storageEnv } from "@workspace/storage/env";
 
 import {
@@ -14,6 +15,7 @@ import {
   ParserUnsupportedFormatError,
 } from "../core/contracts";
 import { chunkPages } from "./chunker";
+import { readXlsxSheets } from "./xlsx";
 
 import type {
   IDocumentParser,
@@ -26,7 +28,6 @@ const MAX_UNCOMPRESSED_TEXT_BYTES = 50 * 1024 * 1024;
 const PARSE_TIMEOUT_MS = 60_000;
 /** Heap cap for the PDF worker: a hostile PDF crashes the thread, not us. */
 const PDF_WORKER_MAX_HEAP_MB = 256;
-const CSV_ROWS_PER_CHUNK = 15;
 const JSON_RECORDS_PER_CHUNK = 10;
 const MAX_STRUCTURED_CHUNK_CHARS = 4000;
 
@@ -130,12 +131,32 @@ function escapeMarkdownTableCell(value: string): string {
   return value.replaceAll("|", "\\|").replace(/\r?\n/g, " ");
 }
 
-function parseCsvChunks(rawText: string, filename: string) {
-  const rows = parseCsvRows(rawText);
+interface TableChunk {
+  content: string;
+  pageNumber: number;
+  heading: string;
+  tableMarkdown: string;
+  metadata: Record<string, unknown>;
+}
+
+/**
+ * One chunk per data row (the first row is the header), so a question about
+ * one product or price matches that row alone. Each chunk repeats the headers
+ * so the row reads on its own. `sheet` names the XLSX sheet the rows are from.
+ */
+function parseTableChunks(
+  rows: string[][],
+  filename: string,
+  options: { sheet?: string; pageNumber?: number; firstIndex?: number } = {},
+): TableChunk[] {
   if (rows.length === 0) {
     return [];
   }
 
+  const pageNumber = options.pageNumber ?? 1;
+  const firstIndex = options.firstIndex ?? 0;
+  const label = options.sheet ? `${filename} › ${options.sheet}` : filename;
+  const sheetMeta = options.sheet ? { sheet: options.sheet } : {};
   const baseHeaders = rows[0] ?? [];
   const maxCols = rows.reduce(
     (max, r) => Math.max(max, r.length),
@@ -154,13 +175,14 @@ function parseCsvChunks(rawText: string, filename: string) {
     return [
       {
         content,
-        pageNumber: 1,
-        heading: `${filename} (rows 0-0)`,
+        pageNumber,
+        heading: `${label} (headers)`,
         tableMarkdown: `${mdHeader}\n${mdSeparator}`,
         metadata: {
-          chunkIndex: 0,
+          chunkIndex: firstIndex,
           tokenCount: Math.max(1, Math.ceil(content.length / 4)),
           filename,
+          ...sheetMeta,
           rowStart: 0,
           rowEnd: 0,
           headers,
@@ -169,70 +191,72 @@ function parseCsvChunks(rawText: string, filename: string) {
     ];
   }
 
-  const chunks: Array<{
-    content: string;
-    pageNumber: number;
-    heading: string;
-    tableMarkdown: string;
-    metadata: Record<string, unknown>;
-  }> = [];
-
-  let batchRows: string[][] = [];
-  let batchLines: string[] = [];
-  let batchStartRow = 1;
-  let batchChars = 0;
-
-  const flushBatch = (endRow: number) => {
-    if (batchLines.length === 0) return;
-    const content = batchLines.join("\n");
-    const mdBody = batchRows.map(
-      (row) =>
-        `| ${headers.map((_, colIdx) => escapeMarkdownTableCell(row[colIdx] ?? "")).join(" | ")} |`,
-    );
-    chunks.push({
-      content,
-      pageNumber: 1,
-      heading: `${filename} (rows ${batchStartRow}-${endRow})`,
-      tableMarkdown: [mdHeader, mdSeparator, ...mdBody].join("\n"),
-      metadata: {
-        chunkIndex: chunks.length,
-        tokenCount: Math.max(1, Math.ceil(content.length / 4)),
-        filename,
-        rowStart: batchStartRow,
-        rowEnd: endRow,
-        headers,
-      },
-    });
-    batchRows = [];
-    batchLines = [];
-    batchChars = 0;
-  };
-
-  for (let idx = 0; idx < dataRows.length; idx++) {
-    const row = dataRows[idx] ?? [];
+  return dataRows.map((row, idx) => {
     const rowNum = idx + 1;
     const cells = headers.map((h, colIdx) => `${h}: ${row[colIdx] ?? ""}`);
-    const line = `Row ${rowNum}: ${cells.join(" | ")}`.slice(
+    const prefix = options.sheet ? `${options.sheet} row` : "Row";
+    const content = `${prefix} ${rowNum}: ${cells.join(" | ")}`.slice(
       0,
       MAX_STRUCTURED_CHUNK_CHARS,
     );
+    const mdRow = `| ${headers.map((_, colIdx) => escapeMarkdownTableCell(row[colIdx] ?? "")).join(" | ")} |`;
+    return {
+      content,
+      pageNumber,
+      heading: `${label} (row ${rowNum})`,
+      tableMarkdown: [mdHeader, mdSeparator, mdRow].join("\n"),
+      metadata: {
+        chunkIndex: firstIndex + idx,
+        tokenCount: Math.max(1, Math.ceil(content.length / 4)),
+        filename,
+        ...sheetMeta,
+        rowStart: rowNum,
+        rowEnd: rowNum,
+        headers,
+      },
+    };
+  });
+}
 
-    if (
-      batchLines.length > 0 &&
-      (batchLines.length >= CSV_ROWS_PER_CHUNK ||
-        batchChars + line.length + 1 > MAX_STRUCTURED_CHUNK_CHARS)
-    ) {
-      flushBatch(rowNum - 1);
-      batchStartRow = rowNum;
-    }
-
-    batchRows.push(row);
-    batchLines.push(line);
-    batchChars += line.length + 1;
+function parseXlsxChunks(buffer: Buffer, filename: string) {
+  const sheets = readXlsxSheets(buffer, MAX_UNCOMPRESSED_TEXT_BYTES);
+  const chunks: TableChunk[] = [];
+  let tables = 0;
+  const textParts: string[] = [];
+  for (const [index, sheet] of sheets.entries()) {
+    if (sheet.rows.length === 0) continue;
+    tables += 1;
+    textParts.push(
+      `# ${sheet.name}\n${sheet.rows.map((row) => row.join(", ")).join("\n")}`,
+    );
+    chunks.push(
+      ...parseTableChunks(sheet.rows, filename, {
+        sheet: sheet.name,
+        pageNumber: index + 1,
+        firstIndex: chunks.length,
+      }),
+    );
   }
+  return {
+    text: textParts.join("\n\n"),
+    totalPages: Math.max(1, sheets.length),
+    extractedTablesCount: tables,
+    chunks,
+  };
+}
 
-  flushBatch(dataRows.length);
-  return chunks;
+const QA_CHUNK_PATTERN = /^Question: ([\s\S]*?)\nAnswer: ([\s\S]*)$/;
+
+/**
+ * A stored Q&A chunk back as its pair (the form edits a set from these). The
+ * inverse of the `Question: …\nAnswer: …` content written below.
+ */
+export function parseQaChunkContent(
+  content: string,
+): { question: string; answer: string } | null {
+  const match = QA_CHUNK_PATTERN.exec(content);
+  if (!match) return null;
+  return { question: match[1] ?? "", answer: match[2] ?? "" };
 }
 
 function parseJsonOrQaChunks(
@@ -605,6 +629,7 @@ function supportsDocumentContentType(contentType: string): boolean {
     contentType === "text/plain" ||
     contentType === "text/markdown" ||
     contentType === "text/csv" ||
+    contentType === KNOWLEDGE_XLSX_CONTENT_TYPE ||
     contentType === "application/json" ||
     contentType === "application/x-qa+json"
   );
@@ -656,7 +681,7 @@ export function createUnpdfDocumentParser(): IDocumentParser {
 
       if (parsed.contentType === "text/csv") {
         const text = decodeUtf8WithLimit(buffer);
-        const chunks = parseCsvChunks(text, parsed.filename);
+        const chunks = parseTableChunks(parseCsvRows(text), parsed.filename);
         return {
           text,
           totalPages: 1,
@@ -664,6 +689,15 @@ export function createUnpdfDocumentParser(): IDocumentParser {
           contentHash,
           executionDurationMs: Date.now() - start,
           chunks,
+        };
+      }
+
+      if (parsed.contentType === KNOWLEDGE_XLSX_CONTENT_TYPE) {
+        const workbook = parseXlsxChunks(buffer, parsed.filename);
+        return {
+          ...workbook,
+          contentHash,
+          executionDurationMs: Date.now() - start,
         };
       }
 

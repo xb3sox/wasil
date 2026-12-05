@@ -7,6 +7,7 @@ import {
   agent as agentTable,
   customer,
   dataSource,
+  documentChunk,
   ingestionJob,
   organization,
   user,
@@ -146,6 +147,65 @@ describe("knowledge sources API used by the Add sources sheet", () => {
     expect(qa.status).toBe(201);
   });
 
+  it("returns a Q&A set's pairs for editing, saves the edit, and deletes its chunks with it", async () => {
+    const created = await call(cookie, `${sourcesUrl()}/inline`, {
+      body: {
+        name: "Prices FAQ",
+        type: "qa",
+        contentType: "application/x-qa+json",
+        content: JSON.stringify([
+          { question: "How much is a latte?", answer: "18 SAR" },
+          { question: "Do you deliver?", answer: "Yes, in Riyadh" },
+        ]),
+      },
+    });
+    expect(created.status).toBe(201);
+    const { sourceId } = z
+      .object({ sourceId: z.string() })
+      .parse(await created.json());
+    const pairsSchema = z.object({
+      pairs: z.array(z.object({ question: z.string(), answer: z.string() })),
+    });
+
+    const read = await call(cookie, `${sourcesUrl()}/${sourceId}/qa`, {
+      method: "GET",
+    });
+    expect(read.status).toBe(200);
+    expect(pairsSchema.parse(await read.json()).pairs).toEqual([
+      { question: "How much is a latte?", answer: "18 SAR" },
+      { question: "Do you deliver?", answer: "Yes, in Riyadh" },
+    ]);
+
+    const edited = await call(cookie, `${sourcesUrl()}/${sourceId}/resync`, {
+      body: {
+        content: JSON.stringify([
+          { question: "How much is a latte?", answer: "19 SAR" },
+        ]),
+      },
+    });
+    expect(edited.status).toBe(200);
+    const reread = await call(cookie, `${sourcesUrl()}/${sourceId}/qa`, {
+      method: "GET",
+    });
+    expect(pairsSchema.parse(await reread.json()).pairs).toEqual([
+      { question: "How much is a latte?", answer: "19 SAR" },
+    ]);
+
+    const removed = await call(cookie, `${sourcesUrl()}/${sourceId}`, {
+      method: "DELETE",
+    });
+    expect(removed.status).toBe(200);
+    const left = await db
+      .select({ id: documentChunk.id })
+      .from(documentChunk)
+      .where(eq(documentChunk.sourceId, sourceId));
+    expect(left).toEqual([]);
+    const gone = await call(cookie, `${sourcesUrl()}/${sourceId}/qa`, {
+      method: "GET",
+    });
+    expect(gone.status).toBe(404);
+  });
+
   it("answers 422 with the reason when a Q&A set is malformed, and lists it as failed with that reason", async () => {
     const res = await call(cookie, `${sourcesUrl()}/inline`, {
       body: {
@@ -280,9 +340,9 @@ describe("knowledge sources API used by the Add sources sheet", () => {
       call(cookie, `${sourcesUrl()}/upload-url`, { body });
 
     const wrongType = await upload({
-      filename: "sheet.xlsx",
+      filename: "slides.pptx",
       contentType:
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
       sizeBytes: 100,
     });
     expect(wrongType.status).toBe(422);

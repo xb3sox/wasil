@@ -637,6 +637,15 @@
           "empty": "Add at least one question with its answer.",
           "incomplete": "Fill in both the question and the answer for each pair, or remove the empty one.",
           "tooLong": "The Q&A is longer than the limit. Split it into two sets."
+        },
+        "edit": {
+          "title": "Edit Q&A",
+          "description": "Change, add or remove questions. The agent answers from the new set once it is saved.",
+          "submit": "Save changes",
+          "saving": "Saving...",
+          "saved": "Q&A saved",
+          "failed": "Couldn't save the Q&A",
+          "loadFailed": "Couldn't load this Q&A set. Close and try again."
         }
       },
       "list": {
@@ -651,7 +660,8 @@
         "retry": "Process again",
         "retried": "Queued to be read again",
         "refreshFailed": "The last refresh failed. Your agent still answers from the previous version.",
-        "delete": "Delete {{name}}"
+        "delete": "Delete {{name}}",
+        "edit": "Edit {{name}}"
       },
       "delete": {
         "title": "Delete this source?",
