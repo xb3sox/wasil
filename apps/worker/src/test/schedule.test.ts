@@ -20,11 +20,16 @@ import { runSourceScheduleLoop } from "../index";
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const ORG_ID = `wrk_sched_${RUN_ID}`;
 const AGENT_ID = `wrk_sched_agt_${RUN_ID}`;
+const CAPPED_ORG_ID = `wrk_sched_cap_${RUN_ID}`;
+const CAPPED_AGENT_ID = `wrk_sched_cap_agt_${RUN_ID}`;
 const HOUR = 60 * 60 * 1000;
 
 const allowAll = () => Promise.resolve(true);
 
 interface SeedInput {
+  id?: string;
+  workspaceId?: string;
+  agentId?: string;
   syncSchedule?: string | null;
   lastSyncedAt?: Date | null;
   status?: "pending" | "indexing" | "ready" | "failed";
@@ -32,12 +37,12 @@ interface SeedInput {
 }
 
 async function seedSource(input: SeedInput = {}) {
-  const id = generateId();
+  const id = input.id ?? generateId();
   const type = input.type ?? "url";
   await db.insert(dataSource).values({
     id,
-    workspaceId: ORG_ID,
-    agentId: AGENT_ID,
+    workspaceId: input.workspaceId ?? ORG_ID,
+    agentId: input.agentId ?? AGENT_ID,
     type,
     name: `https://${id}.example.com`,
     status: input.status ?? "ready",
@@ -67,23 +72,42 @@ async function jobsFor(sourceIds: string[]) {
 
 describe("scheduled source re-sync", () => {
   beforeAll(async () => {
-    await db.insert(organization).values({
-      id: ORG_ID,
-      name: `Schedule Org ${RUN_ID}`,
-      slug: `schedule-org-${RUN_ID}`,
-      createdAt: new Date(),
-    });
-    await db.insert(agent).values({
-      id: AGENT_ID,
-      workspaceId: ORG_ID,
-      name: "Schedule Agent",
-      slug: `schedule-agent-${RUN_ID}`,
-      status: "draft",
-    });
+    await db.insert(organization).values([
+      {
+        id: ORG_ID,
+        name: `Schedule Org ${RUN_ID}`,
+        slug: `schedule-org-${RUN_ID}`,
+        createdAt: new Date(),
+      },
+      {
+        id: CAPPED_ORG_ID,
+        name: `Schedule Capped Org ${RUN_ID}`,
+        slug: `schedule-capped-org-${RUN_ID}`,
+        createdAt: new Date(),
+      },
+    ]);
+    await db.insert(agent).values([
+      {
+        id: AGENT_ID,
+        workspaceId: ORG_ID,
+        name: "Schedule Agent",
+        slug: `schedule-agent-${RUN_ID}`,
+        status: "draft",
+      },
+      {
+        id: CAPPED_AGENT_ID,
+        workspaceId: CAPPED_ORG_ID,
+        name: "Schedule Capped Agent",
+        slug: `schedule-capped-agent-${RUN_ID}`,
+        status: "draft",
+      },
+    ]);
   });
 
   afterAll(async () => {
-    await db.delete(organization).where(eq(organization.id, ORG_ID));
+    await db
+      .delete(organization)
+      .where(inArray(organization.id, [ORG_ID, CAPPED_ORG_ID]));
   });
 
   it("computes the next run from the latest sync or attempt", () => {
@@ -200,6 +224,37 @@ describe("scheduled source re-sync", () => {
     const allowed = await enqueueDueSourceResyncs({ workspaceId: ORG_ID });
     expect(allowed.enqueued).toBe(1);
     await db.delete(dataSource).where(eq(dataSource.id, id));
+  });
+
+  it("does not let a refused workspace fill every batch", async () => {
+    // The capped workspace's sources sort first by id and outnumber the batch.
+    const capped = await Promise.all(
+      Array.from({ length: 4 }, (_, i) =>
+        seedSource({
+          id: `0000sched${RUN_ID}${i}`,
+          workspaceId: CAPPED_ORG_ID,
+          agentId: CAPPED_AGENT_ID,
+        }),
+      ),
+    );
+    const open = await seedSource({ id: `zzzzsched${RUN_ID}` });
+    const checked: string[] = [];
+    // Other workspaces' rows in a shared test database are refused too.
+    const result = await enqueueDueSourceResyncs({
+      batchSize: 3,
+      isWorkspaceAllowed: (workspaceId) => {
+        checked.push(workspaceId);
+        return Promise.resolve(workspaceId === ORG_ID);
+      },
+    });
+    expect(result.enqueued).toBe(1);
+    expect(await jobsFor([open])).toHaveLength(1);
+    expect(await jobsFor(capped)).toHaveLength(0);
+    // Each workspace is checked once per tick.
+    expect(new Set(checked).size).toBe(checked.length);
+    await db
+      .delete(dataSource)
+      .where(inArray(dataSource.id, [...capped, open]));
   });
 
   it("runs as a worker loop", async () => {
