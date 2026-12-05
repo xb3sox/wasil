@@ -649,7 +649,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
               type="email"
               name="email"
               autoComplete="email"
-              dir="ltr"
+              // LTR only once typed: an empty field keeps the page direction
+              // so a localized (e.g. Arabic) placeholder renders correctly.
+              dir={visitorEmail ? "ltr" : undefined}
               aria-label={t("agents.hostedEmailLabel")}
               placeholder={t("agents.hostedEmailPlaceholder")}
               className="h-8 w-44 text-xs"
