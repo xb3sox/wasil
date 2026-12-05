@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "tsx build.ts",
     "clean": "git clean -xdf .cache .turbo dist node_modules",
     "dev": "tsx src/cli.ts",
     "start": "node --max-old-space-size=512 --import tsx src/cli.ts",
