@@ -27,6 +27,7 @@ import {
   unreadCount,
 } from "../lib/notifications";
 import { useInboxMutations } from "../lib/use-inbox-mutations";
+import { HandoffAlertsToggle, useHandoffAlerts } from "./handoff-alerts";
 
 import type { NotificationType } from "../lib/notifications";
 
@@ -65,6 +66,7 @@ export function NotificationBell({
     leads: paths.leads,
     appointments: paths.appointments,
   };
+  useHandoffAlerts(query.data?.notifications, hrefs.conversation);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -108,6 +110,7 @@ export function NotificationBell({
             {t("inbox.notifications.markAll")}
           </Button>
         </div>
+        <HandoffAlertsToggle />
         <div className="max-h-[min(24rem,60dvh)] overflow-y-auto">
           {query.isPending ? (
             <div
