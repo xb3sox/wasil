@@ -34,6 +34,7 @@ import { env } from "../env";
 import {
   executeConversationEscalation,
   executeGroundedChatTurn,
+  executeVisitorMessageRetry,
 } from "../modules/chat/service";
 import {
   canTransition,
@@ -223,6 +224,19 @@ async function chatTurn(conversationId: string, content: string) {
     locale: "en",
   });
   return { res, body: await res.text() };
+}
+
+function retryTurn(conversationId: string, retryOfMessageId: string) {
+  return executeVisitorMessageRetry({
+    foundAgent: agentRow,
+    workspaceId: ORG_A,
+    visitorId: "",
+    channel: "widget",
+    waitUntil,
+    locale: "en",
+    conversationId,
+    retryOfMessageId,
+  });
 }
 
 async function readConversation(id: string) {
@@ -664,6 +678,67 @@ describe("Issue #54: handoff state machine", () => {
       "visitor",
       "agent",
     ]);
+  });
+
+  it("a retry of a stored message reopens a resolved conversation and answers it (#180)", async () => {
+    const conv = await seedConversation("active");
+    const [visitorMsg] = await db
+      .insert(message)
+      .values({
+        conversationId: conv.id,
+        senderType: "visitor",
+        content: "What are your opening hours?",
+      })
+      .returning();
+    // The stream broke; staff resolved the unanswered conversation.
+    await transitionConversation({
+      workspaceId: ORG_A,
+      conversationId: conv.id,
+      event: "close",
+      actor: { type: "user", id: STAFF_1 },
+    });
+
+    const res = await retryTurn(conv.id, visitorMsg!.id);
+    expect(res.headers.get("X-Escalated")).toBeNull();
+    expect(await res.text()).toContain(AI_TEXT);
+    expect(spy.modelCalls).toHaveLength(1);
+    const row = await readConversation(conv.id);
+    expect(row.status).toBe("active");
+    expect(row.handlingMode).toBe("ai");
+    const msgs = await messagesOf(conv.id);
+    expect(msgs.map((m) => m.senderType)).toEqual([
+      "visitor",
+      "system",
+      "system",
+      "agent",
+    ]);
+    expect(msgs[3]?.metadata).toMatchObject({ replyTo: visitorMsg!.id });
+  });
+
+  it("stores one reply when a retry races the original generation (#180)", async () => {
+    const conv = await seedConversation("active");
+    let release!: () => void;
+    spy.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const original = await chatTurnResponse(
+      conv.id,
+      "What are your opening hours?",
+    );
+    const visitorMsg = (await messagesOf(conv.id)).find(
+      (m) => m.senderType === "visitor",
+    );
+    // The client saw a broken stream; the original is still generating.
+    const retried = await retryTurn(conv.id, visitorMsg!.id);
+    expect(spy.modelCalls).toHaveLength(2);
+    release();
+    await Promise.all([original.text(), retried.text()]);
+
+    const replies = (await messagesOf(conv.id)).filter(
+      (m) => m.senderType === "agent",
+    );
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.metadata).toMatchObject({ replyTo: visitorMsg!.id });
   });
 
   it("built-in escalation (default) moves to waiting, records the reason and notifies staff", async () => {

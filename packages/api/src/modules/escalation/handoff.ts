@@ -27,8 +27,11 @@
  * - `watchAiTurn` polls validity while the model streams and aborts the
  *   generation once it is lost, so the visitor stops receiving tokens within
  *   one poll interval of the takeover committing.
+ * - A visitor message gets at most one reply: a turn is also lost once a
+ *   reply naming it (`metadata.replyTo`) is stored, so a retry racing the
+ *   original generation never stores a second answer.
  */
-import { and, eq, sql } from "@workspace/db";
+import { and, desc, eq, inArray, sql } from "@workspace/db";
 import { conversation, message } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
@@ -319,6 +322,11 @@ export interface AiTurn {
   workspaceId: string;
   conversationId: string;
   visitorMessageId: string;
+  /**
+   * The message the turn started after (default: the visitor message). Only
+   * transitions after it end the turn; a retry starts after the latest one.
+   */
+  startedAfterMessageId?: string;
 }
 
 async function isTurnValid(
@@ -327,6 +335,7 @@ async function isTurnValid(
   row: { status: ConversationStatus; handlingMode: HandlingMode } | undefined,
 ): Promise<boolean> {
   if (!row || !aiMayAnswer(row)) return false;
+  const startedAfter = turn.startedAfterMessageId ?? turn.visitorMessageId;
   const [transitioned] = await executor
     .select({ id: message.id })
     .from(message)
@@ -334,11 +343,79 @@ async function isTurnValid(
       and(
         eq(message.conversationId, turn.conversationId),
         eq(message.senderType, "system"),
-        sql`${message.createdAt} > (select m.created_at from message m where m.id = ${turn.visitorMessageId})`,
+        sql`${message.createdAt} > (select m.created_at from message m where m.id = ${startedAfter})`,
       ),
     )
     .limit(1);
-  return !transitioned;
+  if (transitioned) return false;
+  const [answered] = await executor
+    .select({ id: message.id })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, turn.conversationId),
+        inArray(message.senderType, ["agent", "human"]),
+        sql`${message.metadata}->>'replyTo' = ${turn.visitorMessageId}`,
+      ),
+    )
+    .limit(1);
+  return !answered;
+}
+
+/**
+ * Starts a retry turn for an already-stored visitor message under the row
+ * lock: a closed conversation reopens in AI mode, as for a new message. The
+ * turn starts after the latest transition, so earlier ones do not end it.
+ */
+export async function beginVisitorRetryTurn(input: {
+  workspaceId: string;
+  conversationId: string;
+}): Promise<{
+  status: ConversationStatus;
+  aiAnswers: boolean;
+  startedAfterMessageId?: string;
+}> {
+  return db.transaction(async (tx) => {
+    const row = await lockConversation(
+      tx,
+      input.workspaceId,
+      input.conversationId,
+    );
+    if (!row) throw notFound();
+
+    let state = row;
+    if (row.status === "closed") {
+      const { to } = await applyLockedTransition(
+        tx,
+        {
+          workspaceId: input.workspaceId,
+          conversationId: input.conversationId,
+          event: "reopen",
+          actor: { type: "system" },
+        },
+        row.status,
+      );
+      state = { status: to, handlingMode: handlingModeFor(to) };
+    }
+    if (!aiMayAnswer(state)) return { status: state.status, aiAnswers: false };
+
+    const [latest] = await tx
+      .select({ id: message.id })
+      .from(message)
+      .where(
+        and(
+          eq(message.conversationId, input.conversationId),
+          eq(message.senderType, "system"),
+        ),
+      )
+      .orderBy(desc(message.createdAt), desc(message.id))
+      .limit(1);
+    return {
+      status: state.status,
+      aiAnswers: true,
+      startedAfterMessageId: latest?.id,
+    };
+  });
 }
 
 /** Non-locking check: lets the pipeline skip AI work for a lost turn. */

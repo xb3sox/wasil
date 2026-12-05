@@ -40,6 +40,7 @@ import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
 import {
   aiMayAnswer,
+  beginVisitorRetryTurn,
   HandoffTransitionError,
   isAiTurnCurrent,
   recordVisitorMessage,
@@ -252,6 +253,26 @@ async function turnErrorTexts(
     timeoutMessage: t("chatTurn.timedOut"),
     errorMessage: t("error.general"),
   };
+}
+
+/** The reply already stored for a visitor message (`metadata.replyTo`). */
+async function findStoredReply(
+  conversationId: string,
+  visitorMessageId: string,
+): Promise<string | undefined> {
+  const [answered] = await db
+    .select({ content: message.content })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        inArray(message.senderType, ["agent", "human"]),
+        sql`${message.metadata}->>'replyTo' = ${visitorMessageId}`,
+      ),
+    )
+    .orderBy(asc(message.createdAt), asc(message.id))
+    .limit(1);
+  return answered?.content;
 }
 
 /** Reply while a human owns the conversation: no model, same stream contract. */
@@ -855,7 +876,10 @@ export async function executeGroundedChatTurn(input: {
    * the provider message id, before the turn runs. History then comes from
    * the stored conversation, up to that message.
    */
-  recordedVisitorMessage?: Awaited<ReturnType<typeof recordVisitorMessage>>;
+  recordedVisitorMessage?: Awaited<ReturnType<typeof recordVisitorMessage>> & {
+    /** A retry turn starts after this message (see `AiTurn`). */
+    startedAfterMessageId?: string;
+  };
   attachmentIds?: string[];
   minScoreThreshold?: number;
   messages: Array<z.infer<typeof incomingMessageSchema>>;
@@ -1201,6 +1225,7 @@ export async function executeGroundedChatTurn(input: {
     workspaceId: input.workspaceId,
     conversationId: convId,
     visitorMessageId: ingest.messageId,
+    startedAfterMessageId: recorded?.startedAfterMessageId,
   };
   // Every reply stored for this turn names the visitor message it answers,
   // so clients can match a reply to its turn without relying on ordering.
@@ -1211,6 +1236,16 @@ export async function executeGroundedChatTurn(input: {
       visitorToken,
       locale: input.locale,
     });
+  // A lost turn: another turn already answered this message (a retry racing
+  // the original), else a person took the conversation over.
+  const lostTurn = async () => {
+    const reply = await findStoredReply(convId, ingest.messageId);
+    if (reply === undefined) return humanHandled();
+    const res = createStaticStreamResponse(reply);
+    res.headers.set("X-Conversation-Id", convId);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    return res;
+  };
 
   if (ingest.aiAnswers) {
     if (!aiExpected) {
@@ -1241,7 +1276,7 @@ export async function executeGroundedChatTurn(input: {
         await queueChannelReply(tx, input, saved?.id);
         return saved;
       });
-      if (stored === null) return humanHandled();
+      if (stored === null) return lostTurn();
       const res = createStaticStreamResponse(outOfHoursText);
       res.headers.set("X-Conversation-Id", convId);
       res.headers.set("X-Visitor-Token", visitorToken);
@@ -1369,7 +1404,7 @@ export async function executeGroundedChatTurn(input: {
 
   // Taken over since ingest: skip query rewrite, retrieval and the model.
   if (!(await isAiTurnCurrent(aiTurn))) {
-    return humanHandled();
+    return lostTurn();
   }
 
   const retrievalQuery =
@@ -1502,7 +1537,7 @@ export async function executeGroundedChatTurn(input: {
       await queueChannelReply(tx, input, saved?.id);
       return saved;
     });
-    if (stored === null) return humanHandled();
+    if (stored === null) return lostTurn();
     if (refusal.reason === "no_grounded_chunks") {
       await recordUnresolvedInquiry({
         workspaceId: input.workspaceId,
@@ -1571,7 +1606,7 @@ export async function executeGroundedChatTurn(input: {
 
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
-    return humanHandled();
+    return lostTurn();
   }
 
   // Stop generating (and streaming to the visitor) once a takeover lands.
@@ -1959,27 +1994,21 @@ export async function executeVisitorMessageRetry(
   );
 
   // Idempotent: a reply already stored for this message is the answer.
-  const [answered] = await db
-    .select({ content: message.content })
-    .from(message)
-    .where(
-      and(
-        eq(message.conversationId, conv.id),
-        inArray(message.senderType, ["agent", "human"]),
-        sql`${message.metadata}->>'replyTo' = ${stored.id}`,
-      ),
-    )
-    .orderBy(asc(message.createdAt), asc(message.id))
-    .limit(1);
-  if (answered) {
-    const res = createStaticStreamResponse(answered.content);
+  const answered = await findStoredReply(conv.id, stored.id);
+  if (answered !== undefined) {
+    const res = createStaticStreamResponse(answered);
     res.headers.set("X-Conversation-Id", conv.id);
     res.headers.set("X-Visitor-Token", visitorToken);
     return res;
   }
 
-  // A person owns the conversation now: nothing to answer or forward again.
-  if (!aiMayAnswer(conv)) {
+  // Under the row lock, like a new message: a closed conversation reopens in
+  // AI mode; a person owning it means nothing to answer or forward again.
+  const retryTurn = await beginVisitorRetryTurn({
+    workspaceId: input.workspaceId,
+    conversationId: conv.id,
+  });
+  if (!retryTurn.aiAnswers) {
     return createHumanHandledResponse({
       conversationId: conv.id,
       visitorToken,
@@ -1992,8 +2021,9 @@ export async function executeVisitorMessageRetry(
     conversationId: conv.id,
     recordedVisitorMessage: {
       messageId: stored.id,
-      status: conv.status,
+      status: retryTurn.status,
       aiAnswers: true,
+      startedAfterMessageId: retryTurn.startedAfterMessageId,
     },
     messages: [{ role: "user", content: stored.content }],
   });
