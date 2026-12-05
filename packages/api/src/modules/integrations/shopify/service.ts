@@ -1,0 +1,322 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import * as z from "zod";
+
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { HttpException } from "@workspace/shared/utils";
+
+import { safeHttpRequest } from "../../core/safe-http";
+
+import type { SafeHttpDeps } from "../../core/safe-http";
+
+export const SHOPIFY_API_VERSION = "2025-07";
+// `read_orders` alone only returns the last 60 days of orders; looking up
+// older ones needs `read_all_orders`, which Shopify must approve for the app
+// (Partner Dashboard > API access) before merchants can grant it.
+export const SHOPIFY_SCOPES = [
+  "read_orders",
+  "read_all_orders",
+  "read_products",
+] as const;
+export const SHOPIFY_ACCESS_TOKEN_SECRET = "SHOPIFY_ACCESS_TOKEN";
+export const SHOPIFY_SHOP_DOMAIN_SECRET = "SHOPIFY_SHOP_DOMAIN";
+
+const SHOP_DOMAIN_REGEX = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
+const STATE_TTL_MS = 10 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = 8000;
+const MAX_RESPONSE_BYTES = 262_144;
+
+export interface ShopifyOAuthState {
+  workspaceId: string;
+  userId: string;
+  shop: string;
+  nonce: string;
+  expiresAt: number;
+}
+
+export interface ShopifyOrderSummary {
+  orderNumber: string;
+  createdAt: string;
+  financialStatus: string | null;
+  fulfillmentStatus: string | null;
+  totalPrice: string;
+  currency: string;
+  cancelledAt: string | null;
+  trackingNumbers: string[];
+  trackingUrls: string[];
+}
+
+const stateSchema = z.object({
+  workspaceId: z.string().min(1),
+  userId: z.string().min(1),
+  shop: z.string().regex(SHOP_DOMAIN_REGEX),
+  nonce: z.string().min(1),
+  expiresAt: z.number().int(),
+});
+
+const accessTokenResponseSchema = z
+  .object({ access_token: z.string().min(8), scope: z.string().optional() })
+  .loose();
+
+const ordersResponseSchema = z.object({
+  orders: z.array(
+    z
+      .object({
+        name: z.string(),
+        email: z.string().nullable().optional(),
+        created_at: z.string(),
+        financial_status: z.string().nullable().optional(),
+        fulfillment_status: z.string().nullable().optional(),
+        total_price: z.string(),
+        currency: z.string(),
+        cancelled_at: z.string().nullable().optional(),
+        fulfillments: z
+          .array(
+            z
+              .object({
+                tracking_numbers: z.array(z.string()).optional(),
+                tracking_urls: z.array(z.string()).optional(),
+              })
+              .loose(),
+          )
+          .optional(),
+      })
+      .loose(),
+  ),
+});
+
+function invalidShop(message: string): HttpException {
+  return new HttpException(HttpStatusCode.BAD_REQUEST, {
+    code: "shopify.invalid_request",
+    message,
+  });
+}
+
+export function normalizeShopDomain(rawShop: string): string {
+  const shop = rawShop
+    .trim()
+    .toLowerCase()
+    .replace(/^https:\/\//, "")
+    .replace(/\/+$/, "");
+  if (!SHOP_DOMAIN_REGEX.test(shop)) {
+    throw invalidShop(
+      'Shop must be a "<store>.myshopify.com" domain without path or port',
+    );
+  }
+  return shop;
+}
+
+function sign(payload: string, secret: string): Buffer {
+  return createHmac("sha256", secret).update(payload, "utf8").digest();
+}
+
+function safeEqual(a: Buffer, b: Buffer): boolean {
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function createShopifyState(
+  input: { workspaceId: string; userId: string; shop: string },
+  secret: string,
+  now: number = Date.now(),
+): string {
+  const state: ShopifyOAuthState = {
+    ...input,
+    nonce: randomBytes(16).toString("base64url"),
+    expiresAt: now + STATE_TTL_MS,
+  };
+  const payload = Buffer.from(JSON.stringify(state), "utf8").toString(
+    "base64url",
+  );
+  return `${payload}.${sign(payload, secret).toString("base64url")}`;
+}
+
+export function verifyShopifyState(
+  rawState: string,
+  secret: string,
+  now: number = Date.now(),
+): ShopifyOAuthState {
+  const invalid = new HttpException(HttpStatusCode.BAD_REQUEST, {
+    code: "shopify.invalid_state",
+    message: "Shopify OAuth state is invalid or expired",
+  });
+  const [payload, signature, extra] = rawState.split(".");
+  if (!payload || !signature || extra !== undefined) {
+    throw invalid;
+  }
+  if (!safeEqual(Buffer.from(signature, "base64url"), sign(payload, secret))) {
+    throw invalid;
+  }
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  } catch {
+    throw invalid;
+  }
+  const parsed = stateSchema.safeParse(decoded);
+  if (!parsed.success || parsed.data.expiresAt < now) {
+    throw invalid;
+  }
+  return parsed.data;
+}
+
+export function buildShopifyInstallUrl(input: {
+  shop: string;
+  clientId: string;
+  redirectUri: string;
+  state: string;
+}): string {
+  const url = new URL(`https://${normalizeShopDomain(input.shop)}`);
+  url.pathname = "/admin/oauth/authorize";
+  url.searchParams.set("client_id", input.clientId);
+  url.searchParams.set("scope", SHOPIFY_SCOPES.join(","));
+  url.searchParams.set("redirect_uri", input.redirectUri);
+  url.searchParams.set("state", input.state);
+  return url.toString();
+}
+
+/**
+ * Verifies the `hmac` Shopify adds to the OAuth callback: hex HMAC-SHA256 of
+ * the remaining query params, sorted and joined as `k=v&k=v`.
+ */
+export function verifyShopifyCallbackHmac(
+  query: Record<string, string>,
+  clientSecret: string,
+): boolean {
+  const { hmac, ...rest } = query;
+  if (!hmac || !/^[a-f0-9]{64}$/i.test(hmac)) {
+    return false;
+  }
+  const message = Object.keys(rest)
+    .sort()
+    .map((key) => `${key}=${rest[key]}`)
+    .join("&");
+  const expected = createHmac("sha256", clientSecret)
+    .update(message, "utf8")
+    .digest();
+  return safeEqual(Buffer.from(hmac.toLowerCase(), "hex"), expected);
+}
+
+export async function exchangeShopifyCode(
+  input: { shop: string; code: string; clientId: string; clientSecret: string },
+  deps: { safeHttpDeps?: SafeHttpDeps } = {},
+): Promise<string> {
+  const shop = normalizeShopDomain(input.shop);
+  const response = await safeHttpRequest(
+    {
+      url: `https://${shop}/admin/oauth/access_token`,
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify({
+        client_id: input.clientId,
+        client_secret: input.clientSecret,
+        code: input.code,
+      }),
+      requireHttps: true,
+      allowedHosts: [shop],
+      maxRedirects: 0,
+      sameOriginOnly: true,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      maxBytes: MAX_RESPONSE_BYTES,
+    },
+    deps.safeHttpDeps,
+  );
+
+  const parsed = parseJson(response.bodyBuffer, accessTokenResponseSchema);
+  if (response.status !== 200 || !parsed) {
+    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+      code: "shopify.token_exchange_failed",
+      message: `Shopify token exchange failed with HTTP ${response.status}`,
+    });
+  }
+  return parsed.access_token;
+}
+
+/**
+ * Looks up one order by its number. When an email is given it must match the
+ * order's email, so a visitor cannot enumerate other customers' orders.
+ */
+export async function lookupShopifyOrder(
+  input: {
+    shop: string;
+    accessToken: string;
+    orderNumber: string;
+    email?: string;
+  },
+  deps: { safeHttpDeps?: SafeHttpDeps } = {},
+): Promise<ShopifyOrderSummary | null> {
+  const shop = normalizeShopDomain(input.shop);
+  const orderName = `#${input.orderNumber.trim().replace(/^#/, "")}`;
+  const url = new URL(
+    `https://${shop}/admin/api/${SHOPIFY_API_VERSION}/orders.json`,
+  );
+  url.searchParams.set("name", orderName);
+  url.searchParams.set("status", "any");
+  url.searchParams.set("limit", "5");
+  url.searchParams.set(
+    "fields",
+    "name,email,created_at,financial_status,fulfillment_status,total_price,currency,cancelled_at,fulfillments",
+  );
+
+  const response = await safeHttpRequest(
+    {
+      url: url.toString(),
+      method: "GET",
+      headers: {
+        accept: "application/json",
+        "x-shopify-access-token": input.accessToken,
+      },
+      requireHttps: true,
+      allowedHosts: [shop],
+      maxRedirects: 0,
+      sameOriginOnly: true,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      maxBytes: MAX_RESPONSE_BYTES,
+    },
+    deps.safeHttpDeps,
+  );
+
+  const parsed = parseJson(response.bodyBuffer, ordersResponseSchema);
+  if (response.status !== 200 || !parsed) {
+    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+      code: "shopify.remote_error",
+      message: `Shopify order lookup failed with HTTP ${response.status}`,
+    });
+  }
+
+  const wantedEmail = input.email?.trim().toLowerCase();
+  const order = parsed.orders.find(
+    (candidate) =>
+      candidate.name === orderName &&
+      (!wantedEmail || candidate.email?.trim().toLowerCase() === wantedEmail),
+  );
+  if (!order) {
+    return null;
+  }
+
+  const fulfillments = order.fulfillments ?? [];
+  return {
+    orderNumber: order.name,
+    createdAt: order.created_at,
+    financialStatus: order.financial_status ?? null,
+    fulfillmentStatus: order.fulfillment_status ?? null,
+    totalPrice: order.total_price,
+    currency: order.currency,
+    cancelledAt: order.cancelled_at ?? null,
+    trackingNumbers: fulfillments.flatMap((f) => f.tracking_numbers ?? []),
+    trackingUrls: fulfillments.flatMap((f) => f.tracking_urls ?? []),
+  };
+}
+
+function parseJson<T extends z.ZodType>(
+  body: Buffer,
+  schema: T,
+): z.infer<T> | null {
+  try {
+    const result = schema.safeParse(JSON.parse(body.toString("utf8")));
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}

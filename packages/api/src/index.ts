@@ -16,6 +16,7 @@ import { aiRouter } from "./modules/ai/router";
 import { authRouter } from "./modules/auth/router";
 import { billingRouter } from "./modules/billing/router";
 import { escalationRouter } from "./modules/escalation/webhook";
+import { shopifyCallbackRouter } from "./modules/integrations/shopify/router";
 import { organizationRouter } from "./modules/organization/router";
 import { userRouter } from "./modules/user/router";
 import {
@@ -94,6 +95,7 @@ const appRouter = new Hono()
   .route("/auth", authRouter)
   .route("/billing", billingRouter)
   .route("/escalation", escalationRouter)
+  .route("/integrations/shopify", shopifyCallbackRouter)
   .route("/organizations", organizationRouter)
   .route("/user", userRouter)
   .route("/whatsapp", whatsappWebhookRouter)

@@ -89,9 +89,9 @@ export function validateMcpToolConfig(config: McpToolConfig): McpToolConfig {
   };
 }
 
-async function resolveToolSecrets(
+export async function resolveToolSecrets(
   workspaceId: string,
-  tool: SelectAgentTool,
+  tool: Pick<SelectAgentTool, "config">,
 ): Promise<{
   primarySecretValue?: string;
   secretMap: Map<string, string>;
