@@ -60,19 +60,19 @@ export function ActionTestDialog({
   const run = useMutation({
     mutationFn: (args: Record<string, unknown>) =>
       invokeAction(orgId, agentId, action?.id ?? "", args),
-    onSuccess: async (data) => {
-      setInvocation(data.invocation);
-      await refreshCalls();
-    },
+    onSuccess: (data) => setInvocation(data.invocation),
+    // A failed call is still logged server-side, so refresh either way.
+    onSettled: refreshCalls,
   });
 
   const decide = useMutation({
     mutationFn: (decision: "approve" | "reject") =>
       decideInvocation(orgId, agentId, invocation?.id ?? "", decision),
-    onSuccess: async (data) => {
-      setInvocation(data.invocation);
-      await refreshCalls();
-    },
+    onSuccess: (data) => setInvocation(data.invocation),
+    // The server records the decision (e.g. a failed run) before it throws,
+    // so the local pending invocation is stale: drop it to clear the prompt.
+    onError: () => setInvocation(null),
+    onSettled: refreshCalls,
   });
 
   const close = () => {

@@ -29,6 +29,7 @@ import {
   deleteAction,
   fetchActions,
   fetchSecrets,
+  invocationsKey,
   secretsKey,
   setActionEnabled,
 } from "../lib/actions-api";
@@ -81,7 +82,13 @@ export function ActionsView({ agentId }: { agentId: string }) {
     onSuccess: async () => {
       toast.add({ title: t("agents.actions.delete.done"), type: "success" });
       setDeleting(null);
-      await refreshActions();
+      // Deleting an action cascade-deletes its calls.
+      await Promise.all([
+        refreshActions(),
+        queryClient.invalidateQueries({
+          queryKey: invocationsKey(orgId, agentId),
+        }),
+      ]);
     },
     onError: (error) => toast.add({ title: errorText(error), type: "error" }),
   });

@@ -74,7 +74,10 @@ export function ActionCalls({
     timeStyle: "short",
   });
   const routes = pathsConfig.dashboard.organization(orgSlug).inbox;
-  const calls = callsQuery.data ?? [];
+  // The log covers every tool on the agent (MCP too); show HTTP actions only.
+  const calls = (callsQuery.data ?? []).filter((call) =>
+    names.has(call.toolId),
+  );
 
   return (
     <section
