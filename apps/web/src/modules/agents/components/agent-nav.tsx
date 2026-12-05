@@ -71,6 +71,7 @@ export function AgentNav({ agentId }: { agentId: string }) {
   const links = [
     { label: t("agents.overview"), href: routes.detail(agentId) },
     { label: t("agents.knowledge"), href: routes.knowledge(agentId) },
+    { label: t("agents.actions.nav"), href: routes.actions(agentId) },
     { label: t("agents.playground"), href: routes.playground(agentId) },
     { label: t("agents.deploy.nav"), href: routes.deploy(agentId) },
     { label: t("channels.agentTab.nav"), href: routes.channels(agentId) },
