@@ -6,6 +6,7 @@ import { getLocale, getTranslation } from "~/lib/i18n";
 import { buildLandingJsonLd } from "~/lib/json-ld";
 import { getMetadata, seoOptions } from "~/lib/metadata";
 import { toAbsoluteUrl } from "~/lib/seo";
+import { ArabicProof } from "~/modules/marketing/home/arabic-proof";
 import { Bento } from "~/modules/marketing/home/bento";
 import { Channels } from "~/modules/marketing/home/channels";
 import { FinalCta, PricingNote } from "~/modules/marketing/home/closing";
@@ -62,8 +63,8 @@ const JsonLd = async () => {
 };
 
 /**
- * The landing (#271): hero, proof strip, dialects, trained on your content
- * (the "how it works" target), handoff (night band), leads, bento, channels,
+ * The landing (#271): hero, proof strip, dialects, Arabic eval proof (#122),
+ * trained on your content (the "how it works" target), handoff (night band), leads, bento, channels,
  * security (night band), pricing note, FAQ, final call to action.
  *
  * Every block below the hero is `Deferred`. Its placeholder heights (phone,
@@ -81,6 +82,9 @@ export default function HomePage() {
       </Deferred>
       <Deferred className="[contain-intrinsic-size:auto_44rem] sm:[contain-intrinsic-size:auto_45rem] lg:[contain-intrinsic-size:auto_36rem]">
         <Dialects />
+      </Deferred>
+      <Deferred className="[contain-intrinsic-size:auto_62rem] sm:[contain-intrinsic-size:auto_58rem] lg:[contain-intrinsic-size:auto_36rem]">
+        <ArabicProof />
       </Deferred>
       <Deferred className="[contain-intrinsic-size:auto_106rem] sm:[contain-intrinsic-size:auto_109rem] lg:[contain-intrinsic-size:auto_78rem]">
         <Trained />
