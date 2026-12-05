@@ -24,12 +24,18 @@
  * immediate attempt if one is due (the outbox claim prevents a double send).
  */
 import { and, desc, eq, sql } from "@workspace/db";
-import { agent, conversation, dbClockUtc, message } from "@workspace/db/schema";
+import {
+  agent,
+  conversation,
+  dbClockUtc,
+  message,
+  organization,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { isEmailConfigured } from "@workspace/email/server";
 import { getTranslation } from "@workspace/i18n/server";
-import { DEFAULT_TIME_ZONE } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
+import { resolveTimeZone } from "@workspace/shared/utils";
 
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import {
@@ -54,17 +60,15 @@ const STORED_READ_CHANNELS = new Set(["widget", "hosted", "playground"]);
 
 const SERVICE_MAX_LENGTH = 80;
 
-/** A valid IANA zone id, else the platform default. */
-export function resolveNoticeTimeZone(zone: string | null | undefined): string {
-  const candidate = zone?.trim();
-  if (!candidate) return DEFAULT_TIME_ZONE;
-  try {
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: candidate,
-    }).resolvedOptions().timeZone;
-  } catch {
-    return DEFAULT_TIME_ZONE;
-  }
+/**
+ * The appointment's zone when it is a valid IANA id, else the workspace zone
+ * (issue #213), else the platform default.
+ */
+export function resolveNoticeTimeZone(
+  zone: string | null | undefined,
+  workspaceTimeZone?: string | null,
+): string {
+  return resolveTimeZone(zone, workspaceTimeZone);
 }
 
 /**
@@ -258,8 +262,10 @@ export async function notifyCustomerOfAppointment(
       language: sql<string | null>`${agent.branding} ->> 'language'`.as(
         "agent_language",
       ),
+      workspaceTimeZone: organization.timeZone,
     })
     .from(conversation)
+    .innerJoin(organization, eq(organization.id, conversation.workspaceId))
     .innerJoin(
       agent,
       and(
@@ -295,7 +301,7 @@ export async function notifyCustomerOfAppointment(
     action: input.action,
     locale: agentLanguage(conv.language) ?? input.requestLocale,
     at: input.at,
-    timeZone: resolveNoticeTimeZone(appt.timezone),
+    timeZone: resolveNoticeTimeZone(appt.timezone, conv.workspaceTimeZone),
     service: appt.service,
   });
 
