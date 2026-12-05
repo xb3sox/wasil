@@ -2312,6 +2312,52 @@ describe("moyasar renewal", () => {
     expect((await entitlementsOf(owner, referenceId)).plan).toBe("free");
   });
 
+  it("a checkout while a renewal is open supersedes it: no link, and paying it grants no overlapping period", async () => {
+    const referenceId = await createOrg(owner, "renew-superseded");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    expect(await renewalLinkOf(referenceId)).not.toBeNull();
+
+    // The customer buys a new period (an upgrade) instead of renewing.
+    await paidPeriod(referenceId, PREMIUM);
+    expect(await renewalLinkOf(referenceId)).toBeNull();
+
+    // Paying the stale renewal anyway stacks nothing on the new period.
+    const paid = sim.pay(renewal!.providerInvoiceId!);
+    expect((await webhook(paid.id)).status).toBe(200);
+    expect(await subscriptionsOf(referenceId)).toHaveLength(2);
+    expect((await attemptById(renewal!.id)).subscriptionId).toBeNull();
+  });
+
+  it("an unpaid renewal is not expired locally before its period ends when Moyasar omits expired_at", async () => {
+    const referenceId = await createOrg(owner, "renew-ttl");
+    const endsAt = new Date(Date.now() + 3 * DAY);
+    const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    sim.setInvoice(renewal!.providerInvoiceId!, { expired_at: null });
+
+    const reconcileAt = (at: Date) =>
+      runBillingReconciliation({
+        referenceIds: [referenceId],
+        pendingAfterMs: 0,
+        now: () => at,
+      });
+    // Past the 24h checkout TTL, inside the period: still payable.
+    await reconcileAt(new Date(Date.now() + 2 * DAY));
+    expect((await attemptById(renewal!.id)).status).toBe("pending");
+    expect(await renewalLinkOf(referenceId)).not.toBeNull();
+
+    // Past the period end plus the renewal grace: expired.
+    await makeDue(referenceId);
+    await reconcileAt(new Date(endsAt.getTime() + 4 * DAY));
+    expect((await attemptById(renewal!.id)).status).toBe("expired");
+  });
+
   it("runs from the worker's reconciliation pass", async () => {
     const referenceId = await createOrg(owner, "renew-job");
     const { subscriptionId } = await periodEndingAt(

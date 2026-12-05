@@ -1,1 +1,0 @@
-ALTER TABLE "payment_attempt" ADD COLUMN "provider_invoice_url" text;

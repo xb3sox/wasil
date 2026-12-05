@@ -1,4 +1,4 @@
-import { and, eq, lte, max } from "@workspace/db";
+import { aliasedTable, and, eq, gt, inArray, lte, max } from "@workspace/db";
 import {
   customer,
   order,
@@ -123,6 +123,8 @@ const getOrCreateCustomer = async (tx: Tx, referenceId: string) => {
   return row;
 };
 
+const laterPeriod = aliasedTable(subscription, "later_period");
+
 /** Grants the purchased period. Runs once, inside the attempt's row lock. */
 const activate = async (
   tx: Tx,
@@ -158,6 +160,28 @@ const activate = async (
       })
       .from(subscription)
       .where(eq(subscription.id, attempt.renewsSubscriptionId));
+    if (renewed) {
+      // A later period (an upgrade or a new purchase) already replaced the
+      // renewed one: granting would stack an overlapping, double-paid period.
+      const [newer] = await tx
+        .select({ id: laterPeriod.id })
+        .from(laterPeriod)
+        .where(
+          and(
+            eq(laterPeriod.customerId, customerId),
+            eq(laterPeriod.store, BillingProvider.MOYASAR),
+            inArray(laterPeriod.status, ["active", "trialing", "past_due"]),
+            gt(laterPeriod.periodEndsAt, renewed.periodEndsAt),
+          ),
+        )
+        .limit(1);
+      if (newer) {
+        logger.error(
+          `[moyasar] renewal ${attempt.id} paid by ${paymentId} after period ${newer.id} replaced it; no period granted, refund it in the Moyasar dashboard`,
+        );
+        return { orderId: null, subscriptionId: null };
+      }
+    }
     if (renewed?.status === "active" && renewed.periodEndsAt > paidAt) {
       startsAt = renewed.periodEndsAt;
     }

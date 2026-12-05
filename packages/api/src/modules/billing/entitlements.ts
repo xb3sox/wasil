@@ -6,13 +6,16 @@ import {
 } from "@workspace/billing";
 import { getCustomersWithPurchasesByReferenceId } from "@workspace/billing/server";
 import {
+  aliasedTable,
   and,
   desc,
   eq,
+  gt,
   gte,
   inArray,
   isNotNull,
   isNull,
+  notExists,
   sql,
 } from "@workspace/db";
 import {
@@ -110,6 +113,8 @@ export async function resolveBillingStatus(
   };
 }
 
+const laterPeriod = aliasedTable(subscription, "later_period");
+
 /** An issued renewal invoice the workspace has not paid yet. */
 export interface WorkspaceRenewal {
   /** Hosted Moyasar page where the payer pays it. */
@@ -149,6 +154,20 @@ export async function getOpenRenewal(
         inArray(paymentAttempt.status, ["pending", "failed", "rejected"]),
         isNull(paymentAttempt.expiredAt),
         inArray(subscription.status, ["active", "past_due"]),
+        // A later period (an upgrade or a new purchase) replaced the renewed
+        // one: paying this invoice would charge an overlapping period.
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(laterPeriod)
+            .where(
+              and(
+                eq(laterPeriod.customerId, subscription.customerId),
+                inArray(laterPeriod.status, ["active", "trialing", "past_due"]),
+                gt(laterPeriod.periodEndsAt, subscription.periodEndsAt),
+              ),
+            ),
+        ),
       ),
     )
     .orderBy(desc(paymentAttempt.createdAt))
