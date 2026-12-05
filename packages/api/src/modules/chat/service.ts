@@ -29,6 +29,11 @@ import { getSignedUrl } from "@workspace/storage/server";
 import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
 import {
+  creditMultiplier,
+  fallbackChatModel,
+  isChatModelAllowed,
+} from "../ai/model-catalog";
+import {
   aiConfig,
   assertChatConfigured,
   assistantNotConfiguredError,
@@ -1199,6 +1204,8 @@ export async function executeGroundedChatTurn(input: {
       locale: input.locale,
     });
 
+  // The workspace plan, known once the quota is checked (model choice).
+  let workspacePlan: string | undefined;
   if (ingest.aiAnswers) {
     if (!aiExpected) {
       // Resumed between the pre-read and the locked decision.
@@ -1237,6 +1244,7 @@ export async function executeGroundedChatTurn(input: {
     }
 
     const quota = await checkWorkspaceChatQuota(input.workspaceId);
+    workspacePlan = quota.plan;
     if (!quota.allowed) {
       const res = createStaticStreamResponse(quota.notice);
       res.headers.set("X-Conversation-Id", convId);
@@ -1549,7 +1557,16 @@ export async function executeGroundedChatTurn(input: {
     channel: input.channel,
   });
 
-  const modelName = resolveChatModel(activeVersion?.modelName);
+  // A stored model the plan no longer allows (downgrade) gives way to the
+  // platform model (issue #102).
+  const storedModel = activeVersion?.modelName;
+  const modelName = resolveChatModel(
+    storedModel &&
+      workspacePlan &&
+      !isChatModelAllowed(storedModel, workspacePlan)
+      ? undefined
+      : storedModel,
+  );
   const gateway = createDefaultModelGateway();
   const { timeoutMessage, errorMessage } = await turnErrorTexts(
     input.foundAgent.branding?.language,
@@ -1574,6 +1591,7 @@ export async function executeGroundedChatTurn(input: {
       workspaceId: input.workspaceId,
       agentId: input.foundAgent.id,
       model: modelName,
+      fallbackModel: fallbackChatModel(modelName),
       temperature: activeVersion?.temperature ?? 0.2,
       maxTokens: activeVersion?.maxTokens ?? 1000,
       systemInstructions: prompt.system,
@@ -1597,6 +1615,7 @@ export async function executeGroundedChatTurn(input: {
       // acted on, but the tokens the provider processed are metered.
       onIncomplete: async ({
         status,
+        model: answeredModel,
         timedOut,
         promptTokens,
         completionTokens,
@@ -1604,14 +1623,14 @@ export async function executeGroundedChatTurn(input: {
       }) => {
         stopWatching();
         const estimatedCostUsd = gateway.calculateCost(
-          modelName,
+          answeredModel,
           promptTokens,
           completionTokens,
         );
         await db.insert(aiCostEvent).values({
           workspaceId: input.workspaceId,
           agentId: input.foundAgent.id,
-          model: modelName,
+          model: answeredModel,
           promptTokens,
           completionTokens,
           estimatedCostUsd: estimatedCostUsd.toFixed(6),
@@ -1622,7 +1641,7 @@ export async function executeGroundedChatTurn(input: {
           traceId,
           spanName: "model.generate",
           agentId: input.foundAgent.id,
-          model: modelName,
+          model: answeredModel,
           tokenCount: { prompt: promptTokens, completion: completionTokens },
           input: { query: latestUserMessage.content },
           output: { status, timedOut, estimatedCostUsd, estimatedUsage: true },
@@ -1646,6 +1665,7 @@ export async function executeGroundedChatTurn(input: {
         });
       },
       onFinish: async ({
+        model: answeredModel,
         text,
         visibleText: streamedText,
         promptTokens,
@@ -1658,7 +1678,7 @@ export async function executeGroundedChatTurn(input: {
         // storing the reply fails, and a slow or failing spend write never
         // holds up storing the reply (or the stream). waitUntil owns it.
         const estimatedCostUsd = gateway.calculateCost(
-          modelName,
+          answeredModel,
           promptTokens,
           completionTokens,
         );
@@ -1667,7 +1687,7 @@ export async function executeGroundedChatTurn(input: {
           .values({
             workspaceId: input.workspaceId,
             agentId: input.foundAgent.id,
-            model: modelName,
+            model: answeredModel,
             promptTokens,
             completionTokens,
             estimatedCostUsd: estimatedCostUsd.toFixed(6),
@@ -1714,7 +1734,14 @@ export async function executeGroundedChatTurn(input: {
             .values({
               conversationId: convId,
               senderType: "agent",
-              metadata: replyMetadata,
+              // The model that answered and what the reply cost (issue
+              // #102): credits are its multiplier, cost the spend event's.
+              metadata: {
+                ...replyMetadata,
+                model: answeredModel,
+                creditMultiplier: creditMultiplier(answeredModel),
+                estimatedCostUsd,
+              },
               // An empty reply (the model sent nothing) has nothing to deliver.
               deliveryStatus: visibleText ? agentReplyDelivery : "sent",
               content: visibleText,
@@ -1769,14 +1796,14 @@ export async function executeGroundedChatTurn(input: {
           traceId,
           spanName: "model.generate",
           agentId: input.foundAgent.id,
-          model: modelName,
+          model: answeredModel,
           tokenCount: { prompt: promptTokens, completion: completionTokens },
           input: { query: latestUserMessage.content },
           output: {
             citedIndices: cited,
             estimatedCostUsd,
             // false: no price known, the cost event carries tokens at cost 0.
-            pricedModel: isPricedModel(modelName),
+            pricedModel: isPricedModel(answeredModel),
             ttftMs,
           },
           durationMs,
@@ -1786,7 +1813,7 @@ export async function executeGroundedChatTurn(input: {
           traceId,
           spanName: "chat.request",
           agentId: input.foundAgent.id,
-          model: modelName,
+          model: answeredModel,
           tokenCount: { prompt: promptTokens, completion: completionTokens },
           input: {
             conversationId: convId,

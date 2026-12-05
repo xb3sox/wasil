@@ -39,6 +39,7 @@ import {
   assertWorkspaceSpendCap,
   enforceWorkspaceRateLimits,
 } from "../abuse/service";
+import { chatModelsForPlan, isChatModelAllowed } from "../ai/model-catalog";
 import {
   aiConfig,
   isChatLive,
@@ -287,6 +288,19 @@ export const agentsRouter = new Hono()
         .orderBy(desc(agent.createdAt));
 
       return c.json({ agents });
+    },
+  )
+  // The model picker (issue #102): the curated models the plan may pick.
+  .get(
+    "/models",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const { plan } = await resolveWorkspaceEntitlements(workspaceId);
+      return c.json({ plan, models: chatModelsForPlan(plan) });
     },
   )
   .post(
@@ -669,6 +683,15 @@ export const agentsRouter = new Hono()
       const input = c.req.valid("json");
 
       const found = await assertAgentInWorkspace(workspaceId, agentId);
+      if (input.modelName !== undefined) {
+        const { plan } = await resolveWorkspaceEntitlements(workspaceId);
+        if (!isChatModelAllowed(input.modelName, plan)) {
+          throw new HttpException(HttpStatusCode.FORBIDDEN, {
+            code: "agent.model_not_in_plan",
+            message: "This model is not available on the workspace plan",
+          });
+        }
+      }
       const languageCatalog = input.language
         ? await loadAgentLanguageCatalog(LEGACY_DEFAULTS)
         : null;

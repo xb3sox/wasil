@@ -391,6 +391,41 @@ describe("URL-first agent creation API", () => {
     );
   });
 
+  it("limits the model picker to the plan's models (issue #102)", async () => {
+    const { agent } = await create({ name: "Model picker", language: "en" });
+
+    const listed = await call(owner.cookie, `/${orgId}/agents/models`, {
+      method: "GET",
+    });
+    expect(listed.status).toBe(200);
+    const { plan, models } = (await listed.json()) as {
+      plan: string;
+      models: { model: string; creditMultiplier: number }[];
+    };
+    expect(plan).toBe("free");
+    expect(models.map((m) => m.model)).toContain("gpt-4o-mini");
+    expect(models.map((m) => m.model)).not.toContain("gpt-4o");
+
+    const refused = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { modelName: "gpt-4o" },
+    });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { code: string }).code).toBe(
+      "agent.model_not_in_plan",
+    );
+
+    const allowed = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { modelName: "gpt-4.1-nano" },
+    });
+    expect(allowed.status).toBe(200);
+    const { version } = (await allowed.json()) as {
+      version: { modelName: string };
+    };
+    expect(version.modelName).toBe("gpt-4.1-nano");
+  });
+
   it("keeps a deliberately empty question list when switching language", async () => {
     const { agent } = await create({ name: "No questions", language: "en" });
     await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {

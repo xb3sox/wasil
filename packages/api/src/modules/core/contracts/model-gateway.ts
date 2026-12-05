@@ -32,6 +32,11 @@ export interface GenerationMetrics {
 export interface StreamGenerationInput extends StreamGenerationInputBase {
   abortSignal?: AbortSignal;
   /**
+   * Answers instead when the provider call for `model` fails before
+   * streaming (issue #102). Callbacks report which model answered.
+   */
+  fallbackModel?: string;
+  /**
    * Chat turns: given the raw model text at the end of the generation's
    * step, returns the deterministic text the visitor gets instead of the
    * model's (`streamed` false) or after it (`streamed` true: readable text
@@ -42,6 +47,8 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
   /** Hold the whole visible reply until the step ends (one chunk). */
   holdReplyUntilEnd?: boolean;
   onFinish?: (metrics: {
+    /** The model that answered: `model`, or `fallbackModel` after a failure. */
+    model: string;
     /** Raw model text (directives included) for directive parsing. */
     text: string;
     /** Exactly what the visitor was streamed (directives removed). */
@@ -76,6 +83,8 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
   onTimeout?: () => Promise<void>;
   onIncomplete?: (usage: {
     status: "aborted" | "errored";
+    /** The model that was answering (see onFinish). */
+    model: string;
     /** The turn deadline ended it (status is then errored). */
     timedOut?: boolean;
     promptTokens: number;
