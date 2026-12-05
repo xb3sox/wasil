@@ -149,6 +149,8 @@ describe("Issue #89: workspace overview", () => {
       appointments: 0,
       aiReplies: 0,
       unanswered: 0,
+      aiCostUsd: 0,
+      aiCredits: 0,
     });
     expect(body.aiReplyQuota.used).toBe(0);
     expect(body.aiReplyQuota.limit).toBeGreaterThan(0);
@@ -344,6 +346,12 @@ describe("Issue #89: workspace overview", () => {
         conversationId: today.id,
         senderType: "agent",
         content: "answer",
+        // A larger model's reply: its credits and cost (issue #102).
+        metadata: {
+          model: "gpt-4o",
+          creditMultiplier: 17,
+          estimatedCostUsd: 0.0002,
+        },
         createdAt: new Date("2030-06-15T08:01:00.000Z"),
       },
       {
@@ -411,6 +419,9 @@ describe("Issue #89: workspace overview", () => {
       appointments: 1,
       aiReplies: 2,
       unanswered: 1,
+      // 17 credits for the gpt-4o reply, 1 for the one without a record.
+      aiCostUsd: 0.0002,
+      aiCredits: 18,
     });
     expect(week.series.find((d) => d.date === "2030-06-09")).toEqual({
       date: "2030-06-09",
@@ -429,6 +440,8 @@ describe("Issue #89: workspace overview", () => {
       appointments: 0,
       aiReplies: 0,
       unanswered: 0,
+      aiCostUsd: 0,
+      aiCredits: 0,
     });
     expect(week.period.previousFrom).toEqual(previousFrom);
     expect(week.channels).toEqual([
