@@ -2007,6 +2007,7 @@ export async function executeVisitorMessageRetry(
   const retryTurn = await beginVisitorRetryTurn({
     workspaceId: input.workspaceId,
     conversationId: conv.id,
+    visitorMessageId: stored.id,
   });
   if (!retryTurn.aiAnswers) {
     return createHumanHandledResponse({

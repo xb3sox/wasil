@@ -366,10 +366,14 @@ async function isTurnValid(
  * Starts a retry turn for an already-stored visitor message under the row
  * lock: a closed conversation reopens in AI mode, as for a new message. The
  * turn starts after the latest transition, so earlier ones do not end it.
+ * Only the latest turn can be retried: a visitor, agent or staff message
+ * stored after it makes the retry stale (409 `chat.retry_stale`), so an old
+ * question is never answered out of order or after staff handled it.
  */
 export async function beginVisitorRetryTurn(input: {
   workspaceId: string;
   conversationId: string;
+  visitorMessageId: string;
 }): Promise<{
   status: ConversationStatus;
   aiAnswers: boolean;
@@ -382,6 +386,24 @@ export async function beginVisitorRetryTurn(input: {
       input.conversationId,
     );
     if (!row) throw notFound();
+
+    const [later] = await tx
+      .select({ id: message.id })
+      .from(message)
+      .where(
+        and(
+          eq(message.conversationId, input.conversationId),
+          inArray(message.senderType, ["visitor", "agent", "human"]),
+          sql`${message.createdAt} > (select m.created_at from message m where m.id = ${input.visitorMessageId})`,
+        ),
+      )
+      .limit(1);
+    if (later) {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "chat.retry_stale",
+        message: "Only the latest unanswered message can be retried",
+      });
+    }
 
     let state = row;
     if (row.status === "closed") {

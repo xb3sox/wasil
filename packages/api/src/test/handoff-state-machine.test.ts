@@ -715,6 +715,63 @@ describe("Issue #54: handoff state machine", () => {
     expect(msgs[3]?.metadata).toMatchObject({ replyTo: visitorMsg!.id });
   });
 
+  it("refuses a retry of a message staff already answered and resolved (#180)", async () => {
+    const conv = await seedConversation("human_handling");
+    const [visitorMsg] = await db
+      .insert(message)
+      .values({
+        conversationId: conv.id,
+        senderType: "visitor",
+        content: "What are your opening hours?",
+      })
+      .returning();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await db.insert(message).values({
+      conversationId: conv.id,
+      senderType: "human",
+      content: "We open at 9.",
+    });
+    await transitionConversation({
+      workspaceId: ORG_A,
+      conversationId: conv.id,
+      event: "close",
+      actor: { type: "user", id: STAFF_1 },
+    });
+
+    await expect(retryTurn(conv.id, visitorMsg!.id)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(spy.modelCalls).toHaveLength(0);
+    const row = await readConversation(conv.id);
+    expect(row.status).toBe("closed");
+    expect(
+      (await messagesOf(conv.id)).filter((m) => m.senderType === "agent"),
+    ).toHaveLength(0);
+  });
+
+  it("refuses a retry of an older visitor message once a later turn exists (#180)", async () => {
+    const conv = await seedConversation("active");
+    const [older] = await db
+      .insert(message)
+      .values({
+        conversationId: conv.id,
+        senderType: "visitor",
+        content: "First question",
+      })
+      .returning();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await db.insert(message).values({
+      conversationId: conv.id,
+      senderType: "visitor",
+      content: "Second question",
+    });
+
+    await expect(retryTurn(conv.id, older!.id)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(spy.modelCalls).toHaveLength(0);
+  });
+
   it("stores one reply when a retry races the original generation (#180)", async () => {
     const conv = await seedConversation("active");
     let release!: () => void;
