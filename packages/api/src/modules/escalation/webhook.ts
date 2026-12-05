@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
 import { and, eq } from "@workspace/db";
@@ -64,12 +64,32 @@ function escapeHtml(text: string): string {
     .replaceAll("'", "&#39;");
 }
 
-export function createUnsubscribeToken(
-  conversationId: string,
-  secret?: string,
-): string {
-  const key = secret || env.CHATWOOT_WEBHOOK_SECRET || env.BETTER_AUTH_SECRET;
-  return createHmac("sha256", key)
+/**
+ * Unsubscribe links are signed with a key of their own, derived from
+ * BETTER_AUTH_SECRET with HKDF under a dedicated label (#47), so they share a
+ * key with neither the auth layer, visitor tokens nor the Chatwoot webhook.
+ * Changing the labels invalidates every unsubscribe link already emailed.
+ */
+const UNSUBSCRIBE_KEY_SALT = "wasil-unsubscribe-token";
+const UNSUBSCRIBE_KEY_INFO = "wasil-unsubscribe-v1";
+
+let unsubscribeKey: Buffer | null = null;
+
+function getUnsubscribeKey(): Buffer {
+  unsubscribeKey ??= Buffer.from(
+    hkdfSync(
+      "sha256",
+      env.BETTER_AUTH_SECRET,
+      UNSUBSCRIBE_KEY_SALT,
+      UNSUBSCRIBE_KEY_INFO,
+      32,
+    ),
+  );
+  return unsubscribeKey;
+}
+
+export function createUnsubscribeToken(conversationId: string): string {
+  return createHmac("sha256", getUnsubscribeKey())
     .update(`unsub:${conversationId}`)
     .digest("hex");
 }
@@ -77,21 +97,19 @@ export function createUnsubscribeToken(
 export function verifyUnsubscribeToken(
   conversationId: string,
   token: string | undefined,
-  secret?: string,
 ): boolean {
   if (!token || !token.trim()) return false;
-  const expectedHex = createUnsubscribeToken(conversationId, secret);
+  const expectedHex = createUnsubscribeToken(conversationId);
   const expectedBuf = Buffer.from(expectedHex, "utf8");
   const actualBuf = Buffer.from(token.trim(), "utf8");
   if (expectedBuf.length !== actualBuf.length) return false;
   return timingSafeEqual(expectedBuf, actualBuf);
 }
 
-async function handleUnsubscribe(
+async function findUnsubscribableConversation(
   conversationId: string,
   token: string | undefined,
-  webhookSecret?: string,
-): Promise<string> {
+) {
   const [conv] = await db
     .select()
     .from(conversation)
@@ -105,12 +123,21 @@ async function handleUnsubscribe(
     });
   }
 
-  if (!verifyUnsubscribeToken(conv.id, token, webhookSecret)) {
+  if (!verifyUnsubscribeToken(conv.id, token)) {
     throw new HttpException(HttpStatusCode.UNAUTHORIZED, {
       code: "escalation.invalid_unsubscribe_token",
       message: "Invalid or missing unsubscribe token",
     });
   }
+
+  return conv;
+}
+
+async function handleUnsubscribe(
+  conversationId: string,
+  token: string | undefined,
+): Promise<string> {
+  const conv = await findUnsubscribableConversation(conversationId, token);
 
   if (conv.escalatedTo && !conv.escalatedTo.endsWith(":unsubscribed")) {
     await db
@@ -121,6 +148,18 @@ async function handleUnsubscribe(
 
   return conv.id;
 }
+
+/**
+ * GET only asks for confirmation: mail scanners and link previews follow GET
+ * links, so only the form's POST unsubscribes (#47).
+ */
+function renderUnsubscribeConfirmPage(token: string): string {
+  const action = `?token=${encodeURIComponent(token)}`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Unsubscribe</title></head><body><p>Stop email updates for this conversation?</p><form method="post" action="${escapeHtml(action)}"><button type="submit">Unsubscribe</button></form></body></html>`;
+}
+
+const UNSUBSCRIBED_PAGE =
+  '<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Unsubscribed</title></head><body><p>You have been unsubscribed from conversation email updates.</p></body></html>';
 
 export function createEscalationRouter(webhookSecret?: string) {
   const activeWebhookSecret =
@@ -140,21 +179,18 @@ export function createEscalationRouter(webhookSecret?: string) {
     .onError(onError)
     .get("/unsubscribe/:conversationId", async (c) => {
       const conversationId = c.req.param("conversationId") ?? "";
-      const token = c.req.query("token");
-      await handleUnsubscribe(conversationId, token, webhookSecret);
-      return c.html(
-        "<!doctype html><html><body><p>You have been unsubscribed from conversation email updates.</p></body></html>",
-        200,
-      );
+      const token = c.req.query("token") ?? "";
+      await findUnsubscribableConversation(conversationId, token);
+      return c.html(renderUnsubscribeConfirmPage(token.trim()), 200);
     })
     .post("/unsubscribe/:conversationId", async (c) => {
       const conversationId = c.req.param("conversationId") ?? "";
       const token = c.req.query("token");
-      const convId = await handleUnsubscribe(
-        conversationId,
-        token,
-        webhookSecret,
-      );
+      const convId = await handleUnsubscribe(conversationId, token);
+      // The confirm page's form gets a page back; API clients get JSON.
+      if (c.req.header("content-type")?.includes("form")) {
+        return c.html(UNSUBSCRIBED_PAGE, 200);
+      }
       return c.json({ unsubscribed: true, conversationId: convId }, 200);
     })
     .post("/webhooks/chatwoot", async (c) => {
@@ -371,7 +407,7 @@ export function createEscalationRouter(webhookSecret?: string) {
           /\/+$/,
           "",
         );
-        const unsubToken = createUnsubscribeToken(convId, webhookSecret);
+        const unsubToken = createUnsubscribeToken(convId);
         const unsubUrl = `${baseUrl}/api/escalation/unsubscribe/${encodeURIComponent(convId)}?token=${encodeURIComponent(unsubToken)}`;
 
         let smtpDelivered = true;

@@ -6,9 +6,9 @@
 type Env = Record<string, string | undefined>;
 
 /**
- * The hosted chat page (`/[locale]/chat/[slug]` and
- * `/[locale]/chat/[workspace]/[agent]`) is the only page other sites may
- * frame. The unprefixed form is included because it redirects to the
+ * The hosted chat page (`/[locale]/chat/[workspace]/[agent]`) is the only
+ * page other sites may frame. A bare `/chat/[slug]` path still matches so it
+ * gets a framing policy, but it resolves to no agent (it 404s). The unprefixed form is included because it redirects to the
  * prefixed one inside the same frame.
  */
 const matchHostedChatPath = (pathname: string, locales: readonly string[]) => {

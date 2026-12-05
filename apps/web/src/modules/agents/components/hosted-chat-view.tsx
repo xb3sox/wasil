@@ -955,7 +955,8 @@ export function HostedChatView({
   frameAgentId,
 }: {
   slug: string;
-  workspaceSlug?: string;
+  /** Agent slugs are unique per workspace only, so links always carry it. */
+  workspaceSlug: string;
   /**
    * The agent whose allowed domains the page's `frame-ancestors` lists (set
    * by the proxy). Any other agent the slug resolves to now is not shown.
@@ -973,10 +974,9 @@ export function HostedChatView({
       setIsLoading(true);
       setNotFoundState(false);
       try {
-        const endpoint = workspaceSlug
-          ? `/api/widget/by-workspace/${encodeURIComponent(workspaceSlug)}/${encodeURIComponent(slug)}`
-          : `/api/widget/by-slug/${encodeURIComponent(slug)}`;
-        const res = await fetch(endpoint);
+        const res = await fetch(
+          `/api/widget/by-workspace/${encodeURIComponent(workspaceSlug)}/${encodeURIComponent(slug)}`,
+        );
         if (!res.ok) {
           if (!cancelled) setNotFoundState(true);
           return;
