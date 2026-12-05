@@ -26,6 +26,24 @@ await test("keys ending in a plural word without an _other sibling stay plain", 
   assert.deepEqual(errors, ['c: "step_two" exists in en but not in ar']);
 });
 
+await test("a plain key next to its plural forms is checked on its own", () => {
+  const forms = ["zero", "one", "two", "few", "many", "other"];
+  const arPlural = Object.fromEntries(forms.map((f) => [`n_${f}`, "ن"]));
+  const enBoth = { n: "N", n_one: "1", n_other: "n" };
+  assert.deepEqual(check({ en: { c: enBoth }, ar: { c: arPlural } }).errors, [
+    'c: "n" exists in en but not in ar',
+  ]);
+  const enReversed = { n_one: "1", n_other: "n", n: "N" };
+  assert.deepEqual(
+    check({ en: { c: enReversed }, ar: { c: { ...arPlural, n: "ن" } } }).errors,
+    [],
+  );
+  assert.deepEqual(
+    check({ en: { c: enReversed }, ar: { c: { n: "ن" } } }).errors,
+    ['c: "n" in ar lacks plural form(s) zero, one, two, few, many, other'],
+  );
+});
+
 await test("fails when a plural form is missing", () => {
   const { errors } = check({
     en: { c: { n_one: "1", n_other: "n" } },
@@ -74,6 +92,9 @@ await test("flags banned glossary variants, with attached prefixes", () => {
   assert.deepEqual(banned("شات بوت ذكي"), ["بوت"]);
   assert.deepEqual(banned("أضف الدردشة إلى موقعك"), ["دردشة"]);
   assert.deepEqual(banned("وشركتك"), ["شركة"]);
+  assert.deepEqual(banned("وبالشركة"), ["شركة"]);
+  assert.deepEqual(banned("فللمنظمة"), ["منظمة"]);
+  assert.deepEqual(banned("وكمؤسسة"), ["مؤسسة"]);
   assert.deepEqual(banned("ابدأ بدون كود"), ["بدون كود"]);
   assert.deepEqual(banned("الذكاء متوقف الآن"), ["الذكاء متوقف"]);
 });

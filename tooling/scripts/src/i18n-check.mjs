@@ -13,8 +13,9 @@ const TRANSLATIONS = "packages/i18n/src/translations";
 const LOCALES = ["en", "ar"];
 const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
 
-// Start of an Arabic word, allowing the attached prefixes و ف ب ل ك and ال.
-const AR_START = String.raw`(?<![ء-ي])(?:[وفبلك])?(?:ال|لل)?`;
+// Start of an Arabic word, allowing stacked proclitics: conjunction و/ف, then
+// preposition ب/ل/ك, then article ال (or لل), e.g. وبالشركة.
+const AR_START = String.raw`(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?`;
 const ar = (stem) => new RegExp(`${AR_START}${stem}`, "u");
 
 /** Banned variants from docs/BRAND.md §6. `use` is the canonical term. */
@@ -33,17 +34,27 @@ export const BANNED = [
 ];
 
 /**
- * Flattens a translation tree into `dottedKey -> plural forms`. A key is plural
- * only when its `<base>_other` sibling exists; plain keys and empty objects map
- * to an empty set.
+ * @typedef {object} KeyEntry
+ * @property {boolean} plain  the key itself exists (string leaf or empty object)
+ * @property {Set<string>} forms  plural forms present as `<key>_<form>`
+ */
+
+/**
+ * Flattens a translation tree into `dottedKey -> { plain, forms }`. A key is
+ * plural only when its `<base>_other` sibling exists. A plain key and its
+ * plural forms may coexist; both are tracked regardless of order.
  * @param {object} tree
  * @param {string} [prefix]
- * @param {Map<string, Set<string>>} [out]
- * @returns {Map<string, Set<string>>}
+ * @param {Map<string, KeyEntry>} [out]
+ * @returns {Map<string, KeyEntry>}
  */
 export function flattenKeys(tree, prefix = "", out = new Map()) {
+  const entry = (path) => {
+    if (!out.has(path)) out.set(path, { plain: false, forms: new Set() });
+    return out.get(path);
+  };
   const children = Object.entries(tree);
-  if (prefix && !children.length) out.set(prefix.slice(0, -1), new Set());
+  if (prefix && !children.length) entry(prefix.slice(0, -1)).plain = true;
   for (const [key, value] of children) {
     if (value && typeof value === "object") {
       flattenKeys(value, `${prefix}${key}.`, out);
@@ -51,12 +62,9 @@ export function flattenKeys(tree, prefix = "", out = new Map()) {
     }
     const form = PLURAL_SUFFIX.exec(key)?.[1];
     const base = key.replace(PLURAL_SUFFIX, "");
-    if (!form || !(`${base}_other` in tree)) {
-      out.set(`${prefix}${key}`, new Set());
-      continue;
-    }
-    const path = `${prefix}${base}`;
-    out.set(path, (out.get(path) ?? new Set()).add(form));
+    if (!form || !(`${base}_other` in tree))
+      entry(`${prefix}${key}`).plain = true;
+    else entry(`${prefix}${base}`).forms.add(form);
   }
   return out;
 }
@@ -115,25 +123,28 @@ export function check(trees) {
     const keys = Object.fromEntries(
       Object.entries(trees).map(([l, t]) => [l, flattenKeys(t[ns])]),
     );
-    for (const other of others) {
-      for (const key of keys[base].keys())
-        if (!keys[other].has(key))
-          errors.push(`${ns}: "${key}" exists in ${base} but not in ${other}`);
-      for (const key of keys[other].keys())
-        if (!keys[base].has(key))
-          errors.push(`${ns}: "${key}" exists in ${other} but not in ${base}`);
-    }
+    // A key is missing when absent, or when `from` has the plain key but `to`
+    // only has its plural forms.
+    const lacks = (from, to) =>
+      [...keys[from]]
+        .filter(([key, { plain }]) => {
+          const target = keys[to].get(key);
+          return !target || (plain && !target.plain);
+        })
+        .map(([key]) => `${ns}: "${key}" exists in ${from} but not in ${to}`);
+    for (const other of others)
+      errors.push(...lacks(base, other), ...lacks(other, base));
 
     // A key that is plural in any locale must carry every CLDR form in each locale.
     const plural = new Set(
       Object.values(keys).flatMap((m) =>
-        [...m].filter(([, forms]) => forms.size).map(([key]) => key),
+        [...m].filter(([, { forms }]) => forms.size).map(([key]) => key),
       ),
     );
     for (const [locale, map] of Object.entries(keys)) {
       const required = pluralForms(locale);
       for (const key of plural) {
-        const forms = map.get(key);
+        const forms = map.get(key)?.forms;
         if (!forms) continue; // already reported as missing
         const missing = required.filter((f) => !forms.has(f));
         if (missing.length)
