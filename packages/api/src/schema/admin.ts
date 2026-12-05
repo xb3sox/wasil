@@ -316,3 +316,10 @@ export const getCustomersResponseSchema = z.object({
 });
 
 export type GetCustomersResponse = z.infer<typeof getCustomersResponseSchema>;
+
+export const getFunnelInputSchema = z.object({
+  // Cohort: workspaces created in the last `days` days.
+  days: z.coerce.number().int().min(1).max(365).default(30),
+});
+
+export type GetFunnelInput = z.infer<typeof getFunnelInputSchema>;
