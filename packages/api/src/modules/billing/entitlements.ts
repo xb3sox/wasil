@@ -102,7 +102,8 @@ export async function resolveBillingStatus(
 
 /**
  * Messages counted against the monthly limit: every agent message in the
- * workspace (all channels, playground included) this UTC calendar month.
+ * workspace (all channels, playground included) this UTC calendar month,
+ * except stored quota-exceeded notices, which are not AI replies.
  */
 export async function countMonthlyAgentMessages(
   workspaceId: string,
@@ -120,6 +121,7 @@ export async function countMonthlyAgentMessages(
         eq(conversation.workspaceId, workspaceId),
         eq(message.senderType, "agent"),
         gte(message.createdAt, monthStart),
+        sql`(${message.metadata}->>'quotaExceeded') IS DISTINCT FROM 'true'`,
       ),
     );
   return row?.count ?? 0;
