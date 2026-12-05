@@ -28,6 +28,7 @@ import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
+import { normalizeInquiryQuestion } from "../agents/inquiry";
 import {
   aiConfig,
   assertChatConfigured,
@@ -670,12 +671,9 @@ export async function recordUnresolvedInquiry(input: {
   question: string;
 }): Promise<void> {
   const trimmed = input.question.trim();
-  if (trimmed.length === 0) return;
+  const normalizedQuestion = normalizeInquiryQuestion(trimmed);
+  if (normalizedQuestion.length === 0) return;
 
-  const normalizedQuestion = trimmed
-    .toLowerCase()
-    .replaceAll(/\s+/g, " ")
-    .slice(0, 500);
   const sampleQuestion = trimmed.slice(0, 1000);
   const now = new Date();
 
@@ -697,8 +695,9 @@ export async function recordUnresolvedInquiry(input: {
         occurrenceCount: sql`${unresolvedInquiry.occurrenceCount} + 1`,
         sampleQuestion,
         lastConversationId: input.conversationId,
-        status: "open",
-        resolvedSourceId: null,
+        // Ignored stays ignored; a resolved question asked again reopens.
+        status: sql`case when ${unresolvedInquiry.status} = 'dismissed' then 'dismissed'::unresolved_inquiry_status else 'open'::unresolved_inquiry_status end`,
+        resolvedSourceId: sql`case when ${unresolvedInquiry.status} = 'dismissed' then ${unresolvedInquiry.resolvedSourceId} else null end`,
         lastSeenAt: now,
       },
     });

@@ -1341,6 +1341,65 @@ export const agentsRouter = new Hono()
       );
     },
   )
+  .post(
+    "/:agentId/inquiries/:inquiryId/dismiss",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { knowledge: ["create"] },
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const inquiryId = c.req.param("inquiryId") ?? "";
+      const userId = c.var.user.id;
+
+      const found = await assertAgentInWorkspace(workspaceId, agentId);
+
+      const dismissed = await db.transaction(async (tx) => {
+        const [saved] = await tx
+          .update(unresolvedInquiry)
+          .set({ status: "dismissed" })
+          .where(
+            and(
+              eq(unresolvedInquiry.id, inquiryId),
+              eq(unresolvedInquiry.workspaceId, workspaceId),
+              eq(unresolvedInquiry.agentId, found.id),
+            ),
+          )
+          .returning({
+            id: unresolvedInquiry.id,
+            status: unresolvedInquiry.status,
+          });
+
+        if (!saved) return null;
+
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "inquiry.dismissed",
+            resourceType: "unresolved_inquiry",
+            resourceId: saved.id,
+            ...extractRequestAuditMeta(c),
+          },
+          tx,
+        );
+
+        return saved;
+      });
+
+      if (!dismissed) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Unresolved inquiry not found",
+        });
+      }
+
+      return c.json({ inquiry: dismissed });
+    },
+  )
   .get(
     "/:agentId/analytics",
     (c, next) =>
