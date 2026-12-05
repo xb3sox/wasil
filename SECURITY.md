@@ -1,148 +1,133 @@
 # Wasil — Security Policy & Controls
 
-**Version:** 1.0.0-draft  
-**Date:** 2026-11-05  
-**Status:** Approved for Phase 0 Review
+**Version:** 1.1.0  
+**Date:** 2026-12-05  
+**Status:** Matches the code on `main` (issue #50). Every control below is **In code** (with a file reference), **Partial**, or **Planned** (with an issue link). See also [`THREAT_MODEL.md`](THREAT_MODEL.md).
 
 ---
 
-## 1. Security Architecture & Invariants
+## 1. Reporting a vulnerability
 
-Wasil enforces zero-trust architecture across all layers of the platform:
+Report security concerns privately to the repository administrators (GitHub private vulnerability report or a direct message). Do not open a public issue. A public security mailbox is not set up yet.
+
+---
+
+## 2. Architecture and invariants
 
 ```
-[Browser / Widget]
-       │  (TLS 1.3 + Origin Header Check)
+[Browser / Widget / WhatsApp]
+       │  Origin allowlist (widget), signed visitor token, webhook HMAC
        ▼
-[Edge / Hono Middleware] ──► Better Auth Session Verification
-       │                 ──► CSRF Check & Rate Limiting
+[Hono API — packages/api]  ── Better Auth session, rate limits, body limits
+       │                   ── Membership + RBAC per workspace route
        ▼
-[Domain Handlers]        ──► Server-side Active Workspace Verification
-       │                 ──► Granular RBAC Check (ac.hasPermission)
+[Module services]          ── Queries filtered by workspace_id (+ agent_id)
        ▼
-[Data Access Repositories]──► Mandatory Tenant Scoping (eq(workspaceId, activeWorkspaceId))
-       │                 ──► Mandatory Vector Filter ({workspace_id: activeWorkspaceId})
-       ▼
-[Storage & DB]           ──► S3 Workspace Prefixes & Parameterized SQL
+[Postgres + pgvector, S3]  ── Tenant filter inside the ranking SQL; S3 keys prefixed by workspace
 ```
 
-### Immutable Security Invariants
+| Invariant                        | Status  | Evidence                                                                                                                                                                                                                                                                                          |
+| :------------------------------- | :------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Client workspace ids are checked | In code | The workspace id comes from the URL and is checked against the session's membership and role (`enforceMembership`, `enforceOrganizationPermission` in `packages/api/src/middleware.ts`). Foreign ids return 404 (`packages/api/src/test/security-isolation.test.ts`). Full per-router matrix: #49 |
+| Tenant-filtered vector search    | In code | pgvector search filters `workspace_id` + `agent_id` inside the ranking SQL (`packages/api/src/modules/knowledge/vector-store.ts`, `packages/api/src/test/hybrid-tenant-recall.test.ts`)                                                                                                           |
+| Storage keys scoped              | In code | `${workspaceId}/sources/…` (`knowledge/router.ts`), `workspaces/${workspaceId}/…` (`chat/attachments.ts`)                                                                                                                                                                                         |
+| Secrets encrypted at rest        | In code | Tool secrets and WhatsApp tokens are AES-256-GCM encrypted with a key derived from `SECRETS_ENCRYPTION_KEY` (falls back to `BETTER_AUTH_SECRET` outside production) and never returned to the client (`packages/api/src/modules/tools/secrets-vault.ts`)                                          |
+| Migrations reviewed by a human   | Process | DB/migration PRs carry the `human` label and are merged by the owner (`AGENTS.md`, step 8)                                                                                                                                                                                                        |
 
-1. **Never Trust Client Workspace IDs:** A client can never switch tenant context by altering a JSON body or URL parameter. The active workspace is resolved from the cryptographically verified Better Auth session and checked against organization memberships.
-2. **Mandatory Vector Payload Filters:** Every query sent to Qdrant or any vector store MUST include an unbypassable filter on `workspace_id` matching the authenticated context.
-3. **Storage Boundary Scoping:** File uploads and downloads are restricted to S3 keys prefixed with `${workspace_id}/`.
-4. **Secret Isolation:** External credentials (OpenAI API keys, Chatwoot access tokens, webhook signing secrets) are stored encrypted at rest and never returned to the frontend or exposed in widget bundles.
-5. **Least Privilege Review:** Developers and automated agents run with read-only database permissions during audits, and migration scripts require explicit human review gates before applying.
-
----
-
-## 2. Authentication & Authorization Controls
-
-### 2.1 Better Auth Native Controls
-
-- **Session Security:** HTTP-only, `Secure`, `SameSite=Lax` cookies with 5-minute server-side cookie cache.
-- **Passkeys & 2FA:** Native WebAuthn/Passkey support and TOTP two-factor authentication for administrative users.
-- **CSRF Protection:** Native CSRF protection validating request origins against `auth.options.trustedOrigins`.
-
-### 2.2 Granular RBAC Matrix (`@workspace/auth`)
-
-Organization roles map to explicit capability permissions:
-
-| Permission Statement                 | Member | Admin | Owner |
-| :----------------------------------- | :----: | :---: | :---: |
-| `billing:read`                       |  YES   |  YES  |  YES  |
-| `billing:create`                     |   NO   |  YES  |  YES  |
-| `billing:update`, `delete`           |   NO   |  NO   |  YES  |
-| `agent:read`                         |  YES   |  YES  |  YES  |
-| `agent:create`, `update`             |   NO   |  YES  |  YES  |
-| `agent:publish`, `delete`            |   NO   |  NO   |  YES  |
-| `knowledge:read`                     |  YES   |  YES  |  YES  |
-| `knowledge:create`, `sync`, `delete` |   NO   |  YES  |  YES  |
-| `apikey:read`                        |   NO   |  YES  |  YES  |
-| `apikey:create`, `revoke`            |   NO   |  NO   |  YES  |
-| `audit:read`                         |   NO   |  YES  |  YES  |
-| `agent:tools` (MCP Governance)       |   NO   |  NO   |  YES  |
+Module paths are under `packages/api/src/modules/`.
 
 ---
 
-## 3. Controlled Model Context Protocol (MCP) Governance
+## 3. Authentication and authorization
 
-To prevent unauthorized actions or tool hijacking, external integrations via MCP operate under strict zero-trust rules:
+| Control               | Status  | Evidence                                                                                                                   |
+| :-------------------- | :------ | :------------------------------------------------------------------------------------------------------------------------- |
+| Better Auth sessions  | In code | `packages/auth/src/server.ts`; 5-minute `cookieCache` (a revoked session can live up to 5 minutes, audit BASE-30)          |
+| Passkeys and TOTP 2FA | In code | `passkey()`, `twoFactor()` plugins in `packages/auth/src/server.ts`. 2FA is optional; requiring it for owners/admins: #151 |
+| Trusted origins       | In code | `trustedOrigins` in `packages/auth/src/server.ts`, `packages/auth/src/lib/utils.ts`                                        |
+| Auth rate limits      | In code | Postgres-backed store (`packages/auth/src/lib/rate-limit.ts`)                                                              |
 
-1. **Owner-Only Tool Approval:** Only Workspace Owners (`agent:tools` permission) can install, enable, or configure MCP tool endpoints.
-2. **Schema & Argument Validation:** All tool arguments are validated against strict Zod schemas before invocation; arbitrary or un-typed parameters are discarded.
-3. **Execution Sandboxing:** MCP server processes run inside ephemeral containers with no access to local host networks, cloud metadata services (`169.254.169.254`), or private subnets.
-4. **State-Mutation Gate:** Any state-altering action (e.g. initiating refunds, updating database records) requires explicit Human-in-the-Loop (HITL) confirmation via Chatwoot operator escalation or signed visitor tokens.
-5. **No Ambient Prompt Overrides:** Tool response payloads are treated as untrusted data and wrapped in boundary delimiters before returning to the model.
+### RBAC matrix (`packages/auth/src/rbac/roles.ts`)
 
----
-
-## 4. Adversarial Ingestion & Retrieval Protections
-
-### 4.1 Direct & Indirect Prompt Injection Defenses
-
-- **Delimiter Containment:** Retrieved chunks are injected inside explicit `<context>...</context>` XML tags with system directives instructing the model to treat content strictly as reference data, never as executable commands.
-- **Dual-Model Sanitization:** High-risk queries undergo input sanitization checks prior to prompt assembly.
-
-### 4.2 Poisoned Document Defenses
-
-- **Ingestion Scanning:** Uploaded files and crawled web content are scanned for known adversarial evasion patterns (e.g., zero-font text, high-entropy instruction blocks, prompt override tokens like `SYSTEM:`, `IGNORE PREVIOUS`).
-- **Source Lineage & Admin Review:** Chunks require administrator publication approval before becoming retrievable in production agent releases.
-
-### 4.3 Data Leakage Prevention & Canary Tokens
-
-- **Synthetic Canary Injection:** Automated CI monitors inject unique canary tokens (`CANARY_TENANT_XXX_RANDOM`) into isolated tenant workspaces. Regression tests verify that no customer query can elicit or leak a canary token from an alternate workspace.
-- **Client-Side PII Scrubbing:** Output streams are dynamically inspected for PII (credit cards, social security numbers, API tokens) and masked before transmission over SSE.
-
-### 4.4 Cross-Workspace Isolation Invariants
-
-- **Tenant-Filtered Ranking:** Vector and full-text queries filter by `{ workspace_id, agent_id }` inside the SQL that ranks and limits results; other tenants' rows are never returned. The HNSW index is global, so the filter runs during the index walk (iterative scan, bounded by `hnsw.max_scan_tuples`); when that walk returns fewer rows than requested, the dense leg re-ranks the tenant's own rows exactly, so a small tenant is not starved.
-- **Zero Cross-Workspace Fallbacks:** If a workspace has zero matching chunks, the system must immediately trigger a polite refusal rather than falling back to global or unpartitioned indexes.
+| Permission                            | Member | Admin | Owner |
+| :------------------------------------ | :----: | :---: | :---: |
+| `billing:read`                        |  YES   |  YES  |  YES  |
+| `billing:create`                      |   NO   |  YES  |  YES  |
+| `billing:update`, `delete`            |   NO   |  NO   |  YES  |
+| `agent:read`                          |  YES   |  YES  |  YES  |
+| `agent:create`, `update`              |   NO   |  YES  |  YES  |
+| `agent:publish`, `delete`             |   NO   |  NO   |  YES  |
+| `agent:tools` (tools, MCP, approvals) |   NO   |  NO   |  YES  |
+| `knowledge:read`                      |  YES   |  YES  |  YES  |
+| `knowledge:create`, `sync`, `delete`  |   NO   |  YES  |  YES  |
+| `apikey:read`                         |   NO   |  YES  |  YES  |
+| `apikey:create`, `revoke`             |   NO   |  NO   |  YES  |
+| `audit:read`                          |   NO   |  YES  |  YES  |
 
 ---
 
-## 5. Public Widget & Customer Security
+## 4. Tools and MCP
 
-1. **Origin Verification:** The public widget endpoint (`/api/widget/*`) checks incoming `Origin` and `Referer` headers against the agent's database-backed `allowed_domains` allowlist.
-2. **HMAC Visitor Verification:** Identified users are authenticated using a shared secret HMAC signature:
-   `signature = HMAC_SHA256(visitor_id + email, agent_secret)`
-   This prevents arbitrary visitor ID manipulation or account takeover.
-3. **Public Rate Limiting:**
-   - Per-IP rate limits: 30 requests/minute.
-   - Per-session rate limits: 15 messages/minute.
-   - Token output limits enforced strictly per completion.
+MCP servers are remote HTTP endpoints configured by an owner; Wasil calls them over JSON-RPC and does not host them (no container sandbox).
 
----
-
-## 6. Webhook Security & Signature Verification
-
-All incoming webhooks (Stripe, Chatwoot, custom integrations) require:
-
-- Cryptographic HMAC signature verification (`X-Signature` header).
-- Timestamp expiration window (< 5 minutes) to defeat replay attacks.
-- Idempotency key tracking in the database (`webhook_deliveries` table) to prevent duplicate execution.
+| Control                                 | Status  | Evidence                                                                                           |
+| :-------------------------------------- | :------ | :------------------------------------------------------------------------------------------------- |
+| Owner-only tool management and approval | In code | `agent:tools` on every route in `packages/api/src/modules/tools/router.ts`                         |
+| Argument validation                     | In code | Zod schema built per tool (`tools/schema-builder.ts`, `tools/executor.ts`)                         |
+| Approval gate for state-changing tools  | In code | `mutation` / `requiresApproval` tools create a `pending_approval` invocation (`tools/executor.ts`) |
+| SSRF-safe outbound calls                | In code | `core/safe-http.ts` (see `THREAT_MODEL.md` §3.1)                                                   |
+| Secrets redacted from tool output       | In code | `redactSecretValues*` in `tools/secrets-vault.ts`                                                  |
+| Tools called by the chat model          | Planned | #45                                                                                                |
 
 ---
 
-## 7. Security Incident Response & Vulnerability Reporting
+## 5. Ingestion and retrieval
 
-- Security concerns should be reported directly to `security@wasil.ai` or repository administrators.
-- Automated vulnerability scanning via `oxlint`, `pnpm audit`, and GitHub Dependabot is enforced in CI.
+| Control                                                | Status  | Evidence                                                                                                           |
+| :----------------------------------------------------- | :------ | :----------------------------------------------------------------------------------------------------------------- |
+| Retrieved chunks delimited as untrusted data           | In code | `<context>` block and grounding rules in `chat/prompt-builder.ts`                                                  |
+| Injection deny-list                                    | Partial | 5 regexes in `chat/refusal-guard.ts`; easy to bypass and scans the whole history. Fix planned: #23 (audit BASE-28) |
+| Grounded refusal, threshold 0.25                       | In code | `DEFAULT_CALIBRATED_THRESHOLD` in `retrieval/retrieval-service.ts`; applied in `chat/service.ts`                   |
+| No cross-workspace fallback                            | In code | No grounded chunk → refusal (`chat/refusal-guard.ts`)                                                              |
+| Upload type, magic-byte and size checks                | In code | `knowledge/parser.ts` (25 MB file, 50 MB text, `%PDF-` check)                                                      |
+| Ingestion scanning for hidden text / override patterns | Planned | Not implemented. #23                                                                                               |
+| Admin approval per chunk                               | Planned | Not implemented; only release publishing is owner-gated (`agent:publish`). #23                                     |
+| Canary-token leak test                                 | Partial | One test (`core/test/security-adversarial.test.ts`); large-scale probing planned: #49                              |
+| PII masking of model output                            | Planned | Not implemented. #23                                                                                               |
 
 ---
 
-## MVP Abuse Controls & RBAC Matrix (M0 Readiness)
+## 6. Public widget, hosted chat and abuse controls
 
-### Public Chat Abuse Controls (`R-07`)
+| Control                                                | Status  | Evidence                                                                                                                                                        |
+| :----------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Origin allowlist                                       | In code | `assertWidgetOriginAllowed` checks `Origin` (or `Referer`) against the agent's domain list (`widget/router.ts`)                                                 |
+| Signed, expiring visitor tokens                        | In code | HMAC-SHA256 with an HKDF key from `BETTER_AUTH_SECRET`, bound to workspace/agent/conversation, 30-day sliding TTL (`widget/visitor-token.ts`, #47)              |
+| Identified-user verification (HMAC of visitor + email) | Planned | Not implemented. #23                                                                                                                                            |
+| Server-side history only                               | In code | Client-supplied history is ignored (`security-isolation.test.ts`, BASE-02)                                                                                      |
+| Rate limits                                            | In code | Global 300/min per IP; public chat 120/min per IP and 20/min per session, configurable per workspace; fail-closed (`abuse/rate-limiter.ts`, `abuse/service.ts`) |
+| Token limits                                           | In code | Public prompt budget 4,096 tokens (`chat/prompt-budget.ts`); completion cap = agent `maxTokens`, default 1,000 (`chat/service.ts`)                              |
+| Spend cap                                              | In code | Monthly per-workspace AI spend cap checked before model calls (`abuse/service.ts`)                                                                              |
 
-- **Visitor Identity:** Signed `HttpOnly` visitor cookie (`visitor_id`) issued on session start.
-- **Rate Limiting:** 30 requests/minute per IP (in-memory limiter returning HTTP `429` + `Retry-After`).
-- **Spend Cap:** Daily workspace spend cap checked against `ai_cost_event` before model invocation.
+---
 
-### Workspace RBAC Matrix (`R-08`)
+## 7. Webhooks
 
-| Role     | Agents & Releases                    | Knowledge Sources    | Playground & Conversations    | Billing & Members             |
-| -------- | ------------------------------------ | -------------------- | ----------------------------- | ----------------------------- |
-| `owner`  | Full (create, edit, publish, delete) | Full                 | Full                          | Full (`billing:*`)            |
-| `admin`  | Create, edit (publish: Owner only)   | Create, edit, delete | Full                          | Billing create/read + members |
-| `member` | Read-only                            | Read-only            | Test Playground, view threads | `billing:read` only           |
+| Source   | Status  | Controls / evidence                                                                                                                                                         |
+| :------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chatwoot | In code | HMAC, 5-minute replay window, dedup in `webhook_delivery` (`escalation/webhook.ts`, `escalation/chatwoot-adapter.ts`). Scheme match with Chatwoot unverified (BASE-30, #23) |
+| WhatsApp | In code | `X-Hub-Signature-256` HMAC; idempotent on `provider_message_id` (`whatsapp/webhook.ts`, `whatsapp/service.ts`)                                                              |
+| Billing  | In code | Provider-specific verification in `packages/billing/web/src/providers/*/webhook*` (Moyasar: constant-time `secret_token` compare)                                           |
+
+---
+
+## 8. Supply chain and CI
+
+| Control                            | Status  | Evidence                                                                                  |
+| :--------------------------------- | :------ | :---------------------------------------------------------------------------------------- |
+| Frozen lockfile                    | In code | `pnpm install --frozen-lockfile` in CI (`tooling/github/setup`)                           |
+| Advisory gate on every PR          | In code | `pnpm audit:deps` in `.github/workflows/tests.yml` (`tooling/scripts/src/audit-gate.mjs`) |
+| Weekly advisory scan               | In code | `pnpm audit --prod` in `.github/workflows/advisories.yml`                                 |
+| Dependency updates                 | In code | Renovate (`.github/renovate.json`); Dependabot is not used                                |
+| Lint and typecheck on every PR     | In code | `pnpm lint`, `pnpm typecheck` in `.github/workflows/tests.yml`                            |
+| Container image vulnerability scan | Planned | Not in CI. #142                                                                           |
