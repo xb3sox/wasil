@@ -8,7 +8,6 @@ import * as z from "zod";
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 import { Badge } from "@workspace/ui-web/badge";
-import { Bubble, BubbleContent } from "@workspace/ui-web/bubble";
 import { Button } from "@workspace/ui-web/button";
 import {
   Card,
@@ -36,11 +35,11 @@ import {
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Switch } from "@workspace/ui-web/switch";
 
-import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { useApiErrorText } from "../hooks/use-api-error-text";
 import { apiErrorFromChatError } from "../lib/api-error";
+import { ChatMessage, ChatReplyAnnouncer, lastReplyText } from "./chat-message";
 
 import type { UIMessage } from "ai";
 import type { KeyboardEvent } from "react";
@@ -284,6 +283,11 @@ export function PlaygroundView({
         </div>
       )}
 
+      <ChatReplyAnnouncer
+        text={lastReplyText(messagesToDisplay)}
+        isStreaming={isLoading}
+      />
+
       <MessageScrollerProvider autoScroll>
         <MessageScroller>
           <MessageScrollerViewport>
@@ -341,15 +345,13 @@ export function PlaygroundView({
                     >
                       <Message align={isUser ? "end" : "start"}>
                         <MessageContent>
-                          <Bubble variant={isUser ? "muted" : "ghost"}>
-                            <BubbleContent>
-                              {isUser ? (
-                                <span dir="auto">{text}</span>
-                              ) : (
-                                <SafeMarkdown streaming>{text}</SafeMarkdown>
-                              )}
-                            </BubbleContent>
-                          </Bubble>
+                          <ChatMessage
+                            text={text}
+                            align={isUser ? "end" : "start"}
+                            variant={isUser ? "muted" : "ai"}
+                            markdown={!isUser}
+                            streaming={!isUser}
+                          />
                           {!isUser && msgSources.length > 0 && (
                             <div className="mt-2 flex flex-wrap gap-2">
                               {msgSources.map((src) => (
@@ -364,7 +366,8 @@ export function PlaygroundView({
                                   }
                                   onClick={() => setSelectedCitation(src)}
                                 >
-                                  {`[${src.citationIndex}] ${src.sourceName ?? ""}`}
+                                  <bdi>{`[${src.citationIndex}]`}</bdi>
+                                  <bdi>{src.sourceName ?? ""}</bdi>
                                   {src.pageNumber ? (
                                     <Badge variant="secondary" className="ms-1">
                                       {`p.${src.pageNumber}`}
