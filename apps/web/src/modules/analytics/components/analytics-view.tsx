@@ -252,14 +252,18 @@ function Metrics({
         <Metric
           label={t("analytics.metrics.costPerReply")}
           value={
-            formatCostPerReply(totals.aiCostUsd, totals.aiReplies, locale) ?? ""
+            formatCostPerReply(
+              totals.aiCostUsd,
+              totals.aiModelReplies,
+              locale,
+            ) ?? ""
           }
-          empty={totals.aiReplies === 0 ? noData : null}
+          empty={totals.aiModelReplies === 0 ? noData : null}
           note={
-            totals.aiReplies > 0
+            totals.aiModelReplies > 0
               ? t("analytics.metrics.costPerReplyNote", {
                   credits: formatCount(totals.aiCredits, locale),
-                  replies: formatCount(totals.aiReplies, locale),
+                  replies: formatCount(totals.aiModelReplies, locale),
                 })
               : null
           }

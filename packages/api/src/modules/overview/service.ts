@@ -238,10 +238,12 @@ async function getPeriodNumbers(workspaceId: string, from: Date, until: Date) {
       .select({
         total: sql<number>`count(*)::int`,
         refused: sql<number>`(count(*) filter (where ${message.isRefusal}))::int`,
-        // Recorded per reply (issue #102); replies without it (static
-        // notices, older replies) count one credit and no cost.
-        costUsd: sql<number>`coalesce(sum(case when jsonb_typeof(${message.metadata}->'estimatedCostUsd') = 'number' then (${message.metadata}->>'estimatedCostUsd')::numeric else 0 end), 0)::float8`,
-        credits: sql<number>`coalesce(sum(case when jsonb_typeof(${message.metadata}->'creditMultiplier') = 'number' then (${message.metadata}->>'creditMultiplier')::numeric else 1 end), 0)::int`,
+        // Completed model replies only (issue #102): they record their
+        // credits and cost. Static notices (handoff, out-of-hours, refusal
+        // texts) ran no model and count neither credits nor replies here.
+        modelReplies: sql<number>`(count(*) filter (where jsonb_typeof(${message.metadata}->'creditMultiplier') = 'number'))::int`,
+        costUsd: sql<number>`coalesce(sum(case when jsonb_typeof(${message.metadata}->'creditMultiplier') = 'number' and jsonb_typeof(${message.metadata}->'estimatedCostUsd') = 'number' then (${message.metadata}->>'estimatedCostUsd')::numeric else 0 end), 0)::float8`,
+        credits: sql<number>`coalesce(sum(case when jsonb_typeof(${message.metadata}->'creditMultiplier') = 'number' then (${message.metadata}->>'creditMultiplier')::numeric else 0 end), 0)::int`,
       })
       .from(message)
       .innerJoin(conversation, eq(conversation.id, message.conversationId))
@@ -265,6 +267,7 @@ async function getPeriodNumbers(workspaceId: string, from: Date, until: Date) {
       appointments: appointments?.count ?? 0,
       aiReplies: replies?.total ?? 0,
       unanswered: replies?.refused ?? 0,
+      aiModelReplies: replies?.modelReplies ?? 0,
       aiCostUsd: replies?.costUsd ?? 0,
       aiCredits: replies?.credits ?? 0,
     },

@@ -683,7 +683,12 @@ export const agentsRouter = new Hono()
       const input = c.req.valid("json");
 
       const found = await assertAgentInWorkspace(workspaceId, agentId);
-      if (input.modelName !== undefined) {
+      // Only a model change is checked: re-sending the current model with
+      // another edit is never refused (issue #102).
+      if (
+        input.modelName !== undefined &&
+        input.modelName !== (await latestAgentModelName(found.id))
+      ) {
         const { plan } = await resolveWorkspaceEntitlements(workspaceId);
         if (!isChatModelAllowed(input.modelName, plan)) {
           throw new HttpException(HttpStatusCode.FORBIDDEN, {
@@ -1504,3 +1509,16 @@ export const agentsRouter = new Hono()
   .route("/:agentId/sources", knowledgeRouter)
   .route("/:agentId/chat", chatRouter)
   .route("/:agentId/tools", toolsRouter);
+
+/** The model stored on the agent's latest version, if any. */
+async function latestAgentModelName(
+  agentId: string,
+): Promise<string | undefined> {
+  const [latest] = await db
+    .select({ modelName: agentVersion.modelName })
+    .from(agentVersion)
+    .where(eq(agentVersion.agentId, agentId))
+    .orderBy(desc(agentVersion.versionNumber))
+    .limit(1);
+  return latest?.modelName;
+}

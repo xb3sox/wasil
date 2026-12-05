@@ -507,8 +507,10 @@ function sseFrame(chunk: UIMessageChunk): Uint8Array {
 
 /**
  * `primary`, answered by `fallback` when opening its stream fails (provider
- * error, unknown model, rate limit after retries). An aborted call never
- * falls back; a failure mid-stream is the turn's error as before.
+ * error, unknown model, rate limit). This runs per attempt inside
+ * streamText's retries, so the first failed attempt already falls back; the
+ * primary is not retried on its own. An aborted call never falls back; a
+ * failure mid-stream is the turn's error as before.
  */
 export function withFallbackModel(
   primary: LanguageModel,

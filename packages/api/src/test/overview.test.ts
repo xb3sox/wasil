@@ -149,6 +149,7 @@ describe("Issue #89: workspace overview", () => {
       appointments: 0,
       aiReplies: 0,
       unanswered: 0,
+      aiModelReplies: 0,
       aiCostUsd: 0,
       aiCredits: 0,
     });
@@ -419,9 +420,11 @@ describe("Issue #89: workspace overview", () => {
       appointments: 1,
       aiReplies: 2,
       unanswered: 1,
-      // 17 credits for the gpt-4o reply, 1 for the one without a record.
+      // Only model replies carry credits and cost: the gpt-4o reply's 17;
+      // the refusal ran no model and counts none.
+      aiModelReplies: 1,
       aiCostUsd: 0.0002,
-      aiCredits: 18,
+      aiCredits: 17,
     });
     expect(week.series.find((d) => d.date === "2030-06-09")).toEqual({
       date: "2030-06-09",
@@ -440,6 +443,7 @@ describe("Issue #89: workspace overview", () => {
       appointments: 0,
       aiReplies: 0,
       unanswered: 0,
+      aiModelReplies: 0,
       aiCostUsd: 0,
       aiCredits: 0,
     });

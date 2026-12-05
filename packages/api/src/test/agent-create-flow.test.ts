@@ -13,6 +13,7 @@ import { auth } from "@workspace/auth/server";
 import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent as agentTable,
+  agentVersion,
   aiCostEvent,
   auditEvent,
   customer,
@@ -424,6 +425,18 @@ describe("URL-first agent creation API", () => {
       version: { modelName: string };
     };
     expect(version.modelName).toBe("gpt-4.1-nano");
+
+    // Re-sending the agent's current model with another edit is not a model
+    // change: it is never refused, even when the model is off the plan list.
+    await db
+      .update(agentVersion)
+      .set({ modelName: "gpt-4-turbo" })
+      .where(eq(agentVersion.agentId, agent.id));
+    const unchanged = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { modelName: "gpt-4-turbo", systemPrompt: "Be brief." },
+    });
+    expect(unchanged.status).toBe(200);
   });
 
   it("keeps a deliberately empty question list when switching language", async () => {
