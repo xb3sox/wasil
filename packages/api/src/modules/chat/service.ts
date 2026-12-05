@@ -402,33 +402,63 @@ export async function loadStoredChatHistory(
     }));
 }
 
+/**
+ * Most rows one conversation read returns. A cursor read returns the oldest
+ * rows after the cursor (the client resumes from the last id); a read without
+ * one returns the newest rows, oldest first.
+ */
+export const CONVERSATION_PAGE_LIMIT = 200;
+
 export async function getEnrichedConversationMessages(input: {
   conversationId: string;
   workspaceId?: string;
+  /** Cursor: rows after this message by (created_at, id). Unknown → newest. */
   afterMessageId?: string;
   /** Staff (workspace-member) reads only: include `note`/`system` rows. */
   includeInternal?: boolean;
+  limit?: number;
 }) {
-  const allMsgs = await db
-    .select()
-    .from(message)
-    .where(
-      and(
-        eq(message.conversationId, input.conversationId),
-        input.includeInternal
-          ? undefined
-          : inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
-      ),
-    )
-    .orderBy(asc(message.createdAt), asc(message.id));
+  const [cursor] = input.afterMessageId
+    ? await db
+        .select({ id: message.id })
+        .from(message)
+        .where(
+          and(
+            eq(message.id, input.afterMessageId),
+            eq(message.conversationId, input.conversationId),
+          ),
+        )
+        .limit(1)
+    : [];
 
-  let msgs = allMsgs;
-  if (input.afterMessageId) {
-    const idx = allMsgs.findIndex((m) => m.id === input.afterMessageId);
-    if (idx >= 0) {
-      msgs = allMsgs.slice(idx + 1);
-    }
-  }
+  const filter = and(
+    eq(message.conversationId, input.conversationId),
+    input.includeInternal
+      ? undefined
+      : inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+    // The cursor row is compared in SQL, not through a JS Date, so the
+    // microsecond created_at is kept exactly.
+    cursor
+      ? sql`(${message.createdAt}, ${message.id}) > (select c.created_at, c.id from message c where c.id = ${cursor.id})`
+      : undefined,
+  );
+  const limit = input.limit ?? CONVERSATION_PAGE_LIMIT;
+
+  const msgs = cursor
+    ? await db
+        .select()
+        .from(message)
+        .where(filter)
+        .orderBy(asc(message.createdAt), asc(message.id))
+        .limit(limit)
+    : (
+        await db
+          .select()
+          .from(message)
+          .where(filter)
+          .orderBy(desc(message.createdAt), desc(message.id))
+          .limit(limit)
+      ).reverse();
 
   return enrichConversationMessages(msgs, input);
 }
@@ -488,11 +518,17 @@ export async function enrichConversationMessages(
       sourcesByMessageId.set(row.messageId, list);
     }
 
-    for (const row of attachmentRows) {
+    const downloadUrls = await Promise.all(
+      attachmentRows.map(async (row) =>
+        row.messageId
+          ? (await getSignedUrl({ path: row.storagePath })).url
+          : null,
+      ),
+    );
+
+    for (const [i, row] of attachmentRows.entries()) {
       if (!row.messageId) continue;
-      const { url: downloadUrl } = await getSignedUrl({
-        path: row.storagePath,
-      });
+      const downloadUrl = downloadUrls[i] ?? "";
       const list = attachmentsByMessageId.get(row.messageId) ?? [];
       list.push({
         id: row.id,
