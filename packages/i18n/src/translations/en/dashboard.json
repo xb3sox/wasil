@@ -854,6 +854,7 @@
       "optedOutTitle": "Opted out of WhatsApp",
       "optedOutDescription": "This customer asked not to receive WhatsApp messages from your business. Templates will not be sent to them.",
       "actions": "Actions",
+      "leadStatus": "Lead status",
       "loadError": "Unable to load contact details"
     },
     "labels": {
@@ -978,7 +979,12 @@
         "sendFailed": "A WhatsApp message could not be sent",
         "system": "System notice"
       },
-      "markOne": "Mark as read"
+      "markOne": "Mark as read",
+      "alerts": {
+        "label": "Sound and desktop alerts",
+        "description": "When a conversation asks for a teammate. Only in this browser.",
+        "body": "Open the inbox to take over the conversation."
+      }
     }
   },
   "records": {
