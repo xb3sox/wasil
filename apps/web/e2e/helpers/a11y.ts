@@ -67,20 +67,24 @@ export const checkRoute = async (
     .toBeLessThanOrEqual(clientWidth);
 
   // WCAG 2.2 AA (#96): every violation fails the route, listed as
-  // "rule (impact): selectors" so the report says what to fix.
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(AXE_TAGS)
-    .analyze();
-  expect
-    .soft(
-      violations.map(
-        (v) =>
-          `${v.id} (${v.impact ?? "n/a"}): ${v.nodes
-            .slice(0, 5)
-            .map((n) => n.target.join(" "))
-            .join(", ")}`,
-      ),
-      `${label}: axe (${page.url()})`,
+  // "rule (impact): selectors" so the report says what to fix. Polled: some
+  // ARIA wiring (Base UI's checkbox labels) lands only after hydration.
+  await expect
+    .configure({ soft: true })
+    .poll(
+      async () => {
+        const { violations } = await new AxeBuilder({ page })
+          .withTags(AXE_TAGS)
+          .analyze();
+        return violations.map(
+          (v) =>
+            `${v.id} (${v.impact ?? "n/a"}): ${v.nodes
+              .slice(0, 5)
+              .map((n) => n.target.join(" "))
+              .join(", ")}`,
+        );
+      },
+      { message: `${label}: axe (${page.url()})`, timeout: 10_000 },
     )
     .toEqual([]);
 
