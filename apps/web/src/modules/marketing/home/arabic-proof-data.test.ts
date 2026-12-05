@@ -91,19 +91,25 @@ describe("ARABIC_PROOF", () => {
     });
   });
 
-  it("quotes the figures the report states", () => {
-    const { dialectRecall, unanswerableRefused } = ARABIC_PROOF.metrics;
-    const ranking = reportRow("### golden-set-ar-v1, ranking", "dialect");
-    // | category | n | recall@5 before | recall@5 after | ...
-    expect(ranking[1]).toBe(String(dialectRecall.n));
-    expect(ranking[3]).toBe(`${dialectRecall.percent}%`);
+  it("quotes every figure from one report table, at its threshold", () => {
+    const { table, threshold, dialectRecall, arabicRecall } =
+      ARABIC_PROOF.metrics;
+    expect(report.split("\n")).toContain(table);
+    expect(table).toContain(`(threshold ${threshold})`);
 
-    const pipeline = reportRow(
-      "### golden-set-ar-v1, pipeline",
-      "unanswerable",
-    );
-    // ... | unanswerable FP before | after |
-    expect(pipeline[1]).toBe(String(unanswerableRefused.n));
-    expect(pipeline.at(-1)).toBe(`${100 - unanswerableRefused.percent}%`);
+    // Rows must sit in this table, not in a later one with the same label.
+    const end = report.indexOf("\n### ", report.indexOf(table) + 1);
+    const section = report.slice(report.indexOf(table), end);
+    const rows = [
+      ["dialect", dialectRecall],
+      ["arabic answerable", arabicRecall],
+    ] as const;
+    for (const [label, share] of rows) {
+      expect(section).toContain(`| ${label} `);
+      // | category | n | recall@5 before | recall@5 after | ...
+      const cells = reportRow(table, label);
+      expect(cells[1]).toBe(String(share.n));
+      expect(cells[3]).toBe(`${share.percent}%`);
+    }
   });
 });

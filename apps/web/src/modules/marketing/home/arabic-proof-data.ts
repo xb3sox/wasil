@@ -30,11 +30,22 @@ interface ArabicProof {
     source: { id: string; heading: string; content: string };
   };
   unknown: EvalQuestion;
+  /**
+   * Figures shown side by side. All come from one report table (one run, one
+   * configuration), so together they cannot describe a system that was never
+   * measured. Refusal is left out on purpose: at the production threshold
+   * (0.25) the offline embedder's guard also refuses most answerable
+   * questions, so its 100% on unanswerable ones shows no discrimination.
+   */
   metrics: {
-    /** Ranking: the right passage among the top 5 for dialect questions. */
+    /** Heading of the report table every figure is read from. */
+    table: string;
+    /** Answer threshold of that table's run. */
+    threshold: number;
+    /** recall@5 for Saudi-dialect questions. */
     dialectRecall: EvalShare;
-    /** Pipeline at the production threshold: unanswerable questions refused. */
-    unanswerableRefused: EvalShare;
+    /** recall@5 for all answerable Arabic questions. */
+    arabicRecall: EvalShare;
   };
 }
 
@@ -55,7 +66,9 @@ export const ARABIC_PROOF: ArabicProof = {
   },
   unknown: { id: "un-04", text: "هل عندكم سوشي؟" },
   metrics: {
+    table: "### golden-set-ar-v1, ranking (threshold 0)",
+    threshold: 0,
     dialectRecall: { n: 11, percent: 91 },
-    unanswerableRefused: { n: 10, percent: 100 },
+    arabicRecall: { n: 52, percent: 96 },
   },
 };

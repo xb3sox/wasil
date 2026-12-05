@@ -15,7 +15,8 @@ import {
  * Arabic proof (#122): output of the Arabic retrieval eval, not invented
  * copy. The same question in MSA and Saudi dialect, the one passage that
  * answers both (with its source), and a question nothing answers, which is
- * refused and left to the team. Figures, set size and run date come from
+ * refused and left to the team. Both figures come from one report table
+ * (ranking, threshold 0), named in the caption. Figures, set size and run date come from
  * `ARABIC_PROOF` (checked against the fixture and its report in tests).
  * Quoted eval text is Arabic in every locale, so it carries its own lang/dir.
  */
@@ -37,9 +38,9 @@ export const ArabicProof = async () => {
       n: metrics.dialectRecall.n,
     },
     {
-      key: "refused",
-      value: `${metrics.unanswerableRefused.percent}%`,
-      n: metrics.unanswerableRefused.n,
+      key: "arabic",
+      value: `${metrics.arabicRecall.percent}%`,
+      n: metrics.arabicRecall.n,
     },
   ] as const;
 
@@ -139,7 +140,9 @@ export const ArabicProof = async () => {
           </MockFrame>
           <figcaption className="text-muted-foreground flex flex-col gap-2 text-sm text-pretty">
             <ExampleTag>{t("landing.arabicProof.sample")}</ExampleTag>
-            {t("landing.arabicProof.caption")}
+            {t("landing.arabicProof.caption", {
+              threshold: metrics.threshold,
+            })}
           </figcaption>
         </figure>
       </Container>

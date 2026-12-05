@@ -147,10 +147,10 @@
     },
     "arabicProof": {
       "title": "Real test output, not made-up examples",
-      "body": "We ran an Arabic test set: the same question in Modern Standard Arabic and in Saudi dialect reaches the same passage in the source, and a question the content cannot answer is refused instead of answered with a guess.",
+      "body": "We ran an Arabic test set: the same question in Modern Standard Arabic and in Saudi dialect reaches the same passage in the source.",
       "stats": {
         "dialect": "of dialect questions ({{n}}) found the right passage in the top 5 results",
-        "refused": "of questions with no answer ({{n}}) were refused, not made up"
+        "arabic": "of all answerable Arabic questions ({{n}}) found the right passage in the top 5 results"
       },
       "set": "Set {{version}}: {{questions}} questions over {{passages}} passages.",
       "measuredOn": "Evaluated on {{date}}.",
@@ -163,7 +163,7 @@
       "passage": "Passage retrieved for both questions",
       "handoff": "Nothing in the sources answers it, so the agent declines instead of guessing, and the customer can ask for your team.",
       "sample": "Sample data",
-      "caption": "Questions and content come from the test set, written for three invented businesses. Retrieval was measured with an offline test embedder, so the figures measure search, not how well answers are worded."
+      "caption": "Questions and content come from the test set, written for three invented businesses. Retrieval was measured with an offline test embedder, so the figures measure search, not how well answers are worded. Both figures are search ranking with no answer threshold ({{threshold}}). Refusal is not scored here: at the production threshold the test embedder also declines most answerable questions."
     },
     "inbox": {
       "title": "Your team steps in when it matters, and the agent picks up after",
