@@ -4,6 +4,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
 import { safeHttpRequest } from "../core/safe-http";
+import { toolParameterSchemaZod } from "./schema-builder";
 import { redactSecretValues } from "./secrets-vault";
 
 import type { SafeHttpDeps } from "../core/safe-http";
@@ -17,6 +18,8 @@ const PARAM_KEY_REGEX = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
 const MAX_PARAMS = 20;
 const MAX_DESCRIPTION_LENGTH = 500;
 const MAX_PARAM_DESCRIPTION_LENGTH = 300;
+const DEFAULT_MAX_STRING_LENGTH = 2000;
+const MAX_STRING_LENGTH = 4000;
 
 const jsonSchemaPropertySchema = z
   .object({
@@ -38,10 +41,9 @@ const mcpServerToolSchema = z
     inputSchema: z
       .object({
         type: z.string().optional(),
-        properties: z
-          .record(z.string(), jsonSchemaPropertySchema)
-          .optional()
-          .default({}),
+        // Each property is validated on its own in toMcpToolRegistration, so
+        // one schema shape we cannot express does not reject the whole tool.
+        properties: z.record(z.string(), z.unknown()).optional().default({}),
         required: z.array(z.string()).optional().default([]),
       })
       .loose()
@@ -53,12 +55,19 @@ const mcpServerToolSchema = z
   })
   .loose();
 
+// Entries are only checked for a name here: tools outside the allowlist are
+// ignored, so their (possibly exotic) schemas must not fail the whole list.
+const mcpServerToolEntrySchema = z.object({ name: z.string() }).loose();
+
 const toolsListResponseSchema = z.object({
   jsonrpc: z.literal("2.0"),
-  result: z.object({ tools: z.array(mcpServerToolSchema).max(500) }).optional(),
+  result: z
+    .object({ tools: z.array(mcpServerToolEntrySchema).max(500) })
+    .optional(),
   error: z.object({ message: z.string() }).loose().optional(),
 });
 
+export type McpServerToolEntry = z.infer<typeof mcpServerToolEntrySchema>;
 export type McpServerTool = z.infer<typeof mcpServerToolSchema>;
 
 export interface McpToolRegistration {
@@ -84,7 +93,7 @@ export async function listMcpServerTools(
     secretsToRedact: string[];
   },
   deps: { safeHttpDeps?: SafeHttpDeps } = {},
-): Promise<McpServerTool[]> {
+): Promise<McpServerToolEntry[]> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
     accept: "application/json",
@@ -166,10 +175,11 @@ export async function listMcpServerTools(
 
 /**
  * Keeps only the tools the owner allowlisted. Every allowlisted name must be
- * offered by the server; anything else the server exposes is ignored.
+ * offered by the server and well-formed; anything else the server exposes is
+ * ignored.
  */
 export function selectAllowlistedMcpTools(
-  serverTools: McpServerTool[],
+  serverTools: McpServerToolEntry[],
   allowedTools: string[],
 ): McpServerTool[] {
   const byName = new Map(serverTools.map((tool) => [tool.name, tool]));
@@ -181,8 +191,18 @@ export function selectAllowlistedMcpTools(
     });
   }
   return [...new Set(allowedTools)].flatMap((name) => {
-    const tool = byName.get(name);
-    return tool ? [tool] : [];
+    const entry = byName.get(name);
+    if (!entry) {
+      return [];
+    }
+    const parsed = mcpServerToolSchema.safeParse(entry);
+    if (!parsed.success) {
+      throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+        code: "mcp.invalid_response",
+        message: `MCP server returned an invalid definition for tool "${name.slice(0, 128)}"`,
+      });
+    }
+    return [parsed.data];
   });
 }
 
@@ -196,9 +216,14 @@ export function toAgentToolName(mcpToolName: string): string {
 }
 
 function toParameterProperty(
-  rawProp: z.infer<typeof jsonSchemaPropertySchema>,
+  rawValue: unknown,
   isRequired: boolean,
 ): ToolParameterProperty | null {
+  const parsedProp = jsonSchemaPropertySchema.safeParse(rawValue);
+  if (!parsedProp.success) {
+    return null;
+  }
+  const rawProp = parsedProp.data;
   const description = rawProp.description
     ?.trim()
     .slice(0, MAX_PARAM_DESCRIPTION_LENGTH);
@@ -220,13 +245,21 @@ function toParameterProperty(
 
   const type = Array.isArray(rawProp.type) ? undefined : rawProp.type;
   if (type === "string") {
+    const minLength =
+      rawProp.minLength === undefined
+        ? undefined
+        : Math.min(rawProp.minLength, MAX_STRING_LENGTH);
     return {
       ...base,
       type: "string",
-      ...(rawProp.minLength !== undefined
-        ? { minLength: Math.min(rawProp.minLength, 4000) }
-        : {}),
-      maxLength: Math.min(rawProp.maxLength ?? 2000, 4000),
+      ...(minLength !== undefined ? { minLength } : {}),
+      maxLength: Math.min(
+        Math.max(
+          rawProp.maxLength ?? DEFAULT_MAX_STRING_LENGTH,
+          minLength ?? 0,
+        ),
+        MAX_STRING_LENGTH,
+      ),
     };
   }
   if (type === "number" || type === "integer") {
@@ -279,6 +312,15 @@ export function toMcpToolRegistration(
     });
   }
 
+  // Same rules as manually created tools (e.g. min <= max).
+  const inputSchema = toolParameterSchemaZod.safeParse({ properties });
+  if (!inputSchema.success) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "mcp.unsupported_input_schema",
+      message: `MCP tool "${tool.name}" has an unsupported input schema`,
+    });
+  }
+
   const displayName = (tool.title?.trim() || tool.name).slice(0, 100);
   const description = (
     tool.description?.trim() || `MCP tool ${tool.name}`
@@ -289,7 +331,7 @@ export function toMcpToolRegistration(
     displayName,
     description,
     riskLevel: tool.annotations?.readOnlyHint === true ? "read" : "mutation",
-    inputSchema: { properties },
+    inputSchema: inputSchema.data,
     toolName: tool.name,
   };
 }

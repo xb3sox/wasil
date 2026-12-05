@@ -133,6 +133,35 @@ describe("MCP server registration", () => {
     ).rejects.toMatchObject({ status: 502 });
   });
 
+  it("ignores malformed schemas on tools outside the allowlist", async () => {
+    const { deps } = mockServer(200, {
+      jsonrpc: "2.0",
+      id: "1",
+      result: {
+        tools: [
+          ...SERVER_TOOLS,
+          {
+            name: "exotic",
+            description: { text: "not a string" },
+            inputSchema: { properties: { flag: true, s: { maxLength: 0 } } },
+          },
+        ],
+      },
+    });
+
+    const tools = await listMcpServerTools(
+      { config: CONFIG, secretsToRedact: [] },
+      deps,
+    );
+
+    expect(
+      selectAllowlistedMcpTools(tools, ["get_order"]).map((t) => t.name),
+    ).toEqual(["get_order"]);
+    expect(() => selectAllowlistedMcpTools(tools, ["exotic"])).toThrow(
+      /invalid definition/,
+    );
+  });
+
   it("keeps only allowlisted tools and requires each to exist", () => {
     expect(
       selectAllowlistedMcpTools(SERVER_TOOLS, ["get_order"]).map((t) => t.name),
@@ -192,6 +221,43 @@ describe("MCP server registration", () => {
         },
       }),
     ).toThrow(/filters/);
+  });
+
+  it("skips optional params with unparseable schemas", () => {
+    const registration = toMcpToolRegistration({
+      name: "search",
+      inputSchema: {
+        properties: { flag: true, query: { type: "string" } },
+        required: [],
+      },
+    });
+    expect(Object.keys(registration.inputSchema.properties)).toEqual(["query"]);
+  });
+
+  it("keeps string length bounds satisfiable", () => {
+    const registration = toMcpToolRegistration({
+      name: "note",
+      inputSchema: {
+        properties: { body: { type: "string", minLength: 3000 } },
+        required: [],
+      },
+    });
+    expect(registration.inputSchema.properties.body).toMatchObject({
+      minLength: 3000,
+      maxLength: 3000,
+    });
+  });
+
+  it("rejects number bounds that cannot be satisfied", () => {
+    expect(() =>
+      toMcpToolRegistration({
+        name: "range",
+        inputSchema: {
+          properties: { n: { type: "number", minimum: 10, maximum: 1 } },
+          required: [],
+        },
+      }),
+    ).toThrow(/unsupported input schema/);
   });
 
   it("derives valid agent tool names", () => {

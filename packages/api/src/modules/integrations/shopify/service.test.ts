@@ -93,7 +93,9 @@ describe("Shopify OAuth", () => {
     expect(url.origin).toBe(`https://${SHOP}`);
     expect(url.pathname).toBe("/admin/oauth/authorize");
     expect(url.searchParams.get("client_id")).toBe("client-1");
-    expect(url.searchParams.get("scope")).toBe("read_orders,read_products");
+    expect(url.searchParams.get("scope")).toBe(
+      "read_orders,read_all_orders,read_products",
+    );
     expect(url.searchParams.get("state")).toBe("abc");
   });
 

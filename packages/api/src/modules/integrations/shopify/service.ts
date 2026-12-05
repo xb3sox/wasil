@@ -9,7 +9,14 @@ import { safeHttpRequest } from "../../core/safe-http";
 import type { SafeHttpDeps } from "../../core/safe-http";
 
 export const SHOPIFY_API_VERSION = "2025-07";
-export const SHOPIFY_SCOPES = ["read_orders", "read_products"] as const;
+// `read_orders` alone only returns the last 60 days of orders; looking up
+// older ones needs `read_all_orders`, which Shopify must approve for the app
+// (Partner Dashboard > API access) before merchants can grant it.
+export const SHOPIFY_SCOPES = [
+  "read_orders",
+  "read_all_orders",
+  "read_products",
+] as const;
 export const SHOPIFY_ACCESS_TOKEN_SECRET = "SHOPIFY_ACCESS_TOKEN";
 export const SHOPIFY_SHOP_DOMAIN_SECRET = "SHOPIFY_SHOP_DOMAIN";
 
