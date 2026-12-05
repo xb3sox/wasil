@@ -16,6 +16,7 @@ import { aiRouter } from "./modules/ai/router";
 import { authRouter } from "./modules/auth/router";
 import { billingRouter } from "./modules/billing/router";
 import { escalationRouter } from "./modules/escalation/webhook";
+import { sallaPublicRouter } from "./modules/integrations/salla/router";
 import { shopifyCallbackRouter } from "./modules/integrations/shopify/router";
 import { organizationRouter } from "./modules/organization/router";
 import { userRouter } from "./modules/user/router";
@@ -40,6 +41,7 @@ const appRouter = new Hono()
       (c: Context) =>
         c.req.path.startsWith("/api/escalation/webhooks/") ||
         c.req.path.startsWith("/api/escalation/unsubscribe/") ||
+        c.req.path === "/api/integrations/salla/webhook" ||
         c.req.path.startsWith("/api/widget/") ||
         c.req.path.startsWith("/api/whatsapp/"),
       csrf({
@@ -95,6 +97,7 @@ const appRouter = new Hono()
   .route("/auth", authRouter)
   .route("/billing", billingRouter)
   .route("/escalation", escalationRouter)
+  .route("/integrations/salla", sallaPublicRouter)
   .route("/integrations/shopify", shopifyCallbackRouter)
   .route("/organizations", organizationRouter)
   .route("/user", userRouter)
