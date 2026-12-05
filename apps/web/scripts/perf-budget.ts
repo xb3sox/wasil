@@ -10,7 +10,9 @@
 // - each budgeted route: the client chunks its segments (layouts, error and
 //   not-found boundaries, page) add beyond the two above. The app-level
 //   global-error / global-not-found entries are only fetched when those render,
-//   so they are not counted.
+//   so they are not counted. This is a per-route increment budget, NOT a
+//   first-load budget: the route's full first load (shared root + root layout +
+//   route) is printed for information but not enforced.
 // - each budgeted file (the embeddable widget): the file itself.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -42,6 +44,8 @@ export interface BudgetResult {
   gzipBytes: number;
   maxGzipBytes: number;
   isWithinBudget: boolean;
+  /** Routes only: shared root + root layout + route JS. Reported, not enforced. */
+  firstLoadGzipBytes?: number;
 }
 
 export const checkBudgets = ({
@@ -56,7 +60,7 @@ export const checkBudgets = ({
     (file: string) => gzipSync(readFileSync(join(nextDir, file))).byteLength,
   );
   const measure = (name: string, files: string[], maxGzipKb: number) => {
-    const gzipBytes = files.reduce((total, file) => total + gzipSize(file), 0);
+    const gzipBytes = sumGzip(files);
     const maxGzipBytes = maxGzipKb * KB;
     return {
       name,
@@ -79,21 +83,23 @@ export const checkBudgets = ({
       .flatMap(([, files]) => files),
   ).filter((file) => !sharedRoot.includes(file));
   const shared = new Set([...sharedRoot, ...rootLayout]);
+  const sumGzip = (files: string[]) =>
+    files.reduce((total, file) => total + gzipSize(file), 0);
 
   return [
     measure("shared root JS", sharedRoot, budgets.sharedRootJs.maxGzipKb),
     measure("root layout JS", rootLayout, budgets.rootLayoutJs.maxGzipKb),
-    ...routes.map(({ name, segments, maxGzipKb }) =>
-      measure(
-        name,
-        unique(
-          Object.entries(segments)
-            .filter(([segment]) => !isAppLevelFallback(segment))
-            .flatMap(([, files]) => files),
-        ).filter((file) => !shared.has(file)),
-        maxGzipKb,
-      ),
-    ),
+    ...routes.map(({ name, segments, maxGzipKb }) => {
+      const routeFiles = unique(
+        Object.entries(segments)
+          .filter(([segment]) => !isAppLevelFallback(segment))
+          .flatMap(([, files]) => files),
+      ).filter((file) => !shared.has(file));
+      return {
+        ...measure(name, routeFiles, maxGzipKb),
+        firstLoadGzipBytes: sumGzip([...shared, ...routeFiles]),
+      };
+    }),
     ...budgets.files.map(({ name, path, maxGzipKb }) =>
       measure(name, [join("..", path)], maxGzipKb),
     ),
@@ -102,11 +108,24 @@ export const checkBudgets = ({
 
 export const formatReport = (results: BudgetResult[]): string =>
   results
-    .map(({ name, files, gzipBytes, maxGzipBytes, isWithinBudget }) => {
-      const status = isWithinBudget ? "ok  " : "OVER";
-      const size = `${toKb(gzipBytes)} / ${toKb(maxGzipBytes)} KB gzip`;
-      return `${status} ${name.padEnd(24)} ${size.padStart(24)}  (${files.length} files)`;
-    })
+    .map(
+      ({
+        name,
+        files,
+        gzipBytes,
+        maxGzipBytes,
+        isWithinBudget,
+        firstLoadGzipBytes,
+      }) => {
+        const status = isWithinBudget ? "ok  " : "OVER";
+        const size = `${toKb(gzipBytes)} / ${toKb(maxGzipBytes)} KB gzip`;
+        const firstLoad =
+          firstLoadGzipBytes === undefined
+            ? ""
+            : `  first load ${toKb(firstLoadGzipBytes)} KB gzip (not enforced)`;
+        return `${status} ${name.padEnd(24)} ${size.padStart(24)}  (${files.length} files)${firstLoad}`;
+      },
+    )
     .join("\n");
 
 const readRootMainFiles = (nextDir: string): string[] => {

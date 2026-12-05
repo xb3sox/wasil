@@ -98,6 +98,19 @@ describe("checkBudgets", () => {
     expect(route?.gzipBytes).toBeLessThan(11 * KB);
   });
 
+  it("reports a route's full first load without enforcing it", () => {
+    writeBuild({ pageKb: 10 });
+
+    const results = checkBudgets({ appDir, budgets: budgets() });
+    const route = results.find((r) => r.name === "marketing home");
+
+    // runtime (20) + layout (10) + page (10); global-not-found excluded.
+    expect(route?.firstLoadGzipBytes).toBeGreaterThan(39 * KB);
+    expect(route?.firstLoadGzipBytes).toBeLessThan(42 * KB);
+    expect(route?.isWithinBudget).toBe(true);
+    expect(formatReport(results)).toMatch(/first load .* \(not enforced\)/);
+  });
+
   it("fails a route that grows over its budget", () => {
     writeBuild({ pageKb: 40 });
 

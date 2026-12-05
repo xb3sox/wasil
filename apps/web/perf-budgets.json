@@ -3,12 +3,12 @@
   "rootLayoutJs": { "segment": "src/app/[locale]/layout", "maxGzipKb": 215 },
   "routes": [
     {
-      "name": "marketing home",
+      "name": "marketing home route",
       "route": "/[locale]/(marketing)/page",
       "maxGzipKb": 120
     },
     {
-      "name": "marketing pricing",
+      "name": "marketing pricing route",
       "route": "/[locale]/(marketing)/pricing/page",
       "maxGzipKb": 120
     }
