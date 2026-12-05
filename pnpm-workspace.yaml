@@ -51,7 +51,7 @@ overrides:
   "undici@>=7 <7.30.2": 7.30.2
   "tinypool@<2.1.2": 2.2.0
   "brace-expansion@>=4 <5.0.11": 5.0.13
-  "engine.io@>=6.6.0 <6.6.10": 6.6.12
+  "engine.io@>=6.6.0 <6.6.13": 6.6.13
   "source-map-js@<1.2.2": 1.2.4
   "systeminformation@<5.33.16": 5.33.23
   "cross-spawn@>=7 <7.1.2": 7.1.2
