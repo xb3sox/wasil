@@ -807,15 +807,27 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
     );
     expect(missingTokenGet.status).toBe(401);
 
-    // The webhook secret does not sign unsubscribe links (own derived key).
-    const webhookKeyedToken = createHmac("sha256", WEBHOOK_SECRET)
+    // A token signed with any other key is rejected.
+    const wrongKeyedToken = createHmac("sha256", "not-the-unsubscribe-key")
       .update(`unsub:${onlineConvId}`)
       .digest("hex");
-    const webhookKeyedUnsub = await webhookRouter.request(
-      `http://localhost/unsubscribe/${onlineConvId}?token=${webhookKeyedToken}`,
+    const wrongKeyedUnsub = await webhookRouter.request(
+      `http://localhost/unsubscribe/${onlineConvId}?token=${wrongKeyedToken}`,
       { method: "POST" },
     );
-    expect(webhookKeyedUnsub.status).toBe(401);
+    expect(wrongKeyedUnsub.status).toBe(401);
+
+    // Links emailed before #47 (webhook-secret signed) still open the confirm
+    // page during the legacy grace period.
+    const legacyToken = createHmac("sha256", WEBHOOK_SECRET)
+      .update(`unsub:${onlineConvId}`)
+      .digest("hex");
+    expect(createUnsubscribeToken(onlineConvId)).not.toBe(legacyToken);
+    const legacyGet = await webhookRouter.request(
+      `http://localhost/unsubscribe/${onlineConvId}?token=${legacyToken}`,
+      { method: "GET" },
+    );
+    expect(legacyGet.status).toBe(200);
 
     const readEscalatedTo = async () => {
       const [row] = await db

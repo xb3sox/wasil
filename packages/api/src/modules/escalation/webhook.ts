@@ -88,27 +88,57 @@ function getUnsubscribeKey(): Buffer {
   return unsubscribeKey;
 }
 
-export function createUnsubscribeToken(conversationId: string): string {
-  return createHmac("sha256", getUnsubscribeKey())
+/**
+ * Links emailed before #47 were signed with the Chatwoot webhook secret (or
+ * BETTER_AUTH_SECRET when it is unset). Verification keeps accepting that key
+ * until this date so links already sent still let recipients opt out; signing
+ * never uses it. Delete the legacy path once the date has passed.
+ */
+export const LEGACY_UNSUBSCRIBE_KEY_ACCEPTED_UNTIL = new Date(
+  "2027-02-03T00:00:00Z",
+);
+
+interface VerifyUnsubscribeTokenOptions {
+  /** Pre-#47 signing key; accepted only before the legacy cutoff. */
+  legacyKey?: string;
+  now?: Date;
+}
+
+function signUnsubscribe(key: string | Buffer, conversationId: string): string {
+  return createHmac("sha256", key)
     .update(`unsub:${conversationId}`)
     .digest("hex");
+}
+
+function isSameToken(expectedHex: string, actual: string): boolean {
+  const expectedBuf = Buffer.from(expectedHex, "utf8");
+  const actualBuf = Buffer.from(actual, "utf8");
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return timingSafeEqual(expectedBuf, actualBuf);
+}
+
+export function createUnsubscribeToken(conversationId: string): string {
+  return signUnsubscribe(getUnsubscribeKey(), conversationId);
 }
 
 export function verifyUnsubscribeToken(
   conversationId: string,
   token: string | undefined,
+  options: VerifyUnsubscribeTokenOptions = {},
 ): boolean {
   if (!token || !token.trim()) return false;
-  const expectedHex = createUnsubscribeToken(conversationId);
-  const expectedBuf = Buffer.from(expectedHex, "utf8");
-  const actualBuf = Buffer.from(token.trim(), "utf8");
-  if (expectedBuf.length !== actualBuf.length) return false;
-  return timingSafeEqual(expectedBuf, actualBuf);
+  const actual = token.trim();
+  if (isSameToken(createUnsubscribeToken(conversationId), actual)) return true;
+
+  const { legacyKey, now = new Date() } = options;
+  if (!legacyKey || now >= LEGACY_UNSUBSCRIBE_KEY_ACCEPTED_UNTIL) return false;
+  return isSameToken(signUnsubscribe(legacyKey, conversationId), actual);
 }
 
 async function findUnsubscribableConversation(
   conversationId: string,
   token: string | undefined,
+  legacyKey: string,
 ) {
   const [conv] = await db
     .select()
@@ -123,7 +153,7 @@ async function findUnsubscribableConversation(
     });
   }
 
-  if (!verifyUnsubscribeToken(conv.id, token)) {
+  if (!verifyUnsubscribeToken(conv.id, token, { legacyKey })) {
     throw new HttpException(HttpStatusCode.UNAUTHORIZED, {
       code: "escalation.invalid_unsubscribe_token",
       message: "Invalid or missing unsubscribe token",
@@ -136,8 +166,13 @@ async function findUnsubscribableConversation(
 async function handleUnsubscribe(
   conversationId: string,
   token: string | undefined,
+  legacyKey: string,
 ): Promise<string> {
-  const conv = await findUnsubscribableConversation(conversationId, token);
+  const conv = await findUnsubscribableConversation(
+    conversationId,
+    token,
+    legacyKey,
+  );
 
   if (conv.escalatedTo && !conv.escalatedTo.endsWith(":unsubscribed")) {
     await db
@@ -164,6 +199,8 @@ const UNSUBSCRIBED_PAGE =
 export function createEscalationRouter(webhookSecret?: string) {
   const activeWebhookSecret =
     webhookSecret ?? env.CHATWOOT_WEBHOOK_SECRET ?? "";
+  // The key pre-#47 unsubscribe links were signed with (see the cutoff above).
+  const legacyUnsubscribeKey = activeWebhookSecret || env.BETTER_AUTH_SECRET;
 
   const adapter = createChatwootEscalationAdapter({
     webhookSecret: activeWebhookSecret,
@@ -180,13 +217,21 @@ export function createEscalationRouter(webhookSecret?: string) {
     .get("/unsubscribe/:conversationId", async (c) => {
       const conversationId = c.req.param("conversationId") ?? "";
       const token = c.req.query("token") ?? "";
-      await findUnsubscribableConversation(conversationId, token);
+      await findUnsubscribableConversation(
+        conversationId,
+        token,
+        legacyUnsubscribeKey,
+      );
       return c.html(renderUnsubscribeConfirmPage(token.trim()), 200);
     })
     .post("/unsubscribe/:conversationId", async (c) => {
       const conversationId = c.req.param("conversationId") ?? "";
       const token = c.req.query("token");
-      const convId = await handleUnsubscribe(conversationId, token);
+      const convId = await handleUnsubscribe(
+        conversationId,
+        token,
+        legacyUnsubscribeKey,
+      );
       // The confirm page's form gets a page back; API clients get JSON.
       if (c.req.header("content-type")?.includes("form")) {
         return c.html(UNSUBSCRIBED_PAGE, 200);
