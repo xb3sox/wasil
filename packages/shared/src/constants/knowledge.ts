@@ -10,11 +10,16 @@ export const KNOWLEDGE_MAX_INLINE_CHARS = 500_000;
 
 export const KNOWLEDGE_MAX_NAME_CHARS = 255;
 
+/** Excel workbooks (.xlsx); read one chunk per row, like CSV. */
+export const KNOWLEDGE_XLSX_CONTENT_TYPE =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
 export const KNOWLEDGE_UPLOAD_TYPES = [
   "application/pdf",
   "text/plain",
   "text/markdown",
   "text/csv",
+  KNOWLEDGE_XLSX_CONTENT_TYPE,
   "application/json",
 ] as const;
 
@@ -33,5 +38,6 @@ export const KNOWLEDGE_UPLOAD_EXTENSIONS: Record<
   "text/plain": [".txt"],
   "text/markdown": [".md", ".markdown"],
   "text/csv": [".csv"],
+  [KNOWLEDGE_XLSX_CONTENT_TYPE]: [".xlsx"],
   "application/json": [".json"],
 };

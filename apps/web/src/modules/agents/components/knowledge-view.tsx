@@ -35,6 +35,7 @@ import {
 import { isActive } from "../lib/upload-queue";
 import { AgentEmptyState } from "./agent-empty-state";
 import { KnowledgeAddSheet } from "./knowledge-add-sheet";
+import { KnowledgeQaEditSheet } from "./knowledge-qa-edit-sheet";
 import {
   DeleteSourceDialog,
   KnowledgeSourceList,
@@ -136,6 +137,7 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
     },
   });
 
+  const [editing, setEditing] = useState<KnowledgeSource | null>(null);
   const [pendingDelete, setPendingDelete] = useState<KnowledgeSource | null>(
     null,
   );
@@ -296,6 +298,7 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
           now={sourcesQuery.dataUpdatedAt}
           retryingIds={retrying}
           onRetry={(source) => retry.mutate(source)}
+          onEdit={setEditing}
           onDelete={setPendingDelete}
         />
       )}
@@ -311,6 +314,12 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
         reader={reader}
         uploads={uploads}
         returnFocusTo={returnFocusTo}
+      />
+      <KnowledgeQaEditSheet
+        orgId={orgId}
+        agentId={agentId}
+        source={editing}
+        onClose={() => setEditing(null)}
       />
       <DeleteSourceDialog
         source={pendingDelete}

@@ -59,7 +59,7 @@ describe("checkKnowledgeFile", () => {
   });
 
   it("rejects types the server does not take", () => {
-    for (const name of ["a.docx", "a.xlsx", "a.png", "a.exe", "a"]) {
+    for (const name of ["a.docx", "a.xls", "a.png", "a.exe", "a"]) {
       expect(checkKnowledgeFile({ name, size: 10 })).toEqual({
         ok: false,
         reason: "type",

@@ -156,11 +156,12 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
       filename: "pricing.csv",
     });
     expect(parsedCsv.extractedTablesCount).toBe(1);
-    expect(parsedCsv.chunks.length).toBe(1);
-    expect(parsedCsv.chunks[0]?.content).toContain(
+    // One chunk per row, so a question about one plan matches that row.
+    expect(parsedCsv.chunks.length).toBe(2);
+    expect(parsedCsv.chunks[1]?.content).toBe(
       "Row 2: Plan: Enterprise | Price: $499 | SLA: 99.99%",
     );
-    expect(parsedCsv.chunks[0]?.tableMarkdown).toContain(
+    expect(parsedCsv.chunks[1]?.tableMarkdown).toContain(
       "| Plan | Price | SLA |",
     );
 
@@ -305,9 +306,10 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
       .select()
       .from(documentChunk)
       .where(eq(documentChunk.sourceId, csvSourceId));
-    expect(dbChunks.length).toBe(1);
-    expect(dbChunks[0]?.content).toContain("99.999%");
-    expect(dbChunks[0]?.content).not.toContain("SLA: 99.99%");
+    expect(dbChunks.length).toBe(2);
+    const contents = dbChunks.map((chunk) => chunk.content).join("\n");
+    expect(contents).toContain("99.999%");
+    expect(contents).not.toContain("SLA: 99.99%");
   }, 30_000);
 
   it("P2-07, P2-08, P2-09: enforces visitor tokens, domain allowlist, hosted origin, bundle < 20KB, and resume", async () => {
