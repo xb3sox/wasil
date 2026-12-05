@@ -39,6 +39,7 @@ import {
   isCrawlSource,
   processSourceIngestion,
 } from "./indexer";
+import { nextSyncAt } from "./schedule";
 import { createPgVectorStore } from "./vector-store";
 
 import type { SelectDataSource } from "@workspace/db/schema";
@@ -360,6 +361,7 @@ export const knowledgeRouter = new Hono()
           status: ingestionJob.status,
           errorMessage: ingestionJob.errorMessage,
           completedAt: ingestionJob.completedAt,
+          createdAt: ingestionJob.createdAt,
         })
         .from(ingestionJob)
         .innerJoin(dataSource, eq(dataSource.id, ingestionJob.sourceId))
@@ -403,6 +405,7 @@ export const knowledgeRouter = new Hono()
                 }
               : null,
             refreshFailed: isRefreshFailed(source, job),
+            nextSyncAt: nextSyncAt(source, job?.createdAt),
           };
         }),
       });
