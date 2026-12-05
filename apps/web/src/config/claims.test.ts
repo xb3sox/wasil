@@ -42,6 +42,26 @@ const renderable = (locale: string, state: Claims) => {
   return flatten(read(locale)).filter(([key]) => !hidden.has(key));
 };
 
+/**
+ * "Not yet" wording for a claim. Once the claim is on, none of it may still
+ * render, or the page would contradict its own `Live` copy.
+ */
+const PENDING_PATTERNS: Partial<Record<ClaimFlag, RegExp>> = {
+  whatsappLive: /hasn't launched|لم نطلق/i,
+  paymentsLive: /aren't final|still being decided|لم تُعتمد|قيد الإعداد/i,
+};
+
+/**
+ * The marketing strings that can render under the given claims, with each
+ * claim's "not yet" keys swapped out for its `Live` variants while it is on.
+ */
+const rendered = (locale: string, state: Claims) => {
+  const replaced = new Set(
+    FLAGS.filter((flag) => state[flag]).flatMap((flag) => CLAIM_KEYS[flag]),
+  );
+  return renderable(locale, state).filter(([key]) => !replaced.has(key));
+};
+
 const allOn = Object.fromEntries(FLAGS.map((flag) => [flag, true])) as Record<
   ClaimFlag,
   boolean
@@ -94,6 +114,21 @@ describe("claims registry", () => {
             CLAIM_PATTERNS[flag],
           );
         }
+      },
+    );
+
+    it.each(FLAGS.filter((flag) => PENDING_PATTERNS[flag]))(
+      "drops every 'not yet' %s line once that claim is on",
+      (flag) => {
+        const pending = PENDING_PATTERNS[flag];
+        // Every other claim off, so only this flag swaps its copy.
+        const state = Object.fromEntries(
+          FLAGS.map((other) => [other, other === flag]),
+        ) as Record<ClaimFlag, boolean>;
+        const offenders = rendered(locale, state)
+          .filter(([, text]) => pending?.test(text))
+          .map(([key]) => key);
+        expect(offenders).toEqual([]);
       },
     );
   });

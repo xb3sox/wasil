@@ -12,7 +12,7 @@ import { CtaButton } from "~/modules/marketing/layout/cta-button";
  * published. Keep this out of search results until prices exist.
  */
 export const generateMetadata = getMetadata({
-  title: "marketing:landing.pricing.title",
+  title: `marketing:${claimKey("landing.pricing.title", claims.paymentsLive)}`,
   description: `marketing:${claimKey("landing.pricing.body", claims.paymentsLive)}`,
   robots: "noindex-follow",
 });
@@ -35,7 +35,7 @@ const PricingPage = async () => {
             id="pricing-title"
             className="text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-4xl rtl:leading-snug"
           >
-            {t("landing.pricing.title")}
+            {t(claimKey("landing.pricing.title", claims.paymentsLive))}
           </h1>
           <p className="text-muted-foreground text-lg text-pretty">
             {t(claimKey("landing.pricing.body", claims.paymentsLive))}

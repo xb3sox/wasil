@@ -207,6 +207,7 @@
     "pricing": {
       "eyebrow": "Pricing",
       "title": "Plans and prices aren't final yet",
+      "titleLive": "Start free, and pay online when you need more",
       "body": "You can create an account and start free within the free plan's limits, with no card. Paid plans and their prices are still being decided.",
       "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard.",
       "cta": "Ask us about plans"
@@ -218,7 +219,8 @@
       "items": {
         "price": {
           "q": "How much does it cost?",
-          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, contact us."
+          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, contact us.",
+          "aLive": "Signing up is free and needs no card, and you start within the free plan's limits. When you need more, choose a paid plan and pay online from your dashboard."
         },
         "arabic": {
           "q": "Does it understand Arabic dialects?",

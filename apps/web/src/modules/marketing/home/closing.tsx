@@ -27,7 +27,7 @@ export const PricingNote = async () => {
         <div className="flex max-w-2xl flex-col gap-2">
           <SectionTitle
             id="pricing-title"
-            text={t("landing.pricing.title")}
+            text={t(claimKey("landing.pricing.title", claims.paymentsLive))}
             size="md"
             tone={false}
           />
