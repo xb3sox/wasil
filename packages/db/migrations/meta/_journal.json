@@ -316,6 +316,20 @@
       "when": 1796048159567,
       "tag": "0044_agent_pre_chat_form",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796480314897,
+      "tag": "0045_payment_attempt_renewal",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796481600846,
+      "tag": "0046_payment_attempt_invoice_url",
+      "breakpoints": true
     }
   ]
 }
