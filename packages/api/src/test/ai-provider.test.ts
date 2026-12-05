@@ -206,16 +206,22 @@ describe("embedding provenance (issue #199)", () => {
   });
 
   it("retrieval refuses sources embedded in another space", async () => {
-    const { assertSourcesQueryable } =
+    const { assertSourcesQueryable, resolveQueryEmbeddingModel } =
       await import("../modules/retrieval/retrieval-service");
+    const offlineQuery = resolveQueryEmbeddingModel(
+      OFFLINE_EMBEDDING_MODEL,
+      offline,
+    );
     expect(() =>
-      assertSourcesQueryable([OFFLINE_EMBEDDING_MODEL], offline),
+      assertSourcesQueryable([OFFLINE_EMBEDDING_MODEL], offlineQuery),
     ).not.toThrow();
-    expect(() => assertSourcesQueryable([], openai)).not.toThrow();
+    expect(() =>
+      assertSourcesQueryable([], resolveQueryEmbeddingModel(undefined, openai)),
+    ).not.toThrow();
     expect(() =>
       assertSourcesQueryable(
         ["text-embedding-3-small", OFFLINE_EMBEDDING_MODEL],
-        openai,
+        resolveQueryEmbeddingModel("text-embedding-3-small", openai),
       ),
     ).toThrow(
       expect.objectContaining({
@@ -224,8 +230,33 @@ describe("embedding provenance (issue #199)", () => {
       }),
     );
     expect(() =>
-      assertSourcesQueryable(["text-embedding-3-small"], offline),
+      assertSourcesQueryable(
+        ["text-embedding-3-small"],
+        resolveQueryEmbeddingModel("text-embedding-3-small", offline),
+      ),
     ).toThrow(expect.objectContaining({ status: 409 }));
+  });
+
+  it("retrieval refuses sources from two live embedding spaces", async () => {
+    const { assertSourcesQueryable, resolveQueryEmbeddingModel } =
+      await import("../modules/retrieval/retrieval-service");
+    // Each model is served by api.openai.com on its own, but the query is
+    // embedded with only one of them.
+    const sources = ["text-embedding-3-large", "text-embedding-3-small"];
+    const queryModel = resolveQueryEmbeddingModel(sources[0], openai);
+    expect(queryModel).toBe("text-embedding-3-large");
+    expect(() => assertSourcesQueryable(sources, queryModel)).toThrow(
+      expect.objectContaining({
+        status: 409,
+        code: "knowledge.embedding_provenance_mismatch",
+      }),
+    );
+    expect(() =>
+      assertSourcesQueryable(
+        ["text-embedding-3-large", "text-embedding-3-large"],
+        queryModel,
+      ),
+    ).not.toThrow();
   });
 });
 

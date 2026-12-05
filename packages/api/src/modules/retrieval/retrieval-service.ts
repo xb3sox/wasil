@@ -7,8 +7,8 @@ import { HttpException } from "@workspace/shared/utils";
 
 import {
   aiConfig,
+  expectedSourceEmbeddingModel,
   isEmbeddingLive,
-  isSourceEmbeddingCompatible,
   resolveSourceEmbeddingModel,
 } from "../ai/provider";
 import {
@@ -33,25 +33,34 @@ export const DEFAULT_RETRIEVAL_LIMIT = 5;
 export const DEFAULT_CALIBRATED_THRESHOLD = 0.25;
 
 /**
- * Refuses a query when any ready source holds vectors from an embedding
- * space the configured provider does not serve (offline vs live, or another
- * model): they would be compared with the query vector and rank wrong.
+ * The model the query is embedded with: the offline model offline, else the
+ * model ingestion would index the agent's latest source with.
+ */
+export function resolveQueryEmbeddingModel(
+  latestSourceModel: string | null | undefined,
+  config: AiConfig = aiConfig,
+): string {
+  return expectedSourceEmbeddingModel(latestSourceModel, config);
+}
+
+/**
+ * Refuses a query unless every ready source holds vectors from the query's
+ * embedding space: vectors from another space (offline vs live, or another
+ * model) would be compared with the query vector and rank wrong. Each source
+ * matching the provider on its own is not enough; they must all match the
+ * one model the query is embedded with.
  */
 export function assertSourcesQueryable(
   sourceModels: ReadonlyArray<string | null | undefined>,
-  config: AiConfig = aiConfig,
+  queryModel: string,
 ): void {
   const foreign = [
-    ...new Set(
-      sourceModels.filter(
-        (model) => !isSourceEmbeddingCompatible(model, config),
-      ),
-    ),
-  ];
+    ...new Set(sourceModels.map((model) => model ?? "an unknown model")),
+  ].filter((model) => model !== queryModel);
   if (foreign.length === 0) return;
   throw new HttpException(HttpStatusCode.CONFLICT, {
     code: "knowledge.embedding_provenance_mismatch",
-    message: `Knowledge was embedded with ${foreign.join(", ")}, which the configured embedding provider does not serve; re-index or migrate the agent's sources`,
+    message: `Knowledge was embedded with ${foreign.join(", ")}, but queries are embedded with ${queryModel}; re-index or migrate the agent's sources`,
   });
 }
 
@@ -123,21 +132,24 @@ export async function retrieveWorkspaceChunks(
         ),
       )
       .orderBy(desc(dataSource.updatedAt));
-    const [latestReadySource] = readySources;
+    // A source without chunks holds no vectors to compare.
+    const sourcesWithVectors = readySources.filter(
+      (src) => src.totalChunks > 0,
+    );
+    const latestReadySource = sourcesWithVectors[0] ?? readySources[0];
+    const candidate = latestReadySource?.embeddingModel ?? undefined;
 
     // Provenance: vectors from another embedding space (offline vs live, or
     // another model) would rank silently wrong against this query's vector.
-    // Refuse until those sources are re-indexed or migrated.
+    // Every source must match the model the query is embedded with; refuse
+    // until the others are re-indexed or migrated.
     if (!resolvedModel) {
-      // A source without chunks holds no vectors to compare.
       assertSourcesQueryable(
-        readySources
-          .filter((src) => src.totalChunks > 0)
-          .map((src) => src.embeddingModel),
+        sourcesWithVectors.map((src) => src.embeddingModel),
+        resolveQueryEmbeddingModel(candidate),
       );
     }
 
-    const candidate = latestReadySource?.embeddingModel ?? undefined;
     // Same rule as ingestion (resolveSourceEmbeddingModel). Offline, no
     // model is passed: the deterministic embedder must not echo (and meter)
     // a stored OpenAI name.
