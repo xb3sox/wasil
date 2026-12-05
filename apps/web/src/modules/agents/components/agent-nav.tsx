@@ -16,7 +16,10 @@ import { pathsConfig } from "~/config/paths";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { agentDetailQuery } from "../lib/agent-detail";
+import { AGENT_TABS } from "../lib/playground";
 import { AgentStatus } from "./agent-status";
+
+import type { AgentTab } from "../lib/playground";
 
 const apiErrorSchema = z.object({
   message: z.string().optional(),
@@ -68,13 +71,27 @@ export function AgentNav({ agentId }: { agentId: string }) {
   });
 
   const routes = pathsConfig.dashboard.organization(orgSlug).agents;
-  const links = [
-    { label: t("agents.overview"), href: routes.detail(agentId) },
-    { label: t("agents.knowledge"), href: routes.knowledge(agentId) },
-    { label: t("agents.playground"), href: routes.playground(agentId) },
-    { label: t("agents.deploy.nav"), href: routes.deploy(agentId) },
-    { label: t("channels.agentTab.nav"), href: routes.channels(agentId) },
-  ];
+  const tabs: Record<AgentTab, { label: string; href: string }> = {
+    test: { label: t("agents.tabs.test"), href: routes.detail(agentId) },
+    knowledge: {
+      label: t("agents.knowledge"),
+      href: routes.knowledge(agentId),
+    },
+    behaviour: {
+      label: t("agents.tabs.behaviour"),
+      href: routes.behaviour(agentId),
+    },
+    deploy: { label: t("agents.deploy.nav"), href: routes.deploy(agentId) },
+    releases: {
+      label: t("agents.tabs.releases"),
+      href: routes.releases(agentId),
+    },
+    settings: {
+      label: t("agents.tabs.settings"),
+      href: routes.settings(agentId),
+    },
+  };
+  const links = AGENT_TABS.map((tab) => tabs[tab]);
   const selected =
     links.find((item) => pathname.endsWith(item.href)) ?? links[0];
   const agent = detailQuery.data?.agent;

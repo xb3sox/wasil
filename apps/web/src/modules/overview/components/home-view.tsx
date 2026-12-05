@@ -211,7 +211,7 @@ function SetupCard({
             !step.done && agent
               ? [
                   {
-                    href: paths.agents.playground(agent.id),
+                    href: paths.agents.detail(agent.id),
                     label: t("home.setup.preview.action"),
                   },
                 ]
