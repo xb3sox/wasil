@@ -152,21 +152,73 @@ function attribute(tag: string, name: string): string | undefined {
   return match?.[1] === undefined ? undefined : decodeXml(match[1]);
 }
 
+interface XmlElement {
+  /** The open tag's attribute text (between the name and ">"). */
+  tag: string;
+  /** Everything between the open and close tags; "" when self-closing. */
+  body: string;
+}
+
+function isNameEnd(char: string | undefined): boolean {
+  return (
+    char === ">" ||
+    char === "/" ||
+    char === " " ||
+    char === "\t" ||
+    char === "\n" ||
+    char === "\r"
+  );
+}
+
+/**
+ * Every `<name …>…</name>` (or `<name …/>`) in order, found with indexOf so
+ * the scan is linear: a missing ">" or close tag throws instead of rescanning
+ * the rest of the document for each open tag (a lazy regex is quadratic).
+ * With `openOnly`, only the open tags are read (no body, no close tag).
+ * @yields Each element's open-tag attributes and body.
+ */
+function* elements(
+  xml: string,
+  name: string,
+  openOnly = false,
+): Generator<XmlElement> {
+  const open = `<${name}`;
+  const close = `</${name}>`;
+  let position = 0;
+  for (;;) {
+    const start = xml.indexOf(open, position);
+    if (start < 0) return;
+    const afterName = start + open.length;
+    if (!isNameEnd(xml[afterName])) {
+      position = afterName;
+      continue;
+    }
+    const tagEnd = xml.indexOf(">", afterName);
+    if (tagEnd < 0) invalid();
+    const selfClosing = xml[tagEnd - 1] === "/";
+    const tag = xml.slice(afterName, selfClosing ? tagEnd - 1 : tagEnd);
+    if (selfClosing || openOnly) {
+      position = tagEnd + 1;
+      yield { tag, body: "" };
+      continue;
+    }
+    const closeStart = xml.indexOf(close, tagEnd + 1);
+    if (closeStart < 0) invalid();
+    position = closeStart + close.length;
+    yield { tag, body: xml.slice(tagEnd + 1, closeStart) };
+  }
+}
+
 /** The text of every <t> run inside an element (rich text has several). */
 function textRuns(xml: string): string {
   let text = "";
-  for (const match of xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)) {
-    text += decodeXml(match[1] ?? "");
-  }
+  for (const run of elements(xml, "t")) text += decodeXml(run.body);
   return text;
 }
 
 function readSharedStrings(xml: string | null): string[] {
   if (!xml) return [];
-  return Array.from(
-    xml.matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g),
-    (match) => textRuns(match[1] ?? ""),
-  );
+  return Array.from(elements(xml, "si"), (item) => textRuns(item.body));
 }
 
 /** "AB12" → 27 (zero-based column). */
@@ -186,7 +238,7 @@ function cellValue(
 ): string {
   const type = attribute(tag, "t");
   if (type === "inlineStr") return textRuns(body);
-  const raw = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(body)?.[1];
+  const raw = elements(body, "v").next().value?.body;
   if (raw === undefined) return "";
   const value = decodeXml(raw);
   if (type === "s") return sharedStrings[Number(value)] ?? "";
@@ -206,20 +258,16 @@ function readSheetRows(
 ): string[][] {
   const sparseRows: Map<number, string>[] = [];
   const usedColumns = new Set<number>();
-  for (const rowMatch of xml.matchAll(/<row(?:\s[^>]*)?>([\s\S]*?)<\/row>/g)) {
+  for (const rowElement of elements(xml, "row")) {
     const row = new Map<number, string>();
     let next = 0;
-    const cells = (rowMatch[1] ?? "").matchAll(
-      /<c(\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/c>)/g,
-    );
-    for (const cellMatch of cells) {
+    for (const cell of elements(rowElement.body, "c")) {
       budget.cells += 1;
       if (budget.cells > MAX_CELLS) throw new ParserDecompressionBombError();
-      const tag = cellMatch[1] ?? "";
-      const column = columnIndex(attribute(tag, "r")) ?? next;
+      const column = columnIndex(attribute(cell.tag, "r")) ?? next;
       next = column + 1;
       if (column >= MAX_COLUMNS) continue;
-      const value = cellValue(tag, cellMatch[2] ?? "", sharedStrings).trim();
+      const value = cellValue(cell.tag, cell.body, sharedStrings).trim();
       if (!value) continue;
       row.set(column, value);
       usedColumns.add(column);
@@ -240,7 +288,12 @@ function readSheetRows(
 
 function resolveTarget(target: string): string {
   if (target.startsWith("/")) return target.slice(1);
-  return `xl/${target}`.replace(/[^/]+\/\.\.\//g, "");
+  const segments: string[] = [];
+  for (const segment of `xl/${target}`.split("/")) {
+    if (segment === "..") segments.pop();
+    else segments.push(segment);
+  }
+  return segments.join("/");
 }
 
 /** Every sheet in workbook order, with its non-empty rows. */
@@ -251,19 +304,19 @@ export function readXlsxSheets(buffer: Buffer, maxBytes: number): XlsxSheet[] {
 
   const rels = read("xl/_rels/workbook.xml.rels") ?? "";
   const targets = new Map<string, string>();
-  for (const match of rels.matchAll(/<Relationship\s[^>]*>/g)) {
-    const id = attribute(match[0], "Id");
-    const target = attribute(match[0], "Target");
+  for (const relationship of elements(rels, "Relationship", true)) {
+    const id = attribute(relationship.tag, "Id");
+    const target = attribute(relationship.tag, "Target");
     if (id && target) targets.set(id, resolveTarget(target));
   }
 
   const sharedStrings = readSharedStrings(read("xl/sharedStrings.xml"));
   const budget: CellBudget = { cells: 0, slots: 0 };
   const sheets: XlsxSheet[] = [];
-  const sheetTags = workbook.matchAll(/<sheet\s[^>]*>/g);
-  for (const [index, match] of Array.from(sheetTags).entries()) {
-    const name = attribute(match[0], "name") ?? `Sheet${index + 1}`;
-    const relId = attribute(match[0], "r:id");
+  const sheetTags = Array.from(elements(workbook, "sheet", true));
+  for (const [index, sheet] of sheetTags.entries()) {
+    const name = attribute(sheet.tag, "name") ?? `Sheet${index + 1}`;
+    const relId = attribute(sheet.tag, "r:id");
     const path =
       (relId && targets.get(relId)) ?? `xl/worksheets/sheet${index + 1}.xml`;
     const xml = read(path);

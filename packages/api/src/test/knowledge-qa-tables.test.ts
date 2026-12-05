@@ -221,6 +221,52 @@ describe("tabular sources are read one chunk per row", () => {
     );
   });
 
+  it.each([
+    ["an unclosed <row>", `<worksheet>${"<row>".repeat(200_000)}</worksheet>`],
+    [
+      "an unclosed <c>",
+      `<worksheet><row>${"<c>".repeat(200_000)}</row></worksheet>`,
+    ],
+    [
+      "an unclosed <v>",
+      `<worksheet><row><c>${"<v>".repeat(200_000)}</c></row></worksheet>`,
+    ],
+    ["an open tag with no end", `<worksheet>${"<row ".repeat(200_000)}`],
+  ])("refuses a sheet with %s quickly, without rescanning", (_, sheet) => {
+    const workbook = buildZip([
+      {
+        name: "xl/workbook.xml",
+        text: `<workbook><sheets><sheet name="A" r:id="rId1"/></sheets></workbook>`,
+      },
+      { name: "xl/worksheets/sheet1.xml", text: sheet, deflate: true },
+    ]);
+    const started = performance.now();
+    expect(() => readXlsxSheets(workbook, 50_000_000)).toThrow(
+      ParserUnsupportedFormatError,
+    );
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it("refuses a workbook whose sheet list never closes a tag, quickly", () => {
+    const workbook = buildZip([
+      {
+        name: "xl/workbook.xml",
+        text: `<workbook><sheets>${"<sheet ".repeat(200_000)}`,
+        deflate: true,
+      },
+      {
+        name: "xl/_rels/workbook.xml.rels",
+        text: `<Relationships><Relationship Target="${"a".repeat(1_000_000)}`,
+        deflate: true,
+      },
+    ]);
+    const started = performance.now();
+    expect(() => readXlsxSheets(workbook, 50_000_000)).toThrow(
+      ParserUnsupportedFormatError,
+    );
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it("turns a stored Q&A chunk back into its pair", () => {
     expect(
       parseQaChunkContent("Question: Open?\nAnswer: 9 to 5\nDaily"),
