@@ -20,8 +20,11 @@ describe("worker build", () => {
     expect(bundle).not.toMatch(/from\s*["']@workspace\//);
     expect(bundle).not.toMatch(/import\(["']@workspace\//);
     expect(bundle).not.toMatch(/["']tsx["']/);
-    // The production-config guard still runs first.
-    expect(bundle).toContain("wasil-worker");
+    // The production-config guard still runs first: the first module the
+    // entry initialises at top level is the startup guard, before any env
+    // preset validates.
+    const topLevelInits = bundle.match(/^init_\w+\(\);$/gm) ?? [];
+    expect(topLevelInits[0]).toBe("init_startup_guard();");
     // The PDF parser loads its worker thread file next to the bundle.
     expect(existsSync(path.join(outdir, "pdf-parse-worker.mjs"))).toBe(true);
   }, 120_000);
