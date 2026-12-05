@@ -18,6 +18,10 @@ import {
 import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
+import {
+  legacyInquiryKey,
+  normalizeInquiryQuestion,
+} from "../modules/agents/inquiry";
 import { recordUnresolvedInquiry } from "../modules/chat/service";
 import { getWorkspaceOverview } from "../modules/overview/service";
 
@@ -195,6 +199,51 @@ describe("Issue #90: unanswered-questions queue", () => {
       ).json(),
     );
     expect(open.inquiries.map((i) => i.id)).not.toContain(row!.id);
+  });
+
+  it("adopts a row stored under the pre-#90 key instead of duplicating it", async () => {
+    const question = "Can I pay by card?";
+    // Key written by the old normaliser (lowercase + collapsed spaces only).
+    const legacyKey = legacyInquiryKey(question);
+    expect(legacyKey).not.toBe(normalizeInquiryQuestion(question));
+    const [legacy] = await db
+      .insert(unresolvedInquiry)
+      .values({
+        workspaceId: orgId,
+        agentId,
+        normalizedQuestion: legacyKey,
+        sampleQuestion: question,
+        occurrenceCount: 4,
+        lastConversationId: conversationId,
+        status: "dismissed",
+        lastSeenAt: new Date(),
+      })
+      .returning({ id: unresolvedInquiry.id });
+
+    await recordUnresolvedInquiry({
+      workspaceId: orgId,
+      agentId,
+      conversationId,
+      question,
+    });
+
+    const rows = await db
+      .select({
+        id: unresolvedInquiry.id,
+        normalizedQuestion: unresolvedInquiry.normalizedQuestion,
+        occurrenceCount: unresolvedInquiry.occurrenceCount,
+        status: unresolvedInquiry.status,
+      })
+      .from(unresolvedInquiry)
+      .where(eq(unresolvedInquiry.sampleQuestion, question));
+    expect(rows).toEqual([
+      {
+        id: legacy!.id,
+        normalizedQuestion: normalizeInquiryQuestion(question),
+        occurrenceCount: 5,
+        status: "dismissed",
+      },
+    ]);
   });
 
   it("shows the open count on the Home overview", async () => {

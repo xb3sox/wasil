@@ -28,7 +28,7 @@ import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
-import { normalizeInquiryQuestion } from "../agents/inquiry";
+import { legacyInquiryKey, normalizeInquiryQuestion } from "../agents/inquiry";
 import {
   aiConfig,
   assertChatConfigured,
@@ -677,6 +677,8 @@ export async function recordUnresolvedInquiry(input: {
   const sampleQuestion = trimmed.slice(0, 1000);
   const now = new Date();
 
+  await adoptLegacyInquiry(input.agentId, trimmed, normalizedQuestion);
+
   await db
     .insert(unresolvedInquiry)
     .values({
@@ -701,6 +703,57 @@ export async function recordUnresolvedInquiry(input: {
         lastSeenAt: now,
       },
     });
+}
+
+/**
+ * Re-keys a row stored under the pre-#90 key so the upsert lands on it and
+ * keeps its count and status (an ignored question stays ignored). Skipped
+ * when a row with the new key already exists.
+ */
+async function adoptLegacyInquiry(
+  agentId: string,
+  question: string,
+  normalizedQuestion: string,
+): Promise<void> {
+  const legacyKey = legacyInquiryKey(question);
+  if (legacyKey === normalizedQuestion) return;
+
+  const [current] = await db
+    .select({ id: unresolvedInquiry.id })
+    .from(unresolvedInquiry)
+    .where(
+      and(
+        eq(unresolvedInquiry.agentId, agentId),
+        eq(unresolvedInquiry.normalizedQuestion, normalizedQuestion),
+      ),
+    )
+    .limit(1);
+  if (current) return;
+
+  try {
+    await db
+      .update(unresolvedInquiry)
+      .set({ normalizedQuestion })
+      .where(
+        and(
+          eq(unresolvedInquiry.agentId, agentId),
+          eq(unresolvedInquiry.normalizedQuestion, legacyKey),
+        ),
+      );
+  } catch (error) {
+    // A concurrent insert took the new key first; the upsert updates that row.
+    if (!isUniqueViolation(error)) throw error;
+  }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  for (const candidate of [
+    error,
+    (error as { cause?: unknown } | null)?.cause,
+  ]) {
+    if ((candidate as { code?: unknown } | null)?.code === "23505") return true;
+  }
+  return false;
 }
 
 export const messageFeedbackInputSchema = z.object({
