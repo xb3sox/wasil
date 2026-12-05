@@ -23,7 +23,11 @@ import { db } from "@workspace/db/server";
 import { getTranslation } from "@workspace/i18n/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
-import { generateId, HttpException } from "@workspace/shared/utils";
+import {
+  generateId,
+  HttpException,
+  resolveTimeZone,
+} from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
@@ -516,21 +520,15 @@ export async function enrichConversationMessages(
   }));
 }
 
-const DEFAULT_TIME_ZONE = "Asia/Riyadh";
-
-/** The agent's business-hours zone when valid, else Asia/Riyadh. */
+/**
+ * The agent's business-hours zone when valid, else the workspace zone
+ * (issue #213), else Asia/Riyadh.
+ */
 export function resolveWorkspaceTimeZone(
   businessHours: AgentBusinessHours | null | undefined,
+  workspaceTimeZone?: string | null,
 ): string {
-  const zone = businessHours?.timezone?.trim();
-  if (!zone) return DEFAULT_TIME_ZONE;
-  try {
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-    }).resolvedOptions().timeZone;
-  } catch {
-    return DEFAULT_TIME_ZONE;
-  }
+  return resolveTimeZone(businessHours?.timezone, workspaceTimeZone);
 }
 
 const PROMPT_VARIABLE_REGEX = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
@@ -1036,7 +1034,7 @@ export async function executeGroundedChatTurn(input: {
 
   const refusalPhrase = activeVersion?.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE;
   const [orgRow] = await db
-    .select({ name: organization.name })
+    .select({ name: organization.name, timeZone: organization.timeZone })
     .from(organization)
     .where(eq(organization.id, input.workspaceId))
     .limit(1);
@@ -1058,7 +1056,10 @@ export async function executeGroundedChatTurn(input: {
     mergedVariables,
   );
 
-  const timeZone = resolveWorkspaceTimeZone(input.foundAgent.businessHours);
+  const timeZone = resolveWorkspaceTimeZone(
+    input.foundAgent.businessHours,
+    orgRow?.timeZone,
+  );
   const now = input.currentTime ?? new Date();
   const buildSystem = (chunks: VectorSearchResult[]) =>
     buildGroundedSystemPrompt({

@@ -409,9 +409,16 @@ describe("Issue #145: notice text, language and time zone", () => {
   });
 
   it("falls back to the platform zone for an invalid stored zone", () => {
-    expect(resolveNoticeTimeZone("Not/AZone")).toBe("Asia/Riyadh");
+    expect(resolveNoticeTimeZone("Not/AZone", null)).toBe("Asia/Riyadh");
+    expect(resolveNoticeTimeZone("", null)).toBe("Asia/Riyadh");
+    expect(resolveNoticeTimeZone("Asia/Dubai", null)).toBe("Asia/Dubai");
+  });
+
+  it("requires every caller to pass the workspace zone", () => {
+    // A call without it would silently skip the workspace zone (issue #213).
+    // @ts-expect-error the workspace zone argument is required
     expect(resolveNoticeTimeZone("")).toBe("Asia/Riyadh");
-    expect(resolveNoticeTimeZone("Asia/Dubai")).toBe("Asia/Dubai");
+    expect(resolveNoticeTimeZone("", "Europe/London")).toBe("Europe/London");
   });
 
   it("uses the requested language, else the platform default", async () => {

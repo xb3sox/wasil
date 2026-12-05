@@ -92,6 +92,12 @@ const queries = {
           }),
       }),
   },
+  timeZone: (id: string) =>
+    queryOptions({
+      queryKey: [KEY, "time-zone", id],
+      queryFn: () =>
+        handle(api.organizations[":id"]["time-zone"].$get)({ param: { id } }),
+    }),
   canLeave: ({ id, userId }: { id: string; userId: string | undefined }) =>
     queryOptions({
       queryKey: [KEY, "can-leave", id, userId],
@@ -133,6 +139,14 @@ const mutations = {
     mutationFn: (
       params: Parameters<typeof authClient.organization.update>[0],
     ) => authClient.organization.update(params),
+  }),
+  updateTimeZone: mutationOptions({
+    mutationKey: [KEY, "time-zone", "update"],
+    mutationFn: ({ id, timeZone }: { id: string; timeZone: string }) =>
+      handle(api.organizations[":id"]["time-zone"].$put)({
+        param: { id },
+        json: { timeZone },
+      }),
   }),
   delete: mutationOptions({
     mutationKey: [KEY, "delete"],
