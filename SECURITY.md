@@ -99,15 +99,15 @@ MCP servers are remote HTTP endpoints configured by an owner; Wasil calls them o
 
 ## 6. Public widget, hosted chat and abuse controls
 
-| Control                                                | Status  | Evidence                                                                                                                                                        |
-| :----------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Origin allowlist                                       | In code | `assertWidgetOriginAllowed` checks `Origin` (or `Referer`) against the agent's domain list (`widget/router.ts`)                                                 |
-| Signed, expiring visitor tokens                        | In code | HMAC-SHA256 with an HKDF key from `BETTER_AUTH_SECRET`, bound to workspace/agent/conversation, 30-day sliding TTL (`widget/visitor-token.ts`, #47)              |
-| Identified-user verification (HMAC of visitor + email) | Planned | Not implemented. #23                                                                                                                                            |
-| Server-side history only                               | In code | Client-supplied history is ignored (`security-isolation.test.ts`, BASE-02)                                                                                      |
-| Rate limits                                            | In code | Global 300/min per IP; public chat 120/min per IP and 20/min per session, configurable per workspace; fail-closed (`abuse/rate-limiter.ts`, `abuse/service.ts`) |
-| Token limits                                           | In code | Public prompt budget 4,096 tokens (`chat/prompt-budget.ts`); completion cap = agent `maxTokens`, default 1,000 (`chat/service.ts`)                              |
-| Spend cap                                              | In code | Monthly per-workspace AI spend cap checked before model calls (`abuse/service.ts`)                                                                              |
+| Control                                                | Status  | Evidence                                                                                                                                                                       |
+| :----------------------------------------------------- | :------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Origin allowlist                                       | In code | `assertWidgetOriginAllowed` checks `Origin` (or `Referer`) against the agent's domain list (`widget/router.ts`)                                                                |
+| Signed, expiring visitor tokens                        | In code | HMAC-SHA256 with an HKDF key from `BETTER_AUTH_SECRET`, bound to workspace/agent/conversation, 30-day sliding TTL (`widget/visitor-token.ts`, #47)                             |
+| Identified-user verification (HMAC of visitor + email) | Planned | Not implemented. #23                                                                                                                                                           |
+| Server-side history only                               | In code | Client-supplied history is ignored (`security-isolation.test.ts`, BASE-02)                                                                                                     |
+| Rate limits                                            | In code | Global 300/min per IP (fails open); public chat 120/min per IP and 20/min per session, configurable per workspace (fails closed) (`abuse/rate-limiter.ts`, `abuse/service.ts`) |
+| Token limits                                           | In code | Public prompt budget 4,096 tokens (`chat/prompt-budget.ts`); completion cap = agent `maxTokens`, default 1,000 (`chat/service.ts`)                                             |
+| Spend cap                                              | In code | Monthly per-workspace AI spend cap checked before model calls (`abuse/service.ts`)                                                                                             |
 
 ---
 
