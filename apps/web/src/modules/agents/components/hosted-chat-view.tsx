@@ -52,7 +52,7 @@ import {
   publicPreChatFormSchema,
   validatePreChat,
 } from "../lib/pre-chat";
-import { ChatMessage, ChatReplyAnnouncer, lastReplyText } from "./chat-message";
+import { ChatMessage, ChatReplyAnnouncer, lastReply } from "./chat-message";
 import { HostedPreChatForm } from "./hosted-pre-chat-form";
 
 import type { CitationSource, Csat, Handling } from "../lib/hosted-chat";
@@ -678,8 +678,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         {staffAnnouncement}
       </p>
       <ChatReplyAnnouncer
-        text={lastReplyText(messagesToDisplay)}
+        reply={lastReply(messagesToDisplay)}
         isStreaming={isLoading}
+        hasError={status === "error"}
       />
 
       {escalateError && (

@@ -39,7 +39,7 @@ import { useActiveOrganization } from "~/modules/organization/hooks/use-active-o
 
 import { useApiErrorText } from "../hooks/use-api-error-text";
 import { apiErrorFromChatError } from "../lib/api-error";
-import { ChatMessage, ChatReplyAnnouncer, lastReplyText } from "./chat-message";
+import { ChatMessage, ChatReplyAnnouncer, lastReply } from "./chat-message";
 
 import type { UIMessage } from "ai";
 import type { KeyboardEvent } from "react";
@@ -284,8 +284,9 @@ export function PlaygroundView({
       )}
 
       <ChatReplyAnnouncer
-        text={lastReplyText(messagesToDisplay)}
+        reply={lastReply(messagesToDisplay)}
         isStreaming={isLoading}
+        hasError={status === "error"}
       />
 
       <MessageScrollerProvider autoScroll>

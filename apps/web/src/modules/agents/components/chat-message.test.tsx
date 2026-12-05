@@ -68,27 +68,66 @@ describe("ChatReplyAnnouncer", () => {
 
   afterEach(() => act(() => root.unmount()));
 
-  const render = (text: string, isStreaming: boolean) =>
+  const render = (
+    reply: { id: string; text: string } | undefined,
+    isStreaming: boolean,
+    hasError = false,
+  ) =>
     act(() =>
-      root.render(<ChatReplyAnnouncer text={text} isStreaming={isStreaming} />),
+      root.render(
+        <ChatReplyAnnouncer
+          reply={reply}
+          isStreaming={isStreaming}
+          hasError={hasError}
+        />,
+      ),
     );
   const region = () => host.querySelector("[aria-live=polite]");
 
   it("announces a streamed reply once, on completion", () => {
-    render("", false);
+    render(undefined, false);
     expect(region()?.textContent).toBe("");
 
-    render("مرحبا", true);
-    render("مرحبا **Sara**", true);
+    render(undefined, true);
+    render({ id: "a1", text: "مرحبا" }, true);
+    render({ id: "a1", text: "مرحبا **Sara**" }, true);
     expect(region()?.textContent).toBe("");
 
-    render("مرحبا **Sara**، طلبك جاهز", false);
+    render({ id: "a1", text: "مرحبا **Sara**، طلبك جاهز" }, false);
     expect(region()?.textContent).toBe("مرحبا Sara، طلبك جاهز");
     expect(region()?.getAttribute("aria-atomic")).toBe("true");
   });
 
   it("stays quiet for a restored conversation", () => {
-    render("old reply", false);
+    render({ id: "old", text: "old reply" }, false);
+    expect(region()?.textContent).toBe("");
+  });
+
+  it("re-announces a new reply with the same text", () => {
+    const handoff = "A teammate will reply soon.";
+    render({ id: "old", text: handoff }, false);
+    render({ id: "old", text: handoff }, true);
+    render({ id: "h1", text: handoff }, false);
+    const first = region()?.firstElementChild;
+    expect(first?.textContent).toBe(handoff);
+
+    render({ id: "h1", text: handoff }, true);
+    render({ id: "h2", text: handoff }, false);
+    const second = region()?.firstElementChild;
+    expect(second?.textContent).toBe(handoff);
+    expect(second).not.toBe(first);
+  });
+
+  it("does not read out an old reply when the turn fails", () => {
+    render({ id: "old", text: "old reply" }, false);
+    render({ id: "old", text: "old reply" }, true);
+    render({ id: "old", text: "old reply" }, false, true);
+    expect(region()?.textContent).toBe("");
+  });
+
+  it("does not read out a partial reply when the turn fails", () => {
+    render(undefined, true);
+    render({ id: "a1", text: "half" }, false, true);
     expect(region()?.textContent).toBe("");
   });
 });

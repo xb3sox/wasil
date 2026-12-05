@@ -73,34 +73,53 @@ export function BidiText({ text }: { text: string }) {
  * of every token. The message list itself must not be a live region.
  */
 export function ChatReplyAnnouncer({
-  text,
+  reply,
   isStreaming,
+  hasError = false,
 }: {
-  /** The latest assistant reply. */
-  text: string;
+  /** The latest assistant reply, from {@link lastReply}. */
+  reply: ChatReply | undefined;
   isStreaming: boolean;
+  /** The turn failed: the last reply is an old one, so stay quiet. */
+  hasError?: boolean;
 }) {
   const [wasStreaming, setWasStreaming] = useState(isStreaming);
-  const [announcement, setAnnouncement] = useState("");
+  // Reply that was last when the turn started; only a newer one is announced.
+  const [replyIdAtStart, setReplyIdAtStart] = useState<string | undefined>(
+    reply?.id,
+  );
+  const [announcement, setAnnouncement] = useState<ChatReply | undefined>();
 
   if (wasStreaming !== isStreaming) {
     setWasStreaming(isStreaming);
-    if (!isStreaming) setAnnouncement(toSpokenText(text));
+    if (isStreaming) {
+      setReplyIdAtStart(reply?.id);
+    } else if (!hasError && reply && reply.id !== replyIdAtStart) {
+      setAnnouncement({ id: reply.id, text: toSpokenText(reply.text) });
+    }
   }
 
   return (
     <p className="sr-only" aria-live="polite" aria-atomic="true">
-      {announcement}
+      {/* Keyed by reply id: a new node is announced even when the text repeats. */}
+      {announcement && <span key={announcement.id}>{announcement.text}</span>}
     </p>
   );
 }
 
-/** Text of the last assistant message, for {@link ChatReplyAnnouncer}. */
-export function lastReplyText(messages: UIMessage[]): string {
+export interface ChatReply {
+  id: string;
+  text: string;
+}
+
+/** The last assistant message, for {@link ChatReplyAnnouncer}. */
+export function lastReply(messages: UIMessage[]): ChatReply | undefined {
   const reply = messages.findLast((message) => message.role === "assistant");
-  return (reply?.parts ?? [])
+  if (!reply) return undefined;
+  const text = reply.parts
     .map((part) => (part.type === "text" ? part.text : ""))
     .join("");
+  return { id: reply.id, text };
 }
 
 /** Drops markdown markers a screen reader would read out loud. */

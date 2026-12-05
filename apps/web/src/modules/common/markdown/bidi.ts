@@ -11,8 +11,9 @@ const ISOLATE_PATTERN = new RegExp(
   [
     // URL; trailing punctuation (Latin and Arabic) stays outside.
     String.raw`(?:https?:\/\/|www\.)[^\s<>"']*[^\s<>"'.,;:!?)\]،؛؟]`,
-    // Email.
-    String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`,
+    // Email. Starts at a token boundary and is bounded, so a long run of
+    // word characters is scanned once instead of from every position.
+    String.raw`(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}`,
     // Phone: optional +, then digit groups split by one space, dot, dash or ().
     String.raw`\+?\(?${DIGIT}+\)?(?:[\s.-]?\(?${DIGIT}+\)?)+`,
     // Order or reference ID: `#1042`, `ORD-1042`, `Wasil-42`.
