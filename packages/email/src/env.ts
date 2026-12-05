@@ -12,6 +12,8 @@ export const preset = {
   id: "email",
   server: {
     PRODUCT_NAME: z.string().optional(),
+    // Support address in the email footer; the same value the site footer uses.
+    CONTACT_EMAIL: z.string().optional(),
 
     EMAIL_THEME: z
       .enum(ThemeColor)
