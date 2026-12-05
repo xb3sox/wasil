@@ -24,6 +24,7 @@ import {
   exchangeShopifyCode,
   lookupShopifyOrder,
   normalizeShopDomain,
+  revokeShopifyAccess,
   SHOPIFY_ACCESS_TOKEN_SECRET,
   SHOPIFY_SHOP_DOMAIN_SECRET,
   verifyShopifyCallbackHmac,
@@ -34,6 +35,10 @@ import type { AuditTx } from "../../audit/service";
 import type { ShopifyOAuthState } from "./service";
 
 const CALLBACK_PATH = "/api/integrations/shopify/callback";
+const SHOPIFY_SECRET_NAMES = [
+  SHOPIFY_ACCESS_TOKEN_SECRET,
+  SHOPIFY_SHOP_DOMAIN_SECRET,
+];
 
 const installSchema = z.object({
   shop: z.string().trim().min(1).max(255),
@@ -44,7 +49,7 @@ const orderLookupSchema = z.object({
     .string()
     .trim()
     .regex(/^#?[A-Za-z0-9-]{1,32}$/, "Invalid order number"),
-  email: z.string().trim().email().max(254).optional(),
+  email: z.string().trim().email().max(254),
 });
 
 const callbackQuerySchema = z.object({
@@ -125,6 +130,35 @@ async function upsertSecret(
         keyVersion: sql`${workspaceSecret.keyVersion} + 1`,
       },
     });
+}
+
+async function readShopifyCredentials(
+  workspaceId: string,
+): Promise<{ accessToken: string; shop: string }> {
+  const rows = await db
+    .select()
+    .from(workspaceSecret)
+    .where(
+      and(
+        eq(workspaceSecret.workspaceId, workspaceId),
+        inArray(workspaceSecret.name, SHOPIFY_SECRET_NAMES),
+      ),
+    );
+  const values = new Map(
+    rows.map((row) => [
+      row.name,
+      decryptWorkspaceSecret(row.workspaceId, row.name, row.encryptedValue),
+    ]),
+  );
+  const accessToken = values.get(SHOPIFY_ACCESS_TOKEN_SECRET);
+  const shop = values.get(SHOPIFY_SHOP_DOMAIN_SECRET);
+  if (!accessToken || !shop) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "shopify.not_connected",
+      message: "Shopify is not connected for this workspace",
+    });
+  }
+  return { accessToken, shop };
 }
 
 /** Browser redirect target registered as the Shopify app's redirect URL. */
@@ -216,32 +250,7 @@ export const shopifyRouter = new Hono()
     const workspaceId = c.req.param("id") ?? "";
     const body = c.req.valid("json");
 
-    const rows = await db
-      .select()
-      .from(workspaceSecret)
-      .where(
-        and(
-          eq(workspaceSecret.workspaceId, workspaceId),
-          inArray(workspaceSecret.name, [
-            SHOPIFY_ACCESS_TOKEN_SECRET,
-            SHOPIFY_SHOP_DOMAIN_SECRET,
-          ]),
-        ),
-      );
-    const values = new Map(
-      rows.map((row) => [
-        row.name,
-        decryptWorkspaceSecret(row.workspaceId, row.name, row.encryptedValue),
-      ]),
-    );
-    const accessToken = values.get(SHOPIFY_ACCESS_TOKEN_SECRET);
-    const shop = values.get(SHOPIFY_SHOP_DOMAIN_SECRET);
-    if (!accessToken || !shop) {
-      throw new HttpException(HttpStatusCode.NOT_FOUND, {
-        code: "shopify.not_connected",
-        message: "Shopify is not connected for this workspace",
-      });
-    }
+    const { accessToken, shop } = await readShopifyCredentials(workspaceId);
 
     const order = await lookupShopifyOrder({
       shop,
@@ -256,4 +265,40 @@ export const shopifyRouter = new Hono()
       });
     }
     return c.json({ order });
+  })
+  .delete("/", async (c) => {
+    const workspaceId = c.req.param("id") ?? "";
+    const userId = c.var.user.id;
+    const { accessToken, shop } = await readShopifyCredentials(workspaceId);
+    // Best effort: the local credentials are removed even if Shopify is down;
+    // the owner can still uninstall the app from the Shopify admin.
+    const isRevoked = await revokeShopifyAccess({ shop, accessToken }).catch(
+      () => false,
+    );
+
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(workspaceSecret)
+        .where(
+          and(
+            eq(workspaceSecret.workspaceId, workspaceId),
+            inArray(workspaceSecret.name, SHOPIFY_SECRET_NAMES),
+          ),
+        );
+      await recordAuditEvent(
+        {
+          workspaceId,
+          actorType: "user",
+          actorId: userId,
+          action: "integration.shopify_disconnected",
+          resourceType: "integration",
+          resourceId: shop,
+          ...extractRequestAuditMeta(c),
+          diff: { shop, isRevoked },
+        },
+        tx,
+      );
+    });
+
+    return c.json({ disconnected: true, isRevoked });
   });

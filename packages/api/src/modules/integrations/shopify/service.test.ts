@@ -1,12 +1,16 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
+import { isIntegrationSecretName } from "../../tools/secrets-vault";
 import {
   buildShopifyInstallUrl,
   createShopifyState,
   exchangeShopifyCode,
   lookupShopifyOrder,
   normalizeShopDomain,
+  revokeShopifyAccess,
+  SHOPIFY_ACCESS_TOKEN_SECRET,
+  SHOPIFY_SHOP_DOMAIN_SECRET,
   verifyShopifyCallbackHmac,
   verifyShopifyState,
 } from "./service";
@@ -93,9 +97,7 @@ describe("Shopify OAuth", () => {
     expect(url.origin).toBe(`https://${SHOP}`);
     expect(url.pathname).toBe("/admin/oauth/authorize");
     expect(url.searchParams.get("client_id")).toBe("client-1");
-    expect(url.searchParams.get("scope")).toBe(
-      "read_orders,read_all_orders,read_products",
-    );
+    expect(url.searchParams.get("scope")).toBe("read_orders");
     expect(url.searchParams.get("state")).toBe("abc");
   });
 
@@ -261,7 +263,12 @@ describe("Shopify order lookup", () => {
     const empty = mockShopify(() => ({ status: 200, body: { orders: [] } }));
     await expect(
       lookupShopifyOrder(
-        { shop: SHOP, accessToken: "t", orderNumber: "9999" },
+        {
+          shop: SHOP,
+          accessToken: "t",
+          orderNumber: "9999",
+          email: "buyer@example.com",
+        },
         empty.deps,
       ),
     ).resolves.toBeNull();
@@ -272,9 +279,82 @@ describe("Shopify order lookup", () => {
     }));
     await expect(
       lookupShopifyOrder(
-        { shop: SHOP, accessToken: "t", orderNumber: "1001" },
+        {
+          shop: SHOP,
+          accessToken: "t",
+          orderNumber: "1001",
+          email: "buyer@example.com",
+        },
         failing.deps,
       ),
     ).rejects.toMatchObject({ status: 502 });
+  });
+
+  it("requires an email so callers cannot enumerate other customers' orders", async () => {
+    const { deps, calls } = mockShopify(() => ({
+      status: 200,
+      body: { orders: [ORDER] },
+    }));
+    await expect(
+      lookupShopifyOrder(
+        { shop: SHOP, accessToken: "t", orderNumber: "1001", email: "  " },
+        deps,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("does not match orders without an email", async () => {
+    const { deps } = mockShopify(() => ({
+      status: 200,
+      body: { orders: [{ ...ORDER, email: null }] },
+    }));
+    await expect(
+      lookupShopifyOrder(
+        {
+          shop: SHOP,
+          accessToken: "t",
+          orderNumber: "1001",
+          email: "buyer@example.com",
+        },
+        deps,
+      ),
+    ).resolves.toBeNull();
+  });
+});
+
+describe("Shopify credentials", () => {
+  it("stores credentials under reserved names users cannot create or reference", () => {
+    for (const name of [
+      SHOPIFY_ACCESS_TOKEN_SECRET,
+      SHOPIFY_SHOP_DOMAIN_SECRET,
+    ]) {
+      expect(isIntegrationSecretName(name)).toBe(true);
+      // Same pattern as the secrets router and `secret:NAME` header refs.
+      expect(name).not.toMatch(/^[A-Z][A-Z0-9_]{1,63}$/);
+    }
+    expect(isIntegrationSecretName("SHOPIFY_ACCESS_TOKEN")).toBe(false);
+  });
+
+  it("revokes the access token at the shop on disconnect", async () => {
+    const { deps, calls } = mockShopify(() => ({ status: 200, body: {} }));
+    await expect(
+      revokeShopifyAccess({ shop: SHOP, accessToken: "shpat_x" }, deps),
+    ).resolves.toBe(true);
+    expect(calls[0]?.method).toBe("DELETE");
+    expect(calls[0]?.url.origin).toBe(`https://${SHOP}`);
+    expect(calls[0]?.url.pathname).toBe("/admin/api_permissions/current.json");
+    expect(calls[0]?.headers["x-shopify-access-token"]).toBe("shpat_x");
+  });
+
+  it("treats an already revoked token as revoked and reports other failures", async () => {
+    const gone = mockShopify(() => ({ status: 401, body: {} }));
+    await expect(
+      revokeShopifyAccess({ shop: SHOP, accessToken: "t" }, gone.deps),
+    ).resolves.toBe(true);
+    const down = mockShopify(() => ({ status: 503, body: {} }));
+    await expect(
+      revokeShopifyAccess({ shop: SHOP, accessToken: "t" }, down.deps),
+    ).resolves.toBe(false);
   });
 });

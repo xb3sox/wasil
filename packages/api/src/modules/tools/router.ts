@@ -37,7 +37,10 @@ import {
   toMcpToolRegistration,
 } from "./mcp-registry";
 import { toolParameterSchemaZod } from "./schema-builder";
-import { encryptWorkspaceSecret } from "./secrets-vault";
+import {
+  encryptWorkspaceSecret,
+  isIntegrationSecretName,
+} from "./secrets-vault";
 
 import type {
   AgentToolConfig,
@@ -240,6 +243,16 @@ async function assertWorkspaceSecretsExist(
   }
 }
 
+function assertUserManagedSecret(name: string): void {
+  if (isIntegrationSecretName(name)) {
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "secrets.integration_managed",
+      message:
+        "This secret is managed by an integration; disconnect the integration instead",
+    });
+  }
+}
+
 export const secretsRouter = new Hono()
   .use(enforceAuth)
   .get(
@@ -372,6 +385,7 @@ export const secretsRouter = new Hono()
           message: "Workspace secret not found",
         });
       }
+      assertUserManagedSecret(existing.name);
 
       const nextVersion = existing.keyVersion + 1;
       const encryptedValue = encryptWorkspaceSecret(
@@ -432,6 +446,20 @@ export const secretsRouter = new Hono()
       const workspaceId = c.req.param("id") ?? "";
       const secretId = c.req.param("secretId") ?? "";
       const userId = c.var.user.id;
+
+      const [target] = await db
+        .select({ name: workspaceSecret.name })
+        .from(workspaceSecret)
+        .where(
+          and(
+            eq(workspaceSecret.id, secretId),
+            eq(workspaceSecret.workspaceId, workspaceId),
+          ),
+        )
+        .limit(1);
+      if (target) {
+        assertUserManagedSecret(target.name);
+      }
 
       const deleted = await db.transaction(async (tx) => {
         const [removed] = await tx
