@@ -1167,6 +1167,13 @@ importers:
       oxfmt:
         specifier: 0.64.0
         version: 0.64.0
+    devDependencies:
+      '@workspace/tsconfig':
+        specifier: workspace:*
+        version: link:../typescript
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   tooling/oxlint:
     dependencies:
@@ -1188,6 +1195,13 @@ importers:
       oxlint-tsgolint:
         specifier: 0.22.1
         version: 0.22.1
+    devDependencies:
+      '@workspace/tsconfig':
+        specifier: workspace:*
+        version: link:../typescript
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   tooling/scripts: {}
 
