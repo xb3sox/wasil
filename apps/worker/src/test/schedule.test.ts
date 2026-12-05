@@ -5,7 +5,7 @@ import {
   nextSyncAt,
   SYNC_INTERVAL_MS,
 } from "@workspace/api/knowledge-schedule";
-import { eq, inArray } from "@workspace/db";
+import { eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   dataSource,
@@ -202,6 +202,31 @@ describe("scheduled source re-sync", () => {
       ),
     );
     expect(results.reduce((sum, r) => sum + r.enqueued, 0)).toBe(1);
+    expect(await jobsFor([id])).toHaveLength(1);
+    await db.delete(dataSource).where(eq(dataSource.id, id));
+  });
+
+  it("does not queue a second run when one is queued after the scan", async () => {
+    // Another replica or a manual re-sync commits a run between this tick's
+    // scan and its row lock: the stale scan must not queue a duplicate.
+    const id = await seedSource();
+    const result = await enqueueDueSourceResyncs({
+      workspaceId: ORG_ID,
+      isWorkspaceAllowed: async () => {
+        await db.transaction(async (other) => {
+          await other.execute(sql`set local lock_timeout = '2s'`);
+          await other.insert(ingestionJob).values({
+            workspaceId: ORG_ID,
+            sourceId: id,
+            idempotencyKey: `${id}:other`,
+            status: "queued",
+            attempts: 0,
+          });
+        });
+        return true;
+      },
+    });
+    expect(result.enqueued).toBe(0);
     expect(await jobsFor([id])).toHaveLength(1);
     await db.delete(dataSource).where(eq(dataSource.id, id));
   });

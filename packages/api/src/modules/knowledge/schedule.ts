@@ -91,8 +91,8 @@ export interface SourceScheduleResult {
 
 /**
  * Spend cap (only while embeddings are billed, as on a manual re-sync) and
- * plan entitlements: a workspace above its plan's storage (e.g. after a
- * downgrade) gets no automatic runs.
+ * plan entitlements: a workspace at or above its plan's storage (e.g. after a
+ * downgrade) gets no automatic runs, as a manual crawl is refused there too.
  */
 export async function isWorkspaceAllowedToResync(
   workspaceId: string,
@@ -105,134 +105,171 @@ export async function isWorkspaceAllowedToResync(
     resolveWorkspaceEntitlements(workspaceId),
     getWorkspaceQuotaUsage(workspaceId),
   ]);
-  return usage.storageBytesUsed <= limits.maxStorageBytes;
+  return usage.storageBytesUsed < limits.maxStorageBytes;
 }
 
-/**
- * One scheduler tick: queues an ingestion job for each due website source.
- * Rows are locked with SKIP LOCKED, and a source with a queued or running job
- * is never due, so replicas ticking together queue each source once.
- * Refused workspaces are left out of the next page, so their due sources
- * cannot fill every batch and starve allowed workspaces.
- */
-export async function enqueueDueSourceResyncs(
-  options: SourceScheduleOptions = {},
-): Promise<SourceScheduleResult> {
-  const now = options.now ?? new Date();
-  const isAllowed = options.isWorkspaceAllowed ?? isWorkspaceAllowedToResync;
+const SCHEDULED_SYNCS: ScheduledSync[] = ["hourly", "daily", "weekly"];
+
+function dueSourceCondition(now: Date) {
   const nowSql = sql`${now.toISOString()}::timestamp`;
   const lastAttemptSql = sql`(select max(${ingestionJob.createdAt}) from ${ingestionJob} where ${ingestionJob.sourceId} = ${dataSource.id})`;
   const intervalSql = sql`(case ${dataSource.syncSchedule}
     when 'hourly' then ${SYNC_INTERVAL_MS.hourly / 1000}
     when 'daily' then ${SYNC_INTERVAL_MS.daily / 1000}
     else ${SYNC_INTERVAL_MS.weekly / 1000} end)::float8`;
-
-  const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
-
-  return db.transaction(async (tx) => {
-    const allowed = new Map<string, boolean>();
-    const denied: string[] = [];
-    let enqueued = 0;
-    let skipped = 0;
-
-    // Each page either queues a source or refuses a new workspace (queued
-    // sources drop out through the active-job check), so this ends.
-    while (enqueued < batchSize) {
-      const due = await tx
-        .select({
-          id: dataSource.id,
-          workspaceId: dataSource.workspaceId,
-          status: dataSource.status,
-          contentHash: dataSource.contentHash,
-        })
-        .from(dataSource)
+  return and(
+    inArray(dataSource.syncSchedule, SCHEDULED_SYNCS),
+    inArray(dataSource.status, ["ready", "failed"]),
+    eq(dataSource.type, "url"),
+    isNull(dataSource.storagePath),
+    sql`${dataSource.metadata}->>'seedUrl' is not null`,
+    notExists(
+      db
+        .select({ id: ingestionJob.id })
+        .from(ingestionJob)
         .where(
           and(
-            inArray(dataSource.syncSchedule, ["hourly", "daily", "weekly"]),
-            inArray(dataSource.status, ["ready", "failed"]),
-            eq(dataSource.type, "url"),
-            isNull(dataSource.storagePath),
-            sql`${dataSource.metadata}->>'seedUrl' is not null`,
-            options.workspaceId
-              ? eq(dataSource.workspaceId, options.workspaceId)
-              : undefined,
-            denied.length > 0
-              ? notInArray(dataSource.workspaceId, denied)
-              : undefined,
-            notExists(
-              tx
-                .select({ id: ingestionJob.id })
-                .from(ingestionJob)
-                .where(
-                  and(
-                    eq(ingestionJob.sourceId, dataSource.id),
-                    inArray(ingestionJob.status, ["queued", "processing"]),
-                  ),
-                ),
-            ),
-            sql`greatest(${dataSource.createdAt}, ${dataSource.lastSyncedAt}, ${lastAttemptSql}) + make_interval(secs => ${intervalSql}) <= ${nowSql}`,
+            eq(ingestionJob.sourceId, dataSource.id),
+            inArray(ingestionJob.status, ["queued", "processing"]),
           ),
-        )
-        .orderBy(dataSource.id)
-        .limit(batchSize - enqueued)
-        .for("update", { of: dataSource, skipLocked: true });
-      if (due.length === 0) break;
+        ),
+    ),
+    sql`greatest(${dataSource.createdAt}, ${dataSource.lastSyncedAt}, ${lastAttemptSql}) + make_interval(secs => ${intervalSql}) <= ${nowSql}`,
+  );
+}
 
-      for (const source of due) {
-        let isAllowedNow = allowed.get(source.workspaceId);
-        if (isAllowedNow === undefined) {
-          try {
-            isAllowedNow = await isAllowed(source.workspaceId);
-          } catch (error) {
-            logger.error(
-              { errorName: error instanceof Error ? error.name : "Error" },
-              "Scheduled re-sync check failed",
-            );
-            isAllowedNow = false;
-          }
-          allowed.set(source.workspaceId, isAllowedNow);
-          if (!isAllowedNow) denied.push(source.workspaceId);
-        }
-        if (!isAllowedNow) {
-          skipped += 1;
-          continue;
-        }
+/**
+ * Queues one due source in its own short transaction. The row lock is taken
+ * with SKIP LOCKED, then the active-job check runs again as a new statement:
+ * under READ COMMITTED it sees a run another replica or a manual re-sync
+ * committed after this tick's scan, which the locking query's snapshot cannot.
+ */
+async function queueDueSource(sourceId: string, now: Date): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [source] = await tx
+      .select({
+        id: dataSource.id,
+        workspaceId: dataSource.workspaceId,
+        status: dataSource.status,
+        contentHash: dataSource.contentHash,
+      })
+      .from(dataSource)
+      .where(and(eq(dataSource.id, sourceId), dueSourceCondition(now)))
+      .for("update", { of: dataSource, skipLocked: true });
+    if (!source) return false;
 
-        const [job] = await tx
-          .insert(ingestionJob)
-          .values({
-            workspaceId: source.workspaceId,
-            sourceId: source.id,
-            idempotencyKey: `${source.id}:${source.contentHash}`,
-            status: "queued",
-            attempts: 0,
-          })
-          .returning({ id: ingestionJob.id });
-        if (!job) throw new Error("Ingestion job was not created");
+    const [activeJob] = await tx
+      .select({ id: ingestionJob.id })
+      .from(ingestionJob)
+      .where(
+        and(
+          eq(ingestionJob.sourceId, source.id),
+          inArray(ingestionJob.status, ["queued", "processing"]),
+        ),
+      )
+      .limit(1);
+    if (activeJob) return false;
 
-        // A ready source keeps serving its chunks until the new run replaces them.
-        if (source.status !== "ready") {
-          await tx
-            .update(dataSource)
-            .set({ status: "pending" })
-            .where(eq(dataSource.id, source.id));
-        }
+    const [job] = await tx
+      .insert(ingestionJob)
+      .values({
+        workspaceId: source.workspaceId,
+        sourceId: source.id,
+        idempotencyKey: `${source.id}:${source.contentHash}`,
+        status: "queued",
+        attempts: 0,
+      })
+      .returning({ id: ingestionJob.id });
+    if (!job) throw new Error("Ingestion job was not created");
 
-        await recordAuditEvent(
-          {
-            workspaceId: source.workspaceId,
-            actorType: "system",
-            action: "knowledge.job_enqueued",
-            resourceType: "data_source",
-            resourceId: source.id,
-            diff: { jobId: job.id, trigger: "schedule" },
-          },
-          tx,
-        );
-        enqueued += 1;
-      }
+    // A ready source keeps serving its chunks until the new run replaces them.
+    if (source.status !== "ready") {
+      await tx
+        .update(dataSource)
+        .set({ status: "pending" })
+        .where(eq(dataSource.id, source.id));
     }
 
-    return { enqueued, skipped };
+    await recordAuditEvent(
+      {
+        workspaceId: source.workspaceId,
+        actorType: "system",
+        action: "knowledge.job_enqueued",
+        resourceType: "data_source",
+        resourceId: source.id,
+        diff: { jobId: job.id, trigger: "schedule" },
+      },
+      tx,
+    );
+    return true;
   });
+}
+
+/**
+ * One scheduler tick: queues an ingestion job for each due website source.
+ * Due sources are read without locks; each is then queued in its own short
+ * transaction (see queueDueSource), so replicas and manual re-syncs queue a
+ * source once and user actions never wait on a whole tick. Workspace checks
+ * run outside any row lock. Refused workspaces are left out of the next page,
+ * so their due sources cannot fill every batch and starve allowed workspaces.
+ */
+export async function enqueueDueSourceResyncs(
+  options: SourceScheduleOptions = {},
+): Promise<SourceScheduleResult> {
+  const now = options.now ?? new Date();
+  const isAllowed = options.isWorkspaceAllowed ?? isWorkspaceAllowedToResync;
+  const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
+
+  const allowed = new Map<string, boolean>();
+  const denied: string[] = [];
+  const seen: string[] = [];
+  let enqueued = 0;
+  let skipped = 0;
+
+  // Each page holds only sources not seen yet in this tick, so this ends.
+  while (enqueued < batchSize) {
+    const due = await db
+      .select({ id: dataSource.id, workspaceId: dataSource.workspaceId })
+      .from(dataSource)
+      .where(
+        and(
+          dueSourceCondition(now),
+          options.workspaceId
+            ? eq(dataSource.workspaceId, options.workspaceId)
+            : undefined,
+          denied.length > 0
+            ? notInArray(dataSource.workspaceId, denied)
+            : undefined,
+          seen.length > 0 ? notInArray(dataSource.id, seen) : undefined,
+        ),
+      )
+      .orderBy(dataSource.id)
+      .limit(batchSize - enqueued);
+    if (due.length === 0) break;
+
+    for (const source of due) {
+      seen.push(source.id);
+      let isAllowedNow = allowed.get(source.workspaceId);
+      if (isAllowedNow === undefined) {
+        try {
+          isAllowedNow = await isAllowed(source.workspaceId);
+        } catch (error) {
+          logger.error(
+            { errorName: error instanceof Error ? error.name : "Error" },
+            "Scheduled re-sync check failed",
+          );
+          isAllowedNow = false;
+        }
+        allowed.set(source.workspaceId, isAllowedNow);
+        if (!isAllowedNow) denied.push(source.workspaceId);
+      }
+      if (!isAllowedNow) {
+        skipped += 1;
+        continue;
+      }
+      if (await queueDueSource(source.id, now)) enqueued += 1;
+    }
+  }
+
+  return { enqueued, skipped };
 }
