@@ -3,15 +3,22 @@ import { cn } from "@workspace/ui";
 
 import { Icons } from "#components/icons";
 
-function Spinner({ className, ...props }: React.ComponentProps<"svg">) {
+interface SpinnerProps extends React.ComponentProps<"svg"> {
+  /** Screen-reader text; defaults to the localized "Loading". */
+  readonly label?: string;
+}
+
+function Spinner({ className, label, ...props }: SpinnerProps) {
   const { t } = useTranslation("common");
   return (
-    <Icons.Loader2
-      role="status"
-      aria-label={t("loading")}
-      className={cn("size-4 animate-spin", className)}
-      {...props}
-    />
+    <span role="status" className="inline-flex shrink-0">
+      <Icons.Loader2
+        aria-hidden
+        className={cn("size-4 animate-spin", className)}
+        {...props}
+      />
+      <span className="sr-only">{label ?? t("loading")}</span>
+    </span>
   );
 }
 
