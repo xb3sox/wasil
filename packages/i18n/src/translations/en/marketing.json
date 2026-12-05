@@ -200,13 +200,15 @@
       },
       "whatsapp": {
         "title": "WhatsApp",
-        "body": "WhatsApp hasn't launched yet. Today the agent runs on your website."
+        "body": "WhatsApp hasn't launched yet. Today the agent runs on your website.",
+        "bodyLive": "Connect your WhatsApp Business number and the agent answers there from the same sources as your website."
       }
     },
     "pricing": {
       "eyebrow": "Pricing",
       "title": "Plans and prices aren't final yet",
       "body": "You can create an account and start free within the free plan's limits, with no card. Paid plans and their prices are still being decided.",
+      "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard.",
       "cta": "Ask us about plans"
     },
     "faq": {
@@ -240,7 +242,8 @@
         },
         "whatsapp": {
           "q": "Does it work on WhatsApp?",
-          "a": "Not yet. WhatsApp hasn't launched; today the agent runs on your website."
+          "a": "Not yet. WhatsApp hasn't launched; today the agent runs on your website.",
+          "aLive": "Yes. Connect your WhatsApp Business number and the agent answers there from the same sources as your website."
         },
         "handoff": {
           "q": "Can my team reply themselves?",
@@ -378,6 +381,7 @@
         }
       },
       "note": "We don't show compliance badges we haven't earned. Questions about your data or the Saudi PDPL? Contact us, or",
+      "noteLive": "A legal review has checked how Wasil handles personal data against the Saudi PDPL. Questions about your data? Contact us, or",
       "link": "read the privacy policy"
     }
   }

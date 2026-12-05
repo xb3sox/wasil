@@ -1,6 +1,7 @@
 import { buttonVariants } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 
+import { claimKey, claims } from "~/config/claims";
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
@@ -31,7 +32,7 @@ export const PricingNote = async () => {
             tone={false}
           />
           <p className="text-muted-foreground text-pretty">
-            {t("landing.pricing.body")}
+            {t(claimKey("landing.pricing.body", claims.paymentsLive))}
           </p>
         </div>
         <TurboLink

@@ -1,0 +1,100 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { CLAIM_KEYS, CLAIM_PATTERNS, claimKey, claims } from "./claims";
+
+import type { ClaimFlag, Claims } from "./claims";
+
+interface Tree {
+  [key: string]: string | Tree;
+}
+
+const FLAGS = Object.keys(claims) as ClaimFlag[];
+
+const read = (locale: string) =>
+  JSON.parse(
+    readFileSync(
+      new URL(
+        `../../../../packages/i18n/src/translations/${locale}/marketing.json`,
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as Tree;
+
+const flatten = (tree: Tree, prefix = ""): [string, string][] =>
+  Object.entries(tree).flatMap(([key, value]) =>
+    typeof value === "string"
+      ? [[`${prefix}${key}`, value] as [string, string]]
+      : flatten(value, `${prefix}${key}.`),
+  );
+
+/**
+ * The marketing strings that can render under the given claims: every
+ * string, except a claim's `Live` variants while that claim is off.
+ */
+const renderable = (locale: string, state: Claims) => {
+  const hidden = new Set(
+    FLAGS.filter((flag) => !state[flag]).flatMap((flag) =>
+      CLAIM_KEYS[flag].map((key) => claimKey(key, true)),
+    ),
+  );
+  return flatten(read(locale)).filter(([key]) => !hidden.has(key));
+};
+
+const allOn = Object.fromEntries(FLAGS.map((flag) => [flag, true])) as Record<
+  ClaimFlag,
+  boolean
+>;
+
+describe("claims registry", () => {
+  it("ships with every claim off until it is verified", () => {
+    expect(claims).toEqual({
+      whatsappLive: false,
+      paymentsLive: false,
+      zatcaLive: false,
+      pdplReviewed: false,
+      hasCustomerProof: false,
+    });
+  });
+
+  it("picks the Live variant only when the claim holds", () => {
+    expect(claimKey("landing.pricing.body", false)).toBe(
+      "landing.pricing.body",
+    );
+    expect(claimKey("landing.pricing.body", true)).toBe(
+      "landing.pricing.bodyLive",
+    );
+  });
+
+  describe.each(["ar", "en"])("%s marketing copy", (locale) => {
+    const strings = new Map(flatten(read(locale)));
+
+    it("has both variants for every claim-backed key", () => {
+      const missing = FLAGS.flatMap((flag) =>
+        CLAIM_KEYS[flag].flatMap((key) => [key, claimKey(key, true)]),
+      ).filter((key) => !strings.has(key));
+      expect(missing).toEqual([]);
+    });
+
+    it.each(FLAGS)("renders no %s wording while that claim is off", (flag) => {
+      // Every other claim on, so only this flag hides its wording.
+      const state = { ...allOn, [flag]: false };
+      const offenders = renderable(locale, state)
+        .filter(([, text]) => CLAIM_PATTERNS[flag].test(text))
+        .map(([key]) => key);
+      expect(offenders).toEqual([]);
+    });
+
+    it.each(FLAGS.filter((flag) => CLAIM_KEYS[flag].length > 0))(
+      "states the %s claim once it is on",
+      (flag) => {
+        for (const key of CLAIM_KEYS[flag]) {
+          expect(strings.get(claimKey(key, true))).toMatch(
+            CLAIM_PATTERNS[flag],
+          );
+        }
+      },
+    );
+  });
+});

@@ -1,5 +1,6 @@
 import { buttonVariants } from "@workspace/ui-web/button";
 
+import { claimKey, claims } from "~/config/claims";
 import { getSession } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
@@ -12,7 +13,7 @@ import { CtaButton } from "~/modules/marketing/layout/cta-button";
  */
 export const generateMetadata = getMetadata({
   title: "marketing:landing.pricing.title",
-  description: "marketing:landing.pricing.body",
+  description: `marketing:${claimKey("landing.pricing.body", claims.paymentsLive)}`,
   robots: "noindex-follow",
 });
 
@@ -37,7 +38,7 @@ const PricingPage = async () => {
             {t("landing.pricing.title")}
           </h1>
           <p className="text-muted-foreground text-lg text-pretty">
-            {t("landing.pricing.body")}
+            {t(claimKey("landing.pricing.body", claims.paymentsLive))}
           </p>
           <CtaButton
             initialSession={session}
