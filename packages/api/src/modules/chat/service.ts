@@ -994,6 +994,19 @@ export async function executeGroundedChatTurn(input: {
         existingConv.id,
         recorded.messageId,
       );
+      // A retried turn: the files already linked to that stored message.
+      if (uniqueAttachmentIds.length === 0) {
+        matchedAttachments = await db
+          .select()
+          .from(messageAttachment)
+          .where(
+            and(
+              eq(messageAttachment.workspaceId, input.workspaceId),
+              eq(messageAttachment.conversationId, existingConv.id),
+              eq(messageAttachment.messageId, recorded.messageId),
+            ),
+          );
+      }
     }
 
     if (uniqueAttachmentIds.length > 0) {
@@ -1161,7 +1174,7 @@ export async function executeGroundedChatTurn(input: {
   const savedVisitorMsg = { id: ingest.messageId };
   input.onVisitorMessageStored?.(ingest.messageId);
 
-  if (matchedAttachments.length > 0) {
+  if (uniqueAttachmentIds.length > 0) {
     const linked = await db
       .update(messageAttachment)
       .set({ messageId: savedVisitorMsg.id })
@@ -1865,6 +1878,124 @@ async function captureHandoffLead(
     channel: conv.channel,
     lead: name ? { email, name } : { email },
     capture: { by: "handoff" },
+  });
+}
+
+/**
+ * Retry of a public turn whose visitor message is already stored (the stream
+ * broke before an answer): answers that message by id, never storing it
+ * again. A reply already stored for it (`metadata.replyTo`) is returned as is.
+ */
+export async function executeVisitorMessageRetry(
+  input: Omit<
+    Parameters<typeof executeGroundedChatTurn>[0],
+    "messages" | "attachmentIds" | "recordedVisitorMessage" | "conversationId"
+  > & { conversationId: string; retryOfMessageId: string },
+): Promise<Response> {
+  const { retryOfMessageId, ...turn } = input;
+  const [conv] = await db
+    .select({
+      id: conversation.id,
+      status: conversation.status,
+      handlingMode: conversation.handlingMode,
+      channel: conversation.channel,
+      visitorId: conversation.visitorId,
+    })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.id, input.conversationId),
+        eq(conversation.workspaceId, input.workspaceId),
+        eq(conversation.agentId, input.foundAgent.id),
+      ),
+    )
+    .limit(1);
+  if (!conv) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Conversation not found",
+    });
+  }
+  if (input.requireVisitorToken) {
+    const verified = verifyVisitorToken(
+      input.foundAgent.id,
+      conv.id,
+      input.visitorToken,
+    );
+    if (
+      conv.channel === "playground" ||
+      !verified ||
+      verified !== conv.visitorId
+    ) {
+      throw new HttpException(HttpStatusCode.UNAUTHORIZED, {
+        code: "widget.invalid_visitor_token",
+        message: "Invalid or missing visitor session token",
+      });
+    }
+  }
+
+  const [stored] = await db
+    .select({ id: message.id, content: message.content })
+    .from(message)
+    .where(
+      and(
+        eq(message.id, retryOfMessageId),
+        eq(message.conversationId, conv.id),
+        eq(message.senderType, "visitor"),
+      ),
+    )
+    .limit(1);
+  if (!stored) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "chat.retry_message_not_found",
+      message: "The message to retry was not found in this conversation",
+    });
+  }
+  input.onVisitorMessageStored?.(stored.id);
+  const visitorToken = createVisitorToken(
+    input.foundAgent.id,
+    conv.id,
+    conv.visitorId,
+  );
+
+  // Idempotent: a reply already stored for this message is the answer.
+  const [answered] = await db
+    .select({ content: message.content })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conv.id),
+        inArray(message.senderType, ["agent", "human"]),
+        sql`${message.metadata}->>'replyTo' = ${stored.id}`,
+      ),
+    )
+    .orderBy(asc(message.createdAt), asc(message.id))
+    .limit(1);
+  if (answered) {
+    const res = createStaticStreamResponse(answered.content);
+    res.headers.set("X-Conversation-Id", conv.id);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    return res;
+  }
+
+  // A person owns the conversation now: nothing to answer or forward again.
+  if (!aiMayAnswer(conv)) {
+    return createHumanHandledResponse({
+      conversationId: conv.id,
+      visitorToken,
+      locale: input.locale,
+    });
+  }
+
+  return executeGroundedChatTurn({
+    ...turn,
+    conversationId: conv.id,
+    recordedVisitorMessage: {
+      messageId: stored.id,
+      status: conv.status,
+      aiAnswers: true,
+    },
+    messages: [{ role: "user", content: stored.content }],
   });
 }
 
