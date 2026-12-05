@@ -31,6 +31,7 @@ import { timeZoneLabel } from "~/modules/common/records/format";
 import { organization } from "~/modules/organization/lib/api";
 
 import { useActiveOrganization } from "../hooks/use-active-organization";
+import { refreshAfterTimeZoneChange } from "./time-zone-refresh";
 
 /** Workspace time zone (issue #213): the fallback for appointment times. */
 export const EditTimeZone = ({
@@ -59,7 +60,7 @@ export const EditTimeZone = ({
   const update = useMutation({
     ...organization.mutations.updateTimeZone,
     onSuccess: async () => {
-      await queryClient.invalidateQueries(query);
+      await refreshAfterTimeZoneChange(queryClient, organizationId);
       setSelected(null);
       toast.add({ title: t("timeZone.edit.success"), type: "success" });
     },
