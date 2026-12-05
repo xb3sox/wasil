@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createLatestGate,
+  createRetryTarget,
   createWriteClock,
   handlingOf,
   isAgentAllowedInFrame,
@@ -96,5 +97,26 @@ describe("isAgentAllowedInFrame", () => {
 
   it("shows any agent when only the app may frame the page", () => {
     expect(isAgentAllowedInFrame(undefined, "agent-2")).toBe(true);
+  });
+});
+
+describe("retry of a stored turn (#180)", () => {
+  it("retries the last stored turn by id on regenerate", () => {
+    const target = createRetryTarget();
+    expect(target.forRequest("submit-message", "c_1")).toBeUndefined();
+    target.record("c_1", "m_1");
+    expect(target.forRequest("regenerate-message", "c_1")).toBe("m_1");
+    // Every Retry of the same turn answers the same stored message.
+    expect(target.forRequest("regenerate-message", "c_1")).toBe("m_1");
+  });
+
+  it("forgets it on a new turn or in another conversation", () => {
+    const target = createRetryTarget();
+    target.record("c_1", "m_1");
+    expect(target.forRequest("regenerate-message", "c_2")).toBeUndefined();
+    expect(target.forRequest("regenerate-message", null)).toBeUndefined();
+    expect(target.forRequest("submit-message", "c_1")).toBeUndefined();
+    // The new turn was never stored (refused or failed before storing).
+    expect(target.forRequest("regenerate-message", "c_1")).toBeUndefined();
   });
 });
