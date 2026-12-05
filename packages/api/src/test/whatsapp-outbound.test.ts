@@ -29,6 +29,10 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
+import {
+  checkWorkspaceChatQuota,
+  QUOTA_EXCEEDED_NOTICE,
+} from "../modules/billing/entitlements";
 import { transitionConversation } from "../modules/escalation/handoff";
 import {
   classifyGraphError,
@@ -115,6 +119,29 @@ vi.mock("../modules/retrieval/retrieval-service", async (importOriginal) => {
       maxDenseScore: 0.99,
       retrievalMs: 1,
     }),
+  };
+});
+
+/** Workspaces whose monthly message quota reads as used up. */
+const exhaustedWorkspaces = new Set<string>();
+
+vi.mock("../modules/billing/entitlements", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../modules/billing/entitlements")>();
+  return {
+    ...actual,
+    checkWorkspaceChatQuota: async (
+      workspaceId: string,
+      overrideMonthlyLimit?: number,
+    ) => {
+      const quota = await actual.checkWorkspaceChatQuota(
+        workspaceId,
+        overrideMonthlyLimit,
+      );
+      return exhaustedWorkspaces.has(workspaceId)
+        ? { ...quota, allowed: false }
+        : quota;
+    },
   };
 });
 
@@ -573,6 +600,91 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect(row.deliveryStatus).toBe("sent");
       expect(row.providerMessageId).toBe(sim.sent[0]!.providerMessageId);
       expect((await jobRow(job!.id)).status).toBe("done");
+    });
+
+    it("a workspace over its monthly quota sends the cap notice on WhatsApp, not an AI reply", async () => {
+      const from = phone();
+      const inbound = (body: string) =>
+        JSON.stringify({
+          object: "whatsapp_business_account",
+          entry: [
+            {
+              id: "waba",
+              changes: [
+                {
+                  field: "messages",
+                  value: {
+                    messaging_product: "whatsapp",
+                    metadata: { phone_number_id: connA.phoneNumberId },
+                    messages: [
+                      {
+                        from: from.slice(1),
+                        id: `wamid.in.${RUN_ID}.${nextSeq()}`,
+                        timestamp: String(Math.floor(Date.now() / 1000)),
+                        type: "text",
+                        text: { body },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        });
+      const usedBefore = (await checkWorkspaceChatQuota(orgA)).used;
+      exhaustedWorkspaces.add(orgA);
+      try {
+        expect(
+          (await postSigned(inbound("Are you open?"), SECRET_A)).status,
+        ).toBe(200);
+        expect((await postSigned(inbound("Hello?"), SECRET_A)).status).toBe(
+          200,
+        );
+      } finally {
+        exhaustedWorkspaces.delete(orgA);
+      }
+
+      const replies = await db
+        .select({
+          id: message.id,
+          content: message.content,
+          metadata: message.metadata,
+        })
+        .from(message)
+        .innerJoin(conversation, eq(conversation.id, message.conversationId))
+        .innerJoin(contact, eq(contact.id, conversation.contactId))
+        .where(
+          and(
+            eq(contact.workspaceId, orgA),
+            eq(contact.phone, from),
+            eq(message.senderType, "agent"),
+          ),
+        );
+      expect(replies).toHaveLength(2);
+      for (const reply of replies) {
+        expect(reply.content).toBe(QUOTA_EXCEEDED_NOTICE);
+        expect(reply.metadata).toMatchObject({ quotaExceeded: true });
+      }
+
+      // Cap notices are not AI replies: they must not eat into the quota,
+      // so a higher limit (e.g. after an upgrade) still allows a reply.
+      const after = await checkWorkspaceChatQuota(orgA);
+      expect(after.used).toBe(usedBefore);
+      const upgraded = await checkWorkspaceChatQuota(orgA, usedBefore + 1);
+      expect(upgraded.allowed).toBe(true);
+
+      const job = await jobForMessage(replies[0]!.id);
+      expect(job).toMatchObject({ status: "queued", workspaceId: orgA });
+      const sim = createSimulatorProvider();
+      const outcome = await processNextWhatsAppSendJob(using(sim), {
+        workspaceId: orgA,
+        jobId: job!.id,
+      });
+      expect(outcome).toMatchObject({ result: "sent" });
+      expect(sim.sent[0]).toMatchObject({
+        to: from,
+        text: QUOTA_EXCEEDED_NOTICE,
+      });
     });
 
     it("a staff reply on a WhatsApp conversation is queued in the same transaction", async () => {
