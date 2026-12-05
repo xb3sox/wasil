@@ -15,7 +15,11 @@ import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
-import { isEmbeddingLive, resolveSourceEmbeddingModel } from "../ai/provider";
+import {
+  expectedSourceEmbeddingModel,
+  isEmbeddingLive,
+  resolveSourceEmbeddingModel,
+} from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import { workspaceStorageBytes } from "../billing/storage-usage";
 import {
@@ -573,10 +577,9 @@ export async function processSourceIngestion(
       signal: input.signal,
     });
 
+    // Reuse only vectors from the configured embedding space (provenance).
     const expectedModel = !deps.embedder
-      ? isEmbeddingLive()
-        ? resolveSourceEmbeddingModel(source.embeddingModel)
-        : "deterministic-test-1536"
+      ? expectedSourceEmbeddingModel(source.embeddingModel)
       : source.embeddingModel;
 
     if (

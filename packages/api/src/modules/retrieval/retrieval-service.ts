@@ -1,9 +1,16 @@
 import { and, desc, eq } from "@workspace/db";
 import { aiCostEvent, dataSource } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
+import { HttpException } from "@workspace/shared/utils";
 
-import { isEmbeddingLive, resolveSourceEmbeddingModel } from "../ai/provider";
+import {
+  aiConfig,
+  isEmbeddingLive,
+  isSourceEmbeddingCompatible,
+  resolveSourceEmbeddingModel,
+} from "../ai/provider";
 import {
   calculateEmbeddingCostUsd,
   isMeteredEmbedding,
@@ -12,6 +19,7 @@ import { assertWorkspaceId, rerankInputSchema } from "../core/contracts";
 import { createDefaultEmbeddingProvider } from "../knowledge/embeddings";
 import { createPgVectorStore } from "../knowledge/vector-store";
 
+import type { AiConfig } from "../ai/provider";
 import type {
   IEmbeddingProvider,
   IReranker,
@@ -23,6 +31,29 @@ import type {
 
 export const DEFAULT_RETRIEVAL_LIMIT = 5;
 export const DEFAULT_CALIBRATED_THRESHOLD = 0.25;
+
+/**
+ * Refuses a query when any ready source holds vectors from an embedding
+ * space the configured provider does not serve (offline vs live, or another
+ * model): they would be compared with the query vector and rank wrong.
+ */
+export function assertSourcesQueryable(
+  sourceModels: ReadonlyArray<string | null | undefined>,
+  config: AiConfig = aiConfig,
+): void {
+  const foreign = [
+    ...new Set(
+      sourceModels.filter(
+        (model) => !isSourceEmbeddingCompatible(model, config),
+      ),
+    ),
+  ];
+  if (foreign.length === 0) return;
+  throw new HttpException(HttpStatusCode.CONFLICT, {
+    code: "knowledge.embedding_provenance_mismatch",
+    message: `Knowledge was embedded with ${foreign.join(", ")}, which the configured embedding provider does not serve; re-index or migrate the agent's sources`,
+  });
+}
 
 export function createPassThroughReranker(): IReranker {
   return {
@@ -77,10 +108,11 @@ export async function retrieveWorkspaceChunks(
   let resolvedModel = input.model;
   let resolvedDimensions = input.dimensions;
   if ((!resolvedModel || resolvedDimensions === undefined) && !deps.embedder) {
-    const [latestReadySource] = await db
+    const readySources = await db
       .select({
         embeddingModel: dataSource.embeddingModel,
         embeddingDimensions: dataSource.embeddingDimensions,
+        totalChunks: dataSource.totalChunks,
       })
       .from(dataSource)
       .where(
@@ -90,19 +122,26 @@ export async function retrieveWorkspaceChunks(
           eq(dataSource.status, "ready"),
         ),
       )
-      .orderBy(desc(dataSource.updatedAt))
-      .limit(1);
+      .orderBy(desc(dataSource.updatedAt));
+    const [latestReadySource] = readySources;
+
+    // Provenance: vectors from another embedding space (offline vs live, or
+    // another model) would rank silently wrong against this query's vector.
+    // Refuse until those sources are re-indexed or migrated.
+    if (!resolvedModel) {
+      // A source without chunks holds no vectors to compare.
+      assertSourcesQueryable(
+        readySources
+          .filter((src) => src.totalChunks > 0)
+          .map((src) => src.embeddingModel),
+      );
+    }
 
     const candidate = latestReadySource?.embeddingModel ?? undefined;
     // Same rule as ingestion (resolveSourceEmbeddingModel). Offline, no
     // model is passed: the deterministic embedder must not echo (and meter)
     // a stored OpenAI name.
-    if (
-      !resolvedModel &&
-      candidate &&
-      isEmbeddingLive() &&
-      candidate !== "deterministic-test-1536"
-    ) {
+    if (!resolvedModel && candidate && isEmbeddingLive()) {
       resolvedModel = resolveSourceEmbeddingModel(candidate);
     }
     if (

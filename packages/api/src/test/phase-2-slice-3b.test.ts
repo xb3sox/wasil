@@ -1418,7 +1418,7 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
       ),
     ).toBe(false);
 
-    // 2. Migrate orgA source to text-embedding-3-large -> retrieval picks up active model automatically
+    // 2. Migrate orgA source (offline: the lexical model) -> retrieval picks up active model automatically
     const migrateRes = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgAId}/agents/${agentAId}/sources/migrate-embeddings`,
       {
@@ -1429,7 +1429,7 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
           cookie: ownerACookie,
         },
         body: JSON.stringify({
-          targetModel: "text-embedding-3-large",
+          targetModel: "deterministic-test-1536",
           targetDimensions: 1536,
         }),
       },
@@ -1441,7 +1441,7 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
       .from(dataSource)
       .where(eq(dataSource.id, seededSourceAId))
       .limit(1);
-    expect(migratedSourceRow?.embeddingModel).toBe("text-embedding-3-large");
+    expect(migratedSourceRow?.embeddingModel).toBe("deterministic-test-1536");
 
     const retrieved = await retrieveWorkspaceChunks({
       workspaceId: orgAId,

@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NodeEnv } from "@workspace/shared/constants";
 
 import {
+  expectedSourceEmbeddingModel,
+  isSourceEmbeddingCompatible,
+  OFFLINE_EMBEDDING_MODEL,
   OPENAI_DEFAULT_BASE_URL,
   resolveAiConfig,
   resolveChatModel,
@@ -164,6 +167,65 @@ describe("resolveAiConfig", () => {
     expect(resolveSourceEmbeddingModel(null, openai)).toBe(
       "text-embedding-3-small",
     );
+  });
+});
+
+describe("embedding provenance (issue #199)", () => {
+  const offline = resolveAiConfig({});
+  const openai = resolveAiConfig({ OPENAI_API_KEY: "k" });
+  const local = resolveAiConfig({
+    OPENAI_API_KEY: "k",
+    AI_BASE_URL: "http://localhost:11434/v1",
+    AI_EMBEDDING_MODEL: "local-1536",
+  });
+
+  it("only queries vectors from the configured embedding space", () => {
+    expect(isSourceEmbeddingCompatible(OFFLINE_EMBEDDING_MODEL, offline)).toBe(
+      true,
+    );
+    expect(isSourceEmbeddingCompatible("text-embedding-3-small", offline)).toBe(
+      false,
+    );
+    expect(isSourceEmbeddingCompatible(OFFLINE_EMBEDDING_MODEL, openai)).toBe(
+      false,
+    );
+    expect(isSourceEmbeddingCompatible("text-embedding-3-small", openai)).toBe(
+      true,
+    );
+    expect(isSourceEmbeddingCompatible("text-embedding-3-large", openai)).toBe(
+      true,
+    );
+    expect(isSourceEmbeddingCompatible("local-1536", local)).toBe(true);
+    expect(isSourceEmbeddingCompatible("text-embedding-3-small", local)).toBe(
+      false,
+    );
+    expect(isSourceEmbeddingCompatible(null, openai)).toBe(false);
+    expect(
+      expectedSourceEmbeddingModel("text-embedding-3-large", offline),
+    ).toBe(OFFLINE_EMBEDDING_MODEL);
+  });
+
+  it("retrieval refuses sources embedded in another space", async () => {
+    const { assertSourcesQueryable } =
+      await import("../modules/retrieval/retrieval-service");
+    expect(() =>
+      assertSourcesQueryable([OFFLINE_EMBEDDING_MODEL], offline),
+    ).not.toThrow();
+    expect(() => assertSourcesQueryable([], openai)).not.toThrow();
+    expect(() =>
+      assertSourcesQueryable(
+        ["text-embedding-3-small", OFFLINE_EMBEDDING_MODEL],
+        openai,
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        status: 409,
+        code: "knowledge.embedding_provenance_mismatch",
+      }),
+    );
+    expect(() =>
+      assertSourcesQueryable(["text-embedding-3-small"], offline),
+    ).toThrow(expect.objectContaining({ status: 409 }));
   });
 });
 
@@ -564,6 +626,26 @@ describe("startup and production behaviour", () => {
       await db.delete(organization).where(eq(organization.id, orgId));
     }
   }, 60_000);
+
+  it("never labels offline (lexical) vectors with a live model name", async () => {
+    const migration = await loadWithEnv<
+      typeof import("../modules/knowledge/embedding-migration")
+    >("../modules/knowledge/embedding-migration", {
+      NODE_ENV: NodeEnv.DEVELOPMENT,
+      AI_EMBEDDING_PROVIDER: "offline",
+    });
+    await expect(
+      migration.migrateAgentEmbeddings({
+        workspaceId: WORKSPACE_ID,
+        agentId: "agt_x",
+        targetModel: "text-embedding-3-small",
+        targetDimensions: 1536,
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: "knowledge.unsupported_embedding_model",
+    });
+  });
 
   it("keeps the deterministic gateway in development without a key", async () => {
     const gateway = await loadWithEnv<
