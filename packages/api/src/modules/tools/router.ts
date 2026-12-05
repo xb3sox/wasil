@@ -24,12 +24,18 @@ import {
   approveAndExecuteToolInvocation,
   invokeAgentTool,
   rejectToolInvocation,
+  resolveToolSecrets,
   validateMcpToolConfig,
 } from "./executor";
 import {
   extractSecretNamesFromHttpConfig,
   validateHttpActionConfig,
 } from "./http-action";
+import {
+  listMcpServerTools,
+  selectAllowlistedMcpTools,
+  toMcpToolRegistration,
+} from "./mcp-registry";
 import { toolParameterSchemaZod } from "./schema-builder";
 import { encryptWorkspaceSecret } from "./secrets-vault";
 
@@ -89,6 +95,22 @@ const httpActionToolConfigSchema = z.object({
     .record(z.string().min(1).max(128), z.string().max(2048))
     .optional(),
   bodyTemplate: z.record(z.string(), z.unknown()).optional(),
+  timeoutMs: z.number().int().min(1000).max(15_000).optional(),
+  maxResponseBytes: z.number().int().min(1024).max(262_144).optional(),
+  secretId: z.string().min(1).max(128).optional(),
+});
+
+const registerMcpServerSchema = z.object({
+  serverUrl: z.string().trim().url().max(2048),
+  allowedHosts: z.array(z.string().trim().min(1).max(253)).min(1).max(20),
+  allowedTools: z
+    .array(z.string().trim().min(1).max(128))
+    .min(1)
+    .max(50)
+    .refine(
+      (names) => new Set(names).size === names.length,
+      "allowedTools must not contain duplicates",
+    ),
   timeoutMs: z.number().int().min(1000).max(15_000).optional(),
   maxResponseBytes: z.number().int().min(1024).max(262_144).optional(),
   secretId: z.string().min(1).max(128).optional(),
@@ -565,6 +587,131 @@ export const toolsRouter = new Hono()
       });
 
       return c.json({ tool: created }, 201);
+    },
+  )
+  .post(
+    "/mcp/register",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
+      })(c, next),
+    validate("json", registerMcpServerSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const baseConfig = validateMcpToolConfig({
+        kind: "mcp",
+        serverUrl: body.serverUrl,
+        toolName: body.allowedTools[0] ?? "",
+        allowedHosts: body.allowedHosts,
+        timeoutMs: body.timeoutMs,
+        maxResponseBytes: body.maxResponseBytes,
+        secretId: body.secretId,
+      });
+      await assertWorkspaceSecretsExist(workspaceId, baseConfig);
+
+      const { primarySecretValue, secretsToRedact } = await resolveToolSecrets(
+        workspaceId,
+        { config: baseConfig },
+      );
+      const serverTools = await listMcpServerTools({
+        config: baseConfig,
+        primarySecretValue,
+        secretsToRedact,
+      });
+      const registrations = selectAllowlistedMcpTools(
+        serverTools,
+        body.allowedTools,
+      ).map((tool) => {
+        const registration = toMcpToolRegistration(tool);
+        return {
+          registration,
+          config: validateMcpToolConfig({
+            ...baseConfig,
+            toolName: registration.toolName,
+          }),
+        };
+      });
+
+      const names = registrations.map(({ registration }) => registration.name);
+      if (new Set(names).size !== names.length) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "tool.name_conflict",
+          message: "Allowlisted MCP tools map to duplicate agent tool names",
+        });
+      }
+      const existing = await db
+        .select({ name: agentTool.name })
+        .from(agentTool)
+        .where(
+          and(
+            eq(agentTool.workspaceId, workspaceId),
+            eq(agentTool.agentId, agentId),
+            inArray(agentTool.name, names),
+          ),
+        );
+      if (existing.length > 0) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "tool.name_conflict",
+          message: `Tools already exist on this agent: ${existing.map((row) => row.name).join(", ")}`,
+        });
+      }
+
+      const created = await db.transaction(async (tx) => {
+        const savedTools = await tx
+          .insert(agentTool)
+          .values(
+            registrations.map(({ registration, config }) => ({
+              workspaceId,
+              agentId,
+              name: registration.name,
+              displayName: registration.displayName,
+              description: registration.description,
+              kind: "mcp" as const,
+              riskLevel: registration.riskLevel,
+              requiresApproval: true,
+              enabled: false,
+              inputSchema: registration.inputSchema,
+              config,
+              createdBy: userId,
+            })),
+          )
+          .returning();
+
+        for (const savedTool of savedTools) {
+          await recordAuditEvent(
+            {
+              workspaceId,
+              actorType: "user",
+              actorId: userId,
+              action: "tool.created",
+              resourceType: "agent_tool",
+              resourceId: savedTool.id,
+              ...extractRequestAuditMeta(c),
+              diff: {
+                agentId,
+                name: savedTool.name,
+                kind: "mcp",
+                riskLevel: savedTool.riskLevel,
+                enabled: false,
+                requiresApproval: true,
+                serverHost: new URL(baseConfig.serverUrl).hostname,
+              },
+            },
+            tx,
+          );
+        }
+
+        return savedTools;
+      });
+
+      return c.json({ tools: created }, 201);
     },
   )
   .get(
