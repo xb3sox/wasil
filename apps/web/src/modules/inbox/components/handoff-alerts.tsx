@@ -44,19 +44,17 @@ export function useHandoffAlerts(
     if (!("Notification" in window) || Notification.permission !== "granted")
       return;
     for (const item of fresh) {
-      const notice = new Notification(
+      const ref = item.resourceRef;
+      showNotification(
         t("inbox.notifications.kinds.escalation"),
         {
           body: t("inbox.notifications.alerts.body"),
           tag: `handoff-${item.id}`,
         },
+        () => {
+          if (ref) router.push(conversationHref(ref));
+        },
       );
-      const ref = item.resourceRef;
-      notice.addEventListener("click", () => {
-        window.focus();
-        if (ref) router.push(conversationHref(ref));
-        notice.close();
-      });
     }
   }, [items, enabled, t, router, conversationHref]);
 }
@@ -126,8 +124,31 @@ function subscribe(onChange: () => void) {
 
 const serverSetting = () => false;
 
-function useHandoffAlertsSetting(): boolean {
+/** Whether this browser opted in to handoff alerts. */
+export function useHandoffAlertsSetting(): boolean {
   return useSyncExternalStore(subscribe, readSetting, serverSetting);
+}
+
+/**
+ * Shows a page notification. Some browsers (Chrome on Android) only allow
+ * notifications through a service worker and throw on the constructor; the
+ * chime has already played, so the alert degrades to sound only.
+ */
+function showNotification(
+  title: string,
+  options: NotificationOptions,
+  onClick: () => void,
+) {
+  try {
+    const notice = new Notification(title, options);
+    notice.addEventListener("click", () => {
+      window.focus();
+      onClick();
+      notice.close();
+    });
+  } catch {
+    // Constructor not allowed here: sound only.
+  }
 }
 
 /** A short two-note chime made in the browser, so no audio file ships. */
