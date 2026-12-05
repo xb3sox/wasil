@@ -67,6 +67,8 @@ const pathsConfig = {
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}`,
         knowledge: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/knowledge`,
+        actions: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/actions`,
         playground: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/playground`,
         deploy: (agentId: string) =>
