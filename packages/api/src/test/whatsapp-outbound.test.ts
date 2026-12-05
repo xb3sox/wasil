@@ -602,7 +602,7 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect((await jobRow(job!.id)).status).toBe("done");
     });
 
-    it("a workspace over its monthly quota sends the cap notice on WhatsApp, not an AI reply", async () => {
+    it("a workspace over its monthly quota sends the cap notice on WhatsApp once, not an AI reply", async () => {
       const from = phone();
       const inbound = (body: string) =>
         JSON.stringify({
@@ -660,11 +660,11 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
             eq(message.senderType, "agent"),
           ),
         );
-      expect(replies).toHaveLength(2);
-      for (const reply of replies) {
-        expect(reply.content).toBe(QUOTA_EXCEEDED_NOTICE);
-        expect(reply.metadata).toMatchObject({ quotaExceeded: true });
-      }
+      // One notice per conversation per month: the second inbound message
+      // must not send the same notice again.
+      expect(replies).toHaveLength(1);
+      expect(replies[0]!.content).toBe(QUOTA_EXCEEDED_NOTICE);
+      expect(replies[0]!.metadata).toMatchObject({ quotaExceeded: true });
 
       // Cap notices are not AI replies: they must not eat into the quota,
       // so a higher limit (e.g. after an upgrade) still allows a reply.
