@@ -1,3 +1,7 @@
+import { existsSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { pathsConfig } from "~/config/paths";
 
 import type { E2eWorkspace } from "./helpers/workspace";
@@ -26,36 +30,74 @@ export interface MatrixRoute {
   name: string;
   /** Path without the locale prefix. */
   path: string;
+  /** Selector to wait for when the page renders its content client-side. */
+  ready?: string;
 }
 
-/** Signed-out pages: marketing, legal and auth. */
+const cmsCollectionsDir = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../packages/cms/src/collections",
+);
+
+/** Entry slugs of a CMS collection (one folder each), so new pages join the matrix. */
+const cmsSlugs = (collection: "blog" | "docs" | "legal"): string[] => {
+  const dir = path.join(cmsCollectionsDir, collection, "content");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+};
+
+/** The first entry of a collection, as its representative detail page. */
+const firstCmsRoute = (
+  collection: "blog" | "docs",
+  toPath: (slug: string) => string,
+): MatrixRoute[] =>
+  cmsSlugs(collection)
+    .slice(0, 1)
+    .map((slug) => ({ name: `${collection}-${slug}`, path: toPath(slug) }));
+
+/** The customer message `seedContactConversation` writes. */
+const INBOX_MESSAGE = "Hello, what are your opening hours?";
+
+/** The hosted chat composer, rendered once the agent has loaded. */
+const CHAT_READY = "main textarea";
+
+/** Signed-out pages: marketing, docs, blog, legal and auth. */
 export const publicRoutes: readonly MatrixRoute[] = [
   { name: "home", path: pathsConfig.index },
   { name: "pricing", path: pathsConfig.marketing.pricing },
   { name: "contact", path: pathsConfig.marketing.contact },
   { name: "blog", path: pathsConfig.marketing.blog.index },
+  ...firstCmsRoute("blog", pathsConfig.marketing.blog.post),
   { name: "docs", path: pathsConfig.marketing.docs.index },
-  ...[
-    "privacy-policy",
-    "terms-and-conditions",
-    "cookie-policy",
-    "refund-policy",
-    "data-processing-agreement",
-  ].map((slug) => ({
+  ...firstCmsRoute("docs", pathsConfig.marketing.docs.article),
+  ...cmsSlugs("legal").map((slug) => ({
     name: `legal-${slug}`,
     path: pathsConfig.marketing.legal(slug),
   })),
   { name: "login", path: pathsConfig.auth.login },
   { name: "register", path: pathsConfig.auth.register },
   { name: "forgot-password", path: pathsConfig.auth.forgotPassword },
+  { name: "update-password", path: pathsConfig.auth.updatePassword },
   { name: "auth-error", path: pathsConfig.auth.error },
 ];
 
-/** Signed-in pages for the user and one workspace with one agent. */
+/**
+ * Signed-in pages for the user and one workspace with one published agent and
+ * one inbox conversation, plus that agent's public chat pages and an invite
+ * link (the join page needs a session; signed out it redirects to login).
+ */
 export const dashboardRoutes = ({
   agentId,
+  agentSlug,
+  slug,
   routes,
-}: Pick<E2eWorkspace, "agentId" | "routes">): readonly MatrixRoute[] => [
+  conversationId,
+}: Pick<E2eWorkspace, "agentId" | "agentSlug" | "slug" | "routes"> & {
+  conversationId: string;
+}): readonly MatrixRoute[] => [
   { name: "user-home", path: pathsConfig.dashboard.user.index },
   { name: "user-settings", path: pathsConfig.dashboard.user.settings.index },
   {
@@ -66,6 +108,12 @@ export const dashboardRoutes = ({
   { name: "workspace-home", path: routes.index },
   { name: "analytics", path: routes.analytics },
   { name: "inbox", path: routes.inbox.index },
+  {
+    name: "inbox-conversation",
+    path: routes.inbox.conversation(conversationId),
+    // In the thread, not the (hidden on mobile) list preview.
+    ready: `[role='log'] :text("${INBOX_MESSAGE}")`,
+  },
   { name: "agents", path: routes.agents.index },
   { name: "agent-new", path: routes.agents.new },
   { name: "agent", path: routes.agents.detail(agentId) },
@@ -79,4 +127,14 @@ export const dashboardRoutes = ({
   { name: "settings-billing", path: routes.settings.billing },
   { name: "settings-channels", path: routes.channels },
   { name: "settings-team", path: routes.members },
+  {
+    name: "join",
+    path: `${pathsConfig.auth.join}?invitationId=e2e-missing-invitation`,
+  },
+  { name: "chat", path: `/chat/${agentSlug}`, ready: CHAT_READY },
+  {
+    name: "chat-workspace",
+    path: `/chat/${slug}/${agentSlug}`,
+    ready: CHAT_READY,
+  },
 ];

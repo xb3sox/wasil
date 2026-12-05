@@ -1,6 +1,7 @@
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { checkRoute, pinTheme } from "../helpers/a11y";
+import { seedContactConversation } from "../helpers/database";
 import { withWorkspace } from "../helpers/workspace";
 import {
   dashboardRoutes,
@@ -26,7 +27,23 @@ for (const { locale, dir } of MATRIX_LOCALES) {
         }, testInfo) => {
           await pinTheme(page, theme);
           await withWorkspace(page, "a11y", async (workspace) => {
-            const routes = dashboardRoutes(workspace);
+            // Published, so its public chat pages render the conversation.
+            const published = await page.request.post(
+              `/api/organizations/${workspace.id}/agents/${workspace.agentId}/releases`,
+              {
+                data: {},
+                headers: { origin: new URL(page.url()).origin },
+              },
+            );
+            expect(published.ok()).toBe(true);
+            const conversationId = await seedContactConversation({
+              workspaceId: workspace.id,
+              agentId: workspace.agentId,
+              name: "سارة أحمد",
+              phone: "+966500000000",
+              email: "sara@wasil.test",
+            });
+            const routes = dashboardRoutes({ ...workspace, conversationId });
             test.setTimeout(routes.length * 20_000);
             for (const route of routes) {
               await test.step(route.name, () =>

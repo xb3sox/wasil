@@ -38,6 +38,11 @@ export const checkRoute = async (
   const label = `${locale}-${theme}-${viewport}-${route.name}`;
   await page.goto(localized(route.path, locale));
   await page.waitForLoadState("load");
+  if (route.ready) {
+    await expect
+      .soft(page.locator(route.ready).first(), `${label}: content`)
+      .toBeVisible({ timeout: 15_000 });
+  }
   await page.evaluate(() => document.fonts.ready);
 
   const html = page.locator("html");
