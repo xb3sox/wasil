@@ -182,6 +182,45 @@ describe("tabular sources are read one chunk per row", () => {
     );
   });
 
+  it("keeps rows as wide as the columns in use, not the cell reference", () => {
+    const rows = Array.from(
+      { length: 5_000 },
+      (_, idx) => `<row r="${idx + 1}"><c r="XFD${idx + 1}"><v>1</v></c></row>`,
+    ).join("");
+    const workbook = buildZip([
+      {
+        name: "xl/workbook.xml",
+        text: `<workbook><sheets><sheet name="A" r:id="rId1"/></sheets></workbook>`,
+      },
+      {
+        name: "xl/worksheets/sheet1.xml",
+        text: `<worksheet>${rows}</worksheet>`,
+        deflate: true,
+      },
+    ]);
+    const [sheet] = readXlsxSheets(workbook, 50_000_000);
+    expect(sheet?.rows).toHaveLength(5_000);
+    expect(sheet?.rows.every((row) => row.length === 1)).toBe(true);
+  });
+
+  it("refuses a workbook with more cells than it will read", () => {
+    const cells = "<c><v>1</v></c>".repeat(1_000);
+    const workbook = buildZip([
+      {
+        name: "xl/workbook.xml",
+        text: `<workbook><sheets><sheet name="A" r:id="rId1"/></sheets></workbook>`,
+      },
+      {
+        name: "xl/worksheets/sheet1.xml",
+        text: `<worksheet>${`<row>${cells}</row>`.repeat(1_001)}</worksheet>`,
+        deflate: true,
+      },
+    ]);
+    expect(() => readXlsxSheets(workbook, 50_000_000)).toThrow(
+      ParserDecompressionBombError,
+    );
+  });
+
   it("turns a stored Q&A chunk back into its pair", () => {
     expect(
       parseQaChunkContent("Question: Open?\nAnswer: 9 to 5\nDaily"),

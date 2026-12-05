@@ -23,6 +23,17 @@ const CENTRAL_SIGNATURE = 0x02014b50;
 const LOCAL_SIGNATURE = 0x04034b50;
 const MAX_ENTRIES = 10_000;
 const MAX_COLUMNS = 16_384;
+/** Cells read per workbook, counted as written, not by column reference. */
+const MAX_CELLS = 1_000_000;
+/** Columns kept per sheet once empty columns are dropped. */
+const MAX_SHEET_COLUMNS = 512;
+/** Row × column slots built per workbook (what the chunker pads to). */
+const MAX_TABLE_SLOTS = 2_000_000;
+
+interface CellBudget {
+  cells: number;
+  slots: number;
+}
 
 interface ZipEntry {
   method: number;
@@ -183,27 +194,48 @@ function cellValue(
   return value;
 }
 
+/**
+ * Reads cells sparsely (column → value) so a far-right column reference costs
+ * one entry, not a padded row. Columns empty across the whole sheet are
+ * dropped, so the dense rows are only as wide as the columns in use.
+ */
 function readSheetRows(
   xml: string,
   sharedStrings: readonly string[],
+  budget: CellBudget,
 ): string[][] {
-  const rows: string[][] = [];
+  const sparseRows: Map<number, string>[] = [];
+  const usedColumns = new Set<number>();
   for (const rowMatch of xml.matchAll(/<row(?:\s[^>]*)?>([\s\S]*?)<\/row>/g)) {
-    const row: string[] = [];
+    const row = new Map<number, string>();
+    let next = 0;
     const cells = (rowMatch[1] ?? "").matchAll(
       /<c(\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/c>)/g,
     );
     for (const cellMatch of cells) {
+      budget.cells += 1;
+      if (budget.cells > MAX_CELLS) throw new ParserDecompressionBombError();
       const tag = cellMatch[1] ?? "";
-      const column = columnIndex(attribute(tag, "r")) ?? row.length;
+      const column = columnIndex(attribute(tag, "r")) ?? next;
+      next = column + 1;
       if (column >= MAX_COLUMNS) continue;
       const value = cellValue(tag, cellMatch[2] ?? "", sharedStrings).trim();
-      while (row.length < column) row.push("");
-      row[column] = value;
+      if (!value) continue;
+      row.set(column, value);
+      usedColumns.add(column);
     }
-    if (row.some((cell) => cell.length > 0)) rows.push(row);
+    if (row.size > 0) sparseRows.push(row);
   }
-  return rows;
+
+  const columns = Array.from(usedColumns)
+    .sort((a, b) => a - b)
+    .slice(0, MAX_SHEET_COLUMNS);
+  budget.slots += sparseRows.length * columns.length;
+  if (budget.slots > MAX_TABLE_SLOTS) throw new ParserDecompressionBombError();
+
+  return sparseRows
+    .map((row) => columns.map((column) => row.get(column) ?? ""))
+    .filter((row) => row.some((cell) => cell.length > 0));
 }
 
 function resolveTarget(target: string): string {
@@ -226,6 +258,7 @@ export function readXlsxSheets(buffer: Buffer, maxBytes: number): XlsxSheet[] {
   }
 
   const sharedStrings = readSharedStrings(read("xl/sharedStrings.xml"));
+  const budget: CellBudget = { cells: 0, slots: 0 };
   const sheets: XlsxSheet[] = [];
   const sheetTags = workbook.matchAll(/<sheet\s[^>]*>/g);
   for (const [index, match] of Array.from(sheetTags).entries()) {
@@ -235,7 +268,7 @@ export function readXlsxSheets(buffer: Buffer, maxBytes: number): XlsxSheet[] {
       (relId && targets.get(relId)) ?? `xl/worksheets/sheet${index + 1}.xml`;
     const xml = read(path);
     if (!xml) continue;
-    sheets.push({ name, rows: readSheetRows(xml, sharedStrings) });
+    sheets.push({ name, rows: readSheetRows(xml, sharedStrings, budget) });
   }
   return sheets;
 }
