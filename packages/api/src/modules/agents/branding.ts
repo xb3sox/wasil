@@ -1,3 +1,5 @@
+import { logger } from "@workspace/shared/logger";
+
 import type { AgentBranding } from "@workspace/db/schema";
 
 /** A branding PATCH: like AgentBranding, but `avatarUrl: null` clears the logo. */
@@ -33,4 +35,19 @@ export function publicBranding(
     showPoweredBy: true,
   };
   return allowHidePoweredBy ? branding : { ...branding, showPoweredBy: true };
+}
+
+/**
+ * Whether the plan may hide the badge. A failed lookup must not take the
+ * public widget down, so it fails closed: the badge is shown.
+ */
+export async function resolveAllowHidePoweredBy(
+  load: () => Promise<boolean>,
+): Promise<boolean> {
+  try {
+    return await load();
+  } catch (error) {
+    logger.error("Entitlement lookup failed; showing the badge", error);
+    return false;
+  }
 }

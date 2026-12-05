@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeBranding, publicBranding } from "./branding";
+import {
+  mergeBranding,
+  publicBranding,
+  resolveAllowHidePoweredBy,
+} from "./branding";
 
 describe("mergeBranding", () => {
   it("keeps saved fields the patch does not name", () => {
@@ -51,5 +55,21 @@ describe("publicBranding", () => {
       position: "bottom-right",
       showPoweredBy: true,
     });
+  });
+});
+
+describe("resolveAllowHidePoweredBy", () => {
+  it("returns the plan entitlement when the lookup succeeds", async () => {
+    await expect(resolveAllowHidePoweredBy(async () => true)).resolves.toBe(
+      true,
+    );
+  });
+
+  it("forces the badge on when the lookup fails", async () => {
+    await expect(
+      resolveAllowHidePoweredBy(async () => {
+        throw new Error("billing down");
+      }),
+    ).resolves.toBe(false);
   });
 });

@@ -23,7 +23,7 @@ import {
   enforceWorkspaceSessionAndQuotaRateLimits,
   mergeRateLimitHeaders,
 } from "../abuse/service";
-import { publicBranding } from "../agents/branding";
+import { publicBranding, resolveAllowHidePoweredBy } from "../agents/branding";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import { resolveWorkspaceEntitlements } from "../billing/entitlements";
 import {
@@ -362,7 +362,11 @@ async function guardAuthenticatedWidgetAction(input: {
 }
 
 async function serializePublicAgent(found: typeof agent.$inferSelect) {
-  const { limits } = await resolveWorkspaceEntitlements(found.workspaceId);
+  const allowHidePoweredBy = await resolveAllowHidePoweredBy(
+    async () =>
+      (await resolveWorkspaceEntitlements(found.workspaceId)).limits
+        .allowHidePoweredBy,
+  );
   return {
     id: found.id,
     name: found.name,
@@ -372,7 +376,7 @@ async function serializePublicAgent(found: typeof agent.$inferSelect) {
     // No primaryColor fallback: clients use their own default (the widget's
     // is the Wasil indigo token). The badge follows the plan, not just the
     // saved value.
-    branding: publicBranding(found.branding, limits.allowHidePoweredBy),
+    branding: publicBranding(found.branding, allowHidePoweredBy),
     suggestedPrompts: found.suggestedPrompts ?? [],
     // Only the enabled fields (null when the form is off).
     preChatForm: publicPreChatForm(found.preChatForm),
