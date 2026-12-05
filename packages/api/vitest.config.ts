@@ -7,6 +7,10 @@ export default mergeConfig(
   defineConfig({
     test: {
       coverage: {
+        // Vitest 4 only reports files a test loads; list every source file so
+        // code no test imports still counts against the floor.
+        include: ["src/**/*.{ts,tsx}"],
+        exclude: ["src/**/*.test.{ts,tsx}", "src/test/**"],
         // Floor below the measured level (~88% lines, ~75% branches) so a
         // drop fails `pnpm test` (and so CI) without flaking on small changes.
         thresholds: {
