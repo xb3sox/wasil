@@ -1,0 +1,272 @@
+import {
+  aliasedTable,
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  notExists,
+  sql,
+} from "@workspace/db";
+import { customer, paymentAttempt, subscription } from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { logger } from "@workspace/shared/logger";
+
+import { BillingProvider } from "../types";
+import { createInvoice } from "./api";
+import { MOYASAR_CURRENCY, resolvePrice } from "./checkout";
+import { SETTLED_STATUSES, UNPAID_STATUSES } from "./lifecycle";
+
+/** Defaults; every one can be overridden per call (tests, ops tuning). */
+export const RENEWAL_DEFAULTS = {
+  /** The next period's invoice is issued this long before the current ends. */
+  leadMs: 3 * 24 * 60 * 60 * 1000,
+  /** The renewal invoice stays payable this long after the period ends. */
+  graceMs: 3 * 24 * 60 * 60 * 1000,
+  /** Invoices issued per pass. */
+  batchSize: 25,
+  /** A renewal row still without an invoice after this long was abandoned. */
+  staleMs: 60 * 60 * 1000,
+};
+
+export interface RenewalOptions extends Partial<typeof RENEWAL_DEFAULTS> {
+  /** Where the hosted invoice sends the payer back (success and back). */
+  returnUrl: string;
+  /** Restrict to these tenants (tests on a shared database). */
+  referenceIds?: string[];
+  now?: () => Date;
+}
+
+export interface RenewalResult {
+  /** Renewal invoices issued this pass. */
+  invoiced: number;
+  /** Ended periods whose renewal invoice is unpaid, moved to `past_due`. */
+  pastDue: number;
+  /** Periods whose variant can no longer be bought through Moyasar. */
+  skipped: number;
+  errors: number;
+}
+
+const later = aliasedTable(subscription, "later_subscription");
+const renewal = aliasedTable(paymentAttempt, "renewal_attempt");
+
+/** A later-ending Moyasar period of the same customer supersedes this one. */
+const superseded = () =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(later)
+      .where(
+        and(
+          eq(later.customerId, subscription.customerId),
+          eq(later.store, BillingProvider.MOYASAR),
+          inArray(later.status, ["active", "trialing", "past_due"]),
+          gt(later.periodEndsAt, subscription.periodEndsAt),
+        ),
+      ),
+  );
+
+const tenantFilter = (referenceIds?: string[]) =>
+  referenceIds ? inArray(customer.referenceId, referenceIds) : undefined;
+
+/**
+ * Moyasar has no subscriptions, so a renewal is the next period's hosted
+ * invoice, issued `leadMs` before the paid period ends (one per period: the
+ * unique `renews_subscription_id` makes a second pass or worker a no-op).
+ * No card is stored or charged: the customer pays it like a checkout, and
+ * the same webhook / reconciliation path grants the next period, starting
+ * where the current one ends (see `activate` in `payment.ts`).
+ *
+ * A period that ends while its renewal invoice is unpaid moves to
+ * `past_due` (no longer active, so free limits apply); paying the invoice
+ * later still grants a period, from the payment time.
+ */
+export const renewMoyasarSubscriptions = async (
+  options: RenewalOptions,
+): Promise<RenewalResult> => {
+  const { returnUrl, referenceIds, now: clock, ...overrides } = options;
+  const opts = { ...RENEWAL_DEFAULTS, ...overrides };
+  const now = clock?.() ?? new Date();
+  const result: RenewalResult = {
+    invoiced: 0,
+    pastDue: 0,
+    skipped: 0,
+    errors: 0,
+  };
+
+  // A pass that died between writing a renewal row and binding its invoice
+  // left a row no payment can reach (no invoice id); drop it so the period
+  // is renewed again.
+  await db
+    .delete(paymentAttempt)
+    .where(
+      and(
+        eq(paymentAttempt.provider, BillingProvider.MOYASAR),
+        isNotNull(paymentAttempt.renewsSubscriptionId),
+        isNull(paymentAttempt.providerInvoiceId),
+        eq(paymentAttempt.status, "pending"),
+        lt(paymentAttempt.createdAt, new Date(now.getTime() - opts.staleMs)),
+        referenceIds
+          ? inArray(paymentAttempt.referenceId, referenceIds)
+          : undefined,
+      ),
+    );
+
+  const due = await db
+    .select({
+      subscriptionId: subscription.id,
+      periodEndsAt: subscription.periodEndsAt,
+      referenceId: paymentAttempt.referenceId,
+      variantId: subscription.variantId,
+    })
+    .from(subscription)
+    .innerJoin(customer, eq(customer.id, subscription.customerId))
+    // The attempt that paid this period.
+    .innerJoin(
+      paymentAttempt,
+      eq(paymentAttempt.subscriptionId, subscription.id),
+    )
+    .where(
+      and(
+        eq(subscription.store, BillingProvider.MOYASAR),
+        eq(subscription.status, "active"),
+        gt(subscription.periodEndsAt, now),
+        lte(subscription.periodEndsAt, new Date(now.getTime() + opts.leadMs)),
+        inArray(paymentAttempt.status, [...SETTLED_STATUSES]),
+        isNotNull(paymentAttempt.interval),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(renewal)
+            .where(eq(renewal.renewsSubscriptionId, subscription.id)),
+        ),
+        sql`not ${superseded()}`,
+        tenantFilter(referenceIds),
+      ),
+    )
+    .orderBy(asc(subscription.periodEndsAt))
+    .limit(opts.batchSize);
+
+  for (const period of due) {
+    let price: ReturnType<typeof resolvePrice>;
+    try {
+      price = resolvePrice(period.variantId);
+    } catch {
+      // Not sold through Moyasar any more (or not in SAR): it simply ends.
+      logger.warn(
+        `[moyasar] renewal of ${period.subscriptionId}: variant not purchasable, skipped`,
+      );
+      result.skipped += 1;
+      continue;
+    }
+    if (!price.interval) {
+      result.skipped += 1;
+      continue;
+    }
+
+    const [attempt] = await db
+      .insert(paymentAttempt)
+      .values({
+        provider: BillingProvider.MOYASAR,
+        referenceId: period.referenceId,
+        variantId: price.variantId,
+        amount: price.amount,
+        currency: MOYASAR_CURRENCY,
+        interval: price.interval,
+        renewsSubscriptionId: period.subscriptionId,
+      })
+      .onConflictDoNothing()
+      .returning();
+    // Another worker issued it first.
+    if (!attempt) continue;
+
+    try {
+      const invoice = await createInvoice({
+        amount: attempt.amount,
+        currency: attempt.currency,
+        description: `Wasil ${attempt.variantId} renewal`,
+        success_url: returnUrl,
+        back_url: returnUrl,
+        expired_at: new Date(
+          period.periodEndsAt.getTime() + opts.graceMs,
+        ).toISOString(),
+        metadata: {
+          attemptId: attempt.id,
+          referenceId: attempt.referenceId,
+          variantId: attempt.variantId,
+        },
+      });
+      if (
+        !invoice.url ||
+        invoice.amount !== attempt.amount ||
+        invoice.currency?.toUpperCase() !== attempt.currency
+      ) {
+        throw new Error("invoice does not match the requested renewal");
+      }
+      await db
+        .update(paymentAttempt)
+        .set({ providerInvoiceId: invoice.id })
+        .where(eq(paymentAttempt.id, attempt.id));
+      logger.info(
+        `[moyasar] renewal ${attempt.id} issued for ${period.subscriptionId}`,
+      );
+      result.invoiced += 1;
+    } catch (error) {
+      // No invoice is bound to it, so no payment can reach it: drop the row
+      // so the next pass issues the renewal again.
+      await db.delete(paymentAttempt).where(eq(paymentAttempt.id, attempt.id));
+      logger.error(
+        `[moyasar] renewal of ${period.subscriptionId} failed: ${String(error)}`,
+      );
+      result.errors += 1;
+    }
+  }
+
+  // Ended periods whose renewal invoice is still unpaid.
+  const lapsed = await db
+    .update(subscription)
+    .set({ status: "past_due" })
+    .where(
+      and(
+        eq(subscription.store, BillingProvider.MOYASAR),
+        eq(subscription.status, "active"),
+        lte(subscription.periodEndsAt, now),
+        sql`not ${superseded()}`,
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(renewal)
+            .where(
+              and(
+                eq(renewal.renewsSubscriptionId, subscription.id),
+                inArray(renewal.status, [...UNPAID_STATUSES]),
+              ),
+            ),
+        ),
+        referenceIds
+          ? exists(
+              db
+                .select({ one: sql`1` })
+                .from(customer)
+                .where(
+                  and(
+                    eq(customer.id, subscription.customerId),
+                    inArray(customer.referenceId, referenceIds),
+                  ),
+                ),
+            )
+          : undefined,
+      ),
+    )
+    .returning({ id: subscription.id });
+  result.pastDue = lapsed.length;
+  if (lapsed.length) {
+    logger.info(`[moyasar] ${lapsed.length} period(s) moved to past_due`);
+  }
+  return result;
+};

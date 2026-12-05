@@ -148,6 +148,13 @@ export const paymentAttempt = pgTable(
       onDelete: "set null",
     }),
     orderId: text().references(() => order.id, { onDelete: "set null" }),
+    /**
+     * Renewal invoice: the paid period (subscription row) this attempt
+     * renews. At most one renewal invoice per period (unique).
+     */
+    renewsSubscriptionId: text().references(() => subscription.id, {
+      onDelete: "set null",
+    }),
     paidAt: timestamp(),
     /** Cumulative refunded amount of the paying payment (minor units). */
     refundedAmount: integer().notNull().default(0),
@@ -168,6 +175,7 @@ export const paymentAttempt = pgTable(
   (t) => [
     unique().on(t.provider, t.providerInvoiceId),
     unique().on(t.provider, t.providerPaymentId),
+    unique().on(t.renewsSubscriptionId),
     index("payment_attempt_reference_idx").on(t.referenceId),
     check("payment_attempt_amount_positive", sql`${t.amount} > 0`),
   ],
