@@ -52,6 +52,12 @@ describe("validateActionDraft", () => {
     ).toBe("url");
   });
 
+  it("rejects a URL fragment, which would swallow query params", () => {
+    expect(
+      validateActionDraft(draft({ url: "https://a.com/orders#v2" })).url,
+    ).toBe("url");
+  });
+
   it("flags URL placeholders that are not parameters", () => {
     expect(
       validateActionDraft(draft({ url: "https://a.com/{{missing}}" })).url,

@@ -204,8 +204,12 @@ function urlPlaceholders(url: string): string[] {
   return [...url.matchAll(PLACEHOLDER)].map((match) => match[1] ?? "");
 }
 
-/** The fixed https host the action may call, or null (variables, http, junk). */
+/**
+ * The fixed https host the action may call, or null (variables, http, junk,
+ * or a `#fragment`, which would swallow GET query params).
+ */
 function staticHost(url: string): string | null {
+  if (url.includes("#")) return null;
   const authority = /^https:\/\/([^/?#]+)/i.exec(url.trim())?.[1];
   if (!authority || /[{}@\s:]/.test(authority)) return null;
   try {
