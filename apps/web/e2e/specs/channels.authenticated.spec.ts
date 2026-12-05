@@ -138,11 +138,16 @@ test("owner connects a sandbox WhatsApp number, sees the one-time token, and dis
     await expect(manage.getByText("Saved").first()).toBeVisible();
     await expect(manage).not.toContainText(token.trim());
 
+    // Disabling asks for the number typed back; the button stays locked until
+    // it matches.
     await manage.getByRole("button", { name: "Disable" }).click();
-    await page
-      .getByRole("dialog", { name: "Disable this connection?" })
-      .getByRole("button", { name: "Disable" })
-      .click();
+    const confirm = page.getByRole("dialog", {
+      name: "Disable this connection?",
+    });
+    const confirmDisable = confirm.getByRole("button", { name: "Disable" });
+    await expect(confirmDisable).toBeDisabled();
+    await confirm.getByLabel(/^To confirm, type/).fill(phoneNumberId);
+    await confirmDisable.click();
     await expect(manage.getByText("This connection is disabled")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(
