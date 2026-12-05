@@ -27,6 +27,7 @@ const pathsConfig = {
   marketing: {
     pricing: "/pricing",
     contact: "/contact",
+    security: "/security",
     blog: {
       index: BLOG_PREFIX,
       post: (slug: string) => `${BLOG_PREFIX}/${slug}`,
