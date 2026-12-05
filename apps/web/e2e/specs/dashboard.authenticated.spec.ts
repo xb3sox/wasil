@@ -37,6 +37,38 @@ test("user can open account settings", async ({ page }) => {
   expect(health.errors).toEqual([]);
 });
 
+test("account settings hydrate cleanly for a workspace owner on mobile", async ({
+  page,
+}) => {
+  // #355: the layout and page shared one request QueryClient, so the layout
+  // could ship the delete-blocker query as "pending" and the page hydrated
+  // without it (React #418), only when the user owns a workspace.
+  test.setTimeout(90_000);
+  const dashboard = new DashboardPage(page);
+  const settings = new SettingsPage(page);
+
+  await dashboard.goto();
+  await dashboard.waitForReady();
+  const slug = await dashboard.createOrganization(
+    `E2E Hydration ${Date.now().toString(36)}`,
+  );
+
+  try {
+    // The mismatch showed at 390 px; the page objects' ready checks are
+    // desktop-only, so switch after creating the workspace.
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const health = watchPageHealth(page);
+      await settings.goto();
+      await expect(page.locator("#user-edit-name")).toBeVisible();
+      await page.waitForTimeout(1_500);
+      expect(health.errors).toEqual([]);
+    }
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+});
+
 test("user creates an organization and an agent, and opens the inbox", async ({
   page,
 }) => {
