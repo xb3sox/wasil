@@ -6,6 +6,7 @@ import {
   chartSeriesColor,
   createChartNumberFormat,
   hasChartData,
+  tooltipCategory,
 } from "./chart-frame";
 
 describe("chartAxisLayout", () => {
@@ -88,5 +89,22 @@ describe("hasChartData", () => {
         ["a", "b"],
       ),
     ).toBe(true);
+  });
+});
+
+describe("tooltipCategory", () => {
+  it("returns a numeric category instead of the series label", () => {
+    const payload = [{ payload: { year: 2024, conversations: 12 } }];
+    expect(tooltipCategory(payload, "year")).toBe(2024);
+  });
+
+  it("returns a string category even when it equals a series key", () => {
+    const payload = [{ payload: { name: "conversations", conversations: 3 } }];
+    expect(tooltipCategory(payload, "name")).toBe("conversations");
+  });
+
+  it("returns undefined without a hovered datum", () => {
+    expect(tooltipCategory(undefined, "year")).toBeUndefined();
+    expect(tooltipCategory([], "year")).toBeUndefined();
   });
 });

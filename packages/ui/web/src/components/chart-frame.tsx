@@ -213,14 +213,16 @@ function renderChart({
         orientation={yOrientation}
         tickLine={false}
         axisLine={false}
-        width={40}
+        width="auto"
         tickFormatter={formatValue}
       />
       <ChartTooltip
         cursor={false}
         content={
           <ChartTooltipContent
-            labelFormatter={formatCategory}
+            labelFormatter={(_, payload) =>
+              formatCategory(tooltipCategory(payload, xKey))
+            }
             valueFormatter={formatValue}
           />
         }
@@ -325,6 +327,17 @@ export function hasChartData(
       return typeof value === "number" && Number.isFinite(value) && value !== 0;
     }),
   );
+}
+
+/**
+ * The hovered datum's category. The shadcn tooltip only forwards string
+ * labels and otherwise passes the series label, so read it from the payload.
+ */
+export function tooltipCategory(
+  payload: readonly { payload?: Record<string, unknown> }[] | undefined,
+  xKey: string,
+): unknown {
+  return payload?.[0]?.payload?.[xKey];
 }
 
 function toChartConfig(series: readonly ChartFrameSeries[]): ChartConfig {
