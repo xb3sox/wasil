@@ -69,6 +69,7 @@ import { getLastWidgetConversationAt } from "../overview/service";
 import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
 import { toolsRouter } from "../tools/router";
 import { agentPreChatFormSchema } from "../widget/pre-chat";
+import { mergeBranding } from "./branding";
 import {
   agentLanguageSchema,
   detectAgentLanguage,
@@ -121,12 +122,14 @@ const agentBrandingSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/, "Must be a 6-digit hex color")
     .optional(),
+  // null removes the logo.
   avatarUrl: z
     .string()
     .url()
     .refine((val) => /^https?:\/\//i.test(val), {
       message: "Avatar URL must use http or https",
     })
+    .nullable()
     .optional(),
   position: z.enum(["bottom-right", "bottom-left"]).optional(),
   showPoweredBy: z.boolean().optional(),
@@ -754,11 +757,7 @@ export const agentsRouter = new Hono()
                 : base.description,
             branding:
               body.branding !== undefined || input.language
-                ? {
-                    ...base.branding,
-                    ...body.branding,
-                    ...(input.language ? { language: input.language } : {}),
-                  }
+                ? mergeBranding(base.branding, body.branding, input.language)
                 : base.branding,
             suggestedPrompts:
               body.suggestedPrompts !== undefined
