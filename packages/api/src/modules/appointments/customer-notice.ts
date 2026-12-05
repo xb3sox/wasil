@@ -62,11 +62,13 @@ const SERVICE_MAX_LENGTH = 80;
 
 /**
  * The appointment's zone when it is a valid IANA id, else the workspace zone
- * (issue #213), else the platform default.
+ * (issue #213), else the platform default. The workspace zone is a required
+ * argument so a new notice path cannot silently skip it; pass `null` only
+ * when no workspace zone is known.
  */
 export function resolveNoticeTimeZone(
   zone: string | null | undefined,
-  workspaceTimeZone?: string | null,
+  workspaceTimeZone: string | null | undefined,
 ): string {
   return resolveTimeZone(zone, workspaceTimeZone);
 }
