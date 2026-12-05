@@ -288,6 +288,7 @@
     "title": "Oops!",
     "general": "Something went wrong, please try again.",
     "apologies": "Apologies, an error occurred while processing your request. Please contact us if the issue persists.",
+    "reference": "Reference:",
     "invalid": "Invalid payload!",
     "tooManyRequests": "Too many messages. Please try again later.",
     "notFound": "Not found!",
