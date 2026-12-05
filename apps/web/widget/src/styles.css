@@ -210,6 +210,15 @@
   min-width: 0;
 }
 
+.logo {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--card);
+}
+
 .title {
   margin: 0;
   font-size: 16px;
