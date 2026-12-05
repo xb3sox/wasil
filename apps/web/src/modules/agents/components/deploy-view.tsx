@@ -56,6 +56,7 @@ import {
 } from "../lib/pre-chat";
 import { widgetActivityQuery } from "../lib/widget-activity";
 import { CopyButton } from "./copy-button";
+import { DeployChannelsCard } from "./deploy-channels-card";
 
 import type { DomainErrorKey } from "../lib/domains-api";
 import type { PreChatKey, PreChatSetting } from "../lib/pre-chat";
@@ -729,6 +730,8 @@ export function DeployView({ agentId }: { agentId: string }) {
           </CardContent>
         </Card>
       </div>
+
+      <DeployChannelsCard agentId={agentId} />
 
       <DomainsCard
         orgId={orgId}
