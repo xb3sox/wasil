@@ -1,6 +1,6 @@
 /**
- * Issue #44: conversation reads page in SQL by a (created_at, id) cursor with
- * a LIMIT, and embedding upserts write one UPDATE … FROM (VALUES …).
+ * Issue #44: cursor conversation reads page in SQL by a (created_at, id)
+ * cursor with a LIMIT (reads without a cursor keep the full history), and embedding upserts write one UPDATE … FROM (VALUES …).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -16,7 +16,10 @@ import {
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
-import { getEnrichedConversationMessages } from "../modules/chat/service";
+import {
+  CONVERSATION_PAGE_LIMIT,
+  getEnrichedConversationMessages,
+} from "../modules/chat/service";
 import { createPgVectorStore } from "../modules/knowledge/vector-store";
 
 const RUN_ID = generateId().slice(0, 8).toLowerCase();
@@ -148,6 +151,37 @@ describe("Issue #44: cursor-paginated conversation reads", () => {
       afterMessageId: ids[2],
     });
     expect(visitorView.map((m) => m.senderType)).toEqual(["agent", "visitor"]);
+  });
+});
+
+describe("Issue #44: full history without a cursor", () => {
+  it("returns every row past the page limit, while a cursor read stays capped", async () => {
+    const [conv] = await db
+      .insert(conversation)
+      .values({ workspaceId: ORG_A, agentId: agentA, visitorId: "v-44-long" })
+      .returning();
+    const total = CONVERSATION_PAGE_LIMIT + 5;
+    const base = Date.UTC(2026, 1, 1);
+    const rows = Array.from({ length: total }, (_, i) => ({
+      id: `i44-long-${RUN_ID}-${String(i).padStart(4, "0")}`,
+      conversationId: conv!.id,
+      senderType: "visitor" as const,
+      content: `long ${i}`,
+      createdAt: new Date(base + i * 1000),
+    }));
+    await db.insert(message).values(rows);
+
+    const all = await getEnrichedConversationMessages({
+      conversationId: conv!.id,
+    });
+    expect(all.map((m) => m.id)).toEqual(rows.map((r) => r.id));
+
+    const page = await getEnrichedConversationMessages({
+      conversationId: conv!.id,
+      afterMessageId: rows[0]!.id,
+    });
+    expect(page).toHaveLength(CONVERSATION_PAGE_LIMIT);
+    expect(page[0]!.id).toBe(rows[1]!.id);
   });
 });
 

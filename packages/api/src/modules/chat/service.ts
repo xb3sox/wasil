@@ -86,6 +86,7 @@ import type {
   TraceSpanInput,
 } from "../core/contracts";
 import type { DirectiveAcknowledgements } from "./directives";
+import type { SQL } from "@workspace/db";
 import type { AgentBusinessHours } from "@workspace/db/schema";
 
 type AgentRow = typeof agent.$inferSelect;
@@ -403,9 +404,10 @@ export async function loadStoredChatHistory(
 }
 
 /**
- * Most rows one conversation read returns. A cursor read returns the oldest
- * rows after the cursor (the client resumes from the last id); a read without
- * one returns the newest rows, oldest first.
+ * Most rows one cursor read returns: the oldest rows after the cursor (the
+ * client resumes from the last id). A read without a cursor returns the whole
+ * conversation, since hosted chat and the playground have no "load older"
+ * yet; pass `limit` to get only the newest rows, oldest first.
  */
 export const CONVERSATION_PAGE_LIMIT = 200;
 
@@ -442,25 +444,40 @@ export async function getEnrichedConversationMessages(input: {
       ? sql`(${message.createdAt}, ${message.id}) > (select c.created_at, c.id from message c where c.id = ${cursor.id})`
       : undefined,
   );
-  const limit = input.limit ?? CONVERSATION_PAGE_LIMIT;
-
-  const msgs = cursor
-    ? await db
-        .select()
-        .from(message)
-        .where(filter)
-        .orderBy(asc(message.createdAt), asc(message.id))
-        .limit(limit)
-    : (
-        await db
-          .select()
-          .from(message)
-          .where(filter)
-          .orderBy(desc(message.createdAt), desc(message.id))
-          .limit(limit)
-      ).reverse();
+  const msgs = await readConversationRows(filter, {
+    hasCursor: Boolean(cursor),
+    limit: input.limit,
+  });
 
   return enrichConversationMessages(msgs, input);
+}
+
+async function readConversationRows(
+  filter: SQL | undefined,
+  options: { hasCursor: boolean; limit?: number },
+) {
+  if (options.hasCursor) {
+    return db
+      .select()
+      .from(message)
+      .where(filter)
+      .orderBy(asc(message.createdAt), asc(message.id))
+      .limit(options.limit ?? CONVERSATION_PAGE_LIMIT);
+  }
+  if (options.limit === undefined) {
+    return db
+      .select()
+      .from(message)
+      .where(filter)
+      .orderBy(asc(message.createdAt), asc(message.id));
+  }
+  const newest = await db
+    .select()
+    .from(message)
+    .where(filter)
+    .orderBy(desc(message.createdAt), desc(message.id))
+    .limit(options.limit);
+  return newest.reverse();
 }
 
 /** Attaches citation sources and attachments to already-loaded messages. */
