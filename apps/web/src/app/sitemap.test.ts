@@ -24,4 +24,14 @@ describe("sitemap", () => {
       ).toBe(true);
     }
   });
+
+  it("lists the Chatbase comparison and alternatives pages in both languages", () => {
+    for (const locale of ["ar", "en"]) {
+      for (const path of ["compare/chatbase", "alternatives/chatbase"]) {
+        expect(urls.some((url) => url.endsWith(`/${locale}/${path}`))).toBe(
+          true,
+        );
+      }
+    }
+  });
 });

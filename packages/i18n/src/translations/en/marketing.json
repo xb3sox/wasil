@@ -380,5 +380,23 @@
       "note": "We don't show compliance badges we haven't earned. Questions about your data or the Saudi PDPL? Contact us, or",
       "link": "read the privacy policy"
     }
+  },
+  "compare": {
+    "badge": "Comparison",
+    "alternativesBadge": "Alternative",
+    "home": "Home",
+    "table": {
+      "caption": "Wasil and {{name}} side by side. Each {{name}} fact links to the page it came from, with the date we read it.",
+      "feature": "Feature",
+      "source": "Source",
+      "read": "read {{date}}"
+    },
+    "migration": {
+      "title": "Move from {{name}} to Wasil"
+    },
+    "faqTitle": "Questions",
+    "toCompare": "See the full comparison",
+    "toAlternatives": "Moving from {{name}}? See the steps",
+    "disclaimer": "{{name}} is a trademark of its owner. We read these facts on its public pages on the dates shown; they may have changed since."
   }
 }

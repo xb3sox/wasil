@@ -82,3 +82,48 @@ export const buildLandingJsonLd = ({
     },
   ],
 });
+
+interface ComparisonJsonLdInput {
+  /** Absolute URL of this page in this language. */
+  readonly url: string;
+  readonly locale: string;
+  /** The visible breadcrumb trail, home first, this page last. */
+  readonly breadcrumbs: readonly { name: string; url: string }[];
+  /** The FAQ exactly as the page shows it. */
+  readonly faq: readonly { question: string; answer: string }[];
+}
+
+/** Breadcrumb and FAQ structured data for a comparison page (#123). */
+export const buildComparisonJsonLd = ({
+  url,
+  locale,
+  breadcrumbs,
+  faq,
+}: ComparisonJsonLdInput) => {
+  const breadcrumbList = {
+    "@type": "BreadcrumbList",
+    "@id": `${url}#breadcrumb`,
+    itemListElement: breadcrumbs.map((crumb, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: crumb.name,
+      item: crumb.url,
+    })),
+  };
+  const faqPage = {
+    "@type": "FAQPage",
+    "@id": `${url}#faq`,
+    url,
+    inLanguage: locale,
+    mainEntity: faq.map(({ question, answer }) => ({
+      "@type": "Question",
+      name: question,
+      acceptedAnswer: { "@type": "Answer", text: toPlainAnswer(answer) },
+    })),
+  };
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": [breadcrumbList, faqPage] as const,
+  };
+};
