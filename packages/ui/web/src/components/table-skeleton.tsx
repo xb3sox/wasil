@@ -3,8 +3,11 @@ import { cn } from "@workspace/ui";
 import { Skeleton } from "#components/skeleton";
 
 interface TableSkeletonProps {
-  /** Localized "loading" text, read by screen readers only. */
-  readonly label: string;
+  /**
+   * Localized "loading" text, read by screen readers only. Omit it inside
+   * another status region: the skeleton is then hidden from assistive tech.
+   */
+  readonly label?: string;
   readonly rows?: number;
   readonly columns?: number;
   readonly className?: string;
@@ -20,10 +23,11 @@ function TableSkeleton({
   const cells = Array.from({ length: columns }, (_, i) => i);
   return (
     <div
-      role="status"
+      role={label ? "status" : undefined}
+      aria-hidden={label ? undefined : true}
       className={cn("bg-card overflow-hidden rounded-lg border", className)}
     >
-      <span className="sr-only">{label}</span>
+      {label ? <span className="sr-only">{label}</span> : null}
       <div aria-hidden className="bg-muted/60 flex gap-4 border-b px-4 py-3">
         {cells.map((cell) => (
           <Skeleton key={cell} className="h-4 flex-1" />

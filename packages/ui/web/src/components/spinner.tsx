@@ -8,17 +8,20 @@ interface SpinnerProps extends React.ComponentProps<"svg"> {
   readonly label?: string;
 }
 
+/**
+ * The svg stays the only element, so layout classes (`ms-auto`, `shrink-0`)
+ * reach the flex child, and callers can leave the status region with
+ * `aria-hidden`.
+ */
 function Spinner({ className, label, ...props }: SpinnerProps) {
   const { t } = useTranslation("common");
   return (
-    <span role="status" className="inline-flex shrink-0">
-      <Icons.Loader2
-        aria-hidden
-        className={cn("size-4 animate-spin", className)}
-        {...props}
-      />
-      <span className="sr-only">{label ?? t("loading")}</span>
-    </span>
+    <Icons.Loader2
+      role="status"
+      aria-label={label ?? t("loading")}
+      className={cn("size-4 animate-spin", className)}
+      {...props}
+    />
   );
 }
 

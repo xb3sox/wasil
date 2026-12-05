@@ -23,11 +23,12 @@ const SHAPES = {
       </div>
     </>
   ),
-  leads: (label: string) => (
+  leads: () => (
     <>
       <HeaderSkeleton />
       <FiltersSkeleton />
-      <TableSkeleton label={label} columns={6} />
+      {/* No label: the SegmentLoading wrapper is the one status region. */}
+      <TableSkeleton columns={6} />
     </>
   ),
   appointments: () => (
@@ -79,15 +80,14 @@ type SegmentShape = keyof typeof SHAPES;
 
 export async function SegmentLoading({ shape }: { shape: SegmentShape }) {
   const { t } = await getTranslation({ ns: "common" });
-  const label = t("loading");
   return (
     <div
       role="status"
       aria-busy="true"
       className="flex w-full min-w-0 flex-col gap-6"
     >
-      <span className="sr-only">{label}</span>
-      {SHAPES[shape](label)}
+      <span className="sr-only">{t("loading")}</span>
+      {SHAPES[shape]()}
     </div>
   );
 }
