@@ -39,7 +39,7 @@ BEGIN
 EXCEPTION
 	WHEN duplicate_object THEN NULL;
 END $$;--> statement-breakpoint
-CREATE OR REPLACE FUNCTION pg_temp.relluma_canonical_json(j jsonb) RETURNS text AS $$
+CREATE OR REPLACE FUNCTION pg_temp.wasil_canonical_json(j jsonb) RETURNS text AS $$
 BEGIN
 	IF j IS NULL OR jsonb_typeof(j) = 'null' THEN
 		RETURN 'null';
@@ -47,7 +47,7 @@ BEGIN
 		RETURN '{' || COALESCE(
 			(
 				SELECT string_agg(
-					to_json(e.key)::text || ':' || pg_temp.relluma_canonical_json(e.value),
+					to_json(e.key)::text || ':' || pg_temp.wasil_canonical_json(e.value),
 					',' ORDER BY e.key COLLATE "C"
 				)
 				FROM jsonb_each(j) AS e(key, value)
@@ -58,7 +58,7 @@ BEGIN
 		RETURN '[' || COALESCE(
 			(
 				SELECT string_agg(
-					pg_temp.relluma_canonical_json(a.elem),
+					pg_temp.wasil_canonical_json(a.elem),
 					',' ORDER BY a.ord
 				)
 				FROM jsonb_array_elements(j) WITH ORDINALITY AS a(elem, ord)
@@ -112,11 +112,11 @@ BEGIN
 				|| ',"resourceId":' || to_json(ev_rec."resource_id")::text
 				|| ',"ipAddress":' || CASE WHEN ev_rec."ip_address" IS NULL THEN 'null' ELSE to_json(ev_rec."ip_address")::text END
 				|| ',"userAgent":' || CASE WHEN ev_rec."user_agent" IS NULL THEN 'null' ELSE to_json(ev_rec."user_agent")::text END
-				|| ',"diff":' || pg_temp.relluma_canonical_json(ev_rec."diff")
+				|| ',"diff":' || pg_temp.wasil_canonical_json(ev_rec."diff")
 				|| ',"createdAt":' || to_json(ts_iso)::text
 				|| '}';
 
-			next_h := encode(sha256(convert_to('relluma-audit-v1:' || payload, 'UTF8')), 'hex');
+			next_h := encode(sha256(convert_to('wasil-audit-v1:' || payload, 'UTF8')), 'hex');
 
 			UPDATE "audit_event"
 			SET
