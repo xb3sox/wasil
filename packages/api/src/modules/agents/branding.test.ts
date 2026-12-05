@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeBranding } from "./branding";
+import { mergeBranding, publicBranding } from "./branding";
 
 describe("mergeBranding", () => {
   it("keeps saved fields the patch does not name", () => {
@@ -30,5 +30,26 @@ describe("mergeBranding", () => {
     expect(
       mergeBranding(null, { avatarUrl: "https://x.example/l.png" }, "en"),
     ).toEqual({ avatarUrl: "https://x.example/l.png", language: "en" });
+  });
+});
+
+describe("publicBranding", () => {
+  it("forces the badge on when the plan may not hide it", () => {
+    expect(
+      publicBranding({ primaryColor: "#112233", showPoweredBy: false }, false),
+    ).toEqual({ primaryColor: "#112233", showPoweredBy: true });
+  });
+
+  it("keeps a hidden badge on plans that may hide it", () => {
+    expect(publicBranding({ showPoweredBy: false }, true)).toEqual({
+      showPoweredBy: false,
+    });
+  });
+
+  it("defaults missing branding to the right corner with the badge", () => {
+    expect(publicBranding(null, true)).toEqual({
+      position: "bottom-right",
+      showPoweredBy: true,
+    });
   });
 });

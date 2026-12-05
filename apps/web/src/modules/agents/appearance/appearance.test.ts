@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildBrandingPatch,
+  canHidePoweredBy,
   DEFAULT_WIDGET_COLOR,
   isHexColor,
   toAppearanceDraft,
@@ -13,17 +14,20 @@ describe("widget appearance", () => {
       primaryColor: DEFAULT_WIDGET_COLOR,
       position: "bottom-right",
       avatarUrl: "",
+      showPoweredBy: true,
     });
     expect(
       toAppearanceDraft({
         primaryColor: "#112233",
         position: "bottom-left",
         avatarUrl: "https://cdn.example.com/logo.png",
+        showPoweredBy: false,
       }),
     ).toEqual({
       primaryColor: "#112233",
       position: "bottom-left",
       avatarUrl: "https://cdn.example.com/logo.png",
+      showPoweredBy: false,
     });
   });
 
@@ -66,6 +70,24 @@ describe("widget appearance", () => {
       ok: true,
       patch: { avatarUrl: null },
     });
+  });
+
+  it("sends the badge setting only when it changed", () => {
+    const saved = toAppearanceDraft(undefined);
+    expect(
+      buildBrandingPatch(saved, { ...saved, showPoweredBy: false }),
+    ).toEqual({ ok: true, patch: { showPoweredBy: false } });
+  });
+
+  it("reads the badge entitlement, and treats a missing one as not allowed", () => {
+    expect(canHidePoweredBy({ limits: { allowHidePoweredBy: true } })).toBe(
+      true,
+    );
+    expect(canHidePoweredBy({ limits: { allowHidePoweredBy: false } })).toBe(
+      false,
+    );
+    expect(canHidePoweredBy({ limits: {} })).toBe(false);
+    expect(canHidePoweredBy(null)).toBe(false);
   });
 
   it("rejects an invalid colour or a non-http logo url", () => {

@@ -12,6 +12,7 @@ export const brandingSchema = z
     primaryColor: z.string().optional(),
     avatarUrl: z.string().optional(),
     position: z.enum(WIDGET_POSITIONS).optional(),
+    showPoweredBy: z.boolean().optional(),
   })
   .nullish();
 
@@ -22,6 +23,7 @@ export interface AppearanceDraft {
   position: WidgetPosition;
   /** Empty when there is no logo. */
   avatarUrl: string;
+  showPoweredBy: boolean;
 }
 
 /** What PATCH /agents/:id accepts under `branding` (null clears the logo). */
@@ -29,6 +31,7 @@ export interface BrandingPatch {
   primaryColor?: string;
   position?: WidgetPosition;
   avatarUrl?: string | null;
+  showPoweredBy?: boolean;
 }
 
 export type BrandingPatchResult =
@@ -56,6 +59,7 @@ export function toAppearanceDraft(saved: SavedBranding): AppearanceDraft {
         : DEFAULT_WIDGET_COLOR,
     position: saved?.position ?? "bottom-right",
     avatarUrl: saved?.avatarUrl ?? "",
+    showPoweredBy: saved?.showPoweredBy !== false,
   };
 }
 
@@ -73,5 +77,23 @@ export function buildBrandingPatch(
   if (color !== saved.primaryColor.toLowerCase()) patch.primaryColor = color;
   if (draft.position !== saved.position) patch.position = draft.position;
   if (logo !== saved.avatarUrl) patch.avatarUrl = logo || null;
+  if (draft.showPoweredBy !== saved.showPoweredBy) {
+    patch.showPoweredBy = draft.showPoweredBy;
+  }
   return { ok: true, patch };
+}
+
+/** `GET /billing/entitlements`, only the part this editor reads. */
+export const badgeEntitlementSchema = z.object({
+  limits: z.object({ allowHidePoweredBy: z.boolean().optional() }),
+});
+
+/**
+ * Whether the plan may hide the "Powered by" badge. Unknown means no: the
+ * API refuses it anyway (premium and higher only).
+ */
+export function canHidePoweredBy(
+  entitlements: z.infer<typeof badgeEntitlementSchema> | null | undefined,
+): boolean {
+  return entitlements?.limits.allowHidePoweredBy === true;
 }

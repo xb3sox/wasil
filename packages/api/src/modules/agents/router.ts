@@ -48,6 +48,7 @@ import {
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
   assertWorkspaceAgentQuota,
+  assertWorkspaceCanHidePoweredBy,
   assertWorkspaceStorageQuota,
   resolveWorkspaceEntitlements,
 } from "../billing/entitlements";
@@ -672,6 +673,9 @@ export const agentsRouter = new Hono()
       const input = c.req.valid("json");
 
       const found = await assertAgentInWorkspace(workspaceId, agentId);
+      if (input.branding?.showPoweredBy === false) {
+        await assertWorkspaceCanHidePoweredBy(workspaceId);
+      }
       const languageCatalog = input.language
         ? await loadAgentLanguageCatalog(LEGACY_DEFAULTS)
         : null;

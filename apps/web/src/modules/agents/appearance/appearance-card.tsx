@@ -19,12 +19,15 @@ import { Label } from "@workspace/ui-web/label";
 import { RadioGroup, RadioGroupItem } from "@workspace/ui-web/radio-group";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Spinner } from "@workspace/ui-web/spinner";
+import { Switch } from "@workspace/ui-web/switch";
 import { toast } from "@workspace/ui-web/toast";
 
 import { textOn } from "../../../../widget/src/color";
 import {
+  badgeEntitlementSchema,
   brandingSchema,
   buildBrandingPatch,
+  canHidePoweredBy,
   isHexColor,
   toAppearanceDraft,
   WIDGET_POSITIONS,
@@ -64,6 +67,20 @@ export function AppearanceCard({
       );
     },
   });
+  // Plan check for hiding the badge; the API enforces it too. Until it loads
+  // (or if it fails) the badge stays on.
+  const entitlements = useQuery({
+    queryKey: ["billing-entitlements", orgId],
+    enabled: !!orgId,
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/billing/entitlements?referenceId=${encodeURIComponent(orgId)}`,
+        { credentials: "include" },
+      );
+      if (!res.ok) throw new Error(`Failed to load plan (${res.status})`);
+      return badgeEntitlementSchema.parse(await res.json());
+    },
+  });
 
   if (query.isPending) return <Skeleton className="h-64 w-full" />;
   if (query.isError) {
@@ -89,6 +106,7 @@ export function AppearanceCard({
       agentId={agentId}
       saved={query.data}
       canEdit={canEdit}
+      canHideBadge={canHidePoweredBy(entitlements.data)}
     />
   );
 }
@@ -98,11 +116,13 @@ function AppearanceEditor({
   agentId,
   saved,
   canEdit,
+  canHideBadge,
 }: {
   orgId: string;
   agentId: string;
   saved: AppearanceDraft;
   canEdit: boolean;
+  canHideBadge: boolean;
 }) {
   const { t } = useTranslation("dashboard");
   const queryClient = useQueryClient();
@@ -276,6 +296,32 @@ function AppearanceEditor({
                   {t("agents.appearance.logoHint")}
                 </p>
               )}
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="appearance-badge">
+                  {t("agents.appearance.badgeLabel")}
+                </Label>
+                <Switch
+                  id="appearance-badge"
+                  // Without the plan the widget shows it whatever is saved.
+                  checked={draft.showPoweredBy || !canHideBadge}
+                  disabled={!canEdit || !canHideBadge}
+                  aria-describedby="appearance-badge-hint"
+                  onCheckedChange={(showPoweredBy) =>
+                    setDraft((prev) => ({ ...prev, showPoweredBy }))
+                  }
+                />
+              </div>
+              <p
+                id="appearance-badge-hint"
+                className="text-muted-foreground text-xs"
+              >
+                {canHideBadge
+                  ? t("agents.appearance.badgeHint")
+                  : t("agents.appearance.badgeLocked")}
+              </p>
             </div>
           </fieldset>
           {canEdit ? (

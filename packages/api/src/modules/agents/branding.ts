@@ -18,3 +18,19 @@ export function mergeBranding(
   if (language) merged.language = language;
   return merged;
 }
+
+/**
+ * Branding as the public widget and hosted page get it. Without the plan
+ * entitlement the badge is always shown, even if a value saved before a
+ * downgrade hides it.
+ */
+export function publicBranding(
+  saved: AgentBranding | null | undefined,
+  allowHidePoweredBy: boolean,
+): AgentBranding {
+  const branding: AgentBranding = saved ?? {
+    position: "bottom-right",
+    showPoweredBy: true,
+  };
+  return allowHidePoweredBy ? branding : { ...branding, showPoweredBy: true };
+}

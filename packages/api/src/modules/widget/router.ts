@@ -23,7 +23,9 @@ import {
   enforceWorkspaceSessionAndQuotaRateLimits,
   mergeRateLimitHeaders,
 } from "../abuse/service";
+import { publicBranding } from "../agents/branding";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
+import { resolveWorkspaceEntitlements } from "../billing/entitlements";
 import {
   parseIncomingAttachmentPayload,
   uploadConversationAttachment,
@@ -359,7 +361,8 @@ async function guardAuthenticatedWidgetAction(input: {
   };
 }
 
-function serializePublicAgent(found: typeof agent.$inferSelect) {
+async function serializePublicAgent(found: typeof agent.$inferSelect) {
+  const { limits } = await resolveWorkspaceEntitlements(found.workspaceId);
   return {
     id: found.id,
     name: found.name,
@@ -367,11 +370,9 @@ function serializePublicAgent(found: typeof agent.$inferSelect) {
     description: found.description,
     visionEnabled: found.visionEnabled,
     // No primaryColor fallback: clients use their own default (the widget's
-    // is the Wasil indigo token).
-    branding: found.branding ?? {
-      position: "bottom-right" as const,
-      showPoweredBy: true,
-    },
+    // is the Wasil indigo token). The badge follows the plan, not just the
+    // saved value.
+    branding: publicBranding(found.branding, limits.allowHidePoweredBy),
     suggestedPrompts: found.suggestedPrompts ?? [],
     // Only the enabled fields (null when the form is off).
     preChatForm: publicPreChatForm(found.preChatForm),
@@ -458,7 +459,7 @@ export const widgetRouter = new Hono()
       });
     }
 
-    return c.json({ agent: serializePublicAgent(found) });
+    return c.json({ agent: await serializePublicAgent(found) });
   })
   .get("/by-workspace/:workspaceSlug/:agentSlug", async (c) => {
     const workspaceSlug = c.req.param("workspaceSlug") ?? "";
@@ -484,7 +485,7 @@ export const widgetRouter = new Hono()
       });
     }
 
-    return c.json({ agent: serializePublicAgent(match.found) });
+    return c.json({ agent: await serializePublicAgent(match.found) });
   })
   .get("/:agentId/config", async (c) => {
     const agentId = c.req.param("agentId") ?? "";
@@ -497,7 +498,7 @@ export const widgetRouter = new Hono()
       c.req.header("referer"),
     );
 
-    return c.json({ agent: serializePublicAgent(found) });
+    return c.json({ agent: await serializePublicAgent(found) });
   })
   .get("/:agentId/conversations/:conversationId/messages", async (c) => {
     const agentId = c.req.param("agentId") ?? "";
