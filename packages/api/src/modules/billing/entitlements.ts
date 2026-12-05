@@ -5,12 +5,22 @@ import {
   isSubscriptionActive,
 } from "@workspace/billing";
 import { getCustomersWithPurchasesByReferenceId } from "@workspace/billing/server";
-import { and, eq, gte, inArray, sql } from "@workspace/db";
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "@workspace/db";
 import {
   agent,
   conversation,
   message,
   paymentAttempt,
+  subscription,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
@@ -97,6 +107,58 @@ export async function resolveBillingStatus(
   return {
     status: endedByRefund ? "refunded" : "expired",
     periodEndsAt: last.periodEndsAt.toISOString(),
+  };
+}
+
+/** An issued renewal invoice the workspace has not paid yet. */
+export interface WorkspaceRenewal {
+  /** Hosted Moyasar page where the payer pays it. */
+  url: string;
+  /** Minor units. */
+  amount: number;
+  currency: string;
+  /** ISO end of the period it renews (the next one starts there). */
+  periodEndsAt: string;
+}
+
+/**
+ * The open renewal invoice of the workspace, if any: issued by the renewal
+ * pass for a period that is still running or lapsed unpaid (`past_due`),
+ * not paid and not expired. Moyasar does not send API-created invoices, so
+ * the billing page is where the customer gets this link.
+ */
+export async function getOpenRenewal(
+  workspaceId: string,
+): Promise<WorkspaceRenewal | null> {
+  const [row] = await db
+    .select({
+      url: paymentAttempt.providerInvoiceUrl,
+      amount: paymentAttempt.amount,
+      currency: paymentAttempt.currency,
+      periodEndsAt: subscription.periodEndsAt,
+    })
+    .from(paymentAttempt)
+    .innerJoin(
+      subscription,
+      eq(subscription.id, paymentAttempt.renewsSubscriptionId),
+    )
+    .where(
+      and(
+        eq(paymentAttempt.referenceId, workspaceId),
+        isNotNull(paymentAttempt.providerInvoiceUrl),
+        inArray(paymentAttempt.status, ["pending", "failed", "rejected"]),
+        isNull(paymentAttempt.expiredAt),
+        inArray(subscription.status, ["active", "past_due"]),
+      ),
+    )
+    .orderBy(desc(paymentAttempt.createdAt))
+    .limit(1);
+  if (!row?.url) return null;
+  return {
+    url: row.url,
+    amount: row.amount,
+    currency: row.currency,
+    periodEndsAt: row.periodEndsAt.toISOString(),
   };
 }
 

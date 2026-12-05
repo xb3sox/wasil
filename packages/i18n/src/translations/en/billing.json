@@ -37,6 +37,11 @@
       "agents": "Agents",
       "storage": "Storage",
       "value": "{{used}} of {{limit}}"
+    },
+    "renewal": {
+      "title": "Renewal invoice",
+      "description": "Your next paid period is invoiced. Pay {{amount}} {{currency}} to keep your plan after {{date}}.",
+      "pay": "Pay renewal"
     }
   },
   "additionalUsage": "Additional {{unit}}",

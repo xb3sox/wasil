@@ -11,6 +11,7 @@ import {
   lt,
   lte,
   notExists,
+  notInArray,
   sql,
 } from "@workspace/db";
 import { customer, paymentAttempt, subscription } from "@workspace/db/schema";
@@ -26,9 +27,13 @@ import { SETTLED_STATUSES, UNPAID_STATUSES } from "./lifecycle";
 export const RENEWAL_DEFAULTS = {
   /** The next period's invoice is issued this long before the current ends. */
   leadMs: 3 * 24 * 60 * 60 * 1000,
-  /** The renewal invoice stays payable this long after the period ends. */
+  /**
+   * The renewal invoice stays payable this long after the period ends; a
+   * period that ended without one (worker down, invoice error) is still
+   * invoiced within this window.
+   */
   graceMs: 3 * 24 * 60 * 60 * 1000,
-  /** Invoices issued per pass. */
+  /** Due periods read per query; a pass reads until none are left. */
   batchSize: 25,
   /** A renewal row still without an invoice after this long was abandoned. */
   staleMs: 60 * 60 * 1000,
@@ -76,8 +81,11 @@ const tenantFilter = (referenceIds?: string[]) =>
 
 /**
  * Moyasar has no subscriptions, so a renewal is the next period's hosted
- * invoice, issued `leadMs` before the paid period ends (one per period: the
- * unique `renews_subscription_id` makes a second pass or worker a no-op).
+ * invoice, issued `leadMs` before the paid period ends, or late (up to
+ * `graceMs` after it ended) when no pass issued it in time (one per period:
+ * the unique `renews_subscription_id` makes a second pass or worker a
+ * no-op). Its hosted URL is stored on the attempt; the billing page shows
+ * it as "Pay renewal" (Moyasar does not send API-created invoices).
  * No card is stored or charged: the customer pays it like a checkout, and
  * the same webhook / reconciliation path grants the next period, starting
  * where the current one ends (see `activate` in `payment.ts`).
@@ -117,42 +125,12 @@ export const renewMoyasarSubscriptions = async (
       ),
     );
 
-  const due = await db
-    .select({
-      subscriptionId: subscription.id,
-      periodEndsAt: subscription.periodEndsAt,
-      referenceId: paymentAttempt.referenceId,
-      variantId: subscription.variantId,
-    })
-    .from(subscription)
-    .innerJoin(customer, eq(customer.id, subscription.customerId))
-    // The attempt that paid this period.
-    .innerJoin(
-      paymentAttempt,
-      eq(paymentAttempt.subscriptionId, subscription.id),
-    )
-    .where(
-      and(
-        eq(subscription.store, BillingProvider.MOYASAR),
-        eq(subscription.status, "active"),
-        gt(subscription.periodEndsAt, now),
-        lte(subscription.periodEndsAt, new Date(now.getTime() + opts.leadMs)),
-        inArray(paymentAttempt.status, [...SETTLED_STATUSES]),
-        isNotNull(paymentAttempt.interval),
-        notExists(
-          db
-            .select({ one: sql`1` })
-            .from(renewal)
-            .where(eq(renewal.renewsSubscriptionId, subscription.id)),
-        ),
-        sql`not ${superseded()}`,
-        tenantFilter(referenceIds),
-      ),
-    )
-    .orderBy(asc(subscription.periodEndsAt))
-    .limit(opts.batchSize);
-
-  for (const period of due) {
+  const renewPeriod = async (period: {
+    subscriptionId: string;
+    periodEndsAt: Date;
+    referenceId: string;
+    variantId: string;
+  }) => {
     let price: ReturnType<typeof resolvePrice>;
     try {
       price = resolvePrice(period.variantId);
@@ -162,11 +140,11 @@ export const renewMoyasarSubscriptions = async (
         `[moyasar] renewal of ${period.subscriptionId}: variant not purchasable, skipped`,
       );
       result.skipped += 1;
-      continue;
+      return;
     }
     if (!price.interval) {
       result.skipped += 1;
-      continue;
+      return;
     }
 
     const [attempt] = await db
@@ -183,7 +161,7 @@ export const renewMoyasarSubscriptions = async (
       .onConflictDoNothing()
       .returning();
     // Another worker issued it first.
-    if (!attempt) continue;
+    if (!attempt) return;
 
     try {
       const invoice = await createInvoice({
@@ -192,8 +170,10 @@ export const renewMoyasarSubscriptions = async (
         description: `Wasil ${attempt.variantId} renewal`,
         success_url: returnUrl,
         back_url: returnUrl,
+        // Payable through the grace after the period end (or after now,
+        // for a late invoice).
         expired_at: new Date(
-          period.periodEndsAt.getTime() + opts.graceMs,
+          Math.max(period.periodEndsAt.getTime(), now.getTime()) + opts.graceMs,
         ).toISOString(),
         metadata: {
           attemptId: attempt.id,
@@ -210,7 +190,10 @@ export const renewMoyasarSubscriptions = async (
       }
       await db
         .update(paymentAttempt)
-        .set({ providerInvoiceId: invoice.id })
+        .set({
+          providerInvoiceId: invoice.id,
+          providerInvoiceUrl: invoice.url,
+        })
         .where(eq(paymentAttempt.id, attempt.id));
       logger.info(
         `[moyasar] renewal ${attempt.id} issued for ${period.subscriptionId}`,
@@ -224,6 +207,53 @@ export const renewMoyasarSubscriptions = async (
         `[moyasar] renewal of ${period.subscriptionId} failed: ${String(error)}`,
       );
       result.errors += 1;
+    }
+  };
+
+  // Periods handled this pass (skipped or failed) are not read again.
+  const seen: string[] = [];
+  const dueBatch = () =>
+    db
+      .select({
+        subscriptionId: subscription.id,
+        periodEndsAt: subscription.periodEndsAt,
+        referenceId: paymentAttempt.referenceId,
+        variantId: subscription.variantId,
+      })
+      .from(subscription)
+      .innerJoin(customer, eq(customer.id, subscription.customerId))
+      // The attempt that paid this period.
+      .innerJoin(
+        paymentAttempt,
+        eq(paymentAttempt.subscriptionId, subscription.id),
+      )
+      .where(
+        and(
+          eq(subscription.store, BillingProvider.MOYASAR),
+          eq(subscription.status, "active"),
+          // Ending within the lead, or ended within the grace without one.
+          gt(subscription.periodEndsAt, new Date(now.getTime() - opts.graceMs)),
+          lte(subscription.periodEndsAt, new Date(now.getTime() + opts.leadMs)),
+          inArray(paymentAttempt.status, [...SETTLED_STATUSES]),
+          isNotNull(paymentAttempt.interval),
+          notExists(
+            db
+              .select({ one: sql`1` })
+              .from(renewal)
+              .where(eq(renewal.renewsSubscriptionId, subscription.id)),
+          ),
+          sql`not ${superseded()}`,
+          seen.length ? notInArray(subscription.id, seen) : undefined,
+          tenantFilter(referenceIds),
+        ),
+      )
+      .orderBy(asc(subscription.periodEndsAt))
+      .limit(opts.batchSize);
+
+  for (let due = await dueBatch(); due.length; due = await dueBatch()) {
+    for (const period of due) {
+      seen.push(period.subscriptionId);
+      await renewPeriod(period);
     }
   }
 

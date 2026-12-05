@@ -142,6 +142,8 @@ export const paymentAttempt = pgTable(
     interval: text(),
     status: paymentAttemptStatusEnum().notNull().default("pending"),
     providerInvoiceId: text(),
+    /** Hosted page where the payer pays the invoice (renewals show it). */
+    providerInvoiceUrl: text(),
     providerPaymentId: text(),
     failureReason: text(),
     subscriptionId: text().references(() => subscription.id, {
