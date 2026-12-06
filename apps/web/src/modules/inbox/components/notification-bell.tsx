@@ -27,6 +27,11 @@ import {
   unreadCount,
 } from "../lib/notifications";
 import { useInboxMutations } from "../lib/use-inbox-mutations";
+import {
+  HandoffAlertsToggle,
+  useHandoffAlerts,
+  useHandoffAlertsSetting,
+} from "./handoff-alerts";
 
 import type { NotificationType } from "../lib/notifications";
 
@@ -43,7 +48,7 @@ interface Item {
 /**
  * The dashboard header bell: unread count, and a popover list with links to
  * what each notification is about. The count is server-rendered through the
- * seeded query and polls modestly (paused while the tab is hidden).
+ * seeded query and polls modestly (paused while the tab is hidden, unless handoff alerts are on).
  */
 export function NotificationBell({
   organizationId,
@@ -54,7 +59,13 @@ export function NotificationBell({
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const [open, setOpen] = useState(false);
-  const query = useQuery(inbox.queries.notifications(organizationId));
+  const alertsOn = useHandoffAlertsSetting();
+  // Alerts are for when the agent is elsewhere: keep polling while the tab
+  // is hidden, but only for browsers that opted in.
+  const query = useQuery({
+    ...inbox.queries.notifications(organizationId),
+    refetchIntervalInBackground: alertsOn,
+  });
   const { markNotificationsRead } = useInboxMutations(organizationId);
   const items = (query.data?.notifications ?? []) as Item[];
   const count = unreadCount(items);
@@ -65,6 +76,7 @@ export function NotificationBell({
     leads: paths.leads,
     appointments: paths.appointments,
   };
+  useHandoffAlerts(query.data?.notifications, hrefs.conversation);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -108,6 +120,7 @@ export function NotificationBell({
             {t("inbox.notifications.markAll")}
           </Button>
         </div>
+        <HandoffAlertsToggle />
         <div className="max-h-[min(24rem,60dvh)] overflow-y-auto">
           {query.isPending ? (
             <div

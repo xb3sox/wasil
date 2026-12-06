@@ -1,4 +1,9 @@
-import { CollectionType, ContentStatus, getContentItems } from "@workspace/cms";
+import {
+  CollectionType,
+  comparisons,
+  ContentStatus,
+  getContentItems,
+} from "@workspace/cms";
 import { config } from "@workspace/i18n";
 
 import { pathsConfig } from "~/config/paths";
@@ -71,5 +76,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       pathsConfig.marketing.docs.article,
     ),
     ...getContentRoutes(CollectionType.LEGAL, pathsConfig.marketing.legal),
+    ...comparisons.flatMap(({ slug }) => [
+      { path: pathsConfig.marketing.compare(slug), locales: config.locales },
+      {
+        path: pathsConfig.marketing.alternatives(slug),
+        locales: config.locales,
+      },
+    ]),
   ]);
 }
