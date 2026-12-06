@@ -1,5 +1,6 @@
 import { Icons } from "@workspace/ui-web/icons";
 
+import { claimKey, claims } from "~/config/claims";
 import { getTranslation } from "~/lib/i18n";
 
 import { Container, SectionTitle } from "./primitives";
@@ -7,7 +8,8 @@ import { Container, SectionTitle } from "./primitives";
 /**
  * Channels (#271, section 8): two wide tiles. The website widget is live (a
  * small site with the launcher open); WhatsApp is shown as what it is, not
- * launched yet: dashed, quiet, labelled "Coming soon", with no demo.
+ * launched yet: dashed, quiet, labelled "Coming soon", with no demo. Its
+ * badge and copy follow the `whatsappLive` claim (`~/config/claims`).
  */
 export const Channels = async () => {
   const { t } = await getTranslation({ ns: "marketing" });
@@ -82,12 +84,23 @@ export const Channels = async () => {
                 <h3 className="text-lg font-semibold">
                   {t("landing.channels.whatsapp.title")}
                 </h3>
-                <span className="border-warning text-warning rounded-full border px-2.5 py-0.5 text-xs font-medium">
-                  {t("landing.channels.soon")}
-                </span>
+                {claims.whatsappLive ? (
+                  <span className="bg-ai text-ai-foreground rounded-full px-2.5 py-0.5 text-xs font-medium">
+                    {t("landing.channels.available")}
+                  </span>
+                ) : (
+                  <span className="border-warning text-warning rounded-full border px-2.5 py-0.5 text-xs font-medium">
+                    {t("landing.channels.soon")}
+                  </span>
+                )}
               </div>
               <p className="text-muted-foreground text-sm text-pretty">
-                {t("landing.channels.whatsapp.body")}
+                {t(
+                  claimKey(
+                    "landing.channels.whatsapp.body",
+                    claims.whatsappLive,
+                  ),
+                )}
               </p>
             </div>
           </li>

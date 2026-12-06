@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  encryptWebhookSecret,
+  enqueueWebhookEvent,
+} from "@workspace/api/webhook-outbox";
 import { sendWhatsAppMessage } from "@workspace/api/whatsapp-outbox";
 import { retryDelayMs } from "@workspace/api/worker";
 import { and, eq } from "@workspace/db";
@@ -15,6 +19,8 @@ import {
   ingestionJob,
   message,
   organization,
+  outboxEvent,
+  webhookEndpoint,
   whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -499,6 +505,45 @@ describe("@workspace/worker Background Ingestion Worker", () => {
     });
     expect(sent).toEqual([to]);
     expect(await deliveryStatusOf(notice!.id)).toBe("sent");
+  }, 30_000);
+
+  it("the worker loop delivers a queued outbound webhook (issue #75)", async () => {
+    const endpointId = generateId();
+    await db.insert(webhookEndpoint).values({
+      id: endpointId,
+      workspaceId: ORG_ID,
+      url: "https://hooks.example.com/worker",
+      events: ["message.created"],
+      encryptedSecret: encryptWebhookSecret(ORG_ID, endpointId, "whsec_w"),
+    });
+    const { eventId } = await enqueueWebhookEvent(db, {
+      workspaceId: ORG_ID,
+      type: "message.created",
+      data: { text: "hello" },
+    });
+
+    const delivered: string[] = [];
+    await startWorkerLoop({
+      workspaceId: ORG_ID,
+      maxIterations: 1,
+      pollIntervalMs: 1,
+      billingReconcile: null,
+      webhookDeps: {
+        http: {
+          resolveDns: async () => [{ address: "93.184.216.34", family: 4 }],
+          requestImpl: async (input) => {
+            delivered.push(input.headers["X-Wasil-Event-Id"] ?? "");
+            return { status: 204, headers: {}, bodyBuffer: Buffer.from("") };
+          },
+        },
+      },
+    });
+    expect(delivered).toEqual([eventId]);
+    const [row] = await db
+      .select({ status: outboxEvent.status })
+      .from(outboxEvent)
+      .where(eq(outboxEvent.endpointId, endpointId));
+    expect(row?.status).toBe("delivered");
   }, 30_000);
 
   it("drains a queued WhatsApp send job", async () => {

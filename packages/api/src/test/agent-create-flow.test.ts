@@ -20,6 +20,7 @@ import {
   dataSource,
   ingestionJob,
   organization,
+  subscription,
   user,
   workspaceAbuseConfig,
 } from "@workspace/db/schema";
@@ -28,7 +29,7 @@ import {
   composeAgentTemplate,
   HttpStatusCode,
 } from "@workspace/shared/constants";
-import { HttpException } from "@workspace/shared/utils";
+import { generateId, HttpException } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
 import { resetAbuseServiceCaches } from "../modules/abuse/service";
@@ -122,6 +123,7 @@ vi.mock("../modules/knowledge/crawler", async (importOriginal) => {
 });
 
 const ORIGIN = "http://localhost:3000";
+const PREMIUM_MONTHLY_VARIANT = "price_1SnNneF6GIkBZmgVdX4GP7O8";
 const PASSWORD = "TestPassword123!";
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const createdOrgIds: string[] = [];
@@ -1216,6 +1218,70 @@ describe("URL-first agent creation API", () => {
       { method: "GET" },
     );
     expect(source.status).toBe(403);
+  });
+
+  it("lets only premium and higher plans hide the Powered by badge", async () => {
+    const { agent } = await create({ name: "Badge", language: "en" });
+    const hide = { branding: { showPoweredBy: false } };
+    const publicBadge = async () => {
+      const res = await appRouter.request(
+        `${ORIGIN}/api/widget/by-workspace/create-flow-main-${RUN_ID}/${agent.slug}`,
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        agent: { branding: { showPoweredBy?: boolean } };
+      };
+      return body.agent.branding.showPoweredBy;
+    };
+
+    const refused = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: hide,
+    });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { code: string }).code).toBe(
+      "billing.powered_by_required",
+    );
+    // Showing it is always allowed.
+    const shown = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { branding: { showPoweredBy: true } },
+    });
+    expect(shown.status).toBe(200);
+
+    // A value saved earlier (before a downgrade) cannot hide it on free.
+    await db
+      .update(agentTable)
+      .set({ status: "active", branding: { showPoweredBy: false } })
+      .where(eq(agentTable.id, agent.id));
+    expect(await publicBadge()).toBe(true);
+
+    const customerId = generateId();
+    await db.insert(customer).values({
+      id: customerId,
+      referenceId: orgId,
+      externalId: `cus_badge_${RUN_ID}`,
+      provider: "stripe",
+    });
+    await db.insert(subscription).values({
+      customerId,
+      externalId: `sub_badge_${RUN_ID}`,
+      variantId: PREMIUM_MONTHLY_VARIANT,
+      status: "active",
+      store: "stripe",
+      periodStartsAt: new Date(Date.now() - 86_400_000),
+      periodEndsAt: new Date(Date.now() + 29 * 86_400_000),
+    });
+    try {
+      const allowed = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+        method: "PATCH",
+        body: hide,
+      });
+      expect(allowed.status).toBe(200);
+      expect(await publicBadge()).toBe(false);
+    } finally {
+      await db.delete(customer).where(eq(customer.id, customerId));
+    }
   });
 
   it("blocks unverified users from creating agents in their own workspace", async () => {

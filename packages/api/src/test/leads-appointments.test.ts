@@ -911,13 +911,14 @@ describe("Issues #200 and #201: directive-only replies, grounded appointments", 
     expect(jobs).toHaveLength(1);
   });
 
-  it("non-booking turns stream incrementally; a booking-intent turn without a directive keeps the model's text", async () => {
+  it("non-booking turns stream a sentence at a time; a booking-intent turn without a directive keeps the model's text", async () => {
     const conv = await seedConversation();
     const { body, streamed } = await turn(conv.id, "what do you offer?", [
       "We offer",
-      " cleaning.",
+      " cleaning. We also",
+      " whiten.",
     ]);
-    expect(streamed).toBe("We offer cleaning.");
+    expect(streamed).toBe("We offer cleaning. We also whiten.");
     const deltas = body
       .split("\n")
       .filter((line) => line.includes('"type":"text-delta"'));

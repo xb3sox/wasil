@@ -17,6 +17,7 @@ import {
   lead,
   message,
   organization,
+  unresolvedInquiry,
   user,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -225,6 +226,12 @@ describe("Issue #89: workspace overview", () => {
       contentHash: "iso",
       status: "failed",
     });
+    await db.insert(unresolvedInquiry).values({
+      workspaceId: orgA,
+      agentId: agentA!.id,
+      normalizedQuestion: "a only",
+      sampleQuestion: "A only?",
+    });
     const res = await call(outsider, overview(orgB));
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const body = (await res.json()) as {
@@ -244,7 +251,7 @@ describe("Issue #89: workspace overview", () => {
     expect(Object.values(body.totals).every((n) => n === 0)).toBe(true);
     expect(body.aiReplyQuota.used).toBe(0);
     expect(Object.values(body.attention).map((g) => g.count)).toEqual([
-      0, 0, 0,
+      0, 0, 0, 0,
     ]);
     // Org A's own overview does see them.
     const own = (await (await call(staff, overview(orgA))).json()) as {
@@ -258,7 +265,9 @@ describe("Issue #89: workspace overview", () => {
     expect(own.previousTotals).toMatchObject({ conversations: 1 });
     expect(own.channels).toEqual([{ channel: "whatsapp", conversations: 1 }]);
     expect(own.csat).toEqual({ up: 1, down: 0 });
-    expect(Object.values(own.attention).map((g) => g.count)).toEqual([1, 1, 1]);
+    expect(Object.values(own.attention).map((g) => g.count)).toEqual([
+      1, 1, 1, 1,
+    ]);
   }, 30_000);
 
   it("counts each number from its table within whole UTC days", async () => {

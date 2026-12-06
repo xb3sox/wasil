@@ -8,6 +8,8 @@ import { Progress } from "@workspace/ui-web/progress";
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
+import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
+import { isolate } from "~/modules/common/records/format";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 
@@ -80,25 +82,21 @@ export async function HomeView({
 
   return (
     <div className="flex w-full flex-col gap-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
-            {t("home.heading")}
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            {t("home.description")}
-          </p>
-        </div>
-        {hasAgent && (
-          <PeriodSwitch
-            label={t("home.periodLabel")}
-            periods={OVERVIEW_PERIODS}
-            period={period}
-            href={(days) => `${paths.index}?period=${days}`}
-            periodLabel={(days) => t(`home.period.${days}`)}
-          />
-        )}
-      </div>
+      <PageHeader
+        title={t("home.heading")}
+        description={t("home.description")}
+        actions={
+          hasAgent && (
+            <PeriodSwitch
+              label={t("home.periodLabel")}
+              periods={OVERVIEW_PERIODS}
+              period={period}
+              href={(days) => `${paths.index}?period=${days}`}
+              periodLabel={(days) => t(`home.period.${days}`)}
+            />
+          )
+        }
+      />
 
       {!setupComplete(steps) && (
         <SetupVisibility
@@ -159,7 +157,7 @@ function SetupCard({
 }) {
   const done = steps.filter((step) => step.done).length;
   const agent = setup.agent;
-  const name = agent?.name ?? "";
+  const name = isolate(agent?.name ?? "");
 
   const copy = (
     step: SetupStep,
@@ -211,7 +209,7 @@ function SetupCard({
             !step.done && agent
               ? [
                   {
-                    href: paths.agents.playground(agent.id),
+                    href: paths.agents.detail(agent.id),
                     label: t("home.setup.preview.action"),
                   },
                 ]
@@ -546,9 +544,14 @@ function AttentionCard({
   paths: Paths;
   locale: string;
 }) {
-  const { waiting, failedWhatsApp, failedSources } = overview.attention;
+  const { waiting, failedWhatsApp, failedSources, unanswered } =
+    overview.attention;
   const empty =
-    waiting.count + failedWhatsApp.count + failedSources.count === 0;
+    waiting.count +
+      failedWhatsApp.count +
+      failedSources.count +
+      unanswered.count ===
+    0;
   const more = (count: number, shown: number) =>
     count > shown ? (
       <li className="text-muted-foreground text-sm">
@@ -627,6 +630,27 @@ function AttentionCard({
                 </li>
               ))}
               {more(failedSources.count, failedSources.items.length)}
+            </AttentionGroup>
+          )}
+          {unanswered.count > 0 && (
+            <AttentionGroup
+              title={t("home.attention.unanswered")}
+              count={formatCount(unanswered.count, locale)}
+            >
+              {unanswered.items.map((item) => (
+                <li key={item.id}>
+                  <TurboLink
+                    href={paths.agents.unanswered(item.agentId)}
+                    className="hover:underline"
+                  >
+                    <bdi>{item.question}</bdi>
+                  </TurboLink>{" "}
+                  <span className="text-muted-foreground">
+                    · <bdi>{item.agentName}</bdi>
+                  </span>
+                </li>
+              ))}
+              {more(unanswered.count, unanswered.items.length)}
             </AttentionGroup>
           )}
           {waiting.count > 0 && (

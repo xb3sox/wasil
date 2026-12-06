@@ -1,0 +1,3 @@
+CREATE TYPE "public"."whatsapp_template_appointment_notice" AS ENUM('confirm', 'reschedule', 'cancel');--> statement-breakpoint
+ALTER TABLE "whatsapp_template" ADD COLUMN "appointment_notice" "whatsapp_template_appointment_notice";--> statement-breakpoint
+CREATE UNIQUE INDEX "whatsapp_template_appointment_notice_idx" ON "whatsapp_template" USING btree ("connection_id","appointment_notice","language_code") WHERE "whatsapp_template"."appointment_notice" is not null;

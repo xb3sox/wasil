@@ -1,14 +1,18 @@
-import { Button } from "@workspace/ui-web/button";
+import { redirect } from "next/navigation";
+
+import { Button, buttonVariants } from "@workspace/ui-web/button";
 import { Card, CardContent, CardHeader } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
 
 import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
 import { AgentEmptyState } from "~/modules/agents/components/agent-empty-state";
+import { AgentFilter } from "~/modules/analytics/components/agent-filter";
+import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { ConversationsChart } from "~/modules/overview/components/conversations-chart-lazy";
 import {
-  loadOverview,
+  loadOverviewResult,
   Metric,
   metricDelta,
   OverviewError,
@@ -29,43 +33,83 @@ import type { OverviewPeriod } from "~/modules/overview/lib/format";
  * Workspace Analytics (issue #89): the Home's overview read for 7, 30 or 90
  * UTC days, with deltas against the previous equal period, CSAT, a daily
  * chart (lazy, client-only) and volume by channel. Guidance instead of empty
- * charts until there is data.
+ * charts until there is data. Issue #105: filtered to one agent through
+ * `?agent=`, and downloadable as CSV for the same period and agent.
  */
 export async function AnalyticsView({
   slug,
   organizationId,
   period,
+  agentId,
 }: {
   slug: string;
   organizationId: string;
   period: OverviewPeriod;
+  agentId: string | null;
 }) {
-  const [{ t, i18n }, overview] = await Promise.all([
+  const [{ t, i18n }, result] = await Promise.all([
     getTranslation({ ns: "dashboard" }),
-    loadOverview(organizationId, period),
+    loadOverviewResult(organizationId, period, agentId ?? undefined),
   ]);
   const locale = i18n.language;
   const paths = pathsConfig.dashboard.organization(slug);
-  const href = (days: OverviewPeriod) => `${paths.analytics}?period=${days}`;
+  // A stale or foreign `?agent=` (deleted agent, old bookmark): drop the
+  // filter instead of an error whose Retry would keep it.
+  if (agentId && !result.ok && result.notFound) {
+    redirect(`${paths.analytics}?${query(period, null)}`);
+  }
+  const overview = result.ok ? result.overview : null;
+  const href = (days: OverviewPeriod) =>
+    `${paths.analytics}?${query(days, agentId)}`;
+  const exportHref = `/api/organizations/${encodeURIComponent(organizationId)}/overview/export?${new URLSearchParams(
+    { days: String(period), ...(agentId ? { agentId } : {}) },
+  ).toString()}`;
 
   const header = (
-    <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-      <div className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
-          {t("analytics.heading")}
-        </h1>
-        <p className="text-muted-foreground text-sm">
-          {t("analytics.description")}
-        </p>
-      </div>
-      <PeriodSwitch
-        label={t("home.periodLabel")}
-        periods={ANALYTICS_PERIODS}
-        period={period}
-        href={href}
-        periodLabel={(days) => t(`home.period.${days}`)}
-      />
-    </header>
+    <PageHeader
+      title={t("analytics.heading")}
+      description={t("analytics.description")}
+      actions={
+        <>
+          {overview && overview.agents.length > 1 && (
+            <AgentFilter
+              label={t("analytics.filter.agent")}
+              value={agentId ?? ""}
+              options={[
+                {
+                  value: "",
+                  label: t("analytics.filter.allAgents"),
+                  href: `${paths.analytics}?${query(period, null)}`,
+                },
+                ...overview.agents.map((row) => ({
+                  value: row.id,
+                  label: row.name,
+                  href: `${paths.analytics}?${query(period, row.id)}`,
+                })),
+              ]}
+            />
+          )}
+          <PeriodSwitch
+            label={t("home.periodLabel")}
+            periods={ANALYTICS_PERIODS}
+            period={period}
+            href={href}
+            periodLabel={(days) => t(`home.period.${days}`)}
+          />
+          {overview && overview.setup.agentCount > 0 && (
+            <a
+              href={exportHref}
+              download
+              data-testid="analytics-export"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <Icons.Download aria-hidden />
+              {t("analytics.export")}
+            </a>
+          )}
+        </>
+      }
+    />
   );
 
   if (!overview) {
@@ -136,6 +180,14 @@ export async function AnalyticsView({
       )}
     </div>
   );
+}
+
+/** The Analytics page's query: period, plus the agent when filtered. */
+function query(days: OverviewPeriod, agent: string | null) {
+  return new URLSearchParams({
+    period: String(days),
+    ...(agent ? { agent } : {}),
+  }).toString();
 }
 
 function Guidance({

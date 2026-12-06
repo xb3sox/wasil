@@ -1,15 +1,5 @@
 [
   {
-    "file": "apps/web/src/modules/common/layout/dashboard/sidebar/index.tsx",
-    "class": "translate-x-4",
-    "reason": "Page-transition slide; rtl: counterpart on the same element"
-  },
-  {
-    "file": "apps/web/src/modules/common/layout/dashboard/sidebar/index.tsx",
-    "class": "-translate-x-4",
-    "reason": "Page-transition slide; rtl: counterpart on the same element"
-  },
-  {
     "file": "packages/ui/web/src/components/dialog.tsx",
     "class": "left-1/2",
     "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"

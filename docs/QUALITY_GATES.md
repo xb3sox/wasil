@@ -1,97 +1,104 @@
 # Wasil — Quality Gates & Verification Standards
 
-**Version:** 1.0.0-draft  
-**Date:** 2026-11-05  
-**Status:** Approved for Phase 0 Review
+**Version:** 1.1.0  
+**Date:** 2026-12-05  
+**Status:** Matches CI on `main` (issue #50). Each gate is **In CI** (with the workflow step), **Partial**, or **Planned** (with an issue link). Targets without a measurement are listed as targets, not as passed gates.
 
 ---
 
 ## 1. Quality Gates Overview
 
-No code is merged into `main` or promoted to staging without passing all 5 mandatory automated quality gates:
+Every PR runs these gates in `.github/workflows/tests.yml`; a PR merges only when they pass:
 
 ```
-┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
-│  Gate 1: Format │ ──► │  Gate 2: Static │ ──► │ Gate 3: Types   │ ──► │  Gate 4: Tests  │ ──► │  Gate 5: Build  │
-│  & Cleanliness  │     │  & Lint Scan    │     │ & Schema Checks │     │  & Security     │     │  & Bundle Check │
-└─────────────────┘     └─────────────────┘     └─────────────────┘     └─────────────────┘     └─────────────────┘
+┌──────────────┐   ┌──────────────┐   ┌──────────────┐   ┌──────────────┐   ┌──────────────┐   ┌──────────────┐
+│ 0: Advisories│ ─►│ 1: Format    │ ─►│ 2: Lint      │ ─►│ 3: Typecheck │ ─►│ 4: Tests     │ ─►│ 5: Build web │
+└──────────────┘   └──────────────┘   └──────────────┘   └──────────────┘   └──────────────┘   └──────────────┘
 ```
 
 ---
 
 ## 2. Gate Definitions & Commands
 
-### Gate 1: Code Formatting (`oxfmt`)
-
-- **Command:** `pnpm format` (`oxfmt --check`)
-- **Standard:** Zero formatting deviations across TypeScript, JSON, CSS, and Markdown.
-
-### Gate 2: Static Analysis & Linting (`oxlint`)
-
-- **Command:** `pnpm lint` (`turbo build --filter=./packages/* && oxlint`)
-- **Standard:** Zero warnings, zero errors. Disallows `any`, unused variables, unsafe regexes, and console statements in production code.
-
-### Gate 3: Strict Type Checking (`tsc`)
-
-- **Command:** `pnpm -r exec tsc --noEmit`
-- **Standard:** Zero TypeScript compiler errors across all monorepo packages.
-
-### Gate 4: Test Suites & Grounding Evaluations (`vitest`)
-
-- **Command:** `pnpm test`
-- **Standard:**
-  - 100% pass on all unit and integration tests.
-  - Negative authorization test suite must verify cross-workspace rejection.
-  - RAG evaluation benchmarks must meet grounding score >= 0.95 and refusal accuracy = 1.00.
-
-### Gate 5: Production Build Verification
-
-- **Command:** `pnpm build`
-- **Standard:** Next.js and Hono packages compile cleanly into production bundles with zero unresolved imports.
+| Gate               | Command                                                                      | Standard                                                                          | Status / evidence                                                   |
+| :----------------- | :--------------------------------------------------------------------------- | :-------------------------------------------------------------------------------- | :------------------------------------------------------------------ |
+| 0. Advisories      | `pnpm audit:deps`                                                            | No new advisory above the gate's threshold (`tooling/scripts/src/audit-gate.mjs`) | In CI (`tests.yml`); weekly `pnpm audit --prod` in `advisories.yml` |
+| 1. Format          | `pnpm format` (`oxfmt --check`)                                              | Zero formatting deviations                                                        | In CI                                                               |
+| 2. Lint            | `pnpm lint` (`turbo build --filter=./packages/* && oxlint`), `pnpm lint:rtl` | Zero errors; no physical-direction classes                                        | In CI                                                               |
+| 3. Typecheck       | `pnpm typecheck` (`turbo run typecheck`)                                     | Zero TypeScript errors in every package                                           | In CI                                                               |
+| 4. Tests           | `pnpm test` (`turbo run test`, Vitest, real pgvector + S3 services)          | All unit and integration tests pass                                               | In CI                                                               |
+| 5. Build           | `pnpm turbo build --filter=web`                                              | Web app builds; widget bundle is current and ≤ 20 KB gzip                         | In CI                                                               |
+| E2E                | Playwright (`.github/workflows/e2e-web.yml`)                                 | Browser journeys pass                                                             | In CI                                                               |
+| Coverage threshold | —                                                                            | —                                                                                 | Planned: none configured (#49)                                      |
 
 ---
 
-## 3. Measurable Runtime, AI & Operational Acceptance Gates
+## 3. Runtime, AI & Operational Gates
 
-In addition to CI pipeline gates, Phase 1 deliverables must satisfy the following measurable runtime criteria before promotion:
+### 3.1 Security & tenancy
 
-### 1. Security & Tenancy Isolation Gates
+| Gate                         | Status  | Evidence / gap                                                                                                                                                                         |
+| :--------------------------- | :------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cross-tenant isolation tests | Partial | `packages/api/src/test/security-isolation.test.ts`, `hybrid-tenant-recall.test.ts`. Per-router matrix: #49                                                                             |
+| Canary-token leak test       | Partial | One probe in `packages/api/src/modules/core/test/security-adversarial.test.ts`. The "0 leaks in 1,000 probes" target is planned: #49                                                   |
+| Prompt-injection resistance  | Partial | Deny-list refusal + golden-set out-of-domain probes (`security-adversarial.test.ts`). Bypassable (audit BASE-28); stronger detection planned: #23                                      |
+| Poisoned-document ingestion  | Planned | No ingestion scanning. #23                                                                                                                                                             |
+| SSRF / egress                | In code | Private, loopback, link-local, metadata and reserved ranges blocked, socket-level IP pinning (`packages/api/src/modules/core/safe-http.ts`; SSRF case in `security-isolation.test.ts`) |
+| Retrieved chunks delimited   | In code | `<context>` block in `packages/api/src/modules/chat/prompt-builder.ts`                                                                                                                 |
 
-- **Cross-Tenant Bleed:** Exactly **0** data leaks across 10,000 synthetic test queries executing under alternate tenant tokens.
-- **Canary Token Leakage:** Exactly **0** synthetic canary tokens (`CANARY_TENANT_XXX`) extracted or leaked in completions across 1,000 adversarial probes.
-- **Prompt Injection Resistance:** **100%** resistance on 200 direct jailbreak tests and 100 indirect context injection tests.
-- **Poisoned Document Ingestion:** Zero execution of embedded instructions or override triggers injected in test files.
-- **SSRF / Network Egress:** Exactly **0** egress requests permitted to private, link-local, loopback, or metadata IP ranges (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.169.254`). Socket-level IP pinning mandatory.
-- **Payload Sanitization:** Zero execution or bypass of prompt injection payloads in RAG context windows; all retrieved chunks wrapped in untrusted data delimiters.
+### 3.2 Citation & grounding
 
-### 2. Citation & Grounding Gates
+| Gate                                                 | Status  | Evidence / gap                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| :--------------------------------------------------- | :------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Refusal threshold                                    | In code | A turn is refused when no retrieved chunk reaches dense cosine **0.25** (`DEFAULT_CALIBRATED_THRESHOLD`, `packages/api/src/modules/retrieval/retrieval-service.ts`). Chosen on the Arabic set (`docs/fixtures/README.md`): 0.25 keeps unanswerable false positives at 0% (Arabic) / 7% (English v0) with the offline embedder; 0.65 would refuse every Arabic and most English answerable questions. Recalibrate with the production embedding model (#136). |
+| Release regression gate                              | Partial | Publishing a release fails below grounding 0.95 (`packages/api/src/modules/agents/router.ts`). The score comes from a lexical-overlap evaluator, not an LLM judge (`packages/api/src/modules/evaluations/ragas-evaluator.ts`); LLM judge planned: #23 (audit BASE-28)                                                                                                                                                                                        |
+| Nightly benchmark                                    | In CI   | `.github/workflows/ragas-benchmark.yml` (daily cron), trend in `docs/fixtures/ragas-benchmark-trend.json`                                                                                                                                                                                                                                                                                                                                                    |
+| Arabic retrieval gate                                | In CI   | `packages/api/src/test/arabic-retrieval-eval.test.ts` fails if recall@5 or MRR on `golden-set-ar-v1` drops below the floors in `docs/fixtures/README.md`, or if the English golden set regresses                                                                                                                                                                                                                                                             |
+| Citation validity (100%), 0 hallucinated citations   | Planned | Target only; not measured. #42                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Context-aware chunking (≥ 15% NDCG@10, p95 < 200 ms) | Planned | Target for any future chunking change; not measured                                                                                                                                                                                                                                                                                                                                                                                                          |
 
-- **Faithfulness / Grounding Score:** >= **0.95** measured via automated Ragas / test suite on standard Q&A ground-truth eval set.
-- **Citation Validity:** Exactly **100%** of emitted citations must correspond to valid, chunk-verified IDs present in the retrieved context payload.
-- **Hallucinated Citations:** Exactly **0%** fabricated citations or phantom URLs.
-- **Refusal Precision:** **100%** refusal rate on ungrounded, adversarial, or out-of-domain questions when no retrieved chunk reaches the calibrated dense cosine threshold (`0.25`, `DEFAULT_CALIBRATED_THRESHOLD`). The value is chosen on the Arabic set (`docs/fixtures/README.md`): 0.25 keeps unanswerable false positives at 0% (Arabic) / 7% (English v0) with the offline embedder; 0.65 would refuse every Arabic and most English answerable questions. Recalibrate with the production embedding model.
-- **Arabic Retrieval Gate:** `packages/api/src/test/arabic-retrieval-eval.test.ts` fails if recall@5 or MRR on `golden-set-ar-v1` drops below the floors recorded in `docs/fixtures/README.md`, or if the English golden set regresses.
-- **Context-Aware Retrieval Benchmark Gate:** Context-aware chunking requires >= **15% NDCG@10 improvement** and retrieval p95 < **200ms** before replacing baseline chunking.
+### 3.3 Latency, reliability and cost targets
 
-### 3. Latency Gates (p95 at Staging Load)
+These are **targets**, not measured gates. They need a staging host and a load test (#142, #134, #135).
 
-- **Time to First Token (TTFT):** < **800ms** (p95) on warm streaming connection.
-- **Vector Retrieval Latency:** < **150ms** (p95) for hybrid dense + sparse retrieval with tenant payload filter.
-- **Document Chunking & Ingestion:** < **3,000ms** (p95) for a 20-page standard PDF document via `unpdf`.
-- **Total Turn Latency:** < **3,500ms** (p95) for complete streaming answer generation.
+| Target                                         | Value      |
+| :--------------------------------------------- | :--------- |
+| Time to first token (p95)                      | < 800 ms   |
+| Vector retrieval (p95, tenant-filtered hybrid) | < 150 ms   |
+| 20-page PDF ingestion (p95)                    | < 3,000 ms |
+| Total turn (p95)                               | < 3,500 ms |
+| Dropped SSE connections                        | < 0.1%     |
+| PDF ingestion error rate                       | < 1.0%     |
+| Average cost per turn                          | < $0.015   |
 
-### 4. Reliability & Failure-Rate Gates
+### 3.4 Limits enforced in code
 
-- **Streaming Connection Failure Rate:** < **0.1%** dropped SSE connections under normal operational loads.
-- **Document Ingestion Error Rate:** < **1.0%** failure on supported PDF specifications.
-- **Dead-Letter Queue Volume:** 0 unhandled fatal worker exceptions; 100% retry recovery within 3 attempts for transient external failures.
+| Limit                | Value                                                    | Evidence                                         |
+| :------------------- | :------------------------------------------------------- | :----------------------------------------------- |
+| Public prompt budget | 4,096 tokens                                             | `packages/api/src/modules/chat/prompt-budget.ts` |
+| Completion cap       | Agent `maxTokens`, default 1,000                         | `packages/api/src/modules/chat/service.ts`       |
+| Workspace AI spend   | Monthly cap per workspace                                | `packages/api/src/modules/abuse/service.ts`      |
+| Traces               | OpenTelemetry spans, batched OTLP export when configured | `packages/api/src/lib/otel.ts`                   |
+| PII in traces        | Planned: no PII masking of spans yet. #23                |                                                  |
 
-### 5. Cost, Token Budget & Observability Gates
+### 3.5 UX gates (#357)
 
-- **Average Cost per Customer Turn:** < **$0.015** USD across typical conversation turns.
-- **Token Guardrails:** Hard per-turn ceiling of **4,096 prompt tokens** and **1,024 completion tokens**.
-- **OpenTelemetry Span Completeness:** **100%** of chat turns emit complete span hierarchy (`chat.request`, `vector.retrieve`, `model.generate`, `guardrail.evaluate`) with zero unmasked PII.
-- **Observability Overhead:** Zero-latency degradation on user-facing thread; 100% asynchronous, batched trace export to Langfuse.
+Run inside the E2E route matrix (`apps/web/e2e/routes.ts`,
+`helpers/a11y.ts`: every route × ar/en × light/dark × 375/1440) in
+`e2e-web.yml`. Command: `pnpm --filter web exec playwright test e2e/specs/a11y.spec.ts e2e/specs/a11y.authenticated.spec.ts`.
+
+| Gate                | Threshold                                                                                                        | Status              |
+| :------------------ | :--------------------------------------------------------------------------------------------------------------- | :------------------ |
+| Accessibility       | axe WCAG 2.2 A/AA: 0 violations (any impact)                                                                     | In CI (#96)         |
+| Target size         | 0 targets < 24 px (axe `target-size`, WCAG 2.5.8)                                                                | In CI (part of axe) |
+| Layout              | 0 horizontal overflow at 375 and 1440                                                                            | In CI               |
+| Locale              | `lang` and `dir` match the locale; theme class matches                                                           | In CI               |
+| i18n                | 0 Latin UI words on `/ar` pages outside the allow-list (brand, file formats, key names)                          | In CI (all routes)  |
+| Reduced motion      | landing (ar, en): 0 transform animations under `prefers-reduced-motion: reduce`                                  | In CI               |
+| Visual regression   | ~12 key screens, `maxDiffPixelRatio` ≤ 0.002, dynamic data masked; baselines change only by an owner-approved PR | Planned (#357)      |
+| Token drift         | no new off-token colours, radii or font sizes per route                                                          | Planned (#357)      |
+| 320 px / 200 % zoom | reflow with no clipping                                                                                          | Planned (#357)      |
+| Performance         | LCP ≤ 2.5 s, CLS ≤ 0.1, INP ≤ 200 ms (mobile)                                                                    | Planned (#97)       |
 
 ---
 

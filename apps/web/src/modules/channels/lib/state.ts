@@ -214,6 +214,8 @@ export type ChannelsErrorKey =
   | "forbidden"
   | "phoneTaken"
   | "tokenTaken"
+  | "addressTaken"
+  | "invalidAddress"
   | "notFound"
   | "conflict"
   | "invalid"
@@ -234,6 +236,10 @@ export function channelsErrorKey(
       return "phoneTaken";
     case "whatsapp.verify_token_taken":
       return "tokenTaken";
+    case "email.address_taken":
+      return "addressTaken";
+    case "email.invalid_address":
+      return "invalidAddress";
   }
   switch (error.status) {
     case 403:
@@ -290,6 +296,14 @@ export function connectionsForAgent<T extends { agentId: string }>(
   agentId: string,
 ): T[] {
   return connections.filter((c) => c.agentId === agentId);
+}
+
+/** Connections another agent answers: the ones Deploy can attach here. */
+export function connectionsToAttach<T extends { agentId: string }>(
+  connections: readonly T[],
+  agentId: string,
+): T[] {
+  return connections.filter((c) => c.agentId !== agentId);
 }
 
 /** Translation key (under `channels.stuck.state`) for a stuck-send state. */
