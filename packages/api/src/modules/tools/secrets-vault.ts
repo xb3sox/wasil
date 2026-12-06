@@ -20,8 +20,10 @@ export function isIntegrationSecretName(name: string): boolean {
   return name.startsWith(INTEGRATION_SECRET_PREFIX);
 }
 
-const KEY_INFO = "relluma-aes-256-gcm-v1";
-const KEY_SALT = "relluma-secrets-vault";
+// HKDF labels are frozen ids, not branding (#28): changing them after launch
+// makes every stored secret undecryptable. Rotate via a new versioned id.
+const KEY_INFO = "wasil-aes-256-gcm-v1";
+const KEY_SALT = "wasil-secrets-vault";
 const KEY_BYTES = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
