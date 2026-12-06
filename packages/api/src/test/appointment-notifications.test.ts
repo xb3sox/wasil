@@ -21,6 +21,7 @@ import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   appointmentRequest,
+  channelConnection,
   contact,
   conversation,
   lead,
@@ -28,6 +29,7 @@ import {
   organization,
   user,
   whatsappSendJob,
+  whatsappTemplate,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
@@ -46,6 +48,7 @@ import {
   sweepNoticeEmails,
 } from "../modules/appointments/notice-email";
 import { getEnrichedConversationMessages } from "../modules/chat/service";
+import { templatePayloadOf } from "../modules/whatsapp/outbox";
 
 const mail = vi.hoisted(() => ({
   configured: false,
@@ -180,6 +183,8 @@ async function seed(
     windowOpen?: boolean;
     timezone?: string;
     service?: string | null;
+    /** A real WhatsApp connection id for the thread key (templates). */
+    connectionId?: string;
   } = {},
 ) {
   const agentRow = options.agentRow ?? agentEn;
@@ -198,7 +203,7 @@ async function seed(
       agentId: agentRow.id,
       visitorId:
         channel === "whatsapp"
-          ? `wa:conn-${suffix}:ct-${suffix}`
+          ? `wa:${options.connectionId ?? `conn-${suffix}`}:ct-${suffix}`
           : `v-${suffix}`,
       channel,
       contactId: c?.id ?? null,
@@ -587,6 +592,232 @@ describe("Issue #145: customer notices on staff actions", () => {
       pending: false,
     });
     expect(await notices(a.conversationId)).toHaveLength(1);
+  });
+
+  describe("Issue #212: an approved template outside the window", () => {
+    let phone = 0;
+    async function connection() {
+      phone += 1;
+      const [conn] = await db
+        .insert(channelConnection)
+        .values({
+          workspaceId: orgA,
+          agentId: agentEn.id,
+          phoneNumberId: `i212-${RUN_ID}-${phone}`,
+          status: "connected",
+        })
+        .returning();
+      return conn!;
+    }
+
+    type TemplateJson = { id: string; appointmentNotice: string | null };
+    const templatesPath = (connectionId: string) =>
+      `/api/organizations/${orgA}/whatsapp/connections/${connectionId}/templates`;
+    async function mapTemplate(
+      connectionId: string,
+      body: Record<string, unknown>,
+    ) {
+      return (
+        await json<{ template: TemplateJson }>(
+          call(ownerA, "POST", templatesPath(connectionId), {
+            category: "utility",
+            languageCode: "en",
+            ...body,
+          }),
+          201,
+        )
+      ).template;
+    }
+
+    it("sends the template mapped to the action, filled with time, zone and service", async () => {
+      const conn = await connection();
+      const template = await mapTemplate(conn.id, {
+        name: "appt_moved",
+        bodyText: "Your {{3}} visit moved to {{1}} ({{2}}).",
+        appointmentNotice: "reschedule",
+      });
+      expect(template.appointmentNotice).toBe("reschedule");
+
+      const a = await seed({
+        channel: "whatsapp",
+        windowOpen: false,
+        service: "Cleaning",
+        connectionId: conn.id,
+        timezone: "Asia/Riyadh",
+      });
+      const res = await json<ActionResponse>(
+        act(a.id, "reschedule", { time: "2031-04-14T10:00:00+03:00" }),
+        200,
+      );
+      expect(res.customerNotice).toEqual({
+        deliveredTo: "whatsapp",
+        notReached: null,
+        repeated: false,
+        pending: false,
+      });
+      const [n] = await notices(a.conversationId);
+      expect(n?.deliveryStatus).toBe("pending");
+      expect(n?.content).toMatch(/^Your Cleaning visit moved to .*2031.*10:00/);
+      expect(n?.content).not.toContain("{{");
+      expect(n?.metadata).toMatchObject({
+        whatsappTemplate: {
+          templateId: template.id,
+          name: "appt_moved",
+          languageCode: "en",
+        },
+      });
+      const params = templatePayloadOf(n?.metadata)?.parameters;
+      expect(params).toHaveLength(3);
+      expect(params?.[2]).toBe("Cleaning");
+      const jobs = await db
+        .select()
+        .from(whatsappSendJob)
+        .where(eq(whatsappSendJob.messageId, n!.id));
+      expect(jobs).toHaveLength(1);
+
+      // No template mapped to cancel: the current behaviour stays.
+      const cancelled = await json<ActionResponse>(act(a.id, "cancel"), 200);
+      expect(cancelled.customerNotice).toMatchObject({
+        deliveredTo: null,
+        notReached: "outside_window",
+      });
+      const last = (await notices(a.conversationId)).at(-1)!;
+      expect(last.metadata).not.toHaveProperty("whatsappTemplate");
+    });
+
+    it("inside the window the plain text goes out, not the template", async () => {
+      const conn = await connection();
+      await mapTemplate(conn.id, {
+        name: "appt_confirmed",
+        bodyText: "Confirmed for {{1}}.",
+        appointmentNotice: "confirm",
+      });
+      const a = await seed({
+        channel: "whatsapp",
+        windowOpen: true,
+        connectionId: conn.id,
+      });
+      await json(confirmShown(a), 200);
+      const [n] = await notices(a.conversationId);
+      expect(n?.metadata).not.toHaveProperty("whatsappTemplate");
+      expect(n?.content).not.toContain("Confirmed for");
+    });
+
+    it("prefers the notice's language; skips unapproved templates and missing values", async () => {
+      const conn = await connection();
+      const en = await mapTemplate(conn.id, {
+        name: "appt_confirmed",
+        bodyText: "Confirmed for {{1}}.",
+        appointmentNotice: "confirm",
+      });
+      const ar = await mapTemplate(conn.id, {
+        name: "appt_confirmed",
+        languageCode: "ar_SA",
+        bodyText: "تم تأكيد موعدك {{1}}",
+        appointmentNotice: "confirm",
+      });
+
+      const arabic = await seed({
+        channel: "whatsapp",
+        agentRow: agentAr,
+        connectionId: conn.id,
+      });
+      await json(confirmShown(arabic), 200);
+      const [arNotice] = await notices(arabic.conversationId);
+      expect(arNotice?.metadata).toMatchObject({
+        whatsappTemplate: { templateId: ar.id, languageCode: "ar_SA" },
+      });
+      expect(arNotice?.content).toContain("تم تأكيد موعدك");
+
+      const english = await seed({
+        channel: "whatsapp",
+        connectionId: conn.id,
+      });
+      await json(confirmShown(english), 200);
+      const [enNotice] = await notices(english.conversationId);
+      expect(enNotice?.metadata).toMatchObject({
+        whatsappTemplate: { templateId: en.id },
+      });
+
+      // A paused template is never sent.
+      await db
+        .update(whatsappTemplate)
+        .set({ status: "paused" })
+        .where(inArray(whatsappTemplate.id, [en.id, ar.id]));
+      const paused = await seed({ channel: "whatsapp", connectionId: conn.id });
+      const res = await json<ActionResponse>(confirmShown(paused), 200);
+      expect(res.customerNotice).toMatchObject({
+        notReached: "outside_window",
+      });
+
+      // A template that needs the service is skipped when there is none.
+      await mapTemplate(conn.id, {
+        name: "appt_cancel",
+        bodyText: "Your {{3}} visit on {{1}} ({{2}}) was cancelled.",
+        appointmentNotice: "cancel",
+      });
+      const noService = await seed({
+        channel: "whatsapp",
+        connectionId: conn.id,
+      });
+      await json(confirmShown(noService), 200);
+      const cancel = await json<ActionResponse>(
+        act(noService.id, "cancel"),
+        200,
+      );
+      expect(cancel.customerNotice).toMatchObject({
+        notReached: "outside_window",
+      });
+    });
+
+    it("one template per connection, action and language; at most 3 variables", async () => {
+      const conn = await connection();
+      const first = await mapTemplate(conn.id, {
+        name: "appt_cancel_a",
+        bodyText: "Cancelled.",
+        appointmentNotice: "cancel",
+      });
+      const second = await mapTemplate(conn.id, {
+        name: "appt_cancel_b",
+        bodyText: "Your visit was cancelled.",
+        appointmentNotice: "cancel",
+      });
+      const rows = await db
+        .select()
+        .from(whatsappTemplate)
+        .where(inArray(whatsappTemplate.id, [first.id, second.id]));
+      expect(
+        Object.fromEntries(rows.map((r) => [r.id, r.appointmentNotice])),
+      ).toEqual({ [first.id]: null, [second.id]: "cancel" });
+
+      // Mapping back through an update takes it over again; null unmaps.
+      const moved = await json<{ template: TemplateJson }>(
+        call(ownerA, "PATCH", `${templatesPath(conn.id)}/${first.id}`, {
+          appointmentNotice: "cancel",
+        }),
+        200,
+      );
+      expect(moved.template.appointmentNotice).toBe("cancel");
+      const unmapped = await json<{ template: TemplateJson }>(
+        call(ownerA, "PATCH", `${templatesPath(conn.id)}/${first.id}`, {
+          appointmentNotice: null,
+        }),
+        200,
+      );
+      expect(unmapped.template.appointmentNotice).toBeNull();
+
+      const tooMany = await call(ownerA, "POST", templatesPath(conn.id), {
+        name: "appt_too_many",
+        category: "utility",
+        languageCode: "en",
+        bodyText: "{{1}} {{2}} {{3}} {{4}}",
+        appointmentNotice: "confirm",
+      });
+      expect(tooMany.status).toBe(400);
+      expect(await tooMany.text()).toContain(
+        "whatsapp.template_appointment_variables",
+      );
+    });
   });
 
   it("email: only when configured and an address is known (contact, else lead)", async () => {
