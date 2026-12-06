@@ -122,3 +122,36 @@ export const seedOversizedConversation = async ({
       from generate_series(1, 5001) g`;
     return conversationId;
   });
+
+/**
+ * An AI email reply waiting for approval, as the email channel drafts it
+ * (E2E has no model provider to write one through the AI turn).
+ */
+export const seedEmailDraft = async ({
+  conversationId,
+  channelId,
+  to,
+  content,
+}: {
+  conversationId: string;
+  channelId: string;
+  to: string;
+  content: string;
+}) =>
+  withSql(async (sql) => {
+    const id = `e2e-draft-${Math.random().toString(36).slice(2, 10)}`;
+    const email = {
+      state: "draft",
+      channelId,
+      to,
+      subject: "Re: Opening hours",
+      inReplyTo: null,
+      references: [],
+    };
+    await sql`
+      insert into message (id, conversation_id, sender_type, content,
+        delivery_status, metadata)
+      values (${id}, ${conversationId}, 'agent', ${content}, 'pending',
+        ${sql.json({ email })})`;
+    return id;
+  });

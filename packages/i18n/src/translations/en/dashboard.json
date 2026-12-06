@@ -923,6 +923,20 @@
         "generic": "WhatsApp could not deliver this message."
       }
     },
+    "emailDraft": {
+      "state": {
+        "draft": "Email draft · not sent",
+        "sending": "Sending email…",
+        "sent": "Emailed to {{to}}"
+      },
+      "approve": "Approve & send",
+      "edit": "Edit & send",
+      "editLabel": "Edit the email reply",
+      "send": "Send",
+      "cancel": "Cancel",
+      "sent": "Email sent",
+      "lastError": "The last send failed. Try again."
+    },
     "template": {
       "windowClosed": "The 24-hour reply window has closed. Send an approved template to reach the customer; free-form replies open again once they reply.",
       "loadError": "Unable to load templates",
@@ -1314,7 +1328,7 @@
   },
   "channels": {
     "title": "Channels",
-    "description": "Where customers reach your agents: your website chat and WhatsApp.",
+    "description": "Where customers reach your agents: your website chat, WhatsApp and email.",
     "cancel": "Cancel",
     "retry": "Try again",
     "honesty": {
@@ -1356,6 +1370,47 @@
       "added": "added {{time}}",
       "manage": "Manage",
       "manageFor": "Manage {{name}}"
+    },
+    "email": {
+      "title": "Email",
+      "description": "Connect a support address so your agent answers customer emails in the inbox.",
+      "restrictedBody": "Only owners and admins can see and manage email inboxes. Ask an admin to set one up.",
+      "loadError": "Unable to load email inboxes.",
+      "listLabel": "Email inboxes",
+      "empty": "No email inbox yet.",
+      "formTitle": "Add an email inbox",
+      "fields": {
+        "address": "Support email address",
+        "replyMode": "AI replies"
+      },
+      "modes": {
+        "draft": "Draft for approval",
+        "auto": "Send automatically"
+      },
+      "modeHints": {
+        "draft": "The agent writes a draft in the inbox thread. Nothing is emailed until someone approves it.",
+        "auto": "The agent's reply is emailed to the customer right away."
+      },
+      "errors": {
+        "agentId": {
+          "required": "Choose the agent that answers."
+        },
+        "address": {
+          "required": "Enter the support email address.",
+          "invalid": "Enter a valid email address."
+        }
+      },
+      "create": "Create inbox",
+      "created": "Email inbox created",
+      "doneTitle": "Forward inbound email to this URL",
+      "doneBody": "Point your email provider's inbound parse webhook (for example SendGrid Inbound Parse) at this URL. Emails it receives appear in the inbox.",
+      "inboundUrl": "Inbound webhook URL",
+      "copyInboundUrl": "Copy inbound webhook URL",
+      "onceTitle": "Shown only once",
+      "onceBody": "The URL contains a secret token. Copy it now: it cannot be shown again. To get a new one, create the inbox again.",
+      "finish": "Done",
+      "modeFor": "AI replies for {{address}}",
+      "modeSaved": "Reply mode updated"
     },
     "fields": {
       "agent": "Agent that answers",
@@ -1522,6 +1577,8 @@
       "forbidden": "Only owners and admins can manage channels.",
       "phoneTaken": "This WhatsApp phone number is already connected.",
       "tokenTaken": "Choose a different verify token.",
+      "addressTaken": "This support address is already connected.",
+      "invalidAddress": "Enter a valid support email address.",
       "notFound": "That agent or connection no longer exists.",
       "conflict": "That conflicts with an existing connection.",
       "invalid": "Some values are not valid. Check the fields and try again.",
