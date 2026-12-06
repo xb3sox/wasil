@@ -109,7 +109,8 @@
       "failedSources": "Knowledge sources that failed to process",
       "visitor": "Visitor",
       "openInbox": "Open the inbox",
-      "more": "and {{n}} more"
+      "more": "and {{n}} more",
+      "unanswered": "Questions your assistant could not answer"
     },
     "error": {
       "title": "The overview did not load",
@@ -192,6 +193,32 @@
     "sendMessage": "Send message",
     "citationsHeading": "Verified Citations",
     "newConversation": "New conversation",
+    "tabs": {
+      "test": "Test",
+      "behaviour": "Behaviour",
+      "releases": "Releases",
+      "settings": "Settings"
+    },
+    "playgroundPanel": "Sources and settings",
+    "playgroundSourcesEmpty": "Select a citation on an answer to read the source passage.",
+    "playgroundLanguage": {
+      "label": "Visitor language",
+      "hint": "Test as a visitor who reads this language: system notices follow it."
+    },
+    "fixAnswer": {
+      "action": "Fix this answer",
+      "title": "Fix this answer",
+      "description": "Save the right answer as a Q&A source. Once it is ready, ask again to see it."
+    },
+    "releasesTab": {
+      "title": "Live release",
+      "live": "A release is live. Publish again to ship your latest changes.",
+      "none": "Nothing is published yet. Publish a release to put this agent live."
+    },
+    "settingsTab": {
+      "title": "Agent settings",
+      "description": "Name, instructions and language."
+    },
     "overviewTitle": "Agent Configuration",
     "overviewDescription": "Model and instruction settings for {{slug}}.",
     "modelLabel": "Model",
@@ -208,6 +235,7 @@
     "hostedTeamMember": "Team member",
     "hostedEmailLabel": "Your email",
     "hostedEmailPlaceholder": "Email (optional)",
+    "hostedCitationPage": "p. {{page}}",
     "hostedCsatAsk": "Your conversation was resolved. Did we help?",
     "hostedCsatUp": "Yes, helpful",
     "hostedCsatDown": "Not helpful",
@@ -691,6 +719,25 @@
         "spendCap": "Your workspace reached its monthly AI spend limit.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
       }
+    },
+    "unanswered": {
+      "title": "Unanswered questions",
+      "description": "Questions your assistant could not answer from its knowledge, most asked first. Answer one once and it becomes a Q&A source.",
+      "back": "Back to knowledge",
+      "empty": "No open questions. Your assistant had an answer for everything it was asked.",
+      "error": "The questions did not load.",
+      "timesAsked_one": "Asked {{formatted}} time",
+      "timesAsked_other": "Asked {{formatted}} times",
+      "lastAsked": "Last asked",
+      "answerLabel": "Your answer",
+      "answerPlaceholder": "Write the answer customers should get",
+      "answer": "Add to knowledge",
+      "ignore": "Ignore",
+      "answered": "Answer added to knowledge as Q&A.",
+      "answerError": "The answer was not added. Try again.",
+      "ignored": "Question ignored.",
+      "ignoreError": "The question was not ignored. Try again.",
+      "open": "Review unanswered questions"
     }
   },
   "inbox": {
@@ -864,6 +911,7 @@
       "optedOutTitle": "Opted out of WhatsApp",
       "optedOutDescription": "This customer asked not to receive WhatsApp messages from your business. Templates will not be sent to them.",
       "actions": "Actions",
+      "leadStatus": "Lead status",
       "loadError": "Unable to load contact details"
     },
     "labels": {
@@ -929,7 +977,17 @@
       "created": "Canned reply created",
       "updated": "Canned reply updated",
       "deleted": "Canned reply deleted",
-      "tooLong": "That reply would make your draft longer than 4,000 characters. Shorten the draft first."
+      "tooLong": "That reply would make your draft longer than 4,000 characters. Shorten the draft first.",
+      "defaults": {
+        "greetingTitle": "Greeting",
+        "greetingBody": "Welcome! How can I help you today?",
+        "detailsTitle": "Ask for details",
+        "detailsBody": "Thanks for reaching out. Could you share a few more details so I can help you better?",
+        "followUpTitle": "Follow-up",
+        "followUpBody": "Thanks for your patience. We are looking into your request and will get back to you shortly.",
+        "thanksTitle": "Thanks for reaching out",
+        "thanksBody": "Thank you for contacting us. We are always happy to help."
+      }
     },
     "shortcuts": {
       "open": "Keyboard shortcuts",
@@ -988,16 +1046,23 @@
         "sendFailed": "A WhatsApp message could not be sent",
         "system": "System notice"
       },
-      "markOne": "Mark as read"
+      "markOne": "Mark as read",
+      "alerts": {
+        "label": "Sound and desktop alerts",
+        "description": "When a conversation asks for a teammate. Only in this browser.",
+        "body": "Open the inbox to take over the conversation."
+      }
     }
   },
   "records": {
     "all": "All",
     "agent": "Agent",
     "allAgents": "All agents",
-    "from": "From",
-    "to": "To",
+    "dateRange": "Date",
+    "anyDate": "Any date",
+    "clearDates": "Clear dates",
     "clearFilters": "Clear filters",
+    "setUpAgent": "Set up an agent",
     "retry": "Retry",
     "loading": "Loading",
     "loadMore": "Load more",

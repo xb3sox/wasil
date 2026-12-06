@@ -36,6 +36,7 @@ export type ButtonProps = ReactEmailButtonProps &
 export const Button = ({ variant, size, className, ...props }: ButtonProps) => {
   return (
     <ReactEmailButton
+      data-email-button
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

@@ -5,5 +5,6 @@ export * from "./client";
 export * from "./types";
 export * from "./utils";
 export { resolveLocale } from "./locale";
+export * from "./format";
 
 export { Trans } from "react-i18next/TransWithoutContext";
