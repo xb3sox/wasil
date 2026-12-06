@@ -11,10 +11,11 @@
  */
 import * as z from "zod";
 
-import { and, asc, eq } from "@workspace/db";
+import { and, asc, eq, ne } from "@workspace/db";
 import {
   channelConnection,
   whatsappTemplate,
+  whatsappTemplateAppointmentNoticeEnum,
   whatsappTemplateCategoryEnum,
   whatsappTemplateStatusEnum,
 } from "@workspace/db/schema";
@@ -27,6 +28,17 @@ import { recordAuditEvent } from "../audit/service";
 export const MAX_TEMPLATE_BODY_CHARS = 1024;
 export const MAX_TEMPLATE_PARAMETER_CHARS = 1024;
 const MAX_TEMPLATE_VARIABLES = 50;
+
+/**
+ * Values an appointment notice template is filled with, in order (#212):
+ * `{{1}}` the appointment time, `{{2}}` its time zone, `{{3}}` the service.
+ * A template mapped to an appointment action may use the first 1..3.
+ */
+export const APPOINTMENT_TEMPLATE_VARIABLES = [
+  "time",
+  "zone",
+  "service",
+] as const;
 
 const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
 
@@ -92,10 +104,15 @@ const templateFields = z.object({
   category: z.enum(whatsappTemplateCategoryEnum.enumValues),
   bodyText: bodySchema,
   status: z.enum(whatsappTemplateStatusEnum.enumValues),
+  /** The staff appointment action this template carries; null: none. */
+  appointmentNotice: z
+    .enum(whatsappTemplateAppointmentNoticeEnum.enumValues)
+    .nullable(),
 });
 
 export const createTemplateSchema = templateFields.extend({
   status: templateFields.shape.status.default("approved"),
+  appointmentNotice: templateFields.shape.appointmentNotice.default(null),
 });
 
 // No defaults here: an omitted field is left unchanged.
@@ -128,6 +145,7 @@ export function serializeTemplate(row: TemplateRow) {
     bodyText: row.bodyText,
     variableCount: row.variableCount,
     status: row.status,
+    appointmentNotice: row.appointmentNotice,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -234,10 +252,49 @@ function auditTemplate(
   );
 }
 
+type TemplateTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 function variableCountOf(bodyText: string): number {
   const result = countTemplateVariables(bodyText);
   // The schema already refused invalid bodies.
   return result.ok ? result.count : 0;
+}
+
+/**
+ * Keeps one template per connection, appointment action and language: the
+ * template being saved takes the mapping over from any other (run before the
+ * write). Refuses a body with more variables than a notice can fill.
+ */
+async function claimAppointmentNotice(
+  tx: TemplateTx,
+  target: Pick<
+    TemplateRow,
+    | "workspaceId"
+    | "connectionId"
+    | "languageCode"
+    | "appointmentNotice"
+    | "variableCount"
+  > & { id?: string },
+) {
+  if (!target.appointmentNotice) return;
+  if (target.variableCount > APPOINTMENT_TEMPLATE_VARIABLES.length) {
+    throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+      code: "whatsapp.template_appointment_variables",
+      message: `An appointment notice template can use at most ${APPOINTMENT_TEMPLATE_VARIABLES.length} variables: time, time zone, service`,
+    });
+  }
+  await tx
+    .update(whatsappTemplate)
+    .set({ appointmentNotice: null })
+    .where(
+      and(
+        eq(whatsappTemplate.workspaceId, target.workspaceId),
+        eq(whatsappTemplate.connectionId, target.connectionId),
+        eq(whatsappTemplate.languageCode, target.languageCode),
+        eq(whatsappTemplate.appointmentNotice, target.appointmentNotice),
+        ...(target.id ? [ne(whatsappTemplate.id, target.id)] : []),
+      ),
+    );
 }
 
 export async function createTemplate(
@@ -248,6 +305,13 @@ export async function createTemplate(
   await assertConnection(actor.workspaceId, connectionId);
   return db
     .transaction(async (tx) => {
+      await claimAppointmentNotice(tx, {
+        workspaceId: actor.workspaceId,
+        connectionId,
+        languageCode: input.languageCode,
+        appointmentNotice: input.appointmentNotice,
+        variableCount: variableCountOf(input.bodyText),
+      });
       const [row] = await tx
         .insert(whatsappTemplate)
         .values({
@@ -268,6 +332,7 @@ export async function createTemplate(
           name: row.name,
           languageCode: row.languageCode,
           status: row.status,
+          appointmentNotice: row.appointmentNotice,
         },
         tx,
       );
@@ -290,6 +355,20 @@ export async function updateTemplate(
   );
   return db
     .transaction(async (tx) => {
+      await claimAppointmentNotice(tx, {
+        id: existing.id,
+        workspaceId: actor.workspaceId,
+        connectionId,
+        languageCode: input.languageCode ?? existing.languageCode,
+        appointmentNotice:
+          input.appointmentNotice === undefined
+            ? existing.appointmentNotice
+            : input.appointmentNotice,
+        variableCount:
+          input.bodyText === undefined
+            ? existing.variableCount
+            : variableCountOf(input.bodyText),
+      });
       const [row] = await tx
         .update(whatsappTemplate)
         .set({
@@ -316,11 +395,13 @@ export async function updateTemplate(
             name: existing.name,
             languageCode: existing.languageCode,
             status: existing.status,
+            appointmentNotice: existing.appointmentNotice,
           },
           to: {
             name: row.name,
             languageCode: row.languageCode,
             status: row.status,
+            appointmentNotice: row.appointmentNotice,
           },
           bodyChanged: existing.bodyText !== row.bodyText,
         },

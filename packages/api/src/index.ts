@@ -15,8 +15,16 @@ import { adminRouter } from "./modules/admin/router";
 import { aiRouter } from "./modules/ai/router";
 import { authRouter } from "./modules/auth/router";
 import { billingRouter } from "./modules/billing/router";
+import {
+  emailInboundRouter,
+  redactInboundToken,
+} from "./modules/channels/email/router";
 import { escalationRouter } from "./modules/escalation/webhook";
+import { sallaPublicRouter } from "./modules/integrations/salla/router";
+import { shopifyCallbackRouter } from "./modules/integrations/shopify/router";
+import { shopifyWebhookRouter } from "./modules/integrations/shopify/webhooks";
 import { organizationRouter } from "./modules/organization/router";
+import { publicV1Router } from "./modules/public-api/v1";
 import { userRouter } from "./modules/user/router";
 import {
   redactWebhookSecrets,
@@ -38,9 +46,14 @@ const appRouter = new Hono()
     some(
       (c: Context) =>
         c.req.path.startsWith("/api/escalation/webhooks/") ||
+        c.req.path === "/api/integrations/shopify/webhooks" ||
         c.req.path.startsWith("/api/escalation/unsubscribe/") ||
+        c.req.path === "/api/integrations/salla/webhook" ||
         c.req.path.startsWith("/api/widget/") ||
-        c.req.path.startsWith("/api/whatsapp/"),
+        c.req.path.startsWith("/api/whatsapp/") ||
+        c.req.path.startsWith("/api/channels/email/inbound/") ||
+        // Bearer API keys, never cookies: nothing for CSRF to ride on.
+        c.req.path.startsWith("/api/v1/"),
       csrf({
         origin: (origin, c) =>
           [...auth.options.trustedOrigins, new URL(c.req.url).origin].some(
@@ -82,7 +95,7 @@ const appRouter = new Hono()
   .use(requestBodyLimit)
   .use(
     loggerMiddleware((line, ...rest) =>
-      logger.info(redactWebhookSecrets(line), ...rest),
+      logger.info(redactInboundToken(redactWebhookSecrets(line)), ...rest),
     ),
   )
   .use(delay)
@@ -93,9 +106,14 @@ const appRouter = new Hono()
   .route("/ai", aiRouter)
   .route("/auth", authRouter)
   .route("/billing", billingRouter)
+  .route("/channels/email", emailInboundRouter)
   .route("/escalation", escalationRouter)
+  .route("/integrations/salla", sallaPublicRouter)
+  .route("/integrations/shopify/webhooks", shopifyWebhookRouter)
+  .route("/integrations/shopify", shopifyCallbackRouter)
   .route("/organizations", organizationRouter)
   .route("/user", userRouter)
+  .route("/v1", publicV1Router)
   .route("/whatsapp", whatsappWebhookRouter)
   .route("/widget", widgetRouter)
   .onError(onError);

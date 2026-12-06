@@ -4,6 +4,7 @@ import { strategy } from "./providers";
 import { env as providerEnv } from "./providers/nodemailer/env";
 import { getTemplate } from "./templates";
 
+import type { EmailThreadingHeaders } from "./providers/types";
 import type { EmailTemplate, EmailVariables } from "./types";
 
 const sendEmail = async <T extends EmailTemplate>({
@@ -41,14 +42,15 @@ const sendRawEmail = async ({
   subject,
   html,
   text,
+  ...threading
 }: {
   to: string;
   subject: string;
-  html: string;
+  html?: string;
   text: string;
-}) => {
+} & EmailThreadingHeaders) => {
   logger.info(`Sending raw email to ${to}`);
-  return strategy.send({ to, subject, html, text });
+  return strategy.send({ to, subject, html, text, ...threading });
 };
 
 /**

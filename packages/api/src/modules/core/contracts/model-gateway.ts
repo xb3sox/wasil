@@ -49,7 +49,13 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
     promptTokens: number;
     completionTokens: number;
     durationMs: number;
+    /** First text the visitor received. */
     ttftMs: number;
+    /**
+     * First text the model produced. `ttftMs - modelTtftMs` is what holding
+     * a reply and the time-promise gate (issue #208) cost.
+     */
+    modelTtftMs?: number;
   }) => Promise<void>;
   /**
    * The generation ended without finishing (aborted: visitor disconnect,

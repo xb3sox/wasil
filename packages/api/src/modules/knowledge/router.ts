@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import * as z from "zod";
 
-import { and, desc, eq, inArray, sql } from "@workspace/db";
+import { and, desc, eq, inArray, or, sql } from "@workspace/db";
 import { dataSource, documentChunk, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import {
@@ -32,15 +32,12 @@ import {
 } from "../billing/entitlements";
 import { assertAgentInWorkspace } from "../chat/service";
 import { canonicalizeUrl, resolveCrawlSeed } from "./crawler";
-import { migrateAgentEmbeddings } from "./embedding-migration";
-import { publicFailureReason, withPublicReason } from "./failure-reason";
-import {
-  ingestInlineKnowledgeSource,
-  isCrawlSource,
-  processSourceIngestion,
-} from "./indexer";
+import { assertEmbeddingMigrationTarget } from "./embedding-migration";
+import { publicFailureReason } from "./failure-reason";
+import { agentEmbeddingModel, isCrawlSource } from "./indexer";
 import { createPgVectorStore } from "./vector-store";
 
+import type { InlineJobPayload } from "./indexer";
 import type { SelectDataSource } from "@workspace/db/schema";
 
 const supportedUploadContentTypes = z.enum(KNOWLEDGE_UPLOAD_TYPES);
@@ -90,6 +87,10 @@ const migrateEmbeddingsInputSchema = z.object({
   targetModel: z.string().trim().min(1).max(100),
   targetDimensions: z.number().int().positive().max(8192),
 });
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
 
 function sanitizeFilename(filename: string): string {
   return filename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
@@ -144,7 +145,7 @@ async function lastFailureReasons(
     .orderBy(desc(ingestionJob.createdAt));
   for (const job of failedJobs) {
     const reason = publicFailureReason(job.errorMessage);
-    if (reason && !lastErrors.has(job.sourceId)) {
+    if (reason && job.sourceId && !lastErrors.has(job.sourceId)) {
       lastErrors.set(job.sourceId, reason);
     }
   }
@@ -167,6 +168,8 @@ async function queueSourceIngestion(
     syncSchedule?: "manual" | "hourly" | "daily" | "weekly";
     /** Answer with the run already queued or running instead of 409. */
     joinActive?: boolean;
+    /** Text for the worker to index instead of re-reading the source. */
+    inline?: InlineJobPayload;
   },
 ): Promise<{ jobId: string; sourceId: string; joined: boolean }> {
   const [source] = await tx
@@ -214,7 +217,12 @@ async function queueSourceIngestion(
     .values({
       workspaceId: input.workspaceId,
       sourceId: source.id,
-      idempotencyKey: `${source.id}:${source.contentHash}`,
+      type: input.inline ? "inline" : isCrawlSource(source) ? "crawl" : "file",
+      payload: input.inline ? { ...input.inline } : null,
+      // The content it reads: the text's hash, or the source's current one.
+      idempotencyKey: `${source.id}:${
+        input.inline ? sha256(input.inline.content) : source.contentHash
+      }`,
       status: "queued",
       attempts: 0,
     })
@@ -544,16 +552,25 @@ export const knowledgeRouter = new Hono()
         .update(`${workspaceId}:${sourceId}:${safeName}:${sizeBytes}`)
         .digest("hex");
 
-      await db.insert(dataSource).values({
-        id: sourceId,
-        workspaceId,
-        agentId,
-        type: "file",
-        name: filename,
-        status: "pending",
-        storagePath,
-        contentHash: placeholderHash,
-        metadata: { sizeBytes, contentType },
+      // Under the agent's source lock, so an embedding migration's swap
+      // cannot run between reading the model and saving the source.
+      await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-sources:${agentId}`}))`,
+        );
+        const inheritedModel = await agentEmbeddingModel(workspaceId, agentId);
+        await tx.insert(dataSource).values({
+          id: sourceId,
+          workspaceId,
+          agentId,
+          type: "file",
+          name: filename,
+          status: "pending",
+          ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
+          storagePath,
+          contentHash: placeholderHash,
+          metadata: { sizeBytes, contentType },
+        });
       });
 
       try {
@@ -586,6 +603,7 @@ export const knowledgeRouter = new Hono()
     async (c) => {
       const workspaceId = c.req.param("id") ?? "";
       const agentId = c.req.param("agentId") ?? "";
+      const userId = c.var.user.id;
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
@@ -623,24 +641,90 @@ export const knowledgeRouter = new Hono()
         }
       }
 
-      const { jobId, statusCode, outcome } = await ingestInlineKnowledgeSource({
-        workspaceId,
-        agentId,
-        sourceId: body.sourceId,
-        type: body.type,
-        name: body.name,
-        contentType: body.contentType,
-        content: body.content,
-        syncSchedule: body.syncSchedule,
-        maxSourcesLimit: limits.maxSourcesPerAgent,
+      // The text travels in the job; the worker parses and embeds it.
+      const queued = await db.transaction(async (tx) => {
+        let sourceId = body.sourceId;
+        if (!sourceId) {
+          // One source-adding request per agent at a time, so parallel
+          // requests cannot both pass the source limit.
+          await tx.execute(
+            sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-sources:${agentId}`}))`,
+          );
+          const existingSources = await tx
+            .select({ id: dataSource.id })
+            .from(dataSource)
+            .where(
+              and(
+                eq(dataSource.workspaceId, workspaceId),
+                eq(dataSource.agentId, agentId),
+              ),
+            );
+          if (existingSources.length >= limits.maxSourcesPerAgent) {
+            throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+              code: "knowledge.source_limit_reached",
+              message: `Maximum ${limits.maxSourcesPerAgent} sources per agent for current plan`,
+            });
+          }
+          sourceId = generateId();
+          const inheritedModel = await agentEmbeddingModel(
+            workspaceId,
+            agentId,
+          );
+          await tx.insert(dataSource).values({
+            id: sourceId,
+            workspaceId,
+            agentId,
+            type: body.type,
+            name: body.name,
+            status: "pending",
+            ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
+            contentHash: sha256(
+              `${workspaceId}:${sourceId}:${sha256(body.content)}`,
+            ),
+            syncSchedule: body.syncSchedule,
+            // Counted against storage while the job waits.
+            metadata: {
+              contentType: body.contentType,
+              sizeBytes: newBytes,
+              inline: true,
+            },
+          });
+        }
+        const result = await queueSourceIngestion(tx, {
+          workspaceId,
+          agentId,
+          sourceId,
+          syncSchedule: body.syncSchedule,
+          inline: {
+            content: body.content,
+            name: body.name,
+            type: body.type,
+            contentType: body.contentType,
+          },
+        });
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "knowledge.job_enqueued",
+            resourceType: "data_source",
+            resourceId: result.sourceId,
+            ...extractRequestAuditMeta(c),
+            diff: { jobId: result.jobId },
+          },
+          tx,
+        );
+        return result;
       });
 
       return c.json(
         {
-          jobId,
-          ...withPublicReason(outcome),
+          jobId: queued.jobId,
+          sourceId: queued.sourceId,
+          status: "queued" as const,
         },
-        outcome.status === "ready" ? statusCode : 422,
+        202,
       );
     },
   )
@@ -743,6 +827,10 @@ export const knowledgeRouter = new Hono()
             });
           }
           sourceId = generateId();
+          const inheritedModel = await agentEmbeddingModel(
+            workspaceId,
+            agentId,
+          );
           await tx.insert(dataSource).values({
             id: sourceId,
             workspaceId,
@@ -750,6 +838,7 @@ export const knowledgeRouter = new Hono()
             type: "url",
             name: seed.seedUrl.slice(0, 255),
             status: "pending",
+            ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
             contentHash: createHash("sha256")
               .update(`${workspaceId}:${sourceId}:${seed.seedUrl}`)
               .digest("hex"),
@@ -808,6 +897,8 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      // A target retrieval could not query with is refused now (422).
+      assertEmbeddingMigrationTarget(body);
       if (isEmbeddingLive()) {
         await assertWorkspaceSpendCap({
           workspaceId,
@@ -816,15 +907,131 @@ export const knowledgeRouter = new Hono()
         });
       }
 
-      const migration = await migrateAgentEmbeddings({
-        workspaceId,
-        agentId,
-        targetModel: body.targetModel,
-        targetDimensions: body.targetDimensions,
-        actorUserId: userId,
+      const jobId = await db.transaction(async (tx) => {
+        // One migration per agent: a repeat joins the one queued or running.
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-migrate:${agentId}`}))`,
+        );
+        const [active] = await tx
+          .select({ id: ingestionJob.id, payload: ingestionJob.payload })
+          .from(ingestionJob)
+          .where(
+            and(
+              eq(ingestionJob.workspaceId, workspaceId),
+              eq(ingestionJob.agentId, agentId),
+              eq(ingestionJob.type, "migrate"),
+              inArray(ingestionJob.status, ["queued", "processing"]),
+            ),
+          )
+          .limit(1);
+        if (active) {
+          if (
+            active.payload?.targetModel !== body.targetModel ||
+            active.payload.targetDimensions !== body.targetDimensions
+          ) {
+            throw new HttpException(HttpStatusCode.CONFLICT, {
+              code: "knowledge.migration_in_progress",
+              message: "Another embedding migration is already running",
+            });
+          }
+          return active.id;
+        }
+
+        const [job] = await tx
+          .insert(ingestionJob)
+          .values({
+            workspaceId,
+            agentId,
+            type: "migrate",
+            payload: {
+              targetModel: body.targetModel,
+              targetDimensions: body.targetDimensions,
+              actorUserId: userId,
+            },
+            idempotencyKey: `migrate:${agentId}:${body.targetModel}:${body.targetDimensions}`,
+            status: "queued",
+            attempts: 0,
+          })
+          .returning({ id: ingestionJob.id });
+        if (!job) throw new Error("Migration job was not created");
+
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "knowledge.job_enqueued",
+            resourceType: "agent",
+            resourceId: agentId,
+            ...extractRequestAuditMeta(c),
+            diff: {
+              jobId: job.id,
+              targetModel: body.targetModel,
+              targetDimensions: body.targetDimensions,
+            },
+          },
+          tx,
+        );
+        return job.id;
       });
 
-      return c.json({ migration }, 200);
+      return c.json({ jobId, status: "queued" as const }, 202);
+    },
+  )
+  .get(
+    "/jobs/:jobId",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const jobId = c.req.param("jobId") ?? "";
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      // An agent-wide job names the agent; a source job, its source.
+      const [job] = await db
+        .select({
+          id: ingestionJob.id,
+          type: ingestionJob.type,
+          sourceId: ingestionJob.sourceId,
+          status: ingestionJob.status,
+          errorMessage: ingestionJob.errorMessage,
+        })
+        .from(ingestionJob)
+        .leftJoin(dataSource, eq(dataSource.id, ingestionJob.sourceId))
+        .where(
+          and(
+            eq(ingestionJob.id, jobId),
+            eq(ingestionJob.workspaceId, workspaceId),
+            or(
+              eq(ingestionJob.agentId, agentId),
+              eq(dataSource.agentId, agentId),
+            ),
+          ),
+        )
+        .limit(1);
+
+      if (!job) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Job not found",
+        });
+      }
+
+      return c.json({
+        job: {
+          id: job.id,
+          type: job.type,
+          sourceId: job.sourceId,
+          status: job.status,
+          error:
+            job.status === "failed"
+              ? publicFailureReason(job.errorMessage)
+              : null,
+        },
+      });
     },
   )
   .post(
@@ -1064,18 +1271,6 @@ export const knowledgeRouter = new Hono()
           await assertWorkspaceStorageQuota(workspaceId, deltaBytes);
         }
 
-        const [job] = await db
-          .insert(ingestionJob)
-          .values({
-            workspaceId,
-            sourceId: source.id,
-            idempotencyKey: `${source.id}:${incomingHash}:${Date.now()}`,
-            status: "processing",
-            attempts: 1,
-            startedAt: new Date(),
-          })
-          .returning();
-
         const resolvedContentType =
           typeof source.metadata?.contentType === "string" &&
           source.metadata.contentType.length > 0
@@ -1084,27 +1279,44 @@ export const knowledgeRouter = new Hono()
               ? "application/x-qa+json"
               : "text/plain";
 
-        const outcome = await processSourceIngestion({
-          workspaceId,
-          sourceId: source.id,
-          jobId: job?.id,
-          fileBuffer: contentBuffer,
-          retryOnFailure: false,
-          overrideMeta: {
-            name: source.name,
-            type: source.type,
-            contentType: resolvedContentType,
-            sizeBytes: contentBuffer.byteLength,
-          },
+        // The new text travels in the job; the worker indexes it.
+        const content = body.content;
+        const queued = await db.transaction(async (tx) => {
+          const result = await queueSourceIngestion(tx, {
+            workspaceId,
+            agentId,
+            sourceId: source.id,
+            inline: {
+              content,
+              name: source.name,
+              type: source.type,
+              contentType: resolvedContentType,
+            },
+          });
+          await recordAuditEvent(
+            {
+              workspaceId,
+              actorType: "user",
+              actorId: userId,
+              action: "knowledge.job_enqueued",
+              resourceType: "data_source",
+              resourceId: source.id,
+              ...extractRequestAuditMeta(c),
+              diff: { jobId: result.jobId },
+            },
+            tx,
+          );
+          return result;
         });
 
         return c.json(
           {
-            jobId: job?.id,
+            jobId: queued.jobId,
+            sourceId: queued.sourceId,
+            status: "queued" as const,
             unchanged: false,
-            ...withPublicReason(outcome),
           },
-          outcome.status === "ready" ? 200 : 422,
+          202,
         );
       }
 

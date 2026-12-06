@@ -1,0 +1,73 @@
+/**
+ * Claims registry (#112): what the product can back today. Marketing copy
+ * reads these flags to pick its variant, so a claim ships only when its flag
+ * is on, and flipping one flag updates the landing, pricing and structured
+ * data together. Turn a flag on only with the evidence listed for it in
+ * `docs/MARKETING_HONESTY.md`.
+ */
+export interface Claims {
+  /** WhatsApp channel is live for customers. */
+  readonly whatsappLive: boolean;
+  /** Customers can pay for a plan online. */
+  readonly paymentsLive: boolean;
+  /** ZATCA e-invoicing (Fatoora) integration is live. */
+  readonly zatcaLive: boolean;
+  /** A legal review of personal-data handling against the Saudi PDPL is done. */
+  readonly pdplReviewed: boolean;
+  /** Real, consented customer proof (logos, quotes, numbers) exists. */
+  readonly hasCustomerProof: boolean;
+}
+
+export type ClaimFlag = keyof Claims;
+
+/** Defaults: off until verified. No claim has evidence yet. */
+export const claims: Claims = {
+  whatsappLive: false,
+  paymentsLive: false,
+  zatcaLive: false,
+  pdplReviewed: false,
+  hasCustomerProof: false,
+};
+
+/**
+ * The translation key for a claim-backed string: `<key>Live` when the claim
+ * holds, else `<key>` (the honest "not yet" wording).
+ */
+export const claimKey = <K extends string>(
+  key: K,
+  isLive: boolean,
+): K | `${K}Live` => (isLive ? `${key}Live` : key);
+
+/**
+ * Marketing (namespace `marketing`) keys whose `Live` variant states the
+ * claim. Anything listed here renders only through `claimKey`.
+ */
+export const CLAIM_KEYS: Record<ClaimFlag, readonly string[]> = {
+  whatsappLive: [
+    "landing.channels.whatsapp.body",
+    "landing.faq.items.whatsapp.a",
+  ],
+  paymentsLive: [
+    "landing.pricing.title",
+    "landing.pricing.body",
+    "landing.faq.items.price.a",
+  ],
+  zatcaLive: [],
+  pdplReviewed: ["landing.security.note"],
+  hasCustomerProof: [],
+};
+
+/**
+ * Wording that states a claim. Marketing copy may contain it only in the
+ * claim's `Live` variants (enforced by `claims.test.ts`).
+ */
+export const CLAIM_PATTERNS: Record<ClaimFlag, RegExp> = {
+  whatsappLive: /WhatsApp Business|واتساب للأعمال|available on WhatsApp/i,
+  paymentsLive:
+    /pay online|pay by card|Apple Pay|\bmada\b|ادفع إلكترونيًا|الدفع الإلكتروني/i,
+  zatcaLive: /ZATCA|Fatoora|e-invoic|زاتكا|فاتورة|الفوترة الإلكترونية/i,
+  pdplReviewed:
+    /\bcompliant\b|\bcertified\b|legal review|متوافق|معتمد|جهة قانونية|مراجعة قانونية/i,
+  hasCustomerProof:
+    /trusted by|testimonial|customers say|\d[\d,]*\+? (?:businesses|companies|customers)|يثق ب|عملاؤنا يقولون|شهادات العملاء/i,
+};
