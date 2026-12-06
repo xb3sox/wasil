@@ -1,29 +1,20 @@
 name: CI / Ragas Benchmark
 
+# Budget: the benchmark calls a paid LLM (OPENAI_API_KEY) on every run, so it runs
+# only nightly, by hand, or on a pull request the owner labels `ragas` (issue #32).
+# It never runs on ordinary pushes or pull requests. Remove the label once the run
+# is done; each later push to a labelled PR re-runs it and costs again.
 on:
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch: {}
-  push:
-    branches: ["main"]
-    paths:
-      - "packages/api/src/modules/chat/**"
-      - "packages/api/src/modules/retrieval/**"
-      - "packages/api/src/modules/knowledge/**"
-      - "packages/api/src/modules/evaluations/**"
-      - "docs/fixtures/**"
-      - ".github/workflows/ragas-benchmark.yml"
   pull_request:
-    paths:
-      - "packages/api/src/modules/chat/**"
-      - "packages/api/src/modules/retrieval/**"
-      - "packages/api/src/modules/knowledge/**"
-      - "packages/api/src/modules/evaluations/**"
-      - "docs/fixtures/**"
-      - ".github/workflows/ragas-benchmark.yml"
+    types: [labeled, synchronize, reopened]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Adding some other label starts a skipped run; keep it out of the real run's group
+  # so it cannot cancel a benchmark in progress.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ragas') && 'skip' || 'run' }}
   cancel-in-progress: true
 
 env:
@@ -39,6 +30,11 @@ jobs:
   ragas-benchmark:
     name: 📊 Ragas Benchmark
     runs-on: ubuntu-latest
+    # Pull requests run only with the `ragas` label; a labeled event counts only for that label.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'ragas') &&
+        (github.event.action != 'labeled' || github.event.label.name == 'ragas'))
 
     steps:
       - name: ✅ Checkout code
@@ -63,6 +59,16 @@ jobs:
         run: |
           pnpm with-env pnpm --filter @workspace/api eval:ragas -- --report-out reports/ragas-benchmark-report.md --trend-file docs/fixtures/ragas-benchmark-trend.json
 
+      # Saudi dialect benchmark (issue #42): report only, no gate yet. Runs on the
+      # nightly schedule and manual runs, not on `ragas`-labelled pull requests.
+      # Writes its score table to the job summary itself.
+      - name: 🗣️ Run Saudi dialect benchmark
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          pnpm with-env pnpm --filter @workspace/api eval:ar -- --report-out reports/arabic-dialect-report.md
+
       - name: 📝 Publish benchmark summary
         if: always()
         run: |
@@ -75,6 +81,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ragas-benchmark-report
-          path: reports/ragas-benchmark-report.md
+          path: |
+            reports/ragas-benchmark-report.md
+            reports/arabic-dialect-report.md
           if-no-files-found: warn
           retention-days: 30

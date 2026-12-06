@@ -1,17 +1,11 @@
+import { PageHeader } from "./page-header";
+
 interface SettingsHeadingProps {
   readonly title: string;
   readonly description?: string;
 }
 
+/** Settings pages use the shared page header (#287). */
 export function SettingsHeading({ title, description }: SettingsHeadingProps) {
-  return (
-    <header className="space-y-2">
-      <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
-        {title}
-      </h1>
-      {description && (
-        <p className="text-muted-foreground text-sm">{description}</p>
-      )}
-    </header>
-  );
+  return <PageHeader title={title} description={description} />;
 }

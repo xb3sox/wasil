@@ -56,6 +56,7 @@ import {
 
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
+import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
@@ -378,12 +379,10 @@ export function CreateAgentFlow() {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold">{t("agents.create.title")}</h1>
-        <p className="text-muted-foreground text-sm">
-          {t("agents.create.subtitle")}
-        </p>
-      </header>
+      <PageHeader
+        title={t("agents.create.title")}
+        description={t("agents.create.subtitle")}
+      />
 
       <FlowStepNav
         label={t("agents.create.steps.label")}
@@ -473,7 +472,7 @@ export function CreateAgentFlow() {
           agentQuery={agentQuery}
           deployHref={routes.deploy(agentId)}
           channelsHref={routes.channels(agentId)}
-          overviewHref={routes.detail(agentId)}
+          overviewHref={routes.behaviour(agentId)}
           onPublished={() => invalidateAgent(agentId)}
           onBack={() => goTo({ step: "preview" })}
         />

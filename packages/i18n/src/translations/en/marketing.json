@@ -10,7 +10,7 @@
     "label": "Contact",
     "title": "Get in touch with us today for support",
     "cta": "Talk to sales",
-    "description": "Reach us for assistance or feedback",
+    "description": "Reach us for assistance or feedback. We aim to reply within 4 hours during Saudi business hours.",
     "form": {
       "name": {
         "placeholder": "John Doe"
@@ -145,6 +145,26 @@
       "gloss": "In English: “How long does delivery to Riyadh take, and is there a fee?” The answer is the same each time, in clear Arabic.",
       "panelLabel": "Example ({{dialect}}): the customer's question and the agent's answer"
     },
+    "arabicProof": {
+      "title": "Real test output, not made-up examples",
+      "body": "We ran an Arabic test set: the same question in Modern Standard Arabic and in Saudi dialect reaches the same passage in the source.",
+      "stats": {
+        "dialect": "of dialect questions ({{n}}) found the right passage in the top 5 results",
+        "arabic": "of all answerable Arabic questions ({{n}}) found the right passage in the top 5 results"
+      },
+      "set": "Set {{version}}: {{questions}} questions over {{passages}} passages.",
+      "measuredOn": "Evaluated on {{date}}.",
+      "mockLabel": "Output from the Arabic test set: two questions, the passage that answers both, and a question with no answer",
+      "ask": {
+        "msa": "Question in Modern Standard Arabic",
+        "dialect": "The same question in Saudi dialect",
+        "unknown": "A question the content does not answer"
+      },
+      "passage": "Passage retrieved for both questions",
+      "handoff": "Nothing in the sources answers it, so the agent declines instead of guessing, and the customer can ask for your team.",
+      "sample": "Sample data",
+      "caption": "Questions and content come from the test set, written for three invented businesses. Retrieval was measured with an offline test embedder, so the figures measure search, not how well answers are worded. Both figures are search ranking with no answer threshold ({{threshold}}). Refusal is not scored here: at the production threshold the test embedder also declines most answerable questions."
+    },
     "inbox": {
       "title": "Your team steps in when it matters, and the agent picks up after",
       "body": "Customer conversations land in one shared inbox. A customer can tap “Talk to a person” in the chat, and the conversation then waits for your team. Take over a conversation with one click to pause automatic replies, then hand it back to the agent when you're done.",
@@ -200,13 +220,16 @@
       },
       "whatsapp": {
         "title": "WhatsApp",
-        "body": "WhatsApp hasn't launched yet. Today the agent runs on your website."
+        "body": "WhatsApp hasn't launched yet. Today the agent runs on your website.",
+        "bodyLive": "Connect your WhatsApp Business number and the agent answers there from the same sources as your website."
       }
     },
     "pricing": {
       "eyebrow": "Pricing",
       "title": "Plans and prices aren't final yet",
+      "titleLive": "Start free, and pay online when you need more",
       "body": "You can create an account and start free within the free plan's limits, with no card. Paid plans and their prices are still being decided.",
+      "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard.",
       "cta": "Ask us about plans"
     },
     "faq": {
@@ -216,15 +239,24 @@
       "items": {
         "price": {
           "q": "How much does it cost?",
-          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, contact us."
+          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, <contact>contact us</contact>.",
+          "aLive": "Signing up is free and needs no card, and you start within the free plan's limits. When you need more, choose a paid plan and pay online from your dashboard."
         },
         "arabic": {
           "q": "Does it understand Arabic dialects?",
           "a": "It replies in Arabic and English, and the dashboard and the chat widget work right-to-left. We haven't published a dialect-by-dialect quality measure yet, so we recommend testing it with your customers' real questions before you publish."
         },
+        "tone": {
+          "q": "Can I control how it talks to my customers?",
+          "a": "Yes. In the agent's settings you choose its language and write its instructions, such as tone, how formal to be and what to avoid. It still answers only from your sources, and you can preview it after every change."
+        },
         "unknown": {
           "q": "What if the agent doesn't know the answer?",
           "a": "It answers from your sources and can show the sources it drew on. When it finds nothing in your sources to back an answer, it is set up to say so instead of guessing, and the customer can ask for a person from your team. No AI model can guarantee every answer is right, which is why you preview it before publishing."
+        },
+        "wrong": {
+          "q": "What if it gives a wrong answer?",
+          "a": "Check the source the answer points to, then fix, remove or add the page or file behind it, or adjust the agent's instructions, and preview again. Customers can rate a resolved conversation as helpful or not, and analytics shows those ratings, so you can spot where the agent falls short. Your team can also take over any conversation from the inbox."
         },
         "sources": {
           "q": "Where does the agent learn about my business?",
@@ -232,7 +264,15 @@
         },
         "data": {
           "q": "How do you handle my data?",
-          "a": "Start with our <policy>privacy policy</policy>, and contact us with any question it doesn't answer."
+          "a": "Start with our <policy>privacy policy</policy> and the <security>security page</security>, and <contact>contact us</contact> with any question they don't answer."
+        },
+        "residency": {
+          "q": "Where is my data kept?",
+          "a": "We don't offer data hosting inside Saudi Arabia today, and we haven't published where customer data is hosted yet. Our <policy>privacy policy</policy> describes how we handle it today. If keeping data in a specific country is a requirement for you, <contact>contact us</contact> before you rely on Wasil for it."
+        },
+        "pdpl": {
+          "q": "What about Saudi Arabia's Personal Data Protection Law (PDPL)?",
+          "a": "Our review against the PDPL isn't finished, so we don't make any PDPL claim yet. Read our <policy>privacy policy</policy>, and if you need answers for your own data-protection review, <contact>contact us</contact>."
         },
         "setup": {
           "q": "Do I need a developer to set it up?",
@@ -240,11 +280,16 @@
         },
         "whatsapp": {
           "q": "Does it work on WhatsApp?",
-          "a": "Not yet. WhatsApp hasn't launched; today the agent runs on your website."
+          "a": "Not yet. WhatsApp hasn't launched; today the agent runs on your website.",
+          "aLive": "Yes, with manual setup on WhatsApp Business. There is no one-click connection to Meta: you bring your own Meta app credentials and paste the webhook details into your Meta developer app. Live customer messages only work after Meta has verified your business."
         },
         "handoff": {
           "q": "Can my team reply themselves?",
           "a": "Yes. Customer conversations are in a shared inbox. Take over a conversation to pause automatic replies, then hand it back to the agent whenever you like."
+        },
+        "export": {
+          "q": "Am I locked in? Can I take my data with me?",
+          "a": "You can leave whenever you like. You can export conversations from the inbox one at a time as CSV or JSON, and your sources are your own pages and files. If you want your data deleted when you leave, <contact>contact us</contact>."
         }
       }
     },
@@ -378,7 +423,75 @@
         }
       },
       "note": "We don't show compliance badges we haven't earned. Questions about your data or the Saudi PDPL? Contact us, or",
+      "noteLive": "A legal review has checked how Wasil handles personal data against the Saudi PDPL. Questions about your data? Contact us, or",
       "link": "read the privacy policy"
     }
+  },
+  "security": {
+    "label": "Security",
+    "title": "How Wasil protects your workspace",
+    "description": "The security controls Wasil has today. We list only what the product does now, with no badges we haven't earned.",
+    "controlsTitle": "Controls in place",
+    "controls": {
+      "isolation": {
+        "title": "Separate workspaces",
+        "body": "Every workspace request checks that you belong to that workspace, so one workspace's conversations, sources and leads can't be opened from another."
+      },
+      "roles": {
+        "title": "Roles and permissions",
+        "body": "Members, admins and owners get different permissions. Only owners can publish or delete agents."
+      },
+      "twoFactor": {
+        "title": "Two-factor sign-in",
+        "body": "Each user can turn on two-factor sign-in with an authenticator app, or sign in with a passkey."
+      },
+      "audit": {
+        "title": "Audit log",
+        "body": "Sensitive actions in a workspace are recorded in an append-only log that admins and owners can read."
+      },
+      "export": {
+        "title": "Conversation export",
+        "body": "Export any conversation transcript as JSON or CSV."
+      },
+      "deletion": {
+        "title": "Deletion",
+        "body": "Remove the pages and files an agent learns from at any time, and delete your account after confirming by email."
+      },
+      "secrets": {
+        "title": "Encrypted keys",
+        "body": "API keys and tokens you give agent tools are stored encrypted and never sent back to the browser."
+      }
+    },
+    "subProcessors": {
+      "title": "Sub-processors",
+      "description": "Third parties that process data on our behalf.",
+      "empty": "The list is being prepared and reviewed. Until it is published, contact us with any question.",
+      "link": "Sub-processors page",
+      "name": "Name",
+      "purpose": "Purpose",
+      "location": "Location"
+    },
+    "contact": {
+      "text": "Found a security issue or have a question about your data?",
+      "link": "Contact us"
+    }
+  },
+  "compare": {
+    "badge": "Comparison",
+    "alternativesBadge": "Alternative",
+    "home": "Home",
+    "table": {
+      "caption": "Wasil and {{name}} side by side. Each {{name}} fact links to the page it came from, with the date we read it.",
+      "feature": "Feature",
+      "source": "Source",
+      "read": "read {{date}}"
+    },
+    "migration": {
+      "title": "Move from {{name}} to Wasil"
+    },
+    "faqTitle": "Questions",
+    "toCompare": "See the full comparison",
+    "toAlternatives": "Moving from {{name}}? See the steps",
+    "disclaimer": "{{name}} is a trademark of its owner. We read these facts on its public pages on the dates shown; they may have changed since."
   }
 }
