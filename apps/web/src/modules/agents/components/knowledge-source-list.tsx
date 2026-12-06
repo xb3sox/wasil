@@ -146,6 +146,14 @@ function SourceRow({
         timeStyle: "short",
       }).format(new Date(source.createdAt)),
     }),
+    source.nextSyncAt
+      ? t("agents.sources.list.nextSync", {
+          time: new Intl.DateTimeFormat(i18n.language, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }).format(new Date(source.nextSyncAt)),
+        })
+      : null,
   ].filter((part): part is string => part !== null);
 
   return (
