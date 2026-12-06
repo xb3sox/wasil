@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
-import { and, asc, desc, eq, inArray, isNull, sql } from "@workspace/db";
+import { and, asc, desc, eq, gte, inArray, isNull, sql } from "@workspace/db";
 import {
   agent,
   agentRelease,
@@ -34,10 +34,14 @@ import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
 import { legacyInquiryKey, normalizeInquiryQuestion } from "../agents/inquiry";
 import {
+  agentChatModel,
+  creditMultiplier,
+  fallbackChatModel,
+} from "../ai/model-catalog";
+import {
   aiConfig,
   assertChatConfigured,
   assistantNotConfiguredError,
-  resolveChatModel,
 } from "../ai/provider";
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
@@ -45,6 +49,7 @@ import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
 import {
   aiMayAnswer,
+  beginVisitorRetryTurn,
   HandoffTransitionError,
   isAiTurnCurrent,
   recordVisitorMessage,
@@ -275,6 +280,45 @@ async function turnErrorTexts(
   };
 }
 
+/**
+ * What an end customer reads when the workspace is over its monthly message
+ * limit. The merchant's upgrade prompt stays in the playground; public
+ * channels get neutral copy in the agent language, like any reply.
+ */
+async function quotaNoticeText(input: {
+  channel: string;
+  merchantNotice: string;
+  agentLanguage: string | undefined;
+  requestLocale: string | undefined;
+}): Promise<string> {
+  if (input.channel === "playground") return input.merchantNotice;
+  const { t } = await getTranslation({
+    locale: input.agentLanguage ?? input.requestLocale,
+    ns: "common",
+  });
+  return t("chatTurn.quotaReached");
+}
+
+/** The reply already stored for a visitor message (`metadata.replyTo`). */
+async function findStoredReply(
+  conversationId: string,
+  visitorMessageId: string,
+): Promise<string | undefined> {
+  const [answered] = await db
+    .select({ content: message.content })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        inArray(message.senderType, ["agent", "human"]),
+        sql`${message.metadata}->>'replyTo' = ${visitorMessageId}`,
+      ),
+    )
+    .orderBy(asc(message.createdAt), asc(message.id))
+    .limit(1);
+  return answered?.content;
+}
+
 /** Reply while a human owns the conversation: no model, same stream contract. */
 async function createHumanHandledResponse(input: {
   conversationId: string;
@@ -407,6 +451,9 @@ export async function loadStoredChatHistory(
       and(
         eq(message.conversationId, conversationId),
         inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+        // Quota-exceeded notices are not model answers: keep them out of
+        // the history so the model does not repeat them after a reset.
+        sql`(${message.senderType} <> 'agent' or (${message.metadata}->>'quotaExceeded') is distinct from 'true')`,
         answeringMessageId
           ? sql`${message.id} <> ${answeringMessageId} and (${message.senderType} <> 'visitor' or ${message.createdAt} < (select m.created_at from message m where m.id = ${answeringMessageId}))`
           : undefined,
@@ -850,7 +897,10 @@ export async function executeGroundedChatTurn(input: {
    * the provider message id, before the turn runs. History then comes from
    * the stored conversation, up to that message.
    */
-  recordedVisitorMessage?: Awaited<ReturnType<typeof recordVisitorMessage>>;
+  recordedVisitorMessage?: Awaited<ReturnType<typeof recordVisitorMessage>> & {
+    /** A retry turn starts after this message (see `AiTurn`). */
+    startedAfterMessageId?: string;
+  };
   attachmentIds?: string[];
   minScoreThreshold?: number;
   messages: Array<z.infer<typeof incomingMessageSchema>>;
@@ -993,6 +1043,19 @@ export async function executeGroundedChatTurn(input: {
         existingConv.id,
         recorded.messageId,
       );
+      // A retried turn: the files already linked to that stored message.
+      if (uniqueAttachmentIds.length === 0) {
+        matchedAttachments = await db
+          .select()
+          .from(messageAttachment)
+          .where(
+            and(
+              eq(messageAttachment.workspaceId, input.workspaceId),
+              eq(messageAttachment.conversationId, existingConv.id),
+              eq(messageAttachment.messageId, recorded.messageId),
+            ),
+          );
+      }
     }
 
     if (uniqueAttachmentIds.length > 0) {
@@ -1164,7 +1227,7 @@ export async function executeGroundedChatTurn(input: {
   const savedVisitorMsg = { id: ingest.messageId };
   input.onVisitorMessageStored?.(ingest.messageId);
 
-  if (matchedAttachments.length > 0) {
+  if (uniqueAttachmentIds.length > 0) {
     const linked = await db
       .update(messageAttachment)
       .set({ messageId: savedVisitorMsg.id })
@@ -1191,6 +1254,7 @@ export async function executeGroundedChatTurn(input: {
     workspaceId: input.workspaceId,
     conversationId: convId,
     visitorMessageId: ingest.messageId,
+    startedAfterMessageId: recorded?.startedAfterMessageId,
   };
   // Every reply stored for this turn names the visitor message it answers,
   // so clients can match a reply to its turn without relying on ordering.
@@ -1201,7 +1265,19 @@ export async function executeGroundedChatTurn(input: {
       visitorToken,
       locale: input.locale,
     });
+  // A lost turn: another turn already answered this message (a retry racing
+  // the original), else a person took the conversation over.
+  const lostTurn = async () => {
+    const reply = await findStoredReply(convId, ingest.messageId);
+    if (reply === undefined) return humanHandled();
+    const res = createStaticStreamResponse(reply);
+    res.headers.set("X-Conversation-Id", convId);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    return res;
+  };
 
+  // The workspace plan, known once the quota is checked (model choice).
+  let workspacePlan: string | undefined;
   if (ingest.aiAnswers) {
     if (!aiExpected) {
       // Resumed between the pre-read and the locked decision.
@@ -1231,7 +1307,7 @@ export async function executeGroundedChatTurn(input: {
         await queueChannelReply(tx, input, saved?.id);
         return saved;
       });
-      if (stored === null) return humanHandled();
+      if (stored === null) return lostTurn();
       const res = createStaticStreamResponse(outOfHoursText);
       res.headers.set("X-Conversation-Id", convId);
       res.headers.set("X-Visitor-Token", visitorToken);
@@ -1240,8 +1316,52 @@ export async function executeGroundedChatTurn(input: {
     }
 
     const quota = await checkWorkspaceChatQuota(input.workspaceId);
+    workspacePlan = quota.plan;
     if (!quota.allowed) {
-      const res = createStaticStreamResponse(quota.notice);
+      const noticeText = await quotaNoticeText({
+        channel: input.channel,
+        merchantNotice: quota.notice,
+        agentLanguage: input.foundAgent.branding?.language,
+        requestLocale: input.locale,
+      });
+      if (input.channel === "whatsapp") {
+        // A WhatsApp customer never sees the streamed response: the notice
+        // is stored and sent through the outbox like any agent reply, at
+        // most once per conversation per UTC month (the row lock in
+        // withAiTurnGuard serialises concurrent turns).
+        const stored = await withAiTurnGuard(aiTurn, async (tx) => {
+          const monthStart = new Date(
+            Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+          );
+          const [alreadySent] = await tx
+            .select({ id: message.id })
+            .from(message)
+            .where(
+              and(
+                eq(message.conversationId, convId),
+                eq(message.senderType, "agent"),
+                gte(message.createdAt, monthStart),
+                sql`(${message.metadata}->>'quotaExceeded') = 'true'`,
+              ),
+            )
+            .limit(1);
+          if (alreadySent) return alreadySent;
+          const [saved] = await tx
+            .insert(message)
+            .values({
+              conversationId: convId,
+              senderType: "agent",
+              metadata: { ...replyMetadata, quotaExceeded: true },
+              deliveryStatus: agentReplyDelivery,
+              content: noticeText,
+            })
+            .returning({ id: message.id });
+          await queueChannelReply(tx, input, saved?.id);
+          return saved;
+        });
+        if (stored === null) return humanHandled();
+      }
+      const res = createStaticStreamResponse(noticeText);
       res.headers.set("X-Conversation-Id", convId);
       res.headers.set("X-Visitor-Token", visitorToken);
       res.headers.set("X-Quota-Exceeded", "true");
@@ -1359,7 +1479,7 @@ export async function executeGroundedChatTurn(input: {
 
   // Taken over since ingest: skip query rewrite, retrieval and the model.
   if (!(await isAiTurnCurrent(aiTurn))) {
-    return humanHandled();
+    return lostTurn();
   }
 
   // Order status from the connected store (#99): answered by the server,
@@ -1529,7 +1649,7 @@ export async function executeGroundedChatTurn(input: {
       await queueChannelReply(tx, input, saved?.id);
       return saved;
     });
-    if (stored === null) return humanHandled();
+    if (stored === null) return lostTurn();
     if (refusal.reason === "no_grounded_chunks") {
       await recordUnresolvedInquiry({
         workspaceId: input.workspaceId,
@@ -1589,7 +1709,9 @@ export async function executeGroundedChatTurn(input: {
     channel: input.channel,
   });
 
-  const modelName = resolveChatModel(activeVersion?.modelName);
+  // A stored model outside the catalog or the plan (downgrade) gives way to
+  // the plan's default model, with a logged warning (issue #102).
+  const modelName = agentChatModel(activeVersion?.modelName, workspacePlan);
   const gateway = createDefaultModelGateway();
   const { timeoutMessage, errorMessage } = await turnErrorTexts(
     input.foundAgent.branding?.language,
@@ -1598,7 +1720,7 @@ export async function executeGroundedChatTurn(input: {
 
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
-    return humanHandled();
+    return lostTurn();
   }
 
   // Stop generating (and streaming to the visitor) once a takeover lands.
@@ -1614,6 +1736,7 @@ export async function executeGroundedChatTurn(input: {
       workspaceId: input.workspaceId,
       agentId: input.foundAgent.id,
       model: modelName,
+      fallbackModel: fallbackChatModel(modelName),
       temperature: activeVersion?.temperature ?? 0.2,
       maxTokens: activeVersion?.maxTokens ?? 1000,
       systemInstructions: prompt.system,
@@ -1637,6 +1760,7 @@ export async function executeGroundedChatTurn(input: {
       // acted on, but the tokens the provider processed are metered.
       onIncomplete: async ({
         status,
+        model: answeredModel,
         timedOut,
         promptTokens,
         completionTokens,
@@ -1644,14 +1768,14 @@ export async function executeGroundedChatTurn(input: {
       }) => {
         stopWatching();
         const estimatedCostUsd = gateway.calculateCost(
-          modelName,
+          answeredModel,
           promptTokens,
           completionTokens,
         );
         await db.insert(aiCostEvent).values({
           workspaceId: input.workspaceId,
           agentId: input.foundAgent.id,
-          model: modelName,
+          model: answeredModel,
           promptTokens,
           completionTokens,
           estimatedCostUsd: estimatedCostUsd.toFixed(6),
@@ -1662,7 +1786,7 @@ export async function executeGroundedChatTurn(input: {
           traceId,
           spanName: "model.generate",
           agentId: input.foundAgent.id,
-          model: modelName,
+          model: answeredModel,
           tokenCount: { prompt: promptTokens, completion: completionTokens },
           input: { query: latestUserMessage.content },
           output: { status, timedOut, estimatedCostUsd, estimatedUsage: true },
@@ -1686,6 +1810,7 @@ export async function executeGroundedChatTurn(input: {
         });
       },
       onFinish: async ({
+        model: answeredModel,
         text,
         visibleText: streamedText,
         promptTokens,
@@ -1699,7 +1824,7 @@ export async function executeGroundedChatTurn(input: {
         // storing the reply fails, and a slow or failing spend write never
         // holds up storing the reply (or the stream). waitUntil owns it.
         const estimatedCostUsd = gateway.calculateCost(
-          modelName,
+          answeredModel,
           promptTokens,
           completionTokens,
         );
@@ -1708,7 +1833,7 @@ export async function executeGroundedChatTurn(input: {
           .values({
             workspaceId: input.workspaceId,
             agentId: input.foundAgent.id,
-            model: modelName,
+            model: answeredModel,
             promptTokens,
             completionTokens,
             estimatedCostUsd: estimatedCostUsd.toFixed(6),
@@ -1755,7 +1880,14 @@ export async function executeGroundedChatTurn(input: {
             .values({
               conversationId: convId,
               senderType: "agent",
-              metadata: replyMetadata,
+              // The model that answered and what the reply cost (issue
+              // #102): credits are its multiplier, cost the spend event's.
+              metadata: {
+                ...replyMetadata,
+                model: answeredModel,
+                creditMultiplier: creditMultiplier(answeredModel),
+                estimatedCostUsd,
+              },
               // An empty reply (the model sent nothing) has nothing to deliver.
               deliveryStatus: visibleText ? agentReplyDelivery : "sent",
               content: visibleText,
@@ -1810,14 +1942,14 @@ export async function executeGroundedChatTurn(input: {
           traceId,
           spanName: "model.generate",
           agentId: input.foundAgent.id,
-          model: modelName,
+          model: answeredModel,
           tokenCount: { prompt: promptTokens, completion: completionTokens },
           input: { query: latestUserMessage.content },
           output: {
             citedIndices: cited,
             estimatedCostUsd,
             // false: no price known, the cost event carries tokens at cost 0.
-            pricedModel: isPricedModel(modelName),
+            pricedModel: isPricedModel(answeredModel),
             ttftMs,
             // The model's own first token: the gap is the release check's
             // cost (held turn or time-promise gate, issue #208).
@@ -1830,7 +1962,7 @@ export async function executeGroundedChatTurn(input: {
           traceId,
           spanName: "chat.request",
           agentId: input.foundAgent.id,
-          model: modelName,
+          model: answeredModel,
           tokenCount: { prompt: promptTokens, completion: completionTokens },
           input: {
             conversationId: convId,
@@ -1909,6 +2041,120 @@ async function captureHandoffLead(
     channel: conv.channel,
     lead: name ? { email, name } : { email },
     capture: { by: "handoff" },
+  });
+}
+
+/**
+ * Retry of a public turn whose visitor message is already stored (the stream
+ * broke before an answer): answers that message by id, never storing it
+ * again. A reply already stored for it (`metadata.replyTo`) is returned as is.
+ */
+export async function executeVisitorMessageRetry(
+  input: Omit<
+    Parameters<typeof executeGroundedChatTurn>[0],
+    "messages" | "attachmentIds" | "recordedVisitorMessage" | "conversationId"
+  > & { conversationId: string; retryOfMessageId: string },
+): Promise<Response> {
+  const { retryOfMessageId, ...turn } = input;
+  const [conv] = await db
+    .select({
+      id: conversation.id,
+      status: conversation.status,
+      handlingMode: conversation.handlingMode,
+      channel: conversation.channel,
+      visitorId: conversation.visitorId,
+    })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.id, input.conversationId),
+        eq(conversation.workspaceId, input.workspaceId),
+        eq(conversation.agentId, input.foundAgent.id),
+      ),
+    )
+    .limit(1);
+  if (!conv) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Conversation not found",
+    });
+  }
+  if (input.requireVisitorToken) {
+    const verified = verifyVisitorToken(
+      input.foundAgent.id,
+      conv.id,
+      input.visitorToken,
+    );
+    if (
+      conv.channel === "playground" ||
+      !verified ||
+      verified !== conv.visitorId
+    ) {
+      throw new HttpException(HttpStatusCode.UNAUTHORIZED, {
+        code: "widget.invalid_visitor_token",
+        message: "Invalid or missing visitor session token",
+      });
+    }
+  }
+
+  const [stored] = await db
+    .select({ id: message.id, content: message.content })
+    .from(message)
+    .where(
+      and(
+        eq(message.id, retryOfMessageId),
+        eq(message.conversationId, conv.id),
+        eq(message.senderType, "visitor"),
+      ),
+    )
+    .limit(1);
+  if (!stored) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "chat.retry_message_not_found",
+      message: "The message to retry was not found in this conversation",
+    });
+  }
+  input.onVisitorMessageStored?.(stored.id);
+  const visitorToken = createVisitorToken(
+    input.foundAgent.id,
+    conv.id,
+    conv.visitorId,
+  );
+
+  // Idempotent: a reply already stored for this message is the answer.
+  const answered = await findStoredReply(conv.id, stored.id);
+  if (answered !== undefined) {
+    const res = createStaticStreamResponse(answered);
+    res.headers.set("X-Conversation-Id", conv.id);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    return res;
+  }
+
+  // Under the row lock, like a new message: a closed conversation reopens in
+  // AI mode; a person owning it means nothing to answer or forward again.
+  const retryTurn = await beginVisitorRetryTurn({
+    workspaceId: input.workspaceId,
+    conversationId: conv.id,
+    visitorMessageId: stored.id,
+  });
+  if (!retryTurn.aiAnswers) {
+    return createHumanHandledResponse({
+      conversationId: conv.id,
+      visitorToken,
+      locale: input.locale,
+    });
+  }
+
+  return executeGroundedChatTurn({
+    ...turn,
+    conversationId: conv.id,
+    recordedVisitorMessage: {
+      messageId: stored.id,
+      status: retryTurn.status,
+      aiAnswers: true,
+      startedAfterMessageId: retryTurn.startedAfterMessageId,
+    },
+    messages: [{ role: "user", content: stored.content }],
   });
 }
 

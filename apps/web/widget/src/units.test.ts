@@ -12,7 +12,7 @@ import {
   writeSession,
 } from "./session";
 import { createSseParser } from "./sse";
-import { findAnswer } from "./turn";
+import { findAnswer, storedRetry } from "./turn";
 
 import type { KeyValueStore } from "./session";
 import type { StreamEvent } from "./sse";
@@ -291,6 +291,21 @@ describe("turn recovery", () => {
     expect(findAnswer(twoTabs(), undefined)).toBeUndefined();
     expect(findAnswer(twoTabs(), "missing")).toBeUndefined();
     expect(findAnswer(twoTabs(), "r1")).toBeUndefined();
+  });
+
+  it("retries a stored turn by id, shown by its stored copy (#180)", () => {
+    const retry = storedRetry(twoTabs(), "a2", true);
+    expect(retry.id).toBe("a2");
+    expect(retry.copy?.id).toBe("a2");
+    // Not read back yet: still retried by id; the local copy stays.
+    expect(storedRetry(twoTabs(), "x9", true)).toEqual({ id: "x9" });
+  });
+
+  it("sends the turn afresh when it was never stored or the session is gone", () => {
+    expect(storedRetry(twoTabs(), undefined, true)).toEqual({});
+    expect(storedRetry(twoTabs(), "a2", false)).toEqual({});
+    // Only a visitor turn stands for the retried turn on screen.
+    expect(storedRetry(twoTabs(), "r1", true).copy).toBeUndefined();
   });
 });
 

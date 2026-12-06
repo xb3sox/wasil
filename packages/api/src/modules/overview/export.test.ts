@@ -9,6 +9,9 @@ const totals = {
   appointments: 0,
   aiReplies: 5,
   unanswered: 1,
+  aiModelReplies: 4,
+  aiCostUsd: 0.02,
+  aiCredits: 6,
 };
 
 describe("analytics CSV (issue #105)", () => {
