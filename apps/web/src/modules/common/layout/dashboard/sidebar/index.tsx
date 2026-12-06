@@ -10,6 +10,9 @@ import {
   SidebarGroupLabel,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarRail,
   useSidebar,
 } from "@workspace/ui-web/sidebar";
@@ -29,17 +32,23 @@ import { useMenu } from "./use-menu";
 
 import type { Item, Menu } from "./types";
 
-/** One nav link; a live badge (if any) adds screen-reader text to its name. */
+/**
+ * One nav link; a live badge (if any) adds screen-reader text to its name.
+ * An item with children lists them right below it (#287): the main nav never
+ * swaps for a sub-nav, and the list hides when the sidebar collapses to icons.
+ */
 const NavMenuItem = ({
   item,
   title,
   buttonProps,
   organizationId,
+  children,
 }: {
   item: Item;
   title: string;
   buttonProps: React.ComponentProps<typeof SidebarMenuButton>;
   organizationId: string | undefined;
+  children?: React.ReactNode;
 }) => {
   const badge = useNavBadge(item.badge, organizationId);
 
@@ -55,13 +64,8 @@ const NavMenuItem = ({
           {badge && <span className="sr-only"> {badge.label}</span>}
         </span>
         {badge && <NavBadgePill text={badge.text} />}
-        {item.menu && (
-          <Icons.ChevronRight
-            aria-hidden
-            className="ms-auto size-4 rtl:-scale-x-100"
-          />
-        )}
       </SidebarMenuButton>
+      {children}
     </SidebarMenuItem>
   );
 };
@@ -80,15 +84,19 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
   ({ header, menu, organization }) => {
     const { t, i18n } = useTranslation("common");
     const { setOpenMobile } = useSidebar();
-    const {
-      history,
-      onBack,
-      onForward,
-      currentHref,
-      findItemByHref,
-      findParentByHref,
-      isActive,
-    } = useMenu(menu);
+    const { isActive } = useMenu();
+
+    const label = (key: string) => (isKey(key, i18n, "common") ? t(key) : key);
+
+    /** Close the mobile sheet on navigation; the current page is not a link. */
+    const onNavigate =
+      (active: boolean) => (e: React.MouseEvent<HTMLElement>) => {
+        if (active) {
+          e.preventDefault();
+        } else {
+          setOpenMobile(false);
+        }
+      };
 
     return (
       <Sidebar
@@ -98,109 +106,71 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
       >
         <SidebarHeader>{header ?? <SidebarLogo />}</SidebarHeader>
 
-        <div className="relative h-full overflow-clip">
-          {Object.values(history)
-            .filter(Boolean)
-            .map((href, index) => {
-              const item = findItemByHref(href);
-              const parentHref = findParentByHref(href);
+        <SidebarContent>
+          {menu.map((group, index) => (
+            <SidebarGroup key={index}>
+              {group.label && (
+                <SidebarGroupLabel className="uppercase">
+                  {label(group.label)}
+                </SidebarGroupLabel>
+              )}
+              <SidebarMenu>
+                {group.items.map((item) => {
+                  const title = label(item.title);
+                  const active = isActive(item);
+                  const children = item.menu?.flatMap((sub) => sub.items);
 
-              const parentItem = parentHref ? findItemByHref(parentHref) : null;
-              const currentMenu = item?.menu ?? parentItem?.menu ?? menu;
-
-              return (
-                <SidebarContent
-                  key={href}
-                  className={cn("h-full", {
-                    "pointer-events-none absolute inset-x-0 top-0 opacity-0 blur-xs":
-                      href !== currentHref,
-                    "translate-x-4 rtl:-translate-x-4":
-                      href !== currentHref && href === history.next,
-                    "-translate-x-4 rtl:translate-x-4":
-                      href !== currentHref && href === history.previous,
-                  })}
-                  style={{
-                    transition:
-                      index === 0
-                        ? "translate 0.2s ease, opacity 0.2s ease, filter 0.2s ease"
-                        : "translate 0.2s, opacity 0.2s, filter 0.2s",
-                  }}
-                  inert={href !== currentHref}
-                >
-                  {parentHref &&
-                    (() => {
-                      const title =
-                        item?.title && isKey(item.title, i18n, "common")
-                          ? t(item.title)
-                          : item?.title;
-
-                      return (
-                        <div className="px-2">
-                          <SidebarMenuButton
-                            onClick={onBack}
-                            className="-mb-3 justify-between max-md:h-11 pointer-coarse:h-11"
-                            tooltip={title}
-                          >
-                            <Icons.ChevronLeft className="rtl:-scale-x-100" />
-                            {title}
-                            <div className="size-4 flex-none"></div>
-                          </SidebarMenuButton>
-                        </div>
-                      );
-                    })()}
-                  {currentMenu.map((group, index) => (
-                    <SidebarGroup key={index}>
-                      {group.label && (
-                        <SidebarGroupLabel className="uppercase">
-                          {isKey(group.label, i18n, "common")
-                            ? t(group.label)
-                            : group.label}
-                        </SidebarGroupLabel>
+                  return (
+                    <NavMenuItem
+                      key={item.href}
+                      item={item}
+                      title={title}
+                      organizationId={organization?.id}
+                      buttonProps={{
+                        tooltip: title,
+                        // A parent with its page listed below is only marked
+                        // while collapsed to icons, when the list is hidden.
+                        className: cn(
+                          "max-md:h-11 pointer-coarse:h-11",
+                          active &&
+                            children &&
+                            "group-data-[collapsible=icon]:bg-sidebar-accent group-data-[collapsible=icon]:text-sidebar-accent-foreground",
+                        ),
+                        // A parent opens its first page; only a leaf is current.
+                        onClick: onNavigate(active && !children),
+                        isActive: active && !children,
+                      }}
+                    >
+                      {children && (
+                        <SidebarMenuSub>
+                          {children.map((child) => {
+                            const childActive = isActive(child);
+                            return (
+                              <SidebarMenuSubItem key={child.href}>
+                                <SidebarMenuSubButton
+                                  isActive={childActive}
+                                  aria-current={
+                                    childActive ? "page" : undefined
+                                  }
+                                  className="max-md:h-10 pointer-coarse:h-10"
+                                  onClick={onNavigate(childActive)}
+                                  render={<TurboLink href={child.href} />}
+                                >
+                                  {child.icon}
+                                  <span>{label(child.title)}</span>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            );
+                          })}
+                        </SidebarMenuSub>
                       )}
-                      <SidebarMenu>
-                        {group.items.map((item) => {
-                          const title = isKey(item.title, i18n, "common")
-                            ? t(item.title)
-                            : item.title;
-
-                          const active = isActive(item);
-
-                          const props = {
-                            tooltip: title,
-                            className: "max-md:h-11 pointer-coarse:h-11",
-                            onClick: (
-                              e: React.MouseEvent<HTMLButtonElement>,
-                            ) => {
-                              if (active) {
-                                e.preventDefault();
-                              } else {
-                                setOpenMobile(false);
-                              }
-
-                              if (item.menu) {
-                                onForward(item.href);
-                              }
-                            },
-                            isActive: active,
-                          };
-
-                          return (
-                            <NavMenuItem
-                              key={item.href}
-                              item={item}
-                              title={title}
-                              buttonProps={props}
-                              organizationId={organization?.id}
-                            />
-                          );
-                        })}
-                      </SidebarMenu>
-                    </SidebarGroup>
-                  ))}
-                </SidebarContent>
-              );
-            })}
-        </div>
+                    </NavMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroup>
+          ))}
+        </SidebarContent>
 
         <SidebarRail />
       </Sidebar>
