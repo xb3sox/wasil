@@ -393,6 +393,13 @@
       "body": "We couldn't charge {{amount}} for your {{plan}} plan. Update your payment method to keep your plan active.",
       "cta": "Update payment"
     },
+    "priceChange": {
+      "subject": "Your Wasil plan price changes at renewal",
+      "preview": "Your next period renews at the new price.",
+      "heading": "Your plan price is changing",
+      "body": "Your plan renews on {{date}} at {{amount}} instead of {{previousAmount}}. The new price applies only if you pay the renewal invoice; your current period is not affected.",
+      "cta": "Review renewal"
+    },
     "paymentReceipt": {
       "subject": "Your Wasil receipt",
       "preview": "Payment received for your {{plan}} plan.",

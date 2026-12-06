@@ -109,6 +109,12 @@ export const createInvoice = (input: CreateInvoiceInput) =>
 export const fetchInvoice = (id: string) =>
   request<MoyasarInvoice>(`/invoices/${encodeURIComponent(id)}`);
 
+/** https://docs.moyasar.com/api/invoices/06-cancel-invoice */
+export const cancelInvoice = (id: string) =>
+  request<MoyasarInvoice>(`/invoices/${encodeURIComponent(id)}/cancel`, {
+    method: "PUT",
+  });
+
 /** https://docs.moyasar.com/api/payments/02-fetch-payment */
 export const fetchPayment = (id: string) =>
   request<MoyasarPayment>(`/payments/${encodeURIComponent(id)}`);
