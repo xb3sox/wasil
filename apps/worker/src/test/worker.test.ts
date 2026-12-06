@@ -170,6 +170,7 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       signal: controller.signal,
       deps: mockOkDeps,
       billingReconcile: null,
+      sourceScheduleDeps: null,
     });
     expect(loopResult.processedCount).toBe(1);
 

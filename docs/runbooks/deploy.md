@@ -138,7 +138,7 @@ docker run -d --name wasil-worker --restart unless-stopped --stop-timeout 45 \
 ### 4. Post-deploy checks
 
 1. **Production-config guard:** a missing or unsafe setting shows up as `Invalid production configuration (N problems)` with the variable names (never values) in `docker logs`. The **worker** exits at start. The **web** server keeps running, but the guard runs on every request (from `env.config.ts` in the proxy), so every route, `/api/health` included, answers 500 and the container turns `unhealthy`. Fix the env and restart.
-2. **Web health:** `docker inspect --format '{{.State.Health.Status}}' <live web container>` is `healthy`, and from outside `curl -fsS https://<domain>/api/health` returns `{"status":"ok"}`. This is liveness only (it does not touch the database), so also load `https://<domain>/ar` and sign in once with a test account.
+2. **Web health:** `docker inspect --format '{{.State.Health.Status}}' <live web container>` is `healthy`, and from outside `curl -fsS https://<domain>/api/health` returns `{"status":"ok"}`. This is liveness only (it does not touch the database), so also check that `curl -fsS https://<domain>/api/ready` returns `{"status":"ok"}` (database readiness), load `https://<domain>/ar` and sign in once with a test account.
 3. **Worker:** `docker inspect --format '{{.State.Health.Status}}' wasil-worker` is `healthy` (heartbeat file, about 1 min after start), and `docker logs wasil-worker` shows `Starting Wasil background ingestion worker` with none of the alert lines from `go-live.md` [Worker](go-live.md#worker).
 4. **Migrations:** the step 2 status output shows no pending migrations (G4 evidence).
 
