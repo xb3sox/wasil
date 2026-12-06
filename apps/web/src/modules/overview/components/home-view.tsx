@@ -9,6 +9,7 @@ import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
 import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
+import { isolate } from "~/modules/common/records/format";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 
@@ -156,7 +157,7 @@ function SetupCard({
 }) {
   const done = steps.filter((step) => step.done).length;
   const agent = setup.agent;
-  const name = agent?.name ?? "";
+  const name = isolate(agent?.name ?? "");
 
   const copy = (
     step: SetupStep,
