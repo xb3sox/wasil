@@ -6,8 +6,10 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   vector,
 } from "drizzle-orm/pg-core";
 
@@ -49,6 +51,17 @@ export const ingestionJobStatusEnum = pgEnum("ingestion_job_status", [
   "processing",
   "completed",
   "failed",
+]);
+
+/**
+ * What a job does: crawl a website, read a stored file, index text kept in
+ * the job's payload, or move an agent's vectors to another embedding model.
+ */
+export const ingestionJobTypeEnum = pgEnum("ingestion_job_type", [
+  "crawl",
+  "file",
+  "inline",
+  "migrate",
 ]);
 
 /**
@@ -138,9 +151,13 @@ export const ingestionJob = pgTable(
     workspaceId: text()
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    sourceId: text()
-      .notNull()
-      .references(() => dataSource.id, { onDelete: "cascade" }),
+    /** Null only for an agent-wide job (embedding migration). */
+    sourceId: text().references(() => dataSource.id, { onDelete: "cascade" }),
+    /** Set for an agent-wide job (embedding migration). */
+    agentId: text().references(() => agent.id, { onDelete: "cascade" }),
+    type: ingestionJobTypeEnum().notNull().default("file"),
+    /** Inline text to index, or the migration target; read by the worker. */
+    payload: jsonb().$type<Record<string, unknown>>(),
     idempotencyKey: text().notNull(),
     status: ingestionJobStatusEnum().notNull().default("queued"),
     attempts: integer().notNull().default(0),
@@ -156,7 +173,35 @@ export const ingestionJob = pgTable(
   (t) => [
     index("ingestion_job_source_idx").on(t.sourceId),
     index("ingestion_job_status_idx").on(t.status),
+    // One queued or running job per source, and one migration per agent.
+    uniqueIndex("ingestion_job_one_active_per_source_idx")
+      .on(t.sourceId)
+      .where(sql`${t.status} in ('queued', 'processing')`),
+    uniqueIndex("ingestion_job_one_active_migrate_per_agent_idx")
+      .on(t.agentId)
+      .where(
+        sql`${t.type} = 'migrate' and ${t.status} in ('queued', 'processing')`,
+      ),
   ],
+);
+
+/**
+ * New vectors of an embedding migration, written batch by batch so the
+ * worker never holds an agent's chunks in memory. The finished migration
+ * swaps them in with one statement; a retried attempt resumes from them.
+ */
+export const embeddingMigrationStage = pgTable(
+  "embedding_migration_stage",
+  {
+    jobId: text()
+      .notNull()
+      .references(() => ingestionJob.id, { onDelete: "cascade" }),
+    chunkId: text()
+      .notNull()
+      .references(() => documentChunk.id, { onDelete: "cascade" }),
+    embedding: vector({ dimensions: 1536 }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.chunkId] })],
 );
 
 export const dataSourceRelations = relations(dataSource, ({ many, one }) => ({
