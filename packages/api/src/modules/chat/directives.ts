@@ -470,6 +470,8 @@ export interface DirectiveAcknowledgements {
   escalate: string;
   /** A directive fired but nothing it carried was usable. */
   generic: string;
+  /** Prose promised a booked time with no appointment request (#208). */
+  unconfirmedTime: string;
 }
 
 /**
@@ -519,4 +521,117 @@ export function parseDirectives(
     }
   }
   return result;
+}
+
+// ---------------------------------------------------------------------------
+// Time promises in prose (issue #208)
+// ---------------------------------------------------------------------------
+
+/*
+ * Rule: a sentence PROMISES A BOOKED SLOT when, in that one sentence,
+ *   1. it is not a question (does not end in "?" or "؟"),
+ *   2. it carries no hedge (a request, pending, "will confirm", "if",
+ *      "can be", "طلب", "سيتم", "بيأكد", "هل", ...),
+ *   3. it states a commitment ("booked", "is confirmed", "see you",
+ *      "تم حجز", "حجزت لك", "موعدك مؤكد", "نشوفك", ...), and
+ *   4. it names a time or day ("5pm", "16:00", "tomorrow", "Sunday",
+ *      "الساعة", "بكرة", "الأحد", "٥ م", ...).
+ * Arabic-Indic digits count as digits. Appointments are only requests that
+ * staff confirm, so such a sentence never reaches the visitor: the stream
+ * holds each sentence until it ends and checks it before release.
+ */
+
+// Word edges that also work for Arabic (`\b` only knows ASCII letters).
+const WORD_START = String.raw`(?<![\p{L}\p{M}])`;
+const WORD_END = String.raw`(?![\p{L}\p{M}])`;
+
+const QUESTION_END_RE = /[?؟]\s*$/u;
+
+const HEDGE_RE = new RegExp(
+  [
+    String.raw`\b(?:request(?:ed|s)?|pending|unconfirmed|if|whether|would you|do you|can i|shall i|should i|could|available|until|once)\b`,
+    String.raw`\bnot(?: yet)? (?:booked|confirmed|reserved|scheduled|set)\b`,
+    String.raw`\b(?:will|to|must|need to|needs to|has to|have to) (?:be )?confirm`,
+    String.raw`\b(?:can|may|might) be\b`,
+    "طلب",
+    `${WORD_START}(?:سيتم|سوف|لم يتم|ما تم|هل|إذا|اذا|لو|متاح|متاحة|غير مؤكد)${WORD_END}`,
+    "بيأكد|بيتأكد|سيؤكد|يؤكد|يأكد|نأكد|نؤكد|بانتظار التأكيد|بانتظار تأكيد|بعد التأكيد",
+  ].join("|"),
+  "iu",
+);
+
+const COMMIT_RE = new RegExp(
+  [
+    String.raw`\b(?:i|we)(?:'ve| have)? (?:just |already )?(?:booked|reserved|scheduled|confirmed|locked in)\b`,
+    String.raw`\b(?:you(?:'re| are| have been|'ve been)|it(?:'s| is| has been)|that(?:'s| is)|(?:appointment|booking|slot|reservation|visit|session|time)(?:'s| is| has been| was))(?: now| all| been)* (?:booked|confirmed|reserved|scheduled|set|locked in)\b`,
+    String.raw`\b(?:booked|confirmed|reserved|scheduled)(?: you)? (?:for|on|at)\b`,
+    String.raw`\bbooked you\b`,
+    String.raw`\bsee you (?:on|at|tomorrow|today|tonight|this|next|then)\b`,
+    String.raw`\bwe(?:'ll| will) (?:see|expect) you\b`,
+    String.raw`\bexpecting you\b`,
+    String.raw`\byou(?:'re| are) all set\b`,
+    String.raw`${WORD_START}تم\s+(?:ال)?(?:حجز|تأكيد|تاكيد|تثبيت|جدولة)`,
+    String.raw`${WORD_START}(?:حجزت|حجزنا|ثبتت|ثبتنا|أكدت|اكدت|أكدنا|اكدنا)\s*(?:لك|لكم)${WORD_END}`,
+    String.raw`${WORD_START}(?:موعدك|حجزك)\s+(?:[\p{L}\p{M}]+\s+)?(?:مؤكد|محجوز|مثبت|ثابت|جاهز)${WORD_END}`,
+    String.raw`${WORD_START}(?:مؤكد|محجوز|مثبت)\s+(?:لك\s+)?(?:يوم|الساعة|الساعه|غدا|غدًا|غداً|بكرة|بكره|بكرا|اليوم|الليلة|في|على)${WORD_END}`,
+    `${WORD_START}[وف]?(?:نشوفك|نراك|بانتظارك|ننتظرك|نستناك|نستقبلك)${WORD_END}`,
+    "في انتظارك",
+  ].join("|"),
+  "iu",
+);
+
+const TIME_RE = new RegExp(
+  [
+    String.raw`\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?![a-z])`,
+    String.raw`\b\d{1,2}:\d{2}\b`,
+    String.raw`\b\d{4}-\d{2}-\d{2}\b`,
+    String.raw`\b\d{1,2}/\d{1,2}\b`,
+    String.raw`\b\d{1,2}(?:st|nd|rd|th)\b`,
+    String.raw`\b(?:today|tonight|tomorrow|noon|midnight|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|april|june|july|august|september|october|november|december|next week|o'clock)\b`,
+    `${WORD_START}[وفب]?(?:الساعة|الساعه|ساعة|غدا|غدًا|غداً|بكرة|بكره|بكرا|اليوم|الليلة|الليله|الصبح|الصباح|الظهر|العصر|المغرب|المساء|مساء|مساءً|صباحا|صباحاً|الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|الجمعه|السبت)${WORD_END}`,
+    String.raw`\d{1,2}(?::\d{2})?\s*(?:ص|م)${WORD_END}`,
+  ].join("|"),
+  "iu",
+);
+
+// A sentence ends at ". ! ? ؟ …" followed by whitespace, or at a newline.
+const SENTENCE_END_RE = /[.!?؟…]+(?=\s)|\n/gu;
+
+/** The text split into sentences (each keeps its end punctuation). */
+function sentences(text: string): string[] {
+  const out: string[] = [];
+  let last = 0;
+  for (const m of text.matchAll(SENTENCE_END_RE)) {
+    const end = m.index + m[0].length;
+    out.push(text.slice(last, end));
+    last = end;
+  }
+  out.push(text.slice(last));
+  return out.filter((s) => s.trim());
+}
+
+/** One sentence that states or promises a booked/confirmed time. */
+function isTimePromise(sentence: string): boolean {
+  const s = toAsciiDigits(sentence)
+    .replace(/[‘’]/g, "'")
+    .trim();
+  if (QUESTION_END_RE.test(s) || HEDGE_RE.test(s)) return false;
+  return COMMIT_RE.test(s) && TIME_RE.test(s);
+}
+
+/** Any sentence of `text` promises a booked/confirmed slot (rule above). */
+export function promisesBookedSlot(text: string): boolean {
+  return sentences(text).some(isTimePromise);
+}
+
+/**
+ * Length of the leading part of `text` made of complete sentences: what a
+ * stream may check and release now. The rest waits for its sentence end.
+ */
+export function completeSentencesLength(text: string): number {
+  let end = 0;
+  for (const m of text.matchAll(SENTENCE_END_RE)) {
+    end = m.index + m[0].length;
+  }
+  return end;
 }

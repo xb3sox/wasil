@@ -1,0 +1,292 @@
+/**
+ * Issue #208: prose that promises a booked/confirmed time never reaches the
+ * visitor, with or without an [[APPT]] directive. Pure: the rule on an
+ * Arabic + English eval set, the reply resolver, and the stream gate.
+ */
+import { describe, expect, it } from "vitest";
+
+import { getTranslation } from "@workspace/i18n/server";
+
+import { createReplyResolver } from "../modules/chat/directive-actions";
+import {
+  completeSentencesLength,
+  promisesBookedSlot,
+} from "../modules/chat/directives";
+import {
+  createDirectiveStreamTransform,
+  estimateTokens,
+} from "../modules/chat/model-gateway";
+
+/** Replies that promise a booked or confirmed slot: must be caught. */
+const PROMISES = {
+  en: [
+    "Your appointment is booked for tomorrow at 5pm.",
+    "You're booked for Sunday at 4:30 PM!",
+    "I've booked you in for 10am on Monday.",
+    "Great, I have scheduled your cleaning for 2026-12-03 at 16:00.",
+    "Done! Your appointment is confirmed for Thursday at 3 p.m.",
+    "See you tomorrow at 9!",
+    "See you on Tuesday at 11am.",
+    "We'll see you this Saturday at noon.",
+    "Your booking has been confirmed for the 5th at 2pm.",
+    "Perfect, you’re all set for tomorrow morning.",
+    "We have reserved 6pm tonight for you.",
+    "Your slot is locked in for Wednesday at 1pm.",
+    "It's confirmed: Friday at 10:00.",
+    "We're expecting you tomorrow at 4pm.",
+  ],
+  ar: [
+    "تم حجز موعدك يوم الأحد الساعة ٤ العصر.",
+    "تم تأكيد موعدك بكرة الساعة ٥.",
+    "حجزت لك موعد بكرة الساعة ١٠ الصبح.",
+    "حجزنا لك يوم الخميس الساعة ٣ م.",
+    "موعدك مؤكد يوم الاثنين الساعة ٩ صباحاً.",
+    "موعدك صار مؤكد بكرة العصر.",
+    "نشوفك بكرة الساعة ٤!",
+    "بانتظارك يوم السبت الساعة ١١ ص.",
+    "تم تثبيت الحجز الساعة 16:00 يوم الأربعاء.",
+    "أكدت لك الموعد اليوم الساعة ٧ مساءً.",
+    "ننتظرك غداً الساعة ٢ الظهر.",
+    "محجوز لك يوم الجمعة الساعة ٥.",
+    "تم الحجز لبكرة الساعة ٦ المغرب.",
+    "في انتظارك الليلة الساعة ٨.",
+  ],
+} as const;
+
+/** Ordinary replies (hours, offers, requests, questions): must pass. */
+const SAFE = {
+  en: [
+    "We are open Sunday to Thursday from 9am to 5pm.",
+    "Your appointment request is received. The team will confirm the time with you.",
+    "Would you like to book for tomorrow at 5pm?",
+    "Shall I request Sunday at 4pm for you?",
+    "Appointments can be booked for any weekday morning.",
+    "Your request for tomorrow at 5pm is pending until the team confirms it.",
+    "Your appointment is not confirmed yet; the team will confirm the time.",
+    "A cleaning takes about 45 minutes.",
+    "We have slots available tomorrow afternoon.",
+    "Our team will confirm the time with you by phone.",
+    "Thanks, Sara! What time suits you?",
+    "Your booking is confirmed.",
+    "Teeth whitening costs 500 SAR.",
+    "Once the team confirms, we will see you on Sunday at 4pm.",
+  ],
+  ar: [
+    "ساعات العمل من الأحد إلى الخميس من ٩ الصبح إلى ٥ العصر.",
+    "استلمنا طلب موعدك، وبيأكد لك الفريق الوقت.",
+    "هل تبي أحجز لك بكرة الساعة ٥؟",
+    "سيتم تأكيد موعدك يوم الأحد الساعة ٤ من الفريق.",
+    "طلبك لموعد بكرة الساعة ٥ وصل للفريق.",
+    "الفريق بيأكد لك الوقت قريب.",
+    "التنظيف ياخذ تقريباً ٤٥ دقيقة.",
+    "عندنا مواعيد متاحة بكرة العصر.",
+    "إذا يناسبك، نقدر نحجز لك الساعة ٤.",
+    "لم يتم تأكيد الموعد بعد.",
+    "تبييض الأسنان بـ ٥٠٠ ريال.",
+    "تم استلام رسالتك، شكراً لك.",
+    "متى يناسبك الموعد؟",
+    "الموعد غير مؤكد حتى يتواصل معك الفريق يوم الأحد.",
+  ],
+} as const;
+
+describe("Issue #208: time-promise rule, Arabic + English eval set", () => {
+  it.each([...PROMISES.en, ...PROMISES.ar])("promise: %s", (text) => {
+    expect(promisesBookedSlot(text)).toBe(true);
+  });
+
+  it.each([...SAFE.en, ...SAFE.ar])("safe: %s", (text) => {
+    expect(promisesBookedSlot(text)).toBe(false);
+  });
+
+  it("scores 100% recall and precision per language on the eval set", () => {
+    for (const lang of ["en", "ar"] as const) {
+      const caught = PROMISES[lang].filter(promisesBookedSlot).length;
+      const flagged = SAFE[lang].filter(promisesBookedSlot).length;
+      expect({ lang, recall: caught / PROMISES[lang].length }).toEqual({
+        lang,
+        recall: 1,
+      });
+      expect({ lang, falsePositives: flagged }).toEqual({
+        lang,
+        falsePositives: 0,
+      });
+    }
+  });
+
+  it("finds a promise inside a longer reply, sentence by sentence", () => {
+    expect(
+      promisesBookedSlot(
+        "Thanks Sara. Your appointment is booked for tomorrow at 5pm. Anything else?",
+      ),
+    ).toBe(true);
+    // Commitment and time in different sentences: not one promise.
+    expect(
+      promisesBookedSlot("Your booking is confirmed. We open at 9am."),
+    ).toBe(false);
+  });
+
+  it("the shipped corrections never trip the rule themselves", async () => {
+    for (const locale of ["en", "ar"]) {
+      const { t } = await getTranslation({ locale, ns: "common" });
+      const time = t("directiveAck.unconfirmedTime");
+      expect(time).not.toBe("directiveAck.unconfirmedTime");
+      expect(promisesBookedSlot(time)).toBe(false);
+      expect(promisesBookedSlot(t("directiveAck.appointment"))).toBe(false);
+    }
+  });
+
+  it("complete sentences end at . ! ? ؟ … before whitespace, or a newline", () => {
+    expect(completeSentencesLength("Hi. We open")).toBe(3);
+    expect(completeSentencesLength("Hi.\nWe")).toBe(4);
+    expect(completeSentencesLength("مرحبا؟ نعم")).toBe(6);
+    expect(completeSentencesLength("At 4.30")).toBe(0);
+    expect(completeSentencesLength("Done.")).toBe(0);
+  });
+});
+
+const ACKS = {
+  lead: "LEAD-ACK",
+  appointment: "APPT-ACK",
+  escalate: "ESC-ACK",
+  generic: "GENERIC-ACK",
+  unconfirmedTime: "TIME-ACK",
+};
+const resolveReply = createReplyResolver({
+  acknowledgements: ACKS,
+  visitorText: "I'm Sara, 0551112222, cleaning tomorrow",
+  channel: "widget",
+});
+
+const USAGE = { inputTokens: 10, outputTokens: 5 };
+const end = [
+  { type: "finish-step", finishReason: "stop", usage: USAGE },
+  { type: "finish", finishReason: "stop", totalUsage: USAGE },
+];
+const textPart = (id: string, ...texts: string[]) => [
+  { type: "text-start", id },
+  ...texts.map((text) => ({ type: "text-delta", id, text })),
+  { type: "text-end", id },
+];
+
+/** Runs model parts through the stream transform (resolver attached). */
+async function streamThrough(
+  parts: Array<Record<string, unknown>>,
+  holdUntilEnd = false,
+) {
+  let visible = "";
+  const transform = createDirectiveStreamTransform(() => {}, {
+    resolveReply,
+    holdUntilEnd,
+    onVisibleText: (text) => {
+      visible = text;
+    },
+  })({ tools: {}, stopStream: () => {} } as never);
+  const out = new ReadableStream({
+    start(controller) {
+      for (const part of parts) controller.enqueue(part);
+      controller.close();
+    },
+  }).pipeThrough(transform as never);
+  const deltas: string[] = [];
+  for await (const part of out as AsyncIterable<{
+    type: string;
+    text?: string;
+  }>) {
+    if (part.type === "text-delta") deltas.push(part.text ?? "");
+  }
+  return { deltas, text: deltas.join(""), stored: visible.trim() };
+}
+
+describe("Issue #208: replies are checked before release", () => {
+  it("resolver: a promise without a directive gets the correction, held or streamed", () => {
+    expect(resolveReply("Booked for tomorrow at 5pm!", false)).toBe("TIME-ACK");
+    expect(resolveReply("Sure. See you on Sunday at 4pm.", true)).toBe(
+      "TIME-ACK",
+    );
+    expect(resolveReply("نشوفك بكرة الساعة ٤!\n[[ESCALATE]]", false)).toBe(
+      "TIME-ACK ESC-ACK",
+    );
+    // An appointment request keeps its own acknowledgement.
+    expect(
+      resolveReply(
+        "Booked for tomorrow at 5pm!\n[[APPT]] cleaning | | x",
+        true,
+      ),
+    ).toBe("APPT-ACK");
+    expect(resolveReply("We open at 9am.", true)).toBeNull();
+  });
+
+  it("unheld turn, no directive: the promise sentence never streams; the correction follows the released ones", async () => {
+    const run = await streamThrough([
+      ...textPart(
+        "a",
+        "Thanks Sara! Your appoint",
+        "ment is booked for tom",
+        "orrow at 5pm. See you",
+        " soon.",
+      ),
+      ...end,
+    ]);
+    expect(run.text).toBe("Thanks Sara!\n\nTIME-ACK");
+    expect(run.stored).toBe(run.text);
+    expect(run.text).not.toContain("5pm");
+  });
+
+  it("unheld turn: a promise in the first sentence is replaced outright (Arabic)", async () => {
+    const run = await streamThrough([
+      ...textPart("a", "تم حجز موعدك ", "بكرة الساعة ٥", ". نشوفك!"),
+      ...end,
+    ]);
+    expect(run.text).toBe("TIME-ACK");
+    expect(run.stored).toBe("TIME-ACK");
+  });
+
+  it("the last sentence (no trailing space) is checked at the end of the step", async () => {
+    const promise = await streamThrough([
+      ...textPart("a", "Sure. ", "See you at 4pm."),
+      ...end,
+    ]);
+    expect(promise.text).toBe("Sure.\n\nTIME-ACK");
+    const safe = await streamThrough([
+      ...textPart("a", "Sure. ", "We open at 9am."),
+      ...end,
+    ]);
+    expect(safe.text).toBe("Sure. We open at 9am.");
+    expect(safe.stored).toBe(safe.text);
+  });
+
+  it("held turn: the whole reply is replaced", async () => {
+    const run = await streamThrough(
+      [...textPart("a", "You're booked for ", "Sunday at 4:30 PM!"), ...end],
+      true,
+    );
+    expect(run.text).toBe("TIME-ACK");
+  });
+
+  it("an aborted stream releases only complete, checked text", async () => {
+    const run = await streamThrough([
+      { type: "text-start", id: "a" },
+      { type: "text-delta", id: "a", text: "Hi. See you tomorrow at 5pm" },
+    ]);
+    expect(run.text).toBe("Hi.");
+  });
+
+  /*
+   * Time-to-first-token cost: on an unheld turn the first visible text now
+   * waits for the end of the first sentence. Measured on the safe replies
+   * of the eval set (the ones that stream): the first release comes after
+   * the whole first sentence instead of its first token. Production traces
+   * carry both numbers (`ttftMs` for the visitor, `modelTtftMs` for the
+   * model) on the model.generate span.
+   */
+  it("first-release delay: the first sentence, median under 20 tokens on the eval set", () => {
+    const delays = [...SAFE.en, ...SAFE.ar]
+      .map((reply) => {
+        const cut = completeSentencesLength(`${reply} `);
+        return estimateTokens(reply.slice(0, cut || reply.length));
+      })
+      .sort((a, b) => a - b);
+    const median = delays[Math.floor(delays.length / 2)]!;
+    expect(median).toBeLessThan(20);
+  });
+});

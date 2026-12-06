@@ -20,8 +20,10 @@ import {
   streamGenerationInputSchema,
 } from "../core/contracts";
 import {
+  completeSentencesLength,
   createDirectiveScrubber,
   isBlankReply,
+  promisesBookedSlot,
   scrubDirectives,
 } from "./directives";
 import { estimateChatPromptTokens } from "./prompt-budget";
@@ -381,12 +383,18 @@ function pumpStream<T>(
  *     as its own text part instead of the held text; null sends the held text.
  *   - Readable text already streamed (an unheld turn): the resolver may still
  *     return a text to append (the appointment acknowledgement).
+ *   - Time-promise gate (issue #208): released text streams one complete
+ *     sentence at a time, each checked with `promisesBookedSlot` first. A
+ *     sentence that promises a booked time is never sent; nothing after it
+ *     is either, and the resolver's correction takes its place. Cost: the
+ *     first visible text waits for the end of the first sentence.
  *   - An aborted stream (no step end) gets nothing more, nor does a failed
  *     one (`generationOutcome` not completed): no acknowledgement, no held
  *     text, since its directives are never applied.
  * - `failure` is shared with the gateway: an error part marks it.
  * - `onPart` sees every part the provider sends, held or not (the turn
- *   deadline's idle bound; the SDK's onChunk only sees what passes).
+ *   deadline's idle bound, the model's own first-token time; the SDK's
+ *   onChunk only sees what passes).
  */
 export function createDirectiveStreamTransform(
   onRawText: (text: string) => void,
@@ -395,7 +403,7 @@ export function createDirectiveStreamTransform(
     holdUntilEnd?: boolean;
     onVisibleText?: (text: string) => void;
     failure?: { failed: boolean };
-    onPart?: () => void;
+    onPart?: (part: { type: string }) => void;
   } = {},
 ): StreamTextTransform<ToolSet> {
   const {
@@ -414,14 +422,36 @@ export function createDirectiveStreamTransform(
     let held = "";
     let released = !resolveReply;
     let settled = !resolveReply;
-    const visible = (text: string): string => {
-      if (released) return text;
-      held += text;
-      if (holdUntilEnd || isBlankReply(held)) return "";
-      released = true;
-      const out = held;
-      held = "";
-      return out;
+    // Time-promise gate (issue #208): released text goes out one complete
+    // sentence at a time, each checked first. `pending` is the sentence
+    // still being written; once one promises a booked slot the gate shuts
+    // and the resolver's correction replaces everything after it.
+    const gated = Boolean(resolveReply);
+    let pending = "";
+    let blocked = false;
+    const gate = (text: string, final: boolean): string => {
+      if (!gated) return text;
+      if (blocked) return "";
+      pending += text;
+      const cut = final ? pending.length : completeSentencesLength(pending);
+      const ready = pending.slice(0, cut);
+      pending = pending.slice(cut);
+      if (promisesBookedSlot(ready)) {
+        blocked = true;
+        pending = "";
+        return "";
+      }
+      return ready;
+    };
+    const visible = (text: string, final = false): string => {
+      if (!released) {
+        held += text;
+        if (holdUntilEnd || isBlankReply(held)) return "";
+        released = true;
+        text = held;
+        held = "";
+      }
+      return gate(text, final);
     };
     const show = (text: string) => {
       shown += text;
@@ -429,7 +459,7 @@ export function createDirectiveStreamTransform(
     };
     return new TransformStream({
       transform(part, controller) {
-        onPart?.();
+        onPart?.(part);
         if (part.type === "error") failure.failed = true;
         if (part.type === "text-delta") {
           raw += part.text;
@@ -459,7 +489,8 @@ export function createDirectiveStreamTransform(
           !settled
         ) {
           settled = true;
-          const streamed = released;
+          // Released but still pending at the gate is not streamed yet.
+          const streamed = released && shown !== "";
           released = true;
           const outcome = generationOutcome({
             failed: failure.failed,
@@ -467,13 +498,18 @@ export function createDirectiveStreamTransform(
           });
           if (outcome !== "completed") {
             held = "";
+            pending = "";
             controller.enqueue(part);
             return;
           }
+          // The last sentence is complete now: checked like the others.
+          const tail = gate("", true);
           const decided = resolveReply?.(raw, streamed) ?? null;
           const text = streamed
-            ? decided && `${shown.endsWith("\n") ? "\n" : "\n\n"}${decided}`
-            : (decided ?? held);
+            ? decided
+              ? `${shown.endsWith("\n") ? "\n" : "\n\n"}${decided}`
+              : tail
+            : (decided ?? held + tail);
           held = "";
           if (text) {
             const id = `${lastId ?? "txt"}-reply`;
@@ -487,7 +523,7 @@ export function createDirectiveStreamTransform(
       },
       flush(controller) {
         // No text-end (aborted stream): only what was already readable.
-        const tail = visible(scrubber.flush());
+        const tail = visible(scrubber.flush(), true);
         if (tail && lastId) {
           show(tail);
           controller.enqueue({ type: "text-delta", id: lastId, text: tail });
@@ -537,7 +573,10 @@ export function createVercelModelGateway(
       const donePromise = new Promise<void>((resolve) => {
         resolveDone = resolve;
       });
+      // Visitor's first text (after the transform) vs the model's own first
+      // text: the difference is what holding and the time-promise gate cost.
       let firstChunkMs: number | undefined;
+      let firstModelTextMs: number | undefined;
       let rawText = "";
       let visibleText = "";
       // Cancelling the response body (visitor gone) aborts the generation.
@@ -620,6 +659,7 @@ export function createVercelModelGateway(
             completionTokens,
             durationMs,
             ttftMs: firstChunkMs ?? durationMs,
+            modelTtftMs: firstModelTextMs ?? durationMs,
           });
         } else {
           await input.onIncomplete?.({
@@ -669,7 +709,13 @@ export function createVercelModelGateway(
             },
             failure,
             // Any provider part, even held text, restarts the idle bound.
-            onPart: () => {
+            onPart: (part) => {
+              if (
+                part.type === "text-delta" &&
+                firstModelTextMs === undefined
+              ) {
+                firstModelTextMs = Math.max(1, Date.now() - start);
+              }
               // Errored already (an error part) or not: activity counts
               // until the stream ends.
               if (deadlineStopped) return;
