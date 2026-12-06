@@ -36,6 +36,12 @@ export const preset = {
     CHATWOOT_ACCOUNT_ID: z.string().optional(),
     CHATWOOT_INBOX_ID: z.string().optional(),
     SECRETS_ENCRYPTION_KEY: z.string().min(32).optional(),
+    // Shopify app (issue #109). Unset disables the Shopify integration.
+    SHOPIFY_CLIENT_ID: z.string().trim().min(1).optional(),
+    SHOPIFY_CLIENT_SECRET: z.string().trim().min(16).optional(),
+    SALLA_CLIENT_ID: z.string().trim().min(1).optional(),
+    SALLA_CLIENT_SECRET: z.string().trim().min(16).optional(),
+    SALLA_WEBHOOK_SECRET: z.string().trim().min(16).optional(),
     // Local development and tests only: the WhatsApp simulator is always off in production.
     WHATSAPP_SIMULATOR_ENABLED: z.stringbool().optional(),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),

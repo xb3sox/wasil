@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { CAUTIOUS_FAQ_ITEMS, FAQ_ITEMS, toPlainAnswer } from "./faq-items";
+import { CLAIM_PATTERNS, claims } from "~/config/claims";
+
+import {
+  CAUTIOUS_FAQ_ITEMS,
+  FAQ_ITEMS,
+  faqAnswerKey,
+  toPlainAnswer,
+} from "./faq-items";
 
 interface Marketing {
   landing: { faq: { items: Record<string, { q: string; a: string }> } };
@@ -20,6 +27,7 @@ const read = (locale: string) =>
 
 /** Words that would state a residency or PDPL claim we cannot back yet. */
 const CLAIMS = [
+  CLAIM_PATTERNS.pdplReviewed,
   /\b(comply|compli(ant|es|ance))\b/i,
   /\bcertified\b/i,
   /\b(hosted|stored|kept|located|resides?)\b[^.]*\bin\b/i,
@@ -48,6 +56,16 @@ describe("landing FAQ", () => {
     expect(FAQ_ITEMS).toHaveLength(14);
     expect(new Set(FAQ_ITEMS).size).toBe(FAQ_ITEMS.length);
   });
+
+  it.each(["whatsapp", "whatsappCost"] as const)(
+    "%s answer follows whatsappLive",
+    (item) => {
+      const off = { ...claims, whatsappLive: false };
+      const on = { ...claims, whatsappLive: true };
+      expect(faqAnswerKey(item, off)).toBe(`landing.faq.items.${item}.a`);
+      expect(faqAnswerKey(item, on)).toBe(`landing.faq.items.${item}.aLive`);
+    },
+  );
 
   describe.each(["ar", "en"])("%s", (locale) => {
     const items = read(locale).landing.faq.items;
