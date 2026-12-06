@@ -252,3 +252,43 @@ Every interactive component handles: default, hover, focus, active,
 disabled, loading or skeleton, empty (with a next step), success, error,
 validation error (inline), permission denied, session expired, offline,
 retry, partial failure.
+
+## App system (dashboard)
+
+One set of parts for every dashboard page (#287). The Agents list is the
+reference page.
+
+- **Shell:** the sidebar always shows the main nav. Sections with children
+  (Customers → Leads, Appointments) open as a nested sub-list, never a
+  swapped-in sub-nav. It collapses to icons on desktop and becomes a sheet on
+  mobile. The top bar shows the full workspace name (2 lines on mobile).
+- **Page header:** `PageHeader`
+  (`apps/web/src/modules/common/layout/dashboard/page-header.tsx`) on every
+  page: one `h1`, an optional description and status, actions at the inline
+  end (primary last), tabs or a sub-nav below. Settings pages use it through
+  `SettingsHeading`. Exceptions: the inbox list pane (its `h1` sits in the
+  pane), the hosted chat, and admin pages, which keep `DashboardHeader`.
+- **Surfaces:** two card weights only.
+  - `raised` (default `Card`): `bg-card` plus a border, for a section.
+  - `flat` (`<Card variant="flat">`): `bg-muted/60`, no border, for a tile
+    inside or beside a section, such as a metric.
+  - Never put a raised card inside a raised card. A grid of cards fills its
+    columns: no full-width card with an empty half.
+- **Spacing:** `gap-6` between page blocks, `gap-4` inside a section,
+  `gap-2` within a group (labels, chips, button rows).
+- **Actions:** primary = `default` (filled), secondary = `outline`, tertiary
+  = `ghost`, one primary per view. A primary action is never a text link;
+  `link` is for inline prose only. The same action keeps the same style on
+  every page.
+- **Empty states:** `EmptyState` (`@workspace/ui-web/empty-state`): an icon,
+  one sentence, and one action (create for a fresh list, "clear filters" for
+  a filtered one). Errors use the same shape with a retry action.
+- **Status:** `Badge` with one tinted style per meaning (`success`,
+  `destructive`, `secondary` for neutral). Status is never colour alone: it
+  always has a word.
+- **Filters:** a search field plus a chip row that scrolls sideways with a
+  fade hint. Dates use `DateRangePicker` (`@workspace/ui-web/date-range-picker`,
+  a Calendar in a Popover, localized, Latin digits), never a native
+  `mm/dd/yyyy` input. Filter state lives in the URL (`nuqs`).
+- **Numbers:** Latin digits and `tabular-nums` in both locales. Show "No data
+  yet" rather than a zero that only means nothing was recorded.
