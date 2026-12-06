@@ -6,10 +6,13 @@ import {
   getContentItems,
 } from "@workspace/cms";
 
+import { appConfig } from "~/config/app";
 import { pathsConfig } from "~/config/paths";
 import { getContentLocales } from "~/lib/content-locales";
 import { getTranslation } from "~/lib/i18n";
-import { getMetadata } from "~/lib/metadata";
+import { buildBreadcrumbJsonLd, toJsonLdScript } from "~/lib/json-ld";
+import { getMetadata, seoOptions } from "~/lib/metadata";
+import { toAbsoluteUrl } from "~/lib/seo";
 import { Mdx } from "~/modules/common/mdx";
 import { TurboLink } from "~/modules/common/turbo-link";
 import {
@@ -40,9 +43,22 @@ export default async function Page({ params }: PageParams) {
   }
 
   const { t } = await getTranslation({ ns: "common", locale });
+  const url = (path: string) => toAbsoluteUrl(seoOptions, locale, path);
+  const breadcrumb = buildBreadcrumbJsonLd([
+    { name: appConfig.name, url: url(pathsConfig.index) },
+    { name: t("docs.label"), url: url(pathsConfig.marketing.docs.index) },
+    {
+      name: item.title,
+      url: url(pathsConfig.marketing.docs.article(item.slug)),
+    },
+  ]);
 
   return (
     <Section>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: toJsonLdScript(breadcrumb) }}
+      />
       <SectionHeader>
         <SectionBadge>{t(`docs.category.${item.category}`)}</SectionBadge>
         <SectionTitle as="h1">{item.title}</SectionTitle>
