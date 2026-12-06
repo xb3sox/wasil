@@ -29,7 +29,7 @@ import { useMenu } from "./use-menu";
 
 import type { Item, Menu } from "./types";
 
-/** One nav link; a live badge (if any) also becomes its accessible name. */
+/** One nav link; a live badge (if any) adds screen-reader text to its name. */
 const NavMenuItem = ({
   item,
   title,
@@ -47,11 +47,13 @@ const NavMenuItem = ({
     <SidebarMenuItem>
       <SidebarMenuButton
         {...buttonProps}
-        aria-label={badge?.label}
         render={<TurboLink href={item.href} />}
       >
         {item.icon}
-        <span>{title}</span>
+        <span>
+          {title}
+          {badge && <span className="sr-only"> {badge.label}</span>}
+        </span>
         {badge && <NavBadgePill text={badge.text} />}
         {item.menu && (
           <Icons.ChevronRight
