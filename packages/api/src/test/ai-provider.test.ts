@@ -615,6 +615,7 @@ describe("startup and production behaviour", () => {
     });
     await expect(
       migration.migrateAgentEmbeddings({
+        jobId: "job_x",
         workspaceId: WORKSPACE_ID,
         agentId: "agt_x",
         targetModel: "text-embedding-3-large",
@@ -642,6 +643,7 @@ describe("startup and production behaviour", () => {
       await expect(
         migration.migrateAgentEmbeddings(
           {
+            jobId: "job_none",
             workspaceId: orgId,
             agentId: "agt_none",
             targetModel: "local-1536",
@@ -667,6 +669,7 @@ describe("startup and production behaviour", () => {
     });
     await expect(
       migration.migrateAgentEmbeddings({
+        jobId: "job_x",
         workspaceId: WORKSPACE_ID,
         agentId: "agt_x",
         targetModel: "text-embedding-3-small",
