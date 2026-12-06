@@ -149,6 +149,10 @@ export async function resolveToolSecrets(
         ),
       );
     for (const row of rows) {
+      // Defense in depth: integration-owned rows never reach generic tools.
+      if (isIntegrationSecretName(row.name)) {
+        continue;
+      }
       if (!secretMap.has(row.name)) {
         const plaintext = decryptWorkspaceSecret(
           row.workspaceId,
