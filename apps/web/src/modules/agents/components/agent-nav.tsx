@@ -76,8 +76,13 @@ export function AgentNav({ agentId }: { agentId: string }) {
     { label: t("agents.deploy.nav"), href: routes.deploy(agentId) },
     { label: t("channels.agentTab.nav"), href: routes.channels(agentId) },
   ];
+  // Sub-pages (e.g. knowledge/unanswered) keep their section selected.
   const selected =
-    links.find((item) => pathname.endsWith(item.href)) ?? links[0];
+    links.find((item) => pathname.endsWith(item.href)) ??
+    links.find(
+      (item, index) => index > 0 && pathname.includes(`${item.href}/`),
+    ) ??
+    links[0];
   const agent = detailQuery.data?.agent;
 
   return (

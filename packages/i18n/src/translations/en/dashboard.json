@@ -109,7 +109,8 @@
       "failedSources": "Knowledge sources that failed to process",
       "visitor": "Visitor",
       "openInbox": "Open the inbox",
-      "more": "and {{n}} more"
+      "more": "and {{n}} more",
+      "unanswered": "Questions your assistant could not answer"
     },
     "error": {
       "title": "The overview did not load",
@@ -681,6 +682,25 @@
         "spendCap": "Your workspace reached its monthly AI spend limit.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
       }
+    },
+    "unanswered": {
+      "title": "Unanswered questions",
+      "description": "Questions your assistant could not answer from its knowledge, most asked first. Answer one once and it becomes a Q&A source.",
+      "back": "Back to knowledge",
+      "empty": "No open questions. Your assistant had an answer for everything it was asked.",
+      "error": "The questions did not load.",
+      "timesAsked_one": "Asked {{formatted}} time",
+      "timesAsked_other": "Asked {{formatted}} times",
+      "lastAsked": "Last asked",
+      "answerLabel": "Your answer",
+      "answerPlaceholder": "Write the answer customers should get",
+      "answer": "Add to knowledge",
+      "ignore": "Ignore",
+      "answered": "Answer added to knowledge as Q&A.",
+      "answerError": "The answer was not added. Try again.",
+      "ignored": "Question ignored.",
+      "ignoreError": "The question was not ignored. Try again.",
+      "open": "Review unanswered questions"
     }
   },
   "inbox": {
