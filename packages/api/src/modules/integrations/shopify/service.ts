@@ -5,20 +5,19 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { safeHttpRequest } from "../../core/safe-http";
+import { INTEGRATION_SECRET_PREFIX } from "../../tools/secrets-vault";
 
 import type { SafeHttpDeps } from "../../core/safe-http";
 
 export const SHOPIFY_API_VERSION = "2025-07";
-// `read_orders` alone only returns the last 60 days of orders; looking up
-// older ones needs `read_all_orders`, which Shopify must approve for the app
-// (Partner Dashboard > API access) before merchants can grant it.
-export const SHOPIFY_SCOPES = [
-  "read_orders",
-  "read_all_orders",
-  "read_products",
-] as const;
-export const SHOPIFY_ACCESS_TOKEN_SECRET = "SHOPIFY_ACCESS_TOKEN";
-export const SHOPIFY_SHOP_DOMAIN_SECRET = "SHOPIFY_SHOP_DOMAIN";
+// `read_orders` only returns the last 60 days of orders. `read_all_orders`
+// needs Shopify's approval for the app first, so it is not requested here.
+export const SHOPIFY_SCOPES = ["read_orders"] as const;
+// Reserved vault names: the secrets router cannot create, rotate, delete or
+// reference them, so owner secrets are never overwritten and the raw token
+// cannot be sent to other hosts through http_action tools.
+export const SHOPIFY_ACCESS_TOKEN_SECRET = `${INTEGRATION_SECRET_PREFIX}shopify:access_token`;
+export const SHOPIFY_SHOP_DOMAIN_SECRET = `${INTEGRATION_SECRET_PREFIX}shopify:shop_domain`;
 
 const SHOP_DOMAIN_REGEX = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
 const STATE_TTL_MS = 10 * 60 * 1000;
@@ -195,6 +194,22 @@ export function verifyShopifyCallbackHmac(
   return safeEqual(Buffer.from(hmac.toLowerCase(), "hex"), expected);
 }
 
+/**
+ * Verifies `X-Shopify-Hmac-Sha256` on a webhook: base64 HMAC-SHA256 of the raw
+ * request body with the app's client secret, compared in constant time.
+ */
+export function verifyShopifyWebhookHmac(
+  rawBody: Buffer,
+  header: string | null | undefined,
+  clientSecret: string,
+): boolean {
+  if (!header || !/^[A-Za-z0-9+/]{43}=$/.test(header)) {
+    return false;
+  }
+  const expected = createHmac("sha256", clientSecret).update(rawBody).digest();
+  return safeEqual(Buffer.from(header, "base64"), expected);
+}
+
 export async function exchangeShopifyCode(
   input: { shop: string; code: string; clientId: string; clientSecret: string },
   deps: { safeHttpDeps?: SafeHttpDeps } = {},
@@ -234,19 +249,23 @@ export async function exchangeShopifyCode(
 }
 
 /**
- * Looks up one order by its number. When an email is given it must match the
- * order's email, so a visitor cannot enumerate other customers' orders.
+ * Looks up one order by its number. The email is required and must match the
+ * order's email, so a caller cannot enumerate other customers' orders.
  */
 export async function lookupShopifyOrder(
   input: {
     shop: string;
     accessToken: string;
     orderNumber: string;
-    email?: string;
+    email: string;
   },
   deps: { safeHttpDeps?: SafeHttpDeps } = {},
 ): Promise<ShopifyOrderSummary | null> {
   const shop = normalizeShopDomain(input.shop);
+  const wantedEmail = input.email.trim().toLowerCase();
+  if (!wantedEmail) {
+    throw invalidShop("The order email is required");
+  }
   const orderName = `#${input.orderNumber.trim().replace(/^#/, "")}`;
   const url = new URL(
     `https://${shop}/admin/api/${SHOPIFY_API_VERSION}/orders.json`,
@@ -285,11 +304,10 @@ export async function lookupShopifyOrder(
     });
   }
 
-  const wantedEmail = input.email?.trim().toLowerCase();
   const order = parsed.orders.find(
     (candidate) =>
       candidate.name === orderName &&
-      (!wantedEmail || candidate.email?.trim().toLowerCase() === wantedEmail),
+      candidate.email?.trim().toLowerCase() === wantedEmail,
   );
   if (!order) {
     return null;
@@ -307,6 +325,39 @@ export async function lookupShopifyOrder(
     trackingNumbers: fulfillments.flatMap((f) => f.tracking_numbers ?? []),
     trackingUrls: fulfillments.flatMap((f) => f.tracking_urls ?? []),
   };
+}
+
+/**
+ * Revokes the app's access token (uninstalls the app from the shop). Returns
+ * true when Shopify confirms or the token is already invalid.
+ */
+export async function revokeShopifyAccess(
+  input: { shop: string; accessToken: string },
+  deps: { safeHttpDeps?: SafeHttpDeps } = {},
+): Promise<boolean> {
+  const shop = normalizeShopDomain(input.shop);
+  const response = await safeHttpRequest(
+    {
+      url: `https://${shop}/admin/api_permissions/current.json`,
+      method: "DELETE",
+      headers: {
+        accept: "application/json",
+        "x-shopify-access-token": input.accessToken,
+      },
+      requireHttps: true,
+      allowedHosts: [shop],
+      maxRedirects: 0,
+      sameOriginOnly: true,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      maxBytes: MAX_RESPONSE_BYTES,
+    },
+    deps.safeHttpDeps,
+  );
+  return (
+    (response.status >= 200 && response.status < 300) ||
+    response.status === 401 ||
+    response.status === 404
+  );
 }
 
 function parseJson<T extends z.ZodType>(

@@ -988,6 +988,7 @@
     "from": "From",
     "to": "To",
     "clearFilters": "Clear filters",
+    "setUpAgent": "Set up an agent",
     "retry": "Retry",
     "loading": "Loading",
     "loadMore": "Load more",

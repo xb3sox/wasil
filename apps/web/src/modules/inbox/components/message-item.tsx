@@ -1,5 +1,4 @@
 import { useTranslation } from "@workspace/i18n";
-import { Bubble, BubbleContent } from "@workspace/ui-web/bubble";
 import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 import { Marker, MarkerContent, MarkerIcon } from "@workspace/ui-web/marker";
@@ -10,8 +9,8 @@ import {
   MessageHeader,
 } from "@workspace/ui-web/message";
 
+import { ChatMessage } from "~/modules/agents/components/chat-message";
 import { ConfirmAction } from "~/modules/channels/components/confirm-action";
-import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 
 import { formatClock } from "../lib/format";
 import {
@@ -86,10 +85,12 @@ export function MessageItem({
             <Icons.Bot aria-hidden className="size-3.5" />
           ) : null}
           <span className="truncate">
-            {isNote ? `${t("inbox.senders.note")} · ${sender}` : sender}
+            {isNote ? `${t("inbox.senders.note")} · ` : null}
+            <bdi>{sender}</bdi>
           </span>
         </MessageHeader>
-        <Bubble
+        <ChatMessage
+          text={message.content}
           align={isVisitor ? "start" : "end"}
           variant={
             isVisitor
@@ -97,27 +98,18 @@ export function MessageItem({
               : isNote
                 ? "outline"
                 : isAi
-                  ? "tinted"
+                  ? "ai"
                   : "default"
           }
-        >
-          <BubbleContent
-            className={
-              isNote
-                ? "border-warning/70! bg-warning/15! border-dashed"
-                : undefined
-            }
-          >
-            {isAi ? (
-              // Agent replies are markdown; everything else is shown as typed.
-              <SafeMarkdown className="text-sm">{message.content}</SafeMarkdown>
-            ) : (
-              <p dir="auto" className="text-sm whitespace-pre-wrap">
-                {message.content}
-              </p>
-            )}
-          </BubbleContent>
-        </Bubble>
+          // Agent replies are markdown; everything else is shown as typed.
+          markdown={isAi}
+          compact
+          className={
+            isNote
+              ? "border-warning/70! bg-warning/15! border-dashed"
+              : undefined
+          }
+        />
         <MessageFooter className="gap-2 tabular-nums">
           <time dateTime={message.createdAt}>{time}</time>
           {message.deliveryStatus === "pending" &&

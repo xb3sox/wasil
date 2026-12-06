@@ -17,6 +17,7 @@ import {
   StatusChips,
 } from "~/modules/common/records/filters";
 import { dayRangeToIso } from "~/modules/common/records/format";
+import { SetUpAgentLink } from "~/modules/common/records/set-up-agent-link";
 import { useAgents } from "~/modules/common/records/use-workspace-lookups";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
@@ -263,7 +264,9 @@ function Appointments({
             icon={<Icons.Calendar />}
             title={t("appointments.emptyTitle")}
             description={t("appointments.emptyDescription")}
-          />
+          >
+            <SetUpAgentLink organizationSlug={organizationSlug} />
+          </AgentEmptyState>
         )
       ) : (
         <div
