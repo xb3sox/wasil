@@ -2,9 +2,10 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import * as z from "zod";
 
-import { and, desc, eq, sql } from "@workspace/db";
+import { and, desc, eq, lt, ne, or, sql } from "@workspace/db";
 import {
   agent,
+  agentWidgetEmbed,
   allowedDomain,
   conversation,
   lead,
@@ -157,12 +158,17 @@ function matchesAllowedDomain(
   );
 }
 
+/**
+ * Throws 403 unless the caller's origin may load this agent's widget.
+ * Resolves to the external embedding origin, or null for the app's own
+ * origin (hosted page / preview), which is not an embed.
+ */
 export async function assertWidgetOriginAllowed(
   agentId: string,
   method: string,
   originHeader?: string,
   refererHeader?: string,
-): Promise<void> {
+): Promise<string | null> {
   const candidate =
     method.toUpperCase() === "POST"
       ? originHeader
@@ -194,7 +200,7 @@ export async function assertWidgetOriginAllowed(
 
   const appOrigin = getAppOrigin();
   if (appOrigin && parsedUrl.origin.toLowerCase() === appOrigin) {
-    return;
+    return null;
   }
 
   const domains = await db
@@ -223,6 +229,31 @@ export async function assertWidgetOriginAllowed(
       message: "Origin is not in the agent domain allowlist",
     });
   }
+
+  return parsedUrl.origin.toLowerCase();
+}
+
+const EMBED_TOUCH_INTERVAL_MS = 60_000;
+
+/**
+ * Upserts where the widget was last embedded (issue #171). Same-origin
+ * reloads within a minute skip the write, so page views do not each hit
+ * the row.
+ */
+async function recordWidgetEmbed(agentId: string, origin: string) {
+  const now = new Date();
+  const staleBefore = new Date(now.getTime() - EMBED_TOUCH_INTERVAL_MS);
+  await db
+    .insert(agentWidgetEmbed)
+    .values({ agentId, origin, lastSeenAt: now })
+    .onConflictDoUpdate({
+      target: agentWidgetEmbed.agentId,
+      set: { origin, lastSeenAt: now },
+      setWhere: or(
+        ne(agentWidgetEmbed.origin, origin),
+        lt(agentWidgetEmbed.lastSeenAt, staleBefore),
+      ),
+    });
 }
 
 async function getActiveAgentOrThrow(agentId: string) {
@@ -495,12 +526,13 @@ export const widgetRouter = new Hono()
     const agentId = c.req.param("agentId") ?? "";
     const found = await getActiveAgentOrThrow(agentId);
 
-    await assertWidgetOriginAllowed(
+    const embedOrigin = await assertWidgetOriginAllowed(
       found.id,
       c.req.method,
       c.req.header("origin"),
       c.req.header("referer"),
     );
+    if (embedOrigin) await recordWidgetEmbed(found.id, embedOrigin);
 
     return c.json({ agent: await serializePublicAgent(found) });
   })

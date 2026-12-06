@@ -6,6 +6,7 @@ import {
   agent,
   agentRelease,
   agentVersion,
+  agentWidgetEmbed,
   aiCostEvent,
   allowedDomain,
   conversation,
@@ -1107,12 +1108,19 @@ export const agentsRouter = new Hono()
       const agentId = c.req.param("agentId") ?? "";
       const found = await assertAgentInWorkspace(workspaceId, agentId);
 
-      return c.json({
-        lastConversationAt: await getLastWidgetConversationAt(
-          workspaceId,
-          found.id,
-        ),
-      });
+      const [lastConversationAt, [embed]] = await Promise.all([
+        getLastWidgetConversationAt(workspaceId, found.id),
+        db
+          .select({
+            origin: agentWidgetEmbed.origin,
+            lastSeenAt: agentWidgetEmbed.lastSeenAt,
+          })
+          .from(agentWidgetEmbed)
+          .where(eq(agentWidgetEmbed.agentId, found.id))
+          .limit(1),
+      ]);
+
+      return c.json({ lastConversationAt, embed: embed ?? null });
     },
   )
   .post(

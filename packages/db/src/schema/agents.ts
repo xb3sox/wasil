@@ -150,6 +150,19 @@ export const allowedDomain = pgTable(
   ],
 );
 
+/**
+ * Where the widget was last loaded from (issue #171): one row per agent,
+ * upserted by the public widget config call once the origin passes the
+ * allowed-domains check. Powers the Deploy tab's "Live on <domain>".
+ */
+export const agentWidgetEmbed = pgTable("agent_widget_embed", {
+  agentId: text()
+    .primaryKey()
+    .references(() => agent.id, { onDelete: "cascade" }),
+  origin: text().notNull(),
+  lastSeenAt: timestamp().notNull().defaultNow(),
+});
+
 export const agentRelations = relations(agent, ({ many, one }) => ({
   workspace: one(organization, {
     fields: [agent.workspaceId],
