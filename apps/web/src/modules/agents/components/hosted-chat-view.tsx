@@ -45,6 +45,7 @@ import {
   sameMessageIds,
   toHostedHistory,
 } from "../lib/hosted-chat";
+import { readBrandTheme } from "../lib/hosted-page";
 import {
   createPreChatStore,
   preChatPayload,
@@ -616,7 +617,10 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100svh-3rem)] min-h-[34rem] w-full max-w-3xl flex-col gap-4">
+    <div
+      className="mx-auto flex h-[calc(100svh-3rem)] min-h-[34rem] w-full max-w-3xl flex-col gap-4"
+      style={readBrandTheme(agent.branding?.primaryColor)}
+    >
       <header className="bg-card flex flex-wrap items-center justify-between gap-4 rounded-lg border px-4 py-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Avatar aria-hidden="true" size="lg">
@@ -642,6 +646,11 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           <div className="flex flex-wrap items-center gap-2">
             <Input
               type="email"
+              name="email"
+              autoComplete="email"
+              // LTR only once typed: an empty field keeps the page direction
+              // so a localized (e.g. Arabic) placeholder renders correctly.
+              dir={visitorEmail ? "ltr" : undefined}
               aria-label={t("agents.hostedEmailLabel")}
               placeholder={t("agents.hostedEmailPlaceholder")}
               className="h-8 w-44 text-xs"
@@ -810,7 +819,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                                           variant="secondary"
                                           className="ms-1"
                                         >
-                                          {`p.${src.pageNumber}`}
+                                          {t("agents.hostedCitationPage", {
+                                            page: src.pageNumber,
+                                          })}
                                         </Badge>
                                       ) : null}
                                     </Button>

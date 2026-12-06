@@ -191,6 +191,32 @@
     "sendMessage": "Send message",
     "citationsHeading": "Verified Citations",
     "newConversation": "New conversation",
+    "tabs": {
+      "test": "Test",
+      "behaviour": "Behaviour",
+      "releases": "Releases",
+      "settings": "Settings"
+    },
+    "playgroundPanel": "Sources and settings",
+    "playgroundSourcesEmpty": "Select a citation on an answer to read the source passage.",
+    "playgroundLanguage": {
+      "label": "Visitor language",
+      "hint": "Test as a visitor who reads this language: system notices follow it."
+    },
+    "fixAnswer": {
+      "action": "Fix this answer",
+      "title": "Fix this answer",
+      "description": "Save the right answer as a Q&A source. Once it is ready, ask again to see it."
+    },
+    "releasesTab": {
+      "title": "Live release",
+      "live": "A release is live. Publish again to ship your latest changes.",
+      "none": "Nothing is published yet. Publish a release to put this agent live."
+    },
+    "settingsTab": {
+      "title": "Agent settings",
+      "description": "Name, instructions and language."
+    },
     "overviewTitle": "Agent Configuration",
     "overviewDescription": "Model and instruction settings for {{slug}}.",
     "modelLabel": "Model",
@@ -207,6 +233,7 @@
     "hostedTeamMember": "Team member",
     "hostedEmailLabel": "Your email",
     "hostedEmailPlaceholder": "Email (optional)",
+    "hostedCitationPage": "p. {{page}}",
     "hostedCsatAsk": "Your conversation was resolved. Did we help?",
     "hostedCsatUp": "Yes, helpful",
     "hostedCsatDown": "Not helpful",

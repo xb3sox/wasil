@@ -199,9 +199,9 @@ export function AgentsView() {
                       variant="ghost"
                       size="sm"
                       nativeButton={false}
-                      render={<TurboLink href={routes.playground(item.id)} />}
+                      render={<TurboLink href={routes.detail(item.id)} />}
                     >
-                      {t("agents.playground")}
+                      {t("agents.tabs.test")}
                     </Button>
                   </div>
                 </CardContent>

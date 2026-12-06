@@ -338,5 +338,74 @@
     "hint": "The button unlocks once the text matches exactly. This cannot be undone.",
     "fallback": "confirm"
   },
-  "settingsNavHint": "Choosing a section opens it."
+  "settingsNavHint": "Choosing a section opens it.",
+  "lifecycleEmail": {
+    "footer": {
+      "support": "Questions? Write to us at"
+    },
+    "welcome": {
+      "subject": "Your Wasil workspace is ready",
+      "preview": "Add a source so your agent can start answering.",
+      "heading": "Your workspace is ready",
+      "body": "Add your website link or a file so your agent can answer customers from it. Then publish it on your site.",
+      "cta": "Add a source"
+    },
+    "trialEnding": {
+      "subject": "Your Wasil trial ends soon",
+      "preview": "Choose a plan to keep automatic replies on.",
+      "heading": "Your trial ends on {{date}}",
+      "body": "After that date, automatic replies pause until you choose a plan. Your sources and conversations stay saved.",
+      "cta": "Choose a plan"
+    },
+    "quotaWarning": {
+      "subject": "You've used 80% of this month's message limit",
+      "preview": "Automatic replies pause when you reach the limit.",
+      "heading": "You've used 80% of your message limit",
+      "body": "{{used}} of {{limit}} messages used this month. Automatic replies pause when you reach the limit; upgrade to keep your agent answering.",
+      "cta": "Upgrade plan"
+    },
+    "quotaReached": {
+      "subject": "You've reached this month's message limit",
+      "preview": "Automatic replies are paused; upgrade to resume.",
+      "heading": "You've reached your message limit",
+      "body": "Automatic replies are paused until your limit resets. Upgrade your plan to resume them now.",
+      "cta": "Upgrade plan"
+    },
+    "handoffWaiting": {
+      "subject": "A customer is waiting for a team member",
+      "preview": "A conversation was handed off to your team.",
+      "heading": "A customer is waiting for a team member",
+      "body": "The agent \"{{agent}}\" handed a conversation to your team. The customer is waiting for a reply.",
+      "cta": "Open conversation"
+    },
+    "paymentFailed": {
+      "subject": "Your Wasil payment didn't go through",
+      "preview": "Update your payment method to keep your plan active.",
+      "heading": "Your payment didn't go through",
+      "body": "We couldn't charge {{amount}} for your {{plan}} plan. Update your payment method to keep your plan active.",
+      "cta": "Update payment"
+    },
+    "paymentReceipt": {
+      "subject": "Your Wasil receipt",
+      "preview": "Payment received for your {{plan}} plan.",
+      "heading": "Payment received",
+      "body": "We received {{amount}} for your {{plan}} plan on {{date}}.",
+      "cta": "View receipt"
+    },
+    "exportReady": {
+      "subject": "Your Wasil export is ready",
+      "preview": "Your file is ready to download.",
+      "heading": "Your export is ready",
+      "body": "Your file is ready to download. The link expires on {{date}}.",
+      "cta": "Download export"
+    },
+    "securityAlert": {
+      "subject": "New sign-in to your Wasil account",
+      "preview": "Check this sign-in if it wasn't you.",
+      "heading": "New sign-in to your account",
+      "body": "Someone signed in to your account from {{device}} on {{time}}. If this was you, no action is needed.",
+      "note": "If this wasn't you, secure your account now.",
+      "cta": "Secure account"
+    }
+  }
 }
