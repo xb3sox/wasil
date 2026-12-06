@@ -5,6 +5,7 @@ import { Icons } from "@workspace/ui-web/icons";
 import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
 import { AgentEmptyState } from "~/modules/agents/components/agent-empty-state";
+import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { ConversationsChart } from "~/modules/overview/components/conversations-chart-lazy";
 import {
@@ -48,23 +49,19 @@ export async function AnalyticsView({
   const href = (days: OverviewPeriod) => `${paths.analytics}?period=${days}`;
 
   const header = (
-    <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-      <div className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
-          {t("analytics.heading")}
-        </h1>
-        <p className="text-muted-foreground text-sm">
-          {t("analytics.description")}
-        </p>
-      </div>
-      <PeriodSwitch
-        label={t("home.periodLabel")}
-        periods={ANALYTICS_PERIODS}
-        period={period}
-        href={href}
-        periodLabel={(days) => t(`home.period.${days}`)}
-      />
-    </header>
+    <PageHeader
+      title={t("analytics.heading")}
+      description={t("analytics.description")}
+      actions={
+        <PeriodSwitch
+          label={t("home.periodLabel")}
+          periods={ANALYTICS_PERIODS}
+          period={period}
+          href={href}
+          periodLabel={(days) => t(`home.period.${days}`)}
+        />
+      }
+    />
   );
 
   if (!overview) {

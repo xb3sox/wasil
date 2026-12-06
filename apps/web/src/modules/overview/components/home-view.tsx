@@ -8,6 +8,7 @@ import { Progress } from "@workspace/ui-web/progress";
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
+import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 
@@ -80,25 +81,21 @@ export async function HomeView({
 
   return (
     <div className="flex w-full flex-col gap-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
-            {t("home.heading")}
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            {t("home.description")}
-          </p>
-        </div>
-        {hasAgent && (
-          <PeriodSwitch
-            label={t("home.periodLabel")}
-            periods={OVERVIEW_PERIODS}
-            period={period}
-            href={(days) => `${paths.index}?period=${days}`}
-            periodLabel={(days) => t(`home.period.${days}`)}
-          />
-        )}
-      </div>
+      <PageHeader
+        title={t("home.heading")}
+        description={t("home.description")}
+        actions={
+          hasAgent && (
+            <PeriodSwitch
+              label={t("home.periodLabel")}
+              periods={OVERVIEW_PERIODS}
+              period={period}
+              href={(days) => `${paths.index}?period=${days}`}
+              periodLabel={(days) => t(`home.period.${days}`)}
+            />
+          )
+        }
+      />
 
       {!setupComplete(steps) && (
         <SetupVisibility

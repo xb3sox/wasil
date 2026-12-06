@@ -23,6 +23,29 @@ export const generateMetadata = getMetadata({
   description: "admin:home.header.description",
 });
 
+const FUNNEL_DAYS = 30;
+
+const FUNNEL_STEPS = [
+  "workspaces",
+  "withAgent",
+  "withReadySource",
+  "firstCitedAnswer",
+  "activatedWithin24h",
+  "live",
+  "payingWorkspaces",
+] as const;
+
+const adminFunnelSchema = z.object({
+  workspaces: z.number(),
+  withAgent: z.number(),
+  withReadySource: z.number(),
+  firstCitedAnswer: z.number(),
+  activatedWithin24h: z.number(),
+  live: z.number(),
+  payingWorkspaces: z.number(),
+  mrr: z.number(),
+});
+
 export default async function AdminPage() {
   const { t, i18n } = await getTranslation({ ns: ["common", "admin"] });
 
@@ -40,7 +63,12 @@ export default async function AdminPage() {
     schema: adminSummarySchema,
   })();
 
+  const funnel = await handle(api.admin.funnel.$get, {
+    schema: adminFunnelSchema,
+  })({ query: { days: String(FUNNEL_DAYS) } });
+
   const cards = ["users", "organizations", "customers"] as const;
+  const number = new Intl.NumberFormat(i18n.language);
 
   const { invoicing } = data;
 
@@ -99,7 +127,7 @@ export default async function AdminPage() {
 
                 <CardFooter>
                   <span className="text-foreground font-mono text-4xl font-bold tracking-tight">
-                    {new Intl.NumberFormat(i18n.language).format(data[key])}
+                    {number.format(data[key])}
                   </span>
                 </CardFooter>
               </TurboLink>
@@ -107,6 +135,40 @@ export default async function AdminPage() {
           ))}
         </ul>
       </nav>
+      <section
+        aria-labelledby="admin-funnel-title"
+        data-testid="admin-funnel"
+        className="flex flex-col gap-3"
+      >
+        <div>
+          <h2 id="admin-funnel-title" className="text-lg font-semibold">
+            {t("home.funnel.title")}
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            {t("home.funnel.description")}
+          </p>
+        </div>
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {FUNNEL_STEPS.map((key) => (
+            <div key={key} className="rounded-lg border p-4">
+              <dt className="text-muted-foreground text-sm">
+                {t(`home.funnel.${key}`)}
+              </dt>
+              <dd className="font-mono text-2xl font-bold">
+                {number.format(funnel[key])}
+              </dd>
+            </div>
+          ))}
+          <div className="rounded-lg border p-4">
+            <dt className="text-muted-foreground text-sm">
+              {t("home.funnel.mrr")}
+            </dt>
+            <dd className="font-mono text-2xl font-bold">
+              {number.format(funnel.mrr / 100)}
+            </dd>
+          </div>
+        </dl>
+      </section>
     </>
   );
 }
