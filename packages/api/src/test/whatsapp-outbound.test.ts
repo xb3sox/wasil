@@ -66,6 +66,10 @@ import type {
 } from "../modules/whatsapp/provider";
 
 const AI_TEXT = "We open at 9.";
+// WhatsApp turns carry no locale and the test agent sets no language, so
+// the cap notice comes in the platform default locale (Arabic).
+const CUSTOMER_QUOTA_NOTICE =
+  "عذرًا، لا يمكننا الرد تلقائيًا الآن. يُرجى المحاولة لاحقًا.";
 
 vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
   const actual =
@@ -663,7 +667,9 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       // One notice per conversation per month: the second inbound message
       // must not send the same notice again.
       expect(replies).toHaveLength(1);
-      expect(replies[0]!.content).toBe(QUOTA_EXCEEDED_NOTICE);
+      // The customer gets neutral copy, not the merchant's upgrade prompt.
+      expect(replies[0]!.content).toBe(CUSTOMER_QUOTA_NOTICE);
+      expect(replies[0]!.content).not.toBe(QUOTA_EXCEEDED_NOTICE);
       expect(replies[0]!.metadata).toMatchObject({ quotaExceeded: true });
 
       // Cap notices are not AI replies: they must not eat into the quota,
@@ -683,7 +689,7 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect(outcome).toMatchObject({ result: "sent" });
       expect(sim.sent[0]).toMatchObject({
         to: from,
-        text: QUOTA_EXCEEDED_NOTICE,
+        text: CUSTOMER_QUOTA_NOTICE,
       });
     });
 

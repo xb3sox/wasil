@@ -275,6 +275,25 @@ async function turnErrorTexts(
   };
 }
 
+/**
+ * What an end customer reads when the workspace is over its monthly message
+ * limit. The merchant's upgrade prompt stays in the playground; public
+ * channels get neutral copy in the agent language, like any reply.
+ */
+async function quotaNoticeText(input: {
+  channel: string;
+  merchantNotice: string;
+  agentLanguage: string | undefined;
+  requestLocale: string | undefined;
+}): Promise<string> {
+  if (input.channel === "playground") return input.merchantNotice;
+  const { t } = await getTranslation({
+    locale: input.agentLanguage ?? input.requestLocale,
+    ns: "common",
+  });
+  return t("chatTurn.quotaReached");
+}
+
 /** Reply while a human owns the conversation: no model, same stream contract. */
 async function createHumanHandledResponse(input: {
   conversationId: string;
@@ -1244,6 +1263,12 @@ export async function executeGroundedChatTurn(input: {
 
     const quota = await checkWorkspaceChatQuota(input.workspaceId);
     if (!quota.allowed) {
+      const noticeText = await quotaNoticeText({
+        channel: input.channel,
+        merchantNotice: quota.notice,
+        agentLanguage: input.foundAgent.branding?.language,
+        requestLocale: input.locale,
+      });
       if (input.channel === "whatsapp") {
         // A WhatsApp customer never sees the streamed response: the notice
         // is stored and sent through the outbox like any agent reply, at
@@ -1273,7 +1298,7 @@ export async function executeGroundedChatTurn(input: {
               senderType: "agent",
               metadata: { ...replyMetadata, quotaExceeded: true },
               deliveryStatus: agentReplyDelivery,
-              content: quota.notice,
+              content: noticeText,
             })
             .returning({ id: message.id });
           await queueChannelReply(tx, input, saved?.id);
@@ -1281,7 +1306,7 @@ export async function executeGroundedChatTurn(input: {
         });
         if (stored === null) return humanHandled();
       }
-      const res = createStaticStreamResponse(quota.notice);
+      const res = createStaticStreamResponse(noticeText);
       res.headers.set("X-Conversation-Id", convId);
       res.headers.set("X-Visitor-Token", visitorToken);
       res.headers.set("X-Quota-Exceeded", "true");
