@@ -73,6 +73,7 @@ vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
         toUIMessageStreamResponse: () =>
           actual.createStaticStreamResponse(AI_TEXT, async () => {
             await input.onFinish?.({
+              model: input.model,
               text: AI_TEXT,
               promptTokens: 1,
               completionTokens: 1,
