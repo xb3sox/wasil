@@ -464,3 +464,68 @@ export async function getWorkspaceOverview(
 export type WorkspaceOverview = Awaited<
   ReturnType<typeof getWorkspaceOverview>
 >;
+
+/**
+ * Per-agent numbers for the Agents list (#287): conversations, AI replies
+ * and unanswered (refusals) in the period, plus the last real conversation.
+ * The playground never counts; every agent in the workspace is listed.
+ */
+export async function getAgentStats(workspaceId: string, days: number) {
+  const { from, until } = periodWindow(days);
+  const inPeriod = (
+    column: typeof conversation.createdAt | typeof message.createdAt,
+  ) => and(gte(column, from), lt(column, until));
+
+  const [agents, conversations, replies] = await Promise.all([
+    db
+      .select({ agentId: agent.id })
+      .from(agent)
+      .where(eq(agent.workspaceId, workspaceId)),
+    db
+      .select({
+        agentId: conversation.agentId,
+        conversations: sql<number>`(count(*) filter (where ${inPeriod(conversation.createdAt)}))::int`,
+        lastConversationAt: sql<Date | null>`max(${conversation.createdAt})`,
+      })
+      .from(conversation)
+      .where(
+        and(
+          eq(conversation.workspaceId, workspaceId),
+          ne(conversation.channel, "playground"),
+        ),
+      )
+      .groupBy(conversation.agentId),
+    db
+      .select({
+        agentId: conversation.agentId,
+        aiReplies: sql<number>`count(*)::int`,
+        unanswered: sql<number>`(count(*) filter (where ${message.isRefusal}))::int`,
+      })
+      .from(message)
+      .innerJoin(conversation, eq(conversation.id, message.conversationId))
+      .where(
+        and(
+          eq(conversation.workspaceId, workspaceId),
+          ne(conversation.channel, "playground"),
+          eq(message.senderType, "agent"),
+          inPeriod(message.createdAt),
+        ),
+      )
+      .groupBy(conversation.agentId),
+  ]);
+
+  const byConversation = new Map(conversations.map((r) => [r.agentId, r]));
+  const byReply = new Map(replies.map((r) => [r.agentId, r]));
+  return agents.map(({ agentId }) => {
+    const convo = byConversation.get(agentId);
+    const reply = byReply.get(agentId);
+    const last = convo?.lastConversationAt;
+    return {
+      agentId,
+      conversations: convo?.conversations ?? 0,
+      aiReplies: reply?.aiReplies ?? 0,
+      unanswered: reply?.unanswered ?? 0,
+      lastConversationAt: last ? new Date(last).toISOString() : null,
+    };
+  });
+}

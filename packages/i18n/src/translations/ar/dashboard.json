@@ -163,8 +163,6 @@
     "emptyDescription": "أنشئ أول وكيل لك من عنوان موقعك.",
     "hostedChatChannel": "المحادثة المستضافة",
     "noChannelData": "لا تتوفر بيانات عن القنوات بعد",
-    "lastUpdated": "آخر تحديث",
-    "lastWidgetActivity": "آخر محادثة عبر الأداة",
     "activityUnavailable": "بيانات النشاط غير متاحة",
     "knowledgeReadiness": "جاهزية مصادر المعرفة",
     "overviewKnowledgePending": "لا توجد مصادر جاهزة بعد.",
@@ -681,6 +679,12 @@
         "spendCap": "وصلت مساحة العمل إلى الحد الشهري لإنفاق الذكاء الاصطناعي.",
         "generic": "تعذّرت المعالجة. حاول مرة أخرى، أو احذف المصدر وأضفه من جديد."
       }
+    },
+    "stats": {
+      "period": "آخر 30 يومًا",
+      "conversations": "المحادثات",
+      "answerRate": "نسبة الإجابة",
+      "lastActivity": "آخر محادثة"
     }
   },
   "inbox": {
