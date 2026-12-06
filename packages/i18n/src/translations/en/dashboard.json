@@ -390,6 +390,16 @@
           "step3": "Save and publish the site.",
           "step4": "Open the published site and look for the chat button."
         }
+      },
+      "channels": {
+        "title": "WhatsApp",
+        "description": "Pick which connected WhatsApp numbers this agent answers. Numbers are connected in Settings → Channels.",
+        "attachLabel": "Attach a number",
+        "attachPlaceholder": "Choose a number",
+        "attach": "Attach",
+        "attached": "Number attached to this agent.",
+        "moveNote": "A number answers through one agent: attaching it here moves it from its current agent.",
+        "manage": "Manage channels"
       }
     },
     "listTitle": "Agents",

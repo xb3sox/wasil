@@ -62,6 +62,12 @@ export const Faq = async () => {
                           className="text-primary font-medium"
                         />
                       ),
+                      security: (
+                        <TurboLink
+                          href={pathsConfig.marketing.security}
+                          className="text-primary font-medium"
+                        />
+                      ),
                     }}
                   />
                 </p>

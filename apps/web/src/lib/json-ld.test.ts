@@ -78,7 +78,7 @@ describe.each(["ar", "en"])("landing JSON-LD (%s)", (locale) => {
       expect(entity.name).toBe(item.q);
       // Only the link markup differs from what the page shows.
       expect(entity.acceptedAnswer.text).toBe(
-        item.a.replace(/<\/?policy>/g, ""),
+        item.a.replace(/<\/?(policy|security)>/g, ""),
       );
       expect(entity.acceptedAnswer.text).not.toMatch(/[<>]/);
     });
