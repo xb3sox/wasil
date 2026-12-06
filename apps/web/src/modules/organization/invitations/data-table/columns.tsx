@@ -23,10 +23,9 @@ import { Icons } from "@workspace/ui-web/icons";
 import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
 
-import { authClient } from "~/lib/auth/client";
 import { organization } from "~/modules/organization/lib/api";
 
-import { useActiveOrganization } from "../../hooks/use-active-organization";
+import { usePermission } from "../../hooks/use-permission";
 
 import type { ColumnDef } from "@tanstack/react-table";
 import type { Invitation } from "@workspace/auth";
@@ -35,7 +34,8 @@ import type { DataTableFeatures } from "@workspace/ui-web/data-table/data-table-
 const Actions = ({ invitation }: { invitation: Invitation }) => {
   const { t } = useTranslation(["common", "organization"]);
   const queryClient = useQueryClient();
-  const { activeMember } = useActiveOrganization();
+  const invite = usePermission({ invitation: ["create"] });
+  const cancel = usePermission({ invitation: ["cancel"] });
 
   const resendInvitation = useMutation({
     ...organization.mutations.invitations.resend,
@@ -62,26 +62,14 @@ const Actions = ({ invitation }: { invitation: Invitation }) => {
   });
 
   const hasInvitePermission =
-    authClient.organization.checkRolePermission({
-      permissions: {
-        invitation: ["create"],
-      },
-      role: activeMember?.role ?? MemberRole.MEMBER,
-    }) &&
-    getAllRolesAtOrBelow(activeMember?.role ?? MemberRole.MEMBER).includes(
-      invitation.role,
-    );
+    invite.allowed &&
+    !!invite.role &&
+    getAllRolesAtOrBelow(invite.role).includes(invitation.role);
 
   const hasCancelPermission =
-    authClient.organization.checkRolePermission({
-      permissions: {
-        invitation: ["cancel"],
-      },
-      role: activeMember?.role ?? MemberRole.MEMBER,
-    }) &&
-    getAllRolesAtOrBelow(activeMember?.role ?? MemberRole.MEMBER).includes(
-      invitation.role,
-    );
+    cancel.allowed &&
+    !!cancel.role &&
+    getAllRolesAtOrBelow(cancel.role).includes(invitation.role);
 
   const groups = [
     hasInvitePermission

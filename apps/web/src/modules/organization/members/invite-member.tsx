@@ -23,10 +23,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui-web/select";
+import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
 
-import { authClient } from "~/lib/auth/client";
 import {
   SettingsCard,
   SettingsCardDescription,
@@ -35,7 +35,7 @@ import {
   SettingsCardHeader,
   SettingsCardTitle,
 } from "~/modules/common/layout/dashboard/settings-card";
-import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
+import { usePermission } from "~/modules/organization/hooks/use-permission";
 import { organization } from "~/modules/organization/lib/api";
 
 interface InviteMemberProps {
@@ -45,7 +45,7 @@ interface InviteMemberProps {
 export const InviteMember = ({ organizationId }: InviteMemberProps) => {
   const { t } = useTranslation(["common", "organization"]);
   const queryClient = useQueryClient();
-  const { activeMember } = useActiveOrganization();
+  const permission = usePermission({ invitation: ["create"] });
 
   const schema = z.object({
     invites: z.array(inviteMemberSchema).min(1),
@@ -97,22 +97,18 @@ export const InviteMember = ({ organizationId }: InviteMemberProps) => {
     );
   };
 
-  const hasInvitePermission = authClient.organization.checkRolePermission({
-    permissions: {
-      invitation: ["create"],
-    },
-    role: activeMember?.role ?? MemberRole.MEMBER,
-  });
+  const hasInvitePermission = permission.allowed;
+  const isDenied = !permission.isLoading && !hasInvitePermission;
 
-  const roles = getAllRolesAtOrBelow(
-    activeMember?.role ?? MemberRole.MEMBER,
+  const roles = (
+    permission.role ? getAllRolesAtOrBelow(permission.role) : []
   ).map((role) => ({
     value: role,
     label: t(role),
   }));
 
   return (
-    <SettingsCard disabled={!hasInvitePermission}>
+    <SettingsCard disabled={isDenied}>
       <SettingsCardHeader>
         <SettingsCardTitle>{t("members.invite.title")}</SettingsCardTitle>
         <SettingsCardDescription>
@@ -145,9 +141,7 @@ export const InviteMember = ({ organizationId }: InviteMemberProps) => {
                       spellCheck={false}
                       required
                       aria-invalid={fieldState.invalid}
-                      disabled={
-                        !hasInvitePermission || form.formState.isSubmitting
-                      }
+                      disabled={isDenied || form.formState.isSubmitting}
                     />
                     {fieldState.invalid && (
                       <FieldError errors={[fieldState.error]} />
@@ -172,9 +166,7 @@ export const InviteMember = ({ organizationId }: InviteMemberProps) => {
                         items={roles}
                         onValueChange={field.onChange}
                         value={field.value}
-                        disabled={
-                          !hasInvitePermission || form.formState.isSubmitting
-                        }
+                        disabled={isDenied || form.formState.isSubmitting}
                       >
                         <SelectTrigger
                           id={`invite-member-role-${index}`}
@@ -210,9 +202,7 @@ export const InviteMember = ({ organizationId }: InviteMemberProps) => {
                     variant="outline"
                     size="icon"
                     className="gap-2"
-                    disabled={
-                      !hasInvitePermission || form.formState.isSubmitting
-                    }
+                    disabled={isDenied || form.formState.isSubmitting}
                     onClick={() => remove(index)}
                   >
                     <Icons.Trash className="size-4" />
@@ -229,7 +219,7 @@ export const InviteMember = ({ organizationId }: InviteMemberProps) => {
             size="sm"
             onClick={() => append({ email: "", role: MemberRole.MEMBER })}
             className="mt-2 w-fit gap-2"
-            disabled={!hasInvitePermission || form.formState.isSubmitting}
+            disabled={isDenied || form.formState.isSubmitting}
           >
             <Icons.Plus className="size-4" /> {t("addMore")}
           </Button>
@@ -237,7 +227,9 @@ export const InviteMember = ({ organizationId }: InviteMemberProps) => {
       </SettingsCardContent>
 
       <SettingsCardFooter>
-        {hasInvitePermission ? (
+        {permission.isLoading ? (
+          <Skeleton className="h-8 w-full" />
+        ) : hasInvitePermission ? (
           <>
             {t("members.invite.info")}
             <Button
