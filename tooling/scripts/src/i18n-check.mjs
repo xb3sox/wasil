@@ -74,8 +74,15 @@ export function flattenKeys(tree, prefix = "", out = new Map()) {
  * @param {string} locale
  * @returns {string[]}
  */
+const CLDR_ORDER = ["zero", "one", "two", "few", "many", "other"];
+
+// Sorted into CLDR order: `pluralCategories` order varies by ICU build.
 const pluralForms = (locale) =>
-  new Intl.PluralRules(locale).resolvedOptions().pluralCategories;
+  new Intl.PluralRules(locale)
+    .resolvedOptions()
+    .pluralCategories.toSorted(
+      (a, b) => CLDR_ORDER.indexOf(a) - CLDR_ORDER.indexOf(b),
+    );
 
 /**
  * Walks every string leaf of a translation tree.

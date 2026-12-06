@@ -11,3 +11,8 @@ pre-commit:
       stage_fixed: true
       glob:
         - "*.{js,ts,tsx,jsx,mjs,cjs}"
+    i18n:
+      run: pnpm i18n:check
+      glob:
+        - "packages/i18n/src/translations/**/*.json"
+        - "tooling/scripts/src/i18n-check*.mjs"
