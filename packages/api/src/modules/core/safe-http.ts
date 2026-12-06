@@ -25,7 +25,7 @@ const DEFAULT_MAX_REDIRECTS = 5;
 
 export interface SafeHttpRequestDispatchInput {
   url: URL;
-  method: "GET" | "POST" | "PUT" | "PATCH" | "HEAD";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
   headers: Record<string, string>;
   body?: string;
   pinnedAddress: string;
@@ -537,7 +537,7 @@ function stripHeadersByName(
 export async function safeHttpRequest(
   input: {
     url: string;
-    method?: "GET" | "POST" | "PUT" | "PATCH" | "HEAD";
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
     headers?: Record<string, string>;
     body?: string;
     timeoutMs?: number;

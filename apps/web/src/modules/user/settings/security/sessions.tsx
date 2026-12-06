@@ -102,8 +102,8 @@ export const Sessions = () => {
 
                   <div className="me-auto grid grid-cols-1">
                     <div className="flex items-center gap-1">
-                      <span className="truncate text-sm font-medium capitalize">
-                        {session.ipAddress}
+                      <span className="truncate text-sm font-medium">
+                        <bdi>{session.ipAddress}</bdi>
                       </span>
                       {session.id === currentSession.data?.session.id && (
                         <Badge variant="outline" className="mb-0.5">
@@ -112,7 +112,7 @@ export const Sessions = () => {
                       )}
                     </div>
                     <span className="text-muted-foreground truncate text-xs">
-                      {session.userAgent}
+                      <bdi>{session.userAgent}</bdi>
                     </span>
                   </div>
 

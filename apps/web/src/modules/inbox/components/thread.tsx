@@ -60,7 +60,7 @@ export function Thread({
   const messagesQuery = useInfiniteQuery(
     inbox.queries.messages(organizationId, conversationId),
   );
-  const { action, assign, markRead, send, retry, sendTemplate } =
+  const { action, assign, markRead, send, retry, approveDraft, sendTemplate } =
     useConversationActions({
       organizationId,
       conversationId,
@@ -342,6 +342,17 @@ export function Thread({
                         conversationId,
                         messageId: message.id,
                         acceptDuplicateRisk,
+                      })
+                    }
+                    approving={
+                      approveDraft.isPending &&
+                      approveDraft.variables?.messageId === message.id
+                    }
+                    onApprove={(content) =>
+                      approveDraft.mutateAsync({
+                        organizationId,
+                        messageId: message.id,
+                        content,
                       })
                     }
                   />

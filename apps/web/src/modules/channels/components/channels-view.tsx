@@ -29,6 +29,7 @@ import { buildWebhookUrl, canManageChannels } from "../lib/state";
 import { ConnectSheet } from "./connect-sheet";
 import { ModeBadge, StatusBadge } from "./connection-badges";
 import { ConnectionSheet } from "./connection-sheet";
+import { EmailInboxesCard } from "./email-inboxes-card";
 import { SimulatorPanel } from "./simulator-panel";
 import { StuckSendsPanel } from "./stuck-sends-panel";
 
@@ -120,7 +121,7 @@ function Channels({
                   key={agent.id}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 ps-3"
                 >
-                  <span className="min-w-0 truncate font-medium">
+                  <span dir="auto" className="min-w-0 truncate font-medium">
                     {agent.name}
                   </span>
                   <Link
@@ -216,6 +217,16 @@ function Channels({
           )}
         </SettingsCardContent>
       </SettingsCard>
+
+      <EmailInboxesCard
+        organizationId={organizationId}
+        publicUrl={appConfig.url}
+        roleKnown={roleKnown}
+        canManage={canManage}
+        agents={agents}
+        agentsReady={!agentsPending}
+        nameOf={nameOf}
+      />
 
       {canManage && connections.length > 0 ? (
         <StuckSendsPanel
@@ -324,7 +335,11 @@ function ConnectionRow({
         </div>
         <p className="text-muted-foreground text-sm">
           {t("channels.whatsapp.routedTo")}{" "}
-          <Link href={agentHref} className="text-foreground underline">
+          <Link
+            href={agentHref}
+            dir="auto"
+            className="text-foreground underline"
+          >
             {agentName ?? t("channels.whatsapp.unknownAgent")}
           </Link>
           {" · "}

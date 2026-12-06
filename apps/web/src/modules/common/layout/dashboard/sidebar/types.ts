@@ -22,5 +22,3 @@ interface Group {
 }
 
 export type Menu = Group[];
-
-export const ROOT_MENU_HREF = "/";

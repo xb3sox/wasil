@@ -10,8 +10,20 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { env } from "../../env";
 
-const KEY_INFO = "relluma-aes-256-gcm-v1";
-const KEY_SALT = "relluma-secrets-vault";
+/**
+ * Prefix for vault rows owned by an integration (e.g. Shopify). It fails the
+ * user secret name pattern, so users cannot create or reference these rows.
+ */
+export const INTEGRATION_SECRET_PREFIX = "integration:";
+
+export function isIntegrationSecretName(name: string): boolean {
+  return name.startsWith(INTEGRATION_SECRET_PREFIX);
+}
+
+// HKDF labels are frozen ids, not branding (#28): changing them after launch
+// makes every stored secret undecryptable. Rotate via a new versioned id.
+const KEY_INFO = "wasil-aes-256-gcm-v1";
+const KEY_SALT = "wasil-secrets-vault";
 const KEY_BYTES = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;

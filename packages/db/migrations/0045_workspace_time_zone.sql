@@ -1,0 +1,1 @@
+ALTER TABLE "organization" ADD COLUMN "time_zone" text DEFAULT 'Asia/Riyadh' NOT NULL;

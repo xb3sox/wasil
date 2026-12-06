@@ -1,0 +1,137 @@
+import { expect, test } from "@playwright/test";
+
+import { watchPageHealth } from "../helpers/page-health";
+import { translator } from "../helpers/translations";
+import { DashboardPage } from "../pages/dashboard.page";
+
+import type { Browser, Page } from "@playwright/test";
+
+/**
+ * Visitor chat journey on the hosted chat page (`/{locale}/chat/{workspace}/
+ * {agent}`), ported from the legacy app's `tests/e2e/chat.spec.ts` (issue
+ * #78). The signed-in owner creates and publishes an agent through the API;
+ * a visitor in a fresh, signed-out context opens the page in Arabic, sends a
+ * message and sees their bubble, then either a reply or the translated error
+ * with a retry (CI runs without a usable model provider). Once at desktop
+ * width and once at phone width (390 px): the composer must work at the
+ * narrowest breakpoint.
+ */
+
+const t = translator("ar");
+const QUESTION = "مرحبا، ما هي ساعات العمل؟";
+
+const VIEWPORTS = [
+  { name: "desktop", viewport: { width: 1280, height: 800 } },
+  { name: "mobile", viewport: { width: 390, height: 844 } },
+] as const;
+
+for (const { name, viewport } of VIEWPORTS) {
+  test(`visitor sends a message on the hosted chat page (${name})`, async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const runId = `${Date.now().toString(36)}-${name}`;
+    const dashboard = new DashboardPage(page);
+    await dashboard.goto();
+    await dashboard.waitForReady();
+    const slug = await dashboard.createOrganization(`E2E Chat ${runId}`);
+    const origin = new URL(page.url()).origin;
+    const orgId = await organizationId(page, slug);
+    const agentSlug = `chat-${runId}`;
+
+    try {
+      const created = await page.request.post(
+        `/api/organizations/${orgId}/agents`,
+        {
+          data: { name: "مساعد واصل", slug: agentSlug },
+          headers: { origin },
+        },
+      );
+      expect(created.status()).toBe(201);
+      const { agent } = (await created.json()) as { agent: { id: string } };
+      const published = await page.request.post(
+        `/api/organizations/${orgId}/agents/${agent.id}/releases`,
+        { data: {}, headers: { origin } },
+      );
+      expect(published.ok()).toBe(true);
+
+      await visitorJourney(browser, viewport, `/ar/chat/${slug}/${agentSlug}`);
+    } finally {
+      await page.request
+        .post("/api/auth/organization/delete", {
+          data: { organizationId: orgId },
+          headers: { origin },
+        })
+        .catch(() => undefined);
+    }
+  });
+}
+
+const visitorJourney = async (
+  browser: Browser,
+  viewport: { width: number; height: number },
+  path: string,
+) => {
+  // Signed out on purpose: the hosted page is public.
+  const context = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+    viewport,
+  });
+  try {
+    const visitor = await context.newPage();
+    const health = watchPageHealth(visitor);
+    await visitor.goto(path);
+
+    await expect(visitor.locator("html")).toHaveAttribute("dir", "rtl");
+    await expect(
+      visitor.getByRole("heading", { name: "مساعد واصل" }),
+    ).toBeVisible();
+    await expect(
+      visitor.getByRole("heading", { name: t("agents.hostedGreeting") }),
+    ).toBeVisible();
+
+    const composer = visitor.getByRole("textbox", {
+      name: t("agents.hostedMessageLabel"),
+    });
+    await composer.fill(QUESTION);
+    const streamed = visitor.waitForResponse((res) =>
+      res.url().endsWith("/chat/stream"),
+    );
+    await visitor
+      .getByRole("button", { name: t("agents.sendMessage") })
+      .click();
+    const stream = await streamed;
+
+    // The visitor's own bubble lands right away.
+    await expect(visitor.getByText(QUESTION)).toBeVisible();
+
+    if (stream.ok()) {
+      // The reply settles: the composer takes a new message again.
+      await composer.fill("شكرًا");
+      await expect(
+        visitor.getByRole("button", { name: t("agents.sendMessage") }),
+      ).toBeEnabled({ timeout: 60_000 });
+    } else {
+      // No usable model provider: translated error with a retry.
+      expect(stream.status()).toBeGreaterThanOrEqual(500);
+      await expect(
+        visitor
+          .getByRole("alert")
+          .getByRole("button", { name: t("agents.retry") }),
+      ).toBeVisible();
+    }
+
+    expect(health.documentLoads()).toBe(1);
+  } finally {
+    await context.close();
+  }
+};
+
+const organizationId = async (page: Page, slug: string) => {
+  const list = await page.request.get("/api/auth/organization/list");
+  const orgs = (await list.json()) as { id: string; slug: string }[];
+  const id = orgs.find((org) => org.slug === slug)?.id;
+  expect(id).toBeTruthy();
+  return id ?? "";
+};
