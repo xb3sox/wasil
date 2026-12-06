@@ -334,8 +334,36 @@
     {
       "idx": 47,
       "version": "7",
-      "when": 1796567655643,
-      "tag": "0047_org_require_two_factor",
+      "when": 1796563468365,
+      "tag": "0047_payment_attempt_renewal",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796568741343,
+      "tag": "0048_ingestion_job_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796569837496,
+      "tag": "0049_agent_version_reply_style",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796570897671,
+      "tag": "0050_agent_widget_embed",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796571697469,
+      "tag": "0051_org_require_two_factor",
       "breakpoints": true
     }
   ]

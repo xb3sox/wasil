@@ -33,6 +33,7 @@ import {
   processPayment,
   rejectSnapshot,
 } from "./payment";
+import { RENEWAL_DEFAULTS } from "./renewal";
 
 import type { PaymentEventCallback } from "../types";
 import type { MoyasarInvoice } from "./api";
@@ -266,12 +267,36 @@ const schedule = async (
   }
 };
 
+/**
+ * Our own deadline when the invoice does not state one: a checkout's TTL,
+ * or for a renewal the end of the period it renews plus the renewal grace
+ * (what `renewMoyasarSubscriptions` asks Moyasar for), never the 24h TTL.
+ */
+const ownDeadline = async (
+  attempt: SelectPaymentAttempt,
+  reader: Pick<typeof db, "select"> = db,
+) => {
+  if (!attempt.renewsSubscriptionId) {
+    return attempt.createdAt.getTime() + INVOICE_TTL_MS;
+  }
+  const [renewed] = await reader
+    .select({ periodEndsAt: subscription.periodEndsAt })
+    .from(subscription)
+    .where(eq(subscription.id, attempt.renewsSubscriptionId));
+  const from = Math.max(
+    renewed?.periodEndsAt.getTime() ?? 0,
+    attempt.createdAt.getTime(),
+  );
+  return from + RENEWAL_DEFAULTS.graceMs;
+};
+
 /** Moyasar's word first; our own deadline (+ grace) if it never flips. */
-const invoiceHasExpired = (
+const invoiceHasExpired = async (
   invoice: MoyasarInvoice,
   attempt: SelectPaymentAttempt,
   now: Date,
   graceMs: number,
+  reader?: Pick<typeof db, "select">,
 ) => {
   if (invoice.status === "expired" || invoice.status === "canceled") {
     return true;
@@ -283,7 +308,7 @@ const invoiceHasExpired = (
   const deadline =
     stated && !Number.isNaN(stated.getTime())
       ? stated.getTime()
-      : attempt.createdAt.getTime() + INVOICE_TTL_MS;
+      : await ownDeadline(attempt, reader);
   return now.getTime() > deadline + graceMs;
 };
 
@@ -318,7 +343,9 @@ const expireAttempt = async (
       );
       return "mismatch";
     }
-    if (!invoiceHasExpired(invoice, attempt, now, opts.expiryGraceMs)) {
+    if (
+      !(await invoiceHasExpired(invoice, attempt, now, opts.expiryGraceMs, tx))
+    ) {
       return "checked";
     }
     const reason = invoice.status === "canceled" ? "canceled" : "expired";
@@ -421,7 +448,7 @@ const reconcileAttempt = async (
   // Every listed payment is verified (this pass or an earlier one). Expiry
   // is decided from the verified invoice status (re-checked under the lock)
   // and the attempt state those verified settlements left behind.
-  if (invoiceHasExpired(invoice, attempt, now, opts.expiryGraceMs)) {
+  if (await invoiceHasExpired(invoice, attempt, now, opts.expiryGraceMs)) {
     return expireAttempt(attempt.id, now, opts, onPaymentEvent);
   }
   return "checked";
