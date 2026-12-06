@@ -185,6 +185,21 @@ async function readTokens(
   };
 }
 
+/** Whether the workspace has a Salla connection (no decryption). */
+export async function isSallaConnected(workspaceId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: workspaceSecret.id })
+    .from(workspaceSecret)
+    .where(
+      and(
+        eq(workspaceSecret.workspaceId, workspaceId),
+        eq(workspaceSecret.name, SALLA_ACCESS_TOKEN_SECRET),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
 const isFresh = (expiresAt: number) =>
   expiresAt - Date.now() > SALLA_REFRESH_MARGIN_MS;
 
@@ -194,7 +209,9 @@ const isFresh = (expiresAt: number) =>
  * after locking, so only one request ever spends the single-use refresh token
  * and the new pair is stored in the same transaction.
  */
-async function getSallaAccessToken(workspaceId: string): Promise<string> {
+export async function getSallaAccessToken(
+  workspaceId: string,
+): Promise<string> {
   const current = await readTokens(db, workspaceId);
   if (isFresh(current.expiresAt)) {
     return current.accessToken;
