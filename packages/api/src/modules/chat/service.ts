@@ -48,6 +48,7 @@ import {
   watchAiTurn,
   withAiTurnGuard,
 } from "../escalation/handoff";
+import { answerOrderStatus } from "../integrations/salla/order-reply";
 import { upsertConversationLead } from "../leads/service";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
@@ -1374,6 +1375,41 @@ export async function executeGroundedChatTurn(input: {
   // Taken over since ingest: skip query rewrite, retrieval and the model.
   if (!(await isAiTurnCurrent(aiTurn))) {
     return humanHandled();
+  }
+
+  // Order status from the connected store (#99): answered by the server,
+  // never by the model. Null falls through to the normal grounded turn.
+  const orderReply =
+    input.channel === "playground"
+      ? null
+      : await answerOrderStatus({
+          workspaceId: input.workspaceId,
+          conversationId: convId,
+          channel: input.channel,
+          text: latestUserMessage.content,
+          language: input.foundAgent.branding?.language ?? input.locale,
+        });
+  if (orderReply !== null) {
+    const stored = await withAiTurnGuard(aiTurn, async (tx) => {
+      const [saved] = await tx
+        .insert(message)
+        .values({
+          conversationId: convId,
+          senderType: "agent",
+          metadata: replyMetadata,
+          deliveryStatus: agentReplyDelivery,
+          content: orderReply,
+          latencyMs: Date.now() - start,
+        })
+        .returning({ id: message.id });
+      await queueChannelReply(tx, input, saved?.id);
+      return saved;
+    });
+    if (stored === null) return humanHandled();
+    const res = createStaticStreamResponse(orderReply);
+    res.headers.set("X-Conversation-Id", convId);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    return res;
   }
 
   const retrievalQuery =

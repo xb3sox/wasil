@@ -1,0 +1,87 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const remote = vi.hoisted(() => ({
+  connected: true,
+  calls: [] as { orderNumber: string; phone: string }[],
+  fail: false,
+}));
+
+vi.mock("./router", () => ({
+  isSallaConnected: async () => remote.connected,
+  getSallaAccessToken: async () => "token",
+}));
+vi.mock("./service", () => ({
+  lookupSallaOrder: async (input: { orderNumber: string; phone: string }) => {
+    remote.calls.push({ orderNumber: input.orderNumber, phone: input.phone });
+    if (remote.fail) throw new Error("salla down");
+    return input.phone.endsWith("557777777")
+      ? {
+          referenceId: input.orderNumber,
+          status: "Shipped",
+          statusSlug: "shipped",
+          createdAt: null,
+          total: 230,
+          currency: "SAR",
+        }
+      : null;
+  },
+}));
+
+const { answerOrderStatus, extractOrderQuery } = await import("./order-reply");
+
+const ask = (text: string) =>
+  answerOrderStatus({
+    workspaceId: "ws",
+    conversationId: "conv",
+    channel: "widget",
+    text,
+    language: "en",
+  });
+
+describe("extractOrderQuery", () => {
+  it.each([
+    ["where is my order 279766354", "279766354", null],
+    ["order #279766354 phone 0557777777", "279766354", "0557777777"],
+    ["وين طلبي رقم ٢٧٩٧٦٦٣٥٤ جوالي +966557777777", "279766354", "0557777777"],
+    ["رقم الطلب: 279766354", "279766354", null],
+  ])("%s", (text, order, phone) => {
+    expect(extractOrderQuery(text)).toEqual({ orderNumber: order, phone });
+  });
+
+  it("ignores messages without an order reference", () => {
+    expect(extractOrderQuery("my number is 0557777777")).toBeNull();
+    expect(extractOrderQuery("what are your opening hours?")).toBeNull();
+  });
+});
+
+describe("answerOrderStatus", () => {
+  beforeEach(() => {
+    remote.connected = true;
+    remote.fail = false;
+    remote.calls.length = 0;
+  });
+
+  it("answers from Salla when order and phone match", async () => {
+    expect(await ask("order #279766354 0557777777")).toBe(
+      "Order 279766354: Shipped. Total 230 SAR.",
+    );
+  });
+
+  it("asks for the phone before looking anything up", async () => {
+    expect(await ask("order 279766354")).toMatch(/mobile number/);
+    expect(remote.calls).toEqual([]);
+  });
+
+  it("answers a phone mismatch as not found", async () => {
+    expect(await ask("order 279766354 0551111111")).toMatch(/couldn't find/);
+  });
+
+  it("stays out of the way without Salla or on errors", async () => {
+    remote.connected = false;
+    expect(await ask("order 279766354 0557777777")).toBeNull();
+    remote.connected = true;
+    remote.fail = true;
+    expect(await ask("order 279766354 0557777777")).toBeNull();
+    expect(await ask("hello")).toBeNull();
+  });
+});
