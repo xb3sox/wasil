@@ -83,7 +83,7 @@ export function DeployChannelsCard({ agentId }: { agentId: string }) {
   });
 
   return (
-    <Card className="min-w-0">
+    <Card id="channels" className="min-w-0 scroll-mt-6">
       <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
         <h3 className="flex items-center gap-2 font-semibold">
           <Icons.MessageCircle aria-hidden className="text-primary size-4" />
