@@ -21,6 +21,12 @@ const lifecycle = {
     plan: "Pro",
     paidOn: "5 December 2026",
   },
+  [EmailTemplate.PRICE_CHANGE]: {
+    url: URL,
+    previousAmount: "SAR 89.00",
+    amount: "SAR 99.00",
+    renewsOn: "5 January 2027",
+  },
   [EmailTemplate.EXPORT_READY]: { url: URL, expiresOn: "12 December 2026" },
   [EmailTemplate.SECURITY_ALERT]: {
     url: URL,

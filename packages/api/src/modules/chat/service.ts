@@ -23,7 +23,11 @@ import { db } from "@workspace/db/server";
 import { getTranslation } from "@workspace/i18n/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
-import { generateId, HttpException } from "@workspace/shared/utils";
+import {
+  generateId,
+  HttpException,
+  resolveTimeZone,
+} from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
@@ -48,6 +52,10 @@ import {
   watchAiTurn,
   withAiTurnGuard,
 } from "../escalation/handoff";
+import {
+  answerOrderStatus,
+  ORDER_LOOKUP_METADATA_KEY,
+} from "../integrations/salla/order-reply";
 import { upsertConversationLead } from "../leads/service";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
@@ -77,7 +85,13 @@ import {
   fitPromptBudget,
   PUBLIC_PROMPT_TOKEN_BUDGET,
 } from "./prompt-budget";
-import { buildGroundedSystemPrompt, escapeXmlText } from "./prompt-builder";
+import {
+  buildGroundedSystemPrompt,
+  escapeXmlText,
+  extractPromptVariables,
+  findUnknownPromptVariables,
+  interpolatePromptVariables,
+} from "./prompt-builder";
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
@@ -237,6 +251,7 @@ async function directiveAcknowledgements(
     appointment: t("directiveAck.appointment"),
     escalate: t("handoff.teammateWillReply"),
     generic: t("directiveAck.generic"),
+    unconfirmedTime: t("directiveAck.unconfirmedTime"),
   };
 }
 
@@ -574,59 +589,22 @@ export async function enrichConversationMessages(
   }));
 }
 
-export { evaluateBusinessHours };
+export {
+  evaluateBusinessHours,
+  extractPromptVariables,
+  findUnknownPromptVariables,
+  interpolatePromptVariables,
+};
 
-const DEFAULT_TIME_ZONE = "Asia/Riyadh";
-
-/** The agent's business-hours zone when valid, else Asia/Riyadh. */
+/**
+ * The agent's business-hours zone when valid, else the workspace zone
+ * (issue #213), else Asia/Riyadh.
+ */
 export function resolveWorkspaceTimeZone(
   businessHours: AgentBusinessHours | null | undefined,
+  workspaceTimeZone?: string | null,
 ): string {
-  const zone = businessHours?.timezone?.trim();
-  if (!zone) return DEFAULT_TIME_ZONE;
-  try {
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-    }).resolvedOptions().timeZone;
-  } catch {
-    return DEFAULT_TIME_ZONE;
-  }
-}
-
-const PROMPT_VARIABLE_REGEX = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
-const BUILTIN_PROMPT_VARIABLES = new Set(["company_name"]);
-
-export function extractPromptVariables(template: string): string[] {
-  const seen = new Set<string>();
-  const matches = template.matchAll(PROMPT_VARIABLE_REGEX);
-  for (const match of matches) {
-    const key = match[1];
-    if (key) {
-      seen.add(key);
-    }
-  }
-  return [...seen];
-}
-
-export function findUnknownPromptVariables(
-  template: string,
-  variables?: Record<string, string> | null,
-): string[] {
-  const nonEmptyKeys = Object.entries(variables ?? {})
-    .filter(([, value]) => typeof value === "string" && value.trim().length > 0)
-    .map(([key]) => key);
-  const defined = new Set([...BUILTIN_PROMPT_VARIABLES, ...nonEmptyKeys]);
-  return extractPromptVariables(template).filter((key) => !defined.has(key));
-}
-
-export function interpolatePromptVariables(
-  template: string,
-  variables: Record<string, string | undefined>,
-): string {
-  return template.replaceAll(PROMPT_VARIABLE_REGEX, (full, key: string) => {
-    const value = variables[key]?.trim();
-    return typeof value === "string" && value.length > 0 ? value : full;
-  });
+  return resolveTimeZone(businessHours?.timezone, workspaceTimeZone);
 }
 
 export async function recordUnresolvedInquiry(input: {
@@ -865,7 +843,7 @@ export async function executeGroundedChatTurn(input: {
   visitorId: string;
   visitorToken?: string;
   requireVisitorToken?: boolean;
-  channel: "playground" | "widget" | "hosted" | "api" | "whatsapp";
+  channel: "playground" | "widget" | "hosted" | "api" | "whatsapp" | "email";
   conversationId?: string;
   /**
    * Channel webhooks (WhatsApp) store the visitor message themselves, with
@@ -896,8 +874,12 @@ export async function executeGroundedChatTurn(input: {
     : [];
 
   const recorded = input.recordedVisitorMessage;
-  // Replies on provider channels are queued for the channel sender.
-  const agentReplyDelivery = input.channel === "whatsapp" ? "pending" : "sent";
+  // Replies on provider channels are queued for the channel sender (email
+  // replies wait as drafts or are sent by the email channel, see #108).
+  const agentReplyDelivery =
+    input.channel === "whatsapp" || input.channel === "email"
+      ? "pending"
+      : "sent";
 
   if ((uniqueAttachmentIds.length > 0 || recorded) && !input.conversationId) {
     throw new HttpException(HttpStatusCode.NOT_FOUND, {
@@ -1053,7 +1035,7 @@ export async function executeGroundedChatTurn(input: {
 
   const refusalPhrase = activeVersion?.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE;
   const [orgRow] = await db
-    .select({ name: organization.name })
+    .select({ name: organization.name, timeZone: organization.timeZone })
     .from(organization)
     .where(eq(organization.id, input.workspaceId))
     .limit(1);
@@ -1075,7 +1057,10 @@ export async function executeGroundedChatTurn(input: {
     mergedVariables,
   );
 
-  const timeZone = resolveWorkspaceTimeZone(input.foundAgent.businessHours);
+  const timeZone = resolveWorkspaceTimeZone(
+    input.foundAgent.businessHours,
+    orgRow?.timeZone,
+  );
   const now = input.currentTime ?? new Date();
   const buildSystem = (chunks: VectorSearchResult[]) =>
     buildGroundedSystemPrompt({
@@ -1083,6 +1068,7 @@ export async function executeGroundedChatTurn(input: {
       refusalPhrase,
       chunks,
       directives: { timeZone, now },
+      replyStyle: activeVersion?.replyStyle,
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything
@@ -1374,6 +1360,43 @@ export async function executeGroundedChatTurn(input: {
   // Taken over since ingest: skip query rewrite, retrieval and the model.
   if (!(await isAiTurnCurrent(aiTurn))) {
     return humanHandled();
+  }
+
+  // Order status from the connected store (#99): answered by the server,
+  // never by the model. Null falls through to the normal grounded turn.
+  const orderReply =
+    input.channel === "playground"
+      ? null
+      : await answerOrderStatus({
+          workspaceId: input.workspaceId,
+          conversationId: convId,
+          channel: input.channel,
+          text: latestUserMessage.content,
+          language: input.foundAgent.branding?.language ?? input.locale,
+        });
+  if (orderReply !== null) {
+    const stored = await withAiTurnGuard(aiTurn, async (tx) => {
+      const [saved] = await tx
+        .insert(message)
+        .values({
+          conversationId: convId,
+          senderType: "agent",
+          metadata: orderReply.lookedUp
+            ? { ...replyMetadata, [ORDER_LOOKUP_METADATA_KEY]: true }
+            : replyMetadata,
+          deliveryStatus: agentReplyDelivery,
+          content: orderReply.text,
+          latencyMs: Date.now() - start,
+        })
+        .returning({ id: message.id });
+      await queueChannelReply(tx, input, saved?.id);
+      return saved;
+    });
+    if (stored === null) return humanHandled();
+    const res = createStaticStreamResponse(orderReply.text);
+    res.headers.set("X-Conversation-Id", convId);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    return res;
   }
 
   const retrievalQuery =
@@ -1669,6 +1692,7 @@ export async function executeGroundedChatTurn(input: {
         completionTokens,
         durationMs,
         ttftMs,
+        modelTtftMs,
       }) => {
         stopWatching();
         // Spend and reply are independent: the tokens were consumed even if
@@ -1795,6 +1819,9 @@ export async function executeGroundedChatTurn(input: {
             // false: no price known, the cost event carries tokens at cost 0.
             pricedModel: isPricedModel(modelName),
             ttftMs,
+            // The model's own first token: the gap is the release check's
+            // cost (held turn or time-promise gate, issue #208).
+            modelTtftMs,
           },
           durationMs,
         });

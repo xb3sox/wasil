@@ -18,6 +18,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import {
+  assertOrganizationTwoFactor,
   enforceAuth,
   enforceVerifiedUser,
   enforceOrganizationPermission,
@@ -26,6 +27,7 @@ import {
 import { extractRequestAuditMeta } from "../audit/service";
 import { recordBillingAudit } from "./audit";
 import {
+  getOpenRenewal,
   getWorkspaceQuotaUsage,
   resolveBillingStatus,
   resolveWorkspaceEntitlements,
@@ -59,6 +61,12 @@ const enforceAccessToReference = (permissions: Permissions["billing"]) =>
       return next();
     }
 
+    // Issue #151: workspace billing is org-scoped too.
+    await assertOrganizationTwoFactor({
+      organizationId: referenceId,
+      userId: user.id,
+    });
+
     return enforceOrganizationPermission({
       organizationId: referenceId,
       permissions: {
@@ -87,12 +95,13 @@ export const billingRouter = new Hono()
     enforceAccessToReference(["read"]),
     async (c) => {
       const workspaceId = c.req.valid("query").referenceId ?? c.var.user.id;
-      const [{ plan, limits, customers }, usage] = await Promise.all([
+      const [{ plan, limits, customers }, usage, renewal] = await Promise.all([
         resolveWorkspaceEntitlements(workspaceId),
         getWorkspaceQuotaUsage(workspaceId),
+        getOpenRenewal(workspaceId),
       ]);
       const billing = await resolveBillingStatus(customers, plan);
-      return c.json({ plan, limits, usage, billing });
+      return c.json({ plan, limits, usage, billing, renewal });
     },
   )
   // Tax invoices: owner/admin only (billing `create`, which members lack),

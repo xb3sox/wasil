@@ -2,9 +2,10 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import * as z from "zod";
 
-import { and, desc, eq, sql } from "@workspace/db";
+import { and, desc, eq, lt, ne, or, sql } from "@workspace/db";
 import {
   agent,
+  agentWidgetEmbed,
   allowedDomain,
   conversation,
   lead,
@@ -23,7 +24,9 @@ import {
   enforceWorkspaceSessionAndQuotaRateLimits,
   mergeRateLimitHeaders,
 } from "../abuse/service";
+import { publicBranding, resolveAllowHidePoweredBy } from "../agents/branding";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
+import { resolveWorkspaceEntitlements } from "../billing/entitlements";
 import {
   parseIncomingAttachmentPayload,
   uploadConversationAttachment,
@@ -40,6 +43,7 @@ import {
   submitMessageFeedback,
   verifyVisitorToken,
 } from "../chat/service";
+import { matchesAllowedDomain } from "./allowed-origin";
 import {
   checkPreChatSubmission,
   preChatSubmissionSchema,
@@ -129,38 +133,17 @@ function getAppOrigin(): string | null {
   }
 }
 
-function matchesAllowedDomain(
-  pattern: string,
-  host: string,
-  hostnameWithoutPort: string | null,
-): boolean {
-  const normalized = pattern.trim().toLowerCase();
-  if (!normalized) return false;
-
-  if (normalized.startsWith("*.")) {
-    const suffix = normalized.slice(2);
-    if (!suffix) return false;
-    return (
-      host === suffix ||
-      host.endsWith(`.${suffix}`) ||
-      (hostnameWithoutPort !== null &&
-        (hostnameWithoutPort === suffix ||
-          hostnameWithoutPort.endsWith(`.${suffix}`)))
-    );
-  }
-
-  return (
-    normalized === host ||
-    (hostnameWithoutPort !== null && normalized === hostnameWithoutPort)
-  );
-}
-
+/**
+ * Throws 403 unless the caller's origin may load this agent's widget.
+ * Resolves to the external embedding origin, or null for the app's own
+ * origin (hosted page / preview), which is not an embed.
+ */
 export async function assertWidgetOriginAllowed(
   agentId: string,
   method: string,
   originHeader?: string,
   refererHeader?: string,
-): Promise<void> {
+): Promise<string | null> {
   const candidate =
     method.toUpperCase() === "POST"
       ? originHeader
@@ -192,7 +175,7 @@ export async function assertWidgetOriginAllowed(
 
   const appOrigin = getAppOrigin();
   if (appOrigin && parsedUrl.origin.toLowerCase() === appOrigin) {
-    return;
+    return null;
   }
 
   const domains = await db
@@ -221,6 +204,31 @@ export async function assertWidgetOriginAllowed(
       message: "Origin is not in the agent domain allowlist",
     });
   }
+
+  return parsedUrl.origin.toLowerCase();
+}
+
+const EMBED_TOUCH_INTERVAL_MS = 60_000;
+
+/**
+ * Upserts where the widget was last embedded (issue #171). Same-origin
+ * reloads within a minute skip the write, so page views do not each hit
+ * the row.
+ */
+async function recordWidgetEmbed(agentId: string, origin: string) {
+  const now = new Date();
+  const staleBefore = new Date(now.getTime() - EMBED_TOUCH_INTERVAL_MS);
+  await db
+    .insert(agentWidgetEmbed)
+    .values({ agentId, origin, lastSeenAt: now })
+    .onConflictDoUpdate({
+      target: agentWidgetEmbed.agentId,
+      set: { origin, lastSeenAt: now },
+      setWhere: or(
+        ne(agentWidgetEmbed.origin, origin),
+        lt(agentWidgetEmbed.lastSeenAt, staleBefore),
+      ),
+    });
 }
 
 async function getActiveAgentOrThrow(agentId: string) {
@@ -359,7 +367,12 @@ async function guardAuthenticatedWidgetAction(input: {
   };
 }
 
-function serializePublicAgent(found: typeof agent.$inferSelect) {
+async function serializePublicAgent(found: typeof agent.$inferSelect) {
+  const allowHidePoweredBy = await resolveAllowHidePoweredBy(
+    async () =>
+      (await resolveWorkspaceEntitlements(found.workspaceId)).limits
+        .allowHidePoweredBy,
+  );
   return {
     id: found.id,
     name: found.name,
@@ -367,11 +380,9 @@ function serializePublicAgent(found: typeof agent.$inferSelect) {
     description: found.description,
     visionEnabled: found.visionEnabled,
     // No primaryColor fallback: clients use their own default (the widget's
-    // is the Wasil indigo token).
-    branding: found.branding ?? {
-      position: "bottom-right" as const,
-      showPoweredBy: true,
-    },
+    // is the Wasil indigo token). The badge follows the plan, not just the
+    // saved value.
+    branding: publicBranding(found.branding, allowHidePoweredBy),
     suggestedPrompts: found.suggestedPrompts ?? [],
     // Only the enabled fields (null when the form is off).
     preChatForm: publicPreChatForm(found.preChatForm),
@@ -458,7 +469,7 @@ export const widgetRouter = new Hono()
       });
     }
 
-    return c.json({ agent: serializePublicAgent(found) });
+    return c.json({ agent: await serializePublicAgent(found) });
   })
   .get("/by-workspace/:workspaceSlug/:agentSlug", async (c) => {
     const workspaceSlug = c.req.param("workspaceSlug") ?? "";
@@ -484,20 +495,21 @@ export const widgetRouter = new Hono()
       });
     }
 
-    return c.json({ agent: serializePublicAgent(match.found) });
+    return c.json({ agent: await serializePublicAgent(match.found) });
   })
   .get("/:agentId/config", async (c) => {
     const agentId = c.req.param("agentId") ?? "";
     const found = await getActiveAgentOrThrow(agentId);
 
-    await assertWidgetOriginAllowed(
+    const embedOrigin = await assertWidgetOriginAllowed(
       found.id,
       c.req.method,
       c.req.header("origin"),
       c.req.header("referer"),
     );
+    if (embedOrigin) await recordWidgetEmbed(found.id, embedOrigin);
 
-    return c.json({ agent: serializePublicAgent(found) });
+    return c.json({ agent: await serializePublicAgent(found) });
   })
   .get("/:agentId/conversations/:conversationId/messages", async (c) => {
     const agentId = c.req.param("agentId") ?? "";

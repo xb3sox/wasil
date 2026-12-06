@@ -121,6 +121,11 @@
   "analytics": {
     "heading": "Analytics",
     "description": "How customers reach your assistant and how it copes, from your workspace's real data.",
+    "filter": {
+      "agent": "Agent",
+      "allAgents": "All agents"
+    },
+    "export": "Export CSV",
     "metrics": {
       "title": "Key numbers",
       "csat": "Customer satisfaction",
@@ -262,6 +267,33 @@
     "inquiryResolveError": "Failed to add answer to knowledge.",
     "analyticsError": "Failed to load operational analytics.",
     "inquiriesError": "Failed to load unresolved inquiries.",
+    "appearance": {
+      "title": "Widget appearance",
+      "description": "Match the chat to your brand. Changes show on your site the next time a visitor loads the page.",
+      "loadError": "Unable to load the widget appearance.",
+      "colorLabel": "Brand color",
+      "colorPicker": "Pick a brand color",
+      "colorError": "Enter a color as # and six hex digits, for example #395097.",
+      "positionLabel": "Corner",
+      "positions": {
+        "bottom-right": "Bottom right",
+        "bottom-left": "Bottom left"
+      },
+      "positionHint": "For English pages. On Arabic pages the widget mirrors to the other corner.",
+      "logoLabel": "Logo URL",
+      "logoHint": "Optional. A square image link starting with https://, shown in the chat header. Leave empty for no logo.",
+      "logoError": "Enter a link that starts with http:// or https://.",
+      "badgeLabel": "Show “Powered by Wasil”",
+      "badgeHint": "Shown at the bottom of the chat.",
+      "badgeLocked": "Your plan always shows this badge. Upgrade to Premium to hide it.",
+      "save": "Save appearance",
+      "saving": "Saving...",
+      "saved": "Appearance saved",
+      "saveError": "Unable to save the appearance. Please try again.",
+      "readOnly": "Only members who can edit agents can change the appearance.",
+      "previewTitle": "Your agent",
+      "previewCaption": "Preview on an English page."
+    },
     "preChat": {
       "title": "Pre-chat form",
       "description": "Ask visitors for their details before the first message, in the widget and the hosted chat page. Off by default.",
@@ -309,6 +341,8 @@
       "unpublishedBody": "The widget and the hosted chat only serve published agents. Use Publish Release above, then come back here.",
       "loadError": "Unable to load the deploy settings.",
       "statusTitle": "Widget activity",
+      "statusLive": "Live on {{domain}} · {{time}}",
+      "statusLiveHint": "The widget last loaded on this site. Installed it on another site? Open that page, then check again.",
       "statusDetected": "Last widget conversation {{time}}",
       "statusDetectedHint": "A visitor last chatted through the widget. This does not confirm the code is still installed.",
       "statusNotDetected": "Not detected yet",
@@ -347,6 +381,8 @@
       "guidesTitle": "Platform guides",
       "guidesDescription": "Where to paste the embed code on common website builders.",
       "genericNote": "Generic custom-code steps. Native apps are coming later.",
+      "guideSnippetLabel": "Embed code for {{platform}}",
+      "copyGuideSnippet": "Copy embed code for {{platform}}",
       "guides": {
         "html": {
           "name": "HTML",
@@ -518,6 +554,13 @@
         "instructionsLabel": "Instructions",
         "instructionsHint": "How the agent should behave. It always answers from its knowledge only.",
         "languageHint": "Switching language also switches the instructions, suggested questions and refusal message, unless you have edited them.",
+        "replyStyle": {
+          "label": "Arabic reply style",
+          "hint": "How the agent writes when it answers in Arabic.",
+          "mirror": "Match the customer",
+          "saudi": "Saudi dialect",
+          "msa": "Modern Standard Arabic"
+        },
         "saved": "Agent updated",
         "saving": "Saving...",
         "save": "Save changes"
@@ -742,7 +785,8 @@
       "ignored": "Question ignored.",
       "ignoreError": "The question was not ignored. Try again.",
       "open": "Review unanswered questions"
-    }
+    },
+    "scrollToLatest": "Jump to the latest message"
   },
   "inbox": {
     "title": "Inbox",
@@ -878,6 +922,20 @@
         "stale": "Not sent: it was queued too long ago.",
         "generic": "WhatsApp could not deliver this message."
       }
+    },
+    "emailDraft": {
+      "state": {
+        "draft": "Email draft · not sent",
+        "sending": "Sending email…",
+        "sent": "Emailed to {{to}}"
+      },
+      "approve": "Approve & send",
+      "edit": "Edit & send",
+      "editLabel": "Edit the email reply",
+      "send": "Send",
+      "cancel": "Cancel",
+      "sent": "Email sent",
+      "lastError": "The last send failed. Try again."
     },
     "template": {
       "windowClosed": "The 24-hour reply window has closed. Send an approved template to reach the customer; free-form replies open again once they reply.",
@@ -1270,7 +1328,7 @@
   },
   "channels": {
     "title": "Channels",
-    "description": "Where customers reach your agents: your website chat and WhatsApp.",
+    "description": "Where customers reach your agents: your website chat, WhatsApp and email.",
     "cancel": "Cancel",
     "retry": "Try again",
     "honesty": {
@@ -1312,6 +1370,47 @@
       "added": "added {{time}}",
       "manage": "Manage",
       "manageFor": "Manage {{name}}"
+    },
+    "email": {
+      "title": "Email",
+      "description": "Connect a support address so your agent answers customer emails in the inbox.",
+      "restrictedBody": "Only owners and admins can see and manage email inboxes. Ask an admin to set one up.",
+      "loadError": "Unable to load email inboxes.",
+      "listLabel": "Email inboxes",
+      "empty": "No email inbox yet.",
+      "formTitle": "Add an email inbox",
+      "fields": {
+        "address": "Support email address",
+        "replyMode": "AI replies"
+      },
+      "modes": {
+        "draft": "Draft for approval",
+        "auto": "Send automatically"
+      },
+      "modeHints": {
+        "draft": "The agent writes a draft in the inbox thread. Nothing is emailed until someone approves it.",
+        "auto": "The agent's reply is emailed to the customer right away."
+      },
+      "errors": {
+        "agentId": {
+          "required": "Choose the agent that answers."
+        },
+        "address": {
+          "required": "Enter the support email address.",
+          "invalid": "Enter a valid email address."
+        }
+      },
+      "create": "Create inbox",
+      "created": "Email inbox created",
+      "doneTitle": "Forward inbound email to this URL",
+      "doneBody": "Point your email provider's inbound parse webhook (for example SendGrid Inbound Parse) at this URL. Emails it receives appear in the inbox.",
+      "inboundUrl": "Inbound webhook URL",
+      "copyInboundUrl": "Copy inbound webhook URL",
+      "onceTitle": "Shown only once",
+      "onceBody": "The URL contains a secret token. Copy it now: it cannot be shown again. To get a new one, create the inbox again.",
+      "finish": "Done",
+      "modeFor": "AI replies for {{address}}",
+      "modeSaved": "Reply mode updated"
     },
     "fields": {
       "agent": "Agent that answers",
@@ -1478,11 +1577,63 @@
       "forbidden": "Only owners and admins can manage channels.",
       "phoneTaken": "This WhatsApp phone number is already connected.",
       "tokenTaken": "Choose a different verify token.",
+      "addressTaken": "This support address is already connected.",
+      "invalidAddress": "Enter a valid support email address.",
       "notFound": "That agent or connection no longer exists.",
       "conflict": "That conflicts with an existing connection.",
       "invalid": "Some values are not valid. Check the fields and try again.",
       "rateLimited": "Too many attempts. Wait a minute and try again.",
       "generic": "Something went wrong. Please try again."
+    }
+  },
+  "integrations": {
+    "title": "Integrations",
+    "description": "API keys for the public API and webhooks that send events to your systems.",
+    "ownerOnly": "Only the workspace owner can create or remove API keys and webhooks.",
+    "shownOnce": "Copy it now. For your security it is shown only this once.",
+    "copy": "Copy secret",
+    "loadError": "Unable to load. Check your connection and try again.",
+    "error": "That did not work. Please try again.",
+    "keys": {
+      "title": "API keys",
+      "description": "Call your agents from your own servers with POST /api/v1/messages. Keys belong to this workspace only.",
+      "docs": "API reference",
+      "name": "Key name",
+      "namePlaceholder": "For example: Production server",
+      "create": "Create key",
+      "createdTitle": "Your new API key",
+      "empty": "No API keys yet.",
+      "lastUsed": "Last used {{time}}",
+      "neverUsed": "Never used",
+      "revoke": "Revoke",
+      "revokeTitle": "Revoke “{{name}}”?",
+      "revokeBody": "Requests using this key will be refused straight away. This cannot be undone.",
+      "revoked": "Key revoked",
+      "revokedBadge": "Revoked"
+    },
+    "webhooks": {
+      "title": "Webhooks",
+      "description": "We send a signed POST request to your HTTPS address when a new reply is created. Failed deliveries are retried with increasing delays.",
+      "url": "Endpoint URL (HTTPS)",
+      "add": "Add endpoint",
+      "invalidUrl": "Use a public HTTPS address.",
+      "createdTitle": "Your signing secret",
+      "empty": "No webhook endpoints yet.",
+      "disabled": "Disabled",
+      "test": "Send test",
+      "testQueued": "Test event queued. It appears in the delivery log shortly.",
+      "log": "Delivery log",
+      "logEmpty": "No deliveries yet.",
+      "attempts_one": "{{count}} attempt",
+      "attempts_other": "{{count}} attempts",
+      "delete": "Delete",
+      "deleteTitle": "Delete this endpoint?",
+      "deleteBody": "We stop sending events to it and remove its delivery log.",
+      "status": {
+        "pending": "Pending",
+        "delivered": "Delivered",
+        "dead": "Failed"
+      }
     }
   }
 }

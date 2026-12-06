@@ -37,6 +37,11 @@
       "agents": "الوكلاء",
       "storage": "مساحة التخزين",
       "value": "{{used}} من {{limit}}"
+    },
+    "renewal": {
+      "title": "فاتورة التجديد",
+      "description": "صدرت فاتورة فترتك المدفوعة التالية. ادفع {{amount}} {{currency}} للإبقاء على خطتك بعد {{date}}.",
+      "pay": "دفع التجديد"
     }
   },
   "additionalUsage": "{{unit}} إضافية",

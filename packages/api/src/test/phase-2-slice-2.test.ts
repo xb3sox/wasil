@@ -20,6 +20,7 @@ import {
   interpolatePromptVariables,
 } from "../modules/chat/service";
 import { retrieveWorkspaceChunks } from "../modules/retrieval/retrieval-service";
+import { drainIngestionJobs } from "./knowledge-worker";
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -294,17 +295,19 @@ describe("Phase 2 Slice 2: Onboarding, Resync, Business Hours, Triage, Leads, Fe
         }),
       },
     );
-    expect(updatedRes.status).toBe(200);
+    // Changed text is queued (202); the worker re-indexes it.
+    expect(updatedRes.status).toBe(202);
     const updatedBody = z
       .object({
         unchanged: z.boolean().optional(),
-        status: z.string(),
-        totalChunks: z.number(),
+        status: z.literal("queued"),
+        jobId: z.string(),
       })
       .parse(await updatedRes.json());
     expect(updatedBody.unchanged).toBe(false);
-    expect(updatedBody.status).toBe("ready");
-    expect(updatedBody.totalChunks).toBeGreaterThanOrEqual(1);
+    const [reindexed] = await drainIngestionJobs(orgId);
+    expect(reindexed?.status).toBe("ready");
+    expect(reindexed?.totalChunks).toBeGreaterThanOrEqual(1);
 
     const updatedSourceChunks = await db
       .select({ content: documentChunk.content })
@@ -341,10 +344,13 @@ describe("Phase 2 Slice 2: Onboarding, Resync, Business Hours, Triage, Leads, Fe
         }),
       },
     );
-    expect(purgeableRes.status).toBe(201);
+    expect(purgeableRes.status).toBe(202);
     const purgeableBody = z
       .object({ sourceId: z.string(), status: z.string() })
       .parse(await purgeableRes.json());
+    expect(await drainIngestionJobs(orgId)).toMatchObject([
+      { sourceId: purgeableBody.sourceId, status: "ready" },
+    ]);
 
     const purgeRes = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/sources/${purgeableBody.sourceId}/resync`,
