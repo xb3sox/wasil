@@ -842,7 +842,7 @@ export async function executeGroundedChatTurn(input: {
   visitorId: string;
   visitorToken?: string;
   requireVisitorToken?: boolean;
-  channel: "playground" | "widget" | "hosted" | "api" | "whatsapp";
+  channel: "playground" | "widget" | "hosted" | "api" | "whatsapp" | "email";
   conversationId?: string;
   /**
    * Channel webhooks (WhatsApp) store the visitor message themselves, with
@@ -873,8 +873,12 @@ export async function executeGroundedChatTurn(input: {
     : [];
 
   const recorded = input.recordedVisitorMessage;
-  // Replies on provider channels are queued for the channel sender.
-  const agentReplyDelivery = input.channel === "whatsapp" ? "pending" : "sent";
+  // Replies on provider channels are queued for the channel sender (email
+  // replies wait as drafts or are sent by the email channel, see #108).
+  const agentReplyDelivery =
+    input.channel === "whatsapp" || input.channel === "email"
+      ? "pending"
+      : "sent";
 
   if ((uniqueAttachmentIds.length > 0 || recorded) && !input.conversationId) {
     throw new HttpException(HttpStatusCode.NOT_FOUND, {
