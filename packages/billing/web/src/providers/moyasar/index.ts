@@ -17,7 +17,11 @@ export {
 export { reconcileMoyasarPayments, RECONCILE_DEFAULTS } from "./reconcile";
 export type { ReconcileOptions, ReconcileResult } from "./reconcile";
 export { renewMoyasarSubscriptions, RENEWAL_DEFAULTS } from "./renewal";
-export type { RenewalOptions, RenewalResult } from "./renewal";
+export type {
+  RenewalOptions,
+  RenewalPriceChange,
+  RenewalResult,
+} from "./renewal";
 
 // Typed by the shared contract so callers type-check whichever provider is
 // selected (a bare `() => ...` stub would narrow the parameters away).
