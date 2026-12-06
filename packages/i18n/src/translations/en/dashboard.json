@@ -164,8 +164,6 @@
     "emptyDescription": "Create your first agent from your website address.",
     "hostedChatChannel": "Hosted chat",
     "noChannelData": "No channel data yet",
-    "lastUpdated": "Last updated",
-    "lastWidgetActivity": "Last widget conversation",
     "activityUnavailable": "Activity unavailable",
     "knowledgeReadiness": "Knowledge sources ready",
     "overviewKnowledgePending": "No sources are ready yet.",
@@ -719,6 +717,12 @@
         "spendCap": "Your workspace reached its monthly AI spend limit.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
       }
+    },
+    "stats": {
+      "period": "Last 30 days",
+      "conversations": "Conversations",
+      "answerRate": "Answered",
+      "lastActivity": "Last conversation"
     },
     "unanswered": {
       "title": "Unanswered questions",
