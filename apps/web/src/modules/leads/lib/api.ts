@@ -43,6 +43,21 @@ const queries = {
       getNextPageParam: (last) => last.nextCursor ?? undefined,
       refetchInterval: 30_000,
     }),
+  /**
+   * The lead captured in one conversation, or null. Keyed under "list" so a
+   * lead update refreshes it with the lists.
+   */
+  forConversation: (organizationId: string, conversationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "list", "conversation", conversationId],
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].leads.$get({
+            param: { id: organizationId },
+            query: { conversationId, limit: "1" },
+          }),
+        ).then((res) => res.leads[0] ?? null),
+    }),
   detail: (organizationId: string, leadId: string) =>
     queryOptions({
       queryKey: [KEY, organizationId, "detail", leadId],
