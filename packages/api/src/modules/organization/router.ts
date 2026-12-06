@@ -25,6 +25,7 @@ import {
   enforceVerifiedUser,
   enforceMembership,
   enforceOrganizationPermission,
+  enforceOrganizationTwoFactor,
   validate,
 } from "../../middleware";
 import { getInvitationsInputSchema, getMembersInputSchema } from "../../schema";
@@ -49,6 +50,11 @@ import {
   updateWorkspaceTimeZone,
   updateWorkspaceTimeZoneSchema,
 } from "./queries/time-zone";
+import {
+  getTwoFactorPolicy,
+  updateTwoFactorPolicy,
+  updateTwoFactorPolicySchema,
+} from "./queries/two-factor-policy";
 
 export const organizationRouter = new Hono()
   .use(enforceAuth)
@@ -84,6 +90,40 @@ export const organizationRouter = new Hono()
 
     return c.json({ organization });
   })
+  .get(
+    "/:id/two-factor-policy",
+    (c, next) =>
+      enforceMembership({ organizationId: c.req.param("id") })(c, next),
+    async (c) =>
+      c.json({
+        requireTwoFactor: await getTwoFactorPolicy(c.req.param("id")),
+      }),
+  )
+  // Issue #151: every route registered below is blocked for owners/admins
+  // without 2FA when the workspace requires it. The routes above stay open so
+  // the dashboard can load and explain how to comply.
+  .use("/:id/*", enforceOrganizationTwoFactor)
+  .put(
+    "/:id/two-factor-policy",
+    enforceVerifiedUser,
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: {
+          organization: ["update"],
+        },
+      })(c, next),
+    validate("json", updateTwoFactorPolicySchema),
+    async (c) =>
+      c.json({
+        requireTwoFactor: await updateTwoFactorPolicy({
+          workspaceId: c.req.param("id"),
+          actorId: c.var.user.id,
+          requireTwoFactor: c.req.valid("json").requireTwoFactor,
+          ...extractRequestAuditMeta(c),
+        }),
+      }),
+  )
   .post(
     "/:id/logo",
     enforceVerifiedUser,

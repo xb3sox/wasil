@@ -25,6 +25,7 @@ import { logger } from "@workspace/shared/logger";
 
 import { env } from "./env";
 import { hooks } from "./hooks";
+import { twoFactorPolicyBeforeHook } from "./hooks/organization/two-factor";
 import { authRateLimit, CLIENT_IP_HEADER } from "./lib/rate-limit";
 import { syncSubscriptionSeats } from "./lib/server";
 import { getUrl, isVerifiedUser, trustedOrigins } from "./lib/utils";
@@ -130,6 +131,7 @@ export const auth = betterAuth({
     user: hooks.user,
   },
   hooks: {
+    before: twoFactorPolicyBeforeHook,
     after: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== "/organization/leave") {
         return;
