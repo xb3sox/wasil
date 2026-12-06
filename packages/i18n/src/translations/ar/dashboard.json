@@ -209,6 +209,7 @@
     "hostedTeamMember": "أحد أعضاء الفريق",
     "hostedEmailLabel": "بريدك الإلكتروني",
     "hostedEmailPlaceholder": "البريد الإلكتروني (اختياري)",
+    "hostedCitationPage": "ص. {{page}}",
     "hostedCsatAsk": "تم حل محادثتك. هل كانت خدمتنا مفيدة؟",
     "hostedCsatUp": "نعم، مفيدة",
     "hostedCsatDown": "لم تكن مفيدة",

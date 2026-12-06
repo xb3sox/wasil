@@ -209,6 +209,7 @@
     "hostedTeamMember": "Team member",
     "hostedEmailLabel": "Your email",
     "hostedEmailPlaceholder": "Email (optional)",
+    "hostedCitationPage": "p. {{page}}",
     "hostedCsatAsk": "Your conversation was resolved. Did we help?",
     "hostedCsatUp": "Yes, helpful",
     "hostedCsatDown": "Not helpful",
