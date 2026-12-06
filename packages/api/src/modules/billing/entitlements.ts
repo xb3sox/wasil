@@ -208,3 +208,14 @@ export async function assertWorkspaceStorageQuota(
     });
   }
 }
+
+/** Hiding the widget's "Powered by" badge needs premium or higher. */
+export async function assertWorkspaceCanHidePoweredBy(workspaceId: string) {
+  const { plan, limits } = await resolveWorkspaceEntitlements(workspaceId);
+  if (!limits.allowHidePoweredBy) {
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "billing.powered_by_required",
+      message: `Your ${plan} plan must show the "Powered by" badge. Please upgrade to hide it.`,
+    });
+  }
+}

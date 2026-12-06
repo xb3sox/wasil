@@ -35,6 +35,24 @@ describe("matchesConfirmation", () => {
     expect(matchesConfirmation("عيادة آفاق", "عيادة آفاق")).toBe(true);
   });
 
+  it("matches a phone number typed in Arabic-Indic digits", () => {
+    expect(matchesConfirmation("٩٦٦٥٠١٢٣٤٥٦٧", "+966 50 123 4567")).toBe(true);
+  });
+
+  it("matches a phone number typed in Persian digits", () => {
+    expect(matchesConfirmation("۹۶۶۵۰۱۲۳۴۵۶۷", "+966 50 123 4567")).toBe(true);
+  });
+
+  it("ignores phone punctuation either way", () => {
+    expect(matchesConfirmation("15551234567", "+1 555-123-4567")).toBe(true);
+    expect(matchesConfirmation("+1 (555) 123-4567", "15551234567")).toBe(true);
+  });
+
+  it("rejects a different or partial phone number", () => {
+    expect(matchesConfirmation("96650123456", "+966 50 123 4567")).toBe(false);
+    expect(matchesConfirmation("", "+966 50 123 4567")).toBe(false);
+  });
+
   it("never matches an empty phrase", () => {
     expect(matchesConfirmation("", "")).toBe(false);
     expect(matchesConfirmation("   ", " ")).toBe(false);

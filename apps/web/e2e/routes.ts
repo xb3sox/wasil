@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -39,12 +39,23 @@ const cmsCollectionsDir = path.resolve(
   "../../../packages/cms/src/collections",
 );
 
-/** Entry slugs of a CMS collection (one folder each), so new pages join the matrix. */
+/** A draft entry is not built in production, so it has no page to check. */
+const isDraft = (entryDir: string) =>
+  readdirSync(entryDir)
+    .filter((file) => file.endsWith(".mdx"))
+    .every((file) =>
+      /^status:\s*draft\s*$/m.test(
+        readFileSync(path.join(entryDir, file), "utf8"),
+      ),
+    );
+
+/** Published entry slugs of a CMS collection (one folder each), so new pages join the matrix. */
 const cmsSlugs = (collection: "blog" | "docs" | "legal"): string[] => {
   const dir = path.join(cmsCollectionsDir, collection, "content");
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
+    .filter((entry) => !isDraft(path.join(dir, entry.name)))
     .map((entry) => entry.name)
     .sort();
 };
@@ -118,9 +129,14 @@ export const dashboardRoutes = ({
   { name: "agent-new", path: routes.agents.new },
   { name: "agent", path: routes.agents.detail(agentId) },
   { name: "agent-knowledge", path: routes.agents.knowledge(agentId) },
-  { name: "agent-playground", path: routes.agents.playground(agentId) },
+  {
+    name: "agent-unanswered",
+    path: routes.agents.unanswered(agentId),
+  },
+  { name: "agent-behaviour", path: routes.agents.behaviour(agentId) },
   { name: "agent-deploy", path: routes.agents.deploy(agentId) },
-  { name: "agent-channels", path: routes.agents.channels(agentId) },
+  { name: "agent-releases", path: routes.agents.releases(agentId) },
+  { name: "agent-settings", path: routes.agents.settings(agentId) },
   { name: "leads", path: routes.leads },
   { name: "appointments", path: routes.appointments },
   { name: "settings", path: routes.settings.index },

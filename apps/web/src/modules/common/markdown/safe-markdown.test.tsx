@@ -140,6 +140,17 @@ describe.each([
     expect(ar?.closest("[dir]")?.getAttribute("dir")).toBe("rtl");
     expect(ar?.querySelector("a")?.getAttribute("dir")).toBe("auto");
   });
+
+  it("isolates phones, emails and order IDs but leaves code alone", () => {
+    const { host } = render(
+      "اتصل على +966 50 123 4567 بخصوص الطلب ORD-1042\n\n`ORD-1042`\n\n```\n+966 50 123 4567\n```",
+    );
+    const isolated = [...host.querySelectorAll("bdi")].map(
+      (bdi) => bdi.textContent,
+    );
+    expect(isolated).toEqual(["+966 50 123 4567", "ORD-1042"]);
+    expect(host.querySelector("code bdi, pre bdi")).toBeNull();
+  });
 });
 
 describe("SafeMarkdown saved messages", () => {

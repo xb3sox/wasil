@@ -48,6 +48,7 @@ import {
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
   assertWorkspaceAgentQuota,
+  assertWorkspaceCanHidePoweredBy,
   assertWorkspaceStorageQuota,
   resolveWorkspaceEntitlements,
 } from "../billing/entitlements";
@@ -69,6 +70,7 @@ import { getLastWidgetConversationAt } from "../overview/service";
 import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
 import { toolsRouter } from "../tools/router";
 import { agentPreChatFormSchema } from "../widget/pre-chat";
+import { mergeBranding } from "./branding";
 import {
   agentLanguageSchema,
   detectAgentLanguage,
@@ -121,12 +123,14 @@ const agentBrandingSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/, "Must be a 6-digit hex color")
     .optional(),
+  // null removes the logo.
   avatarUrl: z
     .string()
     .url()
     .refine((val) => /^https?:\/\//i.test(val), {
       message: "Avatar URL must use http or https",
     })
+    .nullable()
     .optional(),
   position: z.enum(["bottom-right", "bottom-left"]).optional(),
   showPoweredBy: z.boolean().optional(),
@@ -669,6 +673,9 @@ export const agentsRouter = new Hono()
       const input = c.req.valid("json");
 
       const found = await assertAgentInWorkspace(workspaceId, agentId);
+      if (input.branding?.showPoweredBy === false) {
+        await assertWorkspaceCanHidePoweredBy(workspaceId);
+      }
       const languageCatalog = input.language
         ? await loadAgentLanguageCatalog(LEGACY_DEFAULTS)
         : null;
@@ -754,11 +761,7 @@ export const agentsRouter = new Hono()
                 : base.description,
             branding:
               body.branding !== undefined || input.language
-                ? {
-                    ...base.branding,
-                    ...body.branding,
-                    ...(input.language ? { language: input.language } : {}),
-                  }
+                ? mergeBranding(base.branding, body.branding, input.language)
                 : base.branding,
             suggestedPrompts:
               body.suggestedPrompts !== undefined
@@ -1339,6 +1342,65 @@ export const agentsRouter = new Hono()
         },
         201,
       );
+    },
+  )
+  .post(
+    "/:agentId/inquiries/:inquiryId/dismiss",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { knowledge: ["create"] },
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const inquiryId = c.req.param("inquiryId") ?? "";
+      const userId = c.var.user.id;
+
+      const found = await assertAgentInWorkspace(workspaceId, agentId);
+
+      const dismissed = await db.transaction(async (tx) => {
+        const [saved] = await tx
+          .update(unresolvedInquiry)
+          .set({ status: "dismissed" })
+          .where(
+            and(
+              eq(unresolvedInquiry.id, inquiryId),
+              eq(unresolvedInquiry.workspaceId, workspaceId),
+              eq(unresolvedInquiry.agentId, found.id),
+            ),
+          )
+          .returning({
+            id: unresolvedInquiry.id,
+            status: unresolvedInquiry.status,
+          });
+
+        if (!saved) return null;
+
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "inquiry.dismissed",
+            resourceType: "unresolved_inquiry",
+            resourceId: saved.id,
+            ...extractRequestAuditMeta(c),
+          },
+          tx,
+        );
+
+        return saved;
+      });
+
+      if (!dismissed) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Unresolved inquiry not found",
+        });
+      }
+
+      return c.json({ inquiry: dismissed });
     },
   )
   .get(

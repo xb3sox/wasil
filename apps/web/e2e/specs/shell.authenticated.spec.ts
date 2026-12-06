@@ -98,6 +98,9 @@ test("primary nav lists the owner's destinations in order, with no dead links", 
       "Inbox",
       "Agents",
       "Customers",
+      // Listed under Customers (#287): the main nav never swaps for a sub-nav.
+      "Leads",
+      "Appointments",
       "Settings",
     ]);
     // Empty inbox: no queue badge, and the link reads just "Inbox".

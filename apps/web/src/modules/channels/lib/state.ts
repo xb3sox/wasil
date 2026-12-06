@@ -292,6 +292,14 @@ export function connectionsForAgent<T extends { agentId: string }>(
   return connections.filter((c) => c.agentId === agentId);
 }
 
+/** Connections another agent answers: the ones Deploy can attach here. */
+export function connectionsToAttach<T extends { agentId: string }>(
+  connections: readonly T[],
+  agentId: string,
+): T[] {
+  return connections.filter((c) => c.agentId !== agentId);
+}
+
 /** Translation key (under `channels.stuck.state`) for a stuck-send state. */
 export function stuckStateKey(
   state: string,

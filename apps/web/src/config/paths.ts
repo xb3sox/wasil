@@ -4,6 +4,8 @@ const BLOG_PREFIX = "/blog";
 const DASHBOARD_PREFIX = "/dashboard";
 const DOCS_PREFIX = "/docs";
 const LEGAL_PREFIX = "/legal";
+const COMPARE_PREFIX = "/compare";
+const ALTERNATIVES_PREFIX = "/alternatives";
 
 const API_PREFIX = "/api";
 
@@ -27,6 +29,7 @@ const pathsConfig = {
   marketing: {
     pricing: "/pricing",
     contact: "/contact",
+    security: "/security",
     blog: {
       index: BLOG_PREFIX,
       post: (slug: string) => `${BLOG_PREFIX}/${slug}`,
@@ -36,6 +39,8 @@ const pathsConfig = {
       article: (slug: string) => `${DOCS_PREFIX}/${slug}`,
     },
     legal: (slug: string) => `${LEGAL_PREFIX}/${slug}`,
+    compare: (slug: string) => `${COMPARE_PREFIX}/${slug}`,
+    alternatives: (slug: string) => `${ALTERNATIVES_PREFIX}/${slug}`,
   },
   auth: {
     login: `${AUTH_PREFIX}/login`,
@@ -63,16 +68,24 @@ const pathsConfig = {
       agents: {
         index: `${DASHBOARD_PREFIX}/${slug}/agents`,
         new: `${DASHBOARD_PREFIX}/${slug}/agents/new`,
+        /** The agent home: the Test tab. */
         detail: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}`,
         knowledge: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/knowledge`,
-        playground: (agentId: string) =>
-          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/playground`,
+        unanswered: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/knowledge/unanswered`,
+        behaviour: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/behaviour`,
+        releases: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/releases`,
+        settings: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/settings`,
         deploy: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/deploy`,
+        /** Channels live on the Deploy tab. */
         channels: (agentId: string) =>
-          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/channels`,
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/deploy#channels`,
       },
       inbox: {
         index: `${DASHBOARD_PREFIX}/${slug}/inbox`,

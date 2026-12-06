@@ -23,6 +23,7 @@ import {
 } from "./schema-builder";
 import {
   decryptWorkspaceSecret,
+  isIntegrationSecretName,
   redactSecretValues,
   redactSecretValuesDeep,
 } from "./secrets-vault";
@@ -89,9 +90,9 @@ export function validateMcpToolConfig(config: McpToolConfig): McpToolConfig {
   };
 }
 
-async function resolveToolSecrets(
+export async function resolveToolSecrets(
   workspaceId: string,
-  tool: SelectAgentTool,
+  tool: Pick<SelectAgentTool, "config">,
 ): Promise<{
   primarySecretValue?: string;
   secretMap: Map<string, string>;
@@ -119,7 +120,9 @@ async function resolveToolSecrets(
       )
       .limit(1);
 
-    if (!row) {
+    // Integration credentials (e.g. the Shopify Admin token) are never handed
+    // to generic tools, which could send them to any allowlisted host.
+    if (!row || isIntegrationSecretName(row.name)) {
       throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
         code: "tool.missing_secret",
         message: "Configured workspace secret was not found in this workspace",
@@ -146,6 +149,10 @@ async function resolveToolSecrets(
         ),
       );
     for (const row of rows) {
+      // Defense in depth: integration-owned rows never reach generic tools.
+      if (isIntegrationSecretName(row.name)) {
+        continue;
+      }
       if (!secretMap.has(row.name)) {
         const plaintext = decryptWorkspaceSecret(
           row.workspaceId,
