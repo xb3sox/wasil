@@ -715,7 +715,18 @@
         "error": {
           "empty": "Add at least one question with its answer.",
           "incomplete": "Fill in both the question and the answer for each pair, or remove the empty one.",
+          "pairTooLong": "One question and its answer together can hold at most 7,500 characters. Split the long answer into more pairs.",
           "tooLong": "The Q&A is longer than the limit. Split it into two sets."
+        },
+        "edit": {
+          "title": "Edit Q&A",
+          "description": "Change, add or remove questions. The agent answers from the new set once it is saved.",
+          "submit": "Save changes",
+          "saving": "Saving...",
+          "saved": "Q&A saved",
+          "failed": "Couldn't save the Q&A",
+          "loadFailed": "Couldn't load this Q&A set. Close and try again.",
+          "noPairs": "This set has no saved questions to edit. Delete it and add it again."
         }
       },
       "list": {
@@ -730,7 +741,8 @@
         "retry": "Process again",
         "retried": "Queued to be read again",
         "refreshFailed": "The last refresh failed. Your agent still answers from the previous version.",
-        "delete": "Delete {{name}}"
+        "delete": "Delete {{name}}",
+        "edit": "Edit {{name}}"
       },
       "delete": {
         "title": "Delete this source?",
@@ -750,6 +762,7 @@
         "unsupported": "This file format can't be read.",
         "noText": "No readable text was found.",
         "tooLarge": "The content is larger than the allowed size.",
+        "tooManyRows": "This file has more than 5,000 rows. Split it into smaller files and upload each one.",
         "timeout": "Reading this took too long. Try again.",
         "crawlEmpty": "We couldn't find readable text on that site. Check the address, or add files instead.",
         "siteNotFound": "We couldn't find that website. Check the address and try again.",
