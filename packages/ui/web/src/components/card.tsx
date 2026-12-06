@@ -2,14 +2,25 @@ import * as React from "react";
 
 import { cn } from "@workspace/ui";
 
-export function Card({ className, ...props }: React.ComponentProps<"div">) {
+/**
+ * The two card weights (#287): `raised` (default) for a section, `flat` for
+ * a tile inside or beside one, such as a metric. Never more than these two.
+ */
+const CARD_VARIANTS = {
+  raised: "bg-card text-card-foreground border",
+  flat: "bg-muted/60 text-card-foreground",
+} as const;
+
+interface CardProps extends React.ComponentProps<"div"> {
+  readonly variant?: keyof typeof CARD_VARIANTS;
+}
+
+export function Card({ className, variant = "raised", ...props }: CardProps) {
   return (
     <div
       data-slot="card"
-      className={cn(
-        "bg-card text-card-foreground rounded-lg border",
-        className,
-      )}
+      data-variant={variant}
+      className={cn("rounded-lg", CARD_VARIANTS[variant], className)}
       {...props}
     />
   );
