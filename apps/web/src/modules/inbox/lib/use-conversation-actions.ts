@@ -124,6 +124,15 @@ export function useConversationActions({
     onError,
   });
 
+  const approveDraft = useMutation({
+    ...inbox.mutations.approveEmailDraft,
+    onSuccess: async () => {
+      toast.add({ title: t("inbox.emailDraft.sent"), type: "success" });
+      await refresh();
+    },
+    onError,
+  });
+
   const sendTemplate = useMutation({
     ...inbox.mutations.sendTemplate,
     onSuccess: async () => {
@@ -139,5 +148,14 @@ export function useConversationActions({
     },
   });
 
-  return { action, assign, markRead, send, retry, sendTemplate, refresh };
+  return {
+    action,
+    assign,
+    markRead,
+    send,
+    retry,
+    approveDraft,
+    sendTemplate,
+    refresh,
+  };
 }
