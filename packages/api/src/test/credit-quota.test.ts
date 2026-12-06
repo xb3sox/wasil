@@ -68,6 +68,8 @@ describe("Issue #415: credit-weighted monthly AI quota", () => {
       reply({ citations: [] }),
       // A malformed multiplier is not trusted: 1.
       reply({ creditMultiplier: "999" }),
+      // Stored quota-exceeded notices are not AI replies: 0 (#341).
+      reply({ quotaExceeded: true, creditMultiplier: 17 }),
       // Visitor messages never count.
       { ...reply({ creditMultiplier: 17 }), senderType: "visitor" as const },
       // Last month's replies do not count this month.

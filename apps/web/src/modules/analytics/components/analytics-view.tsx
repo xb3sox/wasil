@@ -20,6 +20,7 @@ import {
 } from "~/modules/overview/components/overview-parts";
 import {
   ANALYTICS_PERIODS,
+  formatCostPerReply,
   formatCount,
   formatDay,
   formatShare,
@@ -260,7 +261,7 @@ function Metrics({
       <h2 id="analytics-metrics" className="sr-only">
         {t("analytics.metrics.title")}
       </h2>
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Metric
           label={t("home.metrics.conversations")}
           value={formatCount(totals.conversations, locale)}
@@ -296,6 +297,25 @@ function Metrics({
               ? t("analytics.metrics.csatNote", {
                   up: formatCount(csat.up, locale),
                   down: formatCount(csat.down, locale),
+                })
+              : null
+          }
+        />
+        <Metric
+          label={t("analytics.metrics.costPerReply")}
+          value={
+            formatCostPerReply(
+              totals.aiCostUsd,
+              totals.aiModelReplies,
+              locale,
+            ) ?? ""
+          }
+          empty={totals.aiModelReplies === 0 ? noData : null}
+          note={
+            totals.aiModelReplies > 0
+              ? t("analytics.metrics.costPerReplyNote", {
+                  credits: formatCount(totals.aiCredits, locale),
+                  replies: formatCount(totals.aiModelReplies, locale),
                 })
               : null
           }

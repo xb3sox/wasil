@@ -826,6 +826,7 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
         body: JSON.stringify({
           name: "MCP_API_KEY",
           value: mcpSecretPlaintext,
+          allowedHosts: ["mcp.partner.example"],
         }),
       },
     );
@@ -1138,6 +1139,7 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
         body: JSON.stringify({
           name: "PARTNER_KEY",
           value: httpSecretPlaintext,
+          allowedHosts: ["api.partner.example"],
         }),
       },
     );

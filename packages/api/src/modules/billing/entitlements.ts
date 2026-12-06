@@ -198,7 +198,8 @@ END`;
 /**
  * Credits counted against the monthly limit: every agent message in the
  * workspace (all channels, playground included) this UTC calendar month,
- * each weighted by its credit multiplier.
+ * each weighted by its credit multiplier, except stored quota-exceeded
+ * notices, which are not AI replies.
  */
 export async function countMonthlyAgentCredits(
   workspaceId: string,
@@ -222,6 +223,7 @@ export async function countMonthlyAgentCredits(
         eq(message.senderType, "agent"),
         gte(message.createdAt, monthStart),
         lt(message.createdAt, monthEnd),
+        sql`(${message.metadata}->>'quotaExceeded') IS DISTINCT FROM 'true'`,
       ),
     );
   return row?.credits ?? 0;
@@ -309,6 +311,17 @@ export async function assertWorkspaceStorageQuota(
     throw new HttpException(HttpStatusCode.PAYMENT_REQUIRED, {
       code: "billing.storage_quota_exceeded",
       message: `Storage quota exceeded for your ${plan} plan (${limits.maxStorageBytes} bytes). Please upgrade your plan.`,
+    });
+  }
+}
+
+/** An hourly, daily or weekly source re-sync needs premium or higher. */
+export async function assertWorkspaceCanScheduleResync(workspaceId: string) {
+  const { plan, limits } = await resolveWorkspaceEntitlements(workspaceId);
+  if (!limits.allowScheduledResync) {
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "billing.scheduled_resync_required",
+      message: `Your ${plan} plan re-syncs sources manually only. Please upgrade to schedule re-syncs.`,
     });
   }
 }
