@@ -18,6 +18,7 @@ import {
   contact,
   conversation,
   message,
+  messageCredit,
   notification,
   organization,
   user,
@@ -129,6 +130,8 @@ vi.mock("../modules/retrieval/retrieval-service", async (importOriginal) => {
 
 /** Workspaces whose monthly message quota reads as used up. */
 const exhaustedWorkspaces = new Set<string>();
+/** Workspaces whose plan limit reads as this many credits (real check). */
+const planLimitOverrides = new Map<string, number>();
 
 vi.mock("../modules/billing/entitlements", async (importOriginal) => {
   const actual =
@@ -141,7 +144,7 @@ vi.mock("../modules/billing/entitlements", async (importOriginal) => {
     ) => {
       const quota = await actual.checkWorkspaceChatQuota(
         workspaceId,
-        overrideMonthlyLimit,
+        overrideMonthlyLimit ?? planLimitOverrides.get(workspaceId),
       );
       return exhaustedWorkspaces.has(workspaceId)
         ? { ...quota, allowed: false }
@@ -692,6 +695,75 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
         to: from,
         text: CUSTOMER_QUOTA_NOTICE,
       });
+    });
+
+    it("a workspace over its plan limit with unexpired top-up credits gets an AI reply (#412)", async () => {
+      const from = phone();
+      const raw = JSON.stringify({
+        object: "whatsapp_business_account",
+        entry: [
+          {
+            id: "waba",
+            changes: [
+              {
+                field: "messages",
+                value: {
+                  messaging_product: "whatsapp",
+                  metadata: { phone_number_id: connA.phoneNumberId },
+                  messages: [
+                    {
+                      from: from.slice(1),
+                      id: `wamid.in.${RUN_ID}.${nextSeq()}`,
+                      timestamp: String(Math.floor(Date.now() / 1000)),
+                      type: "text",
+                      text: { body: "When do you open?" },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+      // The plan allowance is used up; a paid top-up's credits remain.
+      const { used } = await checkWorkspaceChatQuota(orgA);
+      planLimitOverrides.set(orgA, used);
+      const now = new Date();
+      await db.insert(messageCredit).values({
+        workspaceId: orgA,
+        credits: 1_000,
+        variantId: "topup-1000",
+        provider: "test",
+        providerPaymentId: `pay-wa-${RUN_ID}`,
+        grantedAt: new Date(now.getTime() - 60_000),
+        expiresAt: new Date(now.getTime() + 60 * 60_000),
+      });
+      try {
+        const over = await checkWorkspaceChatQuota(orgA, used);
+        expect(over).toMatchObject({ allowed: true, credits: 1_000 });
+        expect((await postSigned(raw, SECRET_A)).status).toBe(200);
+      } finally {
+        planLimitOverrides.delete(orgA);
+        await db
+          .delete(messageCredit)
+          .where(eq(messageCredit.providerPaymentId, `pay-wa-${RUN_ID}`));
+      }
+
+      const replies = await db
+        .select({ content: message.content, metadata: message.metadata })
+        .from(message)
+        .innerJoin(conversation, eq(conversation.id, message.conversationId))
+        .innerJoin(contact, eq(contact.id, conversation.contactId))
+        .where(
+          and(
+            eq(contact.workspaceId, orgA),
+            eq(contact.phone, from),
+            eq(message.senderType, "agent"),
+          ),
+        );
+      expect(replies).toHaveLength(1);
+      expect(replies[0]!.content).toBe(AI_TEXT);
+      expect(replies[0]!.metadata).not.toMatchObject({ quotaExceeded: true });
     });
 
     it("a staff reply on a WhatsApp conversation is queued in the same transaction", async () => {
