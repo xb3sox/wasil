@@ -49,7 +49,8 @@ export function timeZoneLabel(
   })
     .formatToParts(at)
     .find((part) => part.type === "timeZoneName")?.value;
-  return name ? `${name} (${timeZone})` : timeZone;
+  // The id is Latin in every UI language: isolate it so Arabic text keeps its order.
+  return name ? `${name} ${isolate(`(${timeZone})`)}` : timeZone;
 }
 
 interface WallTime {

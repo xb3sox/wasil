@@ -265,6 +265,11 @@ const ACTION_INTENT_RE =
  * A turn the directives exist for (contact details, a booking, a handoff
  * request): it must reach the model even when retrieval found nothing.
  */
+/** A booking or handoff request (contact details alone do not count). */
+export function hasActionIntent(text: string): boolean {
+  return ACTION_INTENT_RE.test(text);
+}
+
 export function isDirectiveTurn(text: string): boolean {
   return containsContactDetails(text) || ACTION_INTENT_RE.test(text);
 }

@@ -469,7 +469,7 @@ export function PlaygroundView({
               )}
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <MessageScrollerButton />
+          <MessageScrollerButton label={t("agents.scrollToLatest")} />
         </MessageScroller>
       </MessageScrollerProvider>
 

@@ -5,6 +5,56 @@ import {
 } from "./directives";
 
 import type { VectorSearchResult } from "../core/contracts";
+import type { AgentReplyStyle } from "@workspace/db/schema";
+
+const PROMPT_VARIABLE_REGEX = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
+const BUILTIN_PROMPT_VARIABLES = new Set(["company_name"]);
+
+export function extractPromptVariables(template: string): string[] {
+  const seen = new Set<string>();
+  const matches = template.matchAll(PROMPT_VARIABLE_REGEX);
+  for (const match of matches) {
+    const key = match[1];
+    if (key) {
+      seen.add(key);
+    }
+  }
+  return [...seen];
+}
+
+export function findUnknownPromptVariables(
+  template: string,
+  variables?: Record<string, string> | null,
+): string[] {
+  const nonEmptyKeys = Object.entries(variables ?? {})
+    .filter(([, value]) => typeof value === "string" && value.trim().length > 0)
+    .map(([key]) => key);
+  const defined = new Set([...BUILTIN_PROMPT_VARIABLES, ...nonEmptyKeys]);
+  return extractPromptVariables(template).filter((key) => !defined.has(key));
+}
+
+export function interpolatePromptVariables(
+  template: string,
+  variables: Record<string, string | undefined>,
+): string {
+  return template.replaceAll(PROMPT_VARIABLE_REGEX, (full, key: string) => {
+    const value = variables[key]?.trim();
+    return typeof value === "string" && value.length > 0 ? value : full;
+  });
+}
+
+const REPLY_STYLE_INSTRUCTIONS: Record<AgentReplyStyle, string> = {
+  mirror:
+    "ARABIC REGISTER: when replying in Arabic, match the customer's register: answer in their dialect (for example Saudi or Gulf) when they write in it, and in Modern Standard Arabic when they write formally.",
+  saudi:
+    "ARABIC REGISTER: when replying in Arabic, write in a natural, polite Saudi dialect (Najdi/Hijazi everyday wording), not Modern Standard Arabic.",
+  msa: "ARABIC REGISTER: when replying in Arabic, always write in clear Modern Standard Arabic (fusha), even when the customer writes in a dialect.",
+};
+
+/** The reply-style line for the system prompt (issue #101). */
+export function buildReplyStyleInstruction(style: AgentReplyStyle): string {
+  return REPLY_STYLE_INSTRUCTIONS[style];
+}
 
 export function escapeXmlText(value: string): string {
   return value
@@ -69,6 +119,8 @@ export function buildGroundedSystemPrompt(input: {
   chunks: VectorSearchResult[];
   /** Chat turns: teach the directive protocol. */
   directives?: { timeZone: string; now: Date };
+  /** How Arabic replies are written; omitted adds no style line. */
+  replyStyle?: AgentReplyStyle;
 }): string {
   const contextBlocks = input.chunks
     .map((chunk, idx) => {
@@ -94,6 +146,9 @@ export function buildGroundedSystemPrompt(input: {
     "3. Cite supporting sources inline using [1], [2], etc. matching the source index.",
     `4. If the answer cannot be verified from <context>, respond ONLY with: "${input.refusalPhrase}"`,
     "",
+    ...(input.replyStyle
+      ? [buildReplyStyleInstruction(input.replyStyle), ""]
+      : []),
     ...(input.directives
       ? [buildDirectiveInstructions(input.directives), ""]
       : []),

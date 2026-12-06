@@ -1,5 +1,5 @@
 {
-  "id": "fcfcd0c8-a22d-4b2b-b5aa-b2160b21c0c3",
+  "id": "f6f56af7-fc3e-4c31-8d8b-0411ae512a08",
   "prevId": "30db1d64-2e38-4f42-a844-70ac459a09d5",
   "version": "7",
   "dialect": "postgresql",
@@ -399,52 +399,6 @@
             "id"
           ],
           "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.agent_widget_embed": {
-      "name": "agent_widget_embed",
-      "schema": "",
-      "columns": {
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_seen_at": {
-          "name": "last_seen_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "agent_widget_embed_agent_id_agent_id_fk": {
-          "name": "agent_widget_embed_agent_id_agent_id_fk",
-          "tableFrom": "agent_widget_embed",
-          "tableTo": "agent",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -1237,6 +1191,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Asia/Riyadh'"
         }
       },
       "indexes": {},

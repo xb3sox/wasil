@@ -43,6 +43,14 @@ export interface AgentBusinessHours {
   outOfHoursMessage?: string;
 }
 
+/**
+ * How the agent writes Arabic replies (issue #101): a Saudi dialect, Modern
+ * Standard Arabic, or mirroring the customer's own register (the default).
+ */
+export const AGENT_REPLY_STYLES = ["mirror", "saudi", "msa"] as const;
+
+export type AgentReplyStyle = (typeof AGENT_REPLY_STYLES)[number];
+
 export type PreChatFieldKey = "name" | "email" | "phone";
 
 /**
@@ -110,6 +118,7 @@ export const agentVersion = pgTable(
     temperature: real().notNull().default(0.2),
     maxTokens: integer().notNull().default(1000),
     refusalPhrase: text().notNull(),
+    replyStyle: text().$type<AgentReplyStyle>().notNull().default("mirror"),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
   },

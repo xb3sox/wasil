@@ -49,9 +49,9 @@ export const OrganizationPicker = () => {
                     </span>
                   </AvatarFallback>
                 </Avatar>
-                <span className="max-w-full truncate text-base">
+                <bdi className="max-w-full truncate text-base">
                   {organization.name}
-                </span>
+                </bdi>
               </div>
 
               <Icons.ChevronRight className="-me-1 mt-2 size-5 self-start rtl:-scale-x-100" />
