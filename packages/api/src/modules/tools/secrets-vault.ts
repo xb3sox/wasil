@@ -10,6 +10,16 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { env } from "../../env";
 
+/**
+ * Prefix for vault rows owned by an integration (e.g. Shopify). It fails the
+ * user secret name pattern, so users cannot create or reference these rows.
+ */
+export const INTEGRATION_SECRET_PREFIX = "integration:";
+
+export function isIntegrationSecretName(name: string): boolean {
+  return name.startsWith(INTEGRATION_SECRET_PREFIX);
+}
+
 const KEY_INFO = "relluma-aes-256-gcm-v1";
 const KEY_SALT = "relluma-secrets-vault";
 const KEY_BYTES = 32;
