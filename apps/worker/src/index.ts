@@ -11,6 +11,7 @@ import {
 } from "@workspace/api/whatsapp-outbox";
 import {
   claimAndProcessNextJob,
+  deleteFinishedMigrationStage,
   RETRY_BASE_DELAY_MS,
   RETRY_MAX_DELAY_MS,
 } from "@workspace/api/worker";
@@ -94,6 +95,9 @@ export async function reapStaleIngestionJobs(
     ? eq(dataSource.workspaceId, options.workspaceId)
     : undefined;
 
+  // Staged vectors of a migration that ended (however it ended) are dropped.
+  await deleteFinishedMigrationStage(options.workspaceId);
+
   return db.transaction(async (tx) => {
     // SKIP LOCKED: a row still locked by an abandoned attempt must not stall
     // the reaper (and so every worker's claim loop) behind it.
@@ -128,7 +132,10 @@ export async function reapStaleIngestionJobs(
       )
       .returning({ id: ingestionJob.id, sourceId: ingestionJob.sourceId });
 
-    const requeuedSourceIds = requeuedRows.map((r) => r.sourceId);
+    // An agent-wide job (embedding migration) has no source to move.
+    const requeuedSourceIds = requeuedRows.flatMap((r) =>
+      r.sourceId ? [r.sourceId] : [],
+    );
     if (requeuedSourceIds.length > 0) {
       await tx
         .update(dataSource)
@@ -149,6 +156,8 @@ export async function reapStaleIngestionJobs(
         // The database clock, like a source's updatedAt (failed-refresh check).
         completedAt: dbClockUtc(),
         heartbeatAt: null,
+        // A job that will not run again keeps no copy of its inline text.
+        payload: null,
         errorMessage:
           "Exceeded maximum attempts after stale processing timeout",
       })
@@ -160,7 +169,9 @@ export async function reapStaleIngestionJobs(
       )
       .returning({ id: ingestionJob.id, sourceId: ingestionJob.sourceId });
 
-    const failedSourceIds = failedRows.map((r) => r.sourceId);
+    const failedSourceIds = failedRows.flatMap((r) =>
+      r.sourceId ? [r.sourceId] : [],
+    );
     if (failedSourceIds.length > 0) {
       await tx
         .update(dataSource)

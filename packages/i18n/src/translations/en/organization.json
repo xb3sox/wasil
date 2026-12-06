@@ -112,6 +112,20 @@
       "missingPermission": "You need additional permissions to manage your organization's name."
     }
   },
+  "twoFactorPolicy": {
+    "edit": {
+      "title": "Two-factor authentication",
+      "label": "Require 2FA for owners and admins",
+      "description": "Owners and admins without two-factor authentication are blocked from workspace settings and data until they enable it. Members are not affected.",
+      "enabled": "Two-factor authentication is now required for owners and admins.",
+      "disabled": "Two-factor authentication is no longer required.",
+      "enableYourselfFirst": "Enable two-factor authentication on your own account before requiring it.",
+      "blocked": "This workspace requires two-factor authentication for owners and admins. Enable it to continue.",
+      "enableLink": "Enable two-factor authentication",
+      "info": "Every change is recorded in the audit log.",
+      "missingPermission": "You need additional permissions to change this setting."
+    }
+  },
   "timeZone": {
     "edit": {
       "title": "Time zone",

@@ -76,8 +76,8 @@ export function periodWindow(days: number, now: Date = new Date()) {
 }
 
 /**
- * When a widget conversation last started (the only honest "the widget is
- * being used" signal: the widget does not record the embedding origin).
+ * When a widget conversation last started ("a visitor used the widget";
+ * where it was last loaded from lives in `agent_widget_embed`).
  */
 export async function getLastWidgetConversationAt(
   workspaceId: string,
@@ -189,7 +189,12 @@ async function getSetup(workspaceId: string) {
  * later handoff never rewrites a past window), leads, appointment requests
  * and AI replies.
  */
-async function getPeriodNumbers(workspaceId: string, from: Date, until: Date) {
+async function getPeriodNumbers(
+  workspaceId: string,
+  from: Date,
+  until: Date,
+  agentId?: string,
+) {
   const handedOff = sql<boolean>`exists (select 1 from ${auditEvent}
     where ${auditEvent.workspaceId} = ${workspaceId}
       and ${auditEvent.resourceType} = 'conversation'
@@ -209,6 +214,7 @@ async function getPeriodNumbers(workspaceId: string, from: Date, until: Date) {
       .where(
         and(
           eq(conversation.workspaceId, workspaceId),
+          agentId ? eq(conversation.agentId, agentId) : undefined,
           ne(conversation.channel, "playground"),
           gte(conversation.createdAt, from),
           lt(conversation.createdAt, until),
@@ -221,6 +227,7 @@ async function getPeriodNumbers(workspaceId: string, from: Date, until: Date) {
       .where(
         and(
           eq(lead.workspaceId, workspaceId),
+          agentId ? eq(lead.agentId, agentId) : undefined,
           gte(lead.createdAt, from),
           lt(lead.createdAt, until),
         ),
@@ -231,6 +238,7 @@ async function getPeriodNumbers(workspaceId: string, from: Date, until: Date) {
       .where(
         and(
           eq(appointmentRequest.workspaceId, workspaceId),
+          agentId ? eq(appointmentRequest.agentId, agentId) : undefined,
           gte(appointmentRequest.createdAt, from),
           lt(appointmentRequest.createdAt, until),
         ),
@@ -245,6 +253,7 @@ async function getPeriodNumbers(workspaceId: string, from: Date, until: Date) {
       .where(
         and(
           eq(conversation.workspaceId, workspaceId),
+          agentId ? eq(conversation.agentId, agentId) : undefined,
           ne(conversation.channel, "playground"),
           eq(message.senderType, "agent"),
           gte(message.createdAt, from),
@@ -271,7 +280,12 @@ async function getPeriodNumbers(workspaceId: string, from: Date, until: Date) {
  * (`csatAt`), not when the conversation started: a rating comes after the
  * conversation is resolved, possibly days later.
  */
-async function getCsat(workspaceId: string, from: Date, until: Date) {
+async function getCsat(
+  workspaceId: string,
+  from: Date,
+  until: Date,
+  agentId?: string,
+) {
   const [row] = await db
     .select({
       up: sql<number>`(count(*) filter (where ${conversation.csatRating} = 'up'))::int`,
@@ -281,6 +295,7 @@ async function getCsat(workspaceId: string, from: Date, until: Date) {
     .where(
       and(
         eq(conversation.workspaceId, workspaceId),
+        agentId ? eq(conversation.agentId, agentId) : undefined,
         ne(conversation.channel, "playground"),
         isNotNull(conversation.csatRating),
         gte(conversation.csatAt, from),
@@ -293,12 +308,13 @@ async function getCsat(workspaceId: string, from: Date, until: Date) {
 async function getActivity(
   workspaceId: string,
   window: ReturnType<typeof periodWindow>,
+  agentId?: string,
 ) {
   const { from, until, keys, previousFrom } = window;
   const [current, previous, csat] = await Promise.all([
-    getPeriodNumbers(workspaceId, from, until),
-    getPeriodNumbers(workspaceId, previousFrom, from),
-    getCsat(workspaceId, from, until),
+    getPeriodNumbers(workspaceId, from, until, agentId),
+    getPeriodNumbers(workspaceId, previousFrom, from, agentId),
+    getCsat(workspaceId, from, until, agentId),
   ]);
 
   const byDay = new Map<string, { conversations: number; handedOff: number }>();
@@ -465,17 +481,37 @@ async function getAttention(workspaceId: string, now: Date) {
   };
 }
 
+/**
+ * The workspace's agents (id and name, oldest first): the Analytics agent
+ * filter's options, and the check that a filtered agent is this workspace's.
+ */
+export async function listWorkspaceAgents(workspaceId: string) {
+  return db
+    .select({ id: agent.id, name: agent.name })
+    .from(agent)
+    .where(eq(agent.workspaceId, workspaceId))
+    .orderBy(agent.createdAt, agent.id);
+}
+
+/**
+ * Home and Analytics numbers. With `agentId` (issue #105) the period numbers
+ * (totals, series, channels, CSAT) count that agent's conversations only;
+ * setup, attention and the quota stay workspace-wide. The caller checks the
+ * agent belongs to the workspace (every query is workspace-scoped anyway).
+ */
 export async function getWorkspaceOverview(
   workspaceId: string,
   days: OverviewPeriod,
   now: Date = new Date(),
+  agentId?: string,
 ) {
   const window = periodWindow(days, now);
-  const [setup, activity, attention, quota] = await Promise.all([
+  const [setup, activity, attention, quota, agents] = await Promise.all([
     getSetup(workspaceId),
-    getActivity(workspaceId, window),
+    getActivity(workspaceId, window, agentId),
     getAttention(workspaceId, now),
     getMonthlyMessageQuota(workspaceId),
+    listWorkspaceAgents(workspaceId),
   ]);
   return {
     period: {
@@ -485,6 +521,8 @@ export async function getWorkspaceOverview(
       previousFrom: window.previousFrom,
       timeZone: "UTC" as const,
     },
+    filter: { agentId: agentId ?? null },
+    agents,
     setup,
     ...activity,
     // What the API enforces: agent messages this UTC calendar month.
