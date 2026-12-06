@@ -4,13 +4,17 @@ import { isIP } from "node:net";
 import { Worker } from "node:worker_threads";
 import * as z from "zod";
 
-import { KNOWLEDGE_XLSX_CONTENT_TYPE } from "@workspace/shared/constants";
+import {
+  KNOWLEDGE_MAX_TABLE_ROWS,
+  KNOWLEDGE_XLSX_CONTENT_TYPE,
+} from "@workspace/shared/constants";
 import { env as storageEnv } from "@workspace/storage/env";
 
 import {
   assertWorkspaceId,
   parseDocumentInputSchema,
   ParserDecompressionBombError,
+  ParserTableRowLimitError,
   ParserTimeoutError,
   ParserUnsupportedFormatError,
 } from "../core/contracts";
@@ -218,8 +222,20 @@ function parseTableChunks(
   });
 }
 
+/** Refuses a table upload with more data rows (headers excluded) than the cap. */
+function assertTableRowLimit(tables: readonly (readonly string[][])[]) {
+  const dataRows = tables.reduce(
+    (total, rows) => total + Math.max(0, rows.length - 1),
+    0,
+  );
+  if (dataRows > KNOWLEDGE_MAX_TABLE_ROWS) {
+    throw new ParserTableRowLimitError(KNOWLEDGE_MAX_TABLE_ROWS);
+  }
+}
+
 function parseXlsxChunks(buffer: Buffer, filename: string) {
   const sheets = readXlsxSheets(buffer, MAX_UNCOMPRESSED_TEXT_BYTES);
+  assertTableRowLimit(sheets.map((sheet) => sheet.rows));
   const chunks: TableChunk[] = [];
   let tables = 0;
   const textParts: string[] = [];
@@ -681,7 +697,9 @@ export function createUnpdfDocumentParser(): IDocumentParser {
 
       if (parsed.contentType === "text/csv") {
         const text = decodeUtf8WithLimit(buffer);
-        const chunks = parseTableChunks(parseCsvRows(text), parsed.filename);
+        const rows = parseCsvRows(text);
+        assertTableRowLimit([rows]);
+        const chunks = parseTableChunks(rows, parsed.filename);
         return {
           text,
           totalPages: 1,

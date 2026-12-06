@@ -10,6 +10,9 @@ export const KNOWLEDGE_MAX_INLINE_CHARS = 500_000;
 
 export const KNOWLEDGE_MAX_NAME_CHARS = 255;
 
+/** Data rows (header excluded) one CSV or XLSX upload may hold, all sheets. */
+export const KNOWLEDGE_MAX_TABLE_ROWS = 5000;
+
 /** Excel workbooks (.xlsx); read one chunk per row, like CSV. */
 export const KNOWLEDGE_XLSX_CONTENT_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";

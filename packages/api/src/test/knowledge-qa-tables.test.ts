@@ -9,11 +9,15 @@ import {
   organization,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
-import { KNOWLEDGE_XLSX_CONTENT_TYPE } from "@workspace/shared/constants";
+import {
+  KNOWLEDGE_MAX_TABLE_ROWS,
+  KNOWLEDGE_XLSX_CONTENT_TYPE,
+} from "@workspace/shared/constants";
 import { generateId } from "@workspace/shared/utils";
 
 import {
   ParserDecompressionBombError,
+  ParserTableRowLimitError,
   ParserUnsupportedFormatError,
 } from "../modules/core/contracts";
 import { publicFailureReason } from "../modules/knowledge/failure-reason";
@@ -67,6 +71,16 @@ function buildZip(
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
+}
+
+/** A sheet with an "Item" header and `count` numbered data rows. */
+function sheetXml(count: number): string {
+  const rows = Array.from(
+    { length: count },
+    (_, idx) =>
+      `<row r="${idx + 2}"><c r="A${idx + 2}"><v>${idx}</v></c></row>`,
+  ).join("");
+  return `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c></row>${rows}</sheetData></worksheet>`;
 }
 
 /** Two sheets: shared strings, an inline string, a number, a gap column. */
@@ -147,6 +161,67 @@ describe("tabular sources are read one chunk per row", () => {
       pageNumber: 2,
       metadata: { sheet: "Hours & days" },
     });
+  });
+
+  it("refuses a CSV with more data rows than the cap, with a readable reason", async () => {
+    const rows = Array.from(
+      { length: KNOWLEDGE_MAX_TABLE_ROWS + 1 },
+      (_, idx) => `Item ${idx},${idx}`,
+    );
+    const error = await parser
+      .parse({
+        workspaceId: "org_rows",
+        sourceId: "src_big_csv",
+        fileBuffer: Buffer.from(`Product,Price\n${rows.join("\n")}`, "utf8"),
+        contentType: "text/csv",
+        filename: "big.csv",
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ParserTableRowLimitError);
+    expect(publicFailureReason((error as Error).message)).toBe(
+      `File exceeds ${KNOWLEDGE_MAX_TABLE_ROWS} row limit`,
+    );
+  });
+
+  it("accepts a CSV with exactly the row cap", async () => {
+    const rows = Array.from(
+      { length: KNOWLEDGE_MAX_TABLE_ROWS },
+      (_, idx) => `Item ${idx},${idx}`,
+    );
+    const parsed = await parser.parse({
+      workspaceId: "org_rows",
+      sourceId: "src_cap_csv",
+      fileBuffer: Buffer.from(`Product,Price\n${rows.join("\n")}`, "utf8"),
+      contentType: "text/csv",
+      filename: "cap.csv",
+    });
+    expect(parsed.chunks).toHaveLength(KNOWLEDGE_MAX_TABLE_ROWS);
+  });
+
+  it("counts rows across every sheet of a workbook against the cap", async () => {
+    const half = Math.ceil((KNOWLEDGE_MAX_TABLE_ROWS + 1) / 2);
+    const workbook = buildZip([
+      {
+        name: "xl/workbook.xml",
+        text: `<?xml version="1.0"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="A" sheetId="1" r:id="rId1"/><sheet name="B" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+      },
+      {
+        name: "xl/_rels/workbook.xml.rels",
+        text: `<?xml version="1.0"?><Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="worksheet" Target="worksheets/sheet2.xml"/></Relationships>`,
+      },
+      { name: "xl/worksheets/sheet1.xml", text: sheetXml(half), deflate: true },
+      { name: "xl/worksheets/sheet2.xml", text: sheetXml(half), deflate: true },
+    ]);
+    const error = await parser
+      .parse({
+        workspaceId: "org_rows",
+        sourceId: "src_big_xlsx",
+        fileBuffer: workbook,
+        contentType: KNOWLEDGE_XLSX_CONTENT_TYPE,
+        filename: "big.xlsx",
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ParserTableRowLimitError);
   });
 
   it("refuses a file that is not a workbook with a reason the person can read", async () => {

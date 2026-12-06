@@ -14,6 +14,7 @@ const SAFE_REASONS: readonly RegExp[] = [
   /^Unsupported content type: [\w.+-]+\/[\w.+-]+$/,
   /^No extractable text found in document$/,
   /^File exceeds \d+MB limit$/,
+  /^File exceeds \d+ row limit$/,
   /^Document exceeds safe uncompressed size limit$/,
   /^Document parsing timed out$/,
   // Website readings (CRAWL_FAILURE in indexer.ts).

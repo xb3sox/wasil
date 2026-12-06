@@ -681,6 +681,7 @@
         "unsupported": "This file format can't be read.",
         "noText": "No readable text was found.",
         "tooLarge": "The content is larger than the allowed size.",
+        "tooManyRows": "This file has more than 5,000 rows. Split it into smaller files and upload each one.",
         "timeout": "Reading this took too long. Try again.",
         "crawlEmpty": "We couldn't find readable text on that site. Check the address, or add files instead.",
         "siteNotFound": "We couldn't find that website. Check the address and try again.",

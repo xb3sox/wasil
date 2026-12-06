@@ -292,6 +292,7 @@ describe("failureReasonKey", () => {
       "noText",
     );
     expect(failureReasonKey("File exceeds 25MB limit")).toBe("tooLarge");
+    expect(failureReasonKey("File exceeds 5000 row limit")).toBe("tooManyRows");
     expect(failureReasonKey("Document parsing timed out")).toBe("timeout");
     expect(
       failureReasonKey("No crawlable text content extracted from target URL"),

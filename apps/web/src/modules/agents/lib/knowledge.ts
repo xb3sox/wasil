@@ -259,6 +259,7 @@ export type ReasonKey =
   | "unsupported"
   | "noText"
   | "tooLarge"
+  | "tooManyRows"
   | "timeout"
   | "crawlEmpty"
   | "siteNotFound"
@@ -282,6 +283,7 @@ const REASONS: readonly (readonly [RegExp, ReasonKey])[] = [
   [/Invalid PDF signature/, "invalidPdf"],
   [/^Unsupported content type/, "unsupported"],
   [/^No extractable text/, "noText"],
+  [/^File exceeds \d+ row limit$/, "tooManyRows"],
   [/exceeds|uncompressed size/, "tooLarge"],
   [/timed out/, "timeout"],
   [/^Processing failed\./, "generic"],
