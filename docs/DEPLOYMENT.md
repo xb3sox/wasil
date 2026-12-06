@@ -84,7 +84,7 @@ CHATWOOT_WEBHOOK_SECRET="<secret>"
 
 ## 3. Staging Deployment Procedure
 
-Superseded by [`docs/runbooks/deploy.md`](runbooks/deploy.md) (ADR-011: one Docker host running `apps/web/Dockerfile` and `apps/worker/Dockerfile`): build, migrate from the worker image, start web and worker, check `/api/health` and the worker health. There is no `docker-compose.staging.yml`; the root `docker-compose.yml` is the local development stack only. The `CI / Publish / Web` workflow (`.github/workflows/publish-web.yml`) still deploys to Vercel and is not the deploy path under ADR-011; `CI / Docker images` builds both images on pull requests without pushing them (no registry chosen yet, #135).
+Superseded by [`docs/runbooks/deploy.md`](runbooks/deploy.md) (ADR-011: one Docker host running `apps/web/Dockerfile` and `apps/worker/Dockerfile`): build, migrate from the worker Dockerfile's `migrate` target (`wasil-worker-migrate:<sha>`; the worker image has production dependencies only), start web and worker, check `/api/health` and the worker health. There is no `docker-compose.staging.yml`; the root `docker-compose.yml` is the local development stack only. The `CI / Publish / Web` workflow (`.github/workflows/publish-web.yml`) still deploys to Vercel and is not the deploy path under ADR-011; `CI / Docker images` builds both images on pull requests without pushing them (no registry chosen yet, #135).
 
 ---
 
