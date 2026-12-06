@@ -563,6 +563,16 @@
           "saudi": "Saudi dialect",
           "msa": "Modern Standard Arabic"
         },
+        "model": {
+          "label": "AI model",
+          "hint": "Larger models can write better answers but use more credits per reply.",
+          "credits": "{{multiplier}}× credits per reply",
+          "locked": "Needs a higher plan",
+          "answering": "Answering now: {{model}}",
+          "replaced": "The saved model {{saved}} isn't on your plan, so your plan's default model {{model}} answers instead.",
+          "afterPublish": "After you publish, {{model}} answers.",
+          "loadError": "We couldn't load the models. Reopen settings to try again."
+        },
         "saved": "Agent updated",
         "saving": "Saving...",
         "save": "Save changes"
@@ -579,6 +589,7 @@
         "sourceLimit": "This agent has reached its source limit for your plan.",
         "storageQuota": "Your workspace storage is full for this plan.",
         "spendCap": "Your workspace reached its monthly AI spend limit.",
+        "modelNotInPlan": "This model isn't on your plan. Pick another model or upgrade the plan.",
         "network": "We couldn't reach the server. Check your connection and try again.",
         "server": "Something went wrong. Please try again."
       },

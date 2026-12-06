@@ -83,6 +83,39 @@ export function isChatModelAllowed(
 }
 
 /**
+ * Catalog models above `plan`, cheapest first: the picker shows them locked
+ * (issue #416). Empty when only the platform model is offered.
+ */
+export function lockedChatModelsForPlan(
+  plan: string,
+  config: AiConfig = aiConfig,
+): ChatModelOption[] {
+  if (!storedModelsHonoured(config)) return [];
+  return Object.entries(CHAT_MODEL_CATALOG)
+    .filter(([, minPlan]) => planRank(plan) < planRank(minPlan))
+    .map(([model]) => ({
+      model,
+      creditMultiplier: creditMultiplier(model, config),
+    }))
+    .sort((a, b) => a.creditMultiplier - b.creditMultiplier);
+}
+
+/**
+ * The model that answers on `plan` when the stored one is outside the
+ * catalog or the plan: the platform model if the plan has it, else the
+ * plan's cheapest model.
+ */
+export function planDefaultChatModel(
+  plan: string,
+  config: AiConfig = aiConfig,
+): string {
+  const allowed = chatModelsForPlan(plan, config);
+  return allowed.some((m) => m.model === config.chatModel)
+    ? config.chatModel
+    : (allowed[0]?.model ?? config.chatModel);
+}
+
+/**
  * The model that answers when `model`'s provider call fails: the platform
  * model, unless it is the one that failed.
  */
@@ -114,10 +147,7 @@ export function agentChatModel(
   ) {
     return resolveChatModel(storedModel, config);
   }
-  const allowed = chatModelsForPlan(effectivePlan, config);
-  const model = allowed.some((m) => m.model === config.chatModel)
-    ? config.chatModel
-    : (allowed[0]?.model ?? config.chatModel);
+  const model = planDefaultChatModel(effectivePlan, config);
   const key = `${effectivePlan}:${storedModel}`;
   if (!replacedStoredModels.has(key)) {
     replacedStoredModels.add(key);
