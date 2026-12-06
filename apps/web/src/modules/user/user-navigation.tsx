@@ -230,6 +230,19 @@ export const UserNavigation = memo<UserNavigationProps>(
               className="min-h-11 md:min-h-8"
               render={
                 <TurboLink
+                  href={pathsConfig.marketing.docs.index}
+                  className="flex w-full cursor-pointer items-center gap-1.5"
+                  onClick={() => setOpenMobile(false)}
+                >
+                  <Icons.BookOpen className="size-4" />
+                  {t("docs.label")}
+                </TurboLink>
+              }
+            />
+            <DropdownMenuItem
+              className="min-h-11 md:min-h-8"
+              render={
+                <TurboLink
                   href={pathsConfig.marketing.contact}
                   className="flex w-full cursor-pointer items-center gap-1.5"
                   onClick={() => setOpenMobile(false)}

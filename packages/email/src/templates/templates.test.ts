@@ -76,6 +76,13 @@ describe("lifecycle email templates", () => {
       );
     });
 
+    it.each(LIFECYCLE)("%s links the help centre", async (id) => {
+      const { html, text } = await render(id, locale);
+
+      expect(html).toContain(`href="https://app.wasil.example/${locale}/docs"`);
+      expect(text).toContain(`https://app.wasil.example/${locale}/docs`);
+    });
+
     it.each(LIFECYCLE)("%s has one primary button and no emoji", async (id) => {
       const { html, text, subject } = await render(id, locale);
 
