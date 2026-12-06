@@ -351,6 +351,13 @@
       "when": 1796569837496,
       "tag": "0049_agent_version_reply_style",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796570897671,
+      "tag": "0050_agent_widget_embed",
+      "breakpoints": true
     }
   ]
 }

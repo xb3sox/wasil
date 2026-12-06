@@ -76,8 +76,8 @@ export function periodWindow(days: number, now: Date = new Date()) {
 }
 
 /**
- * When a widget conversation last started (the only honest "the widget is
- * being used" signal: the widget does not record the embedding origin).
+ * When a widget conversation last started ("a visitor used the widget";
+ * where it was last loaded from lives in `agent_widget_embed`).
  */
 export async function getLastWidgetConversationAt(
   workspaceId: string,
