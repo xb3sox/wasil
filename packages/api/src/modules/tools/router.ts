@@ -36,7 +36,10 @@ import {
   selectAllowlistedMcpTools,
   toMcpToolRegistration,
 } from "./mcp-registry";
-import { toolParameterSchemaZod } from "./schema-builder";
+import {
+  toolParameterSchemaZod,
+  validateAllowedHostsList,
+} from "./schema-builder";
 import {
   encryptWorkspaceSecret,
   isIntegrationSecretName,
@@ -46,6 +49,7 @@ import type {
   AgentToolConfig,
   ToolParameterSchema,
 } from "@workspace/db/schema";
+import type { Context, Next } from "hono";
 
 const SECRET_NAME_REGEX = /^[A-Z][A-Z0-9_]{1,63}$/;
 const TOOL_NAME_REGEX = /^[a-z0-9][a-z0-9_-]{1,63}$/;
@@ -66,6 +70,11 @@ const createSecretSchema = z.object({
       (val) => !/[\r\n\0]/.test(val),
       "Secret value cannot contain newline or null control characters",
     ),
+  allowedHosts: z.array(z.string().trim().min(1).max(253)).max(20).default([]),
+});
+
+const updateSecretHostsSchema = z.object({
+  allowedHosts: z.array(z.string().trim().min(1).max(253)).max(20),
 });
 
 const rotateSecretSchema = z.object({
@@ -243,6 +252,21 @@ async function assertWorkspaceSecretsExist(
   }
 }
 
+/** Issue #410: an empty list is allowed and means "inject nowhere". */
+function normalizeSecretHosts(hosts: string[]): string[] {
+  return hosts.length === 0 ? [] : validateAllowedHostsList(hosts);
+}
+
+/**
+ * Issue #410: creating a secret or changing where it may be sent needs
+ * owner/admin rights on top of `agent:["tools"]`.
+ */
+const enforceSecretAdmin = (c: Context, next: Next) =>
+  enforceOrganizationPermission({
+    organizationId: c.req.param("id"),
+    permissions: { agent: ["tools"], organization: ["update"] },
+  })(c, next);
+
 function assertUserManagedSecret(name: string): void {
   if (isIntegrationSecretName(name)) {
     throw new HttpException(HttpStatusCode.CONFLICT, {
@@ -268,6 +292,7 @@ export const secretsRouter = new Hono()
         .select({
           id: workspaceSecret.id,
           name: workspaceSecret.name,
+          allowedHosts: workspaceSecret.allowedHosts,
           keyVersion: workspaceSecret.keyVersion,
           createdAt: workspaceSecret.createdAt,
           updatedAt: workspaceSecret.updatedAt,
@@ -281,11 +306,7 @@ export const secretsRouter = new Hono()
   )
   .post(
     "/",
-    (c, next) =>
-      enforceOrganizationPermission({
-        organizationId: c.req.param("id"),
-        permissions: { agent: ["tools"] },
-      })(c, next),
+    enforceSecretAdmin,
     validate("json", createSecretSchema),
     async (c) => {
       const workspaceId = c.req.param("id") ?? "";
@@ -310,6 +331,7 @@ export const secretsRouter = new Hono()
         });
       }
 
+      const allowedHosts = normalizeSecretHosts(body.allowedHosts);
       const encryptedValue = encryptWorkspaceSecret(
         workspaceId,
         body.name,
@@ -323,12 +345,14 @@ export const secretsRouter = new Hono()
             workspaceId,
             name: body.name,
             encryptedValue,
+            allowedHosts,
             keyVersion: 1,
             createdBy: userId,
           })
           .returning({
             id: workspaceSecret.id,
             name: workspaceSecret.name,
+            allowedHosts: workspaceSecret.allowedHosts,
             keyVersion: workspaceSecret.keyVersion,
             createdAt: workspaceSecret.createdAt,
             updatedAt: workspaceSecret.updatedAt,
@@ -343,7 +367,7 @@ export const secretsRouter = new Hono()
             resourceType: "workspace_secret",
             resourceId: savedSecret?.id ?? body.name,
             ...extractRequestAuditMeta(c),
-            diff: { name: body.name, keyVersion: 1 },
+            diff: { name: body.name, keyVersion: 1, allowedHosts },
           },
           tx,
         );
@@ -410,6 +434,7 @@ export const secretsRouter = new Hono()
           .returning({
             id: workspaceSecret.id,
             name: workspaceSecret.name,
+            allowedHosts: workspaceSecret.allowedHosts,
             keyVersion: workspaceSecret.keyVersion,
             createdAt: workspaceSecret.createdAt,
             updatedAt: workspaceSecret.updatedAt,
@@ -425,6 +450,76 @@ export const secretsRouter = new Hono()
             resourceId: existing.id,
             ...extractRequestAuditMeta(c),
             diff: { name: existing.name, keyVersion: nextVersion },
+          },
+          tx,
+        );
+
+        return savedSecret;
+      });
+
+      return c.json({ secret: updated });
+    },
+  )
+  .patch(
+    "/:secretId",
+    enforceSecretAdmin,
+    validate("json", updateSecretHostsSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const secretId = c.req.param("secretId") ?? "";
+      const userId = c.var.user.id;
+      const allowedHosts = normalizeSecretHosts(
+        c.req.valid("json").allowedHosts,
+      );
+
+      const [existing] = await db
+        .select({ id: workspaceSecret.id, name: workspaceSecret.name })
+        .from(workspaceSecret)
+        .where(
+          and(
+            eq(workspaceSecret.id, secretId),
+            eq(workspaceSecret.workspaceId, workspaceId),
+          ),
+        )
+        .limit(1);
+
+      if (!existing) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Workspace secret not found",
+        });
+      }
+      assertUserManagedSecret(existing.name);
+
+      const updated = await db.transaction(async (tx) => {
+        const [savedSecret] = await tx
+          .update(workspaceSecret)
+          .set({ allowedHosts })
+          .where(
+            and(
+              eq(workspaceSecret.id, existing.id),
+              eq(workspaceSecret.workspaceId, workspaceId),
+            ),
+          )
+          .returning({
+            id: workspaceSecret.id,
+            name: workspaceSecret.name,
+            allowedHosts: workspaceSecret.allowedHosts,
+            keyVersion: workspaceSecret.keyVersion,
+            createdAt: workspaceSecret.createdAt,
+            updatedAt: workspaceSecret.updatedAt,
+          });
+
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "workspace_secret.hosts_updated",
+            resourceType: "workspace_secret",
+            resourceId: existing.id,
+            ...extractRequestAuditMeta(c),
+            diff: { name: existing.name, allowedHosts },
           },
           tx,
         );

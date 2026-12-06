@@ -15,6 +15,7 @@ import { safeHttpRequest } from "../core/safe-http";
 import {
   executeHttpActionSandboxed,
   extractSecretNamesFromHttpConfig,
+  httpActionTargetHost,
 } from "./http-action";
 import {
   buildRuntimeArgsSchema,
@@ -90,6 +91,37 @@ export function validateMcpToolConfig(config: McpToolConfig): McpToolConfig {
   };
 }
 
+/** The single host a tool's request goes to (static per config). */
+function toolTargetHost(config: SelectAgentTool["config"]): string {
+  if (config.kind === "http_action") {
+    return httpActionTargetHost(config.urlTemplate);
+  }
+  try {
+    return new URL(config.serverUrl).hostname;
+  } catch {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "tool.invalid_mcp_config",
+      message: "MCP serverUrl must be a valid HTTPS URL",
+    });
+  }
+}
+
+/**
+ * Issue #410: a secret is only injected into requests to hosts an
+ * owner/admin bound to it. No bound hosts means it is never injected.
+ */
+function assertSecretAllowedForHost(
+  secret: { name: string; allowedHosts: string[] },
+  host: string,
+): void {
+  if (!hostMatchesAllowlist(host, secret.allowedHosts)) {
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "tool.secret_host_not_allowed",
+      message: `Secret "${secret.name}" is not allowed for host "${host}"; an owner or admin must add this host to the secret`,
+    });
+  }
+}
+
 export async function resolveToolSecrets(
   workspaceId: string,
   tool: Pick<SelectAgentTool, "config">,
@@ -107,6 +139,9 @@ export async function resolveToolSecrets(
     tool.config.kind === "http_action"
       ? extractSecretNamesFromHttpConfig(tool.config)
       : [];
+
+  const targetHost =
+    secretId || headerSecretNames.length > 0 ? toolTargetHost(tool.config) : "";
 
   if (secretId) {
     const [row] = await db
@@ -128,6 +163,7 @@ export async function resolveToolSecrets(
         message: "Configured workspace secret was not found in this workspace",
       });
     }
+    assertSecretAllowedForHost(row, targetHost);
     const plaintext = decryptWorkspaceSecret(
       row.workspaceId,
       row.name,
@@ -153,6 +189,7 @@ export async function resolveToolSecrets(
       if (isIntegrationSecretName(row.name)) {
         continue;
       }
+      assertSecretAllowedForHost(row, targetHost);
       if (!secretMap.has(row.name)) {
         const plaintext = decryptWorkspaceSecret(
           row.workspaceId,
