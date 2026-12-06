@@ -145,6 +145,26 @@
       "gloss": "In English: “How long does delivery to Riyadh take, and is there a fee?” The answer is the same each time, in clear Arabic.",
       "panelLabel": "Example ({{dialect}}): the customer's question and the agent's answer"
     },
+    "arabicProof": {
+      "title": "Real test output, not made-up examples",
+      "body": "We ran an Arabic test set: the same question in Modern Standard Arabic and in Saudi dialect reaches the same passage in the source.",
+      "stats": {
+        "dialect": "of dialect questions ({{n}}) found the right passage in the top 5 results",
+        "arabic": "of all answerable Arabic questions ({{n}}) found the right passage in the top 5 results"
+      },
+      "set": "Set {{version}}: {{questions}} questions over {{passages}} passages.",
+      "measuredOn": "Evaluated on {{date}}.",
+      "mockLabel": "Output from the Arabic test set: two questions, the passage that answers both, and a question with no answer",
+      "ask": {
+        "msa": "Question in Modern Standard Arabic",
+        "dialect": "The same question in Saudi dialect",
+        "unknown": "A question the content does not answer"
+      },
+      "passage": "Passage retrieved for both questions",
+      "handoff": "Nothing in the sources answers it, so the agent declines instead of guessing, and the customer can ask for your team.",
+      "sample": "Sample data",
+      "caption": "Questions and content come from the test set, written for three invented businesses. Retrieval was measured with an offline test embedder, so the figures measure search, not how well answers are worded. Both figures are search ranking with no answer threshold ({{threshold}}). Refusal is not scored here: at the production threshold the test embedder also declines most answerable questions."
+    },
     "inbox": {
       "title": "Your team steps in when it matters, and the agent picks up after",
       "body": "Customer conversations land in one shared inbox. A customer can tap “Talk to a person” in the chat, and the conversation then waits for your team. Take over a conversation with one click to pause automatic replies, then hand it back to the agent when you're done.",
@@ -200,13 +220,16 @@
       },
       "whatsapp": {
         "title": "WhatsApp",
-        "body": "WhatsApp hasn't launched yet. Today the agent runs on your website."
+        "body": "WhatsApp hasn't launched yet. Today the agent runs on your website.",
+        "bodyLive": "Connect your WhatsApp Business number and the agent answers there from the same sources as your website."
       }
     },
     "pricing": {
       "eyebrow": "Pricing",
       "title": "Plans and prices aren't final yet",
+      "titleLive": "Start free, and pay online when you need more",
       "body": "You can create an account and start free within the free plan's limits, with no card. Paid plans and their prices are still being decided.",
+      "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard.",
       "cta": "Ask us about plans"
     },
     "faq": {
@@ -216,7 +239,8 @@
       "items": {
         "price": {
           "q": "How much does it cost?",
-          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, contact us."
+          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, contact us.",
+          "aLive": "Signing up is free and needs no card, and you start within the free plan's limits. When you need more, choose a paid plan and pay online from your dashboard."
         },
         "arabic": {
           "q": "Does it understand Arabic dialects?",
@@ -240,7 +264,8 @@
         },
         "whatsapp": {
           "q": "Does it work on WhatsApp?",
-          "a": "Not yet. WhatsApp hasn't launched; today the agent runs on your website."
+          "a": "Not yet. WhatsApp hasn't launched; today the agent runs on your website.",
+          "aLive": "Yes. Connect your WhatsApp Business number and the agent answers there from the same sources as your website."
         },
         "handoff": {
           "q": "Can my team reply themselves?",
@@ -378,6 +403,7 @@
         }
       },
       "note": "We don't show compliance badges we haven't earned. Questions about your data or the Saudi PDPL? Contact us, or",
+      "noteLive": "A legal review has checked how Wasil handles personal data against the Saudi PDPL. Questions about your data? Contact us, or",
       "link": "read the privacy policy"
     }
   },

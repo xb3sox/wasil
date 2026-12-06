@@ -6,11 +6,12 @@ import {
   AccordionTrigger,
 } from "@workspace/ui-web/accordion";
 
+import { claims } from "~/config/claims";
 import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
 import { TurboLink } from "~/modules/common/turbo-link";
 
-import { FAQ_ITEMS } from "./faq-items";
+import { FAQ_ITEMS, faqAnswerKey } from "./faq-items";
 import { Container, SectionTitle } from "./primitives";
 
 /**
@@ -53,7 +54,7 @@ export const Faq = async () => {
                   <Trans
                     i18n={i18n}
                     t={t}
-                    i18nKey={`landing.faq.items.${item}.a`}
+                    i18nKey={faqAnswerKey(item, claims)}
                     components={{
                       policy: (
                         <TurboLink

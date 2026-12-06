@@ -10,6 +10,7 @@ import {
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 
+import { rehypeBidiIsolate } from "./bidi";
 import { remarkHtmlAsText, remarkSoftBreaks, safeHref } from "./policy";
 
 import type { ComponentProps } from "react";
@@ -36,6 +37,8 @@ const REHYPE_PLUGINS: PluginList = [
       imageBlockPolicy: "text-only",
     },
   ],
+  // After sanitize, so the <bdi> wrappers it adds are kept.
+  rehypeBidiIsolate,
 ] as PluginList;
 
 const REMARK_PLUGINS: PluginList = [

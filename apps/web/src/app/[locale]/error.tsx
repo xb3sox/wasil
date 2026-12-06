@@ -28,13 +28,20 @@ export default function Error({
         <h1 className="text-center text-4xl font-bold tracking-tighter">
           {t("error.general")}
         </h1>
+        {/* Never render error.message: it can leak internals and is not localized. */}
         <p className="text-muted-foreground max-w-md text-center">
-          {error.message || t("error.apologies")}
+          {t("error.apologies")}
         </p>
-        {error.message && (
-          <code className="bg-muted text-muted-foreground inline-block rounded-sm px-1.5 py-0.5 text-center text-sm leading-tight text-pretty">
-            {error.digest}
-          </code>
+        {error.digest && (
+          <p className="text-muted-foreground text-sm">
+            {t("error.reference")}{" "}
+            <code
+              dir="ltr"
+              className="bg-muted inline-block rounded-sm px-1.5 py-0.5 text-sm leading-tight"
+            >
+              {error.digest}
+            </code>
+          </p>
         )}
       </div>
 

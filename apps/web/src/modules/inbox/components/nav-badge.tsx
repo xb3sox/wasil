@@ -13,8 +13,10 @@ import type { NavBadge } from "~/modules/common/layout/dashboard/sidebar/types";
  * A nav item's live count: conversations waiting for a human on Inbox. The
  * layout seeds the counts query on the server, so the first paint and
  * hydration agree; the query then polls (paused while the tab is hidden).
- * Null for an empty queue or before any data. `label` is the item's full
- * accessible name ("Inbox, 3 waiting"); the visible pill is decorative.
+ * Null for an empty queue or before any data. `label` is screen-reader text
+ * read right after the item's title ("Inbox" + "3 waiting"), so the accessible
+ * name comes from content and always contains the visible title; the
+ * visible pill is decorative.
  */
 export function useNavBadge(
   badge: NavBadge | undefined,
@@ -32,7 +34,7 @@ export function useNavBadge(
   const text = formatBadgeCount(waiting, i18n.language);
   return {
     text,
-    label: t("inboxWaiting", { count: waiting, formatted: text }),
+    label: t("inboxWaitingSuffix", { count: waiting, formatted: text }),
   };
 }
 
