@@ -37,6 +37,10 @@ export const findVariantById = (id: string) => {
     .find((variant) => variant.id === id);
 };
 
+/** A one-off top-up pack of monthly AI credits (#412), by its id. */
+export const findTopUpPackById = (id: string) =>
+  config.topUpPacks.find((pack) => pack.id === id);
+
 export const getPlanFeatures = (id: string) => {
   const index = config.plans.findIndex((plan) => plan.id === id);
   if (index === -1) {

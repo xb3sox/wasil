@@ -26,6 +26,7 @@ import {
 } from "../../middleware";
 import { extractRequestAuditMeta } from "../audit/service";
 import { recordBillingAudit } from "./audit";
+import { countActiveCredits } from "./credits";
 import {
   getOpenRenewal,
   getWorkspaceQuotaUsage,
@@ -95,12 +96,16 @@ export const billingRouter = new Hono()
     enforceAccessToReference(["read"]),
     async (c) => {
       const workspaceId = c.req.valid("query").referenceId ?? c.var.user.id;
-      const [{ plan, limits, customers }, usage, renewal] = await Promise.all([
-        resolveWorkspaceEntitlements(workspaceId),
-        getWorkspaceQuotaUsage(workspaceId),
-        getOpenRenewal(workspaceId),
-      ]);
+      const [{ plan, limits, customers }, quotaUsage, activeCredits, renewal] =
+        await Promise.all([
+          resolveWorkspaceEntitlements(workspaceId),
+          getWorkspaceQuotaUsage(workspaceId),
+          countActiveCredits(workspaceId),
+          getOpenRenewal(workspaceId),
+        ]);
       const billing = await resolveBillingStatus(customers, plan);
+      // Purchased credits (#412) extend the monthly AI allowance as enforced.
+      const usage = { ...quotaUsage, activeCredits };
       return c.json({ plan, limits, usage, billing, renewal });
     },
   )

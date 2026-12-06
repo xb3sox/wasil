@@ -227,6 +227,42 @@ export const paymentEvent = pgTable(
   ],
 );
 
+/**
+ * Message credits ledger (#412): one row per grant of extra monthly AI
+ * credits to a workspace (today only paid top-up packs). Credits raise the
+ * workspace's monthly allowance while `grantedAt <= now < expiresAt` and the
+ * grant is not revoked (its payment refunded or voided). One grant per
+ * provider payment (unique), so a redelivered webhook never adds twice.
+ * Tenant-scoped by `workspaceId`; read and written only with it.
+ */
+export const messageCredit = pgTable(
+  "message_credit",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text().notNull(),
+    credits: integer().notNull(),
+    /** `top_up`: a purchased pack. */
+    source: text().notNull().default("top_up"),
+    /** The top-up pack id from the billing config. */
+    variantId: text().notNull(),
+    provider: text().notNull(),
+    providerPaymentId: text().notNull(),
+    attemptId: text(),
+    grantedAt: timestamp().notNull(),
+    expiresAt: timestamp().notNull(),
+    revokedAt: timestamp(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.provider, t.providerPaymentId),
+    index("message_credit_workspace_expires_idx").on(
+      t.workspaceId,
+      t.expiresAt,
+    ),
+    check("message_credit_credits_positive", sql`${t.credits} > 0`),
+  ],
+);
+
 export const customerRelations = relations(customer, ({ many }) => ({
   subscriptions: many(subscription),
   orders: many(order),
@@ -271,6 +307,9 @@ export type InsertPaymentAttempt = typeof paymentAttempt.$inferInsert;
 
 export type SelectPaymentEvent = typeof paymentEvent.$inferSelect;
 export type InsertPaymentEvent = typeof paymentEvent.$inferInsert;
+
+export type SelectMessageCredit = typeof messageCredit.$inferSelect;
+export type InsertMessageCredit = typeof messageCredit.$inferInsert;
 
 export type SelectOrder = z.infer<typeof selectOrderSchema>;
 export type InsertOrder = z.infer<typeof insertOrderSchema>;

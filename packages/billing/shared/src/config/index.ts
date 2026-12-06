@@ -448,6 +448,12 @@ export const config = billingConfigSchema.parse({
       ],
     },
   ],
+  // Owner-set top-up packs (#412). Halalas, charged as is: like plan prices,
+  // the configured amount is what the hosted invoice charges.
+  topUpPacks: [
+    { id: "topup-1000", credits: 1_000, cost: 4_900, currency: "sar" },
+    { id: "topup-5000", credits: 5_000, cost: 19_900, currency: "sar" },
+  ],
 }) satisfies BillingConfig;
 
 export * from "./entitlements";

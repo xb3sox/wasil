@@ -5,18 +5,21 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { eq } from "@workspace/db";
+import { eq, inArray } from "@workspace/db";
 import {
   agent,
   conversation,
   message,
+  messageCredit,
   organization,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
+import { countActiveCredits } from "../modules/billing/credits";
 import {
   checkWorkspaceChatQuota,
   countMonthlyAgentCredits,
+  getMonthlyMessageQuota,
   getWorkspaceQuotaUsage,
 } from "../modules/billing/entitlements";
 
@@ -78,6 +81,14 @@ describe("Issue #415: credit-weighted monthly AI quota", () => {
   }, 30_000);
 
   afterAll(async () => {
+    await db
+      .delete(messageCredit)
+      .where(
+        inArray(messageCredit.workspaceId, [
+          workspaceId,
+          `other-${workspaceId}`,
+        ]),
+      );
     await db.delete(organization).where(eq(organization.id, workspaceId));
   });
 
@@ -108,5 +119,83 @@ describe("Issue #415: credit-weighted monthly AI quota", () => {
     expect(blocked).toMatchObject({ allowed: false, used: 21, limit: 20 });
     const allowed = await checkWorkspaceChatQuota(workspaceId, 22, now);
     expect(allowed).toMatchObject({ allowed: true, used: 21 });
+  });
+
+  describe("Issue #412: purchased credits extend the monthly allowance", () => {
+    let seq = 0;
+    const grant = (
+      values: Partial<typeof messageCredit.$inferInsert> & { credits: number },
+    ) =>
+      db.insert(messageCredit).values({
+        workspaceId,
+        variantId: "topup-1000",
+        provider: "test",
+        providerPaymentId: `pay-${RUN_ID}-${seq++}`,
+        grantedAt: thisMonth,
+        expiresAt: new Date("2030-07-01T00:00:00.000Z"),
+        ...values,
+      });
+
+    beforeAll(async () => {
+      // Counted: unexpired, unrevoked, granted before `now`.
+      await grant({ credits: 5 });
+      // Not counted: expired, revoked, granted after `now`, other workspace.
+      await grant({
+        credits: 1_000,
+        grantedAt: lastMonth,
+        expiresAt: new Date("2030-06-01T00:00:00.000Z"),
+      });
+      await grant({ credits: 1_000, revokedAt: thisMonth });
+      await grant({
+        credits: 1_000,
+        grantedAt: new Date("2030-06-20T00:00:00.000Z"),
+      });
+      await grant({ credits: 1_000, workspaceId: `other-${workspaceId}` });
+    });
+
+    it("allows turns while plan limit + unexpired credits remain", async () => {
+      // 21 credits used: a 20 plan limit alone is exceeded, +5 credits is not.
+      expect(await checkWorkspaceChatQuota(workspaceId, 20, now)).toMatchObject(
+        {
+          allowed: true,
+          used: 21,
+          planLimit: 20,
+          credits: 5,
+          limit: 25,
+        },
+      );
+      // Credits are spent after the plan allowance: once both are used up,
+      // the turn is blocked again.
+      expect(await checkWorkspaceChatQuota(workspaceId, 16, now)).toMatchObject(
+        { allowed: false, limit: 21 },
+      );
+    });
+
+    it("shows the same quota it enforces, credits included", async () => {
+      // Home reads this: it must match `checkWorkspaceChatQuota` (free plan).
+      const enforced = await checkWorkspaceChatQuota(
+        workspaceId,
+        undefined,
+        now,
+      );
+      expect(await getMonthlyMessageQuota(workspaceId, now)).toEqual({
+        used: enforced.used,
+        limit: enforced.limit,
+        planLimit: enforced.planLimit,
+        credits: 5,
+      });
+      expect(enforced.limit).toBe(enforced.planLimit + 5);
+    });
+
+    it("counts only this workspace's unexpired, unrevoked grants", async () => {
+      expect(await countActiveCredits(workspaceId, now)).toBe(5);
+      // Credits expire at the end of the UTC month they were bought in.
+      expect(
+        await countActiveCredits(
+          workspaceId,
+          new Date("2030-07-01T00:00:00.000Z"),
+        ),
+      ).toBe(0);
+    });
   });
 });

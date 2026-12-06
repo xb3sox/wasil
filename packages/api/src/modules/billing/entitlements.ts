@@ -1,5 +1,6 @@
 import {
   BillingPlan,
+  findTopUpPackById,
   getActivePlan,
   getPlanEntitlements,
   isSubscriptionActive,
@@ -30,6 +31,7 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
+import { countActiveCredits } from "./credits";
 import { workspaceStorageBytes } from "./storage-usage";
 
 export const QUOTA_EXCEEDED_NOTICE =
@@ -94,9 +96,10 @@ export async function resolveBillingStatus(
 
   const last = latestEnd(subscriptions);
   if (!last) {
+    // A refunded top-up pack (#412) is not a plan purchase.
     const refundedOrder = customers
       .flatMap((c) => c.orders)
-      .some((o) => o.status === "refunded");
+      .some((o) => o.status === "refunded" && !findTopUpPackById(o.variantId));
     return { status: refundedOrder ? "refunded" : "none", periodEndsAt: null };
   }
   const [endedByRefund] = await db
@@ -229,13 +232,21 @@ export async function countMonthlyAgentCredits(
   return row?.credits ?? 0;
 }
 
-/** The monthly AI quota as enforced: credits used this month and the limit. */
-export async function getMonthlyMessageQuota(workspaceId: string) {
-  const [{ limits }, used] = await Promise.all([
-    resolveWorkspaceEntitlements(workspaceId),
-    countMonthlyAgentCredits(workspaceId),
-  ]);
-  return { used, limit: limits.maxMonthlyMessages };
+/**
+ * The monthly AI quota as enforced: credits used this month and the limit
+ * (plan allowance + unexpired purchased credits). Reads
+ * `checkWorkspaceChatQuota` so the shown and enforced quota cannot drift.
+ */
+export async function getMonthlyMessageQuota(
+  workspaceId: string,
+  now: Date = new Date(),
+) {
+  const { used, limit, planLimit, credits } = await checkWorkspaceChatQuota(
+    workspaceId,
+    undefined,
+    now,
+  );
+  return { used, limit, planLimit, credits };
 }
 
 export async function getWorkspaceQuotaUsage(
@@ -265,11 +276,15 @@ export async function checkWorkspaceChatQuota(
   overrideMonthlyLimit?: number,
   now: Date = new Date(),
 ) {
-  const [{ plan, limits }, usage] = await Promise.all([
+  const [{ plan, limits }, usage, credits] = await Promise.all([
     resolveWorkspaceEntitlements(workspaceId),
     getWorkspaceQuotaUsage(workspaceId, now),
+    countActiveCredits(workspaceId, now),
   ]);
-  const limit = overrideMonthlyLimit ?? limits.maxMonthlyMessages;
+  const planLimit = overrideMonthlyLimit ?? limits.maxMonthlyMessages;
+  // Purchased credits (#412) are spent only after the plan allowance: they
+  // extend it while unexpired, so the turn is allowed below their sum.
+  const limit = planLimit + credits;
   const allowed = usage.monthlyMessagesUsed < limit;
 
   return {
@@ -277,6 +292,8 @@ export async function checkWorkspaceChatQuota(
     plan,
     used: usage.monthlyMessagesUsed,
     limit,
+    planLimit,
+    credits,
     notice: QUOTA_EXCEEDED_NOTICE,
   };
 }
