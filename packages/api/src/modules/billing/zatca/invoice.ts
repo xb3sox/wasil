@@ -1,4 +1,3 @@
-import { findPlanByVariantId } from "@workspace/billing";
 import { and, desc, eq, sql } from "@workspace/db";
 import {
   organization,
@@ -12,7 +11,7 @@ import {
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
-import { lineText } from "./line-text";
+import { variantLineText } from "./line-text";
 import { getSellerProfile } from "./seller";
 import { buildQrFields, zatcaQrBase64 } from "./tlv";
 import {
@@ -138,8 +137,8 @@ export const issueTaxInvoice = async (
     .select({ interval: paymentAttempt.interval })
     .from(paymentAttempt)
     .where(eq(paymentAttempt.id, ledger.attemptId));
-  const descriptions = lineText(
-    findPlanByVariantId(event.variantId).plan?.id ?? null,
+  const descriptions = variantLineText(
+    event.variantId,
     attempt?.interval ?? null,
   );
   const buyerName = await buyerOf(tx, ledger.referenceId);

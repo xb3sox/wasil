@@ -42,6 +42,14 @@
       "title": "Renewal invoice",
       "description": "Your next paid period is invoiced. Pay {{amount}} {{currency}} to keep your plan after {{date}}.",
       "pay": "Pay renewal"
+    },
+    "topUp": {
+      "title": "Buy more AI credits",
+      "description": "Add AI credits to this workspace's monthly allowance. Credits you buy last until the end of the calendar month (UTC) and appear in Usage once the payment is confirmed.",
+      "credits": "{{credits}} AI credits",
+      "price": "{{amount}} {{currency}}, incl. VAT",
+      "buy": "Buy",
+      "buyLabel": "Buy {{credits}} AI credits"
     }
   },
   "additionalUsage": "Additional {{unit}}",
