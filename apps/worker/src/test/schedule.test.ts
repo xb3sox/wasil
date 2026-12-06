@@ -162,7 +162,9 @@ describe("scheduled source re-sync", () => {
     expect(first.enqueued).toBe(2);
 
     const jobs = await jobsFor(all);
-    expect(jobs.map((j) => j.sourceId).sort()).toEqual([due, failedDue].sort());
+    expect(jobs.map((j) => j.sourceId).sort(byText)).toEqual(
+      [due, failedDue].sort(byText),
+    );
     expect(jobs.every((j) => j.status === "queued")).toBe(true);
 
     const [failedRow] = await db
@@ -299,3 +301,7 @@ describe("scheduled source re-sync", () => {
     await db.delete(dataSource).where(eq(dataSource.id, id));
   });
 });
+
+function byText(a: string | null, b: string | null): number {
+  return (a ?? "").localeCompare(b ?? "");
+}

@@ -1,0 +1,239 @@
+/**
+ * Competitor comparisons (#123). Every claim about a competitor carries the
+ * public page it came from and the date we read it; nothing here is a claim
+ * we could not link to. Wasil's own column repeats only what the landing page
+ * already says. Re-read the sources and update `retrievedAt` before changing a
+ * value.
+ */
+
+export interface LocalizedText {
+  readonly ar: string;
+  readonly en: string;
+}
+
+export interface FactSource {
+  /** Public page the claim was read from. */
+  readonly url: string;
+  /** ISO date (YYYY-MM-DD) the page was read. */
+  readonly retrievedAt: string;
+}
+
+export interface SourcedFact {
+  readonly value: LocalizedText;
+  readonly source: FactSource;
+}
+
+export interface ComparisonRow {
+  readonly id: string;
+  readonly label: LocalizedText;
+  readonly wasil: LocalizedText;
+  readonly competitor: SourcedFact;
+}
+
+export interface ComparisonFaqItem {
+  readonly id: string;
+  readonly question: LocalizedText;
+  readonly answer: LocalizedText;
+}
+
+export interface Comparison {
+  readonly slug: string;
+  readonly competitor: { readonly name: string; readonly url: string };
+  readonly compare: {
+    readonly title: LocalizedText;
+    readonly description: LocalizedText;
+  };
+  readonly alternatives: {
+    readonly title: LocalizedText;
+    readonly description: LocalizedText;
+  };
+  readonly rows: readonly ComparisonRow[];
+  readonly migration: readonly LocalizedText[];
+  readonly faq: readonly ComparisonFaqItem[];
+}
+
+const CHATBASE_PRICING: FactSource = {
+  url: "https://www.chatbase.co/pricing",
+  retrievedAt: "2026-12-05",
+};
+
+const CHATBASE_FAQ: FactSource = {
+  url: "https://www.chatbase.co/docs/faq/faq",
+  retrievedAt: "2026-12-05",
+};
+
+const chatbase: Comparison = {
+  slug: "chatbase",
+  competitor: { name: "Chatbase", url: "https://www.chatbase.co" },
+  compare: {
+    title: {
+      ar: "واصل مقابل Chatbase: بديل Chatbase عربي من الأساس",
+      en: "Wasil vs Chatbase: an Arabic-first Chatbase alternative",
+    },
+    description: {
+      ar: "مقارنة بالمصادر بين واصل وChatbase في الأسعار واللغات وواتساب وصندوق الوارد ومكان البيانات، مع رابط وتاريخ لكل معلومة.",
+      en: "A sourced comparison of Wasil and Chatbase on pricing, languages, WhatsApp, team inbox and data location, with a link and date for every fact.",
+    },
+  },
+  alternatives: {
+    title: {
+      ar: "بديل Chatbase لخدمة العملاء بالعربية",
+      en: "Chatbase alternative for Arabic customer service",
+    },
+    description: {
+      ar: "تبحث عن بديل Chatbase؟ قارن الحقائق بمصادرها، ثم انقل وكيلك إلى واصل في خطوات قليلة.",
+      en: "Looking for a Chatbase alternative? Compare the sourced facts, then move your agent to Wasil in a few steps.",
+    },
+  },
+  rows: [
+    {
+      id: "pricing",
+      label: { ar: "الأسعار", en: "Pricing" },
+      wasil: {
+        ar: "البدء مجاني ضمن حدود الخطة المجانية وبدون بطاقة. الخطط المدفوعة وأسعارها لم تُعتمد بعد.",
+        en: "Free to start within the free plan's limits, no card needed. Paid plans and their prices aren't final yet.",
+      },
+      competitor: {
+        value: {
+          ar: "Hobby بـ 40 دولارًا شهريًا، وBasic بـ 150 دولارًا، وBusiness بـ 500 دولار عند الدفع الشهري (أقل بـ 20% عند الدفع السنوي)، وEnterprise بسعر مخصص. تجربة لمدة 7 أيام.",
+          en: "Hobby US$40/month, Basic US$150/month, Business US$500/month billed monthly (20% less billed yearly); Enterprise is custom. 7-day trial.",
+        },
+        source: CHATBASE_PRICING,
+      },
+    },
+    {
+      id: "languages",
+      label: { ar: "اللغات", en: "Languages" },
+      wasil: {
+        ar: "العربية والإنجليزية. لوحة التحكم وأداة المحادثة من اليمين إلى اليسار.",
+        en: "Arabic and English. The dashboard and the chat widget are right to left.",
+      },
+      competitor: {
+        value: {
+          ar: "أكثر من 95 لغة منها العربية، مع اكتشاف تلقائي للغة العميل.",
+          en: "95+ languages including Arabic, with automatic language detection.",
+        },
+        source: CHATBASE_FAQ,
+      },
+    },
+    {
+      id: "whatsapp",
+      label: { ar: "واتساب", en: "WhatsApp" },
+      wasil: {
+        ar: "ليس بعد. لم نطلق واتساب، والوكيل يعمل اليوم على موقعك.",
+        en: "Not yet. WhatsApp hasn't launched; today the agent runs on your website.",
+      },
+      competitor: {
+        value: {
+          ar: "تكامل واتساب مدرج في كل الخطط المعروضة في جدول مقارنة الخطط.",
+          en: "WhatsApp integration listed as included on every plan in the plan comparison table.",
+        },
+        source: CHATBASE_PRICING,
+      },
+    },
+    {
+      id: "inbox",
+      label: { ar: "صندوق وارد للفريق", en: "Team inbox" },
+      wasil: {
+        ar: "صندوق وارد مشترك. تولَّ المحادثة لتتوقف الردود الآلية، ثم أعدها للوكيل متى شئت.",
+        en: "A shared inbox. Take over a conversation to pause automatic replies, then hand it back to the agent.",
+      },
+      competitor: {
+        value: {
+          ar: "صندوق وارد مشترك وتذاكر (Chatbase Helpdesk) في خطة Basic وما فوقها.",
+          en: "Shared inbox and ticketing (Chatbase Helpdesk) on the Basic plan and above.",
+        },
+        source: CHATBASE_PRICING,
+      },
+    },
+    {
+      id: "data",
+      label: { ar: "مكان البيانات", en: "Data location" },
+      wasil: {
+        ar: "لم ننشر منطقة الاستضافة بعد. راجع سياسة الخصوصية أو تواصل معنا.",
+        en: "We haven't published the hosting region yet. See the privacy policy or contact us.",
+      },
+      competitor: {
+        value: {
+          ar: "تذكر صفحة الأسئلة الشائعة أن البيانات مخزّنة على خوادم AWS ومشفّرة أثناء النقل والتخزين، ولا تذكر منطقة الاستضافة.",
+          en: "Its FAQ says data is stored on AWS servers, encrypted in transit and at rest; it doesn't name a hosting region.",
+        },
+        source: CHATBASE_FAQ,
+      },
+    },
+  ],
+  migration: [
+    {
+      ar: "اجمع روابط الصفحات والملفات التي درّبت عليها وكيلك في Chatbase.",
+      en: "List the website pages and files your Chatbase agent was trained on.",
+    },
+    {
+      ar: "أنشئ وكيلًا في واصل من رابط موقعك، وأضف ملفات PDF.",
+      en: "Create a Wasil agent from your website link and add your PDF files.",
+    },
+    {
+      ar: "جرّبه بأسئلة عملائك الحقيقية وبلهجاتهم، وراجع المصادر خلف إجاباته قبل النشر.",
+      en: "Preview it with your customers' real questions, in their dialects, and check the sources behind its answers before you publish.",
+    },
+    {
+      ar: "انشر الوكيل، وأضف نطاق موقعك إلى قائمته المسموحة، ثم ضع وسم السكربت مكان أداة Chatbase.",
+      en: "Publish the agent, add your site's domain to its allowed list, then put its script tag where the Chatbase widget was.",
+    },
+    {
+      ar: "إن كنت تستخدم واتساب، أبقِه على أداتك الحالية حتى نطلقه في واصل.",
+      en: "If you use WhatsApp, keep it on your current tool until Wasil launches it.",
+    },
+  ],
+  faq: [
+    {
+      id: "alternative",
+      question: {
+        ar: "هل واصل بديل Chatbase؟",
+        en: "Is Wasil a Chatbase alternative?",
+      },
+      answer: {
+        ar: "واصل وكيل ذكي لخدمة العملاء على موقعك، عربي من الأساس، يرد من محتواك ويستطيع فريقك تولّي المحادثة. إن كنت تحتاج واتساب اليوم، فواصل لا يدعمه بعد.",
+        en: "Wasil is an Arabic-first AI customer service agent for your website. It answers from your content, and your team can take over a conversation. If you need WhatsApp today, Wasil doesn't support it yet.",
+      },
+    },
+    {
+      id: "sources",
+      question: {
+        ar: "من أين جاءت معلومات Chatbase؟",
+        en: "Where do the Chatbase facts come from?",
+      },
+      answer: {
+        ar: "من صفحات Chatbase العامة. بجانب كل معلومة رابط مصدرها وتاريخ قراءتنا له. الأسعار والميزات تتغير، فراجع موقعهم قبل أن تقرر.",
+        en: "From Chatbase's public pages. Each fact links to its source with the date we read it. Prices and features change, so check their site before you decide.",
+      },
+    },
+    {
+      id: "move",
+      question: {
+        ar: "هل أحتاج إلى نقل بياناتي من Chatbase؟",
+        en: "Do I need to export anything from Chatbase?",
+      },
+      answer: {
+        ar: "لا يلزم. يتعلّم واصل من رابط موقعك وملفات PDF، فتبدأ من المصادر نفسها التي درّبت عليها وكيلك.",
+        en: "No. Wasil learns from your website link and PDF files, so you start from the same sources you trained your agent on.",
+      },
+    },
+    {
+      id: "price",
+      question: { ar: "كم سعر واصل؟", en: "How much does Wasil cost?" },
+      answer: {
+        ar: "الأسعار لم تُعتمد بعد. التسجيل مجاني ولا يحتاج بطاقة، وتبدأ ضمن حدود الخطة المجانية.",
+        en: "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits.",
+      },
+    },
+  ],
+};
+
+export const comparisons: readonly Comparison[] = [chatbase];
+
+export const getComparison = (slug: string) =>
+  comparisons.find((comparison) => comparison.slug === slug) ?? null;
+
+/** Picks the text for a locale; Arabic is the fallback. */
+export const localize = (text: LocalizedText, locale: string) =>
+  locale === "en" ? text.en : text.ar;

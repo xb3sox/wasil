@@ -76,7 +76,7 @@ export const DashboardActionBar = ({
   switcher?: boolean;
 }) => {
   const { t, i18n } = useTranslation("common");
-  const { isActive } = useMenu(menu);
+  const { isActive } = useMenu();
 
   const breadcrumbs = findActivePath(menu, isActive);
 

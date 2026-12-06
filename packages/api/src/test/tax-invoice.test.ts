@@ -712,4 +712,30 @@ describe("invoice routes", () => {
     expect(body.invoicing).toEqual({ enabled: true, problems: [] });
     expect(JSON.stringify(body)).not.toContain(SELLER_VAT);
   });
+
+  it("admin funnel is admin-only and returns counts, never workspace data", async () => {
+    expect((await call(owner, "/api/admin/funnel")).status).toBe(403);
+    const platformAdmin = await signIn("platform", "admin");
+    const res = await call(platformAdmin, "/api/admin/funnel?days=30");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(
+      [
+        "activatedWithin24h",
+        "days",
+        "firstCitedAnswer",
+        "live",
+        "mrr",
+        "payingWorkspaces",
+        "withAgent",
+        "withReadySource",
+        "workspaces",
+      ].sort(),
+    );
+    expect(Object.values(body).every((v) => typeof v === "number")).toBe(true);
+    expect(body.workspaces as number).toBeGreaterThanOrEqual(1);
+    expect((await call(platformAdmin, "/api/admin/funnel?days=0")).status).toBe(
+      422,
+    );
+  });
 });

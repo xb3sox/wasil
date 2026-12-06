@@ -2,6 +2,7 @@
 
 import { useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
+import { DateRangePicker } from "@workspace/ui-web/date-range-picker";
 import { Icons } from "@workspace/ui-web/icons";
 import { Input } from "@workspace/ui-web/input";
 import { Label } from "@workspace/ui-web/label";
@@ -34,7 +35,9 @@ export function StatusChips<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+      // Fades the inline end so a clipped chip reads as "scroll for more";
+      // the end padding lets the last chip clear the fade once scrolled.
+      className="-mx-1 flex gap-2 overflow-x-auto ps-1 pe-8 pb-1 ltr:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] rtl:[mask-image:linear-gradient(to_left,black_calc(100%-2rem),transparent)]"
     >
       <Button
         size="sm"
@@ -139,35 +142,23 @@ export function DateRangeFilter({
   to: string;
   onChange: (next: { from: string; to: string }) => void;
 }) {
-  const { t } = useTranslation("dashboard");
+  const { t, i18n } = useTranslation("dashboard");
   return (
-    <div className="flex items-end gap-2">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <Label htmlFor="records-from" className="text-xs">
-          {t("records.from")}
-        </Label>
-        <Input
-          id="records-from"
-          type="date"
-          value={from}
-          max={to || undefined}
-          onChange={(e) => onChange({ from: e.target.value, to })}
-          className="sm:w-40"
-        />
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <Label htmlFor="records-to" className="text-xs">
-          {t("records.to")}
-        </Label>
-        <Input
-          id="records-to"
-          type="date"
-          value={to}
-          min={from || undefined}
-          onChange={(e) => onChange({ from, to: e.target.value })}
-          className="sm:w-40"
-        />
-      </div>
+    <div className="flex min-w-0 flex-col gap-1">
+      <Label htmlFor="records-dates" className="text-xs">
+        {t("records.dateRange")}
+      </Label>
+      <DateRangePicker
+        id="records-dates"
+        from={from}
+        to={to}
+        onChange={onChange}
+        locale={i18n.language}
+        label={t("records.dateRange")}
+        placeholder={t("records.anyDate")}
+        clearLabel={t("records.clearDates")}
+        className="w-full sm:w-60"
+      />
     </div>
   );
 }

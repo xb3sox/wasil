@@ -10,6 +10,8 @@ export interface PlanEntitlements {
   allowTools: boolean;
   /** May set an hourly, daily or weekly source re-sync (else manual only). */
   allowScheduledResync: boolean;
+  /** May hide the widget's "Powered by" badge (`branding.showPoweredBy`). */
+  allowHidePoweredBy: boolean;
   defaultMonthlySpendCapUsd: number;
   workspaceRequestsPerMinute: number;
 }
@@ -24,6 +26,7 @@ export const PLAN_ENTITLEMENTS: Record<BillingPlan, PlanEntitlements> = {
     maxCrawlPages: 10,
     allowTools: false,
     allowScheduledResync: false,
+    allowHidePoweredBy: false,
     defaultMonthlySpendCapUsd: 5,
     workspaceRequestsPerMinute: 120,
   },
@@ -36,6 +39,7 @@ export const PLAN_ENTITLEMENTS: Record<BillingPlan, PlanEntitlements> = {
     maxCrawlPages: 50,
     allowTools: true,
     allowScheduledResync: true,
+    allowHidePoweredBy: true,
     defaultMonthlySpendCapUsd: 100,
     workspaceRequestsPerMinute: 300,
   },
@@ -48,6 +52,7 @@ export const PLAN_ENTITLEMENTS: Record<BillingPlan, PlanEntitlements> = {
     maxCrawlPages: 50,
     allowTools: true,
     allowScheduledResync: true,
+    allowHidePoweredBy: true,
     defaultMonthlySpendCapUsd: 1000,
     workspaceRequestsPerMinute: 1200,
   },

@@ -51,15 +51,13 @@ const singleSourceSchema = z.object({
   superseded: z.boolean().optional(),
 });
 
-/** Crawl and process only queue the work; the worker does it. */
+/** Crawl, inline and process only queue the work; the worker does it. */
 const queuedSchema = z.object({ sourceId: z.string(), jobId: z.string() });
 
 const uploadUrlSchema = z.object({
   sourceId: z.string(),
   uploadUrl: z.string().url(),
 });
-
-const inlineResultSchema = z.object({ sourceId: z.string() });
 
 export const sourcesKey = (orgId: string, agentId: string) =>
   ["sources", orgId, agentId] as const;
@@ -235,9 +233,9 @@ export interface InlineSourceInput {
 }
 
 /**
- * Adds a text or Q&A source and waits for it to be indexed. The API answers
- * 422 with the reason when indexing failed; the half-made source is removed so
- * a corrected resubmit does not leave a failed copy behind.
+ * Adds a text or Q&A source and waits until the worker has indexed it. A
+ * failed indexing throws ApiError 422 with the reason; the half-made source is
+ * removed so a corrected resubmit does not leave a failed copy behind.
  */
 export async function addInlineSource(
   orgId: string,
@@ -249,17 +247,17 @@ export async function addInlineSource(
     method: "POST",
     body: JSON.stringify(input),
   });
-  if (!res.ok) {
-    const failedSourceId = await res
-      .clone()
-      .json()
-      .then((body) => inlineResultSchema.safeParse(body))
-      .then((parsed) => (parsed.success ? parsed.data.sourceId : null))
-      .catch(() => null);
-    if (res.status === 422 && failedSourceId) {
-      await deleteSource(orgId, agentId, failedSourceId).catch(() => undefined);
+  if (!res.ok) throw await toApiError(res);
+  const queued = queuedSchema.parse(await res.json());
+  try {
+    await waitForJob(orgId, agentId, queued);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 422) {
+      await deleteSource(orgId, agentId, queued.sourceId).catch(
+        () => undefined,
+      );
     }
-    throw await toApiError(res);
+    throw error;
   }
 }
 

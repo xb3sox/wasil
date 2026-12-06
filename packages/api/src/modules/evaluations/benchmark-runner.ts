@@ -22,7 +22,16 @@ import {
 } from "../chat/refusal-guard";
 import { estimateTokens } from "../knowledge/chunker";
 import { createDefaultEmbeddingProvider } from "../knowledge/embeddings";
-import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
+import {
+  DEFAULT_CALIBRATED_THRESHOLD,
+  retrieveWorkspaceChunks,
+} from "../retrieval/retrieval-service";
+import {
+  ARABIC_EVAL_REFUSAL_PHRASE,
+  isRefusalText,
+  loadArabicDialectSet,
+  scoreArabicDialectRun,
+} from "./golden-arabic";
 import { GOLDEN_HANDBOOK_SECTIONS } from "./golden-handbook";
 import {
   analyzeCitations,
@@ -33,6 +42,10 @@ import type {
   EvaluationFixture,
   EvaluationScoreResult,
 } from "../core/contracts";
+import type {
+  ArabicBenchmarkReport,
+  ArabicCaseResponse,
+} from "./golden-arabic";
 
 export const goldenSetSchema = z.object({
   version: z.string().min(1),
@@ -756,4 +769,166 @@ export function formatRagasMarkdownReport(
 
   lines.push("");
   return lines.join("\n");
+}
+
+/**
+ * Runs the Saudi dialect set (golden-arabic.ts) through the production
+ * retrieval, refusal and generation path in an ephemeral workspace, then
+ * scores grounding, refusal and language match. Needs Postgres.
+ */
+export async function runArabicDialectBenchmark(
+  options: { datasetPath?: string; scoreThreshold?: number } = {},
+): Promise<ArabicBenchmarkReport> {
+  const { dataset, chunks } = loadArabicDialectSet(options.datasetPath);
+  const scoreThreshold = options.scoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD;
+  const runId = generateId();
+  const orgId = `org_eval_${runId}`;
+  const agentId = `agt_eval_${runId}`;
+  const sourceId = `src_eval_${runId}`;
+  const chunkIdByContent = new Map(chunks.map((c) => [c.content, c.id]));
+
+  const embedder = createDefaultEmbeddingProvider();
+  const gateway = createDefaultModelGateway();
+  const refusalGuard = createGroundingRefusalGuard();
+
+  try {
+    await db.insert(organization).values({
+      id: orgId,
+      name: `Arabic Dialect Eval Workspace ${runId}`,
+      slug: `ar-dialect-eval-${runId.toLowerCase()}`,
+      createdAt: new Date(),
+    });
+    await db.insert(agent).values({
+      id: agentId,
+      workspaceId: orgId,
+      name: "Arabic Dialect Benchmark Agent",
+      slug: "arabic-dialect-benchmark-agent",
+      status: "active",
+    });
+
+    const embedResult = await embedder.generateEmbeddings({
+      workspaceId: orgId,
+      texts: chunks.map((c) => c.content),
+      dimensions: embedder.getDimensions(),
+    });
+
+    await db.insert(dataSource).values({
+      id: sourceId,
+      workspaceId: orgId,
+      agentId,
+      type: "text",
+      name: dataset.knowledgeBase,
+      status: "ready",
+      contentHash: `ar_dialect_${runId}`,
+      embeddingModel: embedResult.model,
+      embeddingDimensions: embedder.getDimensions(),
+      totalTokens: chunks.reduce(
+        (sum, c) => sum + estimateTokens(c.content),
+        0,
+      ),
+      totalChunks: chunks.length,
+      lastSyncedAt: new Date(),
+    });
+
+    await db.insert(documentChunk).values(
+      chunks.map((chunk, idx) => ({
+        sourceId,
+        workspaceId: orgId,
+        agentId,
+        chunkIndex: idx,
+        content: chunk.content,
+        tokenCount: estimateTokens(chunk.content),
+        pageNumber: idx + 1,
+        heading: chunk.heading,
+        embedding: embedResult.embeddings[idx]?.embedding ?? [],
+      })),
+    );
+
+    const responses: ArabicCaseResponse[] = [];
+    for (const item of dataset.cases) {
+      const retrieval = await retrieveWorkspaceChunks({
+        workspaceId: orgId,
+        agentId,
+        query: item.question,
+        scoreThreshold,
+      });
+      const refusal = refusalGuard.evaluate({
+        query: item.question,
+        chunks: retrieval.chunks,
+        refusalPhrase: ARABIC_EVAL_REFUSAL_PHRASE,
+        minDenseScore: scoreThreshold,
+      });
+
+      if (refusal.shouldRefuse) {
+        responses.push({
+          caseId: item.id,
+          answer: ARABIC_EVAL_REFUSAL_PHRASE,
+          refused: true,
+          citedChunkIds: [],
+        });
+        continue;
+      }
+
+      const stream = await gateway.streamText({
+        workspaceId: orgId,
+        agentId,
+        model: aiConfig.chatModel,
+        temperature: 0.2,
+        maxTokens: 300,
+        systemInstructions: buildGroundedSystemPrompt({
+          baseInstructions:
+            "You are a customer support assistant for Saudi businesses. Answer concisely using only the provided source excerpts and cite every claim with [n].",
+          refusalPhrase: ARABIC_EVAL_REFUSAL_PHRASE,
+          chunks: retrieval.chunks,
+          replyStyle: "mirror",
+        }),
+        messages: [{ role: "user", content: item.question }],
+      });
+      let text = "";
+      for await (const delta of stream.textStream) {
+        text += delta;
+      }
+      const answer = text.trim();
+      const citations = analyzeCitations(answer, retrieval.chunks.length);
+      responses.push({
+        caseId: item.id,
+        answer,
+        // Pattern-based so dialect-mirrored or quoted refusals still count.
+        refused:
+          isRefusalText(answer, ARABIC_EVAL_REFUSAL_PHRASE) ||
+          answer === DEFAULT_REFUSAL_PHRASE,
+        citedChunkIds: citations.validIndices.flatMap((n) => {
+          const id = chunkIdByContent.get(
+            retrieval.chunks[n - 1]?.content ?? "",
+          );
+          return id ? [id] : [];
+        }),
+        hasPhantomCitation: citations.hasPhantomCitation,
+      });
+    }
+
+    return scoreArabicDialectRun({
+      system: "wasil",
+      generationMode: isChatLive() ? "live-openai" : "deterministic",
+      dataset,
+      chunks,
+      responses,
+    });
+  } finally {
+    await db
+      .delete(organization)
+      .where(eq(organization.id, orgId))
+      .catch((cleanupError: unknown) => {
+        logger.warn(
+          {
+            orgId,
+            error:
+              cleanupError instanceof Error
+                ? cleanupError.message
+                : String(cleanupError),
+          },
+          "Failed to delete ephemeral Arabic dialect evaluation workspace",
+        );
+      });
+  }
 }

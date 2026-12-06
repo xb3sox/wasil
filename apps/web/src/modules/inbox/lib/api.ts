@@ -176,8 +176,9 @@ const queries = {
   /**
    * This user's unread notifications, newest first: the bell badge is their
    * count and the popover lists them. Same modest poll as the nav badge,
-   * paused while the tab is hidden; the dashboard layout seeds the first
-   * value (same params, same key).
+   * paused while the tab is hidden unless the bell turns on background
+   * polling for handoff alerts; the dashboard layout seeds the first value
+   * (same params, same key).
    */
   notifications: (organizationId: string) =>
     queryOptions({
@@ -318,6 +319,27 @@ const deliveryMutations = {
         ].messages[":messageId"].retry.$post({
           param: { id: organizationId, conversationId, messageId },
           json: acceptDuplicateRisk ? { acceptDuplicateRisk: true } : {},
+        }),
+      ),
+  }),
+  /** Sends an AI email draft, with the staff's edits when given. */
+  approveEmailDraft: mutationOptions({
+    mutationKey: [KEY, "approve-email-draft"],
+    mutationFn: ({
+      organizationId,
+      messageId,
+      content,
+    }: {
+      organizationId: string;
+      messageId: string;
+      content?: string;
+    }) =>
+      unwrap(
+        api.organizations[":id"].channels.email.drafts[
+          ":messageId"
+        ].approve.$post({
+          param: { id: organizationId, messageId },
+          json: content === undefined ? {} : { content },
         }),
       ),
   }),
