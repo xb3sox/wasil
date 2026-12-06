@@ -14,7 +14,27 @@ vi.hoisted(() => {
 vi.mock("next/root-params", () => ({ locale: () => Promise.resolve("en") }));
 
 describe("sitemap", () => {
-  const urls = sitemap().map(({ url }) => url);
+  const entries = sitemap();
+  const urls = entries.map(({ url }) => url);
+
+  it("lists the home page in Arabic and English, each with both alternates", () => {
+    for (const locale of ["ar", "en"]) {
+      const home = entries.find(({ url }) => url.endsWith(`/${locale}`));
+      expect(home?.alternates?.languages).toMatchObject({
+        ar: expect.stringMatching(/\/ar$/),
+        en: expect.stringMatching(/\/en$/),
+        "x-default": expect.stringMatching(/\/ar$/),
+      });
+    }
+  });
+
+  it("leaves private areas out", () => {
+    for (const path of ["/dashboard", "/chat", "/api", "/admin", "/auth"]) {
+      expect(urls.some((url) => new URL(url).pathname.includes(path))).toBe(
+        false,
+      );
+    }
+  });
 
   it("lists the help centre and its articles in Arabic and English", () => {
     for (const locale of ["ar", "en"]) {
