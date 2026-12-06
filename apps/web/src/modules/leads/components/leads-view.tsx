@@ -20,6 +20,7 @@ import {
 } from "@workspace/ui-web/table";
 
 import { AgentEmptyState } from "~/modules/agents/components/agent-empty-state";
+import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import {
   AgentSelect,
   DateRangeFilter,
@@ -27,6 +28,7 @@ import {
   StatusChips,
 } from "~/modules/common/records/filters";
 import { dayRangeToIso, formatDateTime } from "~/modules/common/records/format";
+import { SetUpAgentLink } from "~/modules/common/records/set-up-agent-link";
 import { useDebouncedValue } from "~/modules/common/records/use-debounced-value";
 import { useSelectedParam } from "~/modules/common/records/use-selected-param";
 import {
@@ -104,14 +106,10 @@ function Leads({
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
-          {t("leads.title")}
-        </h1>
-        <p className="text-muted-foreground text-sm">
-          {t("leads.description")}
-        </p>
-      </header>
+      <PageHeader
+        title={t("leads.title")}
+        description={t("leads.description")}
+      />
 
       <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
@@ -170,7 +168,9 @@ function Leads({
             icon={<Icons.UsersRound />}
             title={t("leads.emptyTitle")}
             description={t("leads.emptyDescription")}
-          />
+          >
+            <SetUpAgentLink organizationSlug={organizationSlug} />
+          </AgentEmptyState>
         )
       ) : (
         <>

@@ -98,6 +98,9 @@ test("primary nav lists the owner's destinations in order, with no dead links", 
       "Inbox",
       "Agents",
       "Customers",
+      // Listed under Customers (#287): the main nav never swaps for a sub-nav.
+      "Leads",
+      "Appointments",
       "Settings",
     ]);
     // Empty inbox: no queue badge, and the link reads just "Inbox".
@@ -126,7 +129,7 @@ test("Inbox shows the waiting queue with a translated accessible name", async ({
 
     // Server-rendered with the count, and it survives hydration.
     await gotoWorkspace(page, routes.index);
-    await expect(inboxLink).toHaveAccessibleName("Inbox, 2 waiting");
+    await expect(inboxLink).toHaveAccessibleName("Inbox 2 waiting");
     await expect(inboxLink.locator('[data-slot="inbox-nav-badge"]')).toHaveText(
       "2",
     );
@@ -134,7 +137,7 @@ test("Inbox shows the waiting queue with a translated accessible name", async ({
 
     await page.goto(localized(routes.index, "ar"));
     await expect(inboxLink).toHaveAccessibleName(
-      "صندوق الوارد، محادثتان بانتظار الرد",
+      "صندوق الوارد محادثتان بانتظار الرد",
     );
     await expectHealthy(page, health);
   });

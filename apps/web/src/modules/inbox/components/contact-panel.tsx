@@ -21,6 +21,7 @@ import { CopyValue } from "~/modules/common/records/copy-value";
 import { inbox } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { contactLabel } from "../lib/state";
+import { ContactLeadStatus } from "./contact-lead-status";
 import { ExportDialog } from "./export-dialog";
 import { Notice } from "./notice";
 
@@ -112,6 +113,11 @@ function ContactDetails({
           {t("inbox.contact.noDetails")}
         </p>
       )}
+
+      <ContactLeadStatus
+        organizationId={organizationId}
+        conversationId={conversationId}
+      />
 
       <dl className="flex flex-col gap-3 text-sm">
         <Field label={t("inbox.contact.name")}>
