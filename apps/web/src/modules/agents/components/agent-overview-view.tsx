@@ -188,9 +188,9 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
             </Button>
             <Button
               nativeButton={false}
-              render={<TurboLink href={routes.playground(agentId)} />}
+              render={<TurboLink href={routes.detail(agentId)} />}
             >
-              {t("agents.playground")}
+              {t("agents.tabs.test")}
             </Button>
           </div>
         </CardContent>

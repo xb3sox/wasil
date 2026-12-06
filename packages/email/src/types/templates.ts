@@ -35,22 +35,71 @@ type AuthEmailVariables = Record<
   };
 };
 
+/** Product lifecycle emails (issue #127). */
+const LifecycleEmailTemplate = {
+  WELCOME: "welcome",
+  TRIAL_ENDING: "trial-ending",
+  QUOTA_WARNING: "quota-warning",
+  QUOTA_REACHED: "quota-reached",
+  HANDOFF_WAITING: "handoff-waiting",
+  PAYMENT_FAILED: "payment-failed",
+  PAYMENT_RECEIPT: "payment-receipt",
+  EXPORT_READY: "export-ready",
+  SECURITY_ALERT: "security-alert",
+} as const;
+
+/**
+ * Dates, amounts and counts arrive formatted for the recipient's locale
+ * (Latin digits, Gregorian dates; see docs/BRAND.md §7.2). `url` is the
+ * email's one primary action.
+ */
+interface LifecycleEmailVariables {
+  [LifecycleEmailTemplate.WELCOME]: { url: string };
+  [LifecycleEmailTemplate.TRIAL_ENDING]: { url: string; endsOn: string };
+  [LifecycleEmailTemplate.QUOTA_WARNING]: {
+    url: string;
+    used: string;
+    limit: string;
+  };
+  [LifecycleEmailTemplate.QUOTA_REACHED]: { url: string };
+  [LifecycleEmailTemplate.HANDOFF_WAITING]: { url: string; agent: string };
+  [LifecycleEmailTemplate.PAYMENT_FAILED]: {
+    url: string;
+    amount: string;
+    plan: string;
+  };
+  [LifecycleEmailTemplate.PAYMENT_RECEIPT]: {
+    url: string;
+    amount: string;
+    plan: string;
+    paidOn: string;
+  };
+  [LifecycleEmailTemplate.EXPORT_READY]: { url: string; expiresOn: string };
+  [LifecycleEmailTemplate.SECURITY_ALERT]: {
+    url: string;
+    device: string;
+    time: string;
+  };
+}
+
 export const EmailTemplate = {
   ...AuthEmailTemplate,
   CONTACT_FORM: "contact-form",
   APPOINTMENT_NOTICE: "appointment-notice",
+  ...LifecycleEmailTemplate,
 } as const;
 
 export type EmailTemplate = (typeof EmailTemplate)[keyof typeof EmailTemplate];
 
-export type EmailVariables = AuthEmailVariables & {
-  [EmailTemplate.CONTACT_FORM]: {
-    name: string;
-    email: string;
-    message: string;
+export type EmailVariables = AuthEmailVariables &
+  LifecycleEmailVariables & {
+    [EmailTemplate.CONTACT_FORM]: {
+      name: string;
+      email: string;
+      message: string;
+    };
+    [EmailTemplate.APPOINTMENT_NOTICE]: {
+      /** The translated notice, as stored in the conversation. */
+      body: string;
+    };
   };
-  [EmailTemplate.APPOINTMENT_NOTICE]: {
-    /** The translated notice, as stored in the conversation. */
-    body: string;
-  };
-};
