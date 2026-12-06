@@ -365,6 +365,13 @@
       "when": 1796571697469,
       "tag": "0051_org_require_two_factor",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796574506580,
+      "tag": "0052_outbound_webhooks_api_keys",
+      "breakpoints": true
     }
   ]
 }
