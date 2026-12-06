@@ -21,6 +21,13 @@ export function useApiErrorText() {
           ? t("agents.create.errors.secretHost", denial)
           : t("agents.create.errors.secretHostUnnamed");
       }
+      // Fallback: client checks mirror the API's host rules.
+      if (
+        error instanceof ApiError &&
+        error.code === "tool.invalid_allowed_hosts"
+      ) {
+        return t("agents.actions.secrets.hostsError");
+      }
       const kind = classifyApiError(error, {
         emailVerified: session?.user.emailVerified,
       });

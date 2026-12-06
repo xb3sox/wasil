@@ -8,14 +8,24 @@ import { ApiError } from "../../lib/api-error";
 
 export const MAX_SECRET_HOSTS = 20;
 
-const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
-const HOST_PATTERN = new RegExp(`^(?:\\*\\.)?${LABEL}(?:\\.${LABEL})*$`);
+/**
+ * Same as the API's `FQDN_PATTERN`: two or more labels ending in an
+ * alphabetic TLD, so IP addresses and single-label hosts never match.
+ */
+const FQDN_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const BLOCKED_SUFFIXES = [".localhost", ".local", ".internal"];
 
-/** A bare hostname or `*.` subdomain wildcard, lowercased; null when invalid. */
+/**
+ * A public hostname or `*.` subdomain wildcard, lowercased; null when invalid.
+ * Like the API, rejects localhost and `.localhost`/`.local`/`.internal` names.
+ */
 export function normalizeSecretHost(raw: string): string | null {
   const host = raw.trim().toLowerCase();
   if (host.length === 0 || host.length > 253) return null;
-  return HOST_PATTERN.test(host) ? host : null;
+  const domain = host.startsWith("*.") ? host.slice(2) : host;
+  if (!FQDN_PATTERN.test(domain)) return null;
+  if (BLOCKED_SUFFIXES.some((suffix) => domain.endsWith(suffix))) return null;
+  return host;
 }
 
 /** Splits a comma/space separated field into valid hosts and rejected entries. */

@@ -12,7 +12,29 @@ describe("normalizeSecretHost", () => {
   it("accepts hostnames and subdomain wildcards, lowercased", () => {
     expect(normalizeSecretHost(" API.Example.com ")).toBe("api.example.com");
     expect(normalizeSecretHost("*.example.com")).toBe("*.example.com");
-    expect(normalizeSecretHost("localhost")).toBe("localhost");
+    expect(normalizeSecretHost("*.api.example.co")).toBe("*.api.example.co");
+  });
+
+  it("rejects hosts the API blocks: non-public, IP and single-label", () => {
+    for (const bad of [
+      "localhost",
+      "*.localhost",
+      "app.localhost",
+      "crm",
+      "*.crm",
+      "10.0.0.1",
+      "*.10.0.0.1",
+      "::1",
+      "printer.local",
+      "*.local",
+      "*.corp.local",
+      "db.internal",
+      "*.internal",
+      "example.123",
+      "*.*.example.com",
+    ]) {
+      expect(normalizeSecretHost(bad)).toBeNull();
+    }
   });
 
   it("rejects URLs, ports, paths and bare wildcards", () => {
