@@ -1,0 +1,121 @@
+import { expect, type Page, type TestInfo } from "@playwright/test";
+
+import { localized } from "../constants";
+import { pinTheme } from "./a11y";
+
+import type { MatrixRoute, MatrixTheme } from "../routes";
+
+/**
+ * Visual regression (#357): pixel baselines for the key screens, Chrome only
+ * (fonts and anti-aliasing differ per engine). Baselines live next to the
+ * specs in `e2e/__screenshots__` and change only in an owner-approved PR.
+ */
+export const VISUAL_LOCALES = ["ar", "en"] as const;
+export const VISUAL_THEMES: readonly MatrixTheme[] = ["light", "dark"];
+export const VISUAL_VIEWPORTS = [
+  { name: "390", width: 390, height: 844 },
+  { name: "1440", width: 1440, height: 900 },
+] as const;
+
+/**
+ * Capture-only CSS: hides the consent banner and dev overlays, and renders
+ * `content-visibility: auto` sections, which a full-page capture would
+ * otherwise leave blank with an estimated (run-to-run varying) height.
+ */
+const CAPTURE_STYLE = `
+  * { content-visibility: visible !important; }
+  [data-testid="consent-banner-root"],
+  nextjs-portal, .tsqd-parent-container {
+    display: none !important;
+  }
+`;
+
+/** Values that change per run or per day (dates), masked in the capture. */
+const VOLATILE =
+  "time, [data-volatile], .recharts-xAxis .recharts-cartesian-axis-ticks";
+
+/** Skips the visual specs outside Chrome. */
+export const chromeOnly = (testInfo: TestInfo) =>
+  testInfo.project.name.startsWith("chrome");
+
+interface VisualCheck {
+  locale: string;
+  theme: MatrixTheme;
+  viewport: string;
+  route: MatrixRoute;
+  /** Per-run text (ids, slugs) replaced with a fixed word before capture. */
+  runId?: string;
+}
+
+/** Opens a route and compares it with its baseline. */
+export const expectScreen = async (
+  page: Page,
+  { locale, theme, viewport, route, runId }: VisualCheck,
+) => {
+  await pinTheme(page, theme);
+  await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+  await page.goto(localized(route.path, locale));
+  await page.waitForLoadState("networkidle");
+  if (route.ready) {
+    await expect(page.locator(route.ready).first()).toBeVisible({
+      timeout: 15_000,
+    });
+  }
+  await page.addStyleTag({ content: CAPTURE_STYLE });
+  await settle(page);
+  if (runId) await normalizeRunId(page, runId);
+
+  await expect
+    .soft(page)
+    .toHaveScreenshot(`${route.name}-${locale}-${theme}-${viewport}.png`, {
+      fullPage: true,
+      mask: [page.locator(VOLATILE)],
+    });
+};
+
+/**
+ * Scrolls through the page so lazy sections mount, then waits for their
+ * requests and fonts: the full-page height is stable from run to run.
+ */
+const settle = async (page: Page) => {
+  await page.evaluate(async () => {
+    const step = window.innerHeight;
+    for (let y = 0; y < document.body.scrollHeight; y += step) {
+      window.scrollTo(0, y);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    window.scrollTo(0, 0);
+  });
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => document.fonts.ready);
+  // Streamed sections (the footer status) can still grow the page.
+  let height = -1;
+  await expect
+    .poll(async () => {
+      const previous = height;
+      height = await page.evaluate(() => document.body.scrollHeight);
+      return height === previous;
+    })
+    .toBe(true);
+};
+
+/** Replaces a run's random id in text and fields so captures match. */
+const normalizeRunId = (page: Page, runId: string) =>
+  page.evaluate((id) => {
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+    );
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.textContent?.includes(id)) {
+        node.textContent = node.textContent.replaceAll(id, "visual");
+      }
+    }
+    for (const field of document.querySelectorAll<
+      HTMLInputElement | HTMLTextAreaElement
+    >("input, textarea")) {
+      if (field.value.includes(id))
+        field.value = field.value.replaceAll(id, "visual");
+    }
+  }, runId);
