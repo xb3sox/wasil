@@ -591,7 +591,9 @@
         "spendCap": "Your workspace reached its monthly AI spend limit.",
         "modelNotInPlan": "This model isn't on your plan. Pick another model or upgrade the plan.",
         "network": "We couldn't reach the server. Check your connection and try again.",
-        "server": "Something went wrong. Please try again."
+        "server": "Something went wrong. Please try again.",
+        "secretHost": "The API key {{secret}} can't be sent to {{host}}. A workspace owner must add {{host}} to the key's allowed hosts.",
+        "secretHostUnnamed": "This API key can't be sent to this host. A workspace owner must add the host to the key's allowed hosts."
       },
       "knowledge": {
         "title": "Add what your agent knows",
@@ -875,7 +877,19 @@
         "valueLabel": "Value",
         "valueError": "At least 8 characters, on one line.",
         "add": "Save key",
-        "added": "API key saved"
+        "added": "API key saved",
+        "hostsLabel": "Allowed hosts",
+        "hostsHint": "The key is sent only to these hosts, e.g. api.example.com. Separate several with commas.",
+        "hostsPlaceholder": "api.example.com",
+        "hostsError": "Use hostnames only, without https:// or a path (e.g. api.example.com). Up to 20.",
+        "noHosts": "Not sent to any host yet. Actions that use this key fail until an owner adds a host.",
+        "hostsOf": "Allowed hosts for {{name}}",
+        "addHost": "Add host",
+        "addHostLabel": "New allowed host for {{name}}",
+        "removeHost": "Remove {{host}} from {{name}}",
+        "hostsSaved": "Allowed hosts saved",
+        "ownerOnly": "Only workspace owners can add keys or change their allowed hosts.",
+        "managed": "Managed by its integration"
       },
       "calls": {
         "title": "Recent calls",

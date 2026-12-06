@@ -58,6 +58,8 @@ export type ActionInvocation = z.infer<typeof invocationSchema>;
 export const secretSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** Hosts the secret may be sent to (#410); empty means nowhere. */
+  allowedHosts: z.array(z.string()).default([]),
   createdAt: z.string(),
 });
 
@@ -186,10 +188,32 @@ export async function fetchSecrets(orgId: string) {
 }
 
 /** The value goes straight to the encrypted vault; it is never read back. */
-export async function createSecret(orgId: string, name: string, value: string) {
+export async function createSecret(
+  orgId: string,
+  name: string,
+  value: string,
+  allowedHosts: string[],
+) {
   return send(
     `/api/organizations/${orgId}/secrets`,
-    { ...json, method: "POST", body: JSON.stringify({ name, value }) },
+    {
+      ...json,
+      method: "POST",
+      body: JSON.stringify({ name, value, allowedHosts }),
+    },
+    z.object({ secret: secretSchema }),
+  );
+}
+
+/** Owner-only: replaces the hosts a secret may be sent to. */
+export async function updateSecretHosts(
+  orgId: string,
+  secretId: string,
+  allowedHosts: string[],
+) {
+  return send(
+    `/api/organizations/${orgId}/secrets/${secretId}`,
+    { ...json, method: "PATCH", body: JSON.stringify({ allowedHosts }) },
     z.object({ secret: secretSchema }),
   );
 }
