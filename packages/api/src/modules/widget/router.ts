@@ -38,6 +38,7 @@ import {
   executeGroundedChatTurn,
   requestWaitUntil,
   getEnrichedConversationMessages,
+  executeVisitorMessageRetry,
   messageFeedbackInputSchema,
   publicIncomingMessageSchema,
   submitMessageFeedback,
@@ -63,37 +64,47 @@ import {
   verifyIssuedVisitorToken,
 } from "./visitor-token";
 
-const widgetChatStreamSchema = z.object({
-  conversationId: z.string().min(1).max(128).optional(),
-  visitorId: z.string().min(1).max(128).optional(),
-  channel: z.enum(["widget", "hosted"]).default("widget"),
-  // Legacy clients may still send the full transcript. History comes from the
-  // server-stored conversation, so earlier entries are opaque and discarded;
-  // only the final user turn is validated and kept.
-  messages: z
-    .array(z.unknown())
-    .min(1)
-    .max(50)
-    .transform((msgs, ctx) => {
-      const latest = publicIncomingMessageSchema.safeParse(msgs.at(-1));
-      if (!latest.success) {
-        ctx.addIssue({
-          code: "custom",
-          path: [msgs.length - 1],
-          message:
-            "The last message must be a user message within the size limit",
-        });
-        return z.NEVER;
-      }
-      return [latest.data];
-    }),
-  attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
-  /** The page's UI language (the locale cookie may be another tab's). */
-  locale: z.enum(["ar", "en"]).optional().catch(undefined),
-  // Pre-chat form answers: checked when this turn starts a conversation,
-  // stored then (or on a later turn if that save failed).
-  visitor: preChatSubmissionSchema,
-});
+const widgetChatStreamSchema = z
+  .object({
+    conversationId: z.string().min(1).max(128).optional(),
+    /**
+     * Retry of a turn whose visitor message is already stored (its
+     * `X-Visitor-Message-Id`): answered by id, never stored again.
+     */
+    retryOfMessageId: z.string().min(1).max(128).optional(),
+    visitorId: z.string().min(1).max(128).optional(),
+    channel: z.enum(["widget", "hosted"]).default("widget"),
+    // Legacy clients may still send the full transcript. History comes from the
+    // server-stored conversation, so earlier entries are opaque and discarded;
+    // only the final user turn is validated and kept.
+    messages: z
+      .array(z.unknown())
+      .min(1)
+      .max(50)
+      .transform((msgs, ctx) => {
+        const latest = publicIncomingMessageSchema.safeParse(msgs.at(-1));
+        if (!latest.success) {
+          ctx.addIssue({
+            code: "custom",
+            path: [msgs.length - 1],
+            message:
+              "The last message must be a user message within the size limit",
+          });
+          return z.NEVER;
+        }
+        return [latest.data];
+      }),
+    attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
+    /** The page's UI language (the locale cookie may be another tab's). */
+    locale: z.enum(["ar", "en"]).optional().catch(undefined),
+    // Pre-chat form answers: checked when this turn starts a conversation,
+    // stored then (or on a later turn if that save failed).
+    visitor: preChatSubmissionSchema,
+  })
+  .refine((body) => !body.retryOfMessageId || !!body.conversationId, {
+    path: ["conversationId"],
+    message: "A retry needs its conversation",
+  });
 
 const widgetEscalateSchema = z.object({
   reason: z
@@ -619,23 +630,33 @@ export const widgetRouter = new Hono()
       const preChat = hasErrors ? null : check.details;
 
       let visitorMessageId: string | undefined;
-      const turnResponse = await executeGroundedChatTurn({
+      const turn = {
         foundAgent: found,
         workspaceId: found.workspaceId,
         visitorId: body.visitorId ?? "",
         visitorToken,
         requireVisitorToken: true,
         channel: body.channel,
-        conversationId: body.conversationId,
-        attachmentIds: body.attachmentIds,
-        messages: body.messages,
         abortSignal: c.req.raw.signal,
         waitUntil: requestWaitUntil(c),
         locale: body.locale ?? c.var.locale,
-        onVisitorMessageStored: (id) => {
+        onVisitorMessageStored: (id: string) => {
           visitorMessageId = id;
         },
-      });
+      };
+      const turnResponse =
+        body.retryOfMessageId && body.conversationId
+          ? await executeVisitorMessageRetry({
+              ...turn,
+              conversationId: body.conversationId,
+              retryOfMessageId: body.retryOfMessageId,
+            })
+          : await executeGroundedChatTurn({
+              ...turn,
+              conversationId: body.conversationId,
+              attachmentIds: body.attachmentIds,
+              messages: body.messages,
+            });
       // Text parts only: reasoning, tool and metadata parts stay server-side.
       const response = toPublicChatResponse(turnResponse);
 
