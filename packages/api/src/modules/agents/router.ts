@@ -671,9 +671,17 @@ export const agentsRouter = new Hono()
         .orderBy(desc(agentRelease.publishedAt));
 
       const latestVersion = versions[0] ?? null;
+      // The version chat answers with (as `resolveActiveVersion`): the
+      // current release's, else the latest. Edits stay drafts until released.
+      const releasedVersionId = releases.find(
+        (r) => r.id === found.currentReleaseId,
+      )?.versionId;
+      const activeVersion =
+        versions.find((v) => v.id === releasedVersionId) ?? latestVersion;
       return c.json({
         agent: found,
         latestVersion,
+        activeModelName: activeVersion?.modelName ?? null,
         releases,
         language:
           found.branding?.language ??

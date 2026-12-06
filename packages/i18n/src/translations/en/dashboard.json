@@ -570,6 +570,7 @@
           "locked": "Needs a higher plan",
           "answering": "Answering now: {{model}}",
           "replaced": "The saved model {{saved}} isn't on your plan, so your plan's default model {{model}} answers instead.",
+          "afterPublish": "After you publish, {{model}} answers.",
           "loadError": "We couldn't load the models. Reopen settings to try again."
         },
         "saved": "Agent updated",

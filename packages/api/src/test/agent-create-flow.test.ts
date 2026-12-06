@@ -435,6 +435,42 @@ describe("URL-first agent creation API", () => {
     };
     expect(version.modelName).toBe("gpt-4.1-nano");
 
+    // Unpublished: the latest version answers.
+    const draftOnly = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "GET",
+    });
+    expect(
+      ((await draftOnly.json()) as { activeModelName: string | null })
+        .activeModelName,
+    ).toBe("gpt-4.1-nano");
+
+    // Published: a model change is a draft until the next release, so the
+    // released version's model is the one that answers (PR #420 review).
+    const published = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/releases`,
+      { method: "POST", body: {} },
+    );
+    expect(published.status).toBe(201);
+    const draft = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { modelName: "gpt-4o-mini" },
+    });
+    expect(draft.status).toBe(200);
+    const afterDraft = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}`,
+      {
+        method: "GET",
+      },
+    );
+    const detail = (await afterDraft.json()) as {
+      activeModelName: string | null;
+      latestVersion: { modelName: string };
+    };
+    expect(detail.latestVersion.modelName).toBe("gpt-4o-mini");
+    expect(detail.activeModelName).toBe("gpt-4.1-nano");
+
     // Re-sending the agent's current model with another edit is not a model
     // change: it is never refused, even when the model is off the plan list.
     await db

@@ -13,19 +13,23 @@ import type { AgentModelOption, AgentModels } from "../lib/agent-models";
 /**
  * The AI model the agent answers with (issue #416): the plan's models with
  * their credit multiplier; models above the plan are shown but locked.
+ * `liveModel` is the model of the version chat answers with; on a published
+ * agent a different pick answers only after the next release.
  */
 export function ModelField({
   idPrefix,
   catalog,
   hasError,
-  storedModel,
+  liveModel,
+  isPublished,
   value,
   onChange,
 }: {
   idPrefix: string;
   catalog: AgentModels | undefined;
   hasError: boolean;
-  storedModel: string | null | undefined;
+  liveModel: string | null | undefined;
+  isPublished: boolean;
   value: string;
   onChange: (value: string) => void;
 }) {
@@ -48,7 +52,8 @@ export function ModelField({
   }
   if (!catalog) return <Skeleton className="h-24 w-full" />;
 
-  const answering = answeringModel(storedModel, catalog);
+  const answering = answeringModel(liveModel, catalog);
+  const isPendingRelease = isPublished && !!value && value !== answering.model;
   const options: (AgentModelOption & { isLocked: boolean })[] = [
     ...catalog.models.map((m) => ({ ...m, isLocked: false })),
     ...catalog.lockedModels.map((m) => ({ ...m, isLocked: true })),
@@ -120,12 +125,18 @@ export function ModelField({
       <p id={statusId} className="text-sm" role="status">
         {answering.replaced
           ? t("agents.create.settings.model.replaced", {
-              saved: storedModel,
+              saved: liveModel,
               model: answering.model,
             })
           : t("agents.create.settings.model.answering", {
               model: answering.model,
             })}
+        {isPendingRelease && (
+          <>
+            {" "}
+            {t("agents.create.settings.model.afterPublish", { model: value })}
+          </>
+        )}
       </p>
     </div>
   );

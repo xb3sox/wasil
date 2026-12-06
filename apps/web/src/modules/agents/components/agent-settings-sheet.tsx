@@ -55,7 +55,10 @@ export function AgentSettingsSheet({
   const savedInstructions = agent.latestVersion?.systemPrompt ?? "";
   const savedReplyStyle: AgentReplyStyle =
     agent.latestVersion?.replyStyle ?? "mirror";
+  // The draft's model (what a save edits) and the model of the version chat
+  // answers with; they differ on a published agent until the next release.
   const storedModel = agent.latestVersion?.modelName;
+  const liveModel = agent.activeModelName ?? storedModel;
 
   const [open, setOpen] = useState(false);
   const modelsQuery = useQuery({
@@ -69,7 +72,7 @@ export function AgentSettingsSheet({
       return agentModelsSchema.parse(await res.json());
     },
   });
-  // The model that answers today: the stored one, or the plan default when
+  // The draft's effective model: the stored one, or the plan default when
   // the stored one is off the plan or catalog.
   const savedModel = modelsQuery.data
     ? answeringModel(storedModel, modelsQuery.data).model
@@ -245,7 +248,8 @@ export function AgentSettingsSheet({
               idPrefix="agent-settings"
               catalog={modelsQuery.data}
               hasError={modelsQuery.isError}
-              storedModel={storedModel}
+              liveModel={liveModel}
+              isPublished={!!agent.agent.currentReleaseId}
               value={model}
               onChange={setPickedModel}
             />
