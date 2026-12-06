@@ -244,6 +244,57 @@ export const whatsappOptOut = pgTable(
   ],
 );
 
+// `draft` = AI replies wait for staff approval; `auto` = sent right away.
+export const emailReplyModeEnum = pgEnum("email_reply_mode", ["draft", "auto"]);
+
+/**
+ * A workspace's support inbox on the email channel (issue #108). The inbound
+ * parse provider posts each email to `/api/channels/email/inbound/:token`;
+ * the token identifies the inbox and is stored only as its SHA-256. Replies
+ * go out with `address` as Reply-To, so the customer's answer comes back to
+ * the same inbox and threads by its In-Reply-To / References headers.
+ */
+export const emailChannel = pgTable(
+  "email_channel",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    // Support address customers write to (lowercase).
+    address: text().notNull(),
+    inboundTokenHash: text().notNull(),
+    replyMode: emailReplyModeEnum().notNull().default("draft"),
+    status: channelConnectionStatusEnum().notNull().default("connected"),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    // One support address maps to exactly one inbox, platform-wide.
+    uniqueIndex("email_channel_address_idx").on(t.address),
+    uniqueIndex("email_channel_inbound_token_hash_idx").on(t.inboundTokenHash),
+    index("email_channel_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+export const emailChannelRelations = relations(emailChannel, ({ one }) => ({
+  workspace: one(organization, {
+    fields: [emailChannel.workspaceId],
+    references: [organization.id],
+  }),
+  agent: one(agent, {
+    fields: [emailChannel.agentId],
+    references: [agent.id],
+  }),
+}));
+
 export const selectChannelConnectionSchema =
   createSelectSchema(channelConnection);
 
