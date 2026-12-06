@@ -35,6 +35,7 @@ import { canonicalizeUrl, resolveCrawlSeed } from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
 import { publicFailureReason, withPublicReason } from "./failure-reason";
 import {
+  agentEmbeddingModel,
   ingestInlineKnowledgeSource,
   isCrawlSource,
   processSourceIngestion,
@@ -544,6 +545,7 @@ export const knowledgeRouter = new Hono()
         .update(`${workspaceId}:${sourceId}:${safeName}:${sizeBytes}`)
         .digest("hex");
 
+      const inheritedModel = await agentEmbeddingModel(workspaceId, agentId);
       await db.insert(dataSource).values({
         id: sourceId,
         workspaceId,
@@ -551,6 +553,7 @@ export const knowledgeRouter = new Hono()
         type: "file",
         name: filename,
         status: "pending",
+        ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
         storagePath,
         contentHash: placeholderHash,
         metadata: { sizeBytes, contentType },
@@ -743,6 +746,10 @@ export const knowledgeRouter = new Hono()
             });
           }
           sourceId = generateId();
+          const inheritedModel = await agentEmbeddingModel(
+            workspaceId,
+            agentId,
+          );
           await tx.insert(dataSource).values({
             id: sourceId,
             workspaceId,
@@ -750,6 +757,7 @@ export const knowledgeRouter = new Hono()
             type: "url",
             name: seed.seedUrl.slice(0, 255),
             status: "pending",
+            ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
             contentHash: createHash("sha256")
               .update(`${workspaceId}:${sourceId}:${seed.seedUrl}`)
               .digest("hex"),

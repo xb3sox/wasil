@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 
 import { getPathname, isKey } from "@workspace/i18n";
+import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import {
@@ -17,12 +19,41 @@ import { SettingsNav } from "~/modules/organization/settings/settings-nav";
 
 import type { SettingsSection } from "~/modules/organization/settings/settings-nav";
 
-/** Every settings section shares one sub-nav, built from the nav config for the member's role. */
-export default async function SettingsLayout({
+/**
+ * Every settings section shares one sub-nav, built from the nav config for the
+ * member's role. The nav loads in its own Suspense boundary so `children`
+ * (wrapped in `loading.tsx`) shows the settings skeleton straight away.
+ */
+export default function SettingsLayout({
   children,
   params,
 }: {
   children: React.ReactNode;
+  params: Promise<{ organization: string }>;
+}) {
+  return (
+    <>
+      <Suspense fallback={<SettingsNavSkeleton />}>
+        <SettingsSubNav params={params} />
+      </Suspense>
+      {children}
+    </>
+  );
+}
+
+function SettingsNavSkeleton() {
+  return (
+    <div aria-hidden className="flex w-full gap-1 border-b pb-2">
+      {Array.from({ length: 4 }, (_, i) => (
+        <Skeleton key={i} className="h-8 w-24" />
+      ))}
+    </div>
+  );
+}
+
+async function SettingsSubNav({
+  params,
+}: {
   params: Promise<{ organization: string }>;
 }) {
   const { organization } = await params;
@@ -56,13 +87,10 @@ export default async function SettingsLayout({
   });
 
   return (
-    <>
-      <SettingsNav
-        label={t("settings")}
-        hint={t("settingsNavHint")}
-        sections={sections}
-      />
-      {children}
-    </>
+    <SettingsNav
+      label={t("settings")}
+      hint={t("settingsNavHint")}
+      sections={sections}
+    />
   );
 }
