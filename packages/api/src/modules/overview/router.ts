@@ -2,7 +2,11 @@ import { Hono } from "hono";
 import * as z from "zod";
 
 import { enforceAuth, enforceMembership, validate } from "../../middleware";
-import { getWorkspaceOverview, OVERVIEW_PERIODS } from "./service";
+import {
+  getAgentStats,
+  getWorkspaceOverview,
+  OVERVIEW_PERIODS,
+} from "./service";
 
 import type { User } from "@workspace/auth";
 
@@ -27,5 +31,18 @@ export const overviewRouter = new Hono<{ Variables: { user: User } }>()
           c.req.valid("query").days,
         ),
       );
+    },
+  )
+  .get(
+    "/agents",
+    (c, next) =>
+      enforceMembership({ organizationId: c.req.param("id") ?? "" })(c, next),
+    async (c) => {
+      c.header("cache-control", "private, no-store");
+      const days = 30;
+      return c.json({
+        days,
+        agents: await getAgentStats(c.req.param("id") ?? "", days),
+      });
     },
   );

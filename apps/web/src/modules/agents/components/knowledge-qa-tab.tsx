@@ -25,6 +25,8 @@ import { ApiError } from "../lib/api-error";
 import { buildQaContent } from "../lib/knowledge";
 import { addInlineSource, sourcesKey } from "../lib/knowledge-api";
 
+import type { CorrectionDraft } from "../lib/playground";
+
 interface PairDraft {
   id: number;
   question: string;
@@ -35,10 +37,13 @@ interface PairDraft {
 export function KnowledgeQaTab({
   orgId,
   agentId,
+  initial,
   onAdded,
 }: {
   orgId: string;
   agentId: string;
+  /** Prefills the form, e.g. "Fix this answer" in the playground. */
+  initial?: CorrectionDraft;
   onAdded: () => void;
 }) {
   const { t } = useTranslation("dashboard");
@@ -46,9 +51,9 @@ export function KnowledgeQaTab({
   const errorText = useApiErrorText();
   const reasonText = useReasonText();
   const nextId = useRef(2);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initial?.name ?? "");
   const [pairs, setPairs] = useState<PairDraft[]>([
-    { id: 1, question: "", answer: "" },
+    { id: 1, question: initial?.question ?? "", answer: initial?.answer ?? "" },
   ]);
   const [errors, setErrors] = useState<{ name?: string; pairs?: string }>({});
   const lastQuestion = useRef<HTMLTextAreaElement>(null);

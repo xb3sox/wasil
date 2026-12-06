@@ -60,6 +60,9 @@ test("account settings hydrate cleanly for a workspace owner on mobile", async (
     for (let attempt = 0; attempt < 3; attempt++) {
       const health = watchPageHealth(page);
       await settings.goto();
+      // React streaming briefly keeps a hidden copy of the page (#S:n) until
+      // it swaps it in: wait for one form before the strict visibility check.
+      await expect(page.locator("#user-edit-name")).toHaveCount(1);
       await expect(page.locator("#user-edit-name")).toBeVisible();
       await page.waitForTimeout(1_500);
       expect(health.errors).toEqual([]);
