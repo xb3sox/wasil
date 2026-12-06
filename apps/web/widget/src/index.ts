@@ -19,7 +19,7 @@ import {
   writeSession,
 } from "./session";
 import { createSseParser } from "./sse";
-import { findAnswer } from "./turn";
+import { findAnswer, storedRetry } from "./turn";
 
 import type { Handling } from "./handoff";
 import type { Lang, Strings } from "./i18n";
@@ -1005,7 +1005,7 @@ function boot() {
     }
 
     // ── Sending ──
-    function post(text: string) {
+    function post(text: string, retryOfMessageId?: string) {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         "Accept-Language": lang,
@@ -1025,6 +1025,8 @@ function boot() {
             ).join(""),
           ),
           channel: "widget",
+          // A turn already stored (its stream broke): answered by id, not stored again.
+          retryOfMessageId,
           // Pre-chat answers until the server confirms them (a failed save
           // is retried on the next turn).
           visitor: preStored ? undefined : (pre ?? undefined),
@@ -1053,13 +1055,17 @@ function boot() {
       updateBanner();
       showError(null);
       const userMsg = pending ?? { role: "user", text };
-      if (!userMsg.el?.isConnected) {
+      // The stored copy already on screen stands for a retried stored turn.
+      const retry = storedRetry(messages, userMsg.storedId, !!liveSession());
+      const retryOf = retry.id;
+      const shown = retry.copy ?? userMsg;
+      if (shown === userMsg && !userMsg.el?.isConnected) {
         userMsg.el = undefined;
         add(userMsg);
       }
-      userMsg.el?.classList.remove("failed");
+      shown.el?.classList.remove("failed");
       const fail = (kind: ErrorKind, canRetry = true, message?: string) => {
-        userMsg.el?.classList.add("failed");
+        shown.el?.classList.add("failed");
         showError(
           kind,
           canRetry ? () => void send(text, userMsg) : undefined,
@@ -1073,7 +1079,7 @@ function boot() {
         // Whether this request carried a session, even if a poll drops it meanwhile.
         const hadSession = !!liveSession();
         try {
-          res = await post(text);
+          res = await post(text, retryOf);
         } catch {
           fail("network");
           return;
@@ -1086,6 +1092,8 @@ function boot() {
           // The stored conversation is gone or its token was rejected: start fresh once.
           expire();
           setBusy(false);
+          // A new conversation stores the turn afresh.
+          userMsg.storedId = undefined;
           await send(text, userMsg, true);
           return;
         }

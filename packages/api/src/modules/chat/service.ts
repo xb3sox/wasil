@@ -45,6 +45,7 @@ import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
 import {
   aiMayAnswer,
+  beginVisitorRetryTurn,
   HandoffTransitionError,
   isAiTurnCurrent,
   recordVisitorMessage,
@@ -292,6 +293,26 @@ async function quotaNoticeText(input: {
     ns: "common",
   });
   return t("chatTurn.quotaReached");
+}
+
+/** The reply already stored for a visitor message (`metadata.replyTo`). */
+async function findStoredReply(
+  conversationId: string,
+  visitorMessageId: string,
+): Promise<string | undefined> {
+  const [answered] = await db
+    .select({ content: message.content })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        inArray(message.senderType, ["agent", "human"]),
+        sql`${message.metadata}->>'replyTo' = ${visitorMessageId}`,
+      ),
+    )
+    .orderBy(asc(message.createdAt), asc(message.id))
+    .limit(1);
+  return answered?.content;
 }
 
 /** Reply while a human owns the conversation: no model, same stream contract. */
@@ -872,7 +893,10 @@ export async function executeGroundedChatTurn(input: {
    * the provider message id, before the turn runs. History then comes from
    * the stored conversation, up to that message.
    */
-  recordedVisitorMessage?: Awaited<ReturnType<typeof recordVisitorMessage>>;
+  recordedVisitorMessage?: Awaited<ReturnType<typeof recordVisitorMessage>> & {
+    /** A retry turn starts after this message (see `AiTurn`). */
+    startedAfterMessageId?: string;
+  };
   attachmentIds?: string[];
   minScoreThreshold?: number;
   messages: Array<z.infer<typeof incomingMessageSchema>>;
@@ -1015,6 +1039,19 @@ export async function executeGroundedChatTurn(input: {
         existingConv.id,
         recorded.messageId,
       );
+      // A retried turn: the files already linked to that stored message.
+      if (uniqueAttachmentIds.length === 0) {
+        matchedAttachments = await db
+          .select()
+          .from(messageAttachment)
+          .where(
+            and(
+              eq(messageAttachment.workspaceId, input.workspaceId),
+              eq(messageAttachment.conversationId, existingConv.id),
+              eq(messageAttachment.messageId, recorded.messageId),
+            ),
+          );
+      }
     }
 
     if (uniqueAttachmentIds.length > 0) {
@@ -1186,7 +1223,7 @@ export async function executeGroundedChatTurn(input: {
   const savedVisitorMsg = { id: ingest.messageId };
   input.onVisitorMessageStored?.(ingest.messageId);
 
-  if (matchedAttachments.length > 0) {
+  if (uniqueAttachmentIds.length > 0) {
     const linked = await db
       .update(messageAttachment)
       .set({ messageId: savedVisitorMsg.id })
@@ -1213,6 +1250,7 @@ export async function executeGroundedChatTurn(input: {
     workspaceId: input.workspaceId,
     conversationId: convId,
     visitorMessageId: ingest.messageId,
+    startedAfterMessageId: recorded?.startedAfterMessageId,
   };
   // Every reply stored for this turn names the visitor message it answers,
   // so clients can match a reply to its turn without relying on ordering.
@@ -1223,6 +1261,16 @@ export async function executeGroundedChatTurn(input: {
       visitorToken,
       locale: input.locale,
     });
+  // A lost turn: another turn already answered this message (a retry racing
+  // the original), else a person took the conversation over.
+  const lostTurn = async () => {
+    const reply = await findStoredReply(convId, ingest.messageId);
+    if (reply === undefined) return humanHandled();
+    const res = createStaticStreamResponse(reply);
+    res.headers.set("X-Conversation-Id", convId);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    return res;
+  };
 
   if (ingest.aiAnswers) {
     if (!aiExpected) {
@@ -1253,7 +1301,7 @@ export async function executeGroundedChatTurn(input: {
         await queueChannelReply(tx, input, saved?.id);
         return saved;
       });
-      if (stored === null) return humanHandled();
+      if (stored === null) return lostTurn();
       const res = createStaticStreamResponse(outOfHoursText);
       res.headers.set("X-Conversation-Id", convId);
       res.headers.set("X-Visitor-Token", visitorToken);
@@ -1424,7 +1472,7 @@ export async function executeGroundedChatTurn(input: {
 
   // Taken over since ingest: skip query rewrite, retrieval and the model.
   if (!(await isAiTurnCurrent(aiTurn))) {
-    return humanHandled();
+    return lostTurn();
   }
 
   // Order status from the connected store (#99): answered by the server,
@@ -1594,7 +1642,7 @@ export async function executeGroundedChatTurn(input: {
       await queueChannelReply(tx, input, saved?.id);
       return saved;
     });
-    if (stored === null) return humanHandled();
+    if (stored === null) return lostTurn();
     if (refusal.reason === "no_grounded_chunks") {
       await recordUnresolvedInquiry({
         workspaceId: input.workspaceId,
@@ -1663,7 +1711,7 @@ export async function executeGroundedChatTurn(input: {
 
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
-    return humanHandled();
+    return lostTurn();
   }
 
   // Stop generating (and streaming to the visitor) once a takeover lands.
@@ -1974,6 +2022,120 @@ async function captureHandoffLead(
     channel: conv.channel,
     lead: name ? { email, name } : { email },
     capture: { by: "handoff" },
+  });
+}
+
+/**
+ * Retry of a public turn whose visitor message is already stored (the stream
+ * broke before an answer): answers that message by id, never storing it
+ * again. A reply already stored for it (`metadata.replyTo`) is returned as is.
+ */
+export async function executeVisitorMessageRetry(
+  input: Omit<
+    Parameters<typeof executeGroundedChatTurn>[0],
+    "messages" | "attachmentIds" | "recordedVisitorMessage" | "conversationId"
+  > & { conversationId: string; retryOfMessageId: string },
+): Promise<Response> {
+  const { retryOfMessageId, ...turn } = input;
+  const [conv] = await db
+    .select({
+      id: conversation.id,
+      status: conversation.status,
+      handlingMode: conversation.handlingMode,
+      channel: conversation.channel,
+      visitorId: conversation.visitorId,
+    })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.id, input.conversationId),
+        eq(conversation.workspaceId, input.workspaceId),
+        eq(conversation.agentId, input.foundAgent.id),
+      ),
+    )
+    .limit(1);
+  if (!conv) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Conversation not found",
+    });
+  }
+  if (input.requireVisitorToken) {
+    const verified = verifyVisitorToken(
+      input.foundAgent.id,
+      conv.id,
+      input.visitorToken,
+    );
+    if (
+      conv.channel === "playground" ||
+      !verified ||
+      verified !== conv.visitorId
+    ) {
+      throw new HttpException(HttpStatusCode.UNAUTHORIZED, {
+        code: "widget.invalid_visitor_token",
+        message: "Invalid or missing visitor session token",
+      });
+    }
+  }
+
+  const [stored] = await db
+    .select({ id: message.id, content: message.content })
+    .from(message)
+    .where(
+      and(
+        eq(message.id, retryOfMessageId),
+        eq(message.conversationId, conv.id),
+        eq(message.senderType, "visitor"),
+      ),
+    )
+    .limit(1);
+  if (!stored) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "chat.retry_message_not_found",
+      message: "The message to retry was not found in this conversation",
+    });
+  }
+  input.onVisitorMessageStored?.(stored.id);
+  const visitorToken = createVisitorToken(
+    input.foundAgent.id,
+    conv.id,
+    conv.visitorId,
+  );
+
+  // Idempotent: a reply already stored for this message is the answer.
+  const answered = await findStoredReply(conv.id, stored.id);
+  if (answered !== undefined) {
+    const res = createStaticStreamResponse(answered);
+    res.headers.set("X-Conversation-Id", conv.id);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    return res;
+  }
+
+  // Under the row lock, like a new message: a closed conversation reopens in
+  // AI mode; a person owning it means nothing to answer or forward again.
+  const retryTurn = await beginVisitorRetryTurn({
+    workspaceId: input.workspaceId,
+    conversationId: conv.id,
+    visitorMessageId: stored.id,
+  });
+  if (!retryTurn.aiAnswers) {
+    return createHumanHandledResponse({
+      conversationId: conv.id,
+      visitorToken,
+      locale: input.locale,
+    });
+  }
+
+  return executeGroundedChatTurn({
+    ...turn,
+    conversationId: conv.id,
+    recordedVisitorMessage: {
+      messageId: stored.id,
+      status: retryTurn.status,
+      aiAnswers: true,
+      startedAfterMessageId: retryTurn.startedAfterMessageId,
+    },
+    messages: [{ role: "user", content: stored.content }],
   });
 }
 
