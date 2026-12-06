@@ -10,6 +10,7 @@ import {
   conversation,
   message,
   notification,
+  organization,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import {
@@ -17,7 +18,7 @@ import {
   HttpStatusCode,
   SLOT_HOLDING_APPOINTMENT_STATUSES,
 } from "@workspace/shared/constants";
-import { HttpException } from "@workspace/shared/utils";
+import { HttpException, resolveTimeZone } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
 import {
@@ -143,6 +144,16 @@ const appointmentSelect = {
   updatedAt: appointmentRequest.updatedAt,
 };
 
+/**
+ * The zone staff see: the stored zone when valid, else the workspace zone
+ * (issue #213), else the platform default.
+ */
+function withDisplayTimeZone<
+  T extends { timezone: string; workspaceTimeZone: string | null },
+>({ workspaceTimeZone, ...row }: T): Omit<T, "workspaceTimeZone"> {
+  return { ...row, timezone: resolveTimeZone(row.timezone, workspaceTimeZone) };
+}
+
 /** The appointment's effective time: confirmed, else requested. */
 const appointmentTime = sql`coalesce(${appointmentRequest.confirmedAt}, ${appointmentRequest.requestedAt})`;
 
@@ -166,6 +177,7 @@ export async function listAppointments(input: ListAppointmentsInput) {
       // The conversation's channel: where the customer notice goes.
       channel: conversation.channel,
       cursorAt: sql<string>`${appointmentRequest.createdAt}::text`,
+      workspaceTimeZone: organization.timeZone,
     })
     .from(appointmentRequest)
     .innerJoin(
@@ -175,6 +187,7 @@ export async function listAppointments(input: ListAppointmentsInput) {
         eq(conversation.workspaceId, input.workspaceId),
       ),
     )
+    .leftJoin(organization, eq(organization.id, appointmentRequest.workspaceId))
     .where(
       and(
         eq(appointmentRequest.workspaceId, input.workspaceId),
@@ -202,7 +215,9 @@ export async function listAppointments(input: ListAppointmentsInput) {
   const page = rows.slice(0, input.limit);
   const last = page.at(-1);
   return {
-    appointments: page.map(({ cursorAt: _cursorAt, ...row }) => row),
+    appointments: page.map(({ cursorAt: _cursorAt, ...row }) =>
+      withDisplayTimeZone(row),
+    ),
     nextCursor:
       rows.length > input.limit && last
         ? encodeCreatedCursor({ at: last.cursorAt, id: last.id })
@@ -228,6 +243,7 @@ export async function getAppointment(
         channel: conversation.channel,
         status: conversation.status,
       },
+      workspaceTimeZone: organization.timeZone,
     })
     .from(appointmentRequest)
     .leftJoin(
@@ -244,6 +260,7 @@ export async function getAppointment(
         eq(conversation.workspaceId, workspaceId),
       ),
     )
+    .leftJoin(organization, eq(organization.id, appointmentRequest.workspaceId))
     .where(
       and(
         eq(appointmentRequest.id, appointmentId),
@@ -252,7 +269,10 @@ export async function getAppointment(
     )
     .limit(1);
   if (!row) throw notFound("Appointment request");
-  return { ...row, contact: row.contact?.id ? row.contact : null };
+  return withDisplayTimeZone({
+    ...row,
+    contact: row.contact?.id ? row.contact : null,
+  });
 }
 
 export async function applyAppointmentAction(
