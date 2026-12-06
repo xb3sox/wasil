@@ -7,6 +7,7 @@ import { HttpException } from "@workspace/shared/utils";
 import {
   aiConfig,
   isEmbeddingLive,
+  OFFLINE_EMBEDDING_MODEL,
   resolveSourceEmbeddingModel,
 } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
@@ -27,7 +28,7 @@ export const SUPPORTED_EMBEDDING_MODELS = new Set([
   "text-embedding-3-small",
   "text-embedding-3-large",
   "text-embedding-ada-002",
-  "deterministic-test-1536",
+  OFFLINE_EMBEDDING_MODEL,
 ]);
 
 export interface EmbeddingMigrationOutcome {
@@ -71,6 +72,15 @@ export async function migrateAgentEmbeddings(
     throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
       code: "knowledge.unsupported_embedding_model",
       message: `Embedding model "${input.targetModel}" is not served by the configured provider`,
+    });
+  }
+
+  // Offline vectors are lexical: labelling them with a live model name
+  // would make live retrieval query them with another embedding space.
+  if (!isEmbeddingLive() && input.targetModel !== OFFLINE_EMBEDDING_MODEL) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "knowledge.unsupported_embedding_model",
+      message: `Offline embeddings can only be stored as "${OFFLINE_EMBEDDING_MODEL}", not "${input.targetModel}"`,
     });
   }
 

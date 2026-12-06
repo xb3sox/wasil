@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 
 import { FAQ_ITEMS } from "~/modules/marketing/home/faq-items";
 
-import { buildLandingJsonLd } from "./json-ld";
+import {
+  buildArticleJsonLd,
+  buildBreadcrumbJsonLd,
+  buildLandingJsonLd,
+} from "./json-ld";
 
 interface Marketing {
   product: { title: string; description: string };
@@ -74,9 +78,114 @@ describe.each(["ar", "en"])("landing JSON-LD (%s)", (locale) => {
       expect(entity.name).toBe(item.q);
       // Only the link markup differs from what the page shows.
       expect(entity.acceptedAnswer.text).toBe(
-        item.a.replace(/<\/?policy>/g, ""),
+        item.a.replace(/<\/?(policy|security)>/g, ""),
       );
       expect(entity.acceptedAnswer.text).not.toMatch(/[<>]/);
+    });
+  });
+});
+
+const organization = (contactEmail: string | null) =>
+  buildLandingJsonLd({
+    base: "https://wasil.example",
+    url: "https://wasil.example/en",
+    locale: "en",
+    locales: ["ar", "en"],
+    name: "Wasil",
+    title: "Wasil",
+    description: "d",
+    productDescription: "p",
+    faq: [],
+    contactEmail,
+  })["@graph"][0];
+
+describe("landing JSON-LD contact point", () => {
+  it("adds the support inbox the footer shows", () => {
+    expect(organization("support@wasil.example")).toMatchObject({
+      contactPoint: [
+        {
+          "@type": "ContactPoint",
+          contactType: "customer support",
+          email: "support@wasil.example",
+          availableLanguage: ["ar", "en"],
+        },
+      ],
+    });
+  });
+
+  it("omits the contact point when no inbox is set", () => {
+    expect(organization(null)).not.toHaveProperty("contactPoint");
+  });
+});
+
+describe("breadcrumb JSON-LD", () => {
+  it("numbers the trail from 1 and links every crumb", () => {
+    expect(
+      buildBreadcrumbJsonLd([
+        { name: "Wasil", url: "https://wasil.example/en" },
+        { name: "Blog", url: "https://wasil.example/en/blog" },
+        { name: "Post", url: "https://wasil.example/en/blog/post" },
+      ]),
+    ).toEqual({
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          position: 1,
+          name: "Wasil",
+          item: "https://wasil.example/en",
+        },
+        {
+          "@type": "ListItem",
+          position: 2,
+          name: "Blog",
+          item: "https://wasil.example/en/blog",
+        },
+        {
+          "@type": "ListItem",
+          position: 3,
+          name: "Post",
+          item: "https://wasil.example/en/blog/post",
+        },
+      ],
+    });
+  });
+});
+
+describe("article JSON-LD", () => {
+  const article = buildArticleJsonLd({
+    base: "https://wasil.example",
+    url: "https://wasil.example/ar/blog/post",
+    locale: "ar",
+    name: "Wasil",
+    headline: "Title",
+    description: "Summary",
+    image: "/images/post.png",
+    publishedAt: new Date("2026-01-02T00:00:00.000Z"),
+    modifiedAt: "2026-02-03T00:00:00.000Z",
+  });
+
+  it("points at the localized page and the shared organization", () => {
+    expect(article).toMatchObject({
+      "@context": "https://schema.org",
+      "@type": "Article",
+      headline: "Title",
+      description: "Summary",
+      inLanguage: "ar",
+      image: "https://wasil.example/images/post.png",
+      datePublished: "2026-01-02T00:00:00.000Z",
+      dateModified: "2026-02-03T00:00:00.000Z",
+      mainEntityOfPage: {
+        "@type": "WebPage",
+        "@id": "https://wasil.example/ar/blog/post",
+      },
+      publisher: {
+        "@type": "Organization",
+        "@id": "https://wasil.example/#organization",
+        name: "Wasil",
+        logo: { "@type": "ImageObject", url: "https://wasil.example/icon.svg" },
+      },
     });
   });
 });

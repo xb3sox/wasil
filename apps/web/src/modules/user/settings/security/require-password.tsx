@@ -88,7 +88,9 @@ export const RequirePassword = memo<RequirePasswordProps>(
         drawer={{ onOpenChange }}
         dialog={{ onOpenChange }}
       >
-        <ModalTrigger dialog={{ nativeButton }} render={render} />
+        {/* No render: the caller opens it (e.g. a switch, whose role must
+            not carry the trigger's aria-expanded). */}
+        {render && <ModalTrigger dialog={{ nativeButton }} render={render} />}
         <ModalContent>
           <ModalHeader>
             <ModalTitle>
