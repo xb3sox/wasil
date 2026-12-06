@@ -17,22 +17,26 @@ export default async function AnalyticsPage({
   searchParams,
 }: {
   params: Promise<{ organization: string }>;
-  searchParams: Promise<{ period?: string | string[] }>;
+  searchParams: Promise<{
+    period?: string | string[];
+    agent?: string | string[];
+  }>;
 }) {
-  const [{ organization }, { period: rawPeriod }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const [{ organization }, { period: rawPeriod, agent: rawAgent }] =
+    await Promise.all([params, searchParams]);
   const activeOrganization = await getOrganization({ slug: organization });
   if (!activeOrganization) return notFound();
   const period = parsePeriod(rawPeriod, ANALYTICS_PERIODS);
+  // Issue #105: one agent's numbers; the API checks it is this workspace's.
+  const agentId = (Array.isArray(rawAgent) ? rawAgent[0] : rawAgent) || null;
 
   return (
-    <Suspense key={period} fallback={<AnalyticsSkeleton />}>
+    <Suspense key={`${period}:${agentId}`} fallback={<AnalyticsSkeleton />}>
       <AnalyticsView
         slug={organization}
         organizationId={activeOrganization.id}
         period={period}
+        agentId={agentId}
       />
     </Suspense>
   );
