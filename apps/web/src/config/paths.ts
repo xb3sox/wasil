@@ -98,6 +98,7 @@ const pathsConfig = {
       settings: {
         index: `${DASHBOARD_PREFIX}/${slug}/settings`,
         billing: `${DASHBOARD_PREFIX}/${slug}/settings/billing`,
+        integrations: `${DASHBOARD_PREFIX}/${slug}/settings/integrations`,
       },
       members: `${DASHBOARD_PREFIX}/${slug}/settings/team`,
     }),
