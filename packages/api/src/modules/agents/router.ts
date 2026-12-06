@@ -41,6 +41,7 @@ import {
   assertWorkspaceSpendCap,
   enforceWorkspaceRateLimits,
 } from "../abuse/service";
+import { chatModelsForPlan, isChatModelAllowed } from "../ai/model-catalog";
 import {
   aiConfig,
   isChatLive,
@@ -296,6 +297,19 @@ export const agentsRouter = new Hono()
         .orderBy(desc(agent.createdAt));
 
       return c.json({ agents });
+    },
+  )
+  // The model picker (issue #102): the curated models the plan may pick.
+  .get(
+    "/models",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const { plan } = await resolveWorkspaceEntitlements(workspaceId);
+      return c.json({ plan, models: chatModelsForPlan(plan) });
     },
   )
   .post(
@@ -679,6 +693,20 @@ export const agentsRouter = new Hono()
       const input = c.req.valid("json");
 
       const found = await assertAgentInWorkspace(workspaceId, agentId);
+      // Only a model change is checked: re-sending the current model with
+      // another edit is never refused (issue #102).
+      if (
+        input.modelName !== undefined &&
+        input.modelName !== (await latestAgentModelName(found.id))
+      ) {
+        const { plan } = await resolveWorkspaceEntitlements(workspaceId);
+        if (!isChatModelAllowed(input.modelName, plan)) {
+          throw new HttpException(HttpStatusCode.FORBIDDEN, {
+            code: "agent.model_not_in_plan",
+            message: "This model is not available on the workspace plan",
+          });
+        }
+      }
       if (input.branding?.showPoweredBy === false) {
         await assertWorkspaceCanHidePoweredBy(workspaceId);
       }
@@ -1584,3 +1612,16 @@ export const agentsRouter = new Hono()
   .route("/:agentId/sources", knowledgeRouter)
   .route("/:agentId/chat", chatRouter)
   .route("/:agentId/tools", toolsRouter);
+
+/** The model stored on the agent's latest version, if any. */
+async function latestAgentModelName(
+  agentId: string,
+): Promise<string | undefined> {
+  const [latest] = await db
+    .select({ modelName: agentVersion.modelName })
+    .from(agentVersion)
+    .where(eq(agentVersion.agentId, agentId))
+    .orderBy(desc(agentVersion.versionNumber))
+    .limit(1);
+  return latest?.modelName;
+}

@@ -130,7 +130,9 @@
       "title": "Key numbers",
       "csat": "Customer satisfaction",
       "csatNone": "No ratings yet",
-      "csatNote": "Share of ratings marked helpful: {{up}} helpful, {{down}} not helpful."
+      "csatNote": "Share of ratings marked helpful: {{up}} helpful, {{down}} not helpful.",
+      "costPerReply": "AI cost per reply",
+      "costPerReplyNote": "{{credits}} credits for {{replies}} completed AI replies; larger models use more credits. Static notices and interrupted replies are not included."
     },
     "chart": {
       "title": "Conversations and handoffs per day",

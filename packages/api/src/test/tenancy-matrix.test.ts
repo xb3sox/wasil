@@ -195,6 +195,7 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /whatsapp/stuck-sends", "admin", 200],
   ["POST /whatsapp/simulate", "admin", 422],
   ["GET /agents", "member", 200],
+  ["GET /agents/models", "member", 200],
   ["POST /agents", "admin", 422],
   ["POST /agents/onboarding", "admin", 422],
   ["GET /agents/:agentId", "member", 404],
