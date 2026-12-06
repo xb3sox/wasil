@@ -97,7 +97,7 @@ export const publicRoutes: readonly MatrixRoute[] = [
 
 /**
  * Signed-in pages for the user and one workspace with one published agent and
- * one inbox conversation, plus that agent's public chat pages and an invite
+ * one inbox conversation, plus that agent's public chat page and an invite
  * link (the join page needs a session; signed out it redirects to login).
  */
 export const dashboardRoutes = ({
@@ -147,7 +147,6 @@ export const dashboardRoutes = ({
     name: "join",
     path: `${pathsConfig.auth.join}?invitationId=e2e-missing-invitation`,
   },
-  { name: "chat", path: `/chat/${agentSlug}`, ready: CHAT_READY },
   {
     name: "chat-workspace",
     path: `/chat/${slug}/${agentSlug}`,

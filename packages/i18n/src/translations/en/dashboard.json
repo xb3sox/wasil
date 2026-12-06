@@ -728,13 +728,25 @@
         "error": {
           "empty": "Add at least one question with its answer.",
           "incomplete": "Fill in both the question and the answer for each pair, or remove the empty one.",
+          "pairTooLong": "One question and its answer together can hold at most 7,500 characters. Split the long answer into more pairs.",
           "tooLong": "The Q&A is longer than the limit. Split it into two sets."
+        },
+        "edit": {
+          "title": "Edit Q&A",
+          "description": "Change, add or remove questions. The agent answers from the new set once it is saved.",
+          "submit": "Save changes",
+          "saving": "Saving...",
+          "saved": "Q&A saved",
+          "failed": "Couldn't save the Q&A",
+          "loadFailed": "Couldn't load this Q&A set. Close and try again.",
+          "noPairs": "This set has no saved questions to edit. Delete it and add it again."
         }
       },
       "list": {
         "pages": "Pages: {{count}}",
         "chunks": "Sections: {{count}}",
         "added": "Added {{time}}",
+        "nextSync": "Next refresh {{time}}",
         "stalled": "Processing is taking longer than usual.",
         "showReason": "Show reason",
         "hideReason": "Hide reason",
@@ -743,7 +755,8 @@
         "retry": "Process again",
         "retried": "Queued to be read again",
         "refreshFailed": "The last refresh failed. Your agent still answers from the previous version.",
-        "delete": "Delete {{name}}"
+        "delete": "Delete {{name}}",
+        "edit": "Edit {{name}}"
       },
       "delete": {
         "title": "Delete this source?",
@@ -763,6 +776,7 @@
         "unsupported": "This file format can't be read.",
         "noText": "No readable text was found.",
         "tooLarge": "The content is larger than the allowed size.",
+        "tooManyRows": "This file has more than 5,000 rows. Split it into smaller files and upload each one.",
         "timeout": "Reading this took too long. Try again.",
         "crawlEmpty": "We couldn't find readable text on that site. Check the address, or add files instead.",
         "siteNotFound": "We couldn't find that website. Check the address and try again.",
@@ -772,6 +786,113 @@
         "storageQuota": "Your workspace storage is full for this plan.",
         "spendCap": "Your workspace reached its monthly AI spend limit.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
+      }
+    },
+    "actions": {
+      "nav": "Actions",
+      "title": "HTTP actions",
+      "description": "Let the agent call your systems: look up an order, book a slot, create a ticket.",
+      "new": "New action",
+      "emptyTitle": "No actions yet",
+      "emptyDescription": "Add an endpoint the agent can call, turn it on, then test it here.",
+      "loadError": "Failed to load actions",
+      "enabled": "Agent can use {{name}}",
+      "cancel": "Cancel",
+      "close": "Close",
+      "risk": {
+        "read": "Read",
+        "mutation": "Write · needs confirmation"
+      },
+      "status": {
+        "pending_approval": "Waiting for confirmation",
+        "approved": "Confirmed",
+        "rejected": "Rejected",
+        "executed": "Succeeded",
+        "failed": "Failed",
+        "blocked": "Blocked"
+      },
+      "form": {
+        "title": "New HTTP action",
+        "description": "Describe the endpoint. Only this host can be called, over HTTPS.",
+        "nameLabel": "Name",
+        "namePlaceholder": "Check order status",
+        "descriptionLabel": "When should the agent use it?",
+        "descriptionPlaceholder": "Looks up an order's status by its order number.",
+        "descriptionHint": "The agent reads this to decide when to call the action.",
+        "methodLabel": "Method",
+        "urlLabel": "URL",
+        "urlHint": "HTTPS only. Write {{token}} to insert a parameter into the path.",
+        "paramsLabel": "Parameters",
+        "paramsHint": "Inputs the agent fills in. Those not in the URL go in the query (GET) or the JSON body.",
+        "paramKey": "Name",
+        "paramType": "Type",
+        "paramDescription": "Description",
+        "addParam": "Add parameter",
+        "removeParam": "Remove parameter",
+        "types": {
+          "string": "Text",
+          "number": "Number",
+          "boolean": "Yes / no"
+        },
+        "secretLabel": "Authentication",
+        "noSecret": "None",
+        "secretHint": "Sent as a Bearer token. Keys stay encrypted in the vault and never reach the browser.",
+        "writeLabel": "This action changes data (write)",
+        "writeHint": "Write actions never run on their own: each call waits for a person to confirm it.",
+        "submit": "Create action",
+        "created": "Action created. Turn it on to test it.",
+        "errors": {
+          "required": "Required",
+          "url": "Enter an https:// URL with a fixed host name.",
+          "placeholder": "Every placeholder in the URL must be a parameter below.",
+          "key": "Parameter names use letters, digits and _ and cannot start with a digit.",
+          "duplicate": "Parameter names must be unique."
+        }
+      },
+      "test": {
+        "open": "Test",
+        "title": "Test {{name}}",
+        "description": "Calls the real endpoint once with these values.",
+        "writeDescription": "This action changes data. You will confirm before the endpoint is called.",
+        "noParams": "This action takes no parameters.",
+        "run": "Run test",
+        "confirmTitle": "Confirm this call",
+        "confirmDescription": "The endpoint has not been called yet. Confirm to run it now.",
+        "confirmRun": "Confirm and run",
+        "duration": "{{ms}} ms",
+        "invalid": {
+          "string": "Enter a value.",
+          "number": "Enter a number.",
+          "boolean": "Enter true or false."
+        }
+      },
+      "secrets": {
+        "title": "API keys",
+        "description": "Encrypted in the workspace vault and shared by every agent's actions. Values are never shown again.",
+        "empty": "No API keys yet.",
+        "nameLabel": "Key name",
+        "nameError": "Use UPPER_SNAKE_CASE, 2-64 characters (e.g. CRM_API_KEY).",
+        "valueLabel": "Value",
+        "valueError": "At least 8 characters, on one line.",
+        "add": "Save key",
+        "added": "API key saved"
+      },
+      "calls": {
+        "title": "Recent calls",
+        "description": "Every call is logged with its result and the conversation it came from.",
+        "empty": "No calls yet.",
+        "deleted": "Deleted action",
+        "conversation": "View conversation",
+        "manual": "Test run",
+        "approve": "Confirm",
+        "reject": "Reject"
+      },
+      "delete": {
+        "label": "Delete {{name}}",
+        "title": "Delete this action?",
+        "description": "The agent will no longer be able to call",
+        "confirm": "Delete",
+        "done": "Action deleted"
       }
     },
     "stats": {

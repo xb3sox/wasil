@@ -12,6 +12,7 @@
     "./schema": "./src/schema/index.ts",
     "./lib/*": "./src/lib/*.ts",
     "./worker": "./src/modules/knowledge/indexer.ts",
+    "./knowledge-schedule": "./src/modules/knowledge/schedule.ts",
     "./whatsapp-outbox": "./src/modules/whatsapp/outbox.ts",
     "./webhook-outbox": "./src/modules/webhooks/outbox.ts",
     "./appointment-email-outbox": "./src/modules/appointments/notice-email.ts",

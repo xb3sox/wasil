@@ -85,6 +85,11 @@ export const workspaceSecret = pgTable(
     name: text().notNull(),
     encryptedValue: text().notNull(),
     keyVersion: integer().notNull().default(1),
+    /**
+     * Host patterns this secret may be sent to (#410). Empty = the secret is
+     * never injected into a tool request until an owner binds hosts.
+     */
+    allowedHosts: text().array().notNull().default([]),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()

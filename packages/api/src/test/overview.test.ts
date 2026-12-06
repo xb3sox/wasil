@@ -372,6 +372,14 @@ describe("Issue #89: workspace overview", () => {
         createdAt: new Date("2030-06-15T08:02:00.000Z"),
       },
       {
+        // A stored quota notice is not an AI reply.
+        conversationId: today.id,
+        senderType: "agent",
+        content: "Quota notice",
+        metadata: { quotaExceeded: true },
+        createdAt: new Date("2030-06-15T08:02:30.000Z"),
+      },
+      {
         conversationId: today.id,
         senderType: "human",
         content: "failed send",
