@@ -8,6 +8,7 @@ import { deleteOrganization } from "./organization";
 export interface E2eWorkspace {
   id: string;
   agentId: string;
+  agentSlug: string;
   slug: string;
   routes: ReturnType<typeof pathsConfig.dashboard.organization>;
 }
@@ -36,8 +37,9 @@ export const withWorkspace = async (
   ).toBe(true);
   const { id } = (await created.json()) as { id: string };
   try {
+    const agentSlug = `${label}-${runId}`;
     const agent = await page.request.post(`/api/organizations/${id}/agents`, {
-      data: { name: `Bot ${runId}`, slug: `${label}-${runId}` },
+      data: { name: `Bot ${runId}`, slug: agentSlug },
       headers: { origin },
     });
     expect(agent.status()).toBe(201);
@@ -46,6 +48,7 @@ export const withWorkspace = async (
     await run({
       id,
       agentId,
+      agentSlug,
       slug,
       routes: pathsConfig.dashboard.organization(slug),
     });

@@ -4,7 +4,7 @@ import { appConfig } from "~/config/app";
 import { claims } from "~/config/claims";
 import { pathsConfig } from "~/config/paths";
 import { getLocale, getTranslation } from "~/lib/i18n";
-import { buildLandingJsonLd } from "~/lib/json-ld";
+import { buildLandingJsonLd, toJsonLdScript } from "~/lib/json-ld";
 import { getMetadata, seoOptions } from "~/lib/metadata";
 import { toAbsoluteUrl } from "~/lib/seo";
 import { Bento } from "~/modules/marketing/home/bento";
@@ -21,6 +21,9 @@ import { Deferred } from "~/modules/marketing/home/primitives";
 import { ProofStrip } from "~/modules/marketing/home/proof-strip";
 import { Security } from "~/modules/marketing/home/security";
 import { Trained } from "~/modules/marketing/home/trained";
+import { getCompanyIdentity } from "~/modules/marketing/layout/footer/company";
+
+import env from "../../../../env.config";
 
 export const generateMetadata = getMetadata({
   title: "marketing:landing.meta.title",
@@ -50,14 +53,14 @@ const JsonLd = async () => {
       question: t(`landing.faq.items.${item}.q`),
       answer: t(faqAnswerKey(item, claims)),
     })),
+    // The same inbox the footer shows.
+    contactEmail: getCompanyIdentity(env, locale).supportEmail,
   });
 
   return (
     <script
       type="application/ld+json"
-      dangerouslySetInnerHTML={{
-        __html: JSON.stringify(graph).replace(/</g, "\\u003c"),
-      }}
+      dangerouslySetInnerHTML={{ __html: toJsonLdScript(graph) }}
     />
   );
 };
