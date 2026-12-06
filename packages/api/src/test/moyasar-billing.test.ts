@@ -33,7 +33,7 @@ vi.mock("@workspace/billing", async (importOriginal) => {
   // A real premium variant id, priced in SAR here, so entitlements resolve
   // the premium plan from it (plan lookup reads the real catalog).
   const premium = actual.config.plans
-    .find((plan) => plan.id === "premium")!
+    .find((plan) => plan.id === "starter")!
     .variants.find((v) => v.model === "recurring" && v.interval === "month")!;
   const variants: Record<string, unknown> = {
     [premium.id]: {
@@ -90,7 +90,7 @@ const { runBillingReconciliation } =
 const { config: billingConfig } = await import("@workspace/billing");
 /** The real premium monthly variant (priced in SAR by the mock above). */
 const PREMIUM = billingConfig.plans
-  .find((plan) => plan.id === "premium")!
+  .find((plan) => plan.id === "starter")!
   .variants.find((v) => v.model === "recurring" && v.interval === "month")!.id;
 const { preset } = await import("@workspace/billing-web/moyasar/env");
 
@@ -761,7 +761,7 @@ describe("moyasar refund lifecycle", () => {
     const referenceId = await createOrg(owner, "pfull");
     const { attempt, payment } = await paidPeriod(referenceId, PREMIUM);
     expect(await entitlementsOf(owner, referenceId)).toMatchObject({
-      plan: "premium",
+      plan: "starter",
       billing: { status: "active" },
     });
 
@@ -773,7 +773,7 @@ describe("moyasar refund lifecycle", () => {
       refundedAmount: 3_000,
     });
     expect((await subscriptionsOf(referenceId))[0]!.status).toBe("active");
-    expect((await entitlementsOf(owner, referenceId)).plan).toBe("premium");
+    expect((await entitlementsOf(owner, referenceId)).plan).toBe("starter");
 
     sim.refund(payment.id, 16_900);
     await webhook(payment.id, "payment_refunded");
@@ -857,7 +857,7 @@ describe("moyasar refund lifecycle", () => {
     const current = subs.find((s) => s.externalId === second.attempt.id);
     expect(current!.status).toBe("active");
     expect(await entitlementsOf(owner, referenceId)).toMatchObject({
-      plan: "premium",
+      plan: "starter",
       billing: { status: "active" },
     });
   });

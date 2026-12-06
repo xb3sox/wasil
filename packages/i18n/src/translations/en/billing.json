@@ -59,38 +59,27 @@
   "plan": {
     "free": {
       "name": "Free",
-      "description": "For small projects just getting started"
+      "description": "Try Wasil on your website, no card needed"
     },
-    "premium": {
-      "name": "Premium",
-      "description": "Unlock advanced features for professional growth",
-      "badge": "Bestseller"
+    "starter": {
+      "name": "Starter",
+      "description": "For stores answering customers on WhatsApp",
+      "badge": "Most popular"
     },
-    "enterprise": {
-      "name": "Enterprise",
-      "description": "Designed for organizations and big teams"
+    "growth": {
+      "name": "Growth",
+      "description": "For growing teams that need insight and bookings"
     }
   },
   "feature": {
-    "sync": "Seamless sync across devices",
-    "basicSupport": "Basic email support",
-    "limitedStorage": "Limited cloud storage",
-    "emailNotifications": "Email alert notifications",
-    "basicReports": "Basic usage reports",
-    "advancedSync": "Advanced real-time sync",
-    "prioritySupport": "Priority customer support",
-    "moreStorage": "More cloud storage space",
-    "teamCollaboration": "Team collaboration tools",
-    "smsNotifications": "SMS alert notifications",
-    "advancedReports": "Advanced analytics reports",
-    "unlimitedStorage": "Unlimited cloud storage",
-    "customBranding": "Custom branding options",
-    "dedicatedSupport": "Dedicated account support",
-    "apiAccess": "Full API access",
-    "userRoles": "Full user roles management",
-    "auditLogs": "Compliance audit logs",
-    "singleSignOn": "Enterprise single sign-on",
-    "advancedAnalytics": "Advanced usage analytics"
+    "websiteWidget": "Website chat widget",
+    "citedAnswers": "Answers with sources",
+    "humanHandoff": "Hand over to your team",
+    "whatsapp": "WhatsApp Business",
+    "orderLookup": "Salla & Shopify order status",
+    "analytics": "Conversation analytics",
+    "appointments": "Appointment booking",
+    "noBranding": "No Wasil badge"
   },
   "error": {
     "checkout": "An error occurred while checking out.",

@@ -226,11 +226,17 @@
     },
     "pricing": {
       "eyebrow": "Pricing",
-      "title": "Plans and prices aren't final yet",
-      "titleLive": "Start free, and pay online when you need more",
-      "body": "You can create an account and start free within the free plan's limits, with no card. Paid plans and their prices are still being decided.",
-      "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard.",
-      "cta": "Ask us about plans"
+      "title": "Simple pricing in riyals",
+      "titleLive": "Simple pricing in riyals",
+      "body": "Start free with no card. Paid plans are billed monthly in SAR; online payment opens soon, so talk to us to start a paid plan today.",
+      "bodyLive": "Start free with no card. When you need more, choose a paid plan and pay online from your dashboard.",
+      "cta": "Talk to us",
+      "perMonth": "/ month",
+      "conversations_one": "{{formatted}} conversation a month",
+      "conversations_other": "{{formatted}} conversations a month",
+      "vatNote": "Prices exclude 15% VAT, added to every ZATCA tax invoice. The conversation quota is a soft cap: we tell you before you reach it. WhatsApp fees from Meta are passed through at cost.",
+      "yearly_one": "or {{price}} / year ({{count}} month free)",
+      "yearly_other": "or {{price}} / year ({{count}} months free)"
     },
     "faq": {
       "title": "Before you start",
