@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import * as z from "zod";
 
-import { and, asc, eq, inArray, ne, sql } from "@workspace/db";
+import { and, asc, desc, eq, gt, inArray, ne, sql } from "@workspace/db";
 import {
   aiCostEvent,
   dataSource,
@@ -15,7 +15,11 @@ import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
-import { isEmbeddingLive, resolveSourceEmbeddingModel } from "../ai/provider";
+import {
+  expectedSourceEmbeddingModel,
+  isEmbeddingLive,
+  resolveSourceEmbeddingModel,
+} from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import { workspaceStorageBytes } from "../billing/storage-usage";
 import {
@@ -73,6 +77,31 @@ export const CRAWL_FAILURE = {
   blocked: "Website address is not allowed",
   unreadable: "Website could not be read",
 } as const;
+
+/**
+ * The embedding model the agent's stored vectors come from (its latest ready
+ * source with chunks). A new source inherits it, so it is indexed in the same
+ * space instead of the column default (provenance, issue #199).
+ */
+export async function agentEmbeddingModel(
+  workspaceId: string,
+  agentId: string,
+): Promise<string | undefined> {
+  const [latest] = await db
+    .select({ embeddingModel: dataSource.embeddingModel })
+    .from(dataSource)
+    .where(
+      and(
+        eq(dataSource.workspaceId, workspaceId),
+        eq(dataSource.agentId, agentId),
+        eq(dataSource.status, "ready"),
+        gt(dataSource.totalChunks, 0),
+      ),
+    )
+    .orderBy(desc(dataSource.updatedAt))
+    .limit(1);
+  return latest?.embeddingModel;
+}
 
 /** A website source is read by the worker from its seed URL. */
 export function isCrawlSource(source: {
@@ -573,10 +602,9 @@ export async function processSourceIngestion(
       signal: input.signal,
     });
 
+    // Reuse only vectors from the configured embedding space (provenance).
     const expectedModel = !deps.embedder
-      ? isEmbeddingLive()
-        ? resolveSourceEmbeddingModel(source.embeddingModel)
-        : "deterministic-test-1536"
+      ? expectedSourceEmbeddingModel(source.embeddingModel)
       : source.embeddingModel;
 
     if (
@@ -1299,6 +1327,10 @@ export async function ingestInlineKnowledgeSource(input: {
       .update(`${workspaceId}:${targetSourceId}:${incomingHash}`)
       .digest("hex");
 
+    const inheritedModel = await agentEmbeddingModel(
+      workspaceId,
+      input.agentId,
+    );
     await db.insert(dataSource).values({
       id: targetSourceId,
       workspaceId,
@@ -1306,6 +1338,7 @@ export async function ingestInlineKnowledgeSource(input: {
       type: input.type,
       name: input.name,
       status: "pending",
+      ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
       contentHash: placeholderHash,
       syncSchedule: input.syncSchedule,
       metadata: {

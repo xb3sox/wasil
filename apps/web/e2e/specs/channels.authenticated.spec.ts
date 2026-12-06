@@ -138,11 +138,16 @@ test("owner connects a sandbox WhatsApp number, sees the one-time token, and dis
     await expect(manage.getByText("Saved").first()).toBeVisible();
     await expect(manage).not.toContainText(token.trim());
 
+    // Disabling asks for the number typed back; the button stays locked until
+    // it matches.
     await manage.getByRole("button", { name: "Disable" }).click();
-    await page
-      .getByRole("dialog", { name: "Disable this connection?" })
-      .getByRole("button", { name: "Disable" })
-      .click();
+    const confirm = page.getByRole("dialog", {
+      name: "Disable this connection?",
+    });
+    const confirmDisable = confirm.getByRole("button", { name: "Disable" });
+    await expect(confirmDisable).toBeDisabled();
+    await confirm.getByLabel(/^To confirm, type/).fill(phoneNumberId);
+    await confirmDisable.click();
     await expect(manage.getByText("This connection is disabled")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(
@@ -157,13 +162,13 @@ test("owner connects a sandbox WhatsApp number, sees the one-time token, and dis
     const agentLink = page.getByRole("link", { name: /Channels Bot/ }).first();
     await expect(agentLink).toBeVisible();
     await agentLink.click();
-    // The agent nav renders its links as buttons. (Before #95 this matched the
-    // sidebar's Channels link, which has moved under Settings.)
+    // The agent nav renders its links as buttons. The agent's channels live
+    // on its Deploy tab.
     await page
       .getByRole("navigation", { name: "Agent sections" })
-      .getByRole("button", { name: "Channels", exact: true })
+      .getByRole("button", { name: "Deploy", exact: true })
       .click();
-    await expect(page).toHaveURL(/\/channels$/);
+    await expect(page).toHaveURL(/\/deploy$/);
     await expect(page.getByText(phoneNumberId)).toBeVisible();
 
     expect(health.errors).toEqual([]);
