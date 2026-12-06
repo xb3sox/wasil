@@ -1,5 +1,76 @@
 import { expect, test } from "@playwright/test";
-import * as z from "zod";
+
+import { localized } from "../constants";
+import { withWorkspace } from "../helpers/workspace";
+
+/**
+ * The operator's grounding journey, end to end with no mocks: a PDF goes
+ * through the real upload path (presigned PUT to S3, RustFS in
+ * docker-compose), the worker indexes it with the offline embedder, and the
+ * Test tab answers from it with the deterministic gateway
+ * (AI_CHAT_PROVIDER/AI_EMBEDDING_PROVIDER=offline in playwright.config.ts),
+ * so no paid model is called. Strict grounding then refuses an off-topic
+ * question.
+ */
+
+test("operator indexes a PDF, gets a cited answer in the Test tab and a strict-grounding refusal", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+
+  await withWorkspace(page, "ground", async ({ agentId, routes }) => {
+    // Upload through the Files tab and wait for the worker to index it.
+    await page.goto(localized(`${routes.agents.knowledge(agentId)}?add=files`));
+    const sheet = page.getByRole("dialog", { name: "Add sources" });
+    await expect(sheet).toBeVisible();
+    await page.getByTestId("knowledge-file-input").setInputFiles({
+      name: "refund-policy.pdf",
+      mimeType: "application/pdf",
+      buffer: createMinimalPdfBytes(
+        "Annual plan refund policy: full refund within 30 days of purchase.",
+      ),
+    });
+    const upload = sheet
+      .getByRole("listitem")
+      .filter({ hasText: "refund-policy.pdf" });
+    await expect(upload).toContainText("Ready", { timeout: 90_000 });
+
+    // Ask in the Test tab (the agent home).
+    await page.goto(localized(routes.agents.detail(agentId)));
+    const panel = page.getByRole("complementary", {
+      name: "Sources and settings",
+    });
+    const composer = page.getByRole("textbox", { name: "Playground message" });
+    const messages = page.getByLabel("Messages");
+    await composer.fill("What is the annual plan refund policy?");
+    await composer.press("Enter");
+
+    const citation = page.getByRole("button", {
+      name: /\[1\].*refund-policy\.pdf/,
+    });
+    await expect(citation).toBeVisible({ timeout: 30_000 });
+    await expect(messages).toContainText(
+      "Based on the available sources: Annual plan refund policy: full refund within 30 days of purchase.",
+    );
+
+    // The verified citation shows the quoted passage beside the chat.
+    await citation.click();
+    await expect(
+      panel.getByRole("heading", { name: "Verified Citations" }),
+    ).toBeVisible();
+    await expect(panel.locator("blockquote")).toContainText("30 days");
+
+    // Strict grounding: an off-topic question is refused, not answered.
+    await panel
+      .getByRole("switch", { name: "Strict Grounding Threshold (0.75)" })
+      .click();
+    await composer.fill("Who won the 2022 World Cup?");
+    await composer.press("Enter");
+    await expect(
+      messages.getByText("I could not verify that from the available sources."),
+    ).toBeVisible({ timeout: 30_000 });
+  });
+});
 
 function createMinimalPdfBytes(text: string): Buffer {
   const safeText = text.replace(/[()\\]/g, " ");
@@ -25,79 +96,3 @@ function createMinimalPdfBytes(text: string): Buffer {
   body += `trailer << /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
   return Buffer.from(body, "ascii");
 }
-
-// Needs a model provider and S3-backed knowledge indexing in the E2E
-// environment, and its selectors predate the current knowledge/playground UI.
-// Follow-up: https://github.com/xb3sox/wasil/issues/175
-test.fixme("operator creates agent, indexes PDF, and verifies grounded citations + refusal in Playground", async ({
-  page,
-}) => {
-  const runId = Date.now().toString(36);
-  const orgSlug = `e2e-ws-${runId}`;
-  let createdOrgId: string | undefined;
-
-  try {
-    await page.goto("/en/dashboard");
-    const createOrgRes = await page.request.post(
-      "/api/auth/organization/create",
-      {
-        data: { name: `E2E Workspace ${runId}`, slug: orgSlug },
-      },
-    );
-    expect(createOrgRes.ok()).toBe(true);
-    const createdOrgJson = z
-      .object({ id: z.string().optional() })
-      .parse(await createOrgRes.json());
-    createdOrgId = createdOrgJson.id;
-
-    await page.goto(`/en/dashboard/${orgSlug}/agents`);
-    await page.getByLabel("Agent Name").fill("E2E Support Bot");
-    await page.getByLabel("Slug").fill(`e2e-bot-${runId}`);
-    await page.getByRole("button", { name: "Create Agent" }).click();
-
-    await expect(page.getByText("E2E Support Bot")).toBeVisible();
-
-    await page.getByRole("link", { name: "Knowledge" }).first().click();
-    await expect(page.getByText("Upload Knowledge PDF")).toBeVisible();
-
-    const pdfBuffer = createMinimalPdfBytes(
-      "Annual plan refund policy: full refund within 30 days of purchase.",
-    );
-    await page.locator("#pdf-upload").setInputFiles({
-      name: "refund-policy.pdf",
-      mimeType: "application/pdf",
-      buffer: pdfBuffer,
-    });
-
-    await page.getByRole("button", { name: "Upload & Index" }).click();
-    await expect(page.getByText("ready")).toBeVisible({ timeout: 20_000 });
-
-    await page.getByRole("link", { name: "Playground" }).first().click();
-    const textbox = page.getByLabel("Playground message");
-    await textbox.fill("What is the annual refund policy?");
-    await textbox.press("Enter");
-
-    await expect(page.getByText(/30 days/)).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Verified Citations")).toBeVisible({
-      timeout: 20_000,
-    });
-    await page.getByRole("button", { name: /\[1\]/ }).click();
-    await expect(page.locator("blockquote")).toContainText("30 days");
-
-    await page.getByLabel("Strict Grounding Threshold (0.75)").click();
-    await textbox.fill("Who won the 2022 World Cup?");
-    await textbox.press("Enter");
-
-    await expect(
-      page.getByText(/I could not verify that from the available sources\./),
-    ).toBeVisible({ timeout: 20_000 });
-  } finally {
-    if (createdOrgId) {
-      await page.request
-        .post("/api/auth/organization/delete", {
-          data: { organizationId: createdOrgId },
-        })
-        .catch(() => undefined);
-    }
-  }
-});
