@@ -77,7 +77,13 @@ import {
   fitPromptBudget,
   PUBLIC_PROMPT_TOKEN_BUDGET,
 } from "./prompt-budget";
-import { buildGroundedSystemPrompt, escapeXmlText } from "./prompt-builder";
+import {
+  buildGroundedSystemPrompt,
+  escapeXmlText,
+  extractPromptVariables,
+  findUnknownPromptVariables,
+  interpolatePromptVariables,
+} from "./prompt-builder";
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
@@ -574,7 +580,12 @@ export async function enrichConversationMessages(
   }));
 }
 
-export { evaluateBusinessHours };
+export {
+  evaluateBusinessHours,
+  extractPromptVariables,
+  findUnknownPromptVariables,
+  interpolatePromptVariables,
+};
 
 const DEFAULT_TIME_ZONE = "Asia/Riyadh";
 
@@ -591,42 +602,6 @@ export function resolveWorkspaceTimeZone(
   } catch {
     return DEFAULT_TIME_ZONE;
   }
-}
-
-const PROMPT_VARIABLE_REGEX = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
-const BUILTIN_PROMPT_VARIABLES = new Set(["company_name"]);
-
-export function extractPromptVariables(template: string): string[] {
-  const seen = new Set<string>();
-  const matches = template.matchAll(PROMPT_VARIABLE_REGEX);
-  for (const match of matches) {
-    const key = match[1];
-    if (key) {
-      seen.add(key);
-    }
-  }
-  return [...seen];
-}
-
-export function findUnknownPromptVariables(
-  template: string,
-  variables?: Record<string, string> | null,
-): string[] {
-  const nonEmptyKeys = Object.entries(variables ?? {})
-    .filter(([, value]) => typeof value === "string" && value.trim().length > 0)
-    .map(([key]) => key);
-  const defined = new Set([...BUILTIN_PROMPT_VARIABLES, ...nonEmptyKeys]);
-  return extractPromptVariables(template).filter((key) => !defined.has(key));
-}
-
-export function interpolatePromptVariables(
-  template: string,
-  variables: Record<string, string | undefined>,
-): string {
-  return template.replaceAll(PROMPT_VARIABLE_REGEX, (full, key: string) => {
-    const value = variables[key]?.trim();
-    return typeof value === "string" && value.length > 0 ? value : full;
-  });
 }
 
 export async function recordUnresolvedInquiry(input: {
@@ -1083,6 +1058,7 @@ export async function executeGroundedChatTurn(input: {
       refusalPhrase,
       chunks,
       directives: { timeZone, now },
+      replyStyle: activeVersion?.replyStyle,
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything

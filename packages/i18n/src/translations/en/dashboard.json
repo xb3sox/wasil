@@ -547,6 +547,13 @@
         "instructionsLabel": "Instructions",
         "instructionsHint": "How the agent should behave. It always answers from its knowledge only.",
         "languageHint": "Switching language also switches the instructions, suggested questions and refusal message, unless you have edited them.",
+        "replyStyle": {
+          "label": "Arabic reply style",
+          "hint": "How the agent writes when it answers in Arabic.",
+          "mirror": "Match the customer",
+          "saudi": "Saudi dialect",
+          "msa": "Modern Standard Arabic"
+        },
         "saved": "Agent updated",
         "saving": "Saving...",
         "save": "Save changes"
