@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { FAQ_ITEMS } from "~/modules/marketing/home/faq-items";
+import { FAQ_ITEMS, toPlainAnswer } from "~/modules/marketing/home/faq-items";
 
 import {
   buildArticleJsonLd,
@@ -77,9 +77,7 @@ describe.each(["ar", "en"])("landing JSON-LD (%s)", (locale) => {
       const item = items[FAQ_ITEMS[i]!]!;
       expect(entity.name).toBe(item.q);
       // Only the link markup differs from what the page shows.
-      expect(entity.acceptedAnswer.text).toBe(
-        item.a.replace(/<\/?(policy|security)>/g, ""),
-      );
+      expect(entity.acceptedAnswer.text).toBe(toPlainAnswer(item.a));
       expect(entity.acceptedAnswer.text).not.toMatch(/[<>]/);
     });
   });
