@@ -4,6 +4,7 @@ import * as z from "zod";
 import { and, desc, eq, sql } from "@workspace/db";
 import {
   agent,
+  AGENT_REPLY_STYLES,
   agentRelease,
   agentVersion,
   aiCostEvent,
@@ -210,6 +211,8 @@ const updateAgentSchema = z.object({
   modelName: z.string().trim().min(1).max(100).optional(),
   temperature: z.number().min(0).max(2).optional(),
   refusalPhrase: z.string().trim().min(1).max(500).optional(),
+  /** How Arabic replies are written (issue #101); saved on a new version. */
+  replyStyle: z.enum(AGENT_REPLY_STYLES).optional(),
   branding: agentBrandingSchema.optional(),
   suggestedPrompts: z
     .array(z.string().trim().min(1).max(160))
@@ -535,6 +538,7 @@ export const agentsRouter = new Hono()
               baseInstructions: interpolatedPrompt,
               refusalPhrase: firstVersion.refusalPhrase,
               chunks: retrieval.chunks,
+              replyStyle: firstVersion.replyStyle,
             }),
             messages: [{ role: "user", content: body.testQuestion }],
           });
@@ -792,7 +796,8 @@ export const agentsRouter = new Hono()
           body.systemPrompt !== undefined ||
           body.modelName !== undefined ||
           body.temperature !== undefined ||
-          body.refusalPhrase !== undefined
+          body.refusalPhrase !== undefined ||
+          body.replyStyle !== undefined
         ) {
           const [latest] = await tx
             .select()
@@ -817,6 +822,7 @@ export const agentsRouter = new Hono()
                 body.refusalPhrase ??
                 latest?.refusalPhrase ??
                 DEFAULT_REFUSAL_PHRASE,
+              replyStyle: body.replyStyle ?? latest?.replyStyle ?? "mirror",
               createdBy: userId,
             })
             .returning();

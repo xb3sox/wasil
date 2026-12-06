@@ -344,6 +344,13 @@
       "when": 1796568741343,
       "tag": "0048_ingestion_job_types",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796569837496,
+      "tag": "0049_agent_version_reply_style",
+      "breakpoints": true
     }
   ]
 }
