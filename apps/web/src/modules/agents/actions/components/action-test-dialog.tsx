@@ -65,6 +65,8 @@ export function ActionTestDialog({
     mutationFn: (args: Record<string, unknown>) =>
       invokeAction(orgId, agentId, action?.id ?? "", args),
     onSuccess: (data) => setInvocation(data.invocation),
+    // Shown translated in the dialog; skips the default raw-message toast.
+    onError: () => undefined,
     // A failed call is still logged server-side, so refresh either way.
     onSettled: refreshCalls,
   });
