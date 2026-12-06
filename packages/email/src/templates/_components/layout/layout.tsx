@@ -1,6 +1,8 @@
 import { oklch, formatHex } from "culori";
 import { Container, Font, Head, Html, Section, Tailwind } from "react-email";
 
+import { getLanguageDirection } from "@workspace/i18n";
+import { getTranslation } from "@workspace/i18n/server";
 import { mapValues } from "@workspace/shared/utils";
 import { themes, ThemeMode } from "@workspace/ui";
 
@@ -24,13 +26,17 @@ const colors = mapValues(variables, ([l, c, h, alpha]) =>
   ),
 );
 
-export const Layout = ({
+// Async so the footer copy is translated before <Tailwind>, which walks its
+// children synchronously and cannot await components.
+export const Layout = async ({
   children,
   origin,
   locale,
 }: PropsWithChildren<{ origin?: string | null; locale?: string }>) => {
+  const { t } = await getTranslation({ locale, ns: "common" });
+
   return (
-    <Html lang={locale}>
+    <Html lang={locale} dir={getLanguageDirection(locale)}>
       <Head>
         <Font
           fontFamily="Geist"
@@ -56,7 +62,12 @@ export const Layout = ({
           <Container className="bg-card text-card-foreground rounded-lg p-6">
             {origin && <Header origin={origin} />}
             {children}
-            {origin && <Footer origin={origin} />}
+            {origin && (
+              <Footer
+                origin={origin}
+                supportLabel={t("lifecycleEmail.footer.support")}
+              />
+            )}
           </Container>
         </Section>
       </Tailwind>

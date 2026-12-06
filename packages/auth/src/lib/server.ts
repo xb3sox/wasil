@@ -9,10 +9,11 @@ import {
   getOrganizationBillableSeatsCount,
 } from "@workspace/billing/server";
 import { and, eq, sql } from "@workspace/db";
-import { member, organization } from "@workspace/db/schema";
+import { member, organization, user } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import { MemberRole } from "../types";
+import { isBlockedByTwoFactorPolicy } from "./utils";
 
 export const syncSubscriptionSeats = async (organizationId: string) => {
   const summary = await getCustomersWithPurchasesByReferenceId(organizationId);
@@ -90,4 +91,32 @@ export const canLeaveOrganization = async ({
   });
 
   return otherOwners.length > 0;
+};
+
+/**
+ * Issue #151: true when the workspace requires 2FA for owners/admins and this
+ * user is an owner/admin of it without TOTP enabled. Non-members: false.
+ */
+export const isBlockedByOrganizationTwoFactorPolicy = async ({
+  organizationId,
+  userId,
+}: {
+  organizationId: string;
+  userId: string;
+}): Promise<boolean> => {
+  const [row] = await db
+    .select({
+      required: organization.requireTwoFactor,
+      role: member.role,
+      twoFactorEnabled: user.twoFactorEnabled,
+    })
+    .from(member)
+    .innerJoin(organization, eq(organization.id, member.organizationId))
+    .innerJoin(user, eq(user.id, member.userId))
+    .where(
+      and(eq(member.organizationId, organizationId), eq(member.userId, userId)),
+    )
+    .limit(1);
+
+  return row ? isBlockedByTwoFactorPolicy(row) : false;
 };

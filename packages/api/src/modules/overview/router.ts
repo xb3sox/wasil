@@ -1,14 +1,40 @@
 import { Hono } from "hono";
 import * as z from "zod";
 
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { HttpException } from "@workspace/shared/utils";
+
 import { enforceAuth, enforceMembership, validate } from "../../middleware";
-import { getWorkspaceOverview, OVERVIEW_PERIODS } from "./service";
+import { analyticsCsvFilename, toAnalyticsCsv } from "./export";
+import {
+  getAgentStats,
+  getWorkspaceOverview,
+  listWorkspaceAgents,
+  OVERVIEW_PERIODS,
+} from "./service";
 
 import type { User } from "@workspace/auth";
 
 const overviewQuerySchema = z.object({
   days: z.coerce.number().pipe(z.literal(OVERVIEW_PERIODS)).default(7),
+  // Issue #105: one agent's numbers; omitted means the whole workspace.
+  agentId: z.string().trim().min(1).max(200).optional(),
 });
+
+/** The filtered agent, when it is this workspace's; 404 otherwise. */
+async function resolveAgentFilter(workspaceId: string, agentId?: string) {
+  if (!agentId) return null;
+  const found = (await listWorkspaceAgents(workspaceId)).find(
+    (row) => row.id === agentId,
+  );
+  if (!found) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Agent not found",
+    });
+  }
+  return found;
+}
 
 /** Workspace Home and Analytics numbers: read-only, any member. */
 export const overviewRouter = new Hono<{ Variables: { user: User } }>()
@@ -19,13 +45,58 @@ export const overviewRouter = new Hono<{ Variables: { user: User } }>()
       enforceMembership({ organizationId: c.req.param("id") ?? "" })(c, next),
     validate("query", overviewQuerySchema),
     async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const { days, agentId } = c.req.valid("query");
+      const filter = await resolveAgentFilter(workspaceId, agentId);
       // Member-only data (contact names): never stored by a shared cache.
       c.header("cache-control", "private, no-store");
       return c.json(
-        await getWorkspaceOverview(
-          c.req.param("id") ?? "",
-          c.req.valid("query").days,
-        ),
+        await getWorkspaceOverview(workspaceId, days, new Date(), filter?.id),
       );
+    },
+  )
+  .get(
+    "/export",
+    (c, next) =>
+      enforceMembership({ organizationId: c.req.param("id") ?? "" })(c, next),
+    validate("query", overviewQuerySchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const { days, agentId } = c.req.valid("query");
+      const filter = await resolveAgentFilter(workspaceId, agentId);
+      const report = await getWorkspaceOverview(
+        workspaceId,
+        days,
+        new Date(),
+        filter?.id,
+      );
+      const filename = analyticsCsvFilename(
+        days,
+        report.period.until,
+        filter?.id ?? null,
+      );
+      return c.body(
+        toAnalyticsCsv({ ...report, agentName: filter?.name ?? null }),
+        200,
+        {
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition": `attachment; filename="${filename}"`,
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      );
+    },
+  )
+  .get(
+    "/agents",
+    (c, next) =>
+      enforceMembership({ organizationId: c.req.param("id") ?? "" })(c, next),
+    async (c) => {
+      c.header("cache-control", "private, no-store");
+      const days = 30;
+      return c.json({
+        days,
+        agents: await getAgentStats(c.req.param("id") ?? "", days),
+      });
     },
   );

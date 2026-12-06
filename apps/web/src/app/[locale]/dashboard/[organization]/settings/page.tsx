@@ -7,6 +7,8 @@ import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-head
 import { DeleteOrganization } from "~/modules/organization/settings/delete-organization";
 import { EditLogo } from "~/modules/organization/settings/edit-logo";
 import { EditName } from "~/modules/organization/settings/edit-name";
+import { EditTimeZone } from "~/modules/organization/settings/edit-time-zone";
+import { EditTwoFactorPolicy } from "~/modules/organization/settings/edit-two-factor-policy";
 import { LeaveOrganization } from "~/modules/organization/settings/leave-organization";
 
 export const generateMetadata = getMetadata({
@@ -35,6 +37,8 @@ export default async function SettingsPage({
       />
       <EditLogo organizationId={activeOrganization.id} />
       <EditName organizationId={activeOrganization.id} />
+      <EditTimeZone organizationId={activeOrganization.id} />
+      <EditTwoFactorPolicy organizationId={activeOrganization.id} />
       <LeaveOrganization organizationId={activeOrganization.id} />
       <DeleteOrganization organizationId={activeOrganization.id} />
     </>

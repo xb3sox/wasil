@@ -189,13 +189,25 @@ jobs:
           cache-from: type=gha,scope=worker
           cache-to: type=gha,scope=worker,mode=max
 
-      # The deploy runbook's migration step, run from the worker image.
+      # Same Dockerfile, `migrate` target (the runtime image has no devDeps).
+      - name: 🏗️ Build migrate target
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/worker/Dockerfile
+          target: migrate
+          push: false
+          load: true
+          tags: wasil-worker-migrate:ci
+          cache-from: type=gha,scope=worker
+
+      # The deploy runbook's migration step, run from the migrate image.
       - name: 🗄️ Migrate with the image
         run: |
-          docker run --rm --network host -e DATABASE_URL -w /app/packages/db \
-            wasil-worker:ci node /app/node_modules/drizzle-kit/bin.cjs migrate
-          docker run --rm --network host -e DATABASE_URL -w /app/packages/db \
-            wasil-worker:ci node --import tsx src/scripts/status.ts | tee status.txt
+          docker run --rm --network host -e DATABASE_URL \
+            wasil-worker-migrate:ci node /app/node_modules/drizzle-kit/bin.cjs migrate
+          docker run --rm --network host -e DATABASE_URL \
+            wasil-worker-migrate:ci node --import tsx src/scripts/status.ts | tee status.txt
           grep -A1 "Pending migrations:" status.txt | grep -q "(none)"
 
       - name: 🩺 Start and wait for healthy
@@ -217,6 +229,9 @@ jobs:
           done
           [ "$(docker inspect --format '{{.State.Health.Status}}' worker)" = healthy ]
           docker inspect --format '{{.Config.User}}' worker | grep -qx node
+          # Runs the bundled JS, not tsx.
+          docker inspect --format '{{json .Config.Cmd}}' worker | grep -q 'dist/cli.js'
+          docker inspect --format '{{json .Config.Cmd}}' worker | grep -vq tsx
           docker image ls wasil-worker:ci --format 'Image size: {{.Size}}' | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: 📜 Container logs

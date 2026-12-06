@@ -1,0 +1,200 @@
+# Public API v1 — OpenAPI 3.0 contract (Wasil AI), issue #75.
+#
+# Ported from the legacy app (archive/legacy-v1, issue #78) and adapted to
+# this codebase. Served at runtime as JSON from `GET /api/v1/openapi.json`
+# (packages/api/src/modules/public-api/openapi.ts). Keep both in sync: the
+# test packages/api/src/test/api-key-auth.test.ts checks every path,
+# operationId and schema here exists in the served document.
+#
+# SOURCE OF TRUTH: the zod schema and handler in
+# packages/api/src/modules/public-api/v1.ts. This YAML is documentation,
+# never runtime validation.
+openapi: 3.0.3
+info:
+  title: Wasil AI — Public API v1
+  version: "1.0.0"
+  description: |
+    REST chat for integrators. Runs the same engine as the website widget
+    (persistence, usage metering, quota enforcement) but non-streaming: the
+    reply is collected into one JSON answer. Each call starts a fresh
+    conversation.
+
+    Outbound webhooks: endpoints registered in Settings → Integrations
+    receive `POST` requests with a JSON body `{ id, type, createdAt,
+    workspaceId, data }`. The body (and its `id`) never changes across
+    retries; use `id` to deduplicate. Each request carries
+    `X-Wasil-Event-Id`, `X-Wasil-Event-Type` and
+    `X-Wasil-Signature: t=<unix seconds>,v1=<hex>` where `v1` is
+    HMAC-SHA256 of `<t>.<raw body>` with the endpoint's signing secret.
+    Answer 2xx to acknowledge; anything else is retried with exponential
+    backoff and dead-lettered after 8 attempts.
+servers:
+  - url: https://app.wasil.ai
+  - url: http://localhost:3000
+tags:
+  - name: chat
+  - name: meta
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/messages:
+    post:
+      operationId: sendPublicMessage
+      tags: [chat]
+      summary: Send a message to an agent (non-streaming)
+      description: |
+        Requires an API key with the `messages:send` scope (keys with an
+        empty scope list are unrestricted). Rate-limited to 30 requests / 60s
+        per client IP and per key, plus the workspace's own limits.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageInput"
+            examples:
+              minimal:
+                value:
+                  publicId: agg1metq2x9k
+                  message: "ما هي ساعات العمل؟"
+              withVisitor:
+                value:
+                  publicId: agg1metq2x9k
+                  message: "What are your business hours?"
+                  visitorId: visitor-a1b2c3d4
+      responses:
+        "200":
+          description: The agent's reply
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendMessageResult"
+        "422":
+          description: The body failed validation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: Missing, invalid or revoked key (`api.unauthorized`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: Key lacks `messages:send` (`api.forbidden`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: No agent with that publicId in the key's workspace (`error.not_found`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Agent not sendable (`AGENT_PAUSED`, `AGENT_ARCHIVED`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Rate limit (`rate_limit.exceeded`, with `Retry-After`) or quota exceeded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "502":
+          description: The AI provider failed (`AI_PROVIDER`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: Rate limiting unavailable (`rate_limit.unavailable`); retry shortly
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/openapi.json:
+    get:
+      operationId: getPublicOpenApi
+      tags: [meta]
+      summary: This contract, as JSON
+      security: []
+      responses:
+        "200":
+          description: OpenAPI 3.0 document
+          content:
+            application/json:
+              schema:
+                type: object
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        `Authorization: Bearer wasil_…`. Keys are created in Settings →
+        Integrations, shown once, stored as a SHA-256 hash, scoped to one
+        workspace and revocable. A missing, malformed or revoked key is 401;
+        a scope miss is 403.
+  schemas:
+    SendMessageInput:
+      type: object
+      required: [publicId, message]
+      additionalProperties: false
+      properties:
+        publicId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The agent's id.
+        message:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        visitorId:
+          type: string
+          minLength: 8
+          maxLength: 64
+          description: Optional caller-side visitor correlation id.
+        language:
+          type: string
+          enum: [ar, en]
+          description: Locale for system notices; the reply language follows the message.
+    Citation:
+      type: object
+      required: [sourceId, title]
+      properties:
+        sourceId: { type: string }
+        title: { type: string }
+    SendMessageResult:
+      type: object
+      required: [conversationId, messageId, answer, citations]
+      properties:
+        conversationId:
+          type: string
+          nullable: true
+          description: Fresh conversation created for this call.
+        messageId:
+          type: string
+          nullable: true
+          description: Stored AI reply id (null when persistence was skipped).
+        answer:
+          type: string
+          description: Full reply text.
+        citations:
+          type: array
+          items: { $ref: "#/components/schemas/Citation" }
+          description: Reserved; currently always empty.
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        status:
+          type: integer
+        timestamp:
+          type: string
+          format: date-time
+        path:
+          type: string

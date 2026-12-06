@@ -27,6 +27,8 @@ const rawHybridRowSchema = z.object({
 export const DEFAULT_VECTOR_DIMENSIONS = 1536;
 /** Floor for hnsw.ef_search; pgvector's default is 40. */
 const HNSW_EF_SEARCH = 100;
+/** Points per UPDATE … FROM (VALUES …) statement. */
+const UPSERT_BATCH_SIZE = 200;
 
 export interface WorkspaceVectorStore extends IVectorStore {
   deleteSourceRecord(workspaceId: string, sourceId: string): Promise<void>;
@@ -53,17 +55,21 @@ export function createPgVectorStore(
         }
       }
 
+      // One UPDATE … FROM (VALUES …) per batch instead of one per point.
       await db.transaction(async (tx) => {
-        for (const point of points) {
-          await tx
-            .update(documentChunk)
-            .set({ embedding: point.vector })
-            .where(
-              and(
-                eq(documentChunk.id, point.payload.chunkId),
-                eq(documentChunk.workspaceId, workspaceId),
-              ),
+        for (let i = 0; i < points.length; i += UPSERT_BATCH_SIZE) {
+          const rows = points
+            .slice(i, i + UPSERT_BATCH_SIZE)
+            .map(
+              (point) =>
+                sql`(${point.payload.chunkId}::text, ${`[${point.vector.join(",")}]`}::vector)`,
             );
+          await tx.execute(sql`
+            UPDATE ${documentChunk} AS dc
+            SET embedding = v.embedding
+            FROM (VALUES ${sql.join(rows, sql`, `)}) AS v(id, embedding)
+            WHERE dc.id = v.id AND dc.workspace_id = ${workspaceId}
+          `);
         }
       });
     },

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -12,6 +13,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
 
+import { pathsConfig } from "~/config/paths";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { useApiErrorText } from "../hooks/use-api-error-text";
@@ -210,14 +212,31 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
             {t("agents.sources.description")}
           </p>
         </div>
-        <Button
-          ref={headerButton}
-          className="w-full sm:w-auto"
-          onClick={(event) => openSheet(tab, event.currentTarget)}
-        >
-          <Icons.Plus />
-          {t("agents.addSources")}
-        </Button>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button
+            variant="outline"
+            className="w-full sm:w-auto"
+            nativeButton={false}
+            render={
+              <Link
+                href={pathsConfig.dashboard
+                  .organization(activeOrganization?.slug ?? "")
+                  .agents.unanswered(agentId)}
+              />
+            }
+          >
+            <Icons.MessageCircleQuestion aria-hidden />
+            {t("agents.unanswered.open")}
+          </Button>
+          <Button
+            ref={headerButton}
+            className="w-full sm:w-auto"
+            onClick={(event) => openSheet(tab, event.currentTarget)}
+          >
+            <Icons.Plus />
+            {t("agents.addSources")}
+          </Button>
+        </div>
       </div>
 
       {(reading || busyUploads > 0 || failedUploads > 0) && (

@@ -31,6 +31,8 @@ import {
 
 import type { QaPair } from "../lib/knowledge-api";
 
+import type { CorrectionDraft } from "../lib/playground";
+
 interface PairDraft {
   id: number;
   question: string;
@@ -44,11 +46,14 @@ interface PairDraft {
 export function KnowledgeQaTab({
   orgId,
   agentId,
+  initial,
   onAdded,
   edit,
 }: {
   orgId: string;
   agentId: string;
+  /** Prefills the form, e.g. "Fix this answer" in the playground. */
+  initial?: CorrectionDraft;
   onAdded: () => void;
   edit?: { sourceId: string; pairs: readonly QaPair[] };
 }) {
@@ -59,10 +64,16 @@ export function KnowledgeQaTab({
   const [pairs, setPairs] = useState<PairDraft[]>(() =>
     edit?.pairs.length
       ? edit.pairs.map((pair, index) => ({ id: index + 1, ...pair }))
-      : [{ id: 1, question: "", answer: "" }],
+      : [
+          {
+            id: 1,
+            question: initial?.question ?? "",
+            answer: initial?.answer ?? "",
+          },
+        ],
   );
   const nextId = useRef(pairs.length + 1);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initial?.name ?? "");
   const [errors, setErrors] = useState<{ name?: string; pairs?: string }>({});
   const lastQuestion = useRef<HTMLTextAreaElement>(null);
 
