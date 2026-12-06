@@ -5,8 +5,8 @@
  * non-member, the owner of another workspace, and A's member, admin and
  * owner. Outsiders must always be refused (403). Roles below the route's
  * minimum are refused (403); roles at or above it get past the guard and
- * receive the route's own answer (200, or 404/422 for unknown child ids and
- * empty bodies). Empty bodies are not a no-op guarantee: a few allowed calls
+ * receive the route's own answer (200, 404/422 for unknown child ids and
+ * empty bodies, or 503 for an unconfigured third-party app). Empty bodies are not a no-op guarantee: a few allowed calls
  * (e.g. `PATCH /abuse-controls`, `POST /inbox/notifications/read`) answer 200
  * and may write. Everything lives in the two throwaway workspaces.
  *
@@ -73,7 +73,7 @@ const MEMBER_ROLES: readonly string[] = ["member", "admin", "owner"];
 
 type Actor = (typeof ACTORS)[number];
 type MinRole = "member" | "admin" | "owner";
-type AllowedStatus = 200 | 404 | 422;
+type AllowedStatus = 200 | 404 | 422 | 503;
 
 interface RouteCase {
   route: string;
@@ -94,6 +94,10 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /members", "member", 200],
   ["GET /invitations", "member", 200],
   ["GET /can-leave", "owner", 200],
+  ["GET /two-factor-policy", "member", 200],
+  ["PUT /two-factor-policy", "admin", 422],
+  ["GET /time-zone", "member", 200],
+  ["PUT /time-zone", "admin", 422],
   ["GET /abuse-controls", "admin", 200],
   ["PATCH /abuse-controls", "owner", 200],
   ["GET /audit", "admin", 200],
@@ -140,6 +144,28 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /inbox/notifications/read", "member", 200],
   ["POST /inbox/notifications/:notificationId/read", "member", 404],
   ["GET /overview", "member", 200],
+  ["GET /overview/export", "member", 200],
+  ["GET /overview/agents", "member", 200],
+  // 503: the Salla app is not configured in tests (no real provider call).
+  ["POST /integrations/salla/install", "owner", 503],
+  ["POST /integrations/salla/orders/lookup", "owner", 422],
+  ["DELETE /integrations/salla", "owner", 200],
+  ["POST /integrations/shopify/install", "owner", 422],
+  ["POST /integrations/shopify/orders/lookup", "owner", 422],
+  ["DELETE /integrations/shopify", "owner", 404],
+  ["GET /channels/email/inboxes", "admin", 200],
+  ["POST /channels/email/inboxes", "admin", 422],
+  ["PATCH /channels/email/inboxes/:inboxId", "admin", 422],
+  ["POST /channels/email/drafts/:messageId/approve", "member", 404],
+  ["GET /webhooks", "admin", 200],
+  ["POST /webhooks", "owner", 422],
+  ["PATCH /webhooks/:endpointId", "owner", 422],
+  ["DELETE /webhooks/:endpointId", "owner", 404],
+  ["POST /webhooks/:endpointId/test", "owner", 404],
+  ["GET /webhooks/:endpointId/deliveries", "admin", 404],
+  ["GET /api-keys", "admin", 200],
+  ["POST /api-keys", "owner", 422],
+  ["DELETE /api-keys/:keyId", "owner", 404],
   ["GET /leads", "member", 200],
   ["GET /leads/:leadId", "member", 404],
   ["PATCH /leads/:leadId", "member", 422],
@@ -180,9 +206,11 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["DELETE /agents/:agentId/domains/:domainId", "admin", 404],
   ["GET /agents/:agentId/inquiries", "member", 404],
   ["POST /agents/:agentId/inquiries/:inquiryId/resolve-qa", "admin", 422],
+  ["POST /agents/:agentId/inquiries/:inquiryId/dismiss", "admin", 404],
   ["GET /agents/:agentId/analytics", "member", 404],
   ["GET /agents/:agentId/sources", "member", 404],
   ["GET /agents/:agentId/sources/:sourceId", "member", 404],
+  ["GET /agents/:agentId/sources/jobs/:jobId", "member", 404],
   ["POST /agents/:agentId/sources/upload-url", "admin", 422],
   ["POST /agents/:agentId/sources/inline", "admin", 422],
   ["POST /agents/:agentId/sources/crawl", "admin", 422],
@@ -219,6 +247,7 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ],
   ["GET /agents/:agentId/tools", "member", 404],
   ["POST /agents/:agentId/tools", "owner", 422],
+  ["POST /agents/:agentId/tools/mcp/register", "owner", 422],
   ["GET /agents/:agentId/tools/invocations", "member", 404],
   [
     "POST /agents/:agentId/tools/invocations/:invocationId/approve",
