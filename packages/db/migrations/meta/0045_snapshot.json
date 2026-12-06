@@ -1,5 +1,5 @@
 {
-  "id": "a2d768c9-2892-470d-a232-724cd865170a",
+  "id": "f6f56af7-fc3e-4c31-8d8b-0411ae512a08",
   "prevId": "30db1d64-2e38-4f42-a844-70ac459a09d5",
   "version": "7",
   "dialect": "postgresql",
@@ -1191,6 +1191,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Asia/Riyadh'"
         }
       },
       "indexes": {},
@@ -6325,72 +6332,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.embedding_migration_stage": {
-      "name": "embedding_migration_stage",
-      "schema": "",
-      "columns": {
-        "job_id": {
-          "name": "job_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "chunk_id": {
-          "name": "chunk_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "embedding": {
-          "name": "embedding",
-          "type": "vector(1536)",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "embedding_migration_stage_job_id_ingestion_job_id_fk": {
-          "name": "embedding_migration_stage_job_id_ingestion_job_id_fk",
-          "tableFrom": "embedding_migration_stage",
-          "tableTo": "ingestion_job",
-          "columnsFrom": [
-            "job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "embedding_migration_stage_chunk_id_document_chunk_id_fk": {
-          "name": "embedding_migration_stage_chunk_id_document_chunk_id_fk",
-          "tableFrom": "embedding_migration_stage",
-          "tableTo": "document_chunk",
-          "columnsFrom": [
-            "chunk_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "embedding_migration_stage_job_id_chunk_id_pk": {
-          "name": "embedding_migration_stage_job_id_chunk_id_pk",
-          "columns": [
-            "job_id",
-            "chunk_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.ingestion_job": {
       "name": "ingestion_job",
       "schema": "",
@@ -6411,27 +6352,7 @@
           "name": "source_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "type": {
-          "name": "type",
-          "type": "ingestion_job_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'file'"
-        },
-        "payload": {
-          "name": "payload",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "idempotency_key": {
           "name": "idempotency_key",
@@ -6522,38 +6443,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "ingestion_job_one_active_per_source_idx": {
-          "name": "ingestion_job_one_active_per_source_idx",
-          "columns": [
-            {
-              "expression": "source_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"ingestion_job\".\"status\" in ('queued', 'processing')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ingestion_job_one_active_migrate_per_agent_idx": {
-          "name": "ingestion_job_one_active_migrate_per_agent_idx",
-          "columns": [
-            {
-              "expression": "agent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"ingestion_job\".\"type\" = 'migrate' and \"ingestion_job\".\"status\" in ('queued', 'processing')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -6576,19 +6465,6 @@
           "tableTo": "data_source",
           "columnsFrom": [
             "source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "ingestion_job_agent_id_agent_id_fk": {
-          "name": "ingestion_job_agent_id_agent_id_fk",
-          "tableFrom": "ingestion_job",
-          "tableTo": "agent",
-          "columnsFrom": [
-            "agent_id"
           ],
           "columnsTo": [
             "id"
@@ -7892,16 +7768,6 @@
         "processing",
         "completed",
         "failed"
-      ]
-    },
-    "public.ingestion_job_type": {
-      "name": "ingestion_job_type",
-      "schema": "public",
-      "values": [
-        "crawl",
-        "file",
-        "inline",
-        "migrate"
       ]
     },
     "public.actor_type": {

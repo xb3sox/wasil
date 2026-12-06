@@ -35,7 +35,9 @@ export function StatusChips<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+      // Fades the inline end so a clipped chip reads as "scroll for more";
+      // the end padding lets the last chip clear the fade once scrolled.
+      className="-mx-1 flex gap-2 overflow-x-auto ps-1 pe-8 pb-1 ltr:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] rtl:[mask-image:linear-gradient(to_left,black_calc(100%-2rem),transparent)]"
     >
       <Button
         size="sm"

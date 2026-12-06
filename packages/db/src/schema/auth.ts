@@ -137,6 +137,8 @@ export const organization = pgTable("organization", {
   logo: text("logo"),
   createdAt: timestamp("created_at").notNull(),
   metadata: text("metadata"),
+  // Workspace IANA zone: the fallback for appointment times (issue #213).
+  timeZone: text("time_zone").notNull().default("Asia/Riyadh"),
 });
 
 export const member = pgTable(

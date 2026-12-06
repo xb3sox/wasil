@@ -1,29 +1,20 @@
 name: CI / Ragas Benchmark
 
+# Budget: the benchmark calls a paid LLM (OPENAI_API_KEY) on every run, so it runs
+# only nightly, by hand, or on a pull request the owner labels `ragas` (issue #32).
+# It never runs on ordinary pushes or pull requests. Remove the label once the run
+# is done; each later push to a labelled PR re-runs it and costs again.
 on:
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch: {}
-  push:
-    branches: ["main"]
-    paths:
-      - "packages/api/src/modules/chat/**"
-      - "packages/api/src/modules/retrieval/**"
-      - "packages/api/src/modules/knowledge/**"
-      - "packages/api/src/modules/evaluations/**"
-      - "docs/fixtures/**"
-      - ".github/workflows/ragas-benchmark.yml"
   pull_request:
-    paths:
-      - "packages/api/src/modules/chat/**"
-      - "packages/api/src/modules/retrieval/**"
-      - "packages/api/src/modules/knowledge/**"
-      - "packages/api/src/modules/evaluations/**"
-      - "docs/fixtures/**"
-      - ".github/workflows/ragas-benchmark.yml"
+    types: [labeled, synchronize, reopened]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Adding some other label starts a skipped run; keep it out of the real run's group
+  # so it cannot cancel a benchmark in progress.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ragas') && 'skip' || 'run' }}
   cancel-in-progress: true
 
 env:
@@ -39,6 +30,11 @@ jobs:
   ragas-benchmark:
     name: 📊 Ragas Benchmark
     runs-on: ubuntu-latest
+    # Pull requests run only with the `ragas` label; a labeled event counts only for that label.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'ragas') &&
+        (github.event.action != 'labeled' || github.event.label.name == 'ragas'))
 
     steps:
       - name: ✅ Checkout code

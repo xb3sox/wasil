@@ -137,7 +137,7 @@ export function Metric({
   children?: React.ReactNode;
 }) {
   return (
-    <Card className="flex flex-col gap-1 p-4">
+    <Card variant="flat" className="flex flex-col gap-1 p-4">
       <dt className="text-muted-foreground text-sm">{label}</dt>
       {empty ? (
         <dd className="text-muted-foreground flex min-h-8 items-center text-sm">

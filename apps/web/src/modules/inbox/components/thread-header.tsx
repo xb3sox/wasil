@@ -82,7 +82,7 @@ export function ThreadHeader({
           </h2>
           <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <ChannelIcon channel={conversation.channel} />
-            <span>{conversation.agentName}</span>
+            <span dir="auto">{conversation.agentName}</span>
             <span aria-hidden>·</span>
             <span dir="auto">{assignee}</span>
             <HandlingBadge status={conversation.status} />
