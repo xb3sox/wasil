@@ -308,6 +308,13 @@
     "appointment": "Your appointment request is received. The team will confirm the time with you.",
     "generic": "Thanks for your message."
   },
+  "orderStatus": {
+    "askPhone": "To check your order, please send the order number and the mobile number used on the order in one message.",
+    "notFound": "We couldn't find that order with this mobile number. Please check both and try again.",
+    "found": "Order {{order}}: {{status}}.",
+    "foundWithTotal": "Order {{order}}: {{status}}. Total {{total}} {{currency}}.",
+    "unknownStatus": "status not available yet"
+  },
   "chatTurn": {
     "timedOut": "The assistant took too long to reply. Please send your message again."
   },

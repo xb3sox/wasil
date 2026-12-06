@@ -159,7 +159,7 @@ const sallaSecretNames = async (workspaceId: string) =>
       .where(
         and(
           eq(workspaceSecret.workspaceId, workspaceId),
-          like(workspaceSecret.name, "SALLA\\_%"),
+          like(workspaceSecret.name, `${service.SALLA_SECRET_PREFIX}%`),
         ),
       )
   ).map((row) => row.name);

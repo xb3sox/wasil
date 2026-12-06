@@ -123,7 +123,7 @@ describe("keyed hash chain", () => {
     };
     const unkeyed = createHash("sha256")
       .update(
-        `relluma-audit-v1:${JSON.stringify({
+        `wasil-audit-v1:${JSON.stringify({
           ...forged,
           createdAt: forged.createdAt.toISOString(),
         })}`,
