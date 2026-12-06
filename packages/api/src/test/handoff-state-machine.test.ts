@@ -715,6 +715,39 @@ describe("Issue #54: handoff state machine", () => {
     expect(msgs[3]?.metadata).toMatchObject({ replyTo: visitorMsg!.id });
   });
 
+  it("answers a retry after staff takes over and hands back without replying (#180)", async () => {
+    const conv = await seedConversation("active");
+    const [visitorMsg] = await db
+      .insert(message)
+      .values({
+        conversationId: conv.id,
+        senderType: "visitor",
+        content: "What are your opening hours?",
+      })
+      .returning();
+    for (const event of ["takeover", "resume_ai"] as const) {
+      await transitionConversation({
+        workspaceId: ORG_A,
+        conversationId: conv.id,
+        event,
+        actor: { type: "user", id: STAFF_1 },
+      });
+    }
+
+    const res = await retryTurn(conv.id, visitorMsg!.id);
+    expect(res.headers.get("X-Escalated")).toBeNull();
+    expect(await res.text()).toContain(AI_TEXT);
+    expect(spy.modelCalls).toHaveLength(1);
+    const msgs = await messagesOf(conv.id);
+    expect(msgs.map((m) => m.senderType)).toEqual([
+      "visitor",
+      "system",
+      "system",
+      "agent",
+    ]);
+    expect(msgs[3]?.metadata).toMatchObject({ replyTo: visitorMsg!.id });
+  });
+
   it("refuses a retry of a message staff already answered and resolved (#180)", async () => {
     const conv = await seedConversation("human_handling");
     const [visitorMsg] = await db
