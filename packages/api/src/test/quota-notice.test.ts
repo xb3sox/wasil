@@ -170,4 +170,33 @@ describe("notifyQuotaThresholds", () => {
     expect(await notify(800, MAR, deps)).toBe(80);
     expect(sent).toHaveLength(0);
   });
+
+  it("releases the claim when every send fails, so a later turn retries", async () => {
+    const APR = new Date("2027-04-03T00:00:00Z");
+    const failing: QuotaNoticeDependencies = {
+      isConfigured: () => true,
+      send: () => Promise.reject(new Error("smtp down")),
+    };
+    await expect(notify(1000, APR, failing)).rejects.toThrow(/claim released/);
+
+    const { sent, deps } = capture();
+    expect(await notify(1000, APR, deps)).toBe(100);
+    expect(sent).toHaveLength(2);
+    expect(await notify(1000, APR, deps)).toBeNull();
+  });
+
+  it("still emails the other recipients when one send fails", async () => {
+    const MAY = new Date("2027-05-03T00:00:00Z");
+    const { sent, deps } = capture();
+    const partial: QuotaNoticeDependencies = {
+      ...deps,
+      send: (email) =>
+        email.to === emailOf(users.owner)
+          ? Promise.reject(new Error("bad address"))
+          : deps.send!(email),
+    };
+    expect(await notify(800, MAY, partial)).toBe(80);
+    expect(sent.map((s) => s.to)).toEqual([emailOf(users.admin)]);
+    expect(await notify(800, MAY, deps)).toBeNull();
+  });
 });

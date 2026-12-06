@@ -3,8 +3,10 @@
  * workspace reaches 80% of its monthly AI quota and one more at 100%. Each
  * threshold is claimed in `quota_notice` (unique per workspace, UTC month
  * and threshold) before it is sent, so racing turns send it at most once,
- * and a new UTC month starts with no claims.
+ * and a new UTC month starts with no claims. If every send fails, the claim
+ * is released so a later turn retries.
  */
+import { and, eq, inArray } from "@workspace/db";
 import { quotaNotice } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { isEmailConfigured, sendEmail } from "@workspace/email/server";
@@ -119,8 +121,34 @@ export async function notifyQuotaThresholds(
     used: used.toLocaleString("en-US"),
     limit: limit.toLocaleString("en-US"),
   };
-  for (const to of await billingRecipients(workspaceId)) {
-    await send({ to, locale, threshold, variables });
+  const recipients = await billingRecipients(workspaceId);
+  const results = await Promise.allSettled(
+    recipients.map((to) => send({ to, locale, threshold, variables })),
+  );
+  const failures = results.filter(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (failures.length === 0) return threshold;
+  if (failures.length < results.length) {
+    logger.error(
+      `[billing] quota ${threshold}% notice for ${workspaceId} failed for ${failures.length} of ${results.length} recipients`,
+      failures.map((failure) => failure.reason),
+    );
+    return threshold;
   }
-  return threshold;
+
+  await db.delete(quotaNotice).where(
+    and(
+      eq(quotaNotice.workspaceId, workspaceId),
+      eq(quotaNotice.period, period),
+      inArray(
+        quotaNotice.threshold,
+        claimed.map((row) => row.threshold),
+      ),
+    ),
+  );
+  throw new Error(
+    `[billing] quota ${threshold}% notice for ${workspaceId} not sent; claim released`,
+    { cause: failures[0]!.reason },
+  );
 }
