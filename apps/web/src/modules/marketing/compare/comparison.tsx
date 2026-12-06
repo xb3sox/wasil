@@ -20,7 +20,7 @@ import {
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
-import { buildComparisonJsonLd } from "~/lib/json-ld";
+import { buildComparisonJsonLd, toJsonLdScript } from "~/lib/json-ld";
 import { seoOptions } from "~/lib/metadata";
 import { toAbsoluteUrl } from "~/lib/seo";
 import { TurboLink } from "~/modules/common/turbo-link";
@@ -89,9 +89,7 @@ export const ComparisonPage = async ({
     <Section>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
-        }}
+        dangerouslySetInnerHTML={{ __html: toJsonLdScript(jsonLd) }}
       />
       <SectionHeader>
         <Breadcrumb>

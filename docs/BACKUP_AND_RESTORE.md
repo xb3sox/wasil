@@ -1,72 +1,61 @@
 # Wasil — Backup, Recovery & Disaster Restoration Guide
 
-**Version:** 1.0.0-draft  
-**Date:** 2026-11-05  
-**Status:** Approved for Phase 0 Review
+**Version:** 1.1.0  
+**Date:** 2026-12-05  
+**Status:** Targets and procedures only (issue #50). Nothing is deployed yet and **no backup is configured or drilled**: hosting is an owner decision (#135) and the drills are launch gates G5–G7 in [`runbooks/go-live.md`](runbooks/go-live.md) (#142). The runbook has the detailed, host-independent drill steps.
 
 ---
 
-## 1. Backup Strategy & Objectives
+## 1. Objectives (targets)
 
-Wasil enforces enterprise Recovery Point Objectives (RPO) and Recovery Time Objectives (RTO):
-
-- **Recovery Point Objective (RPO):** < 1 hour (maximum 1 hour of potential transactional loss).
-- **Recovery Time Objective (RTO):** < 30 minutes (time to restore primary services from cold backup).
+| Objective                      | Target   | Status                                                                                       |
+| :----------------------------- | :------- | :------------------------------------------------------------------------------------------- |
+| Recovery Point Objective (RPO) | < 1 hour | Planned: needs the host's PITR / WAL archiving (#135); a nightly dump alone gives up to 24 h |
+| Recovery Time Objective (RTO)  | < 30 min | Planned: a timed restore drill is go-live gate G5 (#142)                                     |
 
 ---
 
-## 2. Subsystem Backup Procedures
+## 2. What holds data
 
-### 2.1 PostgreSQL Relational Database
+| Store                    | Holds                                                                                                     | Evidence                                                                                                            |
+| :----------------------- | :-------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| PostgreSQL 18 + pgvector | Users, workspaces, billing, agents, conversations, audit events, **and knowledge chunks with embeddings** | `docker-compose.yml` (`pgvector/pgvector:pg18`), `packages/db/src/schema/knowledge.ts`                              |
+| S3-compatible storage    | Uploaded source documents, chat attachments, audit exports                                                | `packages/storage/`, `packages/api/src/modules/knowledge/router.ts`, `packages/api/src/modules/chat/attachments.ts` |
+| `SECRETS_ENCRYPTION_KEY` | Key for encrypted tool secrets and WhatsApp tokens; restored data is unreadable without it                | `packages/api/src/modules/tools/secrets-vault.ts`                                                                   |
 
-PostgreSQL stores user identities, workspace memberships, billing records, agent metadata, conversations, and audit events:
+There is no separate vector database: backing up Postgres backs up the vectors.
+
+---
+
+## 3. Backup procedures
+
+### 3.1 PostgreSQL (includes vectors)
+
+Planned (#135, #142). Host-independent fallback:
 
 ```bash
-# Automated Daily Logical Dump
+# Logical dump (custom format)
 pg_dump -U wasil -d wasil -F c -b -v -f /backups/postgres_$(date +%Y%m%d_%H%M%S).dump
-
-# Point-in-Time Recovery (PITR)
-# Continuous archiving of WAL logs to S3 bucket: s3://wasil-backups/postgres-wal/
 ```
 
-### 2.2 Qdrant Vector Collections
+Meeting the 1-hour RPO needs point-in-time recovery (continuous WAL archiving or the host's managed backups). Which one depends on the host (#135).
 
-Qdrant provides native snapshotting APIs to backup vector collections and payload indexes:
+### 3.2 S3 source documents
 
-```bash
-# Create collection snapshot
-curl -X POST "http://qdrant:6333/collections/knowledge_chunks/snapshots" \
-  -H "api-key: ${QDRANT_API_KEY}"
+Planned (go-live gate G6, #142): bucket versioning or a scheduled copy. Cross-region replication is not decided (data residency, #135).
 
-# Upload snapshot archive to S3
-aws s3 cp /qdrant/snapshots/knowledge_chunks_*.snapshot s3://wasil-backups/qdrant/
-```
+### 3.3 Encryption key
 
-### 2.3 S3 Source Document Storage
-
-- Document buckets configured with **S3 Versioning** enabled.
-- Cross-region replication (CRR) to a secondary backup region to protect against regional S3 outages.
+Planned (go-live gate G7, #142): escrow `SECRETS_ENCRYPTION_KEY` outside the host and use that copy in the restore drill.
 
 ---
 
-## 3. Disaster Restoration Drill & Recovery Verification
+## 4. Restoration
 
-### Step-by-Step Restoration Procedure
-
-1. **Restore PostgreSQL Database:**
+1. **Restore PostgreSQL** (restores relational data and pgvector embeddings together):
    ```bash
    pg_restore -U wasil -d wasil -v /backups/postgres_latest.dump
    ```
-2. **Restore Qdrant Snapshot:**
-   ```bash
-   curl -X POST "http://qdrant:6333/collections/knowledge_chunks/snapshots/upload" \
-     -H "api-key: ${QDRANT_API_KEY}" \
-     -H "Content-Type: multipart/form-data" \
-     -F "snapshot=@knowledge_chunks_latest.snapshot"
-   ```
-3. **Re-index Fallback Protocol:**
-   If a vector snapshot is corrupted, Qdrant can be 100% reconstructed from PostgreSQL:
-   ```bash
-   pnpm with-env tsx ./packages/db/src/scripts/reindex-all.ts
-   ```
-   The script reads raw text and metadata from `document_chunk` in PostgreSQL, regenerates embeddings, and upserts them into a fresh Qdrant collection.
+   The pgvector extension must exist in the target database. Run the restore checks in [`runbooks/go-live.md`](runbooks/go-live.md#postgres-backup-and-restore-drill).
+2. **Restore S3 objects** from versioning or the copy (recipe in the runbook).
+3. **Re-embedding fallback:** embeddings can be regenerated per agent from the stored chunk text with `POST …/migrate-embeddings` (`packages/api/src/modules/knowledge/router.ts`, `packages/api/src/modules/knowledge/embedding-migration.ts`). A one-shot script that re-embeds every workspace is not built; planned with embedding provenance (#199).
