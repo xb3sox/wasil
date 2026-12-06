@@ -78,17 +78,17 @@ export const FooterNavigation = () => {
           <h2 className="text-foreground text-sm font-semibold">
             {t(link.label)}
           </h2>
-          <ul className="flex flex-col gap-3">
+          <ul className="flex flex-col gap-1">
             {link.items.map((item) => (
               <li key={item.title} className="text-sm">
                 {"component" in item ? (
-                  <item.component className="text-muted-foreground hover:text-foreground cursor-pointer text-start transition-colors">
+                  <item.component className="text-muted-foreground hover:text-foreground inline-flex min-h-7 cursor-pointer items-center text-start transition-colors">
                     {t(item.title)}
                   </item.component>
                 ) : (
                   <TurboLink
                     href={item.href}
-                    className="text-muted-foreground hover:text-foreground transition-colors"
+                    className="text-muted-foreground hover:text-foreground inline-flex min-h-7 items-center transition-colors"
                   >
                     {t(item.title)}
                   </TurboLink>

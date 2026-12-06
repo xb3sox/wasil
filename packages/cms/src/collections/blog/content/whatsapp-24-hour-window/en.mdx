@@ -1,0 +1,46 @@
+---
+title: "The WhatsApp 24-hour window, explained"
+description: "Why you can't always reply on WhatsApp Business API, how the 24-hour customer service window works, and how templates restart a conversation."
+keyword: WhatsApp 24-hour window
+thumbnail: /images/logo.png
+publishedAt: 2026-12-05
+tags: [learning]
+status: draft
+---
+
+If you use the WhatsApp Business API, you have probably seen a reply refused because "the window has closed". This post explains that rule and how to work with it.
+
+## What the window is
+
+Each time a customer sends you a message, a **24-hour customer service window** opens, or restarts. Inside it, you can send any reply: free text, images, follow-up questions.
+
+When 24 hours pass after the customer's last message, the window closes. From then on you can only send **template messages** that Meta has approved. A new message from the customer opens a new window.
+
+## Why it exists
+
+WhatsApp is built for conversations customers start. The window keeps businesses from sending unlimited messages to people who have stopped replying. Templates are reviewed in advance so business-initiated messages stay useful, not spam.
+
+## How to work with it
+
+- **Reply fast.** Most questions are answered well inside 24 hours. An AI agent that replies straight away helps here.
+- **Prepare templates.** Have approved templates ready for the cases you know: order updates, appointment reminders, "we have an answer to your question".
+- **Respect opt-out.** If a customer asks to stop, stop. Templates go only to customers who agreed to receive them.
+- **Watch the clock on handoffs.** When a chat waits for a person on your team, the window keeps running. Answer handed-off chats first.
+
+## How Wasil handles it
+
+Wasil tracks each WhatsApp conversation's window from the customer's last message. Inside the window your agent and your team can reply freely. Once it closes, Wasil sends only approved templates and tells you why a free-form reply was refused.
+
+## Frequently asked questions
+
+### Does the window restart when I reply?
+
+No. Only a message from the customer opens or restarts the window.
+
+### Can I send a template inside the window?
+
+Yes. Templates can be sent at any time to customers who opted in. Free-form messages are the ones limited to the window.
+
+### Does the window apply to the WhatsApp Business app?
+
+The rule described here is for the WhatsApp Business API. Check Meta's documentation for the app.

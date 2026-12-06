@@ -1,11 +1,17 @@
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { config } from "@workspace/i18n";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
-import { getMetadata } from "~/lib/metadata";
+import { getLocale } from "~/lib/i18n";
+import { getMetadata, seoOptions } from "~/lib/metadata";
 import { HOSTED_CHAT_AGENT_HEADER } from "~/lib/security";
+import { OG_IMAGE_SIZE } from "~/lib/seo";
 import { HostedChatView } from "~/modules/agents/components/hosted-chat-view";
+import { getHostedAgent } from "~/modules/agents/lib/get-hosted-agent";
+import { hostedChatLocaleRedirect } from "~/modules/agents/lib/hosted-page";
 
 import type { Metadata } from "next";
 
@@ -14,19 +20,50 @@ export async function generateMetadata({
 }: {
   params: Promise<{ locale: string; slug: string; agentSlug: string }>;
 }): Promise<Metadata> {
+  const { locale, slug, agentSlug } = await params;
+  const agent = await getHostedAgent(slug, agentSlug);
+  // Linked explicitly: file-based images under `[locale]` are not
+  // auto-linked (see getShareImages).
+  const path = [locale, "chat", slug, agentSlug]
+    .map((s) => encodeURIComponent(s))
+    .join("/");
   return getMetadata({
-    title: "common:support",
+    title: agent?.name ?? "common:support",
     description: "dashboard:agents.hostedEmpty",
     robots: "noindex",
+    images: agent
+      ? [
+          {
+            url: `${seoOptions.baseUrl.replace(/\/+$/, "")}/${path}/opengraph-image`,
+            ...OG_IMAGE_SIZE,
+            alt: agent.name,
+          },
+        ]
+      : undefined,
   })({ params });
 }
 
 export default async function WorkspaceHostedAgentChatPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string; agentSlug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug: workspaceSlug, agentSlug } = await params;
+
+  // The page speaks the agent's language (and so takes its direction),
+  // whatever the visitor's browser or cookie picked.
+  const agent = await getHostedAgent(workspaceSlug, agentSlug);
+  const target = hostedChatLocaleRedirect({
+    locale: await getLocale(),
+    agentLanguage: agent?.branding?.language,
+    locales: config.locales,
+    segments: [workspaceSlug, agentSlug],
+    search: toSearch(await searchParams),
+  });
+  if (target) redirect(target);
+
   // Set by the proxy only (it drops any client-sent value).
   const frameAgentId =
     (await headers()).get(HOSTED_CHAT_AGENT_HEADER) ?? undefined;
@@ -44,4 +81,17 @@ export default async function WorkspaceHostedAgentChatPage({
       </Suspense>
     </main>
   );
+}
+
+function toSearch(
+  searchParams: Record<string, string | string[] | undefined>,
+): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(searchParams)) {
+    for (const item of [value].flat()) {
+      if (item !== undefined) query.append(key, item);
+    }
+  }
+  const text = query.toString();
+  return text ? `?${text}` : "";
 }
