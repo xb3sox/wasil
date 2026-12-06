@@ -19,6 +19,7 @@ import { pathsConfig } from "~/config/paths";
 import { channels } from "~/modules/channels/lib/api";
 import { canGoLive, canManageChannels } from "~/modules/channels/lib/state";
 import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
+import { isolate } from "~/modules/common/records/format";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
@@ -81,7 +82,7 @@ export function AgentsView() {
       <PageHeader
         title={t("agents.listTitle")}
         description={t("agents.listDescription", {
-          name: activeOrganization?.name ?? "",
+          name: isolate(activeOrganization?.name ?? ""),
         })}
         actions={
           agents.length > 0 && (

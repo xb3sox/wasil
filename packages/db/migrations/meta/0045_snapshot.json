@@ -1,5 +1,5 @@
 {
-  "id": "b7ab6d36-a6d7-43b6-bced-8181d6fd6123",
+  "id": "f6f56af7-fc3e-4c31-8d8b-0411ae512a08",
   "prevId": "30db1d64-2e38-4f42-a844-70ac459a09d5",
   "version": "7",
   "dialect": "postgresql",
@@ -336,13 +336,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "reply_style": {
-          "name": "reply_style",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'mirror'"
         },
         "created_by": {
           "name": "created_by",
@@ -1198,6 +1191,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Asia/Riyadh'"
         }
       },
       "indexes": {},

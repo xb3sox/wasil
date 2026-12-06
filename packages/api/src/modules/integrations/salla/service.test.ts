@@ -1,7 +1,13 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
+import { isIntegrationSecretName } from "../../tools/secrets-vault";
 import {
+  SALLA_ACCESS_TOKEN_SECRET,
+  SALLA_MERCHANT_ID_SECRET,
+  SALLA_REFRESH_TOKEN_SECRET,
+  SALLA_TOKEN_EXPIRES_AT_SECRET,
+  sallaMerchantMarker,
   buildSallaInstallUrl,
   createSallaState,
   exchangeSallaCode,
@@ -280,5 +286,19 @@ describe("Salla webhook signature", () => {
       false,
     );
     expect(verifySallaWebhookSignature(body, good, "other-secret")).toBe(false);
+  });
+});
+
+describe("Salla vault names", () => {
+  it("are integration-owned, so generic tools can never read them", () => {
+    for (const name of [
+      SALLA_ACCESS_TOKEN_SECRET,
+      SALLA_REFRESH_TOKEN_SECRET,
+      SALLA_TOKEN_EXPIRES_AT_SECRET,
+      SALLA_MERCHANT_ID_SECRET,
+      sallaMerchantMarker("123"),
+    ]) {
+      expect(isIntegrationSecretName(name)).toBe(true);
+    }
   });
 });

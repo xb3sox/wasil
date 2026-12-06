@@ -20,13 +20,80 @@ export const pinTheme = async (page: Page, theme: MatrixTheme) => {
   );
 };
 
+/**
+ * Latin words an Arabic page may show (#357): the brand, file formats,
+ * key names and other terms that stay in Latin in Arabic UI.
+ */
+const ARABIC_LATIN_ALLOWED = [
+  "Wasil",
+  "WhatsApp",
+  "Ctrl",
+  "PDF",
+  "CSV",
+  "JSON",
+  "API",
+  "URL",
+  "UTC",
+  "English",
+  // Platforms, apps and protocols named in setup and security help.
+  "HTML",
+  "body",
+  "WordPress",
+  "Shopify",
+  "Webflow",
+  "Meta",
+  "Webhook",
+  "PIN",
+  "TOTP",
+  "Google",
+  "Authenticator",
+  "Okta",
+  "Verify",
+];
+
 interface RouteCheck {
   locale: string;
   dir: string;
   theme: MatrixTheme;
   viewport: string;
   route: MatrixRoute;
+  /**
+   * Fail on Latin UI text in Arabic (#357). On for the public routes; the
+   * dashboard joins once its user data is isolated in `<bdi>`.
+   */
+  checkLatin?: boolean;
 }
+
+/**
+ * Visible Latin words on the page, outside code, inputs, `<bdi>`, `dir="ltr"`,
+ * `translate="no"` and Unicode isolates (user data, emails, numbers).
+ */
+const findLatinText = (page: Page) =>
+  page.evaluate(() => {
+    const SKIP =
+      "script,style,code,pre,kbd,samp,bdi,[dir=ltr],[dir=auto],[translate=no],input,textarea,select,svg,[aria-hidden=true]";
+    const found = new Set<string>();
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+    );
+    while (walker.nextNode()) {
+      const element = walker.currentNode.parentElement;
+      if (!element || element.closest(SKIP)) continue;
+      if (element.getClientRects().length === 0) continue;
+      const text = (walker.currentNode.textContent ?? "")
+        // First-strong isolates wrap interpolated user data.
+        .replace(/\u2068[^\u2069]*\u2069/g, " ")
+        .replace(
+          /\S+@\S+|https?:\/\/\S*|[\w*-]+(?:\.[\w-]+)+|localhost(?::\d+)?/g,
+          " ",
+        );
+      for (const match of text.matchAll(/[A-Za-z][A-Za-z'’-]{2,}/g)) {
+        found.add(match[0]);
+      }
+    }
+    return [...found];
+  });
 
 /**
  * Opens one route of the matrix and checks it without stopping the test
@@ -37,7 +104,7 @@ interface RouteCheck {
 export const checkRoute = async (
   page: Page,
   testInfo: TestInfo,
-  { locale, dir, theme, viewport, route }: RouteCheck,
+  { locale, dir, theme, viewport, route, checkLatin = false }: RouteCheck,
 ) => {
   const label = `${locale}-${theme}-${viewport}-${route.name}`;
   await page.goto(localized(route.path, locale));
@@ -87,6 +154,15 @@ export const checkRoute = async (
       { message: `${label}: axe (${page.url()})`, timeout: 10_000 },
     )
     .toEqual([]);
+
+  // i18n (#357): an Arabic page shows no Latin UI text beyond the allow-list.
+  if (checkLatin && locale === "ar") {
+    const allowed = new Set(ARABIC_LATIN_ALLOWED);
+    const latin = (await findLatinText(page)).filter(
+      (word) => !allowed.has(word),
+    );
+    expect.soft(latin, `${label}: Latin text in Arabic`).toEqual([]);
+  }
 
   // A very tall page can exceed the full-page capture limit: fall back to
   // the viewport rather than fail the route.

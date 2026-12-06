@@ -46,6 +46,7 @@ import {
   redactSecretValuesDeep,
 } from "../modules/tools/secrets-vault";
 import { verifyIssuedVisitorToken } from "../modules/widget/visitor-token";
+import { drainIngestionJobs } from "./knowledge-worker";
 
 import type { SafeHttpRequestDispatchInput } from "../modules/core/safe-http";
 
@@ -227,12 +228,16 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
         }),
       },
     );
-    if (inlineRes.status !== 201) {
-      throw new Error(`Source ingestion failed: ${inlineRes.status}`);
+    if (inlineRes.status !== 202) {
+      throw new Error(`Source queueing failed: ${inlineRes.status}`);
     }
     seededSourceAId = z
       .object({ sourceId: z.string() })
       .parse(await inlineRes.json()).sourceId;
+    const [seeded] = await drainIngestionJobs(orgAId);
+    if (seeded?.status !== "ready") {
+      throw new Error("Source ingestion failed");
+    }
 
     const domainRes = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgAId}/agents/${agentAId}/domains`,
@@ -1435,7 +1440,10 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
         }),
       },
     );
-    expect(migrateRes.status).toBe(200);
+    expect(migrateRes.status).toBe(202);
+    expect(await drainIngestionJobs(orgAId)).toMatchObject([
+      { sourceId: null, status: "ready" },
+    ]);
 
     const [migratedSourceRow] = await db
       .select({ embeddingModel: dataSource.embeddingModel })

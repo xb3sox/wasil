@@ -1,4 +1,4 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -155,10 +155,18 @@ export const whatsappTemplateStatusEnum = pgEnum("whatsapp_template_status", [
   "disabled",
 ]);
 
+// Appointment notices a template can carry outside the 24h window (#212).
+export const whatsappTemplateAppointmentNoticeEnum = pgEnum(
+  "whatsapp_template_appointment_notice",
+  ["confirm", "reschedule", "cancel"],
+);
+
 /**
  * A message template the workspace has had approved in Meta for one
  * connection (issue #66, slice 2). Entered by hand for now; the body keeps
- * Meta's positional variables (`{{1}}`, `{{2}}`, ...).
+ * Meta's positional variables (`{{1}}`, `{{2}}`, ...). `appointmentNotice`
+ * maps it to a staff appointment action: at most one per connection, action
+ * and language.
  */
 export const whatsappTemplate = pgTable(
   "whatsapp_template",
@@ -176,6 +184,7 @@ export const whatsappTemplate = pgTable(
     bodyText: text().notNull(),
     variableCount: integer().notNull().default(0),
     status: whatsappTemplateStatusEnum().notNull().default("approved"),
+    appointmentNotice: whatsappTemplateAppointmentNoticeEnum(),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
@@ -191,6 +200,9 @@ export const whatsappTemplate = pgTable(
       t.languageCode,
     ),
     index("whatsapp_template_workspace_idx").on(t.workspaceId),
+    uniqueIndex("whatsapp_template_appointment_notice_idx")
+      .on(t.connectionId, t.appointmentNotice, t.languageCode)
+      .where(sql`${t.appointmentNotice} is not null`),
   ],
 );
 

@@ -16,6 +16,7 @@ import { Progress } from "@workspace/ui-web/progress";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
+import { isolate } from "~/modules/common/records/format";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
@@ -136,7 +137,9 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
         <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
           <h2 className="font-semibold">{t("agents.overviewTitle")}</h2>
           <CardDescription>
-            {t("agents.overviewDescription", { slug: data.agent.slug })}
+            {t("agents.overviewDescription", {
+              slug: isolate(data.agent.slug),
+            })}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4 px-4 pb-4 sm:px-5 sm:pb-5">
@@ -147,7 +150,7 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
                   {t("agents.modelLabel")}
                 </p>
                 <p className="text-sm font-medium">
-                  {data.latestVersion.modelName}
+                  <bdi translate="no">{data.latestVersion.modelName}</bdi>
                 </p>
               </div>
               <div>
@@ -162,7 +165,7 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
                 <p className="text-muted-foreground text-xs font-medium">
                   {t("agents.promptLabel")}
                 </p>
-                <p className="bg-muted mt-1 rounded p-3 text-sm">
+                <p dir="auto" className="bg-muted mt-1 rounded p-3 text-sm">
                   {data.latestVersion.systemPrompt}
                 </p>
               </div>
@@ -170,7 +173,9 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
                 <p className="text-muted-foreground text-xs font-medium">
                   {t("agents.refusalPhraseLabel")}
                 </p>
-                <p className="text-sm">{data.latestVersion.refusalPhrase}</p>
+                <p dir="auto" className="text-sm">
+                  {data.latestVersion.refusalPhrase}
+                </p>
               </div>
             </div>
           ) : (

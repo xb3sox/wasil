@@ -778,7 +778,8 @@
       "ignored": "Question ignored.",
       "ignoreError": "The question was not ignored. Try again.",
       "open": "Review unanswered questions"
-    }
+    },
+    "scrollToLatest": "Jump to the latest message"
   },
   "inbox": {
     "title": "Inbox",

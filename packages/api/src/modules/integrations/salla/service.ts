@@ -5,6 +5,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { safeHttpRequest } from "../../core/safe-http";
+import { INTEGRATION_SECRET_PREFIX } from "../../tools/secrets-vault";
 
 import type { SafeHttpDeps } from "../../core/safe-http";
 
@@ -22,17 +23,21 @@ const SALLA_API_BASE = `https://${SALLA_API_HOST}/admin/v2`;
 // (orders.read) are chosen on the app in the Salla Partners portal.
 export const SALLA_SCOPE = "offline_access";
 
-export const SALLA_ACCESS_TOKEN_SECRET = "SALLA_ACCESS_TOKEN";
-export const SALLA_REFRESH_TOKEN_SECRET = "SALLA_REFRESH_TOKEN";
-export const SALLA_TOKEN_EXPIRES_AT_SECRET = "SALLA_TOKEN_EXPIRES_AT";
-export const SALLA_MERCHANT_ID_SECRET = "SALLA_MERCHANT_ID";
+/**
+ * Integration-owned vault rows. The `integration:` prefix fails the user
+ * secret name pattern, so tools and users can never read or overwrite them.
+ */
+export const SALLA_SECRET_PREFIX = `${INTEGRATION_SECRET_PREFIX}salla:`;
+export const SALLA_ACCESS_TOKEN_SECRET = `${SALLA_SECRET_PREFIX}access_token`;
+export const SALLA_REFRESH_TOKEN_SECRET = `${SALLA_SECRET_PREFIX}refresh_token`;
+export const SALLA_TOKEN_EXPIRES_AT_SECRET = `${SALLA_SECRET_PREFIX}expires_at`;
+export const SALLA_MERCHANT_ID_SECRET = `${SALLA_SECRET_PREFIX}merchant_id`;
 /**
  * Name-only marker so a webhook (which carries the merchant id, not ours)
  * can find its workspace without decrypting every secret.
  */
 export const sallaMerchantMarker = (merchantId: string) =>
-  `SALLA_MERCHANT_${merchantId}`;
-export const SALLA_SECRET_PREFIX = "SALLA_";
+  `${SALLA_SECRET_PREFIX}merchant:${merchantId}`;
 
 /** Refresh when the access token has less than this left. */
 export const SALLA_REFRESH_MARGIN_MS = 5 * 60 * 1000;
