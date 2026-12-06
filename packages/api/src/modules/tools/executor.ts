@@ -108,7 +108,7 @@ function toolTargetHost(config: SelectAgentTool["config"]): string {
 
 /**
  * Issue #410: a secret is only injected into requests to hosts an
- * owner/admin bound to it. No bound hosts means it is never injected.
+ * owner bound to it. No bound hosts means it is never injected.
  */
 function assertSecretAllowedForHost(
   secret: { name: string; allowedHosts: string[] },
@@ -117,7 +117,7 @@ function assertSecretAllowedForHost(
   if (!hostMatchesAllowlist(host, secret.allowedHosts)) {
     throw new HttpException(HttpStatusCode.FORBIDDEN, {
       code: "tool.secret_host_not_allowed",
-      message: `Secret "${secret.name}" is not allowed for host "${host}"; an owner or admin must add this host to the secret`,
+      message: `Secret "${secret.name}" is not allowed for host "${host}"; a workspace owner must add this host to the secret`,
     });
   }
 }

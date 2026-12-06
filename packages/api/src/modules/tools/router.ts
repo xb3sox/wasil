@@ -258,8 +258,10 @@ function normalizeSecretHosts(hosts: string[]): string[] {
 }
 
 /**
- * Issue #410: creating a secret or changing where it may be sent needs
- * owner/admin rights on top of `agent:["tools"]`.
+ * Issue #410: creating a secret or changing where it may be sent is
+ * owner-only: `agent:["tools"]` (owner-only in the default roles) plus
+ * `organization:["update"]`, so a custom role holding only
+ * `agent:["tools"]` cannot rebind a secret.
  */
 const enforceSecretAdmin = (c: Context, next: Next) =>
   enforceOrganizationPermission({

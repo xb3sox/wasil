@@ -1,6 +1,6 @@
 /**
  * Issue #410: a vault secret is only injected into requests to hosts an
- * owner/admin bound to it, so `agent:["tools"]` alone cannot exfiltrate
+ * owner bound to it, so `agent:["tools"]` alone cannot exfiltrate
  * secrets by pointing an HTTP action at a host of its choosing.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -158,7 +158,7 @@ afterAll(async () => {
 });
 
 describe("Issue #410: secrets are bound to allowed hosts", () => {
-  it("only owners/admins create secrets or edit bound hosts", async () => {
+  it("only owners create secrets or edit bound hosts (admins and members get 403)", async () => {
     for (const actor of [admin, plainMember]) {
       await json(
         call(actor, "POST", secretsPath(), {
