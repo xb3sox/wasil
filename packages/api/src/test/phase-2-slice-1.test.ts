@@ -441,10 +441,11 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
     );
     expect(unknownSlugRes.status).toBe(404);
 
-    const validSlugRes = await appRouter.request(
+    // Slugs are only unique per workspace: a bare slug never resolves (#47).
+    const bareSlugRes = await appRouter.request(
       `${ORIGIN}/api/widget/by-slug/${agentSlug}`,
     );
-    expect(validSlugRes.status).toBe(200);
+    expect(bareSlugRes.status).toBe(404);
 
     const workspaceSlugRes = await appRouter.request(
       `${ORIGIN}/api/widget/by-workspace/${orgSlug}/${agentSlug}`,
@@ -800,19 +801,64 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
     );
     expect(missingTokenUnsub.status).toBe(401);
 
-    const unsubToken = createUnsubscribeToken(onlineConvId, WEBHOOK_SECRET);
+    const missingTokenGet = await webhookRouter.request(
+      `http://localhost/unsubscribe/${onlineConvId}`,
+      { method: "GET" },
+    );
+    expect(missingTokenGet.status).toBe(401);
+
+    // A token signed with any other key is rejected.
+    const wrongKeyedToken = createHmac("sha256", "not-the-unsubscribe-key")
+      .update(`unsub:${onlineConvId}`)
+      .digest("hex");
+    const wrongKeyedUnsub = await webhookRouter.request(
+      `http://localhost/unsubscribe/${onlineConvId}?token=${wrongKeyedToken}`,
+      { method: "POST" },
+    );
+    expect(wrongKeyedUnsub.status).toBe(401);
+
+    // Links emailed before #47 (webhook-secret signed) still open the confirm
+    // page during the legacy grace period.
+    const legacyToken = createHmac("sha256", WEBHOOK_SECRET)
+      .update(`unsub:${onlineConvId}`)
+      .digest("hex");
+    expect(createUnsubscribeToken(onlineConvId)).not.toBe(legacyToken);
+    const legacyGet = await webhookRouter.request(
+      `http://localhost/unsubscribe/${onlineConvId}?token=${legacyToken}`,
+      { method: "GET" },
+    );
+    expect(legacyGet.status).toBe(200);
+
+    const readEscalatedTo = async () => {
+      const [row] = await db
+        .select({ escalatedTo: conversation.escalatedTo })
+        .from(conversation)
+        .where(eq(conversation.id, onlineConvId));
+      return row?.escalatedTo ?? "";
+    };
+
+    // GET only renders a confirm page (link scanners must not unsubscribe).
+    const unsubToken = createUnsubscribeToken(onlineConvId);
     const getUnsub = await webhookRouter.request(
       `http://localhost/unsubscribe/${onlineConvId}?token=${encodeURIComponent(unsubToken)}`,
       { method: "GET" },
     );
     expect(getUnsub.status).toBe(200);
-    expect(await getUnsub.text()).toContain("unsubscribed");
+    const confirmHtml = await getUnsub.text();
+    expect(confirmHtml).toContain('<form method="post"');
+    expect(confirmHtml).toContain(`token=${encodeURIComponent(unsubToken)}`);
+    expect(await readEscalatedTo()).not.toMatch(/:unsubscribed$/);
 
     const validUnsub = await webhookRouter.request(
       `http://localhost/unsubscribe/${onlineConvId}?token=${encodeURIComponent(unsubToken)}`,
-      { method: "POST" },
+      {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+      },
     );
     expect(validUnsub.status).toBe(200);
+    expect(await validUnsub.text()).toContain("unsubscribed");
+    expect(await readEscalatedTo()).toMatch(/:unsubscribed$/);
 
     const secondReplyPayload = JSON.stringify({
       id: `msg_${RUN_ID}_2`,

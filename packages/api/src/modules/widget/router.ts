@@ -416,7 +416,9 @@ export const widgetRouter = new Hono()
     const slug = c.req.param("slug") ?? "";
     const workspaceSlug = c.req.query("workspace")?.trim();
 
-    const matches = workspaceSlug
+    // Agent slugs are unique per workspace only, so a bare slug never
+    // resolves: one tenant must not be able to take over another's link (#47).
+    const [match] = workspaceSlug
       ? await db
           .select({ found: agent })
           .from(agent)
@@ -429,28 +431,9 @@ export const widgetRouter = new Hono()
             ),
           )
           .limit(1)
-      : await db
-          .select({ found: agent })
-          .from(agent)
-          .where(and(eq(agent.slug, slug), eq(agent.status, "active")))
-          .limit(2);
+      : [];
 
-    if (matches.length === 0) {
-      throw new HttpException(HttpStatusCode.NOT_FOUND, {
-        code: "error.not_found",
-        message: "Agent not found",
-      });
-    }
-
-    if (!workspaceSlug && matches.length > 1) {
-      throw new HttpException(HttpStatusCode.CONFLICT, {
-        code: "widget.ambiguous_slug",
-        message:
-          "Multiple active agents share this slug; specify workspace slug",
-      });
-    }
-
-    const found = matches[0]?.found;
+    const found = match?.found;
     if (!found) {
       throw new HttpException(HttpStatusCode.NOT_FOUND, {
         code: "error.not_found",
