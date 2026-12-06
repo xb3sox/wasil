@@ -3,6 +3,7 @@ import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { api } from "~/lib/api/client";
 import { unwrap } from "~/modules/common/records/errors";
 
+import type { EmailReplyMode } from "./email";
 import type { CreateConnectionBody } from "./state";
 import type { InferResponseType } from "hono/client";
 
@@ -23,6 +24,21 @@ export type StuckSend = InferResponseType<
   200
 >["sends"][number];
 
+const emailInboxes = () => api.organizations[":id"].channels.email.inboxes;
+
+type EmailInboxesRoute =
+  (typeof api.organizations)[":id"]["channels"]["email"]["inboxes"];
+export type EmailInbox = InferResponseType<
+  EmailInboxesRoute["$get"],
+  200
+>["inboxes"][number];
+
+export interface EmailInboxPatch {
+  agentId?: string;
+  replyMode?: EmailReplyMode;
+  status?: "connected" | "disabled";
+}
+
 export interface ConnectionPatch {
   agentId?: string;
   sandbox?: boolean;
@@ -37,6 +53,12 @@ const queries = {
     queryOptions({
       queryKey: [KEY, organizationId, "connections"],
       queryFn: () => unwrap(whatsapp().$get({ param: { id: organizationId } })),
+    }),
+  emailInboxes: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "email-inboxes"],
+      queryFn: () =>
+        unwrap(emailInboxes().$get({ param: { id: organizationId } })),
     }),
   stuckSends: (organizationId: string) =>
     queryOptions({
@@ -90,6 +112,39 @@ const mutations = {
       unwrap(
         whatsapp()[":connectionId"].$patch({
           param: { id: organizationId, connectionId },
+          json: patch,
+        }),
+      ),
+  }),
+  // The inbound token travels once, in the response: never kept around.
+  createEmailInbox: mutationOptions({
+    mutationKey: [KEY, "create-email-inbox"],
+    gcTime: 0,
+    mutationFn: ({
+      organizationId,
+      body,
+    }: {
+      organizationId: string;
+      body: { agentId: string; address: string; replyMode: EmailReplyMode };
+    }) =>
+      unwrap(
+        emailInboxes().$post({ param: { id: organizationId }, json: body }),
+      ),
+  }),
+  updateEmailInbox: mutationOptions({
+    mutationKey: [KEY, "update-email-inbox"],
+    mutationFn: ({
+      organizationId,
+      inboxId,
+      patch,
+    }: {
+      organizationId: string;
+      inboxId: string;
+      patch: EmailInboxPatch;
+    }) =>
+      unwrap(
+        emailInboxes()[":inboxId"].$patch({
+          param: { id: organizationId, inboxId },
           json: patch,
         }),
       ),

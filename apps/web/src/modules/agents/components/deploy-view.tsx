@@ -34,6 +34,7 @@ import { authClient } from "~/lib/auth/client";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
+import { AppearanceCard } from "../appearance/appearance-card";
 import { agentDetailQuery } from "../lib/agent-detail";
 import {
   buildEmbedSnippet,
@@ -54,8 +55,9 @@ import {
   PRE_CHAT_KEYS,
   preChatSettingSchema,
 } from "../lib/pre-chat";
-import { widgetActivityQuery } from "../lib/widget-activity";
+import { embedDomain, widgetActivityQuery } from "../lib/widget-activity";
 import { CopyButton } from "./copy-button";
+import { DeployChannelsCard } from "./deploy-channels-card";
 
 import type { DomainErrorKey } from "../lib/domains-api";
 import type { PreChatKey, PreChatSetting } from "../lib/pre-chat";
@@ -110,6 +112,7 @@ function StatusCard({ orgId, agentId }: { orgId: string; agentId: string }) {
   const query = useQuery(widgetActivityQuery(orgId, agentId));
 
   const last = query.data?.lastConversationAt ?? null;
+  const embed = query.data?.embed ?? null;
 
   return (
     <Card>
@@ -128,7 +131,14 @@ function StatusCard({ orgId, agentId }: { orgId: string; agentId: string }) {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-col gap-1">
               <div>
-                {last ? (
+                {embed ? (
+                  <Badge variant="success">
+                    {t("agents.deploy.statusLive", {
+                      domain: embedDomain(embed.origin),
+                      time: formatRelativeTime(embed.lastSeenAt, i18n.language),
+                    })}
+                  </Badge>
+                ) : last ? (
                   <Badge variant="success">
                     {t("agents.deploy.statusDetected", {
                       time: formatRelativeTime(last, i18n.language),
@@ -141,9 +151,11 @@ function StatusCard({ orgId, agentId }: { orgId: string; agentId: string }) {
                 )}
               </div>
               <p className="text-muted-foreground text-sm">
-                {last
-                  ? t("agents.deploy.statusDetectedHint")
-                  : t("agents.deploy.statusNotDetectedHint")}
+                {embed
+                  ? t("agents.deploy.statusLiveHint")
+                  : last
+                    ? t("agents.deploy.statusDetectedHint")
+                    : t("agents.deploy.statusNotDetectedHint")}
               </p>
             </div>
             <Button
@@ -554,7 +566,7 @@ function PreChatFormEditor({
   );
 }
 
-function GuidesCard() {
+function GuidesCard({ snippet }: { snippet: string }) {
   const { t } = useTranslation("dashboard");
   return (
     <Card>
@@ -591,6 +603,20 @@ function GuidesCard() {
                   <li key={step}>{t(`agents.deploy.guides.${id}.${step}`)}</li>
                 ))}
               </ol>
+              <CodeBlock
+                code={snippet}
+                label={t("agents.deploy.guideSnippetLabel", {
+                  platform: t(`agents.deploy.guides.${id}.name`),
+                })}
+              />
+              <div>
+                <CopyButton
+                  text={snippet}
+                  label={t("agents.deploy.copyGuideSnippet", {
+                    platform: t(`agents.deploy.guides.${id}.name`),
+                  })}
+                />
+              </div>
             </TabsContent>
           ))}
         </Tabs>
@@ -730,6 +756,8 @@ export function DeployView({ agentId }: { agentId: string }) {
         </Card>
       </div>
 
+      <DeployChannelsCard agentId={agentId} />
+
       <DomainsCard
         orgId={orgId}
         agentId={agentId}
@@ -737,9 +765,11 @@ export function DeployView({ agentId }: { agentId: string }) {
         roleKnown={!!activeMember}
       />
 
+      <AppearanceCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
+
       <PreChatFormCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
 
-      <GuidesCard />
+      <GuidesCard snippet={snippet} />
     </div>
   );
 }

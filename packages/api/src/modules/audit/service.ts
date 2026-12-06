@@ -128,8 +128,8 @@ export function canonicalizeJsonValue(value: unknown): unknown {
   return null;
 }
 
-// New labels for the audit chain key (#48). The vault's KEY_INFO/KEY_SALT and
-// the `relluma-audit-v1:` canonical prefix are left unchanged (#28).
+// Labels for the audit chain key (#48) and the `wasil-audit-v1:` canonical
+// prefix (#28) are frozen ids: changing them after launch breaks every chain.
 const AUDIT_KEY_SALT = "wasil-audit-chain";
 const AUDIT_KEY_INFO = "wasil-audit-hmac-sha256-v1";
 let auditKey: Buffer | null = null;
@@ -178,7 +178,7 @@ export function computeAuditEntryHash(entry: AuditHashPayload): string {
     createdAt: entry.createdAt.toISOString(),
   };
 
-  return auditMac(`relluma-audit-v1:${JSON.stringify(canonical)}`);
+  return auditMac(`wasil-audit-v1:${JSON.stringify(canonical)}`);
 }
 
 export function extractRequestAuditMeta(input: Headers | Context): {

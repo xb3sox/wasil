@@ -1,4 +1,4 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -155,10 +155,18 @@ export const whatsappTemplateStatusEnum = pgEnum("whatsapp_template_status", [
   "disabled",
 ]);
 
+// Appointment notices a template can carry outside the 24h window (#212).
+export const whatsappTemplateAppointmentNoticeEnum = pgEnum(
+  "whatsapp_template_appointment_notice",
+  ["confirm", "reschedule", "cancel"],
+);
+
 /**
  * A message template the workspace has had approved in Meta for one
  * connection (issue #66, slice 2). Entered by hand for now; the body keeps
- * Meta's positional variables (`{{1}}`, `{{2}}`, ...).
+ * Meta's positional variables (`{{1}}`, `{{2}}`, ...). `appointmentNotice`
+ * maps it to a staff appointment action: at most one per connection, action
+ * and language.
  */
 export const whatsappTemplate = pgTable(
   "whatsapp_template",
@@ -176,6 +184,7 @@ export const whatsappTemplate = pgTable(
     bodyText: text().notNull(),
     variableCount: integer().notNull().default(0),
     status: whatsappTemplateStatusEnum().notNull().default("approved"),
+    appointmentNotice: whatsappTemplateAppointmentNoticeEnum(),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
@@ -191,6 +200,9 @@ export const whatsappTemplate = pgTable(
       t.languageCode,
     ),
     index("whatsapp_template_workspace_idx").on(t.workspaceId),
+    uniqueIndex("whatsapp_template_appointment_notice_idx")
+      .on(t.connectionId, t.appointmentNotice, t.languageCode)
+      .where(sql`${t.appointmentNotice} is not null`),
   ],
 );
 
@@ -231,6 +243,62 @@ export const whatsappOptOut = pgTable(
     index("whatsapp_opt_out_workspace_idx").on(t.workspaceId),
   ],
 );
+
+// `draft` = AI replies wait for staff approval; `auto` = sent right away.
+export const emailReplyModeEnum = pgEnum("email_reply_mode", ["draft", "auto"]);
+
+/**
+ * A workspace's support inbox on the email channel (issue #108). The inbound
+ * parse provider posts each email to `/api/channels/email/inbound/:token`;
+ * the token identifies the inbox and is stored only as its SHA-256. Replies
+ * go out with `address` as Reply-To, so the customer's answer comes back to
+ * the same inbox and threads by its In-Reply-To / References headers.
+ */
+export const emailChannel = pgTable(
+  "email_channel",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    // Support address customers write to (lowercase).
+    address: text().notNull(),
+    inboundTokenHash: text().notNull(),
+    replyMode: emailReplyModeEnum().notNull().default("draft"),
+    status: channelConnectionStatusEnum().notNull().default("connected"),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    // One inbox per address within a workspace. Not platform-wide: nothing
+    // proves a workspace owns the address, so a global index would let any
+    // workspace squat another's support address. Inbound routes by token.
+    uniqueIndex("email_channel_workspace_address_idx").on(
+      t.workspaceId,
+      t.address,
+    ),
+    uniqueIndex("email_channel_inbound_token_hash_idx").on(t.inboundTokenHash),
+    index("email_channel_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+export const emailChannelRelations = relations(emailChannel, ({ one }) => ({
+  workspace: one(organization, {
+    fields: [emailChannel.workspaceId],
+    references: [organization.id],
+  }),
+  agent: one(agent, {
+    fields: [emailChannel.agentId],
+    references: [agent.id],
+  }),
+}));
 
 export const selectChannelConnectionSchema =
   createSelectSchema(channelConnection);

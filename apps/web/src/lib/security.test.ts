@@ -194,6 +194,68 @@ describe("buildCsp", () => {
     expect(build({ env: key }).get("script-src")).toHaveLength(3);
   });
 
+  it("allows GA, Plausible and Umami origins only when that provider is configured", () => {
+    const ga = build({
+      env: { NEXT_PUBLIC_GOOGLE_ANALYTICS_MEASUREMENT_ID: "G-TEST" },
+    });
+    expect(ga.get("connect-src")).toEqual([
+      "'self'",
+      "https://*.google-analytics.com",
+      "https://*.analytics.google.com",
+      "https://*.googletagmanager.com",
+    ]);
+    expect(ga.get("img-src")).toEqual([
+      "'self'",
+      "data:",
+      "blob:",
+      "https://*.google-analytics.com",
+      "https://*.googletagmanager.com",
+    ]);
+
+    const plausible = build({
+      env: {
+        NEXT_PUBLIC_PLAUSIBLE_DOMAIN: "example.com",
+        NEXT_PUBLIC_PLAUSIBLE_HOST: "https://plausible.example.com/",
+      },
+    });
+    expect(plausible.get("connect-src")).toEqual([
+      "'self'",
+      "https://plausible.example.com",
+    ]);
+
+    const umami = build({
+      env: {
+        NEXT_PUBLIC_UMAMI_HOST: "https://umami.example.com",
+        NEXT_PUBLIC_UMAMI_WEBSITE_ID: "site-id",
+      },
+    });
+    expect(umami.get("connect-src")).toEqual([
+      "'self'",
+      "https://umami.example.com",
+    ]);
+
+    // Half-configured (the provider would not load) or placeholders: nothing.
+    const off = build({
+      env: {
+        NEXT_PUBLIC_GOOGLE_ANALYTICS_MEASUREMENT_ID: "<your-measurement-id>",
+        NEXT_PUBLIC_PLAUSIBLE_HOST: "https://plausible.example.com",
+        NEXT_PUBLIC_UMAMI_HOST: "https://umami.example.com",
+      },
+    });
+    expect(off.get("connect-src")).toEqual(["'self'"]);
+    expect(off.get("img-src")).toEqual(["'self'", "data:", "blob:"]);
+    // Scripts load through the nonce + 'strict-dynamic'; no hosts are added.
+    expect(ga.get("script-src")).toHaveLength(3);
+  });
+
+  it("no longer allows the generated-avatar host, even in development", () => {
+    expect(build({ isDev: true }).get("img-src")).toEqual([
+      "'self'",
+      "data:",
+      "blob:",
+    ]);
+  });
+
   it("ignores placeholders, a PostHog host without a key, and bad URLs", () => {
     const csp = build({
       env: {

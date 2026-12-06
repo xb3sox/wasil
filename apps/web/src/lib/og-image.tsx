@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { getTranslation } from "~/lib/i18n";
 import { OG_IMAGE_SIZE } from "~/lib/seo";
+import { ogNameLayout } from "~/modules/agents/lib/hosted-page";
 
 /**
  * Brand-true share image, one per language (1200x630): mark and wordmark,
@@ -130,6 +131,77 @@ export const renderOgImage = async (locale: string) => {
         >
           {t("landing.hero.eyebrow")}
         </div>
+      </div>
+    </div>,
+    {
+      ...OG_IMAGE_SIZE,
+      fonts: [
+        {
+          name: "Plex",
+          data: await font,
+          style: "normal",
+          weight: 700,
+        },
+      ],
+    },
+  );
+};
+
+/**
+ * Share image of a hosted chat link: the agent's name under the brand mark.
+ * Each word is its own box (see `ogNameLayout`) so Arabic names read in
+ * order. Falls back to the site card when the agent is unknown.
+ */
+export const renderHostedAgentOgImage = async (
+  locale: string,
+  agentName: string | undefined,
+) => {
+  if (!agentName) return renderOgImage(locale);
+  const { words, isRtl } = ogNameLayout(agentName);
+  const { t } = await getTranslation({ locale, ns: "marketing" });
+
+  return new ImageResponse(
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        alignItems: "center",
+        gap: 48,
+        background: PAPER,
+        color: INK,
+        padding: "64px 80px",
+        fontFamily: "Plex",
+        borderTop: `14px solid ${INDIGO}`,
+      }}
+    >
+      <Mark size={120} />
+      <div
+        style={{
+          display: "flex",
+          flexDirection: isRtl ? "row-reverse" : "row",
+          flexWrap: "wrap",
+          justifyContent: "center",
+          fontSize: 80,
+          lineHeight: 1.25,
+          maxWidth: 1040,
+          textAlign: "center",
+        }}
+      >
+        {words.map((word, index) => (
+          <span
+            key={`${index}-${word}`}
+            style={{ display: "flex", margin: "0 14px" }}
+          >
+            {word}
+          </span>
+        ))}
+      </div>
+      {/* One word in both languages, so safe to draw. */}
+      <div style={{ display: "flex", fontSize: 36, color: INDIGO }}>
+        {t("product.title")}
       </div>
     </div>,
     {

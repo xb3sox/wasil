@@ -186,6 +186,38 @@ const posthogOrigins = (env: Env) => {
   ];
 };
 
+/**
+ * Google Analytics (gtag.js) endpoints, per Google's CSP guidance: hits go
+ * to regional `*.google-analytics.com` / `*.analytics.google.com` hosts and
+ * gtag.js sends pixels from `*.googletagmanager.com`. Its script loads via
+ * the nonce + 'strict-dynamic', so no script host is listed.
+ */
+const GA_CONNECT = [
+  "https://*.google-analytics.com",
+  "https://*.analytics.google.com",
+  "https://*.googletagmanager.com",
+];
+const GA_IMG = [
+  "https://*.google-analytics.com",
+  "https://*.googletagmanager.com",
+];
+
+const isGoogleAnalyticsEnabled = (env: Env) =>
+  isSet(env.NEXT_PUBLIC_GOOGLE_ANALYTICS_MEASUREMENT_ID);
+
+/**
+ * Self-hostable analytics whose script (nonced) sends events back to its own
+ * host: Plausible (`<host>/api/event`) and Umami (`<host>/api/send`). Only
+ * when every public variable that provider reads is set (see
+ * packages/analytics web providers).
+ */
+const selfHostedAnalyticsOrigins = (env: Env) => [
+  isSet(env.NEXT_PUBLIC_PLAUSIBLE_DOMAIN) &&
+    origin(env.NEXT_PUBLIC_PLAUSIBLE_HOST?.trim()),
+  isSet(env.NEXT_PUBLIC_UMAMI_WEBSITE_ID) &&
+    origin(env.NEXT_PUBLIC_UMAMI_HOST?.trim()),
+];
+
 const unique = (values: (string | null | false | undefined)[]) => [
   ...new Set(values.filter((value): value is string => !!value)),
 ];
@@ -212,19 +244,21 @@ interface CspOptions {
 export const buildCsp = ({ nonce, isDev, frameAncestors, env }: CspOptions) => {
   const oneTap = isGoogleOneTapEnabled(env);
   const storage = storageOrigins(env);
+  const ga = isGoogleAnalyticsEnabled(env);
 
   const img = unique([
     ...storage,
     // Social sign-in stores the provider avatar URL on the user.
     isSet(env.GOOGLE_CLIENT_ID) && "https://*.googleusercontent.com",
     isSet(env.GITHUB_CLIENT_ID) && "https://avatars.githubusercontent.com",
-    // Seeded dev users (packages/auth seed) use generated avatars.
-    isDev && "https://avatar.vercel.sh",
+    ...(ga ? GA_IMG : []),
   ]);
 
   const connect = unique([
     ...storage,
     ...posthogOrigins(env),
+    ...(ga ? GA_CONNECT : []),
+    ...selfHostedAnalyticsOrigins(env),
     origin(env.NEXT_PUBLIC_SENTRY_DSN),
     origin(env.NEXT_PUBLIC_C15T_BACKEND_URL),
     oneTap && GOOGLE_GSI,

@@ -8,7 +8,6 @@ import * as z from "zod";
 import { useTranslation } from "@workspace/i18n";
 import { Avatar, AvatarFallback, AvatarImage } from "@workspace/ui-web/avatar";
 import { Badge } from "@workspace/ui-web/badge";
-import { Bubble, BubbleContent } from "@workspace/ui-web/bubble";
 import { Button } from "@workspace/ui-web/button";
 import {
   Card,
@@ -37,7 +36,6 @@ import {
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
-import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 
 import { withDeadline } from "../../../../widget/src/deadline";
 import {
@@ -47,6 +45,7 @@ import {
   sameMessageIds,
   toHostedHistory,
 } from "../lib/hosted-chat";
+import { readBrandTheme } from "../lib/hosted-page";
 import {
   createPreChatStore,
   preChatPayload,
@@ -54,6 +53,7 @@ import {
   publicPreChatFormSchema,
   validatePreChat,
 } from "../lib/pre-chat";
+import { ChatMessage, ChatReplyAnnouncer, lastReply } from "./chat-message";
 import { HostedPreChatForm } from "./hosted-pre-chat-form";
 
 import type { CitationSource, Csat, Handling } from "../lib/hosted-chat";
@@ -617,7 +617,10 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100svh-3rem)] min-h-[34rem] w-full max-w-3xl flex-col gap-4">
+    <div
+      className="mx-auto flex h-[calc(100svh-3rem)] min-h-[34rem] w-full max-w-3xl flex-col gap-4"
+      style={readBrandTheme(agent.branding?.primaryColor)}
+    >
       <header className="bg-card flex flex-wrap items-center justify-between gap-4 rounded-lg border px-4 py-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Avatar aria-hidden="true" size="lg">
@@ -643,6 +646,11 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           <div className="flex flex-wrap items-center gap-2">
             <Input
               type="email"
+              name="email"
+              autoComplete="email"
+              // LTR only once typed: an empty field keeps the page direction
+              // so a localized (e.g. Arabic) placeholder renders correctly.
+              dir={visitorEmail ? "ltr" : undefined}
               aria-label={t("agents.hostedEmailLabel")}
               placeholder={t("agents.hostedEmailPlaceholder")}
               className="h-8 w-44 text-xs"
@@ -678,6 +686,11 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       <p className="sr-only" aria-live="polite">
         {staffAnnouncement}
       </p>
+      <ChatReplyAnnouncer
+        reply={lastReply(messagesToDisplay)}
+        isStreaming={isLoading}
+        hasError={status === "error"}
+      />
 
       {escalateError && (
         <div
@@ -773,23 +786,15 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                                   {t("agents.hostedTeamMember")}
                                 </span>
                               ) : null}
-                              <Bubble variant={isUser ? "muted" : "outline"}>
-                                <BubbleContent
-                                  className={
-                                    !isUser && !isHuman
-                                      ? "bg-ai! text-ai-foreground! border-transparent!"
-                                      : undefined
-                                  }
-                                >
-                                  {isUser ? (
-                                    text
-                                  ) : (
-                                    <SafeMarkdown streaming>
-                                      {text}
-                                    </SafeMarkdown>
-                                  )}
-                                </BubbleContent>
-                              </Bubble>
+                              <ChatMessage
+                                text={text}
+                                align={isUser ? "end" : "start"}
+                                variant={
+                                  isUser ? "muted" : isHuman ? "outline" : "ai"
+                                }
+                                markdown={!isUser}
+                                streaming={!isUser}
+                              />
                               {!isUser && msgSources.length > 0 && (
                                 <div className="mt-2 flex flex-wrap gap-2">
                                   {msgSources.map((src) => (
@@ -807,13 +812,16 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                                       }
                                       onClick={() => setSelectedCitation(src)}
                                     >
-                                      {`[${src.citationIndex}] ${src.sourceName ?? ""}`}
+                                      <bdi>{`[${src.citationIndex}]`}</bdi>
+                                      <bdi>{src.sourceName ?? ""}</bdi>
                                       {src.pageNumber ? (
                                         <Badge
                                           variant="secondary"
                                           className="ms-1"
                                         >
-                                          {`p.${src.pageNumber}`}
+                                          {t("agents.hostedCitationPage", {
+                                            page: src.pageNumber,
+                                          })}
                                         </Badge>
                                       ) : null}
                                     </Button>
@@ -828,7 +836,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                   )}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
-              <MessageScrollerButton />
+              <MessageScrollerButton label={t("agents.scrollToLatest")} />
             </MessageScroller>
           </MessageScrollerProvider>
 
