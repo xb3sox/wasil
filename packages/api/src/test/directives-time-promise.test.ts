@@ -34,6 +34,17 @@ const PROMISES = {
     "Your slot is locked in for Wednesday at 1pm.",
     "It's confirmed: Friday at 10:00.",
     "We're expecting you tomorrow at 4pm.",
+    // PR #393 review: noun and verb apart, bare "Booked!", courtesy clauses.
+    "Your appointment on Sunday at 5pm is confirmed.",
+    "Your booking for tomorrow at 4pm is confirmed.",
+    "See you Sunday at 5pm!",
+    "All set for Sunday at 5pm.",
+    "Booked! Sunday at 5pm.",
+    "Your appointment is scheduled for 3 May.",
+    "I have booked you for tomorrow at 5pm if that works for you.",
+    "Your appointment has been booked for Sunday at 5pm, until then take care.",
+    "Your appointment is booked for Sunday 5pm and the doctor is available then.",
+    "We have booked you with Dr. Ali for tomorrow at 5pm.",
   ],
   ar: [
     "تم حجز موعدك يوم الأحد الساعة ٤ العصر.",
@@ -50,6 +61,8 @@ const PROMISES = {
     "محجوز لك يوم الجمعة الساعة ٥.",
     "تم الحجز لبكرة الساعة ٦ المغرب.",
     "في انتظارك الليلة الساعة ٨.",
+    "موعدك يوم الأحد الساعة ٥ مؤكد.",
+    "حجزت لك بكرة الساعة ٥ إذا يناسبك.",
   ],
 } as const;
 
@@ -70,6 +83,11 @@ const SAFE = {
     "Your booking is confirmed.",
     "Teeth whitening costs 500 SAR.",
     "Once the team confirms, we will see you on Sunday at 4pm.",
+    "We will see you on Sunday at 4pm once the team confirms it.",
+    "If Sunday at 5pm suits you, I can have it booked for you.",
+    "Dr. Ali works on Sunday at 5pm.",
+    "Confirmed! What else can I help with?",
+    "Your appointment may be booked for Sunday at 5pm by the team.",
   ],
   ar: [
     "ساعات العمل من الأحد إلى الخميس من ٩ الصبح إلى ٥ العصر.",
@@ -141,6 +159,10 @@ describe("Issue #208: time-promise rule, Arabic + English eval set", () => {
     expect(completeSentencesLength("مرحبا؟ نعم")).toBe(6);
     expect(completeSentencesLength("At 4.30")).toBe(0);
     expect(completeSentencesLength("Done.")).toBe(0);
+    // No break after an abbreviation or a bare "Booked!".
+    expect(completeSentencesLength("See Dr. Ali")).toBe(0);
+    expect(completeSentencesLength("Booked! Sunday")).toBe(0);
+    expect(completeSentencesLength("Booked! Sunday at 5pm. Hi")).toBe(22);
   });
 });
 
