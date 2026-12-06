@@ -30,9 +30,10 @@ import { toast } from "@workspace/ui-web/toast";
 import { useApiErrorText } from "../hooks/use-api-error-text";
 import { toApiError } from "../lib/api-error";
 import { LanguageField } from "./language-field";
+import { ReplyStyleField } from "./reply-style-field";
 
 import type { AgentLanguage } from "../lib/create-flow";
-import type { FlowAgent } from "../lib/flow-agent";
+import type { AgentReplyStyle, FlowAgent } from "../lib/flow-agent";
 
 /** Inline "edit name / instructions / language" drawer for the preview step. */
 export function AgentSettingsSheet({
@@ -50,11 +51,14 @@ export function AgentSettingsSheet({
   const queryClient = useQueryClient();
   const errorText = useApiErrorText();
   const savedInstructions = agent.latestVersion?.systemPrompt ?? "";
+  const savedReplyStyle: AgentReplyStyle =
+    agent.latestVersion?.replyStyle ?? "mirror";
 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(agent.agent.name);
   const [instructions, setInstructions] = useState(savedInstructions);
   const [nextLanguage, setNextLanguage] = useState(language);
+  const [replyStyle, setReplyStyle] = useState(savedReplyStyle);
   const [nameError, setNameError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -64,6 +68,7 @@ export function AgentSettingsSheet({
     name: agent.agent.name,
     instructions: savedInstructions,
     language,
+    replyStyle: savedReplyStyle,
   });
 
   const reset = () => {
@@ -71,10 +76,12 @@ export function AgentSettingsSheet({
       name: agent.agent.name,
       instructions: savedInstructions,
       language,
+      replyStyle: savedReplyStyle,
     });
     setName(agent.agent.name);
     setInstructions(savedInstructions);
     setNextLanguage(language);
+    setReplyStyle(savedReplyStyle);
     setNameError(null);
     setSaveError(null);
   };
@@ -97,6 +104,7 @@ export function AgentSettingsSheet({
     // The server switches instructions, refusal phrase and suggested
     // questions that are still at a default; edited ones are kept.
     if (nextLanguage !== snapshot.language) body.language = nextLanguage;
+    if (replyStyle !== snapshot.replyStyle) body.replyStyle = replyStyle;
 
     if (Object.keys(body).length === 0) {
       setOpen(false);
@@ -204,6 +212,11 @@ export function AgentSettingsSheet({
               value={nextLanguage}
               onChange={setNextLanguage}
               hint={t("agents.create.settings.languageHint")}
+            />
+            <ReplyStyleField
+              idPrefix="agent-settings"
+              value={replyStyle}
+              onChange={setReplyStyle}
             />
             {saveError && (
               <Alert variant="destructive">

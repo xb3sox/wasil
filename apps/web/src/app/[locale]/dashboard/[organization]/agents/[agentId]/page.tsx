@@ -4,14 +4,14 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { getMetadata } from "~/lib/metadata";
 import { AgentNav } from "~/modules/agents/components/agent-nav";
-import { AgentOverviewView } from "~/modules/agents/components/agent-overview-view";
+import { PlaygroundView } from "~/modules/agents/components/playground-view";
 
 export const generateMetadata = getMetadata({
   title: "common:agents",
   description: "dashboard:organization.home.description",
 });
 
-export default async function AgentOverviewPage({
+export default async function AgentTestPage({
   params,
 }: {
   params: Promise<{ agentId: string }>;
@@ -23,8 +23,8 @@ export default async function AgentOverviewPage({
       <Suspense fallback={<Skeleton className="h-16 w-full" />}>
         <AgentNav agentId={agentId} />
       </Suspense>
-      <Suspense fallback={<Skeleton className="h-48 w-full" />}>
-        <AgentOverviewView agentId={agentId} />
+      <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+        <PlaygroundView agentId={agentId} withPanel />
       </Suspense>
     </div>
   );

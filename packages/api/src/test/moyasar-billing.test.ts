@@ -82,6 +82,7 @@ const {
   classifyPayment,
   ledgerEventsFor,
   otherPaymentReason,
+  renewMoyasarSubscriptions,
   strategy: moyasar,
   transition,
 } = await import("@workspace/billing-web/moyasar");
@@ -1812,9 +1813,11 @@ describe("moyasar reconciliation", () => {
   it("stops re-checking a paid period once its grant has ended", async () => {
     const referenceId = await createOrg(owner, "ended");
     const { attempt } = await paidPeriod(referenceId);
+    // Ended past the renewal grace, so no late renewal invoice is issued
+    // (that one would be a new attempt to check).
     await db
       .update(subscription)
-      .set({ periodEndsAt: new Date(Date.now() - 1000) })
+      .set({ periodEndsAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) })
       .where(eq(subscription.externalId, attempt.id));
     expect((await reconcile([referenceId])).claimed).toBe(0);
   });
@@ -2011,5 +2014,569 @@ describe("moyasar period arithmetic", () => {
     ["2025-01-31T00:00:00Z", "day", "2025-02-01T00:00:00.000Z"],
   ])("%s + 1 %s = %s", (start, interval, end) => {
     expect(addInterval(new Date(start), interval).toISOString()).toBe(end);
+  });
+});
+
+const renewalOf = async (subscriptionId: string) =>
+  db
+    .select()
+    .from(paymentAttempt)
+    .where(eq(paymentAttempt.renewsSubscriptionId, subscriptionId));
+
+const statusOf = async (referenceId: string, subscriptionId: string) =>
+  (await subscriptionsOf(referenceId)).find((s) => s.id === subscriptionId)!
+    .status;
+
+describe("moyasar renewal", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const RETURN_URL = `${ORIGIN}/dashboard`;
+
+  const renew = (referenceId: string, now = new Date()) =>
+    renewMoyasarSubscriptions({
+      returnUrl: RETURN_URL,
+      referenceIds: [referenceId],
+      now: () => now,
+    });
+
+  /** A paid monthly period whose end is moved to `endsAt`. */
+  async function periodEndingAt(referenceId: string, endsAt: Date) {
+    const paid = await paidPeriod(referenceId);
+    const [sub] = await subscriptionsOf(referenceId);
+    await db
+      .update(subscription)
+      .set({ periodEndsAt: endsAt })
+      .where(eq(subscription.id, sub!.id));
+    return { ...paid, subscriptionId: sub!.id };
+  }
+
+  it("issues one SAR invoice for the next period before the current one ends", async () => {
+    const referenceId = await createOrg(owner, "renew");
+    const endsAt = new Date(Date.now() + DAY);
+    const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
+
+    const before = sim.requests.length;
+    expect(await renew(referenceId)).toMatchObject({ invoiced: 1 });
+    // Idempotent: a second pass (or worker) issues nothing more.
+    expect(await renew(referenceId)).toMatchObject({ invoiced: 0 });
+
+    const created = sim.requests
+      .slice(before)
+      .filter((r) => r.method === "POST" && r.path === "/invoices");
+    expect(created).toHaveLength(1);
+    expect(created[0]!.body).toMatchObject({
+      amount: 9_900,
+      currency: "SAR",
+      success_url: RETURN_URL,
+      back_url: RETURN_URL,
+      metadata: { referenceId, variantId: "sar-month" },
+    });
+    expect(
+      new Date(created[0]!.body!.expired_at as string).getTime(),
+    ).toBeGreaterThan(endsAt.getTime());
+
+    const renewals = await renewalOf(subscriptionId);
+    expect(renewals).toHaveLength(1);
+    expect(renewals[0]).toMatchObject({
+      status: "pending",
+      amount: 9_900,
+      currency: "SAR",
+      interval: "month",
+      variantId: "sar-month",
+      referenceId,
+    });
+    expect(renewals[0]!.providerInvoiceId).toBeTruthy();
+  });
+
+  it("does not renew a period far from its end, a refunded one, or one already superseded", async () => {
+    const far = await createOrg(owner, "renew-far");
+    await periodEndingAt(far, new Date(Date.now() + 20 * DAY));
+    expect(await renew(far)).toMatchObject({ invoiced: 0 });
+
+    const refunded = await createOrg(owner, "renew-ref");
+    const { payment } = await periodEndingAt(
+      refunded,
+      new Date(Date.now() + DAY),
+    );
+    sim.refund(payment.id, 9_900);
+    await webhook(payment.id, "payment_refunded");
+    expect(await renew(refunded)).toMatchObject({ invoiced: 0 });
+
+    const bought = await createOrg(owner, "renew-sup");
+    await periodEndingAt(bought, new Date(Date.now() + DAY));
+    // A second, later-ending purchase supersedes the first period.
+    await paidPeriod(bought);
+    expect(await renew(bought)).toMatchObject({ invoiced: 0 });
+  });
+
+  it("an invoice that cannot be created is retried on the next pass", async () => {
+    const referenceId = await createOrg(owner, "renew-retry");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    sim.failNext("/invoices", 500);
+    expect(await renew(referenceId)).toMatchObject({ invoiced: 0, errors: 1 });
+    expect(await renewalOf(subscriptionId)).toHaveLength(0);
+    expect(await renew(referenceId)).toMatchObject({ invoiced: 1 });
+  });
+
+  it("a renewal row abandoned before its invoice was bound is replaced", async () => {
+    const referenceId = await createOrg(owner, "renew-stale");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await db.insert(paymentAttempt).values({
+      provider: "moyasar",
+      referenceId,
+      variantId: "sar-month",
+      amount: 9_900,
+      currency: "SAR",
+      interval: "month",
+      renewsSubscriptionId: subscriptionId,
+      createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+    });
+    expect(await renew(referenceId)).toMatchObject({ invoiced: 1 });
+    const renewals = await renewalOf(subscriptionId);
+    expect(renewals).toHaveLength(1);
+    expect(renewals[0]!.providerInvoiceId).toBeTruthy();
+  });
+
+  it("a paid renewal starts the next period where the current one ends", async () => {
+    const referenceId = await createOrg(owner, "renew-paid");
+    const endsAt = new Date(Date.now() + DAY);
+    const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+
+    const payment = sim.pay(renewal!.providerInvoiceId!);
+    expect((await webhook(payment.id)).status).toBe(200);
+
+    const after = await attemptById(renewal!.id);
+    expect(after.status).toBe("paid");
+    const subs = await subscriptionsOf(referenceId);
+    expect(subs).toHaveLength(2);
+    const next = subs.find((s) => s.id === after.subscriptionId)!;
+    expect(next).toMatchObject({ status: "active", variantId: "sar-month" });
+    expect(next.periodStartsAt.getTime()).toBe(endsAt.getTime());
+    expect(next.periodEndsAt.toISOString()).toBe(
+      addInterval(endsAt, "month").toISOString(),
+    );
+    expect(await statusOf(referenceId, subscriptionId)).toBe("active");
+    // The new period is renewed in turn, not the old one again.
+    expect(await renew(referenceId)).toMatchObject({ invoiced: 0 });
+  });
+
+  it("a failed renewal payment after the period ended moves it to past_due", async () => {
+    const referenceId = await createOrg(owner, "renew-fail");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+
+    // Still inside the period: a failed attempt changes nothing yet.
+    const early = sim.pay(renewal!.providerInvoiceId!, { status: "failed" });
+    await webhook(early.id, "payment_failed");
+    expect(await statusOf(referenceId, subscriptionId)).toBe("active");
+
+    await db
+      .update(subscription)
+      .set({ periodEndsAt: new Date(Date.now() - 60_000) })
+      .where(eq(subscription.id, subscriptionId));
+    const late = sim.pay(renewal!.providerInvoiceId!, { status: "failed" });
+    await webhook(late.id, "payment_failed");
+    expect(await statusOf(referenceId, subscriptionId)).toBe("past_due");
+    expect((await attemptById(renewal!.id)).status).toBe("failed");
+    expect((await entitlementsOf(owner, referenceId)).plan).toBe("free");
+
+    // Paying the same invoice later starts a fresh period from now.
+    const paidAt = Date.now();
+    const paid = sim.pay(renewal!.providerInvoiceId!);
+    await webhook(paid.id);
+    const next = (await subscriptionsOf(referenceId)).find(
+      (s) => s.id !== subscriptionId,
+    )!;
+    expect(next.status).toBe("active");
+    expect(next.periodStartsAt.getTime()).toBeGreaterThanOrEqual(
+      paidAt - 1_000,
+    );
+    // The debt is settled: the lapsed period is no longer past_due.
+    expect(await statusOf(referenceId, subscriptionId)).toBe("active");
+  });
+
+  it("an ended period with an unpaid renewal invoice is marked past_due by the pass", async () => {
+    const referenceId = await createOrg(owner, "renew-lapse");
+    const endsAt = new Date(Date.now() + DAY);
+    const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
+    await renew(referenceId);
+
+    // Before the end: still active.
+    expect(await renew(referenceId)).toMatchObject({ pastDue: 0 });
+    const later = new Date(endsAt.getTime() + 60_000);
+    expect(await renew(referenceId, later)).toMatchObject({ pastDue: 1 });
+    expect(await renew(referenceId, later)).toMatchObject({ pastDue: 0 });
+    expect(await statusOf(referenceId, subscriptionId)).toBe("past_due");
+  });
+
+  const renewalLinkOf = async (referenceId: string) => {
+    const res = await call(
+      owner,
+      `/api/billing/entitlements?referenceId=${referenceId}`,
+      undefined,
+      "GET",
+    );
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { renewal: unknown }).renewal;
+  };
+
+  it("gives the customer the renewal invoice link on the billing API", async () => {
+    const referenceId = await createOrg(owner, "renew-link");
+    const endsAt = new Date(Date.now() + DAY);
+    const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
+    expect(await renewalLinkOf(referenceId)).toBeNull();
+
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    const url = `https://checkout.moyasar.com/invoices/${renewal!.providerInvoiceId}`;
+    expect(renewal!.providerInvoiceUrl).toBe(url);
+
+    expect(await renewalLinkOf(referenceId)).toEqual({
+      url,
+      amount: 9_900,
+      currency: "SAR",
+      periodEndsAt: endsAt.toISOString(),
+    });
+
+    // Paid: no link any more.
+    const payment = sim.pay(renewal!.providerInvoiceId!);
+    await webhook(payment.id);
+    expect(await renewalLinkOf(referenceId)).toBeNull();
+  });
+
+  it("invoices a period that ended without a renewal, within the grace", async () => {
+    const referenceId = await createOrg(owner, "renew-late");
+    const endsAt = new Date(Date.now() - DAY);
+    const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
+
+    const before = sim.requests.length;
+    expect(await renew(referenceId)).toMatchObject({ invoiced: 1, pastDue: 1 });
+    const created = sim.requests
+      .slice(before)
+      .find((r) => r.method === "POST" && r.path === "/invoices");
+    // Still payable for the whole grace from now.
+    expect(
+      new Date(created!.body!.expired_at as string).getTime(),
+    ).toBeGreaterThan(Date.now() + 2 * DAY);
+    expect(await renewalOf(subscriptionId)).toHaveLength(1);
+    expect(await statusOf(referenceId, subscriptionId)).toBe("past_due");
+
+    // Past the grace, an old period is not invoiced.
+    const old = await createOrg(owner, "renew-old");
+    await periodEndingAt(old, new Date(Date.now() - 10 * DAY));
+    expect(await renew(old)).toMatchObject({ invoiced: 0 });
+  });
+
+  it("issues every due renewal in one pass, past the batch size", async () => {
+    const first = await createOrg(owner, "renew-b1");
+    const second = await createOrg(owner, "renew-b2");
+    await periodEndingAt(first, new Date(Date.now() + DAY));
+    await periodEndingAt(second, new Date(Date.now() + DAY));
+    expect(
+      await renewMoyasarSubscriptions({
+        returnUrl: RETURN_URL,
+        referenceIds: [first, second],
+        batchSize: 1,
+      }),
+    ).toMatchObject({ invoiced: 2 });
+  });
+
+  it("a renewal paid early does not grant access before it starts", async () => {
+    const referenceId = await createOrg(owner, "renew-early");
+    const { payment } = await paidPeriod(referenceId, PREMIUM);
+    const [current] = await subscriptionsOf(referenceId);
+    await db
+      .update(subscription)
+      .set({ periodEndsAt: new Date(Date.now() + DAY) })
+      .where(eq(subscription.id, current!.id));
+    await renew(referenceId);
+    const [renewal] = await renewalOf(current!.id);
+    const paid = sim.pay(renewal!.providerInvoiceId!);
+    expect((await webhook(paid.id)).status).toBe(200);
+    expect((await entitlementsOf(owner, referenceId)).plan).toBe("premium");
+
+    // Refunding the running period ends it; the renewal has not started.
+    sim.refund(payment.id, 19_900);
+    await webhook(payment.id, "payment_refunded");
+    expect((await entitlementsOf(owner, referenceId)).plan).toBe("free");
+  });
+
+  it("a checkout while a renewal is open supersedes it: no link, and paying it grants no overlapping period", async () => {
+    const referenceId = await createOrg(owner, "renew-superseded");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    expect(await renewalLinkOf(referenceId)).not.toBeNull();
+
+    // The customer buys a new period (an upgrade) instead of renewing.
+    await paidPeriod(referenceId, PREMIUM);
+    expect(await renewalLinkOf(referenceId)).toBeNull();
+
+    // Paying the stale renewal anyway stacks nothing on the new period.
+    const paid = sim.pay(renewal!.providerInvoiceId!);
+    expect((await webhook(paid.id)).status).toBe(200);
+    expect(await subscriptionsOf(referenceId)).toHaveLength(2);
+    expect((await attemptById(renewal!.id)).subscriptionId).toBeNull();
+  });
+
+  it("an unpaid renewal is not expired locally before its period ends when Moyasar omits expired_at", async () => {
+    const referenceId = await createOrg(owner, "renew-ttl");
+    const endsAt = new Date(Date.now() + 3 * DAY);
+    const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    sim.setInvoice(renewal!.providerInvoiceId!, { expired_at: null });
+
+    const reconcileAt = (at: Date) =>
+      runBillingReconciliation({
+        referenceIds: [referenceId],
+        pendingAfterMs: 0,
+        now: () => at,
+      });
+    // Past the 24h checkout TTL, inside the period: still payable.
+    await reconcileAt(new Date(Date.now() + 2 * DAY));
+    expect((await attemptById(renewal!.id)).status).toBe("pending");
+    expect(await renewalLinkOf(referenceId)).not.toBeNull();
+
+    // Past the period end plus the renewal grace: expired.
+    await makeDue(referenceId);
+    await reconcileAt(new Date(endsAt.getTime() + 4 * DAY));
+    expect((await attemptById(renewal!.id)).status).toBe("expired");
+  });
+
+  it("refunding a renewal paid before it starts never ends it before its start", async () => {
+    const referenceId = await createOrg(owner, "renew-refund-early");
+    const endsAt = new Date(Date.now() + DAY);
+    const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    const paid = sim.pay(renewal!.providerInvoiceId!);
+    expect((await webhook(paid.id)).status).toBe(200);
+    const { subscriptionId: nextId } = await attemptById(renewal!.id);
+
+    sim.refund(paid.id, 9_900);
+    await webhook(paid.id, "payment_refunded");
+
+    const next = (await subscriptionsOf(referenceId)).find(
+      (s) => s.id === nextId,
+    )!;
+    expect(next.status).toBe("canceled");
+    expect(next.periodEndsAt.getTime()).toBeGreaterThanOrEqual(
+      next.periodStartsAt.getTime(),
+    );
+    // The running period is untouched.
+    expect(await statusOf(referenceId, subscriptionId)).toBe("active");
+  });
+
+  it("paying a new checkout cancels the open renewal invoice at Moyasar", async () => {
+    const referenceId = await createOrg(owner, "renew-cancel");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    const invoiceId = renewal!.providerInvoiceId!;
+
+    await paidPeriod(referenceId, PREMIUM);
+
+    expect(sim.invoices.get(invoiceId)!.status).toBe("canceled");
+    expect(
+      sim.requests.some(
+        (r) => r.method === "PUT" && r.path === `/invoices/${invoiceId}/cancel`,
+      ),
+    ).toBe(true);
+  });
+
+  it("a paid renewal cancels no other invoice", async () => {
+    const referenceId = await createOrg(owner, "renew-no-cancel");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    const paid = sim.pay(renewal!.providerInvoiceId!);
+    const before = sim.requests.length;
+    expect((await webhook(paid.id)).status).toBe(200);
+    expect(
+      sim.requests
+        .slice(before)
+        .some((r) => r.method === "PUT" && r.path.endsWith("/cancel")),
+    ).toBe(false);
+  });
+
+  it("a cancel failure at Moyasar never blocks the new period", async () => {
+    const referenceId = await createOrg(owner, "renew-cancel-fail");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+
+    sim.failNext(`/invoices/${renewal!.providerInvoiceId!}/cancel`, 500);
+    await paidPeriod(referenceId, PREMIUM);
+    expect((await entitlementsOf(owner, referenceId)).plan).toBe("premium");
+  });
+
+  it("reports a price change on the renewal it applies to, before it is paid", async () => {
+    const referenceId = await createOrg(owner, "renew-price");
+    const endsAt = new Date(Date.now() + DAY);
+    const { attempt, subscriptionId } = await periodEndingAt(
+      referenceId,
+      endsAt,
+    );
+    // The period was bought at an older price than the catalog's 9,900.
+    await db
+      .update(paymentAttempt)
+      .set({ amount: 8_900 })
+      .where(eq(paymentAttempt.id, attempt.id));
+
+    const notices: unknown[] = [];
+    await renewMoyasarSubscriptions({
+      returnUrl: RETURN_URL,
+      referenceIds: [referenceId],
+      onPriceChange: (notice) => {
+        notices.push(notice);
+        return Promise.resolve();
+      },
+    });
+    const [renewal] = await renewalOf(subscriptionId);
+    expect(notices).toEqual([
+      {
+        referenceId,
+        variantId: "sar-month",
+        previousAmount: 8_900,
+        amount: 9_900,
+        currency: "SAR",
+        periodEndsAt: endsAt,
+        invoiceUrl: renewal!.providerInvoiceUrl,
+      },
+    ]);
+  });
+
+  it("an unchanged price sends no notice, and a failed notice keeps the invoice", async () => {
+    const referenceId = await createOrg(owner, "renew-price-same");
+    const { attempt, subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    const onPriceChange = vi.fn<() => Promise<void>>(() =>
+      Promise.reject(new Error("smtp down")),
+    );
+    await renewMoyasarSubscriptions({
+      returnUrl: RETURN_URL,
+      referenceIds: [referenceId],
+      onPriceChange,
+    });
+    expect(onPriceChange).not.toHaveBeenCalled();
+    expect(await renewalOf(subscriptionId)).toHaveLength(1);
+
+    const other = await createOrg(owner, "renew-price-fail");
+    const second = await periodEndingAt(other, new Date(Date.now() + DAY));
+    await db
+      .update(paymentAttempt)
+      .set({ amount: 8_900 })
+      .where(eq(paymentAttempt.id, second.attempt.id));
+    expect(
+      await renewMoyasarSubscriptions({
+        returnUrl: RETURN_URL,
+        referenceIds: [other],
+        onPriceChange,
+      }),
+    ).toMatchObject({ invoiced: 1, errors: 0 });
+    expect(onPriceChange).toHaveBeenCalledTimes(1);
+    expect(attempt.id).not.toBe(second.attempt.id);
+  });
+
+  it("the worker emails the workspace owner a price change with its billing page", async () => {
+    const referenceId = await createOrg(owner, "renew-price-mail");
+    const { attempt } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await db
+      .update(paymentAttempt)
+      .set({ amount: 8_900 })
+      .where(eq(paymentAttempt.id, attempt.id));
+    const sent: { to: string; variables: Record<string, string> }[] = [];
+    const { notifyPriceChange } =
+      await import("../modules/billing/price-change");
+    await renewMoyasarSubscriptions({
+      returnUrl: RETURN_URL,
+      referenceIds: [referenceId],
+      onPriceChange: (notice) =>
+        notifyPriceChange(notice, {
+          isConfigured: () => true,
+          send: (email) => {
+            sent.push(email);
+            return Promise.resolve();
+          },
+        }),
+    });
+    const [ownerRow] = await db
+      .select({ email: user.email })
+      .from(user)
+      .where(eq(user.id, owner.id));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.to).toBe(ownerRow!.email);
+    expect(sent[0]!.variables.url).toBe(
+      new URL(
+        `/dashboard/moy-renew-price-mail-${RUN_ID}/settings/billing`,
+        process.env.URL,
+      ).toString(),
+    );
+    expect(sent[0]!.variables.amount).toContain("99.00");
+    expect(sent[0]!.variables.previousAmount).toContain("89.00");
+  });
+
+  it("the worker's renewal invoice returns the payer to the workspace billing page", async () => {
+    const referenceId = await createOrg(owner, "renew-return");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await runBillingReconciliation({ referenceIds: [referenceId] });
+    const [renewal] = await renewalOf(subscriptionId);
+    const created = sim.requests.find(
+      (r) =>
+        r.method === "POST" &&
+        r.path === "/invoices" &&
+        (r.body?.metadata as Record<string, string> | undefined)?.attemptId ===
+          renewal!.id,
+    );
+    const billingPage = new URL(
+      `/dashboard/moy-renew-return-${RUN_ID}/settings/billing`,
+      process.env.URL,
+    ).toString();
+    expect(created?.body).toMatchObject({
+      success_url: billingPage,
+      back_url: billingPage,
+    });
+  });
+
+  it("runs from the worker's reconciliation pass", async () => {
+    const referenceId = await createOrg(owner, "renew-job");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await runBillingReconciliation({ referenceIds: [referenceId] });
+    expect(await renewalOf(subscriptionId)).toHaveLength(1);
   });
 });

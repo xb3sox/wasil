@@ -31,6 +31,8 @@ export type AiProviderMode = "openai" | "offline" | "unconfigured";
 
 export const OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1";
 export const DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";
+/** The model id the offline deterministic embedder reports. */
+export const OFFLINE_EMBEDDING_MODEL = "deterministic-test-1536";
 /** `document_chunk.embedding` is `vector(1536)`; changing it is a data migration. */
 export const STORED_EMBEDDING_DIMENSIONS = 1536;
 
@@ -227,6 +229,35 @@ export function resolveSourceEmbeddingModel(
     return sourceModel;
   }
   return config.embeddingModel;
+}
+
+/**
+ * The model a ready source's vectors must come from to be reused or queried
+ * with the configured provider: the offline model offline, else the model
+ * ingestion would (re)index it with.
+ */
+export function expectedSourceEmbeddingModel(
+  sourceModel: string | null | undefined,
+  config: AiConfig = aiConfig,
+): string {
+  return isEmbeddingLive(config)
+    ? resolveSourceEmbeddingModel(sourceModel, config)
+    : OFFLINE_EMBEDDING_MODEL;
+}
+
+/**
+ * Stored vectors are only comparable with query vectors from the same
+ * embedding space: a source labelled with another model (offline vs live,
+ * or another live model) must be re-indexed or migrated first.
+ */
+export function isSourceEmbeddingCompatible(
+  sourceModel: string | null | undefined,
+  config: AiConfig = aiConfig,
+): boolean {
+  return (
+    !!sourceModel &&
+    sourceModel === expectedSourceEmbeddingModel(sourceModel, config)
+  );
 }
 
 const replacedUnpricedModels = new Set<string>();
