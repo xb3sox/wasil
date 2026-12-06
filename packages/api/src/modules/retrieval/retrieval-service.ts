@@ -205,6 +205,9 @@ export async function retrieveWorkspaceChunks(
     agentId: input.agentId,
     denseVector,
     queryText: input.query,
+    // Defence in depth after the provenance check: the SQL only compares
+    // chunks whose source was embedded with the query's model.
+    embeddingModel: embedOutput.model,
     limit,
     scoreThreshold,
   });
