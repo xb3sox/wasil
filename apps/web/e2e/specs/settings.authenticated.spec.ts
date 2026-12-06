@@ -17,6 +17,7 @@ test("settings sections share one sub-nav, and old URLs redirect", async ({
       "Workspace",
       "Team",
       "Channels",
+      "Integrations",
       "Billing",
     ]);
     await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute(
