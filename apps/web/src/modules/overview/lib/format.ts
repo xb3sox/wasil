@@ -52,6 +52,23 @@ export function formatCount(value: number, locale: string): string {
   return new Intl.NumberFormat(locale).format(value);
 }
 
+/**
+ * Average USD cost of one AI reply (three significant digits: a reply often
+ * costs a fraction of a cent); null when there were no replies.
+ */
+export function formatCostPerReply(
+  costUsd: number,
+  replies: number,
+  locale: string,
+): string | null {
+  if (replies <= 0) return null;
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    maximumSignificantDigits: 3,
+  }).format(costUsd / replies);
+}
+
 /** Share as a whole percent in the UI language; null when there is no base. */
 export function formatShare(
   part: number,

@@ -3,6 +3,7 @@ import {
   createUIMessageStreamResponse,
   generateText,
   streamText,
+  wrapLanguageModel,
 } from "ai";
 
 import { logger } from "@workspace/shared/logger";
@@ -504,6 +505,39 @@ function sseFrame(chunk: UIMessageChunk): Uint8Array {
 `);
 }
 
+/**
+ * `primary`, answered by `fallback` when opening its stream fails (provider
+ * error, unknown model, rate limit). This runs per attempt inside
+ * streamText's retries, so the first failed attempt already falls back; the
+ * primary is not retried on its own. An aborted call never falls back; a
+ * failure mid-stream is the turn's error as before.
+ */
+export function withFallbackModel(
+  primary: LanguageModel,
+  fallback: () => LanguageModel,
+  onFallback: (error: unknown) => void,
+): LanguageModel {
+  if (typeof primary === "string") return primary;
+  return wrapLanguageModel({
+    model: primary,
+    middleware: {
+      wrapStream: async ({ doStream, params }) => {
+        try {
+          return await doStream();
+        } catch (error) {
+          if (params.abortSignal?.aborted) throw error;
+          const next = fallback();
+          if (typeof next === "string" || next.specificationVersion !== "v4") {
+            throw error;
+          }
+          onFallback(error);
+          return next.doStream(params);
+        }
+      },
+    },
+  });
+}
+
 export function createVercelModelGateway(
   resolveModel: (modelName: string) => LanguageModel = (name) =>
     resolveLanguageModel(name),
@@ -538,6 +572,24 @@ export function createVercelModelGateway(
         resolveDone = resolve;
       });
       let firstChunkMs: number | undefined;
+      // The model that answers: the fallback's once the primary failed.
+      let answeredModel = parsed.model;
+      const fallbackModel = input.fallbackModel;
+      const primaryModel = resolveModel(parsed.model);
+      const model =
+        fallbackModel && fallbackModel !== parsed.model
+          ? withFallbackModel(
+              primaryModel,
+              () => resolveModel(fallbackModel),
+              (error) => {
+                answeredModel = fallbackModel;
+                logger.warn(
+                  { error, model: parsed.model, fallbackModel },
+                  "Chat model failed: the fallback model answers",
+                );
+              },
+            )
+          : primaryModel;
       let rawText = "";
       let visibleText = "";
       // Cancelling the response body (visitor gone) aborts the generation.
@@ -605,7 +657,7 @@ export function createVercelModelGateway(
           promptTokens,
           completionTokens,
           estimatedCostUsd: calculateCost(
-            parsed.model,
+            answeredModel,
             promptTokens,
             completionTokens,
           ),
@@ -614,6 +666,7 @@ export function createVercelModelGateway(
         resolveDone();
         if (status === "completed") {
           await input.onFinish?.({
+            model: answeredModel,
             text: rawText,
             visibleText,
             promptTokens,
@@ -624,6 +677,7 @@ export function createVercelModelGateway(
         } else {
           await input.onIncomplete?.({
             status,
+            model: answeredModel,
             ...(timedOut ? { timedOut } : {}),
             promptTokens,
             completionTokens,
@@ -651,7 +705,7 @@ export function createVercelModelGateway(
       const failure = { failed: false };
 
       const result = streamText({
-        model: resolveModel(parsed.model),
+        model,
         system: parsed.systemInstructions,
         messages: parsed.messages,
         temperature: parsed.temperature,
@@ -844,6 +898,7 @@ export function createDeterministicModelGateway(): IModelGateway {
           writer.write({ type: "text-end", id });
           if (input.onFinish) {
             await input.onFinish({
+              model: parsed.model,
               text: answerText,
               visibleText,
               promptTokens,

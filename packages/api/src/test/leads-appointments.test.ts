@@ -427,6 +427,9 @@ describe("Issue #57: chat directives", () => {
     expect(stored!.metadata).toEqual({
       directives: { leadId: leads[0]!.id },
       replyTo: expect.any(String),
+      model: expect.any(String),
+      creditMultiplier: 1,
+      estimatedCostUsd: expect.any(Number),
     });
 
     const [convRow] = await db
@@ -592,6 +595,9 @@ describe("Issue #57: chat directives", () => {
     expect(stored!.metadata).toEqual({
       directives: { simulated: true },
       replyTo: expect.any(String),
+      model: expect.any(String),
+      creditMultiplier: 1,
+      estimatedCostUsd: expect.any(Number),
     });
   });
 

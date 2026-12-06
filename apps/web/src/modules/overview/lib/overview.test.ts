@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   ANALYTICS_PERIODS,
   computeDelta,
+  formatCostPerReply,
   formatCount,
   formatDay,
   formatShare,
@@ -78,6 +79,12 @@ describe("overview formatting", () => {
       }).format(1 / 3),
     );
     expect(formatShare(0, 0, "en")).toBeNull();
+  });
+
+  it("formats the average AI cost of a reply, none without replies", () => {
+    expect(formatCostPerReply(0.0003, 2, "en")).toBe("$0.00015");
+    expect(formatCostPerReply(1.5, 3, "en")).toBe("$0.5");
+    expect(formatCostPerReply(0, 0, "en")).toBeNull();
   });
 
   it("formats UTC day keys without shifting to the local zone", () => {

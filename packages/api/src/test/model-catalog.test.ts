@@ -1,0 +1,98 @@
+/**
+ * Issue #102: per-agent model choice. The curated list a plan may pick
+ * from, the credit multiplier of each model and the fallback model.
+ */
+import { describe, expect, it } from "vitest";
+
+import { BillingPlan } from "@workspace/billing";
+
+import {
+  chatModelsForPlan,
+  creditMultiplier,
+  fallbackChatModel,
+  isChatModelAllowed,
+} from "../modules/ai/model-catalog";
+import { resolveAiConfig } from "../modules/ai/provider";
+
+const openai = resolveAiConfig({ OPENAI_API_KEY: "k" });
+
+describe("creditMultiplier", () => {
+  it("is 1 for the platform model and models no dearer than it", () => {
+    expect(creditMultiplier("gpt-4o-mini", openai)).toBe(1);
+    expect(creditMultiplier("gpt-4.1-nano", openai)).toBe(1);
+  });
+
+  it("weights a larger model by its price against the platform model", () => {
+    // (2.5 + 10) / (0.15 + 0.6) = 16.67, rounded up.
+    expect(creditMultiplier("gpt-4o", openai)).toBe(17);
+  });
+
+  it("uses operator prices and never goes below 1", () => {
+    const config = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_MODEL_PRICES: "big=1.5/6,free=0/0",
+    });
+    expect(creditMultiplier("big", config)).toBe(10);
+    expect(creditMultiplier("free", config)).toBe(1);
+  });
+
+  it("is 1 for an unpriced model (never guessed)", () => {
+    expect(creditMultiplier("mystery-model", openai)).toBe(1);
+  });
+});
+
+describe("plan model picker", () => {
+  it("limits the free plan to the small models", () => {
+    const free = chatModelsForPlan(BillingPlan.FREE, openai).map(
+      (m) => m.model,
+    );
+    expect(free).toContain("gpt-4o-mini");
+    expect(free).not.toContain("gpt-4o");
+    expect(isChatModelAllowed("gpt-4o", BillingPlan.FREE, openai)).toBe(false);
+  });
+
+  it("opens larger models to paid plans, with their multiplier", () => {
+    for (const plan of [BillingPlan.PREMIUM, BillingPlan.ENTERPRISE]) {
+      expect(isChatModelAllowed("gpt-4o", plan, openai)).toBe(true);
+    }
+    const premium = chatModelsForPlan(BillingPlan.PREMIUM, openai);
+    expect(premium.find((m) => m.model === "gpt-4o")?.creditMultiplier).toBe(
+      17,
+    );
+  });
+
+  it("rejects models outside the curated list on every plan", () => {
+    expect(isChatModelAllowed("o1-pro", BillingPlan.ENTERPRISE, openai)).toBe(
+      false,
+    );
+  });
+
+  it("offers only the platform model when it is pinned or not OpenAI", () => {
+    const pinned = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_CHAT_MODEL: "gpt-4.1-nano",
+    });
+    expect(
+      chatModelsForPlan(BillingPlan.ENTERPRISE, pinned).map((m) => m.model),
+    ).toEqual(["gpt-4.1-nano"]);
+    const local = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_BASE_URL: "http://localhost:11434/v1",
+      AI_CHAT_MODEL: "qwen3:4b",
+    });
+    expect(isChatModelAllowed("qwen3:4b", BillingPlan.FREE, local)).toBe(true);
+    expect(isChatModelAllowed("gpt-4o", BillingPlan.ENTERPRISE, local)).toBe(
+      false,
+    );
+  });
+});
+
+describe("fallbackChatModel", () => {
+  it("falls back to the platform model when another model answers", () => {
+    expect(fallbackChatModel("gpt-4o", openai)).toBe("gpt-4o-mini");
+  });
+
+  it("has no fallback when the platform model already answers", () => {
+    expect(fallbackChatModel("gpt-4o-mini", openai)).toBeUndefined();
+  });
+});
