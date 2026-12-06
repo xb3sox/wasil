@@ -19,6 +19,7 @@ import { countActiveCredits } from "../modules/billing/credits";
 import {
   checkWorkspaceChatQuota,
   countMonthlyAgentCredits,
+  getMonthlyMessageQuota,
   getWorkspaceQuotaUsage,
 } from "../modules/billing/entitlements";
 
@@ -168,6 +169,22 @@ describe("Issue #415: credit-weighted monthly AI quota", () => {
       expect(await checkWorkspaceChatQuota(workspaceId, 16, now)).toMatchObject(
         { allowed: false, limit: 21 },
       );
+    });
+
+    it("shows the same quota it enforces, credits included", async () => {
+      // Home reads this: it must match `checkWorkspaceChatQuota` (free plan).
+      const enforced = await checkWorkspaceChatQuota(
+        workspaceId,
+        undefined,
+        now,
+      );
+      expect(await getMonthlyMessageQuota(workspaceId, now)).toEqual({
+        used: enforced.used,
+        limit: enforced.limit,
+        planLimit: enforced.planLimit,
+        credits: 5,
+      });
+      expect(enforced.limit).toBe(enforced.planLimit + 5);
     });
 
     it("counts only this workspace's unexpired, unrevoked grants", async () => {

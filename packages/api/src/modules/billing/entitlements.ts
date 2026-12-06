@@ -232,13 +232,21 @@ export async function countMonthlyAgentCredits(
   return row?.credits ?? 0;
 }
 
-/** The monthly AI quota as enforced: credits used this month and the limit. */
-export async function getMonthlyMessageQuota(workspaceId: string) {
-  const [{ limits }, used] = await Promise.all([
-    resolveWorkspaceEntitlements(workspaceId),
-    countMonthlyAgentCredits(workspaceId),
-  ]);
-  return { used, limit: limits.maxMonthlyMessages };
+/**
+ * The monthly AI quota as enforced: credits used this month and the limit
+ * (plan allowance + unexpired purchased credits). Reads
+ * `checkWorkspaceChatQuota` so the shown and enforced quota cannot drift.
+ */
+export async function getMonthlyMessageQuota(
+  workspaceId: string,
+  now: Date = new Date(),
+) {
+  const { used, limit, planLimit, credits } = await checkWorkspaceChatQuota(
+    workspaceId,
+    undefined,
+    now,
+  );
+  return { used, limit, planLimit, credits };
 }
 
 export async function getWorkspaceQuotaUsage(
