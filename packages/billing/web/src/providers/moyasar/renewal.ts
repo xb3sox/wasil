@@ -39,9 +39,37 @@ export const RENEWAL_DEFAULTS = {
   staleMs: 60 * 60 * 1000,
 };
 
+/**
+ * The renewal is priced from the catalog when its invoice is issued; this
+ * is a period whose price differs from what its current period was paid.
+ */
+export interface RenewalPriceChange {
+  referenceId: string;
+  variantId: string;
+  /** Minor units paid for the period ending now. */
+  previousAmount: number;
+  /** Minor units of the renewal invoice. */
+  amount: number;
+  currency: string;
+  /** When the renewed period (and so the old price) ends. */
+  periodEndsAt: Date;
+  /** The hosted renewal invoice, payable at the new price. */
+  invoiceUrl: string;
+}
+
 export interface RenewalOptions extends Partial<typeof RENEWAL_DEFAULTS> {
-  /** Where the hosted invoice sends the payer back (success and back). */
-  returnUrl: string;
+  /**
+   * Where the hosted invoice sends the payer back (success and back): one
+   * URL, or one per tenant (its billing page).
+   */
+  returnUrl: string | ((referenceId: string) => Promise<string> | string);
+  /**
+   * Called once per renewal invoice issued at a different price than the
+   * period it renews, before that invoice can be paid (so the customer is
+   * told before the new price applies). A failure is logged; the invoice
+   * stays issued.
+   */
+  onPriceChange?: (notice: RenewalPriceChange) => Promise<void>;
   /** Restrict to these tenants (tests on a shared database). */
   referenceIds?: string[];
   now?: () => Date;
@@ -97,7 +125,13 @@ const tenantFilter = (referenceIds?: string[]) =>
 export const renewMoyasarSubscriptions = async (
   options: RenewalOptions,
 ): Promise<RenewalResult> => {
-  const { returnUrl, referenceIds, now: clock, ...overrides } = options;
+  const {
+    returnUrl,
+    onPriceChange,
+    referenceIds,
+    now: clock,
+    ...overrides
+  } = options;
   const opts = { ...RENEWAL_DEFAULTS, ...overrides };
   const now = clock?.() ?? new Date();
   const result: RenewalResult = {
@@ -130,6 +164,7 @@ export const renewMoyasarSubscriptions = async (
     periodEndsAt: Date;
     referenceId: string;
     variantId: string;
+    paidAmount: number;
   }) => {
     let price: ReturnType<typeof resolvePrice>;
     try {
@@ -163,13 +198,18 @@ export const renewMoyasarSubscriptions = async (
     // Another worker issued it first.
     if (!attempt) return;
 
+    let invoiceUrl: string;
     try {
+      const backUrl =
+        typeof returnUrl === "string"
+          ? returnUrl
+          : await returnUrl(attempt.referenceId);
       const invoice = await createInvoice({
         amount: attempt.amount,
         currency: attempt.currency,
         description: `Wasil ${attempt.variantId} renewal`,
-        success_url: returnUrl,
-        back_url: returnUrl,
+        success_url: backUrl,
+        back_url: backUrl,
         // Payable through the grace after the period end (or after now,
         // for a late invoice).
         expired_at: new Date(
@@ -199,6 +239,7 @@ export const renewMoyasarSubscriptions = async (
         `[moyasar] renewal ${attempt.id} issued for ${period.subscriptionId}`,
       );
       result.invoiced += 1;
+      invoiceUrl = invoice.url;
     } catch (error) {
       // No invoice is bound to it, so no payment can reach it: drop the row
       // so the next pass issues the renewal again.
@@ -207,6 +248,24 @@ export const renewMoyasarSubscriptions = async (
         `[moyasar] renewal of ${period.subscriptionId} failed: ${String(error)}`,
       );
       result.errors += 1;
+      return;
+    }
+
+    if (!onPriceChange || attempt.amount === period.paidAmount) return;
+    try {
+      await onPriceChange({
+        referenceId: attempt.referenceId,
+        variantId: attempt.variantId,
+        previousAmount: period.paidAmount,
+        amount: attempt.amount,
+        currency: attempt.currency,
+        periodEndsAt: period.periodEndsAt,
+        invoiceUrl,
+      });
+    } catch (error) {
+      logger.error(
+        `[moyasar] price change notice for renewal ${attempt.id} failed: ${String(error)}`,
+      );
     }
   };
 
@@ -219,6 +278,7 @@ export const renewMoyasarSubscriptions = async (
         periodEndsAt: subscription.periodEndsAt,
         referenceId: paymentAttempt.referenceId,
         variantId: subscription.variantId,
+        paidAmount: paymentAttempt.amount,
       })
       .from(subscription)
       .innerJoin(customer, eq(customer.id, subscription.customerId))

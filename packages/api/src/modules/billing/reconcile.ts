@@ -19,6 +19,7 @@ import {
 import { logger } from "@workspace/shared/logger";
 
 import { onPaymentEvent } from "./payment-events";
+import { billingPageUrl, notifyPriceChange } from "./price-change";
 
 import type {
   ReconcileOptions,
@@ -29,20 +30,26 @@ export type BillingReconcileOptions = Omit<ReconcileOptions, "onPaymentEvent">;
 export type { ReconcileResult };
 
 /** Where a paid (or abandoned) renewal invoice sends the payer back. */
-const renewalReturnUrl = () => {
-  // The public app URL; required in production by the startup guard.
-  const base = process.env.URL?.trim();
-  return base ? new URL("/dashboard", base).toString() : null;
+const renewalReturnUrl = async (referenceId: string) => {
+  const url = await billingPageUrl(referenceId);
+  if (!url) throw new Error("URL is not set");
+  return url;
 };
 
 const runRenewals = async (referenceIds?: string[], now?: () => Date) => {
-  const returnUrl = renewalReturnUrl();
-  if (!returnUrl) {
+  // The public app URL; required in production by the startup guard.
+  if (!process.env.URL?.trim()) {
     logger.warn("[moyasar] URL is not set; renewal invoices are not issued");
     return;
   }
   try {
-    await renewMoyasarSubscriptions({ returnUrl, referenceIds, now });
+    await renewMoyasarSubscriptions({
+      // The workspace's billing page, where the renewal link is shown.
+      returnUrl: renewalReturnUrl,
+      onPriceChange: (notice) => notifyPriceChange(notice),
+      referenceIds,
+      now,
+    });
   } catch (error) {
     logger.error(`[moyasar] renewal pass failed: ${String(error)}`);
   }
