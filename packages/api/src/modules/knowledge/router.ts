@@ -399,6 +399,9 @@ export const knowledgeRouter = new Hono()
       // read for failed sources, so a healthy list costs no extra query.
       const lastErrors = await lastFailureReasons(workspaceId, sources);
       const latest = new Map(latestJobs.map((job) => [job.sourceId, job]));
+      // A plan without scheduled re-sync keeps its stored schedule but gets
+      // no runs, so no next refresh is shown.
+      const { limits } = await resolveWorkspaceEntitlements(workspaceId);
 
       return c.json({
         sources: sources.map((source) => {
@@ -416,7 +419,9 @@ export const knowledgeRouter = new Hono()
                 }
               : null,
             refreshFailed: isRefreshFailed(source, job),
-            nextSyncAt: nextSyncAt(source, job?.createdAt),
+            nextSyncAt: limits.allowScheduledResync
+              ? nextSyncAt(source, job?.createdAt)
+              : null,
           };
         }),
       });

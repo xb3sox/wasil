@@ -233,22 +233,27 @@ describe("scheduled source re-sync", () => {
 
   it("skips a workspace over its spend cap or plan limits", async () => {
     const id = await seedSource();
-    const checked: string[] = [];
-    const blocked = await enqueueDueSourceResyncs({
-      workspaceId: ORG_ID,
-      isWorkspaceAllowed: (workspaceId) => {
-        checked.push(workspaceId);
-        return Promise.resolve(false);
-      },
-    });
-    expect(checked).toEqual([ORG_ID]);
-    expect(blocked).toEqual({ enqueued: 0, skipped: 1 });
-    expect(await jobsFor([id])).toHaveLength(0);
+    try {
+      const checked: string[] = [];
+      const blocked = await enqueueDueSourceResyncs({
+        workspaceId: ORG_ID,
+        isWorkspaceAllowed: (workspaceId) => {
+          checked.push(workspaceId);
+          return Promise.resolve(false);
+        },
+      });
+      expect(checked).toEqual([ORG_ID]);
+      expect(blocked).toEqual({ enqueued: 0, skipped: 1 });
+      expect(await jobsFor([id])).toHaveLength(0);
 
-    // The default check (spend cap, plan storage) lets a fresh free workspace through.
-    const allowed = await enqueueDueSourceResyncs({ workspaceId: ORG_ID });
-    expect(allowed.enqueued).toBe(1);
-    await db.delete(dataSource).where(eq(dataSource.id, id));
+      // The default check refuses a free workspace: scheduled re-sync is
+      // premium or higher, so its stored schedule gets no runs.
+      const free = await enqueueDueSourceResyncs({ workspaceId: ORG_ID });
+      expect(free).toEqual({ enqueued: 0, skipped: 1 });
+      expect(await jobsFor([id])).toHaveLength(0);
+    } finally {
+      await db.delete(dataSource).where(eq(dataSource.id, id));
+    }
   });
 
   it("does not let a refused workspace fill every batch", async () => {
