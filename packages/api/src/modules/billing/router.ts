@@ -19,6 +19,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import {
+  assertOrganizationTwoFactor,
   enforceAuth,
   enforceVerifiedUser,
   enforceOrganizationPermission,
@@ -60,6 +61,12 @@ const enforceAccessToReference = (permissions: Permissions["billing"]) =>
     if (referenceId === user.id) {
       return next();
     }
+
+    // Issue #151: workspace billing is org-scoped too.
+    await assertOrganizationTwoFactor({
+      organizationId: referenceId,
+      userId: user.id,
+    });
 
     return enforceOrganizationPermission({
       organizationId: referenceId,

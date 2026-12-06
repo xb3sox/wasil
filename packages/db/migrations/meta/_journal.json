@@ -358,6 +358,13 @@
       "when": 1796570897671,
       "tag": "0050_agent_widget_embed",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796571697469,
+      "tag": "0051_org_require_two_factor",
+      "breakpoints": true
     }
   ]
 }
