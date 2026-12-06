@@ -220,6 +220,47 @@ describe("agent widget-activity", () => {
     expect([403, 404]).toContain(crossOrg.status);
   });
 
+  it("clears the embed record when its domain leaves the allowlist", async () => {
+    const domains = `${ORIGIN}/api/organizations/${a.orgId}/agents/${agentId}/domains`;
+    const headers = {
+      "content-type": "application/json",
+      origin: ORIGIN,
+      cookie: a.cookie,
+    };
+    const list = z
+      .object({
+        domains: z.array(z.object({ id: z.string(), domain: z.string() })),
+      })
+      .parse(await (await appRouter.request(domains, { headers })).json());
+    const idOf = (name: string) => {
+      const entry = list.domains.find((d) => d.domain === name);
+      if (!entry) throw new Error(`missing domain ${name}`);
+      return entry.id;
+    };
+    const embedOrigin = async () =>
+      z
+        .object({ embed: z.object({ origin: z.string() }).nullable() })
+        .parse(await (await get(a)).json()).embed?.origin ?? null;
+
+    expect(await embedOrigin()).toBe("https://blog.embed-origin.example.com");
+
+    // Removing an unrelated domain keeps the record.
+    const unrelated = await appRouter.request(
+      `${domains}/${idOf("shop.embed-origin.example.com")}`,
+      { method: "DELETE", headers },
+    );
+    expect(unrelated.status).toBe(200);
+    expect(await embedOrigin()).toBe("https://blog.embed-origin.example.com");
+
+    // Removing the embedding domain clears it.
+    const removed = await appRouter.request(
+      `${domains}/${idOf("blog.embed-origin.example.com")}`,
+      { method: "DELETE", headers },
+    );
+    expect(removed.status).toBe(200);
+    expect(await embedOrigin()).toBeNull();
+  });
+
   it("lists, adds and removes allowed domains for the Deploy tab", async () => {
     const base = `${ORIGIN}/api/organizations/${a.orgId}/agents/${agentId}/domains`;
     const headers = {

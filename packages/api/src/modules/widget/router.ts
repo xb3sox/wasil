@@ -43,6 +43,7 @@ import {
   submitMessageFeedback,
   verifyVisitorToken,
 } from "../chat/service";
+import { matchesAllowedDomain } from "./allowed-origin";
 import {
   checkPreChatSubmission,
   preChatSubmissionSchema,
@@ -130,32 +131,6 @@ function getAppOrigin(): string | null {
   } catch {
     return null;
   }
-}
-
-function matchesAllowedDomain(
-  pattern: string,
-  host: string,
-  hostnameWithoutPort: string | null,
-): boolean {
-  const normalized = pattern.trim().toLowerCase();
-  if (!normalized) return false;
-
-  if (normalized.startsWith("*.")) {
-    const suffix = normalized.slice(2);
-    if (!suffix) return false;
-    return (
-      host === suffix ||
-      host.endsWith(`.${suffix}`) ||
-      (hostnameWithoutPort !== null &&
-        (hostnameWithoutPort === suffix ||
-          hostnameWithoutPort.endsWith(`.${suffix}`)))
-    );
-  }
-
-  return (
-    normalized === host ||
-    (hostnameWithoutPort !== null && normalized === hostnameWithoutPort)
-  );
 }
 
 /**

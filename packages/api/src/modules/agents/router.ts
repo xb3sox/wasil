@@ -70,6 +70,7 @@ import { knowledgeRouter } from "../knowledge/router";
 import { getLastWidgetConversationAt } from "../overview/service";
 import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
 import { toolsRouter } from "../tools/router";
+import { isOriginAllowlisted } from "../widget/allowed-origin";
 import { agentPreChatFormSchema } from "../widget/pre-chat";
 import { mergeBranding } from "./branding";
 import {
@@ -1179,15 +1180,41 @@ export const agentsRouter = new Hono()
       const domainId = c.req.param("domainId") ?? "";
       const found = await assertAgentInWorkspace(workspaceId, agentId);
 
-      const [deleted] = await db
-        .delete(allowedDomain)
-        .where(
-          and(
-            eq(allowedDomain.id, domainId),
-            eq(allowedDomain.agentId, found.id),
-          ),
-        )
-        .returning({ id: allowedDomain.id });
+      const deleted = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .delete(allowedDomain)
+          .where(
+            and(
+              eq(allowedDomain.id, domainId),
+              eq(allowedDomain.agentId, found.id),
+            ),
+          )
+          .returning({ id: allowedDomain.id });
+        if (!row) return undefined;
+
+        // Drop the "Live on <origin>" record once its origin is refused.
+        const [embed] = await tx
+          .select({ origin: agentWidgetEmbed.origin })
+          .from(agentWidgetEmbed)
+          .where(eq(agentWidgetEmbed.agentId, found.id))
+          .limit(1);
+        if (embed) {
+          const remaining = await tx
+            .select({ domain: allowedDomain.domain })
+            .from(allowedDomain)
+            .where(eq(allowedDomain.agentId, found.id));
+          const stillAllowed = isOriginAllowlisted(
+            embed.origin,
+            remaining.map((entry) => entry.domain),
+          );
+          if (!stillAllowed) {
+            await tx
+              .delete(agentWidgetEmbed)
+              .where(eq(agentWidgetEmbed.agentId, found.id));
+          }
+        }
+        return row;
+      });
 
       if (!deleted) {
         throw new HttpException(HttpStatusCode.NOT_FOUND, {
