@@ -307,7 +307,8 @@
   "directiveAck": {
     "lead": "Thanks, we have your details and the team will contact you.",
     "appointment": "Your appointment request is received. The team will confirm the time with you.",
-    "generic": "Thanks for your message."
+    "generic": "Thanks for your message.",
+    "unconfirmedTime": "Nothing is booked yet: the team confirms every appointment time with you. Tell us the service and the time you would like, and we will pass on your request."
   },
   "orderStatus": {
     "askPhone": "To check your order, please send the order number and the mobile number used on the order in one message.",
@@ -350,7 +351,8 @@
   "settingsNavHint": "Choosing a section opens it.",
   "lifecycleEmail": {
     "footer": {
-      "support": "Questions? Write to us at"
+      "support": "Questions? Write to us at",
+      "help": "Help centre"
     },
     "welcome": {
       "subject": "Your Wasil workspace is ready",
