@@ -20,6 +20,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",
+    "eval:ar": "tsx src/modules/evaluations/run-arabic-eval-cli.ts",
     "eval:ragas": "tsx src/modules/evaluations/run-benchmark-cli.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
