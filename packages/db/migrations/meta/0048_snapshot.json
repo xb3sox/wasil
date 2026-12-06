@@ -2679,9 +2679,15 @@
         }
       },
       "indexes": {
-        "email_channel_address_idx": {
-          "name": "email_channel_address_idx",
+        "email_channel_workspace_address_idx": {
+          "name": "email_channel_workspace_address_idx",
           "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "address",
               "isExpression": false,

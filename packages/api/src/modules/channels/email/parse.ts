@@ -5,8 +5,9 @@
  * - JSON: `{ from, to?, subject?, text, messageId, inReplyTo?, references?,
  *   autoSubmitted? }` (any provider, mapped by a relay);
  * - form fields as SendGrid Inbound Parse posts them: `from`, `to`,
- *   `subject`, `text` and the raw `headers` block (Message-ID,
- *   In-Reply-To, References, Auto-Submitted are read from it).
+ *   `subject`, `text` (or `html` for HTML-only emails) and the raw
+ *   `headers` block (Message-ID, In-Reply-To, References, Auto-Submitted
+ *   are read from it).
  */
 import * as z from "zod";
 
@@ -47,6 +48,7 @@ const formEmailSchema = z.object({
   from: z.string().trim().min(3).max(512),
   subject: z.string().max(4096).optional(),
   text: z.string().max(1_000_000).default(""),
+  html: z.string().max(1_000_000).default(""),
   headers: z.string().max(200_000),
 });
 
@@ -96,6 +98,67 @@ export function parseHeaderBlock(block: string): Map<string, string> {
     if (!headers.has(name)) headers.set(name, line.slice(colon + 1).trim());
   }
   return headers;
+}
+
+const HTML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+const HIDDEN_BLOCK_OPEN = /<!--|<(script|style|head)\b[^<>]*>/gi;
+
+/**
+ * Drops comments and script/style/head blocks in one linear pass; an
+ * unclosed one ends the text.
+ */
+function dropHiddenBlocks(html: string): string {
+  // ASCII-only lowercasing keeps indices aligned with `html`.
+  const lower = html.replace(/[A-Z]+/g, (run) => run.toLowerCase());
+  let out = "";
+  let from = 0;
+  HIDDEN_BLOCK_OPEN.lastIndex = 0;
+  for (;;) {
+    const open = HIDDEN_BLOCK_OPEN.exec(html);
+    if (!open) return out + html.slice(from);
+    out += html.slice(from, open.index);
+    const afterOpen = open.index + open[0].length;
+    const closer = open[1] ? `</${open[1].toLowerCase()}` : "-->";
+    const close = lower.indexOf(closer, afterOpen);
+    if (close < 0) return out;
+    const end = open[1] ? html.indexOf(">", close) : close + 2;
+    if (end < 0) return out;
+    from = end + 1;
+    HIDDEN_BLOCK_OPEN.lastIndex = from;
+  }
+}
+
+function decodeEntity(entity: string, code: string): string {
+  const lower = code.toLowerCase();
+  const point = lower.startsWith("#x")
+    ? Number.parseInt(lower.slice(2), 16)
+    : lower.startsWith("#")
+      ? Number.parseInt(lower.slice(1), 10)
+      : null;
+  if (point === null) return HTML_ENTITIES[lower] ?? entity;
+  return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : " ";
+}
+
+/** Plain text of an HTML body: tags dropped, block ends as line breaks. */
+export function htmlToText(html: string): string {
+  return dropHiddenBlocks(html)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6]|blockquote)\s*>/gi, "\n")
+    .replace(/<[^<>]*>/g, "")
+    .replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, decodeEntity)
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 const QUOTE_INTRO = [
@@ -179,7 +242,9 @@ export function parseInboundEmail(
   return finish({
     from: parsed.data.from,
     subject: parsed.data.subject,
-    text: parsed.data.text,
+    text: parsed.data.text.trim()
+      ? parsed.data.text
+      : htmlToText(parsed.data.html),
     messageId: headers.get("message-id"),
     inReplyTo: headers.get("in-reply-to"),
     references: headers.get("references"),

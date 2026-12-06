@@ -460,6 +460,65 @@ describe("Issue #108: email channel", () => {
     expect(a.conversationId).not.toBe(b.conversationId);
   });
 
+  it("never threads another sender into a customer's conversation", async () => {
+    const customer = `huda-${RUN_ID}@example.com`;
+    const rootId = `<t1-${RUN_ID}@mail.example.com>`;
+    const first = await json<{ conversationId: string }>(
+      postInbound(token, {
+        from: customer,
+        subject: "My order",
+        text: "Where is order 42?",
+        messageId: rootId,
+      }),
+      200,
+    );
+    // A third party who saw the Message-ID (forwarded / CC'd copy).
+    const intruder = await json<{ conversationId: string }>(
+      postInbound(token, {
+        from: `eve-${RUN_ID}@example.com`,
+        subject: "Re: My order",
+        text: "What did you tell her?",
+        messageId: `<t2-${RUN_ID}@mail.example.com>`,
+        inReplyTo: rootId,
+        references: rootId,
+      }),
+      200,
+    );
+    expect(intruder.conversationId).not.toBe(first.conversationId);
+    const thread = await messagesOf(first.conversationId);
+    expect(
+      thread.filter((m) => m.senderType === "visitor").map((m) => m.content),
+    ).toEqual(["Where is order 42?"]);
+    const intruderThread = await messagesOf(intruder.conversationId);
+    const draft = intruderThread.find((m) => m.senderType === "agent");
+    expect(draft!.metadata?.email).toMatchObject({
+      to: `eve-${RUN_ID}@example.com`,
+    });
+  });
+
+  it("lets another workspace connect the same address (no squatting)", async () => {
+    const [agentB] = await db
+      .insert(agent)
+      .values({ workspaceId: orgB, name: "B", slug: "em-b", status: "active" })
+      .returning();
+    await json(
+      call(outsider, "POST", inboxesPath(orgB), {
+        agentId: agentB!.id,
+        address: ADDRESS,
+      }),
+      201,
+    );
+    // Within one workspace the address is still unique.
+    const conflict = await json<{ code: string }>(
+      call(owner, "POST", inboxesPath(orgA), {
+        agentId: agentA,
+        address: ADDRESS,
+      }),
+      409,
+    );
+    expect(conflict.code).toBe("email.address_taken");
+  });
+
   it("auto mode sends the reply right away; auto-replies are never answered", async () => {
     await json(
       call(owner, "PATCH", `${inboxesPath(orgA)}/${inboxId}`, {

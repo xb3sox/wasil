@@ -277,8 +277,13 @@ export const emailChannel = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
-    // One support address maps to exactly one inbox, platform-wide.
-    uniqueIndex("email_channel_address_idx").on(t.address),
+    // One inbox per address within a workspace. Not platform-wide: nothing
+    // proves a workspace owns the address, so a global index would let any
+    // workspace squat another's support address. Inbound routes by token.
+    uniqueIndex("email_channel_workspace_address_idx").on(
+      t.workspaceId,
+      t.address,
+    ),
     uniqueIndex("email_channel_inbound_token_hash_idx").on(t.inboundTokenHash),
     index("email_channel_workspace_idx").on(t.workspaceId),
   ],

@@ -45,11 +45,29 @@ const TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
 /** Runs post-ack work (AI turns). Tests inject one they can await. */
 export type EmailBackgroundScheduler = (task: () => Promise<void>) => void;
 
+function logTurnFailure(error: unknown): void {
+  logger.error({ error: (error as Error)?.name }, "Email AI turn failed");
+}
+
 const runDetached: EmailBackgroundScheduler = (task) => {
-  void task().catch((error: unknown) => {
-    logger.error({ error: (error as Error)?.name }, "Email AI turn failed");
-  });
+  void task().catch(logTurnFailure);
 };
+
+/**
+ * Keeps the AI turn alive after the ack through the runtime's `waitUntil`
+ * (Next.js maps it to `after`); false when there is no execution context.
+ */
+function scheduleWithContext(c: Context, task: () => Promise<void>): boolean {
+  let executionCtx: Context["executionCtx"] | null = null;
+  try {
+    executionCtx = c.executionCtx;
+  } catch {
+    // Node / test runtime: no execution context.
+  }
+  if (!executionCtx) return false;
+  executionCtx.waitUntil(task().catch(logTurnFailure));
+  return true;
+}
 
 function notFound(): HttpException {
   return new HttpException(HttpStatusCode.NOT_FOUND, {
@@ -124,9 +142,22 @@ export function createEmailInboundRouter(
       const stored = await storeInboundEmail(channel, email);
       if (!stored) return c.json({ received: true, stored: false }, 200);
 
-      const task = () =>
-        runEmailAiTurn(channel, stored, { send: options.send });
-      (options.schedule ?? runDetached)(task);
+      const task = async () => {
+        // Post-stream work (usage writes) stays inside the turn's lifetime.
+        const pending: Array<Promise<unknown>> = [];
+        try {
+          await runEmailAiTurn(channel, stored, {
+            send: options.send,
+            waitUntil: (work) => {
+              pending.push(work);
+            },
+          });
+        } finally {
+          await Promise.allSettled(pending);
+        }
+      };
+      if (options.schedule) options.schedule(task);
+      else if (!scheduleWithContext(c, task)) runDetached(task);
       return c.json(
         {
           received: true,

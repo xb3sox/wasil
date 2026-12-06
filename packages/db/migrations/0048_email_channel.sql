@@ -15,6 +15,6 @@ CREATE TABLE "email_channel" (
 ALTER TABLE "email_channel" ADD CONSTRAINT "email_channel_workspace_id_organization_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "email_channel" ADD CONSTRAINT "email_channel_agent_id_agent_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agent"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "email_channel" ADD CONSTRAINT "email_channel_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "email_channel_address_idx" ON "email_channel" USING btree ("address");--> statement-breakpoint
+CREATE UNIQUE INDEX "email_channel_workspace_address_idx" ON "email_channel" USING btree ("workspace_id","address");--> statement-breakpoint
 CREATE UNIQUE INDEX "email_channel_inbound_token_hash_idx" ON "email_channel" USING btree ("inbound_token_hash");--> statement-breakpoint
 CREATE INDEX "email_channel_workspace_idx" ON "email_channel" USING btree ("workspace_id");

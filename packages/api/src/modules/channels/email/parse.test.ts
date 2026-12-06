@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  htmlToText,
   parseHeaderBlock,
   parseInboundEmail,
   parseMailbox,
@@ -98,6 +99,39 @@ describe("email channel parsing (#108)", () => {
       references: ["<root@shop.sa>", "<sent@shop.sa>"],
       isAutoSubmitted: true,
     });
+  });
+
+  it("falls back to the html field for HTML-only form emails", () => {
+    const headers = "Message-ID: <html@mail.example.com>";
+    const email = parseInboundEmail(
+      {
+        from: "sara@example.com",
+        subject: "Hours",
+        text: "",
+        html: "<html><head><style>p{color:red}</style></head><body><p>When do you open?</p><p>Fish &amp; chips</p></body></html>",
+        headers,
+      },
+      "form",
+    );
+    expect(email?.text).toBe("When do you open?\nFish & chips");
+    expect(
+      parseInboundEmail(
+        { from: "sara@example.com", text: "", html: "<p> </p>", headers },
+        "form",
+      ),
+    ).toBeNull();
+  });
+
+  it("converts HTML to text without choking on unclosed blocks", () => {
+    expect(htmlToText("a<br>b<!-- hidden -->c<script>x()</script>d")).toBe(
+      "a\nbcd",
+    );
+    expect(htmlToText("kept<!-- never closed")).toBe("kept");
+    expect(htmlToText("&#x1F600; &#9999999; &nbsp;x")).toBe("\u{1F600}    x");
+    const hostile = "<script".repeat(50_000) + "<".repeat(200_000);
+    const started = Date.now();
+    htmlToText(hostile);
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   it("redacts the inbound token from request logs", () => {

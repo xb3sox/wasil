@@ -137,11 +137,14 @@ async function findOrCreateContact(
 /**
  * Reply threading: the conversation of the newest stored email this one
  * answers (In-Reply-To, then References newest first), in this inbox's
- * workspace and agent. Null starts a new conversation.
+ * workspace and agent, owned by the sender's contact. Message-IDs are not
+ * secret (forwarded and CC'd copies carry them), so another sender never
+ * joins a conversation: null starts a new one.
  */
 export async function findThreadConversation(
   channel: EmailChannelRow,
   email: Pick<InboundEmail, "inReplyTo" | "references">,
+  contactId: string,
 ): Promise<string | null> {
   const ids = [
     ...(email.inReplyTo ? [email.inReplyTo] : []),
@@ -162,6 +165,7 @@ export async function findThreadConversation(
         eq(conversation.workspaceId, channel.workspaceId),
         eq(conversation.agentId, channel.agentId),
         eq(conversation.channel, "email"),
+        eq(conversation.contactId, contactId),
       ),
     );
   for (const key of keys) {
@@ -191,7 +195,7 @@ export async function storeInboundEmail(
   if (dupe) return null;
 
   const contactId = await findOrCreateContact(channel.workspaceId, email);
-  let conversationId = await findThreadConversation(channel, email);
+  let conversationId = await findThreadConversation(channel, email, contactId);
   if (!conversationId) {
     const [created] = await db
       .insert(conversation)
