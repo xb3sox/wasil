@@ -27,9 +27,11 @@ export default defineConfig({
   snapshotPathTemplate: "{testDir}/__screenshots__/{testFileName}/{arg}{ext}",
   expect: {
     toHaveScreenshot: {
-      // Zero differing pixels: a full-page ratio would let a radius change pass.
-      // `threshold` (per-pixel colour tolerance) absorbs anti-aliasing noise.
+      // Zero differing pixels: a full-page ratio would let a radius change
+      // pass. A low per-pixel colour tolerance: subtle surfaces (a card on the
+      // page background) differ by little more than 0.05 at their corners.
       maxDiffPixels: 0,
+      threshold: 0.02,
       animations: "disabled",
       caret: "hide",
       scale: "css",
