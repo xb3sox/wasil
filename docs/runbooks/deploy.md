@@ -6,12 +6,12 @@ The launch gate (backups, alerts, load test, rollback drill) is [`go-live.md`](g
 
 ## Images
 
-| Image  | Dockerfile               | Build needs                                                | Runs                                                      |
-| ------ | ------------------------ | ---------------------------------------------------------- | --------------------------------------------------------- |
-| web    | `apps/web/Dockerfile`    | the full web configuration (build args + BuildKit secrets) | `node apps/web/server.js` (Next.js standalone), port 3000 |
-| worker | `apps/worker/Dockerfile` | nothing                                                    | `node --import tsx src/cli.ts`; also runs the migrations  |
+| Image  | Dockerfile               | Build needs                                                | Runs                                                                                      |
+| ------ | ------------------------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| web    | `apps/web/Dockerfile`    | the full web configuration (build args + BuildKit secrets) | `node apps/web/server.js` (Next.js standalone), port 3000                                 |
+| worker | `apps/worker/Dockerfile` | nothing                                                    | `node dist/cli.js` (bundled JS, prod deps only); its `migrate` target runs the migrations |
 
-Both: `node:24.23.0-alpine3.24` pinned by digest, pnpm from `package.json#packageManager` (corepack), frozen lockfile, install scripts off, run as the `node` user with root-owned app files, `HEALTHCHECK` built in. Build release images from a **fresh clone** of the release commit (never a working tree with local files: `.dockerignore` drops env files, keys and `node_modules`, but anything else untracked would enter the build context). Build both from the **repo root**. Tag the worker with the commit SHA and the web image with environment and SHA (`wasil-web:staging-<sha>`), because the web image differs per environment; keep at least the last 3 of each for [rollback](#rollback), and once a registry exists, deploy by digest.
+Both: `node:24.23.0-alpine3.24` pinned by digest, pnpm from `package.json#packageManager` (corepack), frozen lockfile, install scripts off, run as the `node` user with root-owned app files, `HEALTHCHECK` built in. Build release images from a **fresh clone** of the release commit (never a working tree with local files: `.dockerignore` drops env files, keys and `node_modules`, but anything else untracked would enter the build context). Build both from the **repo root**. Tag the worker (and its `migrate` target, `wasil-worker-migrate:<sha>`) with the commit SHA and the web image with environment and SHA (`wasil-web:staging-<sha>`), because the web image differs per environment; keep at least the last 3 of each for [rollback](#rollback), and once a registry exists, deploy by digest.
 
 ### Why the web build needs configuration
 
@@ -50,6 +50,7 @@ docker build -f apps/web/Dockerfile -t wasil-web:$ENV_NAME-$SHA \
   --secret id=OPENAI_API_KEY,env=OPENAI_API_KEY \
   .
 docker build -f apps/worker/Dockerfile -t wasil-worker:$SHA .
+docker build -f apps/worker/Dockerfile --target migrate -t wasil-worker-migrate:$SHA .
 ```
 
 A `--build-arg NAME` without `=value` takes the value from the shell; an unset one stays unset. `OPENAI_API_KEY` is the only optional secret (needed when a provider is `openai`). The build does not need the database, S3, the mail server or the payment and AI providers (the local test build used a database URL with credentials that do not exist); it only checks the values. It does download the Google Fonts used by `next/font/google`, so a build needs internet access and depends on that service (pinning or vendoring the fonts is a follow-up). BuildKit can reuse the build layer when only a secret changed, skipping the build-time check; the output does not depend on secret values, and the same guard runs again when the containers start.
@@ -103,13 +104,13 @@ List the new files in `packages/db/migrations` since the running release. Most m
 
 ### 2. Migrate (before starting the new images)
 
-Run from the **new worker image**, with the target `DATABASE_URL` (drizzle-kit applies the migrations in `packages/db/migrations`, forward only):
+Run from the **new migrate image** (`--target migrate` of the worker Dockerfile; the worker image itself carries production dependencies only), with the target `DATABASE_URL` (drizzle-kit applies the migrations in `packages/db/migrations`, forward only):
 
 ```bash
-docker run --rm --env-file /etc/wasil/staging.env -w /app/packages/db \
-  wasil-worker:$SHA node /app/node_modules/drizzle-kit/bin.cjs migrate
-docker run --rm --env-file /etc/wasil/staging.env -w /app/packages/db \
-  wasil-worker:$SHA node --import tsx src/scripts/status.ts
+docker run --rm --env-file /etc/wasil/staging.env \
+  wasil-worker-migrate:$SHA node /app/node_modules/drizzle-kit/bin.cjs migrate
+docker run --rm --env-file /etc/wasil/staging.env \
+  wasil-worker-migrate:$SHA node --import tsx src/scripts/status.ts
 # Under "Pending migrations:" expect "(none)". The script exits 0 either way, so read the output.
 ```
 
