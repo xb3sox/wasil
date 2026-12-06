@@ -767,7 +767,7 @@
       "description": "Let the agent call your systems: look up an order, book a slot, create a ticket.",
       "new": "New action",
       "emptyTitle": "No actions yet",
-      "emptyDescription": "Add an endpoint the agent can call, then test it here before it goes live.",
+      "emptyDescription": "Add an endpoint the agent can call, turn it on, then test it here.",
       "loadError": "Failed to load actions",
       "enabled": "Agent can use {{name}}",
       "cancel": "Cancel",
@@ -813,7 +813,7 @@
         "writeLabel": "This action changes data (write)",
         "writeHint": "Write actions never run on their own: each call waits for a person to confirm it.",
         "submit": "Create action",
-        "created": "Action created",
+        "created": "Action created. Turn it on to test it.",
         "errors": {
           "required": "Required",
           "url": "Enter an https:// URL with a fixed host name.",

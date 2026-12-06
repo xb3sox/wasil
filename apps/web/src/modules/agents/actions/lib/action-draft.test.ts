@@ -4,6 +4,7 @@ import {
   actionNameFrom,
   buildActionPayload,
   emptyActionDraft,
+  isTestInputLocked,
   parseTestArgs,
   validateActionDraft,
 } from "./action-draft";
@@ -104,7 +105,7 @@ describe("buildActionPayload", () => {
       description: "Looks up an order by its number",
       riskLevel: "read",
       requiresApproval: false,
-      enabled: true,
+      enabled: false,
       inputSchema: {
         properties: {
           orderId: {
@@ -182,5 +183,20 @@ describe("parseTestArgs", () => {
       ok: false,
       key: "n",
     });
+  });
+});
+
+describe("isTestInputLocked", () => {
+  it("freezes the inputs while a call runs or waits for confirmation", () => {
+    expect(isTestInputLocked({ busy: true, status: undefined })).toBe(true);
+    expect(isTestInputLocked({ busy: false, status: "pending_approval" })).toBe(
+      true,
+    );
+  });
+
+  it("lets a finished or fresh test be edited again", () => {
+    expect(isTestInputLocked({ busy: false, status: undefined })).toBe(false);
+    expect(isTestInputLocked({ busy: false, status: "executed" })).toBe(false);
+    expect(isTestInputLocked({ busy: false, status: "failed" })).toBe(false);
   });
 });

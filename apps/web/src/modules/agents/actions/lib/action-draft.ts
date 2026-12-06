@@ -158,7 +158,8 @@ export function buildActionPayload(
     description: draft.description.trim(),
     riskLevel: isWrite ? "mutation" : "read",
     requiresApproval: isWrite,
-    enabled: true,
+    // Off until someone turns it on, like the API default.
+    enabled: false,
     inputSchema: { properties },
     config: {
       kind: "http_action",
@@ -175,6 +176,20 @@ export function buildActionPayload(
       ...(bodyTemplate ? { bodyTemplate } : {}),
     },
   };
+}
+
+/**
+ * Whether the test inputs are frozen: while a call runs, or while a write
+ * call waits for confirmation (approving runs the arguments already sent).
+ */
+export function isTestInputLocked({
+  busy,
+  status,
+}: {
+  busy: boolean;
+  status: string | undefined;
+}): boolean {
+  return busy || status === "pending_approval";
 }
 
 /** Turns the test form's text inputs into the typed arguments a call takes. */

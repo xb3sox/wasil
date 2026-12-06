@@ -20,7 +20,11 @@ import { Input } from "@workspace/ui-web/input";
 import { Spinner } from "@workspace/ui-web/spinner";
 
 import { useApiErrorText } from "../../hooks/use-api-error-text";
-import { parseTestArgs, PARAM_TYPES } from "../lib/action-draft";
+import {
+  isTestInputLocked,
+  parseTestArgs,
+  PARAM_TYPES,
+} from "../lib/action-draft";
 import {
   decideInvocation,
   invocationsKey,
@@ -99,6 +103,7 @@ export function ActionTestDialog({
   const isPending = invocation?.status === "pending_approval";
   const busy = run.isPending || decide.isPending;
   const error = run.error ?? decide.error;
+  const isLocked = isTestInputLocked({ busy, status: invocation?.status });
 
   return (
     <Dialog open={action !== null} onOpenChange={(open) => !open && close()}>
@@ -122,7 +127,7 @@ export function ActionTestDialog({
           className="flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!busy) submit();
+            if (!isLocked) submit();
           }}
         >
           {params.length === 0 && (
@@ -149,6 +154,7 @@ export function ActionTestDialog({
                 }
                 inputMode={param.type === "number" ? "decimal" : undefined}
                 aria-invalid={invalidKey === param.key}
+                disabled={isLocked}
                 onChange={(event) =>
                   setValues({ ...values, [param.key]: event.target.value })
                 }
