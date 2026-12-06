@@ -14,7 +14,13 @@ import { appConfig } from "~/config/app";
 import { BLOG_PREFIX, pathsConfig } from "~/config/paths";
 import { getContentLocales } from "~/lib/content-locales";
 import { getTranslation } from "~/lib/i18n";
-import { getMetadata } from "~/lib/metadata";
+import {
+  buildArticleJsonLd,
+  buildBreadcrumbJsonLd,
+  toJsonLdScript,
+} from "~/lib/json-ld";
+import { getMetadata, seoOptions } from "~/lib/metadata";
+import { toAbsoluteUrl } from "~/lib/seo";
 import { Mdx } from "~/modules/common/mdx";
 import { TurboLink } from "~/modules/common/turbo-link";
 import {
@@ -43,38 +49,33 @@ export default async function Page({
   }
 
   const { t } = await getTranslation({ ns: "marketing", locale });
-  const pageUrl = new URL(
-    pathsConfig.marketing.blog.post(item.slug),
-    appConfig.url,
-  ).toString();
+  const base = appConfig.url.replace(/\/+$/, "");
+  const url = (path: string) => toAbsoluteUrl(seoOptions, locale, path);
+  const pageUrl = url(pathsConfig.marketing.blog.post(item.slug));
+  const jsonLd = [
+    buildArticleJsonLd({
+      base,
+      url: pageUrl,
+      locale,
+      name: appConfig.name,
+      headline: item.title,
+      description: item.description,
+      image: item.thumbnail,
+      publishedAt: item.publishedAt,
+      modifiedAt: item.lastModifiedAt,
+    }),
+    buildBreadcrumbJsonLd([
+      { name: appConfig.name, url: url(pathsConfig.index) },
+      { name: t("blog.label"), url: url(pathsConfig.marketing.blog.index) },
+      { name: item.title, url: pageUrl },
+    ]),
+  ];
 
   return (
     <Section>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": "Article",
-            headline: item.title,
-            description: item.description,
-            image: item.thumbnail,
-            publisher: {
-              "@type": "Organization",
-              name: appConfig.name,
-              logo: {
-                "@type": "ImageObject",
-                url: `${appConfig.url}/icon.svg`,
-              },
-            },
-            datePublished: item.publishedAt.toISOString(),
-            dateModified: item.lastModifiedAt,
-            mainEntityOfPage: {
-              "@type": "WebPage",
-              "@id": pageUrl,
-            },
-          }).replaceAll("<", "\\u003c"),
-        }}
+        dangerouslySetInnerHTML={{ __html: toJsonLdScript(jsonLd) }}
       />
       <SectionHeader className="max-w-3xl">
         <div className="me-auto flex flex-wrap gap-1 md:gap-1.5">

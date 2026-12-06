@@ -19,6 +19,8 @@ interface LandingJsonLdInput {
   readonly productDescription: string;
   /** The FAQ exactly as the page shows it (question, answer markup). */
   readonly faq: readonly { question: string; answer: string }[];
+  /** Support inbox the footer shows; omitted when unset. */
+  readonly contactEmail?: string | null;
 }
 
 export const buildLandingJsonLd = ({
@@ -31,6 +33,7 @@ export const buildLandingJsonLd = ({
   description,
   productDescription,
   faq,
+  contactEmail,
 }: LandingJsonLdInput) => ({
   "@context": "https://schema.org",
   "@graph": [
@@ -40,6 +43,16 @@ export const buildLandingJsonLd = ({
       name,
       url: base,
       logo: `${base}/icon.svg`,
+      ...(contactEmail && {
+        contactPoint: [
+          {
+            "@type": "ContactPoint",
+            contactType: "customer support",
+            email: contactEmail,
+            availableLanguage: [...locales],
+          },
+        ],
+      }),
     },
     {
       "@type": "WebSite",
@@ -82,3 +95,70 @@ export const buildLandingJsonLd = ({
     },
   ],
 });
+
+interface Crumb {
+  readonly name: string;
+  /** Absolute URL of the crumb's page. */
+  readonly url: string;
+}
+
+/** Breadcrumb trail, home first, the current page last. */
+export const buildBreadcrumbJsonLd = (crumbs: readonly Crumb[]) => ({
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: crumbs.map(({ name, url }, i) => ({
+    "@type": "ListItem",
+    position: i + 1,
+    name,
+    item: url,
+  })),
+});
+
+interface ArticleJsonLdInput {
+  /** Public origin, no trailing slash. */
+  readonly base: string;
+  /** Absolute URL of this article in this language. */
+  readonly url: string;
+  readonly locale: string;
+  /** Publisher (site) name. */
+  readonly name: string;
+  readonly headline: string;
+  readonly description: string;
+  /** Thumbnail, absolute or site-relative. */
+  readonly image: string;
+  readonly publishedAt: Date;
+  readonly modifiedAt: string;
+}
+
+/** A blog post, with the fields the page shows (title, summary, date, image). */
+export const buildArticleJsonLd = ({
+  base,
+  url,
+  locale,
+  name,
+  headline,
+  description,
+  image,
+  publishedAt,
+  modifiedAt,
+}: ArticleJsonLdInput) => ({
+  "@context": "https://schema.org",
+  "@type": "Article",
+  headline,
+  description,
+  inLanguage: locale,
+  image: new URL(image, `${base}/`).toString(),
+  datePublished: publishedAt.toISOString(),
+  dateModified: modifiedAt,
+  mainEntityOfPage: { "@type": "WebPage", "@id": url },
+  publisher: {
+    "@type": "Organization",
+    "@id": `${base}/#organization`,
+    name,
+    logo: { "@type": "ImageObject", url: `${base}/icon.svg` },
+  },
+});
+
+/** Inline `<script type="application/ld+json">` body, safe against `</script>`. */
+export const toJsonLdScript = (data: unknown) =>
+  JSON.stringify(data).replace(/</g, "\\u003c");

@@ -1,5 +1,6 @@
 import { Icons } from "@workspace/ui-web/icons";
 
+import { claimKey, claims } from "~/config/claims";
 import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
 import { TurboLink } from "~/modules/common/turbo-link";
@@ -14,7 +15,8 @@ import { Container, SectionTitle } from "./primitives";
  *   (api widget router, `widget.origin_not_allowed`);
  * - sources: sources can be removed (api knowledge router, delete source);
  * - abuse: public chat requests are rate-limited (api abuse service).
- * No compliance badges or "compliant" wording (LANDING_PAGE_AND_MARKETING.md).
+ * No compliance badges or "compliant" wording (LANDING_PAGE_AND_MARKETING.md);
+ * the note follows the `pdplReviewed` claim (docs/MARKETING_HONESTY.md).
  */
 const ITEMS = [
   { key: "isolation", icon: Icons.Building },
@@ -65,7 +67,7 @@ export const Security = async () => {
         <p className="text-muted-foreground flex max-w-3xl items-start gap-2 text-sm text-pretty">
           <Icons.Info aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>
-            {t("landing.security.note")}{" "}
+            {t(claimKey("landing.security.note", claims.pdplReviewed))}{" "}
             <TurboLink
               href={pathsConfig.marketing.legal("privacy-policy")}
               className="text-foreground font-medium underline underline-offset-4"

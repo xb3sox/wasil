@@ -82,7 +82,7 @@ export const AccountSwitcher = memo<AccountSwitcherProps>(
               isTopbar ? (
                 <Button
                   variant="ghost"
-                  className="data-popup-open:bg-accent max-w-44 min-w-0 shrink gap-2 px-1.5 sm:max-w-56 pointer-coarse:h-11"
+                  className="data-popup-open:bg-accent h-auto min-h-9 max-w-44 min-w-0 shrink gap-2 px-1.5 py-1 sm:max-w-56 pointer-coarse:min-h-11"
                 />
               ) : (
                 <SidebarMenuButton
@@ -131,7 +131,18 @@ export const AccountSwitcher = memo<AccountSwitcherProps>(
               {t("common:shell.switchWorkspace")}:{" "}
             </span>
             <div className="grid min-w-0 flex-1 text-start text-sm leading-tight">
-              <span className="truncate font-medium">{label}</span>
+              {/* Mobile wraps to two lines so the full name shows (#287);
+                  bdi keeps a Latin name's ellipsis on its own end in RTL. */}
+              <span
+                className={cn(
+                  "font-medium",
+                  isTopbar
+                    ? "line-clamp-2 [overflow-wrap:anywhere] whitespace-normal sm:line-clamp-1"
+                    : "truncate",
+                )}
+              >
+                <bdi>{label}</bdi>
+              </span>
               {activeOrganization && !isTopbar && (
                 <span className="text-muted-foreground truncate text-xs">
                   <bdi dir="ltr">{activeOrganization.slug}</bdi>
