@@ -29,6 +29,7 @@ import {
   createEmbeddingMeter,
   INGEST_REFUSED,
 } from "../modules/knowledge/indexer";
+import { drainIngestionJobs } from "./knowledge-worker";
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -130,8 +131,7 @@ describe("knowledge sources API used by the Add sources sheet", () => {
         content: "Returns are accepted within 14 days with the receipt.",
       },
     });
-    expect(text.status).toBe(201);
-    expect(((await text.json()) as { status: string }).status).toBe("ready");
+    expect(text.status).toBe(202);
 
     const qa = await call(cookie, `${sourcesUrl()}/inline`, {
       body: {
@@ -143,10 +143,16 @@ describe("knowledge sources API used by the Add sources sheet", () => {
         ]),
       },
     });
-    expect(qa.status).toBe(201);
+    expect(qa.status).toBe(202);
+
+    // The worker indexes both.
+    expect(await drainIngestionJobs(orgId)).toMatchObject([
+      { status: "ready" },
+      { status: "ready" },
+    ]);
   });
 
-  it("answers 422 with the reason when a Q&A set is malformed, and lists it as failed with that reason", async () => {
+  it("fails a malformed Q&A set once (no retry), and reports the reason on the job and the list", async () => {
     const res = await call(cookie, `${sourcesUrl()}/inline`, {
       body: {
         name: "Broken Q&A",
@@ -155,10 +161,33 @@ describe("knowledge sources API used by the Add sources sheet", () => {
         content: JSON.stringify([{ question: "Only a question" }]),
       },
     });
-    expect(res.status).toBe(422);
-    const failure = z
-      .object({ sourceId: z.string(), errorMessage: z.string() })
+    expect(res.status).toBe(202);
+    const queued = z
+      .object({ sourceId: z.string(), jobId: z.string() })
       .parse(await res.json());
+    expect(await drainIngestionJobs(orgId)).toMatchObject([
+      { status: "failed" },
+    ]);
+
+    // What the sheet polls: the job it queued, with the reason.
+    const polled = z
+      .object({
+        job: z.object({ status: z.string(), error: z.string().nullable() }),
+      })
+      .parse(
+        await (
+          await call(
+            cookie,
+            `${sourcesUrl()}/${queued.sourceId}?jobId=${queued.jobId}`,
+            { method: "GET" },
+          )
+        ).json(),
+      );
+    expect(polled.job.status).toBe("failed");
+    const failure = {
+      sourceId: queued.sourceId,
+      errorMessage: polled.job.error ?? "",
+    };
     expect(failure.errorMessage).toMatch(/question and answer/i);
 
     const listed = listSchema.parse(
