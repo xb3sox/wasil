@@ -33,6 +33,7 @@ import { agentsRouter } from "../agents/router";
 import { appointmentsRouter } from "../appointments/router";
 import { auditRouter } from "../audit/router";
 import { inboxRouter } from "../inbox/router";
+import { sallaRouter } from "../integrations/salla/router";
 import { shopifyRouter } from "../integrations/shopify/router";
 import { leadsRouter } from "../leads/router";
 import { overviewRouter } from "../overview/router";
@@ -175,6 +176,7 @@ export const organizationRouter = new Hono()
   .route("/:id/leads", leadsRouter)
   .route("/:id/appointments", appointmentsRouter)
   .route("/:id/secrets", secretsRouter)
+  .route("/:id/integrations/salla", sallaRouter)
   .route("/:id/integrations/shopify", shopifyRouter)
   .route("/:id/whatsapp", whatsappRouter)
   .route("/:id/agents", agentsRouter);
