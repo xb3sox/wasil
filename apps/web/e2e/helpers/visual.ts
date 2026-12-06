@@ -17,8 +17,13 @@ export const VISUAL_VIEWPORTS = [
   { name: "1440", width: 1440, height: 900 },
 ] as const;
 
-/** Hidden in every capture: the consent banner and the dev-only overlay. */
+/**
+ * Capture-only CSS: hides the consent banner and dev overlays, and renders
+ * `content-visibility: auto` sections, which a full-page capture would
+ * otherwise leave blank with an estimated (run-to-run varying) height.
+ */
 const CAPTURE_STYLE = `
+  * { content-visibility: visible !important; }
   [data-testid="consent-banner-root"],
   nextjs-portal, .tsqd-parent-container {
     display: none !important;
@@ -83,6 +88,15 @@ const settle = async (page: Page) => {
   });
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
+  // Streamed sections (the footer status) can still grow the page.
+  let height = -1;
+  await expect
+    .poll(async () => {
+      const previous = height;
+      height = await page.evaluate(() => document.body.scrollHeight);
+      return height === previous;
+    })
+    .toBe(true);
 };
 
 /** Replaces a run's random id in text and fields so captures match. */
