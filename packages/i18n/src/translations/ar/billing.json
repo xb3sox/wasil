@@ -36,6 +36,7 @@
       "messages": "رصيد الذكاء الاصطناعي هذا الشهر",
       "agents": "الوكلاء",
       "storage": "مساحة التخزين",
+      "creditsRemaining": "رصيد الشحن المتبقي",
       "value": "{{used}} من {{limit}}"
     },
     "renewal": {
