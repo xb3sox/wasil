@@ -9,8 +9,10 @@
  * - widget / hosted / playground: the stored message is the delivery (the
  *   visitor's next messages read returns it);
  * - WhatsApp: queued through the outbox. Outside the 24-hour window the
- *   outbox stores it `failed` (`outside_service_window`) and the staff action
- *   still succeeds: staff are told the customer was not reached;
+ *   approved template the workspace mapped to the action (confirm,
+ *   reschedule, cancel; #212) is sent instead. With none, the outbox stores
+ *   it `failed` (`outside_service_window`) and the staff action still
+ *   succeeds: staff are told the customer was not reached;
  * - any other channel: an email, only when an address is known for the
  *   contact or lead AND email is configured. The stored message is the
  *   outbox entry (`notice-email.ts`): sent right after the commit (no SMTP
@@ -23,15 +25,27 @@
  * stored notice's current delivery state; an email still `pending` gets an
  * immediate attempt if one is due (the outbox claim prevents a double send).
  */
-import { and, desc, eq, sql } from "@workspace/db";
-import { agent, conversation, dbClockUtc, message } from "@workspace/db/schema";
+import { and, asc, desc, eq, sql } from "@workspace/db";
+import {
+  agent,
+  conversation,
+  dbClockUtc,
+  message,
+  organization,
+  whatsappTemplate,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { isEmailConfigured } from "@workspace/email/server";
 import { getTranslation } from "@workspace/i18n/server";
-import { DEFAULT_TIME_ZONE } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
+import { resolveTimeZone } from "@workspace/shared/utils";
 
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
+import {
+  APPOINTMENT_TEMPLATE_VARIABLES,
+  renderTemplateBody,
+} from "../whatsapp/templates";
+import { getWhatsAppThreadState } from "../whatsapp/window";
 import {
   appointmentNoticeKey,
   customerEmail,
@@ -41,6 +55,7 @@ import {
 export { appointmentNoticeKey };
 
 import type { AuditTx } from "../audit/service";
+import type { WhatsAppTemplatePayload } from "../whatsapp/outbox";
 import type {
   AppointmentAction,
   AppointmentNoticeChannel,
@@ -54,17 +69,17 @@ const STORED_READ_CHANNELS = new Set(["widget", "hosted", "playground"]);
 
 const SERVICE_MAX_LENGTH = 80;
 
-/** A valid IANA zone id, else the platform default. */
-export function resolveNoticeTimeZone(zone: string | null | undefined): string {
-  const candidate = zone?.trim();
-  if (!candidate) return DEFAULT_TIME_ZONE;
-  try {
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: candidate,
-    }).resolvedOptions().timeZone;
-  } catch {
-    return DEFAULT_TIME_ZONE;
-  }
+/**
+ * The appointment's zone when it is a valid IANA id, else the workspace zone
+ * (issue #213), else the platform default. The workspace zone is a required
+ * argument so a new notice path cannot silently skip it; pass `null` only
+ * when no workspace zone is known.
+ */
+export function resolveNoticeTimeZone(
+  zone: string | null | undefined,
+  workspaceTimeZone: string | null | undefined,
+): string {
+  return resolveTimeZone(zone, workspaceTimeZone);
 }
 
 /**
@@ -131,6 +146,95 @@ export async function appointmentNoticeText(input: {
       : t(base, { time, zone }),
     language,
   };
+}
+
+/**
+ * The approved template mapped to this action on the thread's number, filled
+ * in, when the 24h window is closed (#212). Prefers the notice's language,
+ * else any mapped language. Null (the plain text, refused by the outbox) when
+ * the window is open, the contact opted out, nothing is mapped, or a value
+ * the template uses is missing (no time on a cancel, no service).
+ */
+export async function appointmentNoticeTemplate(
+  tx: AuditTx,
+  input: {
+    workspaceId: string;
+    conversationId: string;
+    action: NoticeAction;
+    language: string;
+    at: Date | null;
+    timeZone: string;
+    service: string | null;
+  },
+): Promise<{
+  content: string;
+  language: string;
+  payload: WhatsAppTemplatePayload;
+} | null> {
+  // Confirm, reschedule and cancel only: a rejection keeps the plain text.
+  const action = input.action === "reject" ? null : input.action;
+  if (!action) return null;
+  const thread = await getWhatsAppThreadState(
+    tx,
+    input.workspaceId,
+    input.conversationId,
+  );
+  if (!thread || thread.windowOpen || thread.optedOut) return null;
+  const templates = await tx
+    .select()
+    .from(whatsappTemplate)
+    .where(
+      and(
+        eq(whatsappTemplate.workspaceId, input.workspaceId),
+        eq(whatsappTemplate.connectionId, thread.connectionId),
+        eq(whatsappTemplate.appointmentNotice, action),
+        eq(whatsappTemplate.status, "approved"),
+      ),
+    )
+    .orderBy(asc(whatsappTemplate.languageCode));
+  const template =
+    templates.find(
+      (row) =>
+        row.languageCode === input.language ||
+        row.languageCode.startsWith(`${input.language}_`),
+    ) ?? templates[0];
+  if (!template) return null;
+  if (template.variableCount > APPOINTMENT_TEMPLATE_VARIABLES.length) {
+    return null;
+  }
+
+  const language = template.languageCode.split("_")[0] || input.language;
+  const when = input.at
+    ? formatNoticeTime(input.at, language, input.timeZone)
+    : null;
+  const values: Record<
+    (typeof APPOINTMENT_TEMPLATE_VARIABLES)[number],
+    string
+  > = {
+    time: oneLine(when?.time),
+    zone: oneLine(when?.zone),
+    service: oneLine(input.service?.slice(0, SERVICE_MAX_LENGTH)),
+  };
+  const parameters = APPOINTMENT_TEMPLATE_VARIABLES.slice(
+    0,
+    template.variableCount,
+  ).map((name) => values[name]);
+  if (parameters.some((value) => !value)) return null;
+  return {
+    content: renderTemplateBody(template.bodyText, parameters),
+    language,
+    payload: {
+      templateId: template.id,
+      name: template.name,
+      languageCode: template.languageCode,
+      parameters,
+    },
+  };
+}
+
+/** A template parameter: no line breaks or tabs (Meta refuses them). */
+function oneLine(value: string | null | undefined): string {
+  return value?.replace(/\s+/g, " ").trim() ?? "";
 }
 
 interface StoredNotice {
@@ -258,8 +362,10 @@ export async function notifyCustomerOfAppointment(
       language: sql<string | null>`${agent.branding} ->> 'language'`.as(
         "agent_language",
       ),
+      workspaceTimeZone: organization.timeZone,
     })
     .from(conversation)
+    .innerJoin(organization, eq(organization.id, conversation.workspaceId))
     .innerJoin(
       agent,
       and(
@@ -295,9 +401,25 @@ export async function notifyCustomerOfAppointment(
     action: input.action,
     locale: agentLanguage(conv.language) ?? input.requestLocale,
     at: input.at,
-    timeZone: resolveNoticeTimeZone(appt.timezone),
+    timeZone: resolveNoticeTimeZone(appt.timezone, conv.workspaceTimeZone),
     service: appt.service,
   });
+
+  const template =
+    channel === "whatsapp"
+      ? await appointmentNoticeTemplate(tx, {
+          workspaceId: input.workspaceId,
+          conversationId: appt.conversationId,
+          action: input.action,
+          language,
+          at: input.at,
+          timeZone: resolveNoticeTimeZone(
+            appt.timezone,
+            conv.workspaceTimeZone,
+          ),
+          service: appt.service,
+        })
+      : null;
 
   const delivery = channel ?? "email";
   const notice: StoredNotice = {
@@ -305,7 +427,7 @@ export async function notifyCustomerOfAppointment(
     key,
     status: input.status,
     channel: delivery,
-    language,
+    language: template?.language ?? language,
     outcome: { deliveredTo: delivery, notReached: null },
   };
   const [saved] = await tx
@@ -314,11 +436,15 @@ export async function notifyCustomerOfAppointment(
       conversationId: appt.conversationId,
       senderType: "human",
       senderRef: input.staffUserId,
-      content: text,
+      content: template?.content ?? text,
       deliveryStatus: delivery === "widget" ? "sent" : "pending",
       // An email notice is an outbox entry, due at once.
       ...(delivery === "email" ? { nextAttemptAt: dbClockUtc() } : {}),
-      metadata: { appointmentNotice: notice },
+      metadata: {
+        appointmentNotice: notice,
+        // A template send outside the 24h window (#212).
+        ...(template ? { whatsappTemplate: template.payload } : {}),
+      },
       createdAt: sql`clock_timestamp()`,
     })
     .returning({ id: message.id });

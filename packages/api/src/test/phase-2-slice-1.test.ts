@@ -26,6 +26,7 @@ import {
 } from "../modules/escalation/webhook";
 import { createUnpdfDocumentParser } from "../modules/knowledge/parser";
 import { retrieveWorkspaceChunks } from "../modules/retrieval/retrieval-service";
+import { drainIngestionJobs } from "./knowledge-worker";
 
 // Built-in handoff is the default when Chatwoot is not configured (as in
 // tests). Select the Chatwoot provider explicitly so this suite keeps covering
@@ -182,7 +183,7 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
         }),
       },
     );
-    expect(mdRes.status).toBe(201);
+    expect(mdRes.status).toBe(202);
 
     const qaRes = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/sources/inline`,
@@ -206,7 +207,7 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
         }),
       },
     );
-    expect(qaRes.status).toBe(201);
+    expect(qaRes.status).toBe(202);
 
     const csvRes = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/sources/inline`,
@@ -225,15 +226,17 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
         }),
       },
     );
-    expect(csvRes.status).toBe(201);
+    expect(csvRes.status).toBe(202);
     const csvOutcome = z
-      .object({
-        sourceId: z.string(),
-        status: z.literal("ready"),
-        totalChunks: z.number(),
-      })
+      .object({ sourceId: z.string(), status: z.literal("queued") })
       .parse(await csvRes.json());
     csvSourceId = csvOutcome.sourceId;
+    // The worker indexes the three queued sources.
+    expect(await drainIngestionJobs(orgId)).toMatchObject([
+      { status: "ready" },
+      { status: "ready" },
+      { status: "ready" },
+    ]);
 
     // Failed re-index on a ready source must preserve live index and chunks
     const badUpdateRes = await appRouter.request(
@@ -254,7 +257,10 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
         }),
       },
     );
-    expect(badUpdateRes.status).toBe(422);
+    expect(badUpdateRes.status).toBe(202);
+    expect(await drainIngestionJobs(orgId)).toMatchObject([
+      { sourceId: csvSourceId, status: "failed" },
+    ]);
 
     const [afterFailedUpdate] = await db
       .select({ status: dataSource.status })
@@ -299,7 +305,10 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
         }),
       },
     );
-    expect(reindexRes.status).toBe(200);
+    expect(reindexRes.status).toBe(202);
+    expect(await drainIngestionJobs(orgId)).toMatchObject([
+      { sourceId: csvSourceId, status: "ready" },
+    ]);
 
     const dbChunks = await db
       .select()

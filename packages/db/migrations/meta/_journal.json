@@ -316,6 +316,55 @@
       "when": 1796048159567,
       "tag": "0044_agent_pre_chat_form",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796429325600,
+      "tag": "0045_workspace_time_zone",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796562710524,
+      "tag": "0046_whatsapp_template_appointment_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796563468365,
+      "tag": "0047_payment_attempt_renewal",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796568741343,
+      "tag": "0048_ingestion_job_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796569837496,
+      "tag": "0049_agent_version_reply_style",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796570897671,
+      "tag": "0050_agent_widget_embed",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796571697469,
+      "tag": "0051_org_require_two_factor",
+      "breakpoints": true
     }
   ]
 }

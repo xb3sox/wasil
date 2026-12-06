@@ -1,4 +1,4 @@
-import { and, eq, max } from "@workspace/db";
+import { aliasedTable, and, eq, gt, inArray, lte, max } from "@workspace/db";
 import {
   customer,
   order,
@@ -123,6 +123,8 @@ const getOrCreateCustomer = async (tx: Tx, referenceId: string) => {
   return row;
 };
 
+const laterPeriod = aliasedTable(subscription, "later_period");
+
 /** Grants the purchased period. Runs once, inside the attempt's row lock. */
 const activate = async (
   tx: Tx,
@@ -146,7 +148,52 @@ const activate = async (
     return { orderId: row?.id ?? null, subscriptionId: null };
   }
 
-  // One subscription-like row per paid period; the renewal slice extends it.
+  // One subscription-like row per paid period. A renewal paid before the
+  // period it renews ends starts where that one ends; paid later (the
+  // period lapsed or was ended by a refund), it starts now.
+  let startsAt = paidAt;
+  if (attempt.renewsSubscriptionId) {
+    const [renewed] = await tx
+      .select({
+        status: subscription.status,
+        periodEndsAt: subscription.periodEndsAt,
+      })
+      .from(subscription)
+      .where(eq(subscription.id, attempt.renewsSubscriptionId));
+    if (renewed) {
+      // A later period (an upgrade or a new purchase) already replaced the
+      // renewed one: granting would stack an overlapping, double-paid period.
+      const [newer] = await tx
+        .select({ id: laterPeriod.id })
+        .from(laterPeriod)
+        .where(
+          and(
+            eq(laterPeriod.customerId, customerId),
+            eq(laterPeriod.store, BillingProvider.MOYASAR),
+            inArray(laterPeriod.status, ["active", "trialing", "past_due"]),
+            gt(laterPeriod.periodEndsAt, renewed.periodEndsAt),
+          ),
+        )
+        .limit(1);
+      if (newer) {
+        logger.error(
+          `[moyasar] renewal ${attempt.id} paid by ${paymentId} after period ${newer.id} replaced it; no period granted, refund it in the Moyasar dashboard`,
+        );
+        return { orderId: null, subscriptionId: null };
+      }
+    }
+    if (renewed?.status === "active" && renewed.periodEndsAt > paidAt) {
+      startsAt = renewed.periodEndsAt;
+    }
+    if (renewed?.status === "past_due") {
+      // Paid up: the lapsed period is just ended, not owed any more.
+      await tx
+        .update(subscription)
+        .set({ status: "active" })
+        .where(eq(subscription.id, attempt.renewsSubscriptionId));
+    }
+  }
+
   const [row] = await tx
     .insert(subscription)
     .values({
@@ -155,11 +202,34 @@ const activate = async (
       variantId: attempt.variantId,
       status: "active",
       store: BillingProvider.MOYASAR,
-      periodStartsAt: paidAt,
-      periodEndsAt: addInterval(paidAt, attempt.interval),
+      periodStartsAt: startsAt,
+      periodEndsAt: addInterval(startsAt, attempt.interval),
     })
     .returning({ id: subscription.id });
   return { orderId: null, subscriptionId: row?.id ?? null };
+};
+
+/**
+ * A renewal payment failed after the period it renews ended: that period is
+ * `past_due`. Inside the period nothing changes yet (the invoice can still
+ * be paid); the renewal pass marks it once the period ends.
+ */
+const markRenewedPastDue = async (
+  tx: Tx,
+  attempt: SelectPaymentAttempt,
+  at: Date,
+) => {
+  if (!attempt.renewsSubscriptionId) return;
+  await tx
+    .update(subscription)
+    .set({ status: "past_due" })
+    .where(
+      and(
+        eq(subscription.id, attempt.renewsSubscriptionId),
+        eq(subscription.status, "active"),
+        lte(subscription.periodEndsAt, at),
+      ),
+    );
 };
 
 /**
@@ -353,6 +423,7 @@ const applyTransition = async (
       ? await activate(tx, attempt, paymentId, now)
       : {};
   if (decision.effect === "end") await endPeriod(tx, attempt, now);
+  if (decision.next === "failed") await markRenewedPastDue(tx, attempt, now);
 
   await tx
     .update(paymentAttempt)

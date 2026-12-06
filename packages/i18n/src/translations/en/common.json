@@ -295,6 +295,7 @@
     "resourceDoesNotExist": "The resource you are looking for does not exist.",
     "unauthorized": "You need to be logged in to access this feature!",
     "forbidden": "You don't have permission to access this feature!",
+    "twoFactorRequired": "This workspace requires two-factor authentication for owners and admins. Enable it at /dashboard/settings/security, then try again.",
     "assistantNotConfigured": "The assistant is not configured yet: no AI model is connected.",
     "file": {
       "image": "Please select an image file.",
@@ -307,6 +308,13 @@
     "lead": "Thanks, we have your details and the team will contact you.",
     "appointment": "Your appointment request is received. The team will confirm the time with you.",
     "generic": "Thanks for your message."
+  },
+  "orderStatus": {
+    "askPhone": "To check your order, please send the order number and the mobile number used on the order in one message.",
+    "notFound": "We couldn't find that order with this mobile number. Please check both and try again.",
+    "found": "Order {{order}}: {{status}}.",
+    "foundWithTotal": "Order {{order}}: {{status}}. Total {{total}} {{currency}}.",
+    "unknownStatus": "status not available yet"
   },
   "chatTurn": {
     "timedOut": "The assistant took too long to reply. Please send your message again."

@@ -22,6 +22,7 @@ import { InvoicesList } from "~/modules/billing/invoices/invoices-list";
 import { BillingEmpty } from "~/modules/billing/settings/billing-empty";
 import { OrdersList } from "~/modules/billing/settings/orders/list/orders-list";
 import { BillingInfo } from "~/modules/billing/settings/portal/billing-info";
+import { RenewalNotice } from "~/modules/billing/settings/renewal-notice";
 import { SubscriptionsList } from "~/modules/billing/settings/subscriptions/list/subscriptions-list";
 import { UsageMeters } from "~/modules/billing/settings/usage-meters";
 import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-heading";
@@ -96,6 +97,11 @@ export default async function BillingPage({
         },
       })
     : null;
+  // Owners and admins pay the renewal invoice; members only read billing.
+  const renewalNotice =
+    canManage && entitlements?.renewal ? (
+      <RenewalNotice renewal={entitlements.renewal} />
+    ) : null;
   const invoicesList = invoices ? (
     <InvoicesList invoices={invoices} organizationSlug={organization} />
   ) : null;
@@ -124,6 +130,7 @@ export default async function BillingPage({
         title={t("billing.title")}
         description={t("billing.description")}
       />
+      {renewalNotice}
       <SubscriptionsList
         referenceId={activeOrganization.id}
         referenceType={BillingReference.ORGANIZATION}

@@ -836,7 +836,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                   )}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
-              <MessageScrollerButton />
+              <MessageScrollerButton label={t("agents.scrollToLatest")} />
             </MessageScroller>
           </MessageScrollerProvider>
 
