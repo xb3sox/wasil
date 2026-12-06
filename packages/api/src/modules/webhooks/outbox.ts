@@ -37,9 +37,9 @@ export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
 export const MAX_WEBHOOK_ATTEMPTS = 8;
 export const WEBHOOK_RETRY_BASE_DELAY_MS = 30_000;
 export const WEBHOOK_RETRY_MAX_DELAY_MS = 6 * 60 * 60 * 1000;
-/** A claimed row is not claimed again for this long (crash safety). */
-const CLAIM_LEASE_MS = 60_000;
 const DELIVERY_TIMEOUT_MS = 10_000;
+/** Per-row slack on top of the HTTP timeout (decrypt, DNS, DB writes). */
+const DELIVERY_LEASE_MARGIN_MS = 5_000;
 const DELIVERY_MAX_RESPONSE_BYTES = 64 * 1024;
 const DEFAULT_BATCH_SIZE = 10;
 const MAX_ERROR_LENGTH = 300;
@@ -49,6 +49,16 @@ export const WEBHOOK_EVENT_ID_HEADER = "X-Wasil-Event-Id";
 export const WEBHOOK_EVENT_TYPE_HEADER = "X-Wasil-Event-Type";
 
 type Executor = Pick<typeof db, "select" | "insert">;
+type UpdateExecutor = Pick<typeof db, "update">;
+
+/**
+ * A claimed batch is not claimed again for this long (crash safety). It
+ * covers the worst case of delivering every row of the batch one after
+ * another, so a slow batch is never picked up twice while it still runs.
+ */
+function claimLeaseMs(batchSize: number): number {
+  return batchSize * (DELIVERY_TIMEOUT_MS + DELIVERY_LEASE_MARGIN_MS);
+}
 
 export interface WebhookDeliveryDeps {
   /** Injected transport (tests); defaults to the SSRF-safe client. */
@@ -227,13 +237,36 @@ export async function enqueueWebhookEvent(
   return { eventId, enqueued: endpoints.length };
 }
 
+/**
+ * Re-queues the parked deliveries of an endpoint that was just enabled
+ * again, so they go out on the next pass instead of after the long wait a
+ * disabled endpoint gets. Rows leased by a running worker are left alone.
+ */
+export async function resumeWebhookDeliveries(
+  executor: UpdateExecutor,
+  endpointId: string,
+  now: Date = new Date(),
+): Promise<void> {
+  await executor
+    .update(outboxEvent)
+    .set({ nextAttemptAt: now, lockedUntil: null })
+    .where(
+      and(
+        eq(outboxEvent.endpointId, endpointId),
+        eq(outboxEvent.status, "pending"),
+        or(isNull(outboxEvent.lockedUntil), lt(outboxEvent.lockedUntil, now)),
+      ),
+    );
+}
+
 /** Claims due deliveries with SKIP LOCKED and a lease, so workers can share. */
 async function claimDueEvents(
   now: Date,
   limit: number,
   workspaceId?: string,
-): Promise<SelectOutboxEvent[]> {
-  return db.transaction(async (tx) => {
+): Promise<{ rows: SelectOutboxEvent[]; lockedUntil: Date }> {
+  const lockedUntil = new Date(now.getTime() + claimLeaseMs(limit));
+  const rows = await db.transaction(async (tx) => {
     const due = await tx
       .select({ id: outboxEvent.id })
       .from(outboxEvent)
@@ -251,7 +284,7 @@ async function claimDueEvents(
     if (due.length === 0) return [];
     return tx
       .update(outboxEvent)
-      .set({ lockedUntil: new Date(now.getTime() + CLAIM_LEASE_MS) })
+      .set({ lockedUntil })
       .where(
         inArray(
           outboxEvent.id,
@@ -260,6 +293,7 @@ async function claimDueEvents(
       )
       .returning();
   });
+  return { rows, lockedUntil };
 }
 
 type AttemptOutcome =
@@ -324,18 +358,23 @@ async function attemptDelivery(
 /**
  * One worker pass: delivers due events, schedules retries with exponential
  * backoff and dead-letters events that used every attempt. Deliveries to a
- * disabled endpoint wait (no attempt is spent) until it is enabled again.
+ * disabled endpoint are parked (no attempt is spent); enabling it again
+ * re-queues them at once (`resumeWebhookDeliveries`).
  */
 export async function dispatchDueWebhookEvents(
   options: { workspaceId?: string; limit?: number } = {},
   deps: WebhookDeliveryDeps = {},
 ): Promise<WebhookDispatchResult> {
   const now = deps.now?.() ?? new Date();
-  const claimed = await claimDueEvents(
+  const { rows: claimed, lockedUntil } = await claimDueEvents(
     now,
     options.limit ?? DEFAULT_BATCH_SIZE,
     options.workspaceId,
   );
+  // Final writes only land while this pass still holds the row's lease, so a
+  // worker whose lease was taken over cannot overwrite the newer state.
+  const heldByThisPass = (id: string) =>
+    and(eq(outboxEvent.id, id), eq(outboxEvent.lockedUntil, lockedUntil));
   const result: WebhookDispatchResult = {
     claimed: claimed.length,
     delivered: 0,
@@ -363,7 +402,7 @@ export async function dispatchDueWebhookEvents(
           lockedUntil: null,
           nextAttemptAt: new Date(now.getTime() + WEBHOOK_RETRY_MAX_DELAY_MS),
         })
-        .where(eq(outboxEvent.id, row.id));
+        .where(heldByThisPass(row.id));
       continue;
     }
 
@@ -382,7 +421,7 @@ export async function dispatchDueWebhookEvents(
           lastError: null,
           deliveredAt: now,
         })
-        .where(eq(outboxEvent.id, row.id));
+        .where(heldByThisPass(row.id));
       continue;
     }
 
@@ -406,7 +445,7 @@ export async function dispatchDueWebhookEvents(
               ),
             }),
       })
-      .where(eq(outboxEvent.id, row.id));
+      .where(heldByThisPass(row.id));
   }
 
   return result;

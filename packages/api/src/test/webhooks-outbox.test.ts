@@ -408,6 +408,76 @@ describe("outbound webhooks (issue #75)", () => {
     await call(owner, "DELETE", `${base(orgA)}/${endpoint.id}`);
   });
 
+  it("keeps a slow batch leased and ignores writes from a lost lease", async () => {
+    const { endpoint } = await createEndpoint();
+    await enqueueWebhookEvent(db, {
+      workspaceId: orgA,
+      type: "message.created",
+      data: {},
+    });
+    const now = new Date(Date.now() + 1000);
+    let rival: Awaited<ReturnType<typeof dispatchDueWebhookEvents>> | null =
+      null;
+    const { deps } = receiver([200]);
+    const fast = deps(now);
+    const slow: WebhookDeliveryDeps = {
+      now: fast.now,
+      http: { ...fast.http, requestImpl: slowRequest },
+    };
+    async function slowRequest(
+      input: SafeHttpRequestDispatchInput,
+    ): Promise<SafeHttpRawResponse> {
+      // A second pass 90s later (past the old 60s lease) must not reclaim it.
+      rival = await dispatchDueWebhookEvents(
+        { workspaceId: orgA },
+        deps(new Date(now.getTime() + 90_000)),
+      );
+      // Simulate the lease being taken over before this pass writes back.
+      await db
+        .update(outboxEvent)
+        .set({ lockedUntil: new Date(now.getTime() + 999_000) })
+        .where(eq(outboxEvent.endpointId, endpoint.id));
+      const send = fast.http?.requestImpl;
+      if (!send) throw new Error("missing transport");
+      return send(input);
+    }
+    await dispatchDueWebhookEvents({ workspaceId: orgA }, slow);
+    expect(rival).toMatchObject({ claimed: 0 });
+    const [row] = await db
+      .select()
+      .from(outboxEvent)
+      .where(eq(outboxEvent.endpointId, endpoint.id));
+    expect(row).toMatchObject({ status: "pending", attempts: 0 });
+    await call(owner, "DELETE", `${base(orgA)}/${endpoint.id}`);
+  });
+
+  it("re-queues parked deliveries when an endpoint is enabled again", async () => {
+    const { endpoint } = await createEndpoint();
+    const path = `${base(orgA)}/${endpoint.id}`;
+    expect(await statusOf(call(owner, "PATCH", path, { enabled: false }))).toBe(
+      200,
+    );
+    await json(call(owner, "POST", `${path}/test`), 202);
+    const { sent, deps } = receiver([200]);
+    const parked = await dispatchDueWebhookEvents(
+      { workspaceId: orgA },
+      deps(new Date(Date.now() + 1000)),
+    );
+    expect(parked).toMatchObject({ claimed: 1, delivered: 0 });
+    expect(sent).toHaveLength(0);
+
+    expect(await statusOf(call(owner, "PATCH", path, { enabled: true }))).toBe(
+      200,
+    );
+    const resumed = await dispatchDueWebhookEvents(
+      { workspaceId: orgA },
+      deps(new Date(Date.now() + 1000)),
+    );
+    expect(resumed.delivered).toBe(1);
+    expect(sent).toHaveLength(1);
+    await call(owner, "DELETE", path);
+  });
+
   it("only enqueues for enabled endpoints subscribed to the event", async () => {
     const subscribed = await createEndpoint(["message.created"]);
     const other = await createEndpoint(["webhook.test"]);

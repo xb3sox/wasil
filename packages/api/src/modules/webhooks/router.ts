@@ -18,6 +18,7 @@ import {
   encryptWebhookSecret,
   enqueueWebhookEvent,
   generateWebhookSecret,
+  resumeWebhookDeliveries,
   WEBHOOK_EVENT_TYPES,
 } from "./outbox";
 
@@ -167,11 +168,19 @@ export const webhooksRouter = new Hono()
         workspaceId,
         c.req.param("endpointId") ?? "",
       );
-      const [row] = await db
-        .update(webhookEndpoint)
-        .set({ enabled: c.req.valid("json").enabled })
-        .where(eq(webhookEndpoint.id, found.id))
-        .returning();
+      const { enabled } = c.req.valid("json");
+      const row = await db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(webhookEndpoint)
+          .set({ enabled })
+          .where(eq(webhookEndpoint.id, found.id))
+          .returning();
+        // Parked deliveries (and tests queued while disabled) go out now.
+        if (enabled && !found.enabled) {
+          await resumeWebhookDeliveries(tx, found.id);
+        }
+        return updated;
+      });
       return c.json({ endpoint: serializeEndpoint(row ?? found) });
     },
   )
