@@ -10,6 +10,15 @@ import { OrganizationInvitation } from "./auth/organization-invitation";
 import { ResetPassword } from "./auth/reset-password";
 import { SignInOtp } from "./auth/sign-in-otp";
 import { ContactForm } from "./contact-form";
+import { ExportReady } from "./lifecycle/export-ready";
+import { HandoffWaiting } from "./lifecycle/handoff-waiting";
+import { PaymentFailed } from "./lifecycle/payment-failed";
+import { PaymentReceipt } from "./lifecycle/payment-receipt";
+import { QuotaReached } from "./lifecycle/quota-reached";
+import { QuotaWarning } from "./lifecycle/quota-warning";
+import { SecurityAlert } from "./lifecycle/security-alert";
+import { TrialEnding } from "./lifecycle/trial-ending";
+import { Welcome } from "./lifecycle/welcome";
 
 import type { CommonEmailProps, EmailVariables } from "../types";
 
@@ -32,6 +41,15 @@ export const templates: {
   [EmailTemplate.ORGANIZATION_INVITATION]: OrganizationInvitation,
   [EmailTemplate.CONTACT_FORM]: ContactForm,
   [EmailTemplate.APPOINTMENT_NOTICE]: AppointmentNotice,
+  [EmailTemplate.WELCOME]: Welcome,
+  [EmailTemplate.TRIAL_ENDING]: TrialEnding,
+  [EmailTemplate.QUOTA_WARNING]: QuotaWarning,
+  [EmailTemplate.QUOTA_REACHED]: QuotaReached,
+  [EmailTemplate.HANDOFF_WAITING]: HandoffWaiting,
+  [EmailTemplate.PAYMENT_FAILED]: PaymentFailed,
+  [EmailTemplate.PAYMENT_RECEIPT]: PaymentReceipt,
+  [EmailTemplate.EXPORT_READY]: ExportReady,
+  [EmailTemplate.SECURITY_ALERT]: SecurityAlert,
 } as const;
 
 export const getTemplate = async <T extends EmailTemplate>({

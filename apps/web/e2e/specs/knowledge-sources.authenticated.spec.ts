@@ -71,8 +71,9 @@ test("agent knowledge: open the sheet from the overview, reject unsupported file
     );
     expect(allocated.status()).toBe(201);
 
-    // The overview card's button deep-links to the sheet.
-    await page.goto(localized(organization.agents.detail(agentId)));
+    // The overview card's button deep-links to the sheet. The overview lives
+    // on the Behaviour tab; Test is the agent home.
+    await page.goto(localized(organization.agents.behaviour(agentId)));
     await page.getByRole("button", { name: "Add sources" }).click();
     await expect(page).toHaveURL(/\/knowledge\?add=website$/);
     const sheet = page.getByRole("dialog", { name: "Add sources" });

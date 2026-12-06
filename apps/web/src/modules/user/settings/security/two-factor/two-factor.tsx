@@ -100,24 +100,27 @@ const TwoFactorSwitch = ({
     return enabled ? "disable" : "enable";
   }, [enabled]);
 
+  // The switch opens the password dialog itself: as the dialog's trigger it
+  // would get aria-expanded, which role="switch" does not allow (axe).
   return (
-    <RequirePassword
-      nativeButton={false}
-      onConfirm={onSubmit}
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t(`account.twoFactor.${key}.title`)}
-      description={t(`account.twoFactor.${key}.description`)}
-      cta={t(key)}
-      render={
-        <Switch
-          checked={enabled}
-          className={cn({
-            "bg-input": !enabled,
-            "bg-primary": enabled,
-          })}
-        />
-      }
-    />
+    <>
+      <Switch
+        aria-label={t("account.twoFactor.title")}
+        checked={enabled}
+        onCheckedChange={() => onOpenChange?.(true)}
+        className={cn({
+          "bg-input": !enabled,
+          "bg-primary": enabled,
+        })}
+      />
+      <RequirePassword
+        onConfirm={onSubmit}
+        open={open}
+        onOpenChange={onOpenChange}
+        title={t(`account.twoFactor.${key}.title`)}
+        description={t(`account.twoFactor.${key}.description`)}
+        cta={t(key)}
+      />
+    </>
   );
 };
