@@ -307,7 +307,8 @@
   "directiveAck": {
     "lead": "Thanks, we have your details and the team will contact you.",
     "appointment": "Your appointment request is received. The team will confirm the time with you.",
-    "generic": "Thanks for your message."
+    "generic": "Thanks for your message.",
+    "unconfirmedTime": "Nothing is booked yet: the team confirms every appointment time with you. Tell us the service and the time you would like, and we will pass on your request."
   },
   "orderStatus": {
     "askPhone": "To check your order, please send the order number and the mobile number used on the order in one message.",
@@ -394,6 +395,13 @@
       "heading": "Your payment didn't go through",
       "body": "We couldn't charge {{amount}} for your {{plan}} plan. Update your payment method to keep your plan active.",
       "cta": "Update payment"
+    },
+    "priceChange": {
+      "subject": "Your Wasil plan price changes at renewal",
+      "preview": "Your next period renews at the new price.",
+      "heading": "Your plan price is changing",
+      "body": "Your plan renews on {{date}} at {{amount}} instead of {{previousAmount}}. The new price applies only if you pay the renewal invoice; your current period is not affected.",
+      "cta": "Review renewal"
     },
     "paymentReceipt": {
       "subject": "Your Wasil receipt",

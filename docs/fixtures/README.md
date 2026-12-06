@@ -1,10 +1,56 @@
 # Retrieval evaluation fixtures
 
-| File                         | What it is                                                                                         |
-| ---------------------------- | -------------------------------------------------------------------------------------------------- |
-| `golden-set-v0.json`         | 50 English questions (35 answerable, 15 out of domain) over `evaluations/golden-handbook.ts`.      |
-| `golden-set-ar-v1.json`      | 73 Arabic-first, bilingual questions over 24 chunks, each labelled with a category and the answer. |
-| `ragas-benchmark-trend.json` | Trend file written by the Ragas workflow.                                                          |
+| File                             | What it is                                                                                          |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `golden-set-v0.json`             | 50 English questions (35 answerable, 15 out of domain) over `evaluations/golden-handbook.ts`.       |
+| `golden-set-ar-v1.json`          | 73 Arabic-first, bilingual questions over 24 chunks, each labelled with a category and the answer.  |
+| `ragas-benchmark-trend.json`     | Trend file written by the Ragas workflow.                                                           |
+| `golden-set-ar-dialects-v1.json` | 110 Saudi dialect questions (Najdi, Hijazi, Gulf, MSA, Arabizi) over the `golden-set-ar-v1` chunks. |
+
+## golden-set-ar-dialects-v1: Saudi dialect benchmark (#42)
+
+22 questions per dialect (Najdi, Hijazi, Gulf, MSA, Arabizi): 6 each for
+clinics (`clinic-*`), retail (`store-*`) and services (`rest-*`), plus 4 that
+nothing answers. The knowledge base is the 24 chunks of `golden-set-ar-v1.json`.
+Scorers live in `packages/api/src/modules/evaluations/golden-arabic.ts`:
+
+| Score          | Over             | Passes when                                                                                                                                                                            |
+| -------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Grounding      | answerable cases | Not refused and the answer cites an expected chunk (no phantom citation). Answers without citations (other products): at least 40% of the answer's words appear in the expected chunk. |
+| Refusal        | all cases        | Answerable: not refused. Unanswerable: refused.                                                                                                                                        |
+| Language match | all cases        | Reply is Arabic script; for Arabizi questions Arabic script or Arabizi. An English reply never matches.                                                                                |
+
+Run it against Wasil (needs Postgres with pgvector 0.8+, i.e. `pnpm services:start`
+and migrations; without `OPENAI_API_KEY` it uses the deterministic offline
+model, so the scores only smoke-test the pipeline):
+
+```bash
+pnpm with-env pnpm --filter @workspace/api eval:ar
+```
+
+It prints the score table (per dialect, per domain, overall, then failed
+cases) and writes `reports/arabic-dialect-report.md`. CI runs it nightly in
+`.github/workflows/ragas-benchmark.yml` (report only, no gate) and attaches the
+report to the job summary and the `ragas-benchmark-report` artifact.
+
+### Same set against Chatbase (manual)
+
+Chatbase is not called from code or CI; a person collects its answers.
+
+1. Create a Chatbase bot and add the 24 chunks of `golden-set-ar-v1.json` as
+   text sources (one source per chunk, `heading` as the title, `content` as
+   the text). Keep the default model and instructions, and note them.
+2. Write an empty answers file:
+   `pnpm --filter @workspace/api eval:ar -- --answers-template reports/chatbase-answers.json --system chatbase`
+3. For each entry, ask `question` in a fresh Chatbase chat (no history) and
+   paste the reply verbatim into `answer`. Do not edit or translate replies.
+4. Optional reviewer overrides per entry: `"refused": true|false` when refusal
+   detection misreads the reply, `"grounded": true|false` when the reply is
+   right but paraphrased (or wrong but shares words with the chunk).
+5. Score it: `pnpm --filter @workspace/api eval:ar -- --answers reports/chatbase-answers.json --report-out reports/chatbase-dialect-report.md`
+   (no database needed). Every case needs an answer; the CLI lists missing ids.
+6. Compare with the Wasil table from the same day. Record the date, Chatbase
+   model and any overrides next to published numbers.
 
 ## golden-set-ar-v1: how it was built
 

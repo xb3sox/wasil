@@ -14,6 +14,7 @@ import { ExportReady } from "./lifecycle/export-ready";
 import { HandoffWaiting } from "./lifecycle/handoff-waiting";
 import { PaymentFailed } from "./lifecycle/payment-failed";
 import { PaymentReceipt } from "./lifecycle/payment-receipt";
+import { PriceChange } from "./lifecycle/price-change";
 import { QuotaReached } from "./lifecycle/quota-reached";
 import { QuotaWarning } from "./lifecycle/quota-warning";
 import { SecurityAlert } from "./lifecycle/security-alert";
@@ -48,6 +49,7 @@ export const templates: {
   [EmailTemplate.HANDOFF_WAITING]: HandoffWaiting,
   [EmailTemplate.PAYMENT_FAILED]: PaymentFailed,
   [EmailTemplate.PAYMENT_RECEIPT]: PaymentReceipt,
+  [EmailTemplate.PRICE_CHANGE]: PriceChange,
   [EmailTemplate.EXPORT_READY]: ExportReady,
   [EmailTemplate.SECURITY_ALERT]: SecurityAlert,
 } as const;

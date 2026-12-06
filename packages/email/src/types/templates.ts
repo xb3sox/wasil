@@ -44,6 +44,7 @@ const LifecycleEmailTemplate = {
   HANDOFF_WAITING: "handoff-waiting",
   PAYMENT_FAILED: "payment-failed",
   PAYMENT_RECEIPT: "payment-receipt",
+  PRICE_CHANGE: "price-change",
   EXPORT_READY: "export-ready",
   SECURITY_ALERT: "security-alert",
 } as const;
@@ -73,6 +74,12 @@ interface LifecycleEmailVariables {
     amount: string;
     plan: string;
     paidOn: string;
+  };
+  [LifecycleEmailTemplate.PRICE_CHANGE]: {
+    url: string;
+    previousAmount: string;
+    amount: string;
+    renewsOn: string;
   };
   [LifecycleEmailTemplate.EXPORT_READY]: { url: string; expiresOn: string };
   [LifecycleEmailTemplate.SECURITY_ALERT]: {

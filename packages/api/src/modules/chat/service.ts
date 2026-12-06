@@ -251,6 +251,7 @@ async function directiveAcknowledgements(
     appointment: t("directiveAck.appointment"),
     escalate: t("handoff.teammateWillReply"),
     generic: t("directiveAck.generic"),
+    unconfirmedTime: t("directiveAck.unconfirmedTime"),
   };
 }
 
@@ -1691,6 +1692,7 @@ export async function executeGroundedChatTurn(input: {
         completionTokens,
         durationMs,
         ttftMs,
+        modelTtftMs,
       }) => {
         stopWatching();
         // Spend and reply are independent: the tokens were consumed even if
@@ -1817,6 +1819,9 @@ export async function executeGroundedChatTurn(input: {
             // false: no price known, the cost event carries tokens at cost 0.
             pricedModel: isPricedModel(modelName),
             ttftMs,
+            // The model's own first token: the gap is the release check's
+            // cost (held turn or time-promise gate, issue #208).
+            modelTtftMs,
           },
           durationMs,
         });
