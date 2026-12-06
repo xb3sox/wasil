@@ -7,7 +7,16 @@ import type { EmailProviderStrategy } from "../types";
 const from = env.EMAIL_FROM;
 
 export const strategy = {
-  send: async ({ to, subject, html, text }) => {
+  send: async ({
+    to,
+    subject,
+    html,
+    text,
+    messageId,
+    inReplyTo,
+    references,
+    replyTo,
+  }) => {
     const transporter = createTransport({
       host: env.NODEMAILER_HOST,
       port: env.NODEMAILER_PORT,
@@ -29,6 +38,10 @@ export const strategy = {
       subject,
       html,
       text,
+      messageId,
+      inReplyTo,
+      references,
+      replyTo,
     });
   },
 } satisfies EmailProviderStrategy;

@@ -34,12 +34,15 @@ import { agentsRouter } from "../agents/router";
 import { appointmentsRouter } from "../appointments/router";
 import { auditRouter } from "../audit/router";
 import { extractRequestAuditMeta } from "../audit/service";
+import { emailChannelRouter } from "../channels/email/router";
 import { inboxRouter } from "../inbox/router";
 import { sallaRouter } from "../integrations/salla/router";
 import { shopifyRouter } from "../integrations/shopify/router";
 import { leadsRouter } from "../leads/router";
 import { overviewRouter } from "../overview/router";
+import { apiKeysRouter } from "../public-api/api-keys";
 import { secretsRouter } from "../tools/router";
+import { webhooksRouter } from "../webhooks/router";
 import { whatsappRouter } from "../whatsapp/router";
 import { generateSlug } from "./queries/generate-slug";
 import { getInvitations } from "./queries/invitations";
@@ -253,4 +256,7 @@ export const organizationRouter = new Hono()
   .route("/:id/integrations/salla", sallaRouter)
   .route("/:id/integrations/shopify", shopifyRouter)
   .route("/:id/whatsapp", whatsappRouter)
+  .route("/:id/channels/email", emailChannelRouter)
+  .route("/:id/webhooks", webhooksRouter)
+  .route("/:id/api-keys", apiKeysRouter)
   .route("/:id/agents", agentsRouter);

@@ -1,3 +1,5 @@
+import { useId, useState } from "react";
+
 import { useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
@@ -8,9 +10,11 @@ import {
   MessageFooter,
   MessageHeader,
 } from "@workspace/ui-web/message";
+import { Textarea } from "@workspace/ui-web/textarea";
 
 import { ChatMessage } from "~/modules/agents/components/chat-message";
 import { ConfirmAction } from "~/modules/channels/components/confirm-action";
+import { emailReplyOf } from "~/modules/channels/lib/email";
 
 import { formatClock } from "../lib/format";
 import {
@@ -22,6 +26,7 @@ import {
 
 import type { WhatsAppThreadInfo } from "../lib/state";
 import type { InboxMessage } from "../lib/types";
+import type { EmailReply } from "~/modules/channels/lib/email";
 
 export function MessageItem({
   message,
@@ -31,6 +36,8 @@ export function MessageItem({
   whatsapp,
   retrying = false,
   onRetry,
+  approving = false,
+  onApprove,
 }: {
   message: InboxMessage;
   currentUserId: string | undefined;
@@ -39,6 +46,9 @@ export function MessageItem({
   whatsapp?: WhatsAppThreadInfo | null;
   retrying?: boolean;
   onRetry?: (acceptDuplicateRisk: boolean) => void;
+  approving?: boolean;
+  /** Sends an email draft (edited text when given); rejects on failure. */
+  onApprove?: (content?: string) => Promise<unknown>;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const time = formatClock(message.createdAt, i18n.language);
@@ -64,6 +74,7 @@ export function MessageItem({
   const isNote = message.senderType === "note";
   const isAi = message.senderType === "agent";
   const isMe = !!currentUserId && message.senderRef === currentUserId;
+  const emailReply = isAi ? emailReplyOf(message.metadata) : null;
 
   const sender = isVisitor
     ? t("inbox.senders.visitor")
@@ -119,7 +130,22 @@ export function MessageItem({
           {message.deliveryStatus === "failed" ? (
             <span className="text-destructive">{t("inbox.thread.failed")}</span>
           ) : null}
+          {emailReply ? (
+            <span>
+              {t(`inbox.emailDraft.state.${emailReply.state}`, {
+                to: emailReply.to ?? "",
+              })}
+            </span>
+          ) : null}
         </MessageFooter>
+        {emailReply?.state === "draft" && onApprove ? (
+          <EmailDraftActions
+            content={message.content}
+            reply={emailReply}
+            approving={approving}
+            onApprove={onApprove}
+          />
+        ) : null}
         {message.deliveryStatus === "failed" && whatsapp ? (
           <FailureDetails
             message={message}
@@ -130,6 +156,107 @@ export function MessageItem({
         ) : null}
       </MessageContent>
     </Message>
+  );
+}
+
+/**
+ * Approve / Edit & send for an AI email draft. Nothing reaches the customer
+ * until staff send it; a failed send stays a draft with its error shown.
+ */
+function EmailDraftActions({
+  content,
+  reply,
+  approving,
+  onApprove,
+}: {
+  content: string;
+  reply: EmailReply;
+  approving: boolean;
+  onApprove: (content?: string) => Promise<unknown>;
+}) {
+  const { t } = useTranslation("dashboard");
+  const editorId = useId();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(content);
+  const trimmed = text.trim();
+
+  const send = (edited?: string) => {
+    // Errors are toasted by the mutation; the draft stays open for a retry.
+    onApprove(edited).then(
+      () => setEditing(false),
+      () => undefined,
+    );
+  };
+
+  return (
+    <div className="flex flex-col items-end gap-2 text-xs">
+      {reply.lastError ? (
+        <p role="note" className="text-destructive">
+          {t("inbox.emailDraft.lastError")}
+        </p>
+      ) : null}
+      {editing ? (
+        <form
+          className="flex w-full flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (trimmed) send(trimmed === content.trim() ? undefined : trimmed);
+          }}
+        >
+          <label htmlFor={editorId} className="sr-only">
+            {t("inbox.emailDraft.editLabel")}
+          </label>
+          <Textarea
+            id={editorId}
+            dir="auto"
+            value={text}
+            maxLength={20_000}
+            disabled={approving}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={approving}
+              onClick={() => {
+                setText(content);
+                setEditing(false);
+              }}
+            >
+              {t("inbox.emailDraft.cancel")}
+            </Button>
+            <Button type="submit" size="xs" disabled={approving || !trimmed}>
+              <Icons.SendHorizontal aria-hidden className="rtl:-scale-x-100" />
+              {t("inbox.emailDraft.send")}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={approving}
+            onClick={() => setEditing(true)}
+          >
+            <Icons.Pencil aria-hidden />
+            {t("inbox.emailDraft.edit")}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            disabled={approving}
+            onClick={() => send()}
+          >
+            <Icons.Check aria-hidden />
+            {t("inbox.emailDraft.approve")}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 

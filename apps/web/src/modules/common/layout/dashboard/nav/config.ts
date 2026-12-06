@@ -21,6 +21,7 @@ export type NavId =
   | "leads"
   | "appointments"
   | "channels"
+  | "integrations"
   | "settings"
   | "general"
   | "members"
@@ -141,6 +142,14 @@ export const NAV: readonly NavEntry[] = [
         href: (p) => p.channels,
       },
       {
+        id: "integrations",
+        label: "integrations",
+        icon: "Webhook",
+        // API keys and webhooks: `apikey: read` is admin and above.
+        minRole: "admin",
+        href: (p) => p.settings.integrations,
+      },
+      {
         id: "billing",
         label: "billing",
         icon: "CreditCard",
@@ -179,6 +188,6 @@ export const canAccessNav = (id: NavId, role: MemberRole) => {
   return entry ? canUseNav(entry.minRole, role) : false;
 };
 
-/** The settings sections (Workspace, Team, Channels, Billing) the role may open. */
+/** The settings sections (Workspace, Team, Channels, Integrations, Billing) the role may open. */
 export const getSettingsNav = (role: MemberRole): readonly NavEntry[] =>
   getVisibleNav(role).find((entry) => entry.id === "settings")?.children ?? [];

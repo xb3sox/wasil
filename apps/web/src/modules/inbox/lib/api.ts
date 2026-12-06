@@ -322,6 +322,27 @@ const deliveryMutations = {
         }),
       ),
   }),
+  /** Sends an AI email draft, with the staff's edits when given. */
+  approveEmailDraft: mutationOptions({
+    mutationKey: [KEY, "approve-email-draft"],
+    mutationFn: ({
+      organizationId,
+      messageId,
+      content,
+    }: {
+      organizationId: string;
+      messageId: string;
+      content?: string;
+    }) =>
+      unwrap(
+        api.organizations[":id"].channels.email.drafts[
+          ":messageId"
+        ].approve.$post({
+          param: { id: organizationId, messageId },
+          json: content === undefined ? {} : { content },
+        }),
+      ),
+  }),
   sendTemplate: mutationOptions({
     mutationKey: [KEY, "send-template"],
     mutationFn: ({

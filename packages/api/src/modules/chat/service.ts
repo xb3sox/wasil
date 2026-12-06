@@ -251,6 +251,7 @@ async function directiveAcknowledgements(
     appointment: t("directiveAck.appointment"),
     escalate: t("handoff.teammateWillReply"),
     generic: t("directiveAck.generic"),
+    unconfirmedTime: t("directiveAck.unconfirmedTime"),
   };
 }
 
@@ -842,7 +843,7 @@ export async function executeGroundedChatTurn(input: {
   visitorId: string;
   visitorToken?: string;
   requireVisitorToken?: boolean;
-  channel: "playground" | "widget" | "hosted" | "api" | "whatsapp";
+  channel: "playground" | "widget" | "hosted" | "api" | "whatsapp" | "email";
   conversationId?: string;
   /**
    * Channel webhooks (WhatsApp) store the visitor message themselves, with
@@ -873,8 +874,12 @@ export async function executeGroundedChatTurn(input: {
     : [];
 
   const recorded = input.recordedVisitorMessage;
-  // Replies on provider channels are queued for the channel sender.
-  const agentReplyDelivery = input.channel === "whatsapp" ? "pending" : "sent";
+  // Replies on provider channels are queued for the channel sender (email
+  // replies wait as drafts or are sent by the email channel, see #108).
+  const agentReplyDelivery =
+    input.channel === "whatsapp" || input.channel === "email"
+      ? "pending"
+      : "sent";
 
   if ((uniqueAttachmentIds.length > 0 || recorded) && !input.conversationId) {
     throw new HttpException(HttpStatusCode.NOT_FOUND, {
@@ -1687,6 +1692,7 @@ export async function executeGroundedChatTurn(input: {
         completionTokens,
         durationMs,
         ttftMs,
+        modelTtftMs,
       }) => {
         stopWatching();
         // Spend and reply are independent: the tokens were consumed even if
@@ -1813,6 +1819,9 @@ export async function executeGroundedChatTurn(input: {
             // false: no price known, the cost event carries tokens at cost 0.
             pricedModel: isPricedModel(modelName),
             ttftMs,
+            // The model's own first token: the gap is the release check's
+            // cost (held turn or time-promise gate, issue #208).
+            modelTtftMs,
           },
           durationMs,
         });
