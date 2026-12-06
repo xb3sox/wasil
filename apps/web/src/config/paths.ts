@@ -4,6 +4,8 @@ const BLOG_PREFIX = "/blog";
 const DASHBOARD_PREFIX = "/dashboard";
 const DOCS_PREFIX = "/docs";
 const LEGAL_PREFIX = "/legal";
+const COMPARE_PREFIX = "/compare";
+const ALTERNATIVES_PREFIX = "/alternatives";
 
 const API_PREFIX = "/api";
 
@@ -36,6 +38,8 @@ const pathsConfig = {
       article: (slug: string) => `${DOCS_PREFIX}/${slug}`,
     },
     legal: (slug: string) => `${LEGAL_PREFIX}/${slug}`,
+    compare: (slug: string) => `${COMPARE_PREFIX}/${slug}`,
+    alternatives: (slug: string) => `${ALTERNATIVES_PREFIX}/${slug}`,
   },
   auth: {
     login: `${AUTH_PREFIX}/login`,
