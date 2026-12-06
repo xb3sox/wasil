@@ -3,7 +3,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useTranslation } from "@workspace/i18n";
-import { capitalize } from "@workspace/shared/utils";
 import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 import {
@@ -23,7 +22,10 @@ import { toast } from "@workspace/ui-web/toast";
 import { authConfig } from "~/config/auth";
 import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
-import { SocialIcons } from "~/modules/auth/form/social-providers";
+import {
+  PROVIDER_NAMES,
+  SocialIcons,
+} from "~/modules/auth/form/social-providers";
 import { auth } from "~/modules/auth/lib/api";
 import {
   SettingsCard,
@@ -61,7 +63,7 @@ export const Accounts = () => {
       await queryClient.invalidateQueries(auth.queries.accounts.getAll(userId));
       toast.add({
         title: t("account.accounts.connect.success", {
-          provider: capitalize(provider as string),
+          provider: PROVIDER_NAMES[provider as SocialProvider],
         }),
         type: "success",
       });
@@ -77,7 +79,7 @@ export const Accounts = () => {
       )?.providerId;
       toast.add({
         title: t("account.accounts.disconnect.success", {
-          provider: capitalize(provider ?? ""),
+          provider: provider ? PROVIDER_NAMES[provider as SocialProvider] : "",
         }),
         type: "success",
       });
@@ -110,8 +112,8 @@ export const Accounts = () => {
                   <Icon className="size-8" />
 
                   <div className="me-auto flex flex-col">
-                    <span className="text-sm font-medium capitalize">
-                      {provider}
+                    <span className="text-sm font-medium" translate="no">
+                      {PROVIDER_NAMES[provider]}
                     </span>
                     <span className="text-muted-foreground text-xs">
                       {t("account.accounts.connectedAt", {
@@ -135,7 +137,7 @@ export const Accounts = () => {
                       >
                         <span className="sr-only">
                           {t("account.accounts.disconnect.cta", {
-                            provider,
+                            provider: PROVIDER_NAMES[provider],
                           })}
                         </span>
                         {disconnect.isPending &&
@@ -168,7 +170,7 @@ export const Accounts = () => {
                 return (
                   <Button
                     variant="outline"
-                    className="gap-2 px-3 capitalize"
+                    className="gap-2 px-3"
                     key={provider}
                     disabled={connect.isPending}
                     onClick={() =>
@@ -186,7 +188,7 @@ export const Accounts = () => {
                     ) : (
                       <Icon className="size-6" />
                     )}
-                    {provider}
+                    <span translate="no">{PROVIDER_NAMES[provider]}</span>
                   </Button>
                 );
               })}
@@ -220,12 +222,12 @@ const ConfirmModal = ({
         <ModalHeader>
           <ModalTitle>
             {t("account.accounts.disconnect.cta", {
-              provider: capitalize(provider),
+              provider: PROVIDER_NAMES[provider],
             })}
           </ModalTitle>
           <ModalDescription className="whitespace-pre-line">
             {t("account.accounts.disconnect.disclaimer", {
-              provider: capitalize(provider),
+              provider: PROVIDER_NAMES[provider],
             })}
           </ModalDescription>
         </ModalHeader>
