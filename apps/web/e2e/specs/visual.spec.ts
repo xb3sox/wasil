@@ -13,7 +13,13 @@ import { publicRoutes } from "../routes";
 // baselines. Update a baseline only in an owner-approved PR.
 
 const KEY_SCREENS = new Set(["home", "pricing", "login"]);
-const screens = publicRoutes.filter((route) => KEY_SCREENS.has(route.name));
+// Marketing pages stream the footer's status line last: wait for it.
+const MARKETING_READY = "footer a[data-volatile]";
+const screens = publicRoutes
+  .filter((route) => KEY_SCREENS.has(route.name))
+  .map((route) =>
+    route.name === "login" ? route : { ...route, ready: MARKETING_READY },
+  );
 
 for (const locale of VISUAL_LOCALES) {
   for (const theme of VISUAL_THEMES) {
