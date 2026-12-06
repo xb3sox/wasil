@@ -311,6 +311,7 @@
     "resourceDoesNotExist": "المورد الذي تبحث عنه غير موجود.",
     "unauthorized": "يجب تسجيل الدخول لاستخدام هذه الميزة!",
     "forbidden": "ليست لديك صلاحية استخدام هذه الميزة!",
+    "twoFactorRequired": "تتطلب مساحة العمل هذه التحقق بخطوتين للمالكين والمشرفين. فعّله من /dashboard/settings/security ثم حاول مجددًا.",
     "assistantNotConfigured": "المساعد غير مُعدّ بعد: لا يوجد نموذج ذكاء اصطناعي مربوط.",
     "file": {
       "image": "يرجى اختيار ملف صورة.",
@@ -343,6 +344,7 @@
   "leads": "العملاء المحتملون",
   "appointments": "المواعيد",
   "channels": "القنوات",
+  "integrations": "التكاملات",
   "appointmentNotice": {
     "confirmed": "تم تأكيد موعدك: {{time}} ({{zone}}).",
     "confirmedService": "تم تأكيد موعدك لـ{{service}}: {{time}} ({{zone}}).",

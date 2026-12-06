@@ -1,5 +1,5 @@
 {
-  "id": "17a1ede6-aa22-4584-9f83-9a22971e0c94",
+  "id": "28b46d7f-19bc-4025-82a2-d80a63004e3e",
   "prevId": "9e0307c6-3d03-4689-926f-947928a70002",
   "version": "7",
   "dialect": "postgresql",
@@ -2590,177 +2590,6 @@
         "channel_connection_created_by_user_id_fk": {
           "name": "channel_connection_created_by_user_id_fk",
           "tableFrom": "channel_connection",
-          "tableTo": "user",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.email_channel": {
-      "name": "email_channel",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "address": {
-          "name": "address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "inbound_token_hash": {
-          "name": "inbound_token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reply_mode": {
-          "name": "reply_mode",
-          "type": "email_reply_mode",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'draft'"
-        },
-        "status": {
-          "name": "status",
-          "type": "channel_connection_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'connected'"
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "email_channel_workspace_address_idx": {
-          "name": "email_channel_workspace_address_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "address",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "email_channel_inbound_token_hash_idx": {
-          "name": "email_channel_inbound_token_hash_idx",
-          "columns": [
-            {
-              "expression": "inbound_token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "email_channel_workspace_idx": {
-          "name": "email_channel_workspace_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "email_channel_workspace_id_organization_id_fk": {
-          "name": "email_channel_workspace_id_organization_id_fk",
-          "tableFrom": "email_channel",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "email_channel_agent_id_agent_id_fk": {
-          "name": "email_channel_agent_id_agent_id_fk",
-          "tableFrom": "email_channel",
-          "tableTo": "agent",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "email_channel_created_by_user_id_fk": {
-          "name": "email_channel_created_by_user_id_fk",
-          "tableFrom": "email_channel",
           "tableTo": "user",
           "columnsFrom": [
             "created_by"
@@ -6570,6 +6399,72 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.embedding_migration_stage": {
+      "name": "embedding_migration_stage",
+      "schema": "",
+      "columns": {
+        "job_id": {
+          "name": "job_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chunk_id": {
+          "name": "chunk_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "embedding": {
+          "name": "embedding",
+          "type": "vector(1536)",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "embedding_migration_stage_job_id_ingestion_job_id_fk": {
+          "name": "embedding_migration_stage_job_id_ingestion_job_id_fk",
+          "tableFrom": "embedding_migration_stage",
+          "tableTo": "ingestion_job",
+          "columnsFrom": [
+            "job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "embedding_migration_stage_chunk_id_document_chunk_id_fk": {
+          "name": "embedding_migration_stage_chunk_id_document_chunk_id_fk",
+          "tableFrom": "embedding_migration_stage",
+          "tableTo": "document_chunk",
+          "columnsFrom": [
+            "chunk_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "embedding_migration_stage_job_id_chunk_id_pk": {
+          "name": "embedding_migration_stage_job_id_chunk_id_pk",
+          "columns": [
+            "job_id",
+            "chunk_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.ingestion_job": {
       "name": "ingestion_job",
       "schema": "",
@@ -6590,7 +6485,27 @@
           "name": "source_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "type": {
+          "name": "type",
+          "type": "ingestion_job_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'file'"
+        },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "idempotency_key": {
           "name": "idempotency_key",
@@ -6681,6 +6596,38 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "ingestion_job_one_active_per_source_idx": {
+          "name": "ingestion_job_one_active_per_source_idx",
+          "columns": [
+            {
+              "expression": "source_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"ingestion_job\".\"status\" in ('queued', 'processing')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ingestion_job_one_active_migrate_per_agent_idx": {
+          "name": "ingestion_job_one_active_migrate_per_agent_idx",
+          "columns": [
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"ingestion_job\".\"type\" = 'migrate' and \"ingestion_job\".\"status\" in ('queued', 'processing')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -6703,6 +6650,19 @@
           "tableTo": "data_source",
           "columnsFrom": [
             "source_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ingestion_job_agent_id_agent_id_fk": {
+          "name": "ingestion_job_agent_id_agent_id_fk",
+          "tableFrom": "ingestion_job",
+          "tableTo": "agent",
+          "columnsFrom": [
+            "agent_id"
           ],
           "columnsTo": [
             "id"
@@ -7847,14 +7807,6 @@
         "whatsapp"
       ]
     },
-    "public.email_reply_mode": {
-      "name": "email_reply_mode",
-      "schema": "public",
-      "values": [
-        "draft",
-        "auto"
-      ]
-    },
     "public.whatsapp_send_job_status": {
       "name": "whatsapp_send_job_status",
       "schema": "public",
@@ -8023,6 +7975,16 @@
         "processing",
         "completed",
         "failed"
+      ]
+    },
+    "public.ingestion_job_type": {
+      "name": "ingestion_job_type",
+      "schema": "public",
+      "values": [
+        "crawl",
+        "file",
+        "inline",
+        "migrate"
       ]
     },
     "public.actor_type": {

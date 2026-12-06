@@ -295,6 +295,7 @@
     "resourceDoesNotExist": "The resource you are looking for does not exist.",
     "unauthorized": "You need to be logged in to access this feature!",
     "forbidden": "You don't have permission to access this feature!",
+    "twoFactorRequired": "This workspace requires two-factor authentication for owners and admins. Enable it at /dashboard/settings/security, then try again.",
     "assistantNotConfigured": "The assistant is not configured yet: no AI model is connected.",
     "file": {
       "image": "Please select an image file.",
@@ -327,6 +328,7 @@
   "leads": "Leads",
   "appointments": "Appointments",
   "channels": "Channels",
+  "integrations": "Integrations",
   "appointmentNotice": {
     "confirmed": "Your appointment is confirmed for {{time}} ({{zone}}).",
     "confirmedService": "Your appointment for {{service}} is confirmed for {{time}} ({{zone}}).",
