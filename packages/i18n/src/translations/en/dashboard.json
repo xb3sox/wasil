@@ -1514,5 +1514,55 @@
       "rateLimited": "Too many attempts. Wait a minute and try again.",
       "generic": "Something went wrong. Please try again."
     }
+  },
+  "integrations": {
+    "title": "Integrations",
+    "description": "API keys for the public API and webhooks that send events to your systems.",
+    "ownerOnly": "Only the workspace owner can create or remove API keys and webhooks.",
+    "shownOnce": "Copy it now. For your security it is shown only this once.",
+    "copy": "Copy secret",
+    "loadError": "Unable to load. Check your connection and try again.",
+    "error": "That did not work. Please try again.",
+    "keys": {
+      "title": "API keys",
+      "description": "Call your agents from your own servers with POST /api/v1/messages. Keys belong to this workspace only.",
+      "docs": "API reference",
+      "name": "Key name",
+      "namePlaceholder": "For example: Production server",
+      "create": "Create key",
+      "createdTitle": "Your new API key",
+      "empty": "No API keys yet.",
+      "lastUsed": "Last used {{time}}",
+      "neverUsed": "Never used",
+      "revoke": "Revoke",
+      "revokeTitle": "Revoke “{{name}}”?",
+      "revokeBody": "Requests using this key will be refused straight away. This cannot be undone.",
+      "revoked": "Key revoked",
+      "revokedBadge": "Revoked"
+    },
+    "webhooks": {
+      "title": "Webhooks",
+      "description": "We send a signed POST request to your HTTPS address when a new reply is created. Failed deliveries are retried with increasing delays.",
+      "url": "Endpoint URL (HTTPS)",
+      "add": "Add endpoint",
+      "invalidUrl": "Use a public HTTPS address.",
+      "createdTitle": "Your signing secret",
+      "empty": "No webhook endpoints yet.",
+      "disabled": "Disabled",
+      "test": "Send test",
+      "testQueued": "Test event queued. It appears in the delivery log shortly.",
+      "log": "Delivery log",
+      "logEmpty": "No deliveries yet.",
+      "attempts_one": "{{count}} attempt",
+      "attempts_other": "{{count}} attempts",
+      "delete": "Delete",
+      "deleteTitle": "Delete this endpoint?",
+      "deleteBody": "We stop sending events to it and remove its delivery log.",
+      "status": {
+        "pending": "Pending",
+        "delivered": "Delivered",
+        "dead": "Failed"
+      }
+    }
   }
 }

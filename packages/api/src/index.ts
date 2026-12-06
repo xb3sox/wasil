@@ -20,6 +20,7 @@ import { sallaPublicRouter } from "./modules/integrations/salla/router";
 import { shopifyCallbackRouter } from "./modules/integrations/shopify/router";
 import { shopifyWebhookRouter } from "./modules/integrations/shopify/webhooks";
 import { organizationRouter } from "./modules/organization/router";
+import { publicV1Router } from "./modules/public-api/v1";
 import { userRouter } from "./modules/user/router";
 import {
   redactWebhookSecrets,
@@ -45,7 +46,9 @@ const appRouter = new Hono()
         c.req.path.startsWith("/api/escalation/unsubscribe/") ||
         c.req.path === "/api/integrations/salla/webhook" ||
         c.req.path.startsWith("/api/widget/") ||
-        c.req.path.startsWith("/api/whatsapp/"),
+        c.req.path.startsWith("/api/whatsapp/") ||
+        // Bearer API keys, never cookies: nothing for CSRF to ride on.
+        c.req.path.startsWith("/api/v1/"),
       csrf({
         origin: (origin, c) =>
           [...auth.options.trustedOrigins, new URL(c.req.url).origin].some(
@@ -104,6 +107,7 @@ const appRouter = new Hono()
   .route("/integrations/shopify", shopifyCallbackRouter)
   .route("/organizations", organizationRouter)
   .route("/user", userRouter)
+  .route("/v1", publicV1Router)
   .route("/whatsapp", whatsappWebhookRouter)
   .route("/widget", widgetRouter)
   .onError(onError);

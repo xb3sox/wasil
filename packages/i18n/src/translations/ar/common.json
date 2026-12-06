@@ -343,6 +343,7 @@
   "leads": "العملاء المحتملون",
   "appointments": "المواعيد",
   "channels": "القنوات",
+  "integrations": "التكاملات",
   "appointmentNotice": {
     "confirmed": "تم تأكيد موعدك: {{time}} ({{zone}}).",
     "confirmedService": "تم تأكيد موعدك لـ{{service}}: {{time}} ({{zone}}).",

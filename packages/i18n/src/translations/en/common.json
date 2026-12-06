@@ -327,6 +327,7 @@
   "leads": "Leads",
   "appointments": "Appointments",
   "channels": "Channels",
+  "integrations": "Integrations",
   "appointmentNotice": {
     "confirmed": "Your appointment is confirmed for {{time}} ({{zone}}).",
     "confirmedService": "Your appointment for {{service}} is confirmed for {{time}} ({{zone}}).",
