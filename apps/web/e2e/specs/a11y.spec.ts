@@ -137,12 +137,17 @@ for (const { locale } of MATRIX_LOCALES) {
         .filter((animation) => {
           const effect = animation.effect;
           if (!(effect instanceof KeyframeEffect)) return false;
-          const duration = Number(effect.getComputedTiming().duration ?? 0);
+          // Scroll-driven animations (`.reveal`) report a percentage
+          // duration, not milliseconds: any non-zero one counts as motion.
+          const raw = effect.getComputedTiming().duration ?? 0;
+          const duration =
+            typeof raw === "number" ? raw : Number.parseFloat(String(raw));
+          const moves = Number.isNaN(duration) || duration > 1;
           const props = effect
             .getKeyframes()
             .flatMap((frame) => Object.keys(frame));
           return (
-            duration > 1 &&
+            moves &&
             props.some((prop) =>
               ["transform", "translate", "scale", "rotate"].includes(prop),
             )
