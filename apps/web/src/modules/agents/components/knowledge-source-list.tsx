@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { MemberRole } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
 import { Badge } from "@workspace/ui-web/badge";
 import { Button } from "@workspace/ui-web/button";
@@ -16,6 +17,9 @@ import {
 } from "@workspace/ui-web/dialog";
 import { Icons } from "@workspace/ui-web/icons";
 import { Spinner } from "@workspace/ui-web/spinner";
+
+import { authClient } from "~/lib/auth/client";
+import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { useReasonText } from "../hooks/use-reason-text";
 import {
@@ -95,6 +99,7 @@ function SourceRow({
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const reasonText = useReasonText();
+  const { activeMember } = useActiveOrganization();
   const [showReason, setShowReason] = useState(false);
   const kind = sourceKind(source.type);
   const Icon = KIND_ICONS[kind];
@@ -112,7 +117,14 @@ function SourceRow({
       refreshFailure !== null ||
       (stalled && source.status === "pending"));
   // A Q&A set's pairs are read back from its chunks, so only a ready one.
-  const canEdit = kind === "qa" && status === "ready";
+  // Saving is a resync, so only roles that may sync knowledge see Edit.
+  const canEdit =
+    kind === "qa" &&
+    status === "ready" &&
+    authClient.organization.checkRolePermission({
+      permissions: { knowledge: ["sync"] },
+      role: activeMember?.role ?? MemberRole.MEMBER,
+    });
   const sizeBytes = metaNumber(source, "sizeBytes");
   const pages = metaNumber(source, "pagesCount");
   const isTechnical = kind === "file" || kind === "url";

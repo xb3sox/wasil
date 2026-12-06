@@ -30,7 +30,6 @@ import {
 } from "../lib/knowledge-api";
 
 import type { QaPair } from "../lib/knowledge-api";
-
 import type { CorrectionDraft } from "../lib/playground";
 
 interface PairDraft {
