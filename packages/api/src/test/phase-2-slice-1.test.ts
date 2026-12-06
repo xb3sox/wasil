@@ -157,11 +157,12 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
       filename: "pricing.csv",
     });
     expect(parsedCsv.extractedTablesCount).toBe(1);
-    expect(parsedCsv.chunks.length).toBe(1);
-    expect(parsedCsv.chunks[0]?.content).toContain(
+    // One chunk per row, so a question about one plan matches that row.
+    expect(parsedCsv.chunks.length).toBe(2);
+    expect(parsedCsv.chunks[1]?.content).toBe(
       "Row 2: Plan: Enterprise | Price: $499 | SLA: 99.99%",
     );
-    expect(parsedCsv.chunks[0]?.tableMarkdown).toContain(
+    expect(parsedCsv.chunks[1]?.tableMarkdown).toContain(
       "| Plan | Price | SLA |",
     );
 
@@ -314,9 +315,10 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
       .select()
       .from(documentChunk)
       .where(eq(documentChunk.sourceId, csvSourceId));
-    expect(dbChunks.length).toBe(1);
-    expect(dbChunks[0]?.content).toContain("99.999%");
-    expect(dbChunks[0]?.content).not.toContain("SLA: 99.99%");
+    expect(dbChunks.length).toBe(2);
+    const contents = dbChunks.map((chunk) => chunk.content).join("\n");
+    expect(contents).toContain("99.999%");
+    expect(contents).not.toContain("SLA: 99.99%");
   }, 30_000);
 
   it("P2-07, P2-08, P2-09: enforces visitor tokens, domain allowlist, hosted origin, bundle < 20KB, and resume", async () => {
@@ -581,6 +583,112 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
       .object({ messages: z.array(z.unknown()) })
       .parse(await deltaRes.json());
     expect(deltaJson.messages.length).toBe(0);
+  }, 30_000);
+
+  it("retries an already-stored visitor message by id without storing it again (#180)", async () => {
+    const widgetOrigin = "https://app.customer.example.com";
+    const question = "Is there a Starter plan SLA?";
+    const firstRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/chat/stream`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: widgetOrigin },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: question }],
+        }),
+      },
+    );
+    expect(firstRes.status).toBe(200);
+    const convId = firstRes.headers.get("X-Conversation-Id")!;
+    let token = firstRes.headers.get("X-Visitor-Token")!;
+    const storedId = firstRes.headers.get("X-Visitor-Message-Id")!;
+    expect(storedId).toBeTruthy();
+    await firstRes.text();
+
+    // The stream broke after the visitor message was stored: no reply yet.
+    await db
+      .delete(message)
+      .where(
+        and(
+          eq(message.conversationId, convId),
+          eq(message.senderType, "agent"),
+        ),
+      );
+
+    const retry = (body: Record<string, unknown>, visitorToken = token) =>
+      appRouter.request(`${ORIGIN}/api/widget/${agentId}/chat/stream`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: widgetOrigin,
+          "x-visitor-token": visitorToken,
+        },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: question }],
+          ...body,
+        }),
+      });
+    const rows = () =>
+      db
+        .select({
+          id: message.id,
+          senderType: message.senderType,
+          content: message.content,
+          metadata: message.metadata,
+        })
+        .from(message)
+        .where(eq(message.conversationId, convId));
+
+    // A retry needs its conversation, the visitor token, and a visitor
+    // message of that conversation.
+    expect((await retry({ retryOfMessageId: storedId })).status).toBe(422);
+    expect(
+      (
+        await retry(
+          { conversationId: convId, retryOfMessageId: storedId },
+          "vis_forged:token",
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await retry({
+          conversationId: convId,
+          retryOfMessageId: "msg_not_in_this_conversation",
+        })
+      ).status,
+    ).toBe(404);
+
+    const retried = await retry({
+      conversationId: convId,
+      retryOfMessageId: storedId,
+    });
+    expect(retried.status).toBe(200);
+    expect(retried.headers.get("X-Visitor-Message-Id")).toBe(storedId);
+    token = retried.headers.get("X-Visitor-Token") ?? token;
+    const retriedText = await retried.text();
+
+    const afterRetry = await rows();
+    expect(afterRetry.filter((m) => m.senderType === "visitor")).toHaveLength(
+      1,
+    );
+    const replies = afterRetry.filter((m) => m.senderType === "agent");
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.metadata).toMatchObject({ replyTo: storedId });
+
+    // Idempotent: the stored reply comes back; nothing is generated again.
+    const again = await retry({
+      conversationId: convId,
+      retryOfMessageId: storedId,
+    });
+    expect(again.status).toBe(200);
+    expect(again.headers.get("X-Visitor-Message-Id")).toBe(storedId);
+    const againText = await again.text();
+    const replyContent = replies[0]!.content;
+    expect(againText).toContain(`"delta":${JSON.stringify(replyContent)}`);
+    expect(retriedText.length).toBeGreaterThan(0);
+    const afterAgain = await rows();
+    expect(afterAgain).toHaveLength(afterRetry.length);
   }, 30_000);
 
   it("P2-10, P2-11, P2-12: enforces honest offline fallback, signed unsubscribe, human reply sync, and repeated handback cycles", async () => {

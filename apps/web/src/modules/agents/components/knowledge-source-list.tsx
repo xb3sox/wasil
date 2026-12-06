@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { MemberRole } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
 import { Badge } from "@workspace/ui-web/badge";
 import { Button } from "@workspace/ui-web/button";
@@ -16,6 +17,9 @@ import {
 } from "@workspace/ui-web/dialog";
 import { Icons } from "@workspace/ui-web/icons";
 import { Spinner } from "@workspace/ui-web/spinner";
+
+import { authClient } from "~/lib/auth/client";
+import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { useReasonText } from "../hooks/use-reason-text";
 import {
@@ -47,6 +51,7 @@ export function KnowledgeSourceList({
   now,
   retryingIds,
   onRetry,
+  onEdit,
   onDelete,
 }: {
   sources: readonly KnowledgeSource[];
@@ -54,6 +59,8 @@ export function KnowledgeSourceList({
   now: number;
   retryingIds: ReadonlySet<string>;
   onRetry: (source: KnowledgeSource) => void;
+  /** Opens a ready Q&A set's pairs for editing. */
+  onEdit: (source: KnowledgeSource) => void;
   onDelete: (source: KnowledgeSource) => void;
 }) {
   return (
@@ -66,6 +73,7 @@ export function KnowledgeSourceList({
             now={now}
             retrying={retryingIds.has(source.id)}
             onRetry={onRetry}
+            onEdit={onEdit}
             onDelete={onDelete}
           />
         ))}
@@ -79,16 +87,19 @@ function SourceRow({
   now,
   retrying,
   onRetry,
+  onEdit,
   onDelete,
 }: {
   source: KnowledgeSource;
   now: number;
   retrying: boolean;
   onRetry: (source: KnowledgeSource) => void;
+  onEdit: (source: KnowledgeSource) => void;
   onDelete: (source: KnowledgeSource) => void;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const reasonText = useReasonText();
+  const { activeMember } = useActiveOrganization();
   const [showReason, setShowReason] = useState(false);
   const kind = sourceKind(source.type);
   const Icon = KIND_ICONS[kind];
@@ -105,6 +116,15 @@ function SourceRow({
     (status === "failed" ||
       refreshFailure !== null ||
       (stalled && source.status === "pending"));
+  // A Q&A set's pairs are read back from its chunks, so only a ready one.
+  // Saving is a resync, so only roles that may sync knowledge see Edit.
+  const canEdit =
+    kind === "qa" &&
+    status === "ready" &&
+    authClient.organization.checkRolePermission({
+      permissions: { knowledge: ["sync"] },
+      role: activeMember?.role ?? MemberRole.MEMBER,
+    });
   const sizeBytes = metaNumber(source, "sizeBytes");
   const pages = metaNumber(source, "pagesCount");
   const isTechnical = kind === "file" || kind === "url";
@@ -192,6 +212,16 @@ function SourceRow({
         {canRetry && (
           <Button size="sm" variant="outline" onClick={() => onRetry(source)}>
             {t("agents.sources.list.retry")}
+          </Button>
+        )}
+        {canEdit && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t("agents.sources.list.edit", { name: source.name })}
+            onClick={() => onEdit(source)}
+          >
+            <Icons.Pencil />
           </Button>
         )}
         <Button

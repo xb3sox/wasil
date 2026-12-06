@@ -335,6 +335,9 @@ test("user menu holds account, language, theme, help and sign out", async ({
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem", { name: "Account" })).toBeVisible();
     await expect(
+      menu.getByRole("menuitem", { name: "Help centre" }),
+    ).toHaveAttribute("href", /\/docs$/);
+    await expect(
       menu.getByRole("menuitem", { name: "Help and contact" }),
     ).toHaveAttribute("href", /\/contact$/);
     await expect(menu.getByRole("menuitem", { name: "Log out" })).toBeVisible();
