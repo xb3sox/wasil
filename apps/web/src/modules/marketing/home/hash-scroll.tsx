@@ -30,12 +30,14 @@ export function HashScroll() {
       const target = id ? document.getElementById(id) : null;
       if (!target || tookOver || tries++ > MAX_FRAMES) return;
       const top = target.getBoundingClientRect().top + window.scrollY;
-      if (top === last) {
+      // Sub-pixel jitter (fractional scrollY / rect on high-DPI or iOS) is
+      // not movement; treating it as such would restart a smooth scroll.
+      if (Math.abs(top - last) < MOVE_TOLERANCE_PX) {
         still += 1;
         if (still >= STILL_FRAMES) return;
       } else {
         // First pass, or layout moved the target: land it again.
-        last = top;
+        last = Math.round(top);
         still = 0;
         target.scrollIntoView();
       }
@@ -75,5 +77,7 @@ export function HashScroll() {
 
 /** Never fight the page for longer than about a second (60 frames). */
 const MAX_FRAMES = 60;
+/** Position changes smaller than this are rounding, not layout moving. */
+const MOVE_TOLERANCE_PX = 1;
 /** Frames the target must hold still before landing counts as done. */
 const STILL_FRAMES = 10;
