@@ -35,6 +35,9 @@ import { db } from "@workspace/db/server";
 
 import { getMonthlyMessageQuota } from "../billing/entitlements";
 
+/** Stored quota-exceeded notices are not AI replies (see countMonthlyAgentMessages). */
+const notQuotaNotice = sql`(${message.metadata}->>'quotaExceeded') is distinct from 'true'`;
+
 export const OVERVIEW_PERIODS = [7, 30, 90] as const;
 export type OverviewPeriod = (typeof OVERVIEW_PERIODS)[number];
 
@@ -262,6 +265,7 @@ async function getPeriodNumbers(
           agentId ? eq(conversation.agentId, agentId) : undefined,
           ne(conversation.channel, "playground"),
           eq(message.senderType, "agent"),
+          notQuotaNotice,
           gte(message.createdAt, from),
           lt(message.createdAt, until),
         ),
@@ -587,6 +591,7 @@ export async function getAgentStats(workspaceId: string, days: number) {
           eq(conversation.workspaceId, workspaceId),
           ne(conversation.channel, "playground"),
           eq(message.senderType, "agent"),
+          notQuotaNotice,
           inPeriod(message.createdAt),
         ),
       )

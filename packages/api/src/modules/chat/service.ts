@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
-import { and, asc, desc, eq, inArray, isNull, sql } from "@workspace/db";
+import { and, asc, desc, eq, gte, inArray, isNull, sql } from "@workspace/db";
 import {
   agent,
   agentRelease,
@@ -280,6 +280,25 @@ async function turnErrorTexts(
   };
 }
 
+/**
+ * What an end customer reads when the workspace is over its monthly message
+ * limit. The merchant's upgrade prompt stays in the playground; public
+ * channels get neutral copy in the agent language, like any reply.
+ */
+async function quotaNoticeText(input: {
+  channel: string;
+  merchantNotice: string;
+  agentLanguage: string | undefined;
+  requestLocale: string | undefined;
+}): Promise<string> {
+  if (input.channel === "playground") return input.merchantNotice;
+  const { t } = await getTranslation({
+    locale: input.agentLanguage ?? input.requestLocale,
+    ns: "common",
+  });
+  return t("chatTurn.quotaReached");
+}
+
 /** The reply already stored for a visitor message (`metadata.replyTo`). */
 async function findStoredReply(
   conversationId: string,
@@ -432,6 +451,9 @@ export async function loadStoredChatHistory(
       and(
         eq(message.conversationId, conversationId),
         inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+        // Quota-exceeded notices are not model answers: keep them out of
+        // the history so the model does not repeat them after a reset.
+        sql`(${message.senderType} <> 'agent' or (${message.metadata}->>'quotaExceeded') is distinct from 'true')`,
         answeringMessageId
           ? sql`${message.id} <> ${answeringMessageId} and (${message.senderType} <> 'visitor' or ${message.createdAt} < (select m.created_at from message m where m.id = ${answeringMessageId}))`
           : undefined,
@@ -1296,7 +1318,50 @@ export async function executeGroundedChatTurn(input: {
     const quota = await checkWorkspaceChatQuota(input.workspaceId);
     workspacePlan = quota.plan;
     if (!quota.allowed) {
-      const res = createStaticStreamResponse(quota.notice);
+      const noticeText = await quotaNoticeText({
+        channel: input.channel,
+        merchantNotice: quota.notice,
+        agentLanguage: input.foundAgent.branding?.language,
+        requestLocale: input.locale,
+      });
+      if (input.channel === "whatsapp") {
+        // A WhatsApp customer never sees the streamed response: the notice
+        // is stored and sent through the outbox like any agent reply, at
+        // most once per conversation per UTC month (the row lock in
+        // withAiTurnGuard serialises concurrent turns).
+        const stored = await withAiTurnGuard(aiTurn, async (tx) => {
+          const monthStart = new Date(
+            Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+          );
+          const [alreadySent] = await tx
+            .select({ id: message.id })
+            .from(message)
+            .where(
+              and(
+                eq(message.conversationId, convId),
+                eq(message.senderType, "agent"),
+                gte(message.createdAt, monthStart),
+                sql`(${message.metadata}->>'quotaExceeded') = 'true'`,
+              ),
+            )
+            .limit(1);
+          if (alreadySent) return alreadySent;
+          const [saved] = await tx
+            .insert(message)
+            .values({
+              conversationId: convId,
+              senderType: "agent",
+              metadata: { ...replyMetadata, quotaExceeded: true },
+              deliveryStatus: agentReplyDelivery,
+              content: noticeText,
+            })
+            .returning({ id: message.id });
+          await queueChannelReply(tx, input, saved?.id);
+          return saved;
+        });
+        if (stored === null) return humanHandled();
+      }
+      const res = createStaticStreamResponse(noticeText);
       res.headers.set("X-Conversation-Id", convId);
       res.headers.set("X-Visitor-Token", visitorToken);
       res.headers.set("X-Quota-Exceeded", "true");
