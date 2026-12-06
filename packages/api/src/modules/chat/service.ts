@@ -91,6 +91,7 @@ import type {
   TraceSpanInput,
 } from "../core/contracts";
 import type { DirectiveAcknowledgements } from "./directives";
+import type { SQL } from "@workspace/db";
 import type { AgentBusinessHours } from "@workspace/db/schema";
 
 type AgentRow = typeof agent.$inferSelect;
@@ -407,35 +408,81 @@ export async function loadStoredChatHistory(
     }));
 }
 
+/**
+ * Most rows one cursor read returns: the oldest rows after the cursor (the
+ * client resumes from the last id). A read without a cursor returns the whole
+ * conversation, since hosted chat and the playground have no "load older"
+ * yet; pass `limit` to get only the newest rows, oldest first.
+ */
+export const CONVERSATION_PAGE_LIMIT = 200;
+
 export async function getEnrichedConversationMessages(input: {
   conversationId: string;
   workspaceId?: string;
+  /** Cursor: rows after this message by (created_at, id). Unknown → newest. */
   afterMessageId?: string;
   /** Staff (workspace-member) reads only: include `note`/`system` rows. */
   includeInternal?: boolean;
+  limit?: number;
 }) {
-  const allMsgs = await db
-    .select()
-    .from(message)
-    .where(
-      and(
-        eq(message.conversationId, input.conversationId),
-        input.includeInternal
-          ? undefined
-          : inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
-      ),
-    )
-    .orderBy(asc(message.createdAt), asc(message.id));
+  const [cursor] = input.afterMessageId
+    ? await db
+        .select({ id: message.id })
+        .from(message)
+        .where(
+          and(
+            eq(message.id, input.afterMessageId),
+            eq(message.conversationId, input.conversationId),
+          ),
+        )
+        .limit(1)
+    : [];
 
-  let msgs = allMsgs;
-  if (input.afterMessageId) {
-    const idx = allMsgs.findIndex((m) => m.id === input.afterMessageId);
-    if (idx >= 0) {
-      msgs = allMsgs.slice(idx + 1);
-    }
-  }
+  const filter = and(
+    eq(message.conversationId, input.conversationId),
+    input.includeInternal
+      ? undefined
+      : inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+    // The cursor row is compared in SQL, not through a JS Date, so the
+    // microsecond created_at is kept exactly.
+    cursor
+      ? sql`(${message.createdAt}, ${message.id}) > (select c.created_at, c.id from message c where c.id = ${cursor.id})`
+      : undefined,
+  );
+  const msgs = await readConversationRows(filter, {
+    hasCursor: Boolean(cursor),
+    limit: input.limit,
+  });
 
   return enrichConversationMessages(msgs, input);
+}
+
+async function readConversationRows(
+  filter: SQL | undefined,
+  options: { hasCursor: boolean; limit?: number },
+) {
+  if (options.hasCursor) {
+    return db
+      .select()
+      .from(message)
+      .where(filter)
+      .orderBy(asc(message.createdAt), asc(message.id))
+      .limit(options.limit ?? CONVERSATION_PAGE_LIMIT);
+  }
+  if (options.limit === undefined) {
+    return db
+      .select()
+      .from(message)
+      .where(filter)
+      .orderBy(asc(message.createdAt), asc(message.id));
+  }
+  const newest = await db
+    .select()
+    .from(message)
+    .where(filter)
+    .orderBy(desc(message.createdAt), desc(message.id))
+    .limit(options.limit);
+  return newest.reverse();
 }
 
 /** Attaches citation sources and attachments to already-loaded messages. */
@@ -493,11 +540,17 @@ export async function enrichConversationMessages(
       sourcesByMessageId.set(row.messageId, list);
     }
 
-    for (const row of attachmentRows) {
+    const downloadUrls = await Promise.all(
+      attachmentRows.map(async (row) =>
+        row.messageId
+          ? (await getSignedUrl({ path: row.storagePath })).url
+          : null,
+      ),
+    );
+
+    for (const [i, row] of attachmentRows.entries()) {
       if (!row.messageId) continue;
-      const { url: downloadUrl } = await getSignedUrl({
-        path: row.storagePath,
-      });
+      const downloadUrl = downloadUrls[i] ?? "";
       const list = attachmentsByMessageId.get(row.messageId) ?? [];
       list.push({
         id: row.id,
