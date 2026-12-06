@@ -44,6 +44,7 @@ import {
   assistantNotConfiguredError,
 } from "../ai/provider";
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
+import { notifyQuotaThresholds } from "../billing/quota-notice";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
 import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
@@ -1317,6 +1318,14 @@ export async function executeGroundedChatTurn(input: {
 
     const quota = await checkWorkspaceChatQuota(input.workspaceId);
     workspacePlan = quota.plan;
+    // 80% / 100% owner emails (#414): best effort, never blocks the turn.
+    void notifyQuotaThresholds({
+      workspaceId: input.workspaceId,
+      used: quota.used,
+      limit: quota.limit,
+    }).catch((error: unknown) =>
+      logger.error(error, `[billing] quota notice for ${input.workspaceId}`),
+    );
     if (!quota.allowed) {
       const noticeText = await quotaNoticeText({
         channel: input.channel,
