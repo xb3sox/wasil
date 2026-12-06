@@ -289,7 +289,7 @@ for (const locale of ["ar", "en"] as const) {
       ).toBeVisible();
       await expectTranslated(page, locale);
 
-      // ── 3. Add knowledge (text is indexed within the request) ──
+      // ── 3. Add knowledge (queued; the worker indexes the text) ──
       await page.goto(
         localized(`${routes.agents.knowledge(agentId)}?add=text`, locale),
       );

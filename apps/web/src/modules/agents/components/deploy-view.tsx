@@ -55,7 +55,7 @@ import {
   PRE_CHAT_KEYS,
   preChatSettingSchema,
 } from "../lib/pre-chat";
-import { widgetActivityQuery } from "../lib/widget-activity";
+import { embedDomain, widgetActivityQuery } from "../lib/widget-activity";
 import { CopyButton } from "./copy-button";
 import { DeployChannelsCard } from "./deploy-channels-card";
 
@@ -112,6 +112,7 @@ function StatusCard({ orgId, agentId }: { orgId: string; agentId: string }) {
   const query = useQuery(widgetActivityQuery(orgId, agentId));
 
   const last = query.data?.lastConversationAt ?? null;
+  const embed = query.data?.embed ?? null;
 
   return (
     <Card>
@@ -130,7 +131,14 @@ function StatusCard({ orgId, agentId }: { orgId: string; agentId: string }) {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-col gap-1">
               <div>
-                {last ? (
+                {embed ? (
+                  <Badge variant="success">
+                    {t("agents.deploy.statusLive", {
+                      domain: embedDomain(embed.origin),
+                      time: formatRelativeTime(embed.lastSeenAt, i18n.language),
+                    })}
+                  </Badge>
+                ) : last ? (
                   <Badge variant="success">
                     {t("agents.deploy.statusDetected", {
                       time: formatRelativeTime(last, i18n.language),
@@ -143,9 +151,11 @@ function StatusCard({ orgId, agentId }: { orgId: string; agentId: string }) {
                 )}
               </div>
               <p className="text-muted-foreground text-sm">
-                {last
-                  ? t("agents.deploy.statusDetectedHint")
-                  : t("agents.deploy.statusNotDetectedHint")}
+                {embed
+                  ? t("agents.deploy.statusLiveHint")
+                  : last
+                    ? t("agents.deploy.statusDetectedHint")
+                    : t("agents.deploy.statusNotDetectedHint")}
               </p>
             </div>
             <Button

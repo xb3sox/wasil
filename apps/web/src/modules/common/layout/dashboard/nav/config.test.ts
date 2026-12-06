@@ -54,7 +54,7 @@ describe("getVisibleNav", () => {
       ids(owner.find((e) => e.id === "customers")?.children ?? []),
     ).toEqual(["leads", "appointments"]);
     expect(ids(owner.find((e) => e.id === "settings")?.children ?? [])).toEqual(
-      ["general", "members", "channels", "billing"],
+      ["general", "members", "channels", "integrations", "billing"],
     );
   });
 
@@ -99,7 +99,7 @@ describe("getVisibleNav", () => {
 });
 
 describe("getSettingsNav", () => {
-  it("hides Channels from plain members", () => {
+  it("hides Channels and Integrations from plain members", () => {
     expect(ids(getSettingsNav("member"))).toEqual([
       "general",
       "members",
@@ -115,6 +115,7 @@ describe("getSettingsNav", () => {
         "general",
         "members",
         "channels",
+        "integrations",
         "billing",
       ]);
       for (const section of sections) {
@@ -146,6 +147,8 @@ describe("canAccessNav", () => {
     expect(canAccessNav("channels", "member")).toBe(false);
     expect(canAccessNav("channels", "admin")).toBe(true);
     expect(canAccessNav("channels", "owner")).toBe(true);
+    expect(canAccessNav("integrations", "member")).toBe(false);
+    expect(canAccessNav("integrations", "admin")).toBe(true);
   });
 
   it("lets every role open the member pages, and no role open unknown ids", () => {
