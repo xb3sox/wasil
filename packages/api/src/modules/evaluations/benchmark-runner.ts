@@ -28,6 +28,7 @@ import {
 } from "../retrieval/retrieval-service";
 import {
   ARABIC_EVAL_REFUSAL_PHRASE,
+  isRefusalText,
   loadArabicDialectSet,
   scoreArabicDialectRun,
 } from "./golden-arabic";
@@ -892,9 +893,9 @@ export async function runArabicDialectBenchmark(
       responses.push({
         caseId: item.id,
         answer,
+        // Pattern-based so dialect-mirrored or quoted refusals still count.
         refused:
-          answer.length === 0 ||
-          answer === ARABIC_EVAL_REFUSAL_PHRASE ||
+          isRefusalText(answer, ARABIC_EVAL_REFUSAL_PHRASE) ||
           answer === DEFAULT_REFUSAL_PHRASE,
         citedChunkIds: citations.validIndices.flatMap((n) => {
           const id = chunkIdByContent.get(

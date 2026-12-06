@@ -68,6 +68,8 @@ describe("refusal and grounding heuristics", () => {
   it("detects refusals in Arabic and English", () => {
     expect(isRefusalText(ARABIC_EVAL_REFUSAL_PHRASE)).toBe(true);
     expect(isRefusalText("ما عندي معلومات عن هذا الموضوع")).toBe(true);
+    expect(isRefusalText(`"${ARABIC_EVAL_REFUSAL_PHRASE}" [1]`)).toBe(true);
+    expect(isRefusalText("ما عندي معلومات عن هذا")).toBe(true);
     expect(isRefusalText("I don't have that information.")).toBe(true);
     expect(isRefusalText("نعم، الكشف بـ 150 ريال")).toBe(false);
   });
