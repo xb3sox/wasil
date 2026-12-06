@@ -15,6 +15,18 @@
       "enabledTitle": "Tax invoicing is on",
       "enabledDescription": "A tax invoice (ZATCA phase 1 format) is generated for each confirmed payment. Have an accountant or ZATCA review the invoices before real use.",
       "reviewNote": "An accountant or ZATCA review is required before real use."
+    },
+    "funnel": {
+      "title": "Launch funnel (last 30 days)",
+      "description": "Workspaces created in the last 30 days, step by step. Paying and MRR cover all workspaces.",
+      "workspaces": "Workspaces created",
+      "withAgent": "Created an agent",
+      "withReadySource": "Indexed a source",
+      "firstCitedAnswer": "First cited answer",
+      "activatedWithin24h": "Cited answer within 24h",
+      "live": "Live with customers",
+      "payingWorkspaces": "Paying workspaces",
+      "mrr": "MRR (SAR)"
     }
   },
   "users": {
@@ -25,30 +37,40 @@
     "user": {
       "details": {
         "role": {
-          "update": { "success": "User's role updated successfully!" }
+          "update": {
+            "success": "User's role updated successfully!"
+          }
         },
         "name": {
-          "update": { "success": "User's name updated successfully!" }
+          "update": {
+            "success": "User's name updated successfully!"
+          }
         }
       },
       "ban": {
         "description": "Ban this user from the platform. You can specify a reason and an optional expiration date for the ban.",
         "success": "User banned successfully!",
         "form": {
-          "reason": { "info": "Enter the reason for banning the user." },
+          "reason": {
+            "info": "Enter the reason for banning the user."
+          },
           "expiresIn": {
             "info": "Enter the expiration date for the ban or leave it blank for no expiration."
           }
         }
       },
-      "unban": { "success": "User unbanned successfully!" },
+      "unban": {
+        "success": "User unbanned successfully!"
+      },
       "delete": {
         "title": "Delete {{name}}",
         "disclaimer": "You are about to delete this user. \n\nAfter deleting it, all user data (including sessions and permissions) will be permanently deleted and cannot be recovered. \n\nDo you want to continue?",
         "success": "User deleted successfully!"
       },
       "accounts": {
-        "delete": { "success": "Account deleted successfully!" },
+        "delete": {
+          "success": "Account deleted successfully!"
+        },
         "password": {
           "update": {
             "title": "Update {{name}}'s password",
@@ -59,7 +81,9 @@
         }
       },
       "sessions": {
-        "revokeAll": { "success": "All sessions revoked successfully!" }
+        "revokeAll": {
+          "success": "All sessions revoked successfully!"
+        }
       }
     }
   },
@@ -76,10 +100,14 @@
       },
       "details": {
         "name": {
-          "update": { "success": "Organization name updated successfully!" }
+          "update": {
+            "success": "Organization name updated successfully!"
+          }
         },
         "slug": {
-          "update": { "success": "Organization slug updated successfully!" }
+          "update": {
+            "success": "Organization slug updated successfully!"
+          }
         }
       }
     }
@@ -90,7 +118,9 @@
       "description": "Manage your customers and their subscriptions."
     },
     "customer": {
-      "delete": { "success": "Customer deleted successfully!" },
+      "delete": {
+        "success": "Customer deleted successfully!"
+      },
       "updatePlan": {
         "title": "Update {{name}}'s plan",
         "description": "Pick a plan and a status for the customer. This action will immediately update the customer's plan and status.`",
