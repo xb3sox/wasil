@@ -22,9 +22,11 @@ import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
-import { widgetActivityQuery } from "../lib/widget-activity";
+import { agentStatsQuery } from "../lib/agent-stats";
 import { AgentEmptyState } from "./agent-empty-state";
 import { AgentStatus } from "./agent-status";
+
+import type { AgentStatsRow } from "../lib/agent-stats";
 
 const agentRecordSchema = z.object({
   id: z.string(),
@@ -59,6 +61,10 @@ export function AgentsView() {
   });
 
   const agents = agentsQuery.data?.agents ?? [];
+  const statsQuery = useQuery({
+    ...agentStatsQuery(orgId),
+    enabled: !!orgId && agents.length > 0,
+  });
   const routes = pathsConfig.dashboard.organization(orgSlug).agents;
   const connections = useQuery({
     ...channels.queries.connections(orgId),
@@ -171,29 +177,15 @@ export function AgentsView() {
                         )}
                       </dd>
                     </div>
-                    {item.currentReleaseId ? (
-                      <AgentWidgetActivity
-                        orgId={orgId}
-                        agentId={item.id}
-                        dateFormat={dateFormat}
-                      />
-                    ) : (
-                      <div>
-                        <dt className="text-muted-foreground text-xs">
-                          {t("agents.lastUpdated")}
-                        </dt>
-                        <dd className="mt-1 text-xs tabular-nums">
-                          {item.updatedAt ? (
-                            <time dateTime={item.updatedAt}>
-                              {dateFormat.format(new Date(item.updatedAt))}
-                            </time>
-                          ) : (
-                            t("home.metrics.noData")
-                          )}
-                        </dd>
-                      </div>
-                    )}
                   </dl>
+                  <AgentStats
+                    stats={statsQuery.data?.agents.find(
+                      (row) => row.agentId === item.id,
+                    )}
+                    isLoading={statsQuery.isPending}
+                    isError={statsQuery.isError}
+                    dateFormat={dateFormat}
+                  />
                   <div className="flex flex-wrap gap-2">
                     <Button
                       variant="outline"
@@ -207,9 +199,9 @@ export function AgentsView() {
                       variant="ghost"
                       size="sm"
                       nativeButton={false}
-                      render={<TurboLink href={routes.playground(item.id)} />}
+                      render={<TurboLink href={routes.detail(item.id)} />}
                     >
-                      {t("agents.playground")}
+                      {t("agents.tabs.test")}
                     </Button>
                   </div>
                 </CardContent>
@@ -222,35 +214,78 @@ export function AgentsView() {
   );
 }
 
-function AgentWidgetActivity({
-  orgId,
-  agentId,
+interface AgentStatsProps {
+  readonly stats: AgentStatsRow | undefined;
+  readonly isLoading: boolean;
+  readonly isError: boolean;
+  readonly dateFormat: Intl.DateTimeFormat;
+}
+
+/** Last-30-day numbers for one agent card (#287). */
+function AgentStats({
+  stats,
+  isLoading,
+  isError,
   dateFormat,
-}: {
-  orgId: string;
-  agentId: string;
-  dateFormat: Intl.DateTimeFormat;
-}) {
-  const { t } = useTranslation("dashboard");
-  const query = useQuery(widgetActivityQuery(orgId, agentId));
-  const last = query.data?.lastConversationAt;
+}: AgentStatsProps) {
+  const { t, i18n } = useTranslation("dashboard");
+  const percent = new Intl.NumberFormat(i18n.language, {
+    style: "percent",
+    numberingSystem: "latn",
+  });
+  const count = new Intl.NumberFormat(i18n.language, {
+    numberingSystem: "latn",
+  });
+  const noData = t("home.metrics.noData");
+  const answerRate =
+    stats && stats.aiReplies > 0
+      ? percent.format(1 - stats.unanswered / stats.aiReplies)
+      : noData;
+  const last = stats?.lastConversationAt;
+
+  const items = [
+    {
+      key: "conversations",
+      label: t("agents.stats.conversations"),
+      value: stats ? count.format(stats.conversations) : noData,
+    },
+    {
+      key: "answerRate",
+      label: t("agents.stats.answerRate"),
+      value: answerRate,
+    },
+    {
+      key: "lastActivity",
+      label: t("agents.stats.lastActivity"),
+      value: last ? (
+        <time dateTime={last}>{dateFormat.format(new Date(last))}</time>
+      ) : (
+        noData
+      ),
+    },
+  ];
 
   return (
-    <div>
-      <dt className="text-muted-foreground text-xs">
-        {t("agents.lastWidgetActivity")}
-      </dt>
-      <dd className="mt-1 text-xs tabular-nums">
-        {query.isPending ? (
-          <Skeleton aria-busy="true" className="h-4 w-20" />
-        ) : query.isError ? (
-          t("agents.activityUnavailable")
-        ) : last ? (
-          <time dateTime={last}>{dateFormat.format(new Date(last))}</time>
-        ) : (
-          t("home.metrics.noData")
-        )}
-      </dd>
+    <div className="flex flex-col gap-2">
+      <p className="text-muted-foreground text-xs">
+        {isError ? t("agents.activityUnavailable") : t("agents.stats.period")}
+      </p>
+      <dl className="grid grid-cols-3 gap-3">
+        {items.map((item) => (
+          <div key={item.key} className="min-w-0">
+            <dt className="text-muted-foreground truncate text-xs">
+              {item.label}
+            </dt>
+            <dd className="mt-1 text-base font-semibold tabular-nums">
+              {isLoading ? (
+                <Skeleton aria-busy="true" className="h-5 w-12" />
+              ) : (
+                item.value
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }

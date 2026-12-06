@@ -109,7 +109,8 @@
       "failedSources": "Knowledge sources that failed to process",
       "visitor": "Visitor",
       "openInbox": "Open the inbox",
-      "more": "and {{n}} more"
+      "more": "and {{n}} more",
+      "unanswered": "Questions your assistant could not answer"
     },
     "error": {
       "title": "The overview did not load",
@@ -163,8 +164,6 @@
     "emptyDescription": "Create your first agent from your website address.",
     "hostedChatChannel": "Hosted chat",
     "noChannelData": "No channel data yet",
-    "lastUpdated": "Last updated",
-    "lastWidgetActivity": "Last widget conversation",
     "activityUnavailable": "Activity unavailable",
     "knowledgeReadiness": "Knowledge sources ready",
     "overviewKnowledgePending": "No sources are ready yet.",
@@ -192,6 +191,32 @@
     "sendMessage": "Send message",
     "citationsHeading": "Verified Citations",
     "newConversation": "New conversation",
+    "tabs": {
+      "test": "Test",
+      "behaviour": "Behaviour",
+      "releases": "Releases",
+      "settings": "Settings"
+    },
+    "playgroundPanel": "Sources and settings",
+    "playgroundSourcesEmpty": "Select a citation on an answer to read the source passage.",
+    "playgroundLanguage": {
+      "label": "Visitor language",
+      "hint": "Test as a visitor who reads this language: system notices follow it."
+    },
+    "fixAnswer": {
+      "action": "Fix this answer",
+      "title": "Fix this answer",
+      "description": "Save the right answer as a Q&A source. Once it is ready, ask again to see it."
+    },
+    "releasesTab": {
+      "title": "Live release",
+      "live": "A release is live. Publish again to ship your latest changes.",
+      "none": "Nothing is published yet. Publish a release to put this agent live."
+    },
+    "settingsTab": {
+      "title": "Agent settings",
+      "description": "Name, instructions and language."
+    },
     "overviewTitle": "Agent Configuration",
     "overviewDescription": "Model and instruction settings for {{slug}}.",
     "modelLabel": "Model",
@@ -208,6 +233,7 @@
     "hostedTeamMember": "Team member",
     "hostedEmailLabel": "Your email",
     "hostedEmailPlaceholder": "Email (optional)",
+    "hostedCitationPage": "p. {{page}}",
     "hostedCsatAsk": "Your conversation was resolved. Did we help?",
     "hostedCsatUp": "Yes, helpful",
     "hostedCsatDown": "Not helpful",
@@ -236,6 +262,33 @@
     "inquiryResolveError": "Failed to add answer to knowledge.",
     "analyticsError": "Failed to load operational analytics.",
     "inquiriesError": "Failed to load unresolved inquiries.",
+    "appearance": {
+      "title": "Widget appearance",
+      "description": "Match the chat to your brand. Changes show on your site the next time a visitor loads the page.",
+      "loadError": "Unable to load the widget appearance.",
+      "colorLabel": "Brand color",
+      "colorPicker": "Pick a brand color",
+      "colorError": "Enter a color as # and six hex digits, for example #395097.",
+      "positionLabel": "Corner",
+      "positions": {
+        "bottom-right": "Bottom right",
+        "bottom-left": "Bottom left"
+      },
+      "positionHint": "For English pages. On Arabic pages the widget mirrors to the other corner.",
+      "logoLabel": "Logo URL",
+      "logoHint": "Optional. A square image link starting with https://, shown in the chat header. Leave empty for no logo.",
+      "logoError": "Enter a link that starts with http:// or https://.",
+      "badgeLabel": "Show “Powered by Wasil”",
+      "badgeHint": "Shown at the bottom of the chat.",
+      "badgeLocked": "Your plan always shows this badge. Upgrade to Premium to hide it.",
+      "save": "Save appearance",
+      "saving": "Saving...",
+      "saved": "Appearance saved",
+      "saveError": "Unable to save the appearance. Please try again.",
+      "readOnly": "Only members who can edit agents can change the appearance.",
+      "previewTitle": "Your agent",
+      "previewCaption": "Preview on an English page."
+    },
     "preChat": {
       "title": "Pre-chat form",
       "description": "Ask visitors for their details before the first message, in the widget and the hosted chat page. Off by default.",
@@ -321,6 +374,8 @@
       "guidesTitle": "Platform guides",
       "guidesDescription": "Where to paste the embed code on common website builders.",
       "genericNote": "Generic custom-code steps. Native apps are coming later.",
+      "guideSnippetLabel": "Embed code for {{platform}}",
+      "copyGuideSnippet": "Copy embed code for {{platform}}",
       "guides": {
         "html": {
           "name": "HTML",
@@ -364,6 +419,16 @@
           "step3": "Save and publish the site.",
           "step4": "Open the published site and look for the chat button."
         }
+      },
+      "channels": {
+        "title": "WhatsApp",
+        "description": "Pick which connected WhatsApp numbers this agent answers. Numbers are connected in Settings → Channels.",
+        "attachLabel": "Attach a number",
+        "attachPlaceholder": "Choose a number",
+        "attach": "Attach",
+        "attached": "Number attached to this agent.",
+        "moveNote": "A number answers through one agent: attaching it here moves it from its current agent.",
+        "manage": "Manage channels"
       }
     },
     "listTitle": "Agents",
@@ -681,6 +746,31 @@
         "spendCap": "Your workspace reached its monthly AI spend limit.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
       }
+    },
+    "stats": {
+      "period": "Last 30 days",
+      "conversations": "Conversations",
+      "answerRate": "Answered",
+      "lastActivity": "Last conversation"
+    },
+    "unanswered": {
+      "title": "Unanswered questions",
+      "description": "Questions your assistant could not answer from its knowledge, most asked first. Answer one once and it becomes a Q&A source.",
+      "back": "Back to knowledge",
+      "empty": "No open questions. Your assistant had an answer for everything it was asked.",
+      "error": "The questions did not load.",
+      "timesAsked_one": "Asked {{formatted}} time",
+      "timesAsked_other": "Asked {{formatted}} times",
+      "lastAsked": "Last asked",
+      "answerLabel": "Your answer",
+      "answerPlaceholder": "Write the answer customers should get",
+      "answer": "Add to knowledge",
+      "ignore": "Ignore",
+      "answered": "Answer added to knowledge as Q&A.",
+      "answerError": "The answer was not added. Try again.",
+      "ignored": "Question ignored.",
+      "ignoreError": "The question was not ignored. Try again.",
+      "open": "Review unanswered questions"
     }
   },
   "inbox": {
@@ -854,6 +944,7 @@
       "optedOutTitle": "Opted out of WhatsApp",
       "optedOutDescription": "This customer asked not to receive WhatsApp messages from your business. Templates will not be sent to them.",
       "actions": "Actions",
+      "leadStatus": "Lead status",
       "loadError": "Unable to load contact details"
     },
     "labels": {
@@ -988,7 +1079,12 @@
         "sendFailed": "A WhatsApp message could not be sent",
         "system": "System notice"
       },
-      "markOne": "Mark as read"
+      "markOne": "Mark as read",
+      "alerts": {
+        "label": "Sound and desktop alerts",
+        "description": "When a conversation asks for a teammate. Only in this browser.",
+        "body": "Open the inbox to take over the conversation."
+      }
     }
   },
   "records": {

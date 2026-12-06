@@ -208,7 +208,7 @@ function SetupCard({
             !step.done && agent
               ? [
                   {
-                    href: paths.agents.playground(agent.id),
+                    href: paths.agents.detail(agent.id),
                     label: t("home.setup.preview.action"),
                   },
                 ]
@@ -543,9 +543,14 @@ function AttentionCard({
   paths: Paths;
   locale: string;
 }) {
-  const { waiting, failedWhatsApp, failedSources } = overview.attention;
+  const { waiting, failedWhatsApp, failedSources, unanswered } =
+    overview.attention;
   const empty =
-    waiting.count + failedWhatsApp.count + failedSources.count === 0;
+    waiting.count +
+      failedWhatsApp.count +
+      failedSources.count +
+      unanswered.count ===
+    0;
   const more = (count: number, shown: number) =>
     count > shown ? (
       <li className="text-muted-foreground text-sm">
@@ -624,6 +629,27 @@ function AttentionCard({
                 </li>
               ))}
               {more(failedSources.count, failedSources.items.length)}
+            </AttentionGroup>
+          )}
+          {unanswered.count > 0 && (
+            <AttentionGroup
+              title={t("home.attention.unanswered")}
+              count={formatCount(unanswered.count, locale)}
+            >
+              {unanswered.items.map((item) => (
+                <li key={item.id}>
+                  <TurboLink
+                    href={paths.agents.unanswered(item.agentId)}
+                    className="hover:underline"
+                  >
+                    <bdi>{item.question}</bdi>
+                  </TurboLink>{" "}
+                  <span className="text-muted-foreground">
+                    · <bdi>{item.agentName}</bdi>
+                  </span>
+                </li>
+              ))}
+              {more(unanswered.count, unanswered.items.length)}
             </AttentionGroup>
           )}
           {waiting.count > 0 && (

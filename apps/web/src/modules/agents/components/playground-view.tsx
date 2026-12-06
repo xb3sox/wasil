@@ -32,6 +32,13 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@workspace/ui-web/message-scroller";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@workspace/ui-web/sheet";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Switch } from "@workspace/ui-web/switch";
 
@@ -39,8 +46,12 @@ import { useActiveOrganization } from "~/modules/organization/hooks/use-active-o
 
 import { useApiErrorText } from "../hooks/use-api-error-text";
 import { apiErrorFromChatError } from "../lib/api-error";
+import { correctionDraft } from "../lib/playground";
 import { ChatMessage, ChatReplyAnnouncer, lastReply } from "./chat-message";
+import { KnowledgeQaTab } from "./knowledge-qa-tab";
+import { LanguageField } from "./language-field";
 
+import type { AgentLanguage } from "../lib/create-flow";
 import type { UIMessage } from "ai";
 import type { KeyboardEvent } from "react";
 
@@ -69,17 +80,30 @@ type CitationSource = z.infer<typeof messageSourceSchema>;
 export function PlaygroundView({
   agentId,
   suggestions = [],
+  withPanel = false,
   className,
 }: {
   agentId: string;
   /** Starter questions shown while the conversation is empty. */
   suggestions?: string[];
+  /**
+   * The agent's Test tab: sources and quick settings beside the chat (a
+   * sheet on small screens), a visitor language switcher and "Fix this
+   * answer" corrections.
+   */
+  withPanel?: boolean;
   className?: string;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const errorText = useApiErrorText();
-  // Server notices (a timed-out turn) follow this page's language.
-  const locale = i18n.language;
+  // Server notices (a timed-out turn) follow the visitor's language: this
+  // page's, unless the Test tab switches it.
+  const [visitorLanguage, setVisitorLanguage] = useState<AgentLanguage>(
+    i18n.language === "ar" ? "ar" : "en",
+  );
+  const locale = withPanel ? visitorLanguage : i18n.language;
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [fixIndex, setFixIndex] = useState<number | null>(null);
   const { activeOrganization } = useActiveOrganization();
   const orgId = activeOrganization?.id ?? "";
   const storageKey = `wasil:playground:${orgId}:${agentId}`;
@@ -236,41 +260,88 @@ export function PlaygroundView({
     }
   };
 
-  return (
-    <div
-      className={cn(
-        "mx-auto flex h-[calc(100svh-14rem)] w-full max-w-3xl flex-col gap-4",
-        className,
-      )}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-2">
-        <div className="flex flex-col">
-          <Label htmlFor="strict-grounding-toggle" className="font-medium">
-            {t("agents.strictToggle")}
-          </Label>
-          <span className="text-muted-foreground text-xs">
-            {t("agents.strictHint")}
-          </span>
-        </div>
-        <div className="flex items-center gap-3">
-          {conversationId && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={resetConversation}
-            >
-              {t("agents.newConversation")}
-            </Button>
-          )}
-          <Switch
-            id="strict-grounding-toggle"
-            checked={strictGrounding}
-            onCheckedChange={setStrictGrounding}
-          />
-        </div>
-      </div>
+  const turns = messagesToDisplay.map((msg) => ({
+    role: msg.role,
+    text: messageText(msg),
+  }));
 
+  const selectCitation = (src: CitationSource) => {
+    setSelectedCitation(src);
+    // The passage shows in the side panel; small screens open it as a sheet.
+    if (withPanel && !window.matchMedia("(min-width: 64rem)").matches) {
+      setPanelOpen(true);
+    }
+  };
+
+  const strictToggle = (id: string) => (
+    <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col">
+        <Label htmlFor={id} className="font-medium">
+          {t("agents.strictToggle")}
+        </Label>
+        <span className="text-muted-foreground text-xs">
+          {t("agents.strictHint")}
+        </span>
+      </div>
+      <Switch
+        id={id}
+        checked={strictGrounding}
+        onCheckedChange={setStrictGrounding}
+      />
+    </div>
+  );
+
+  const passage = selectedCitation && (
+    <blockquote className="bg-muted text-muted-foreground rounded border-s-2 p-2 text-xs">
+      {selectedCitation.quotedContent}
+    </blockquote>
+  );
+
+  // Rendered in the aside and in the small-screen sheet: ids need a prefix.
+  const panel = (idPrefix: string) => (
+    <div className="flex flex-col gap-5">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={!conversationId && messagesToDisplay.length === 0}
+        onClick={resetConversation}
+      >
+        <Icons.RotateCcw />
+        {t("agents.newConversation")}
+      </Button>
+      <LanguageField
+        idPrefix={`${idPrefix}-visitor`}
+        value={visitorLanguage}
+        onChange={setVisitorLanguage}
+        label={t("agents.playgroundLanguage.label")}
+        hint={t("agents.playgroundLanguage.hint")}
+      />
+      {strictToggle(`${idPrefix}-strict`)}
+      <section
+        aria-labelledby={`${idPrefix}-sources`}
+        className="flex flex-col gap-2"
+      >
+        <h2 id={`${idPrefix}-sources`} className="text-sm font-medium">
+          {t("agents.citationsHeading")}
+        </h2>
+        {selectedCitation ? (
+          <>
+            <p className="text-xs font-medium">
+              <bdi>{`[${selectedCitation.citationIndex}] ${selectedCitation.sourceName ?? ""}`}</bdi>
+            </p>
+            {passage}
+          </>
+        ) : (
+          <p className="text-muted-foreground text-xs">
+            {t("agents.playgroundSourcesEmpty")}
+          </p>
+        )}
+      </section>
+    </div>
+  );
+
+  const chat = (
+    <>
       {error && (
         <div
           role="alert"
@@ -333,10 +404,10 @@ export function PlaygroundView({
                     assistantTurnIndex >= 0
                       ? (turnSources[assistantTurnIndex] ?? [])
                       : [];
-                  const text = msg.parts
-                    .filter((part) => part.type === "text")
-                    .map((part) => part.text)
-                    .join("");
+                  const text = turns[msgIdx]?.text ?? "";
+                  const isStreaming =
+                    isLoading && msgIdx === messagesToDisplay.length - 1;
+                  const canFix = withPanel && !isUser && !isStreaming && !!text;
 
                   return (
                     <MessageScrollerItem
@@ -365,7 +436,7 @@ export function PlaygroundView({
                                       ? "default"
                                       : "outline"
                                   }
-                                  onClick={() => setSelectedCitation(src)}
+                                  onClick={() => selectCitation(src)}
                                 >
                                   <bdi>{`[${src.citationIndex}]`}</bdi>
                                   <bdi>{src.sourceName ?? ""}</bdi>
@@ -377,6 +448,18 @@ export function PlaygroundView({
                                 </Button>
                               ))}
                             </div>
+                          )}
+                          {canFix && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="mt-1 self-start"
+                              onClick={() => setFixIndex(msgIdx)}
+                            >
+                              <Icons.Pencil />
+                              {t("agents.fixAnswer.action")}
+                            </Button>
                           )}
                         </MessageContent>
                       </Message>
@@ -390,7 +473,7 @@ export function PlaygroundView({
         </MessageScroller>
       </MessageScrollerProvider>
 
-      {selectedCitation && (
+      {!withPanel && selectedCitation && (
         <Card>
           <CardHeader className="py-3">
             <CardTitle className="text-sm font-medium">
@@ -398,9 +481,7 @@ export function PlaygroundView({
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2 pb-3">
-            <blockquote className="bg-muted text-muted-foreground rounded border-s-2 p-2 text-xs">
-              {selectedCitation.quotedContent}
-            </blockquote>
+            {passage}
           </CardContent>
         </Card>
       )}
@@ -425,8 +506,122 @@ export function PlaygroundView({
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
+    </>
+  );
+
+  if (!withPanel) {
+    return (
+      <div
+        className={cn(
+          "mx-auto flex h-[calc(100svh-14rem)] w-full max-w-3xl flex-col gap-4",
+          className,
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-2">
+          <div className="flex flex-col">
+            <Label htmlFor="strict-grounding-toggle" className="font-medium">
+              {t("agents.strictToggle")}
+            </Label>
+            <span className="text-muted-foreground text-xs">
+              {t("agents.strictHint")}
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            {conversationId && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={resetConversation}
+              >
+                {t("agents.newConversation")}
+              </Button>
+            )}
+            <Switch
+              id="strict-grounding-toggle"
+              checked={strictGrounding}
+              onCheckedChange={setStrictGrounding}
+            />
+          </div>
+        </div>
+        {chat}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "grid w-full gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start",
+        className,
+      )}
+    >
+      <div className="flex h-[calc(100svh-14rem)] min-w-0 flex-col gap-4">
+        <div className="flex justify-end lg:hidden">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setPanelOpen(true)}
+          >
+            <Icons.Settings2 />
+            {t("agents.playgroundPanel")}
+          </Button>
+        </div>
+        {chat}
+      </div>
+
+      <aside
+        aria-label={t("agents.playgroundPanel")}
+        className="bg-card hidden rounded-lg border p-4 lg:block"
+      >
+        {panel("playground-aside")}
+      </aside>
+
+      <Sheet open={panelOpen} onOpenChange={setPanelOpen}>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-sm lg:hidden">
+          <SheetHeader>
+            <SheetTitle>{t("agents.playgroundPanel")}</SheetTitle>
+          </SheetHeader>
+          <div className="px-4 pb-4">{panel("playground-sheet")}</div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={fixIndex !== null}
+        onOpenChange={(open) => {
+          if (!open) setFixIndex(null);
+        }}
+      >
+        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>{t("agents.fixAnswer.title")}</SheetTitle>
+            <SheetDescription>
+              {t("agents.fixAnswer.description")}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="px-4 pb-4">
+            {fixIndex !== null && (
+              <KnowledgeQaTab
+                key={fixIndex}
+                orgId={orgId}
+                agentId={agentId}
+                initial={correctionDraft(turns, fixIndex)}
+                onAdded={() => setFixIndex(null)}
+              />
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
+}
+
+function messageText(msg: UIMessage): string {
+  return msg.parts
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("");
 }
 
 /** A refused request (spend cap, quota) in the page's language. */
