@@ -83,7 +83,7 @@ export const EditLogo = ({ organizationId }: { organizationId: string }) => {
                   ),
                 ]);
               }}
-              disabled={isDenied}
+              disabled={!hasUpdatePermission}
             >
               <AvatarFormPreview
                 fallback={

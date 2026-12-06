@@ -66,6 +66,8 @@ export const InviteMember = ({ organizationId }: InviteMemberProps) => {
   const inviteMember = useMutation(organization.mutations.members.invite);
 
   const onSubmit = async (data: z.infer<typeof schema>) => {
+    // Enter can submit before the role loads; wait for a known permission.
+    if (!permission.allowed) return;
     const results = await Promise.allSettled(
       data.invites.map((invite) =>
         inviteMember.mutateAsync({ ...invite, organizationId }),

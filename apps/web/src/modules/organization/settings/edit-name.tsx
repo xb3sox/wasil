@@ -82,9 +82,10 @@ export const EditName = ({ organizationId }: { organizationId: string }) => {
         <form
           id="organization-edit-name-form"
           onSubmit={onPromise(
-            form.handleSubmit((data) =>
-              updateOrganization.mutateAsync({ data, organizationId }),
-            ),
+            form.handleSubmit(async (data) => {
+              if (!hasUpdatePermission) return;
+              await updateOrganization.mutateAsync({ data, organizationId });
+            }),
           )}
         >
           <Controller
@@ -104,6 +105,7 @@ export const EditName = ({ organizationId }: { organizationId: string }) => {
                   minLength={2}
                   maxLength={32}
                   aria-invalid={fieldState.invalid}
+                  readOnly={permission.isLoading}
                   disabled={isDenied || form.formState.isSubmitting}
                   className="max-w-xs"
                 />
