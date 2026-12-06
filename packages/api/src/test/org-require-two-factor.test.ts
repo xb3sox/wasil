@@ -82,6 +82,7 @@ let owner: Actor;
 let admin: Actor;
 let plainMember: Actor;
 let orgId: string;
+const plainMemberId = generateId();
 
 const policyPath = () => `/api/organizations/${orgId}/two-factor-policy`;
 const scopedPath = () => `/api/organizations/${orgId}/time-zone`;
@@ -107,7 +108,7 @@ beforeAll(async () => {
       createdAt: new Date(),
     },
     {
-      id: generateId(),
+      id: plainMemberId,
       organizationId: orgId,
       userId: plainMember.id,
       role: "member",
@@ -198,6 +199,36 @@ describe("Issue #151: require 2FA for owners and admins", () => {
       .from(organization)
       .where(eq(organization.id, orgId));
     expect(row?.name).toBe(`i151-${RUN_ID}`);
+
+    for (const [path, body] of [
+      [
+        "/api/auth/organization/update-member-role",
+        { organizationId: orgId, memberId: plainMemberId, role: "admin" },
+      ],
+      [
+        "/api/auth/organization/remove-member",
+        { organizationId: orgId, memberIdOrEmail: plainMemberId },
+      ],
+    ] as const) {
+      const res = await call(admin, "POST", path, body);
+      expect({ path, status: res.status }).toEqual({ path, status: 403 });
+    }
+    const [target] = await db
+      .select({ role: member.role })
+      .from(member)
+      .where(eq(member.id, plainMemberId));
+    expect(target?.role).toBe("member");
+  });
+
+  it("enforced: workspace billing routes are blocked too", async () => {
+    for (const path of [
+      `/api/billing/invoices?referenceId=${orgId}`,
+      `/api/billing/portal?referenceId=${orgId}&redirectUrl=${encodeURIComponent(ORIGIN)}`,
+      `/api/billing/summary?referenceId=${orgId}`,
+    ]) {
+      const body = await json<{ code: string }>(call(admin, "GET", path), 403);
+      expect(body.code).toBe("error.twoFactorRequired");
+    }
   });
 
   it("enforced: owners with 2FA and the member role are unaffected", async () => {

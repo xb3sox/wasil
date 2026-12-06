@@ -176,20 +176,36 @@ export const enforceOrganizationTwoFactor = createMiddleware<{
 }>(async (c, next) => {
   const organizationId = c.req.param("id");
 
-  if (
-    organizationId &&
-    (await isBlockedByOrganizationTwoFactorPolicy({
+  if (organizationId) {
+    await assertOrganizationTwoFactor({
       organizationId,
       userId: c.var.user.id,
-    }))
-  ) {
-    throw new HttpException(HttpStatusCode.FORBIDDEN, {
-      code: "error.twoFactorRequired",
     });
   }
 
   await next();
 });
+
+/**
+ * Issue #151: throws 403 `error.twoFactorRequired` when the workspace
+ * requires 2FA and this user is an owner/admin of it without TOTP. For
+ * workspace-scoped routes outside `/organizations/:id/*` (billing, AI).
+ */
+export const assertOrganizationTwoFactor = async ({
+  organizationId,
+  userId,
+}: {
+  organizationId: string;
+  userId: string;
+}): Promise<void> => {
+  if (
+    await isBlockedByOrganizationTwoFactorPolicy({ organizationId, userId })
+  ) {
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "error.twoFactorRequired",
+    });
+  }
+};
 
 /**
  * Middleware to enforce that the authenticated user is at least a member
