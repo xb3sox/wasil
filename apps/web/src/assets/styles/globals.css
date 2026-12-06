@@ -245,9 +245,13 @@ html:root[data-theme] {
   }
 }
 
-/* Give first-visit consent its own row above the dashboard on phones. */
+/* Give first-visit consent its own row above the dashboard and the hosted
+   chat on phones, so it never covers the chat composer. */
 @media (width < 40rem) {
-  html:has([data-consent-placement="dashboard"])
+  html:has(
+      [data-consent-placement="dashboard"],
+      [data-consent-placement="chat"]
+    )
     [data-testid="consent-banner-root"][data-variant="floating"] {
     position: static;
     order: -1;

@@ -1,0 +1,63 @@
+# Marketing honesty: claims registry
+
+Marketing copy states only what the product can back today. Each claim that
+could be wrong has one flag in `apps/web/src/config/claims.ts`. The landing,
+the pricing page and the landing's structured data (JSON-LD) read the same
+flag, so flipping it changes all three together.
+
+## Rules
+
+- A flag stays `false` until its evidence below exists and is linked in the PR
+  that turns it on. Turning a flag on is an owner decision.
+- Copy that states a claim lives only in that key's `Live` variant (for
+  example `landing.pricing.bodyLive`) and renders through `claimKey(key, flag)`.
+  The default key is the honest "not yet" wording.
+- `CLAIM_PATTERNS` in `claims.ts` lists the wording each claim implies.
+  `apps/web/src/config/claims.test.ts` fails if any marketing string that can
+  render while a flag is off matches that flag's wording, in Arabic or English.
+- No compliance badges, certifications or "compliant" wording without the
+  evidence below (see also `LANDING_PAGE_AND_MARKETING.md`, section 6).
+
+## Claims and evidence
+
+| Claim (flag)       | Default | What it unlocks                                                                       | Evidence required to turn it on                                                                                 | Evidence today                                                                                       |
+| ------------------ | ------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `whatsappLive`     | `false` | WhatsApp tile badge "Available now" and copy; WhatsApp FAQ answer (page and JSON-LD)  | WhatsApp Business channel enabled in production for customers, end to end (connect, receive, reply) verified    | None: the landing says WhatsApp hasn't launched                                                      |
+| `paymentsLive`     | `false` | Pricing copy that says customers pay online (landing pricing row, pricing page, meta) | Published plans and prices (owner decision, #70) and a live payment provider taking real payments in production | None: plans and prices are an open owner decision                                                    |
+| `zatcaLive`        | `false` | Any ZATCA / e-invoicing wording (no copy uses it yet)                                 | ZATCA e-invoicing (Fatoora) integration live and onboarded for production                                       | None: only a phase 1 format tax invoice exists in the dashboard; no marketing claim is made about it |
+| `pdplReviewed`     | `false` | Security note saying a legal review checked personal-data handling against the PDPL   | A written legal review of personal-data handling against the Saudi PDPL, filed under `docs/`                    | None                                                                                                 |
+| `hasCustomerProof` | `false` | Any customer logos, quotes, ratings or usage numbers (none exist yet)                 | Real customers' written consent to be named, and the quote, logo or number on file                              | None: the landing shows no customers and labels its demo as sample data                              |
+
+## Adding a claim
+
+1. Add the flag to `Claims` and `claims` (off), its wording to `CLAIM_PATTERNS`,
+   and its keys to `CLAIM_KEYS`.
+2. Add `<key>Live` next to `<key>` in both `ar` and `en` marketing translations.
+3. Render with `t(claimKey("<key>", claims.<flag>))`.
+4. Add a row to the table above.
+
+## Security page (`/security`, #120)
+
+Source of truth: `apps/web/src/modules/marketing/security/controls.ts`. The
+evidence below is internal and never rendered. `controls.test.ts` fails if a
+control is missing here, if a listed path does not exist, or if the page copy
+uses compliance wording.
+
+| Control     | Public claim (en)                                        | Evidence                                                                                                                                                | Reviewed by |
+| ----------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `isolation` | One workspace's data can't be opened from another        | `packages/api/src/middleware.ts` (`enforceMembership`), `packages/api/src/test/security-isolation.test.ts`                                              | pending     |
+| `roles`     | Member, admin and owner roles with different permissions | `packages/auth/src/rbac/roles.ts`, `packages/auth/src/rbac/test/roles.test.ts`                                                                          | pending     |
+| `twoFactor` | Users can turn on two-factor sign-in (authenticator app) | `packages/auth/src/server.ts` (`twoFactor()`), `apps/web/e2e/specs/auth.fields.spec.ts`                                                                 | pending     |
+| `audit`     | Sensitive workspace actions are written to an audit log  | `packages/api/src/modules/audit/service.ts`, `packages/db/src/schema/operations.ts` (`audit_event`), `packages/api/src/test/inbox-module.test.ts`       | pending     |
+| `export`    | Conversations can be exported as JSON or CSV             | `packages/api/src/modules/inbox/export-format.ts`, `packages/api/src/modules/inbox/export-format.test.ts`, `packages/api/src/test/inbox-module.test.ts` | pending     |
+| `deletion`  | Users can delete their account; sources can be removed   | `packages/auth/src/server.ts` (`deleteUser`), `packages/auth/src/hooks/user/delete.ts`, `packages/api/src/modules/knowledge/router.ts` (delete source)  | pending     |
+| `secrets`   | API keys given to agent tools are stored encrypted       | `packages/api/src/modules/tools/secrets-vault.ts` (AES-256-GCM), `packages/api/src/test/phase-2-slice-3b.test.ts`                                       | pending     |
+
+Not claimed (no evidence yet): encryption of all data at rest, data residency,
+penetration tests, uptime SLAs, any certification.
+
+## Sub-processors
+
+The `/security` sub-processor section reads `SUB_PROCESSORS` in the same
+config file. It is empty until legal approves the list; the page shows a
+placeholder and links to the draft `legal/sub-processors` page.

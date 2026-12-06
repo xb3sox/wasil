@@ -39,6 +39,7 @@ interface PublicAgent {
   name?: unknown;
   branding?: {
     primaryColor?: unknown;
+    avatarUrl?: unknown;
     position?: unknown;
     showPoweredBy?: unknown;
   };
@@ -423,6 +424,17 @@ function boot() {
       });
       closeBtn.appendChild(icon(X_PATH));
       closeBtn.addEventListener("click", close);
+      const logo = branding.avatarUrl;
+      if (typeof logo === "string" && /^https?:\/\//i.test(logo)) {
+        // Decorative: the agent name next to it is the accessible title.
+        head.append(
+          h("img", "logo", {
+            src: logo,
+            alt: "",
+            referrerpolicy: "no-referrer",
+          }),
+        );
+      }
       head.append(titles, closeBtn);
 
       banner = h("div", "banner", { role: "status" });

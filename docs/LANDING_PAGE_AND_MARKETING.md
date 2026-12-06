@@ -94,23 +94,32 @@ document does not restate them, so the two cannot drift apart.
 
 Defined in `apps/web/src/app/[locale]/(marketing)/pricing/page.tsx`:
 
-| Tier             | Price / Month         | Message Quota       | Storage / Sources       | Key Capabilities & Limits                                                 |
-| :--------------- | :-------------------- | :------------------ | :---------------------- | :------------------------------------------------------------------------ |
-| **Free Sandbox** | **$0** (Free forever) | 100 messages/mo     | 1 agent, 10MB PDF       | Dashboard playground, basic widget, "Powered by Wasil" badge.             |
-| **Starter**      | **$29** / mo          | 2,000 messages/mo   | 2 agents, 50MB storage  | Website widget, domain allowlisting, lead capture forms.                  |
-| **Pro**          | **$99** / mo          | 10,000 messages/mo  | 5 agents, 250MB storage | **Chatwoot live escalation**, whitelabeling (remove badge), analytics.    |
-| **Enterprise**   | **Custom**            | 50,000+ messages/mo | Unlimited agents & GBs  | Dedicated Qdrant partition, custom SLAs, SAML SSO, Saudi PDPL audit logs. |
+| Tier             | Price / Month         | Message Quota       | Storage / Sources       | Key Capabilities & Limits                                                              |
+| :--------------- | :-------------------- | :------------------ | :---------------------- | :------------------------------------------------------------------------------------- |
+| **Free Sandbox** | **$0** (Free forever) | 100 messages/mo     | 1 agent, 10MB PDF       | Dashboard playground, basic widget, "Powered by Wasil" badge.                          |
+| **Starter**      | **$29** / mo          | 2,000 messages/mo   | 2 agents, 50MB storage  | Website widget, domain allowlisting, lead capture forms.                               |
+| **Pro**          | **$99** / mo          | 10,000 messages/mo  | 5 agents, 250MB storage | **Chatwoot live escalation**, whitelabeling (remove badge), analytics.                 |
+| **Enterprise**   | **Custom**            | 50,000+ messages/mo | Unlimited agents & GBs  | Dedicated database (planned, not built), custom SLAs, SAML SSO, Saudi PDPL audit logs. |
 
 ---
 
 ## 6. Trust, Security & Compliance Marketing
 
-B2B buyers reject generative AI unless safety is verifiable. The marketing site features a dedicated **Trust & Security** section:
+B2B buyers reject generative AI unless safety is verifiable. The marketing site has a **Trust & Security** section (landing `security` block in `packages/i18n/src/translations/{en,ar}/marketing.json`); a full page is #120 and claim approval is #121. Use **only** claims marked verified below; each points to [`SECURITY.md`](../SECURITY.md).
 
-1. **Data Use Statement:** State only what model-provider contracts verifiably guarantee (e.g., API data not used for training per provider terms). No absolute guarantee wording — UNVERIFIED until provider DPAs are reviewed.
-2. **Hard Multi-Tenant Isolation:** Visual diagram illustrating tenant-scoped vector partitioning.
-3. **Client-Side PII Masking:** Demonstrates credit card and phone number scrubbing before storage.
-4. **Regulatory Readiness:** No GDPR / PDPL / SOC 2 badges or "compliant" wording until legal review and (for SOC 2) a completed audit. Until then: "Designed with privacy controls" only.
+| Claim                                                                          | Status     | Evidence                                                                                                       |
+| :----------------------------------------------------------------------------- | :--------- | :------------------------------------------------------------------------------------------------------------- |
+| Separate workspaces: one workspace can't open another's data                   | Verified   | `SECURITY.md` §2 (membership checks, tenant-filtered pgvector search)                                          |
+| Widget works only on the agent's allowed domains                               | Verified   | `SECURITY.md` §6 (`assertWidgetOriginAllowed`)                                                                 |
+| You choose the sources the agent learns from                                   | Verified   | Knowledge sources are added and removed per agent (`SECURITY.md` §5)                                           |
+| Public chat is rate-limited                                                    | Verified   | `SECURITY.md` §6                                                                                               |
+| Answers come from your documents; otherwise the agent says it could not verify | Verified   | Grounded refusal at threshold 0.25 (`SECURITY.md` §5)                                                          |
+| Integration secrets are encrypted at rest                                      | Verified   | `SECURITY.md` §2 (AES-256-GCM vault)                                                                           |
+| PII masking / scrubbing                                                        | Do not use | Not built (#23)                                                                                                |
+| Ingestion scanning for poisoned documents                                      | Do not use | Not built (#23)                                                                                                |
+| Dedicated vector partition per customer                                        | Do not use | Not built; vectors share one pgvector index with a tenant filter                                               |
+| Data use by model providers                                                    | Do not use | Unverified until provider DPAs are reviewed (#136, #121)                                                       |
+| GDPR / PDPL / SOC 2 badges or "compliant"                                      | Do not use | Needs legal review (#118) and, for SOC 2, a completed audit. Until then: "Designed with privacy controls" only |
 
 ---
 

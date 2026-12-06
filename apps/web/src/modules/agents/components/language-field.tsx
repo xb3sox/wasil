@@ -13,11 +13,13 @@ export function LanguageField({
   idPrefix,
   value,
   onChange,
+  label,
   hint,
 }: {
   idPrefix: string;
   value: AgentLanguage;
   onChange: (value: AgentLanguage) => void;
+  label?: string;
   hint?: string;
 }) {
   const { t } = useTranslation("dashboard");
@@ -27,7 +29,7 @@ export function LanguageField({
   return (
     <div className="flex flex-col gap-2">
       <span id={labelId} className="text-sm font-medium">
-        {t("agents.create.language.label")}
+        {label ?? t("agents.create.language.label")}
       </span>
       <RadioGroup
         aria-labelledby={labelId}

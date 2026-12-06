@@ -11,6 +11,7 @@
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",
     "dev": "dotenv -e ../../apps/web/.env.local -c -- email dev --port 3005 --dir src/templates",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -154,6 +154,7 @@ const Actions = ({ member }: { member: Member }) => {
         <DropdownMenuTrigger
           render={
             <Button variant="ghost" size="icon" disabled={groups.length <= 0}>
+              <span className="sr-only">{t("actions")}</span>
               <Icons.Ellipsis className="size-4" />
             </Button>
           }
@@ -240,9 +241,9 @@ export const useColumns = (): ColumnDef<DataTableFeatures, Member>[] => {
               </AvatarFallback>
             </Avatar>
             <div className="flex items-center gap-2">
-              <span className="truncate font-medium">
+              <bdi className="truncate font-medium">
                 {row.original.user.name}
-              </span>
+              </bdi>
               {row.original.userId === session?.user.id && (
                 <Badge variant="outline">{t("you")}</Badge>
               )}

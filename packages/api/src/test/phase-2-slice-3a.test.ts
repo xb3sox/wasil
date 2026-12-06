@@ -1,13 +1,16 @@
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { auth } from "@workspace/auth/server";
-import { and, eq, inArray } from "@workspace/db";
+import { and, count, eq, gte, inArray, sql } from "@workspace/db";
 import {
   auditEvent,
   conversation,
   customer,
   dataSource,
+  documentChunk,
+  embeddingMigrationStage,
   ingestionJob,
   message,
   organization,
@@ -23,9 +26,11 @@ import {
   safeHttpRequest,
 } from "../modules/core/safe-http";
 import { crawlWebsite } from "../modules/knowledge/crawler";
+import { createDeterministicEmbeddingProvider } from "../modules/knowledge/embeddings";
 import { claimAndProcessNextJob } from "../modules/knowledge/indexer";
 import { createPgVectorStore } from "../modules/knowledge/vector-store";
 import { retrieveWorkspaceChunks } from "../modules/retrieval/retrieval-service";
+import { drainIngestionJobs } from "./knowledge-worker";
 
 import type { SafeHttpRequestDispatchInput } from "../modules/core/safe-http";
 import type { LookupAddress } from "node:dns";
@@ -161,13 +166,17 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
         }),
       },
     );
-    if (inlineRes.status !== 201) {
-      throw new Error(`Failed to ingest baseline source: ${inlineRes.status}`);
+    if (inlineRes.status !== 202) {
+      throw new Error(`Failed to queue baseline source: ${inlineRes.status}`);
     }
     const inlineBody = z
       .object({ sourceId: z.string() })
       .parse(await inlineRes.json());
     seededSourceId = inlineBody.sourceId;
+    const [indexed] = await drainIngestionJobs(orgId);
+    if (indexed?.status !== "ready") {
+      throw new Error("Failed to index baseline source");
+    }
   }, 30_000);
 
   afterAll(async () => {
@@ -466,7 +475,7 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
           cookie: ownerCookie,
         },
         body: JSON.stringify({
-          targetModel: "text-embedding-3-large",
+          targetModel: "deterministic-test-1536",
           targetDimensions: 512,
         }),
       },
@@ -490,7 +499,8 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
     );
     expect(badModelMigrateRes.status).toBe(422);
 
-    const migrateRes = await appRouter.request(
+    // Offline vectors are lexical: never labelled with a live model (#199).
+    const liveNameOfflineRes = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/migrate-embeddings`,
       {
         method: "POST",
@@ -505,28 +515,171 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
         }),
       },
     );
-    expect(migrateRes.status).toBe(200);
-    const migrateBody = z
-      .object({
-        migration: z.object({
-          migratedSources: z.number(),
-          migratedChunks: z.number(),
-          targetModel: z.string(),
-          targetDimensions: z.number(),
+    expect(liveNameOfflineRes.status).toBe(422);
+
+    const migrateRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/migrate-embeddings`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          targetModel: "deterministic-test-1536",
+          targetDimensions: 1536,
         }),
-      })
+      },
+    );
+    // The request only queues the migration; the worker does it.
+    expect(migrateRes.status).toBe(202);
+    const { jobId } = z
+      .object({ jobId: z.string(), status: z.literal("queued") })
       .parse(await migrateRes.json());
 
-    expect(migrateBody.migration.migratedSources).toBeGreaterThanOrEqual(1);
-    expect(migrateBody.migration.migratedChunks).toBeGreaterThanOrEqual(1);
-    expect(migrateBody.migration.targetModel).toBe("text-embedding-3-large");
+    // A repeat joins the migration already queued.
+    const repeatRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/migrate-embeddings`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          targetModel: "deterministic-test-1536",
+          targetDimensions: 1536,
+        }),
+      },
+    );
+    expect(repeatRes.status).toBe(202);
+    expect(
+      z.object({ jobId: z.string() }).parse(await repeatRes.json()),
+    ).toEqual({ jobId });
+
+    const jobStatus = async () => {
+      const res = await appRouter.request(
+        `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/jobs/${jobId}`,
+        { headers: { origin: ORIGIN, cookie: ownerCookie } },
+      );
+      expect(res.status).toBe(200);
+      return z
+        .object({ job: z.object({ type: z.string(), status: z.string() }) })
+        .parse(await res.json()).job;
+    };
+    expect(await jobStatus()).toEqual({ type: "migrate", status: "queued" });
+
+    // Enough chunks for several batches: the worker embeds them one batch at
+    // a time and never loads the agent's chunks at once.
+    const extraChunks = 230;
+    await db.insert(documentChunk).values(
+      Array.from({ length: extraChunks }, (_, index) => ({
+        sourceId: seededSourceId,
+        workspaceId: orgId,
+        agentId: primaryAgentId,
+        chunkIndex: 1000 + index,
+        content: `Batch chunk ${index}`,
+        tokenCount: 3,
+        embedding: Array.from({ length: 1536 }, () => 0.01),
+      })),
+    );
+    const [counted] = await db
+      .select({ total: count() })
+      .from(documentChunk)
+      .where(eq(documentChunk.sourceId, seededSourceId));
+    const total = counted?.total ?? 0;
+    expect(total).toBeGreaterThan(extraChunks);
+
+    // A source still waiting to be read moves with the agent, so it is
+    // later indexed with the target model, not the old one.
+    const waitingSourceId = generateId();
+    await db.insert(dataSource).values({
+      id: waitingSourceId,
+      workspaceId: orgId,
+      agentId: primaryAgentId,
+      type: "text",
+      name: "waiting.txt",
+      status: "pending",
+      embeddingModel: "text-embedding-3-small",
+      contentHash: `waiting_${waitingSourceId}`,
+    });
+
+    // While one of the agent's sources is being read, the migration waits.
+    const [busy] = await db
+      .insert(ingestionJob)
+      .values({
+        workspaceId: orgId,
+        sourceId: waitingSourceId,
+        idempotencyKey: `busy_${waitingSourceId}`,
+        status: "processing",
+        attempts: 1,
+        startedAt: new Date(),
+        heartbeatAt: new Date(),
+      })
+      .returning({ id: ingestionJob.id });
+    expect(await claimAndProcessNextJob({}, { workspaceId: orgId })).toBeNull();
+    expect(await jobStatus()).toEqual({ type: "migrate", status: "queued" });
+    await db.delete(ingestionJob).where(eq(ingestionJob.id, busy?.id ?? ""));
+
+    const embedder = createDeterministicEmbeddingProvider();
+    const batchSizes: number[] = [];
+    const outcomes = await drainIngestionJobs(orgId, {
+      embedder: {
+        ...embedder,
+        getDimensions: () => embedder.getDimensions(),
+        generateEmbeddings: (input) => {
+          batchSizes.push(input.texts.length);
+          return embedder.generateEmbeddings(input);
+        },
+      },
+    });
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]).toMatchObject({ status: "ready", totalChunks: total });
+    expect(batchSizes.length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...batchSizes)).toBeLessThanOrEqual(100);
+    expect(batchSizes.reduce((sum, size) => sum + size, 0)).toBe(total);
+    expect(await jobStatus()).toEqual({ type: "migrate", status: "completed" });
+
+    const [waiting] = await db
+      .select({ embeddingModel: dataSource.embeddingModel })
+      .from(dataSource)
+      .where(eq(dataSource.id, waitingSourceId));
+    expect(waiting?.embeddingModel).toBe("deterministic-test-1536");
+    await db.delete(dataSource).where(eq(dataSource.id, waitingSourceId));
+
+    // The staged vectors are gone once swapped in.
+    const staged = await db
+      .select({ chunkId: embeddingMigrationStage.chunkId })
+      .from(embeddingMigrationStage)
+      .where(eq(embeddingMigrationStage.jobId, jobId));
+    expect(staged).toHaveLength(0);
+    const [swapped] = await db
+      .select({ embedding: documentChunk.embedding })
+      .from(documentChunk)
+      .where(
+        and(
+          eq(documentChunk.sourceId, seededSourceId),
+          eq(documentChunk.chunkIndex, 1000),
+        ),
+      );
+    expect(swapped?.embedding.slice(0, 3)).not.toEqual([0.01, 0.01, 0.01]);
+    await db
+      .delete(documentChunk)
+      .where(
+        and(
+          eq(documentChunk.sourceId, seededSourceId),
+          gte(documentChunk.chunkIndex, 1000),
+        ),
+      );
 
     const [updatedSource] = await db
       .select({ embeddingModel: dataSource.embeddingModel })
       .from(dataSource)
       .where(eq(dataSource.id, seededSourceId))
       .limit(1);
-    expect(updatedSource?.embeddingModel).toBe("text-embedding-3-large");
+    expect(updatedSource?.embeddingModel).toBe("deterministic-test-1536");
 
     const [audit] = await db
       .select()
@@ -547,6 +700,70 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
       query: "Enterprise zero-downtime backups",
     });
     expect(retrieval.chunks.length).toBeGreaterThanOrEqual(1);
+  }, 30_000);
+
+  it("P2-05b (#40): a source added during the migration swap moves to the target model", async () => {
+    const [migrateJob] = await db
+      .insert(ingestionJob)
+      .values({
+        workspaceId: orgId,
+        agentId: primaryAgentId,
+        type: "migrate",
+        payload: {
+          targetModel: "deterministic-test-1536",
+          targetDimensions: 1536,
+        },
+        idempotencyKey: `migrate-race:${primaryAgentId}:${generateId()}`,
+        status: "queued",
+        attempts: 0,
+      })
+      .returning({ id: ingestionJob.id });
+    expect(migrateJob).toBeDefined();
+
+    // A request adding a source holds the agent's source lock, as /inline,
+    // /crawl and /upload-url do, and saves it with the model it read before
+    // the swap. The swap must wait for it, then move it too.
+    const racingSourceId = generateId();
+    const release: Array<() => void> = [];
+    const committed = new Promise<void>((resolve) => {
+      release.push(resolve);
+    });
+    const adding = db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-sources:${primaryAgentId}`}))`,
+      );
+      await tx.insert(dataSource).values({
+        id: racingSourceId,
+        workspaceId: orgId,
+        agentId: primaryAgentId,
+        type: "text",
+        name: "racing.txt",
+        status: "pending",
+        embeddingModel: "text-embedding-3-small",
+        contentHash: `racing_${racingSourceId}`,
+      });
+      await committed;
+    });
+
+    const draining = drainIngestionJobs(orgId, {
+      embedder: createDeterministicEmbeddingProvider(),
+    });
+    await Promise.race([
+      draining,
+      new Promise((resolve) => setTimeout(resolve, 1_500)),
+    ]);
+    for (const commit of release) commit();
+    await adding;
+    const outcomes = await draining;
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]).toMatchObject({ status: "ready" });
+
+    const [racing] = await db
+      .select({ embeddingModel: dataSource.embeddingModel })
+      .from(dataSource)
+      .where(eq(dataSource.id, racingSourceId));
+    await db.delete(dataSource).where(eq(dataSource.id, racingSourceId));
+    expect(racing?.embeddingModel).toBe("deterministic-test-1536");
   }, 30_000);
 
   it("P2-06: enqueues source ingestion job cleanly for background worker claiming", async () => {
@@ -624,6 +841,116 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
       .where(eq(ingestionJob.id, enqueueBody.jobId))
       .limit(1);
     expect(jobRow?.status).toBe("completed");
+  }, 30_000);
+
+  it("P2-07 (#40): inline text and content resync only queue a job (202, fast); one active job per source", async () => {
+    const sourcesUrl = `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources`;
+    const post = (path: string, body: unknown) =>
+      appRouter.request(`${sourcesUrl}${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify(body),
+      });
+    const queuedSchema = z.object({
+      jobId: z.string(),
+      sourceId: z.string(),
+      status: z.literal("queued"),
+    });
+
+    const content = "Queued inline text about weekend opening hours.";
+    let started = performance.now();
+    const inlineRes = await post("/inline", {
+      name: "hours.txt",
+      type: "text",
+      contentType: "text/plain",
+      content,
+    });
+    expect(performance.now() - started).toBeLessThan(300);
+    expect(inlineRes.status).toBe(202);
+    const queued = queuedSchema.parse(await inlineRes.json());
+
+    const [job] = await db
+      .select()
+      .from(ingestionJob)
+      .where(eq(ingestionJob.id, queued.jobId));
+    expect(job).toMatchObject({ type: "inline", status: "queued" });
+    // Same text, same key: no clock in it.
+    expect(job?.idempotencyKey).toBe(
+      `${queued.sourceId}:${createHash("sha256").update(content).digest("hex")}`,
+    );
+
+    // The partial unique index refuses a second active job for the source.
+    const duplicate = await db
+      .insert(ingestionJob)
+      .values({
+        workspaceId: orgId,
+        sourceId: queued.sourceId,
+        idempotencyKey: "duplicate",
+        status: "queued",
+      })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(duplicate).toMatchObject({
+      cause: { constraint_name: "ingestion_job_one_active_per_source_idx" },
+    });
+    // And the API answers 409 while the run is queued.
+    const busyRes = await post(`/${queued.sourceId}/resync`, {
+      content: "Changed while queued.",
+    });
+    expect(busyRes.status).toBe(409);
+
+    // Nothing was indexed inside the request.
+    const [pending] = await db
+      .select({
+        status: dataSource.status,
+        totalChunks: dataSource.totalChunks,
+      })
+      .from(dataSource)
+      .where(eq(dataSource.id, queued.sourceId));
+    expect(pending).toEqual({ status: "pending", totalChunks: 0 });
+
+    const [indexed] = await drainIngestionJobs(orgId);
+    expect(indexed).toMatchObject({
+      sourceId: queued.sourceId,
+      status: "ready",
+    });
+
+    started = performance.now();
+    const resyncRes = await post(`/${queued.sourceId}/resync`, {
+      content: "Weekend opening hours are now ten to six.",
+    });
+    expect(performance.now() - started).toBeLessThan(300);
+    expect(resyncRes.status).toBe(202);
+    const resynced = queuedSchema.parse(await resyncRes.json());
+    // A ready source keeps serving its chunks while the new text waits.
+    const [stillReady] = await db
+      .select({ status: dataSource.status })
+      .from(dataSource)
+      .where(eq(dataSource.id, queued.sourceId));
+    expect(stillReady?.status).toBe("ready");
+
+    const [reindexed] = await drainIngestionJobs(orgId);
+    expect(reindexed?.status).toBe("ready");
+    const [done] = await db
+      .select({
+        status: ingestionJob.status,
+        type: ingestionJob.type,
+        payload: ingestionJob.payload,
+      })
+      .from(ingestionJob)
+      .where(eq(ingestionJob.id, resynced.jobId));
+    // A finished job keeps no copy of the text.
+    expect(done).toEqual({
+      status: "completed",
+      type: "inline",
+      payload: null,
+    });
   }, 30_000);
 
   it("P2-17: exposes entitlements, blocks over-quota agent creation and monthly chat messages, and unlocks on plan upgrade", async () => {
@@ -769,7 +1096,10 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
         }),
       },
     );
-    expect(qInlineRes.status).toBe(201);
+    expect(qInlineRes.status).toBe(202);
+    expect(await drainIngestionJobs(orgIdQuota)).toMatchObject([
+      { status: "ready" },
+    ]);
 
     // Seed 100 agent messages in current UTC month to hit FREE monthly cap
     const seedConvId = generateId();
@@ -916,6 +1246,9 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
         }),
       },
     );
-    expect(upgradedStorageInlineRes.status).toBe(201);
+    expect(upgradedStorageInlineRes.status).toBe(202);
+    expect(await drainIngestionJobs(orgIdQuota)).toMatchObject([
+      { status: "ready" },
+    ]);
   }, 30_000);
 });
