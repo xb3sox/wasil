@@ -28,6 +28,7 @@ import {
   StatusChips,
 } from "~/modules/common/records/filters";
 import { dayRangeToIso, formatDateTime } from "~/modules/common/records/format";
+import { SetUpAgentLink } from "~/modules/common/records/set-up-agent-link";
 import { useDebouncedValue } from "~/modules/common/records/use-debounced-value";
 import { useSelectedParam } from "~/modules/common/records/use-selected-param";
 import {
@@ -167,7 +168,9 @@ function Leads({
             icon={<Icons.UsersRound />}
             title={t("leads.emptyTitle")}
             description={t("leads.emptyDescription")}
-          />
+          >
+            <SetUpAgentLink organizationSlug={organizationSlug} />
+          </AgentEmptyState>
         )
       ) : (
         <>
