@@ -210,6 +210,7 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /agents/:agentId/analytics", "member", 404],
   ["GET /agents/:agentId/sources", "member", 404],
   ["GET /agents/:agentId/sources/:sourceId", "member", 404],
+  ["GET /agents/:agentId/sources/:sourceId/qa", "member", 404],
   ["GET /agents/:agentId/sources/jobs/:jobId", "member", 404],
   ["POST /agents/:agentId/sources/upload-url", "admin", 422],
   ["POST /agents/:agentId/sources/inline", "admin", 422],
@@ -687,7 +688,9 @@ async function seedChildren(
     id: ids.sourceId,
     workspaceId: workspace,
     agentId,
-    type: "text",
+    // A Q&A source, so `GET .../sources/:sourceId/qa` reaches its tenancy
+    // check instead of 404ing on the source type.
+    type: "qa",
     name: "b-source.txt",
     contentHash: `tenancy-matrix-${RUN_ID}`,
   });
