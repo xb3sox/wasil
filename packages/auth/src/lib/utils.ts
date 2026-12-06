@@ -107,3 +107,24 @@ export const toMemberRole = (role: unknown): MemberRole => {
 
   return MemberRole.MEMBER;
 };
+
+/**
+ * Workspace "require 2FA for owners and admins" policy (issue #151): true
+ * when the member must enable TOTP before using org-scoped routes. Members
+ * are never affected. `role` may be a comma-separated Better Auth role list.
+ */
+export const isBlockedByTwoFactorPolicy = ({
+  required,
+  role,
+  twoFactorEnabled,
+}: {
+  required: boolean;
+  role: string;
+  twoFactorEnabled: boolean | null | undefined;
+}): boolean =>
+  required &&
+  !twoFactorEnabled &&
+  role
+    .split(",")
+    .map((value) => toMemberRole(value.trim()))
+    .some((value) => getAllRolesAtOrAbove(MemberRole.ADMIN).includes(value));

@@ -330,6 +330,13 @@
       "when": 1796562710524,
       "tag": "0046_whatsapp_template_appointment_notice",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796567655643,
+      "tag": "0047_org_require_two_factor",
+      "breakpoints": true
     }
   ]
 }

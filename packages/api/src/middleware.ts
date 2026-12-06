@@ -7,7 +7,10 @@ import {
   isVerifiedUser,
 } from "@workspace/auth";
 import { MemberRole } from "@workspace/auth";
-import { auth } from "@workspace/auth/server";
+import {
+  auth,
+  isBlockedByOrganizationTwoFactorPolicy,
+} from "@workspace/auth/server";
 import { getValidationLocale } from "@workspace/i18n";
 import { getLocaleFromRequest } from "@workspace/i18n/server";
 import { HttpStatusCode, NodeEnv } from "@workspace/shared/constants";
@@ -160,6 +163,33 @@ export const enforceOrganizationPermission = ({
 
     await next();
   });
+
+/**
+ * Issue #151: blocks owners/admins without TOTP from routes under
+ * `/:id/...` when the workspace requires 2FA for owners and admins. Members,
+ * non-members and workspaces with the policy off pass through.
+ */
+export const enforceOrganizationTwoFactor = createMiddleware<{
+  Variables: {
+    user: User;
+  };
+}>(async (c, next) => {
+  const organizationId = c.req.param("id");
+
+  if (
+    organizationId &&
+    (await isBlockedByOrganizationTwoFactorPolicy({
+      organizationId,
+      userId: c.var.user.id,
+    }))
+  ) {
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "error.twoFactorRequired",
+    });
+  }
+
+  await next();
+});
 
 /**
  * Middleware to enforce that the authenticated user is at least a member
