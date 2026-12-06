@@ -57,6 +57,9 @@ vi.mock("@workspace/billing", async (importOriginal) => {
   };
   return {
     ...actual,
+    // Paid checkout ships off; the suite's price is the charged total.
+    PAID_CHECKOUT_ENABLED: true,
+    addVat: (cost: number) => cost,
     findVariantById: (id: string) =>
       id === premium.id
         ? (variant as ReturnType<typeof actual.findVariantById>)

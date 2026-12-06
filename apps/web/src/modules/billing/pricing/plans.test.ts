@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
+import { PLAN_ENTITLEMENTS } from "@workspace/billing";
+
+import { claims } from "~/config/claims";
+
 import { freeMonthsPerYear, getPricingPlans } from "./plans";
+
+import type { Claims } from "~/config/claims";
+
+const starterUnder = (state: Claims) =>
+  getPricingPlans(undefined, state).find((p) => p.id === "starter")!;
 
 describe("getPricingPlans", () => {
   const plans = getPricingPlans();
@@ -11,7 +20,19 @@ describe("getPricingPlans", () => {
       ["starter", 14_900, "SAR"],
       ["growth", 44_900, "SAR"],
     ]);
-    expect(plans.map((p) => p.conversations)).toEqual([50, 500, 2_000]);
+  });
+
+  it("shows the monthly reply limit the product enforces", () => {
+    expect(plans.map((p) => p.monthlyReplies)).toEqual(
+      plans.map((p) => PLAN_ENTITLEMENTS[p.id].maxMonthlyMessages),
+    );
+  });
+
+  it("lists a claim-backed feature only while its claim holds", () => {
+    const off = { ...claims, whatsappLive: false };
+    const on = { ...claims, whatsappLive: true };
+    expect(starterUnder(off).features).not.toContain("WHATSAPP");
+    expect(starterUnder(on).features).toContain("WHATSAPP");
   });
 
   it("derives the yearly price from the monthly one (2 months free)", () => {

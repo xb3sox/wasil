@@ -63,7 +63,7 @@
     },
     "starter": {
       "name": "Starter",
-      "description": "For stores answering customers on WhatsApp",
+      "description": "For stores answering more customers every day",
       "badge": "Most popular"
     },
     "growth": {
@@ -83,6 +83,7 @@
   },
   "error": {
     "checkout": "An error occurred while checking out.",
+    "checkoutDisabled": "Online payment isn't available yet. Contact us to start a paid plan.",
     "checkoutRetrieve": "An error occurred while retrieving the checkout session.",
     "portal": "An error occurred while getting the portal URL.",
     "invalidProvider": "Invalid billing provider!",

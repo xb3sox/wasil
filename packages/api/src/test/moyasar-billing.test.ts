@@ -26,7 +26,13 @@ const SECRET = vi.hoisted(() => {
   return secret;
 });
 
-// The SAR catalog is a later issue: give the suite its own server-side prices.
+/**
+ * Suite switches: paid checkout on (it ships off), and the suite's prices are
+ * charged as-is unless a test turns on the real VAT addition.
+ */
+const pricing = vi.hoisted(() => ({ checkoutEnabled: true, vat: false }));
+
+// Give the suite its own server-side prices.
 vi.mock("@workspace/billing", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@workspace/billing")>();
   const base = { type: "flat", custom: false, hidden: false } as const;
@@ -70,6 +76,10 @@ vi.mock("@workspace/billing", async (importOriginal) => {
   };
   return {
     ...actual,
+    get PAID_CHECKOUT_ENABLED() {
+      return pricing.checkoutEnabled;
+    },
+    addVat: (cost: number) => (pricing.vat ? actual.addVat(cost) : cost),
     findVariantById: (id: string) =>
       (variants[id] as ReturnType<typeof actual.findVariantById>) ??
       actual.findVariantById(id),
@@ -340,6 +350,33 @@ describe("moyasar checkout", () => {
     expect(await auditsOf(orgA, "billing.checkout.created")).not.toHaveLength(
       0,
     );
+  });
+
+  it("charges the pre-VAT catalog price plus 15% VAT", async () => {
+    pricing.vat = true;
+    try {
+      const before = sim.requests.length;
+      expect((await checkout(owner, orgA)).status).toBe(200);
+      const [req] = sim.requests.slice(before);
+      expect(req!.body).toMatchObject({ amount: 11_385, currency: "SAR" });
+    } finally {
+      pricing.vat = false;
+    }
+  });
+
+  it("refuses paid checkout while payments are switched off", async () => {
+    pricing.checkoutEnabled = false;
+    try {
+      const before = sim.requests.length;
+      const res = await checkout(owner, orgA);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({
+        code: "billing:error.checkoutDisabled",
+      });
+      expect(sim.requests.length).toBe(before);
+    } finally {
+      pricing.checkoutEnabled = true;
+    }
   });
 
   it("refuses variants it cannot price in SAR, and discount codes", async () => {

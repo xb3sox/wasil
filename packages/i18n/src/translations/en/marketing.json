@@ -232,9 +232,9 @@
       "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard.",
       "cta": "Talk to us",
       "perMonth": "/ month",
-      "conversations_one": "{{formatted}} conversation a month",
-      "conversations_other": "{{formatted}} conversations a month",
-      "vatNote": "Prices exclude 15% VAT. The conversation quota is a soft cap: we tell you before you reach it. WhatsApp fees from Meta are passed through at cost.",
+      "replies_one": "{{formatted}} agent reply a month",
+      "replies_other": "{{formatted}} agent replies a month",
+      "vatNote": "Prices exclude {{rate}}% VAT, which is added at checkout.",
       "yearly_one": "or {{price}} / year ({{count}} month free)",
       "yearly_other": "or {{price}} / year ({{count}} months free)"
     },
@@ -245,7 +245,7 @@
       "items": {
         "price": {
           "q": "How much does it cost?",
-          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, contact us.",
+          "a": "Signing up is free and needs no card, and you start within the free plan's limits. Paid plan prices are on the pricing page; online payment isn't open yet, so contact us to start one.",
           "aLive": "Signing up is free and needs no card, and you start within the free plan's limits. When you need more, choose a paid plan and pay online from your dashboard."
         },
         "arabic": {

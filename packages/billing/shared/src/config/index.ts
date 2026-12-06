@@ -12,10 +12,23 @@ import { billingConfigSchema } from "./schema";
 import type { BillingConfig } from "./schema";
 
 /**
- * Wasil's SAR catalog (#350, #115). Costs are in halalas, before 15% VAT.
- * Annual = 10 x monthly ("2 months free"); never a separately invented price.
- * `limits.conversations` is the monthly conversation quota shown on the
- * pricing page (soft cap, #106).
+ * Standard KSA VAT rate, 15% since 1 July 2020, in basis points so all math
+ * stays in integers. The ZATCA invoice split reads the same constant.
+ */
+export const VAT_RATE_BASIS_POINTS = 1500;
+
+/**
+ * Server-side switch for paid checkout. Off until the owner turns payments
+ * on (with `claims.paymentsLive` on the web), so a SAR price in the catalog
+ * is not by itself a way to take real money.
+ */
+export const PAID_CHECKOUT_ENABLED: boolean = false;
+
+/**
+ * Wasil's SAR catalog (#350, #115). Costs are in halalas, BEFORE 15% VAT;
+ * checkout charges `addVat(cost)`. Annual = 10 x monthly ("2 months free");
+ * never a separately invented price. Monthly quotas come from
+ * `PLAN_ENTITLEMENTS`, the limits the product enforces.
  */
 const SAR = "sar";
 const ANNUAL_MONTHS_CHARGED = 10;
@@ -47,7 +60,6 @@ export const config = billingConfigSchema.parse({
       name: "plan.free.name",
       description: "plan.free.description",
       features: Object.values(FEATURES[BillingPlan.FREE]),
-      limits: { conversations: 50 },
       variants: [
         {
           id: "free-month-sar",
@@ -65,7 +77,6 @@ export const config = billingConfigSchema.parse({
       description: "plan.starter.description",
       badge: "plan.starter.badge",
       features: Object.values(FEATURES[BillingPlan.STARTER]),
-      limits: { conversations: 500 },
       variants: sarPlanVariants(BillingPlan.STARTER, 14_900),
     },
     {
@@ -73,7 +84,6 @@ export const config = billingConfigSchema.parse({
       name: "plan.growth.name",
       description: "plan.growth.description",
       features: Object.values(FEATURES[BillingPlan.GROWTH]),
-      limits: { conversations: 2_000 },
       variants: sarPlanVariants(BillingPlan.GROWTH, 44_900),
     },
   ],

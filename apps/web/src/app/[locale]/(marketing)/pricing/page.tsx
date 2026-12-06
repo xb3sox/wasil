@@ -1,4 +1,4 @@
-import { formatPrice } from "@workspace/billing";
+import { VAT_RATE_BASIS_POINTS, formatPrice } from "@workspace/billing";
 import { isKey } from "@workspace/i18n";
 import { buttonVariants } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
@@ -91,15 +91,13 @@ const PricingPage = async () => {
               </p>
               <PlanPrice plan={plan} locale={locale} t={t} />
               <ul className="flex flex-col gap-2 text-sm">
-                {plan.conversations !== null && (
-                  <li className="flex items-center gap-2 font-medium">
-                    <Icons.Check className="size-4 shrink-0" />
-                    {t("landing.pricing.conversations", {
-                      count: plan.conversations,
-                      formatted: plan.conversations.toLocaleString(locale),
-                    })}
-                  </li>
-                )}
+                <li className="flex items-center gap-2 font-medium">
+                  <Icons.Check className="size-4 shrink-0" />
+                  {t("landing.pricing.replies", {
+                    count: plan.monthlyReplies,
+                    formatted: plan.monthlyReplies.toLocaleString(locale),
+                  })}
+                </li>
                 {plan.features.map((feature) => (
                   <li key={feature} className="flex items-center gap-2">
                     <Icons.Check className="size-4 shrink-0" />
@@ -130,7 +128,9 @@ const PricingPage = async () => {
         </ul>
 
         <p className="text-muted-foreground mx-auto mt-8 max-w-2xl text-center text-sm">
-          {t("landing.pricing.vatNote")}
+          {t("landing.pricing.vatNote", {
+            rate: VAT_RATE_BASIS_POINTS / 100,
+          })}
         </p>
       </Container>
     </section>

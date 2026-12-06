@@ -1,4 +1,9 @@
-import { BillingModel, BillingType, findVariantById } from "@workspace/billing";
+import {
+  BillingModel,
+  BillingType,
+  addVat,
+  findVariantById,
+} from "@workspace/billing";
 import { eq } from "@workspace/db";
 import { paymentAttempt } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -19,8 +24,8 @@ const MIN_AMOUNT = 100;
 export const INVOICE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The price comes from the server-side plan config only. Moyasar charges one
- * flat SAR amount per period, so per-seat, metered and non-SAR variants are
+ * The price comes from the server-side plan config only, before VAT; the
+ * charge is that price plus VAT. Moyasar charges one flat SAR amount per period, so per-seat, metered and non-SAR variants are
  * not purchasable through it.
  */
 const resolvePrice = (variantId: string) => {
@@ -43,7 +48,7 @@ const resolvePrice = (variantId: string) => {
   }
   return {
     variantId: variant.id,
-    amount: variant.cost,
+    amount: addVat(variant.cost),
     interval:
       variant.model === BillingModel.RECURRING ? variant.interval : null,
   };

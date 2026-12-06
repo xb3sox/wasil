@@ -1,6 +1,14 @@
-import { BillingModel, RecurringInterval, config } from "@workspace/billing";
+import {
+  BillingModel,
+  RecurringInterval,
+  config,
+  getPlanEntitlements,
+} from "@workspace/billing";
+
+import { CLAIM_FEATURES, claims } from "~/config/claims";
 
 import type { BillingConfig, BillingPlan } from "@workspace/billing";
+import type { Claims } from "~/config/claims";
 
 /** One plan as the pricing page shows it; every number comes from config. */
 export interface PricingPlan {
@@ -9,7 +17,8 @@ export interface PricingPlan {
   readonly description: string;
   readonly badge: string | null;
   readonly features: readonly string[];
-  readonly conversations: number | null;
+  /** Agent replies a month: the limit the product enforces. */
+  readonly monthlyReplies: number;
   /** Smallest currency unit (halalas), before VAT. */
   readonly monthly: number;
   readonly yearly: number | null;
@@ -33,8 +42,15 @@ const flatRecurringCost = (
     : null;
 };
 
+/** A plan feature is shown only once the claim it depends on holds. */
+const isClaimable = (feature: string, state: Claims) => {
+  const flag = CLAIM_FEATURES[feature];
+  return flag === undefined || state[flag];
+};
+
 export const getPricingPlans = (
   billing: BillingConfig = config,
+  state: Claims = claims,
 ): PricingPlan[] =>
   billing.plans.flatMap((plan) => {
     const monthly = flatRecurringCost(plan, RecurringInterval.MONTH);
@@ -42,15 +58,14 @@ export const getPricingPlans = (
       return [];
     }
     const yearly = flatRecurringCost(plan, RecurringInterval.YEAR);
-    const conversations = plan.limits?.conversations;
     return [
       {
         id: plan.id,
         name: plan.name,
         description: plan.description,
         badge: plan.badge,
-        features: plan.features,
-        conversations: typeof conversations === "number" ? conversations : null,
+        features: plan.features.filter((f) => isClaimable(f, state)),
+        monthlyReplies: getPlanEntitlements(plan.id).maxMonthlyMessages,
         monthly: monthly.cost,
         yearly: yearly?.cost ?? null,
         currency: monthly.currency.toUpperCase(),
