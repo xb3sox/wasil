@@ -32,6 +32,7 @@ import { abuseControlsRouter } from "../abuse/router";
 import { agentsRouter } from "../agents/router";
 import { appointmentsRouter } from "../appointments/router";
 import { auditRouter } from "../audit/router";
+import { extractRequestAuditMeta } from "../audit/service";
 import { inboxRouter } from "../inbox/router";
 import { sallaRouter } from "../integrations/salla/router";
 import { shopifyRouter } from "../integrations/shopify/router";
@@ -43,6 +44,11 @@ import { generateSlug } from "./queries/generate-slug";
 import { getInvitations } from "./queries/invitations";
 import { getMembers } from "./queries/members";
 import { getOrganizationForUser } from "./queries/organizations";
+import {
+  getWorkspaceTimeZone,
+  updateWorkspaceTimeZone,
+  updateWorkspaceTimeZoneSchema,
+} from "./queries/time-zone";
 
 export const organizationRouter = new Hono()
   .use(enforceAuth)
@@ -126,6 +132,34 @@ export const organizationRouter = new Hono()
 
       return c.json(await getDeleteUrl({ path }));
     },
+  )
+  .get(
+    "/:id/time-zone",
+    (c, next) =>
+      enforceMembership({ organizationId: c.req.param("id") })(c, next),
+    async (c) =>
+      c.json({ timeZone: await getWorkspaceTimeZone(c.req.param("id")) }),
+  )
+  .put(
+    "/:id/time-zone",
+    enforceVerifiedUser,
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: {
+          organization: ["update"],
+        },
+      })(c, next),
+    validate("json", updateWorkspaceTimeZoneSchema),
+    async (c) =>
+      c.json({
+        timeZone: await updateWorkspaceTimeZone({
+          workspaceId: c.req.param("id"),
+          actorId: c.var.user.id,
+          timeZone: c.req.valid("json").timeZone,
+          ...extractRequestAuditMeta(c),
+        }),
+      }),
   )
   .get(
     "/:id/members",
