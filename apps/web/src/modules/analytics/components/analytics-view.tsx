@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+
 import { Button, buttonVariants } from "@workspace/ui-web/button";
 import { Card, CardContent, CardHeader } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
@@ -10,7 +12,7 @@ import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { ConversationsChart } from "~/modules/overview/components/conversations-chart-lazy";
 import {
-  loadOverview,
+  loadOverviewResult,
   Metric,
   metricDelta,
   OverviewError,
@@ -44,12 +46,18 @@ export async function AnalyticsView({
   period: OverviewPeriod;
   agentId: string | null;
 }) {
-  const [{ t, i18n }, overview] = await Promise.all([
+  const [{ t, i18n }, result] = await Promise.all([
     getTranslation({ ns: "dashboard" }),
-    loadOverview(organizationId, period, agentId ?? undefined),
+    loadOverviewResult(organizationId, period, agentId ?? undefined),
   ]);
   const locale = i18n.language;
   const paths = pathsConfig.dashboard.organization(slug);
+  // A stale or foreign `?agent=` (deleted agent, old bookmark): drop the
+  // filter instead of an error whose Retry would keep it.
+  if (agentId && !result.ok && result.notFound) {
+    redirect(`${paths.analytics}?${query(period, null)}`);
+  }
+  const overview = result.ok ? result.overview : null;
   const href = (days: OverviewPeriod) =>
     `${paths.analytics}?${query(days, agentId)}`;
   const exportHref = `/api/organizations/${encodeURIComponent(organizationId)}/overview/export?${new URLSearchParams(
