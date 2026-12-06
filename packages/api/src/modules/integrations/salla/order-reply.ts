@@ -1,9 +1,10 @@
-import { and, eq } from "@workspace/db";
-import { contact, conversation } from "@workspace/db/schema";
+import { and, count, eq, gt, sql } from "@workspace/db";
+import { contact, conversation, message } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { getTranslation } from "@workspace/i18n/server";
 import { logger } from "@workspace/shared/logger";
 
+import { hasActionIntent } from "../../chat/directives";
 import { getSallaAccessToken, isSallaConnected } from "./router";
 import { lookupSallaOrder } from "./service";
 
@@ -17,9 +18,14 @@ import { lookupSallaOrder } from "./service";
  * a missing order, so the reply cannot be used to enumerate orders.
  */
 
-/** "order 12345", "طلب رقم 12345", "#12345" (5-12 digits). */
+/**
+ * An explicit order reference: "order no. 12345", "order number 12345",
+ * "order #12345", "my order 12345", "طلبي 12345", "طلب رقم 12345",
+ * "رقم الطلب 12345", "رقم طلبي 12345". A bare "#12345" or "order 10000
+ * units" is not one, so ordinary chat is never hijacked.
+ */
 const ORDER_RE =
-  /(?:#|\border\b(?:\s*(?:no\.?|number|#))?|طلب(?:ي)?(?:\s*رقم)?|رقم\s*الطلب)\s*[:：]?\s*#?\s*(\d{5,12})\b/iu;
+  /(?:\border\s*(?:no\.?|number|#)|\bmy\s+order(?:\s*(?:no\.?|number|#))?|طلبي(?:\s*رقم)?|طلب\s*رقم|رقم\s*(?:الطلب|طلبي))\s*[:：]?\s*#?\s*(\d{5,12})\b/iu;
 /** Saudi mobile: 05XXXXXXXX, 5XXXXXXXX, +9665XXXXXXXX, 009665XXXXXXXX. */
 const PHONE_RE = /(?:\+|00)?(?:966)?0?(5\d{8})\b/u;
 
@@ -34,12 +40,24 @@ export interface OrderQuery {
 
 export function extractOrderQuery(text: string): OrderQuery | null {
   const latin = toLatinDigits(text);
-  const order = ORDER_RE.exec(latin)?.[1];
-  if (!order) return null;
-  // The phone must not be the order number itself.
-  const rest = latin.replace(order, " ");
+  const match = ORDER_RE.exec(latin);
+  const order = match?.[1];
+  if (!match || !order) return null;
+  // Search for the phone outside the matched order reference.
+  const rest = `${latin.slice(0, match.index)} ${latin.slice(match.index + match[0].length)}`;
   const phone = PHONE_RE.exec(rest)?.[1];
   return { orderNumber: order, phone: phone ? `0${phone}` : null };
+}
+
+/** Salla lookups per conversation per hour (stops phone guessing). */
+export const ORDER_LOOKUPS_PER_HOUR = 5;
+/** Marker on the stored reply of a turn that called Salla. */
+export const ORDER_LOOKUP_METADATA_KEY = "orderLookup";
+
+export interface OrderStatusReply {
+  text: string;
+  /** Salla was called for this reply (counts toward the hourly cap). */
+  lookedUp: boolean;
 }
 
 export async function answerOrderStatus(input: {
@@ -48,22 +66,31 @@ export async function answerOrderStatus(input: {
   channel: string;
   text: string;
   language: string | undefined;
-}): Promise<string | null> {
+}): Promise<OrderStatusReply | null> {
   const query = extractOrderQuery(input.text);
   if (!query) return null;
+  // "order 12345 is late, I want a human": the handoff path must run.
+  if (hasActionIntent(input.text)) return null;
   if (!(await isSallaConnected(input.workspaceId))) return null;
 
-  const { t } = await getTranslation({
-    locale: input.language,
-    ns: "common",
-  });
   // WhatsApp: only the sender's verified number counts, never typed text.
   const phone =
     input.channel === "whatsapp"
       ? await whatsappSenderPhone(input.workspaceId, input.conversationId)
       : query.phone;
+  if (!phone && input.channel === "whatsapp") return null;
+
+  const { t } = await getTranslation({
+    locale: input.language,
+    ns: "common",
+  });
   if (!phone) {
-    return t("orderStatus.askPhone", { order: query.orderNumber });
+    return { text: t("orderStatus.askPhone"), lookedUp: false };
+  }
+  const notFound = { text: t("orderStatus.notFound"), lookedUp: false };
+  if ((await recentLookups(input.conversationId)) >= ORDER_LOOKUPS_PER_HOUR) {
+    // Same words as a miss, without calling Salla.
+    return notFound;
   }
 
   try {
@@ -73,18 +100,18 @@ export async function answerOrderStatus(input: {
       orderNumber: query.orderNumber,
       phone,
     });
-    if (!order) {
-      return t("orderStatus.notFound", { order: query.orderNumber });
-    }
+    if (!order) return { ...notFound, lookedUp: true };
     const status = order.status ?? t("orderStatus.unknownStatus");
-    return order.total !== null && order.currency
-      ? t("orderStatus.foundWithTotal", {
-          order: order.referenceId,
-          status,
-          total: order.total,
-          currency: order.currency,
-        })
-      : t("orderStatus.found", { order: order.referenceId, status });
+    const text =
+      order.total !== null && order.currency
+        ? t("orderStatus.foundWithTotal", {
+            order: order.referenceId,
+            status,
+            total: order.total,
+            currency: order.currency,
+          })
+        : t("orderStatus.found", { order: order.referenceId, status });
+    return { text, lookedUp: true };
   } catch (error) {
     // Salla down or token revoked: let the normal chat turn answer.
     logger.warn(
@@ -96,6 +123,20 @@ export async function answerOrderStatus(input: {
     );
     return null;
   }
+}
+
+async function recentLookups(conversationId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        sql`${message.metadata} ->> ${ORDER_LOOKUP_METADATA_KEY} = 'true'`,
+        gt(message.createdAt, sql`now() - interval '1 hour'`),
+      ),
+    );
+  return row?.n ?? 0;
 }
 
 async function whatsappSenderPhone(

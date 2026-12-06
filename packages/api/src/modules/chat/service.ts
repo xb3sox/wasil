@@ -48,7 +48,10 @@ import {
   watchAiTurn,
   withAiTurnGuard,
 } from "../escalation/handoff";
-import { answerOrderStatus } from "../integrations/salla/order-reply";
+import {
+  answerOrderStatus,
+  ORDER_LOOKUP_METADATA_KEY,
+} from "../integrations/salla/order-reply";
 import { upsertConversationLead } from "../leads/service";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
@@ -1396,9 +1399,11 @@ export async function executeGroundedChatTurn(input: {
         .values({
           conversationId: convId,
           senderType: "agent",
-          metadata: replyMetadata,
+          metadata: orderReply.lookedUp
+            ? { ...replyMetadata, [ORDER_LOOKUP_METADATA_KEY]: true }
+            : replyMetadata,
           deliveryStatus: agentReplyDelivery,
-          content: orderReply,
+          content: orderReply.text,
           latencyMs: Date.now() - start,
         })
         .returning({ id: message.id });
@@ -1406,7 +1411,7 @@ export async function executeGroundedChatTurn(input: {
       return saved;
     });
     if (stored === null) return humanHandled();
-    const res = createStaticStreamResponse(orderReply);
+    const res = createStaticStreamResponse(orderReply.text);
     res.headers.set("X-Conversation-Id", convId);
     res.headers.set("X-Visitor-Token", visitorToken);
     return res;

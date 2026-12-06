@@ -4,7 +4,16 @@ const remote = vi.hoisted(() => ({
   connected: true,
   calls: [] as { orderNumber: string; phone: string }[],
   fail: false,
+  recent: 0,
 }));
+
+vi.mock("@workspace/db/server", () => {
+  const chain = {
+    from: () => chain,
+    where: async () => [{ n: remote.recent }],
+  };
+  return { db: { select: () => chain } };
+});
 
 vi.mock("./router", () => ({
   isSallaConnected: async () => remote.connected,
@@ -41,6 +50,7 @@ const ask = (text: string) =>
 describe("extractOrderQuery", () => {
   it.each([
     ["where is my order 279766354", "279766354", null],
+    ["order number 279766354, 0557777777", "279766354", "0557777777"],
     ["order #279766354 phone 0557777777", "279766354", "0557777777"],
     ["وين طلبي رقم ٢٧٩٧٦٦٣٥٤ جوالي +966557777777", "279766354", "0557777777"],
     ["رقم الطلب: 279766354", "279766354", null],
@@ -51,6 +61,8 @@ describe("extractOrderQuery", () => {
   it("ignores messages without an order reference", () => {
     expect(extractOrderQuery("my number is 0557777777")).toBeNull();
     expect(extractOrderQuery("what are your opening hours?")).toBeNull();
+    expect(extractOrderQuery("ticket #123456 colour #123456")).toBeNull();
+    expect(extractOrderQuery("I want to order 10000 units")).toBeNull();
   });
 });
 
@@ -58,30 +70,59 @@ describe("answerOrderStatus", () => {
   beforeEach(() => {
     remote.connected = true;
     remote.fail = false;
+    remote.recent = 0;
     remote.calls.length = 0;
   });
 
   it("answers from Salla when order and phone match", async () => {
-    expect(await ask("order #279766354 0557777777")).toBe(
-      "Order 279766354: Shipped. Total 230 SAR.",
-    );
+    expect(await ask("order #279766354 0557777777")).toEqual({
+      text: "Order 279766354: Shipped. Total 230 SAR.",
+      lookedUp: true,
+    });
   });
 
   it("asks for the phone before looking anything up", async () => {
-    expect(await ask("order 279766354")).toMatch(/mobile number/);
+    expect((await ask("my order 279766354"))?.text).toMatch(/mobile number/);
     expect(remote.calls).toEqual([]);
   });
 
   it("answers a phone mismatch as not found", async () => {
-    expect(await ask("order 279766354 0551111111")).toMatch(/couldn't find/);
+    expect(await ask("order no 279766354 0551111111")).toEqual({
+      text: expect.stringMatching(/couldn't find/),
+      lookedUp: true,
+    });
   });
 
   it("stays out of the way without Salla or on errors", async () => {
     remote.connected = false;
-    expect(await ask("order 279766354 0557777777")).toBeNull();
+    expect(await ask("order # 279766354 0557777777")).toBeNull();
     remote.connected = true;
     remote.fail = true;
-    expect(await ask("order 279766354 0557777777")).toBeNull();
+    expect(await ask("order # 279766354 0557777777")).toBeNull();
     expect(await ask("hello")).toBeNull();
+  });
+});
+
+describe("answerOrderStatus limits", () => {
+  beforeEach(() => {
+    remote.connected = true;
+    remote.fail = false;
+    remote.recent = 0;
+    remote.calls.length = 0;
+  });
+
+  it("leaves handoff requests to the model", async () => {
+    expect(
+      await ask("order # 279766354 0557777777 is late, I want a human"),
+    ).toBeNull();
+  });
+
+  it("stops calling Salla after the hourly cap, with the same reply", async () => {
+    remote.recent = 5;
+    expect(await ask("order # 279766354 0557777777")).toEqual({
+      text: expect.stringMatching(/couldn't find/),
+      lookedUp: false,
+    });
+    expect(remote.calls).toEqual([]);
   });
 });

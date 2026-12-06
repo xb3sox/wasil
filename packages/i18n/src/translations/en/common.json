@@ -309,8 +309,8 @@
     "generic": "Thanks for your message."
   },
   "orderStatus": {
-    "askPhone": "To check order {{order}}, please send the mobile number used on the order.",
-    "notFound": "We couldn't find order {{order}} with this mobile number. Please check both and try again.",
+    "askPhone": "To check your order, please send the order number and the mobile number used on the order in one message.",
+    "notFound": "We couldn't find that order with this mobile number. Please check both and try again.",
     "found": "Order {{order}}: {{status}}.",
     "foundWithTotal": "Order {{order}}: {{status}}. Total {{total}} {{currency}}.",
     "unknownStatus": "status not available yet"
