@@ -434,6 +434,97 @@ importers:
 
   apps/worker:
     dependencies:
+      '@ai-sdk/openai':
+        specifier: 4.0.35
+        version: 4.0.35(zod@4.6.7)
+      '@aws-sdk/client-s3':
+        specifier: 3.1092.0
+        version: 3.1092.0
+      '@aws-sdk/s3-request-presigner':
+        specifier: 3.1092.0
+        version: 3.1092.0
+      '@opentelemetry/api':
+        specifier: 1.10.0
+        version: 1.10.0
+      '@opentelemetry/exporter-trace-otlp-http':
+        specifier: 0.301.2
+        version: 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/resources':
+        specifier: 3.1.1
+        version: 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace-base':
+        specifier: 2.12.0
+        version: 2.12.0(@opentelemetry/api@1.10.0)
+      '@react-email/render':
+        specifier: 2.3.1
+        version: 2.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      ai:
+        specifier: 7.0.57
+        version: 7.0.57(zod@4.6.7)
+      class-variance-authority:
+        specifier: 0.7.1
+        version: 0.7.1
+      cn:
+        specifier: 0.2.4
+        version: 0.2.4
+      culori:
+        specifier: 4.0.2
+        version: 4.0.2
+      dayjs:
+        specifier: 'catalog:'
+        version: 1.11.20
+      drizzle-orm:
+        specifier: 0.45.2
+        version: 0.45.2(@opentelemetry/api@1.10.0)(kysely@0.29.4)(postgres@3.4.9)
+      drizzle-zod:
+        specifier: 0.8.3
+        version: 0.8.3(drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(kysely@0.29.4)(postgres@3.4.9))(zod@4.6.7)
+      envin:
+        specifier: 'catalog:'
+        version: 1.3.0(arktype@2.2.3)(typescript@7.0.2)(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+      hono:
+        specifier: 4.13.7
+        version: 4.13.7
+      i18next:
+        specifier: 26.0.8
+        version: 26.0.8(typescript@7.0.2)
+      i18next-browser-languagedetector:
+        specifier: 8.2.1
+        version: 8.2.1
+      i18next-resources-to-backend:
+        specifier: 1.2.1
+        version: 1.2.1
+      nodemailer:
+        specifier: 10.0.9
+        version: 10.0.9
+      postgres:
+        specifier: 3.4.9
+        version: 3.4.9
+      react:
+        specifier: catalog:react19
+        version: 19.3.0
+      react-dom:
+        specifier: catalog:react19
+        version: 19.3.0(react@19.3.0)
+      react-email:
+        specifier: 6.11.17
+        version: 6.11.17(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
+      react-i18next:
+        specifier: 17.0.6
+        version: 17.0.6(i18next@26.0.8(typescript@7.0.2))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@7.0.2)
+      slugify:
+        specifier: 1.6.9
+        version: 1.6.9
+      unpdf:
+        specifier: 2.2.1
+        version: 2.2.1
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: catalog:node24
+        version: 24.13.3
       '@workspace/api':
         specifier: workspace:*
         version: link:../../packages/api
@@ -443,10 +534,6 @@ importers:
       '@workspace/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-    devDependencies:
-      '@types/node':
-        specifier: catalog:node24
-        version: 24.13.3
       '@workspace/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/typescript
@@ -13008,7 +13095,7 @@ snapshots:
     optionalDependencies:
       drizzle-kit: 0.31.10
       drizzle-orm: 0.45.2(@opentelemetry/api@1.9.1)(kysely@0.29.4)(postgres@3.4.9)
-      next: 16.4.6(@opentelemetry/api@1.9.1)(@playwright/test@1.61.0)(@types/node@24.13.3)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      next: 16.4.6(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.0)(@types/node@24.13.3)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
       vitest: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(@vitest/coverage-v8@4.1.11)(@vitest/ui@4.1.11)(jsdom@29.1.1(@noble/hashes@2.3.0))(vite@8.2.4(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.49.2)(tsx@4.23.11)(yaml@2.9.0))
@@ -13603,6 +13690,12 @@ snapshots:
       esbuild: 0.28.1
       tsx: 4.23.11
 
+  drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(kysely@0.29.4)(postgres@3.4.9):
+    optionalDependencies:
+      '@opentelemetry/api': 1.10.0
+      kysely: 0.29.4
+      postgres: 3.4.9
+
   drizzle-orm@0.45.2(@opentelemetry/api@1.9.1)(kysely@0.29.4)(postgres@3.4.9):
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
@@ -13614,6 +13707,11 @@ snapshots:
       pure-rand: 6.1.0
     optionalDependencies:
       drizzle-orm: 0.45.2(@opentelemetry/api@1.9.1)(kysely@0.29.4)(postgres@3.4.9)
+
+  drizzle-zod@0.8.3(drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(kysely@0.29.4)(postgres@3.4.9))(zod@4.6.7):
+    dependencies:
+      drizzle-orm: 0.45.2(@opentelemetry/api@1.10.0)(kysely@0.29.4)(postgres@3.4.9)
+      zod: 4.6.7
 
   drizzle-zod@0.8.3(drizzle-orm@0.45.2(@opentelemetry/api@1.9.1)(kysely@0.29.4)(postgres@3.4.9))(zod@4.6.7):
     dependencies:
@@ -15435,35 +15533,6 @@ snapshots:
       - '@babel/core'
       - '@types/node'
       - babel-plugin-macros
-
-  next@16.4.6(@opentelemetry/api@1.9.1)(@playwright/test@1.61.0)(@types/node@24.13.3)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0):
-    dependencies:
-      '@next/env': 16.4.6
-      '@swc/helpers': 0.5.23
-      baseline-browser-mapping: 2.11.12
-      caniuse-lite: 1.0.30001806
-      postcss: 8.5.23
-      react: 19.3.0
-      react-dom: 19.3.0(react@19.3.0)
-      styled-jsx: 5.1.6(@babel/core@7.29.7(supports-color@8.1.1))(react@19.3.0)
-    optionalDependencies:
-      '@next/swc-darwin-arm64': 16.4.6
-      '@next/swc-darwin-x64': 16.4.6
-      '@next/swc-linux-arm64-gnu': 16.4.6
-      '@next/swc-linux-arm64-musl': 16.4.6
-      '@next/swc-linux-x64-gnu': 16.4.6
-      '@next/swc-linux-x64-musl': 16.4.6
-      '@next/swc-win32-arm64-msvc': 16.4.6
-      '@next/swc-win32-x64-msvc': 16.4.6
-      '@opentelemetry/api': 1.9.1
-      '@playwright/test': 1.61.0
-      babel-plugin-react-compiler: 1.0.0
-      sharp: 0.35.5(@types/node@24.13.3)
-    transitivePeerDependencies:
-      - '@babel/core'
-      - '@types/node'
-      - babel-plugin-macros
-    optional: true
 
   no-case@3.0.4:
     dependencies:
