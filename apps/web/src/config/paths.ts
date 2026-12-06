@@ -63,18 +63,24 @@ const pathsConfig = {
       agents: {
         index: `${DASHBOARD_PREFIX}/${slug}/agents`,
         new: `${DASHBOARD_PREFIX}/${slug}/agents/new`,
+        /** The agent home: the Test tab. */
         detail: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}`,
         knowledge: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/knowledge`,
         unanswered: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/knowledge/unanswered`,
-        playground: (agentId: string) =>
-          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/playground`,
+        behaviour: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/behaviour`,
+        releases: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/releases`,
+        settings: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/settings`,
         deploy: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/deploy`,
+        /** Channels live on the Deploy tab. */
         channels: (agentId: string) =>
-          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/channels`,
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/deploy#channels`,
       },
       inbox: {
         index: `${DASHBOARD_PREFIX}/${slug}/inbox`,
