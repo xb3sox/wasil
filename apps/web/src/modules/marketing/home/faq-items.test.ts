@@ -52,20 +52,19 @@ describe("landing FAQ", () => {
     expect(CLAIMS.some((claim) => claim.test(sentence))).toBe(true);
   });
 
-  it("has 14 unique questions", () => {
-    expect(FAQ_ITEMS).toHaveLength(14);
+  it("has 13 unique questions", () => {
+    expect(FAQ_ITEMS).toHaveLength(13);
     expect(new Set(FAQ_ITEMS).size).toBe(FAQ_ITEMS.length);
   });
 
-  it.each(["whatsapp", "whatsappCost"] as const)(
-    "%s answer follows whatsappLive",
-    (item) => {
-      const off = { ...claims, whatsappLive: false };
-      const on = { ...claims, whatsappLive: true };
-      expect(faqAnswerKey(item, off)).toBe(`landing.faq.items.${item}.a`);
-      expect(faqAnswerKey(item, on)).toBe(`landing.faq.items.${item}.aLive`);
-    },
-  );
+  it("whatsapp answer follows whatsappLive", () => {
+    const off = { ...claims, whatsappLive: false };
+    const on = { ...claims, whatsappLive: true };
+    expect(faqAnswerKey("whatsapp", off)).toBe("landing.faq.items.whatsapp.a");
+    expect(faqAnswerKey("whatsapp", on)).toBe(
+      "landing.faq.items.whatsapp.aLive",
+    );
+  });
 
   describe.each(["ar", "en"])("%s", (locale) => {
     const items = read(locale).landing.faq.items;

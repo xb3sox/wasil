@@ -46,7 +46,6 @@ export const CLAIM_KEYS: Record<ClaimFlag, readonly string[]> = {
   whatsappLive: [
     "landing.channels.whatsapp.body",
     "landing.faq.items.whatsapp.a",
-    "landing.faq.items.whatsappCost.a",
   ],
   paymentsLive: [
     "landing.pricing.title",

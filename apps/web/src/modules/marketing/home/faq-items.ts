@@ -19,7 +19,6 @@ export const FAQ_ITEMS = [
   "pdpl",
   "setup",
   "whatsapp",
-  "whatsappCost",
   "handoff",
   "export",
 ] as const;
@@ -41,16 +40,13 @@ export const toPlainAnswer = (answer: string) =>
 type FaqItem = (typeof FAQ_ITEMS)[number];
 
 /**
- * The answer key for an FAQ item under the given claims (the WhatsApp answers
- * follow `whatsappLive`, the price answer `paymentsLive`). The visible FAQ
+ * The answer key for an FAQ item under the given claims (the WhatsApp answer
+ * follows `whatsappLive`, the price answer `paymentsLive`). The visible FAQ
  * and its structured data both use it, so they flip together.
  */
 export const faqAnswerKey = (item: FaqItem, state: Claims) => {
   if (item === "whatsapp") {
     return claimKey("landing.faq.items.whatsapp.a", state.whatsappLive);
-  }
-  if (item === "whatsappCost") {
-    return claimKey("landing.faq.items.whatsappCost.a", state.whatsappLive);
   }
   if (item === "price") {
     return claimKey("landing.faq.items.price.a", state.paymentsLive);

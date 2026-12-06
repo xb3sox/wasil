@@ -268,7 +268,7 @@
         },
         "residency": {
           "q": "Where is my data kept?",
-          "a": "We haven't published where customer data is hosted yet. Our <policy>privacy policy</policy> describes how we handle it today. If keeping data in a specific country is a requirement for you, <contact>contact us</contact> before you rely on Wasil for it."
+          "a": "We don't offer data hosting inside Saudi Arabia today, and we haven't published where customer data is hosted yet. Our <policy>privacy policy</policy> describes how we handle it today. If keeping data in a specific country is a requirement for you, <contact>contact us</contact> before you rely on Wasil for it."
         },
         "pdpl": {
           "q": "What about Saudi Arabia's Personal Data Protection Law (PDPL)?",
@@ -282,11 +282,6 @@
           "q": "Does it work on WhatsApp?",
           "a": "Not yet. WhatsApp hasn't launched; today the agent runs on your website.",
           "aLive": "Yes, with manual setup on WhatsApp Business. There is no one-click connection to Meta: you bring your own Meta app credentials and paste the webhook details into your Meta developer app. Live customer messages only work after Meta has verified your business."
-        },
-        "whatsappCost": {
-          "q": "What will WhatsApp cost, and what is the 24-hour window?",
-          "a": "WhatsApp hasn't launched yet, so there is nothing to pay for it today. We'll explain Meta's message charges and its 24-hour reply window here when it launches.",
-          "aLive": "You connect your own Meta app, so Meta sets its message charges for WhatsApp Business and bills your Meta account for them. Meta's rule is the 24-hour window: a business can reply freely within 24 hours of the customer's last message, and after that it can only send approved template messages. Wasil follows this window for you."
         },
         "handoff": {
           "q": "Can my team reply themselves?",
