@@ -858,11 +858,17 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
     expect(confirmHtml).toContain(`token=${encodeURIComponent(unsubToken)}`);
     expect(await readEscalatedTo()).not.toMatch(/:unsubscribed$/);
 
-    const validUnsub = await webhookRouter.request(
-      `http://localhost/unsubscribe/${onlineConvId}?token=${encodeURIComponent(unsubToken)}`,
+    // Through the full app (csrf middleware included): the confirm form's POST
+    // must not 403 even when its Origin differs from the API's own origin
+    // (www vs apex, http vs https behind a proxy). The token is the guard.
+    const validUnsub = await appRouter.request(
+      `http://localhost/api/escalation/unsubscribe/${onlineConvId}?token=${encodeURIComponent(unsubToken)}`,
       {
         method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          origin: "https://www.customer-mail-link.example",
+        },
       },
     );
     expect(validUnsub.status).toBe(200);
