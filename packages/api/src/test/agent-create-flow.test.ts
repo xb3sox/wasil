@@ -401,11 +401,18 @@ describe("URL-first agent creation API", () => {
       method: "GET",
     });
     expect(listed.status).toBe(200);
-    const { plan, models } = (await listed.json()) as {
-      plan: string;
-      models: { model: string; creditMultiplier: number }[];
-    };
+    const { plan, models, lockedModels, defaultModel } =
+      (await listed.json()) as {
+        plan: string;
+        models: { model: string; creditMultiplier: number }[];
+        lockedModels: { model: string; creditMultiplier: number }[];
+        defaultModel: string;
+      };
     expect(plan).toBe("free");
+    // Issue #416: the picker shows models above the plan as locked, and the
+    // model that answers when the stored one is off the plan.
+    expect(lockedModels.map((m) => m.model)).toContain("gpt-4o");
+    expect(models.map((m) => m.model)).toContain(defaultModel);
     expect(models.map((m) => m.model)).toContain("gpt-4o-mini");
     expect(models.map((m) => m.model)).not.toContain("gpt-4o");
 

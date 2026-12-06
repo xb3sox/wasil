@@ -13,6 +13,8 @@ import {
   creditMultiplier,
   fallbackChatModel,
   isChatModelAllowed,
+  lockedChatModelsForPlan,
+  planDefaultChatModel,
 } from "../modules/ai/model-catalog";
 import { resolveAiConfig } from "../modules/ai/provider";
 
@@ -85,6 +87,29 @@ describe("plan model picker", () => {
     expect(isChatModelAllowed("qwen3:4b", BillingPlan.FREE, local)).toBe(true);
     expect(isChatModelAllowed("gpt-4o", BillingPlan.ENTERPRISE, local)).toBe(
       false,
+    );
+  });
+});
+
+describe("picker extras (issue #416)", () => {
+  it("lists the catalog models above the plan, which the picker locks", () => {
+    const locked = lockedChatModelsForPlan(BillingPlan.FREE, openai);
+    expect(locked).toEqual([{ model: "gpt-4o", creditMultiplier: 17 }]);
+    expect(lockedChatModelsForPlan(BillingPlan.PREMIUM, openai)).toEqual([]);
+  });
+
+  it("locks nothing when only the platform model is offered", () => {
+    const pinned = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_CHAT_MODEL: "gpt-4.1-nano",
+    });
+    expect(lockedChatModelsForPlan(BillingPlan.FREE, pinned)).toEqual([]);
+  });
+
+  it("names the plan default: the model an off-plan stored model gets", () => {
+    expect(planDefaultChatModel(BillingPlan.FREE, openai)).toBe("gpt-4o-mini");
+    expect(planDefaultChatModel(BillingPlan.FREE, openai)).toBe(
+      agentChatModel("gpt-4o", BillingPlan.FREE, openai),
     );
   });
 });

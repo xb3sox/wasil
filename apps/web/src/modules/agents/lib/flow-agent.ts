@@ -21,6 +21,8 @@ export const flowAgentSchema = z.object({
     .object({
       systemPrompt: z.string(),
       replyStyle: z.enum(AGENT_REPLY_STYLES).optional(),
+      /** The stored model; the plan default answers when it is off-plan. */
+      modelName: z.string().optional(),
     })
     .nullable(),
   modelConfigured: z.boolean().optional(),
