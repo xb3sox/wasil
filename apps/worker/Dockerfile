@@ -60,13 +60,21 @@ CMD ["node", "/app/node_modules/drizzle-kit/bin.cjs", "migrate"]
 
 # ---------------------------------------------------------------------------
 # Bundle the worker (workspace .ts inlined, npm packages left as imports),
-# then copy it out with its production dependencies only. `pnpm deploy`
-# reads the packages from the fetched store; it may still fetch registry
-# metadata for the lockfile's supply-chain check.
+# then copy it out with its production dependencies only. The worker's
+# `dependencies` are exactly the npm packages the bundle imports; the
+# @workspace/* packages are devDependencies (inlined), so their trees and the
+# toolchain their peers resolve (tsx, vitest, drizzle-kit, next) stay out
+# (apps/worker/src/test/build.test.ts checks this). `pnpm deploy` reads the
+# packages from the fetched store; it may still fetch registry metadata for
+# the lockfile's supply-chain check.
 FROM install AS build
 RUN pnpm --filter @workspace/worker build
 RUN pnpm --filter @workspace/worker deploy --prod --ignore-scripts \
       --store-dir /pnpm/store /out
+# typescript arrives only as an optional, types-only peer of envin and
+# i18next; nothing loads it at runtime.
+RUN rm -rf /out/node_modules/typescript /out/node_modules/@typescript \
+      /out/node_modules/.bin/tsc /out/node_modules/.bin/tsserver
 
 # ---------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS runner
