@@ -58,6 +58,14 @@ export const CLAIM_KEYS: Record<ClaimFlag, readonly string[]> = {
 };
 
 /**
+ * Plan feature keys (billing config `FEATURES`) that state a claim. The
+ * pricing page lists one only while its claim holds.
+ */
+export const CLAIM_FEATURES: Readonly<Record<string, ClaimFlag>> = {
+  WHATSAPP: "whatsappLive",
+};
+
+/**
  * Wording that states a claim. Marketing copy may contain it only in the
  * claim's `Live` variants (enforced by `claims.test.ts`).
  */

@@ -205,5 +205,42 @@ export const buildArticleJsonLd = ({
 });
 
 /** Inline `<script type="application/ld+json">` body, safe against `</script>`. */
+interface PricingJsonLdInput {
+  /** Absolute URL of the pricing page in this language. */
+  readonly url: string;
+  readonly name: string;
+  readonly description: string;
+  /** Plans exactly as the page shows them; prices in major units, pre-VAT. */
+  readonly offers: readonly { name: string; price: number; currency: string }[];
+}
+
+/** Product + monthly Offers for the pricing page, matching visible prices. */
+export const buildPricingJsonLd = ({
+  url,
+  name,
+  description,
+  offers,
+}: PricingJsonLdInput) => ({
+  "@context": "https://schema.org",
+  "@type": "Product",
+  name,
+  description,
+  url,
+  offers: offers.map((offer) => ({
+    "@type": "Offer",
+    name: offer.name,
+    price: offer.price.toFixed(2),
+    priceCurrency: offer.currency,
+    url,
+    priceSpecification: {
+      "@type": "UnitPriceSpecification",
+      price: offer.price.toFixed(2),
+      priceCurrency: offer.currency,
+      unitCode: "MON",
+      valueAddedTaxIncluded: false,
+    },
+  })),
+});
+
 export const toJsonLdScript = (data: unknown) =>
   JSON.stringify(data).replace(/</g, "\\u003c");

@@ -3,6 +3,7 @@ import { createMiddleware } from "hono/factory";
 import * as z from "zod";
 
 import { Permissions, User } from "@workspace/auth";
+import { PAID_CHECKOUT_ENABLED } from "@workspace/billing";
 import {
   checkoutSchema,
   getBillingPortalSchema,
@@ -174,6 +175,11 @@ export const billingRouter = new Hono()
     enforceVerifiedUser,
     enforceAccessToReference(["create"]),
     async (c) => {
+      if (!PAID_CHECKOUT_ENABLED) {
+        throw new HttpException(HttpStatusCode.FORBIDDEN, {
+          code: "billing:error.checkoutDisabled",
+        });
+      }
       const input = c.req.valid("json");
       const result = await web.checkout({ user: c.var.user, ...input });
       await recordBillingAudit({

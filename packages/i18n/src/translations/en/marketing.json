@@ -226,11 +226,17 @@
     },
     "pricing": {
       "eyebrow": "Pricing",
-      "title": "Plans and prices aren't final yet",
+      "title": "Simple pricing in riyals",
       "titleLive": "Start free, and pay online when you need more",
-      "body": "You can create an account and start free within the free plan's limits, with no card. Paid plans and their prices are still being decided.",
+      "body": "Start free with no card. Paid plans are monthly in SAR; talk to us to start one today.",
       "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard.",
-      "cta": "Ask us about plans"
+      "cta": "Talk to us",
+      "perMonth": "/ month",
+      "replies_one": "{{formatted}} agent reply a month",
+      "replies_other": "{{formatted}} agent replies a month",
+      "vatNote": "Prices exclude {{rate}}% VAT, which is added at checkout.",
+      "yearly_one": "or {{price}} / year ({{count}} month free)",
+      "yearly_other": "or {{price}} / year ({{count}} months free)"
     },
     "faq": {
       "title": "Before you start",
@@ -239,7 +245,7 @@
       "items": {
         "price": {
           "q": "How much does it cost?",
-          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, <contact>contact us</contact>.",
+          "a": "Signing up is free and needs no card, and you start within the free plan's limits. Paid plan prices are on the pricing page; online payment isn't open yet, so <contact>contact us</contact> to start one.",
           "aLive": "Signing up is free and needs no card, and you start within the free plan's limits. When you need more, choose a paid plan and pay online from your dashboard."
         },
         "arabic": {

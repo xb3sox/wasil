@@ -26,14 +26,20 @@ const SECRET = vi.hoisted(() => {
   return secret;
 });
 
-// The SAR catalog is a later issue: give the suite its own server-side prices.
+/**
+ * Suite switches: paid checkout on (it ships off), and the suite's prices are
+ * charged as-is unless a test turns on the real VAT addition.
+ */
+const pricing = vi.hoisted(() => ({ checkoutEnabled: true, vat: false }));
+
+// Give the suite its own server-side prices.
 vi.mock("@workspace/billing", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@workspace/billing")>();
   const base = { type: "flat", custom: false, hidden: false } as const;
   // A real premium variant id, priced in SAR here, so entitlements resolve
   // the premium plan from it (plan lookup reads the real catalog).
   const premium = actual.config.plans
-    .find((plan) => plan.id === "premium")!
+    .find((plan) => plan.id === "starter")!
     .variants.find((v) => v.model === "recurring" && v.interval === "month")!;
   const variants: Record<string, unknown> = {
     [premium.id]: {
@@ -70,6 +76,10 @@ vi.mock("@workspace/billing", async (importOriginal) => {
   };
   return {
     ...actual,
+    get PAID_CHECKOUT_ENABLED() {
+      return pricing.checkoutEnabled;
+    },
+    addVat: (cost: number) => (pricing.vat ? actual.addVat(cost) : cost),
     findVariantById: (id: string) =>
       (variants[id] as ReturnType<typeof actual.findVariantById>) ??
       actual.findVariantById(id),
@@ -91,7 +101,7 @@ const { runBillingReconciliation } =
 const { config: billingConfig } = await import("@workspace/billing");
 /** The real premium monthly variant (priced in SAR by the mock above). */
 const PREMIUM = billingConfig.plans
-  .find((plan) => plan.id === "premium")!
+  .find((plan) => plan.id === "starter")!
   .variants.find((v) => v.model === "recurring" && v.interval === "month")!.id;
 const { preset } = await import("@workspace/billing-web/moyasar/env");
 
@@ -341,6 +351,33 @@ describe("moyasar checkout", () => {
     expect(await auditsOf(orgA, "billing.checkout.created")).not.toHaveLength(
       0,
     );
+  });
+
+  it("charges the pre-VAT catalog price plus 15% VAT", async () => {
+    pricing.vat = true;
+    try {
+      const before = sim.requests.length;
+      expect((await checkout(owner, orgA)).status).toBe(200);
+      const [req] = sim.requests.slice(before);
+      expect(req!.body).toMatchObject({ amount: 11_385, currency: "SAR" });
+    } finally {
+      pricing.vat = false;
+    }
+  });
+
+  it("refuses paid checkout while payments are switched off", async () => {
+    pricing.checkoutEnabled = false;
+    try {
+      const before = sim.requests.length;
+      const res = await checkout(owner, orgA);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({
+        code: "billing:error.checkoutDisabled",
+      });
+      expect(sim.requests.length).toBe(before);
+    } finally {
+      pricing.checkoutEnabled = true;
+    }
   });
 
   it("refuses variants it cannot price in SAR, and discount codes", async () => {
@@ -762,7 +799,7 @@ describe("moyasar refund lifecycle", () => {
     const referenceId = await createOrg(owner, "pfull");
     const { attempt, payment } = await paidPeriod(referenceId, PREMIUM);
     expect(await entitlementsOf(owner, referenceId)).toMatchObject({
-      plan: "premium",
+      plan: "starter",
       billing: { status: "active" },
     });
 
@@ -774,7 +811,7 @@ describe("moyasar refund lifecycle", () => {
       refundedAmount: 3_000,
     });
     expect((await subscriptionsOf(referenceId))[0]!.status).toBe("active");
-    expect((await entitlementsOf(owner, referenceId)).plan).toBe("premium");
+    expect((await entitlementsOf(owner, referenceId)).plan).toBe("starter");
 
     sim.refund(payment.id, 16_900);
     await webhook(payment.id, "payment_refunded");
@@ -858,7 +895,7 @@ describe("moyasar refund lifecycle", () => {
     const current = subs.find((s) => s.externalId === second.attempt.id);
     expect(current!.status).toBe("active");
     expect(await entitlementsOf(owner, referenceId)).toMatchObject({
-      plan: "premium",
+      plan: "starter",
       billing: { status: "active" },
     });
   });

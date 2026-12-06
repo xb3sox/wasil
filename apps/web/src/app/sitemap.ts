@@ -48,8 +48,8 @@ const getContentRoutes = (
 };
 
 /**
- * Every indexable public URL in each language. Noindex pages (pricing note,
- * auth, dashboard, hosted chat, invoices) are left out on purpose.
+ * Every indexable public URL in each language. Noindex pages (auth,
+ * dashboard, hosted chat, invoices) are left out on purpose.
  */
 export default function sitemap(): MetadataRoute.Sitemap {
   const blogPosts = getContentRoutes(
@@ -62,6 +62,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   return buildSitemap(seoOptions, [
     { path: pathsConfig.index, locales: config.locales },
+    { path: pathsConfig.marketing.pricing, locales: config.locales },
     { path: pathsConfig.marketing.contact, locales: config.locales },
     { path: pathsConfig.marketing.security, locales: config.locales },
     ...(blogLocales.length

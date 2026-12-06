@@ -9,8 +9,8 @@ import { BillingPlan } from "../../types";
 describe("Billing Plan Entitlements", () => {
   it("defines monotonic entitlements across free, premium, and enterprise plans", () => {
     const free = PLAN_ENTITLEMENTS[BillingPlan.FREE];
-    const premium = PLAN_ENTITLEMENTS[BillingPlan.PREMIUM];
-    const enterprise = PLAN_ENTITLEMENTS[BillingPlan.ENTERPRISE];
+    const premium = PLAN_ENTITLEMENTS[BillingPlan.STARTER];
+    const enterprise = PLAN_ENTITLEMENTS[BillingPlan.GROWTH];
 
     expect(free.maxAgents).toBe(3);
     expect(free.maxMonthlyMessages).toBe(100);
@@ -51,11 +51,11 @@ describe("Billing Plan Entitlements", () => {
   });
 
   it("resolves known plans and defaults unknown or missing plans to free", () => {
-    expect(getPlanEntitlements(BillingPlan.PREMIUM)).toEqual(
-      PLAN_ENTITLEMENTS[BillingPlan.PREMIUM],
+    expect(getPlanEntitlements(BillingPlan.STARTER)).toEqual(
+      PLAN_ENTITLEMENTS[BillingPlan.STARTER],
     );
-    expect(getPlanEntitlements(BillingPlan.ENTERPRISE)).toEqual(
-      PLAN_ENTITLEMENTS[BillingPlan.ENTERPRISE],
+    expect(getPlanEntitlements(BillingPlan.GROWTH)).toEqual(
+      PLAN_ENTITLEMENTS[BillingPlan.GROWTH],
     );
     expect(getPlanEntitlements(BillingPlan.FREE)).toEqual(
       PLAN_ENTITLEMENTS[BillingPlan.FREE],

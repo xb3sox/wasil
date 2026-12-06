@@ -54,4 +54,10 @@ describe("sitemap", () => {
       }
     }
   });
+
+  it("lists the pricing page in Arabic and English", () => {
+    for (const locale of ["ar", "en"]) {
+      expect(urls.some((url) => url.endsWith(`/${locale}/pricing`))).toBe(true);
+    }
+  });
 });
