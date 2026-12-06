@@ -21,8 +21,15 @@ export const flowAgentSchema = z.object({
     .object({
       systemPrompt: z.string(),
       replyStyle: z.enum(AGENT_REPLY_STYLES).optional(),
+      /** The stored model; the plan default answers when it is off-plan. */
+      modelName: z.string().optional(),
     })
     .nullable(),
+  /**
+   * The model of the version chat answers with: the current release's, so a
+   * model saved on a published agent waits for the next release.
+   */
+  activeModelName: z.string().nullable().optional(),
   modelConfigured: z.boolean().optional(),
   /** "unconfigured": production without a provider, chat answers 503. */
   modelMode: z.enum(["openai", "offline", "unconfigured"]).optional(),

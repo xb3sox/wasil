@@ -401,11 +401,18 @@ describe("URL-first agent creation API", () => {
       method: "GET",
     });
     expect(listed.status).toBe(200);
-    const { plan, models } = (await listed.json()) as {
-      plan: string;
-      models: { model: string; creditMultiplier: number }[];
-    };
+    const { plan, models, lockedModels, defaultModel } =
+      (await listed.json()) as {
+        plan: string;
+        models: { model: string; creditMultiplier: number }[];
+        lockedModels: { model: string; creditMultiplier: number }[];
+        defaultModel: string;
+      };
     expect(plan).toBe("free");
+    // Issue #416: the picker shows models above the plan as locked, and the
+    // model that answers when the stored one is off the plan.
+    expect(lockedModels.map((m) => m.model)).toContain("gpt-4o");
+    expect(models.map((m) => m.model)).toContain(defaultModel);
     expect(models.map((m) => m.model)).toContain("gpt-4o-mini");
     expect(models.map((m) => m.model)).not.toContain("gpt-4o");
 
@@ -427,6 +434,42 @@ describe("URL-first agent creation API", () => {
       version: { modelName: string };
     };
     expect(version.modelName).toBe("gpt-4.1-nano");
+
+    // Unpublished: the latest version answers.
+    const draftOnly = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "GET",
+    });
+    expect(
+      ((await draftOnly.json()) as { activeModelName: string | null })
+        .activeModelName,
+    ).toBe("gpt-4.1-nano");
+
+    // Published: a model change is a draft until the next release, so the
+    // released version's model is the one that answers (PR #420 review).
+    const published = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/releases`,
+      { method: "POST", body: {} },
+    );
+    expect(published.status).toBe(201);
+    const draft = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { modelName: "gpt-4o-mini" },
+    });
+    expect(draft.status).toBe(200);
+    const afterDraft = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}`,
+      {
+        method: "GET",
+      },
+    );
+    const detail = (await afterDraft.json()) as {
+      activeModelName: string | null;
+      latestVersion: { modelName: string };
+    };
+    expect(detail.latestVersion.modelName).toBe("gpt-4o-mini");
+    expect(detail.activeModelName).toBe("gpt-4.1-nano");
 
     // Re-sending the agent's current model with another edit is not a model
     // change: it is never refused, even when the model is off the plan list.

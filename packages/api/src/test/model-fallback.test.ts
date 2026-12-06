@@ -2,6 +2,7 @@
  * Issue #102: when the agent's model fails before streaming, the fallback
  * model answers, and the turn is metered as the model that answered.
  */
+import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
 
@@ -43,6 +44,29 @@ function failingModel() {
   return new MockLanguageModelV4({
     doStream: async () => {
       throw new Error("provider unavailable");
+    },
+  });
+}
+
+function retryableError() {
+  return new APICallError({
+    message: "overloaded",
+    url: "https://provider.test",
+    requestBodyValues: {},
+    statusCode: 503,
+    isRetryable: true,
+  });
+}
+
+/** Throws a retryable error on its first `failures` calls, then answers. */
+function flakyModel(text: string, failures: number) {
+  const answering = answeringModel(text);
+  let calls = 0;
+  return new MockLanguageModelV4({
+    doStream: async (options) => {
+      calls += 1;
+      if (calls <= failures) throw retryableError();
+      return answering.doStream(options);
     },
   });
 }
@@ -113,4 +137,24 @@ describe("fallback model on provider error", () => {
       model: "gpt-4o",
     });
   });
+
+  it("meters the primary when a later retry answers on it", async () => {
+    // Attempt 1: primary and fallback both fail (retryable), so streamText
+    // retries; attempt 2: the primary answers.
+    const { text, metrics, onFinish } = await runTurn(
+      {
+        "gpt-4o": flakyModel("Hi", 1),
+        "gpt-4o-mini": new MockLanguageModelV4({
+          doStream: async () => {
+            throw retryableError();
+          },
+        }),
+      },
+      { fallbackModel: "gpt-4o-mini" },
+    );
+    expect(text).toBe("Hi");
+    expect(onFinish.mock.calls[0]?.[0].model).toBe("gpt-4o");
+    // gpt-4o: 10 * 2.5 + 5 * 10 per 1M tokens.
+    expect(metrics.estimatedCostUsd).toBeCloseTo(0.000075, 6);
+  }, 15_000);
 });

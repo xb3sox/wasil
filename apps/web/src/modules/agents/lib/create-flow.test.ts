@@ -291,6 +291,7 @@ describe("classifyApiError", () => {
     ["knowledge.source_limit_reached", "sourceLimit"],
     ["billing.storage_quota_exceeded", "storageQuota"],
     ["abuse.spend_cap_exceeded", "spendCap"],
+    ["agent.model_not_in_plan", "modelNotInPlan"],
     ["something.else", "server"],
   ])("maps %s", (code, kind) => {
     expect(

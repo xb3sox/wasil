@@ -546,12 +546,15 @@ function sseFrame(chunk: UIMessageChunk): Uint8Array {
  * error, unknown model, rate limit). This runs per attempt inside
  * streamText's retries, so the first failed attempt already falls back; the
  * primary is not retried on its own. An aborted call never falls back; a
- * failure mid-stream is the turn's error as before.
+ * failure mid-stream is the turn's error as before. `onAnswer` reports which
+ * model opened the stream on each successful attempt, so a later retry that
+ * the primary answers is not metered as the fallback.
  */
 export function withFallbackModel(
   primary: LanguageModel,
   fallback: () => LanguageModel,
   onFallback: (error: unknown) => void,
+  onAnswer: (usedFallback: boolean) => void = () => undefined,
 ): LanguageModel {
   if (typeof primary === "string") return primary;
   return wrapLanguageModel({
@@ -559,7 +562,9 @@ export function withFallbackModel(
     middleware: {
       wrapStream: async ({ doStream, params }) => {
         try {
-          return await doStream();
+          const result = await doStream();
+          onAnswer(false);
+          return result;
         } catch (error) {
           if (params.abortSignal?.aborted) throw error;
           const next = fallback();
@@ -567,7 +572,9 @@ export function withFallbackModel(
             throw error;
           }
           onFallback(error);
-          return next.doStream(params);
+          const result = await next.doStream(params);
+          onAnswer(true);
+          return result;
         }
       },
     },
@@ -620,11 +627,13 @@ export function createVercelModelGateway(
               primaryModel,
               () => resolveModel(fallbackModel),
               (error) => {
-                answeredModel = fallbackModel;
                 logger.warn(
                   { error, model: parsed.model, fallbackModel },
                   "Chat model failed: the fallback model answers",
                 );
+              },
+              (usedFallback) => {
+                answeredModel = usedFallback ? fallbackModel : parsed.model;
               },
             )
           : primaryModel;

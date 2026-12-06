@@ -41,7 +41,12 @@ import {
   assertWorkspaceSpendCap,
   enforceWorkspaceRateLimits,
 } from "../abuse/service";
-import { chatModelsForPlan, isChatModelAllowed } from "../ai/model-catalog";
+import {
+  chatModelsForPlan,
+  isChatModelAllowed,
+  lockedChatModelsForPlan,
+  planDefaultChatModel,
+} from "../ai/model-catalog";
 import {
   aiConfig,
   isChatLive,
@@ -309,7 +314,13 @@ export const agentsRouter = new Hono()
     async (c) => {
       const workspaceId = c.req.param("id") ?? "";
       const { plan } = await resolveWorkspaceEntitlements(workspaceId);
-      return c.json({ plan, models: chatModelsForPlan(plan) });
+      return c.json({
+        plan,
+        models: chatModelsForPlan(plan),
+        // Issue #416: shown locked, and what answers an off-plan stored model.
+        lockedModels: lockedChatModelsForPlan(plan),
+        defaultModel: planDefaultChatModel(plan),
+      });
     },
   )
   .post(
@@ -660,9 +671,17 @@ export const agentsRouter = new Hono()
         .orderBy(desc(agentRelease.publishedAt));
 
       const latestVersion = versions[0] ?? null;
+      // The version chat answers with (as `resolveActiveVersion`): the
+      // current release's, else the latest. Edits stay drafts until released.
+      const releasedVersionId = releases.find(
+        (r) => r.id === found.currentReleaseId,
+      )?.versionId;
+      const activeVersion =
+        versions.find((v) => v.id === releasedVersionId) ?? latestVersion;
       return c.json({
         agent: found,
         latestVersion,
+        activeModelName: activeVersion?.modelName ?? null,
         releases,
         language:
           found.branding?.language ??
