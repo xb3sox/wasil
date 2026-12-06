@@ -777,6 +777,113 @@
         "generic": "Processing failed. Try again, or delete the source and add it again."
       }
     },
+    "actions": {
+      "nav": "Actions",
+      "title": "HTTP actions",
+      "description": "Let the agent call your systems: look up an order, book a slot, create a ticket.",
+      "new": "New action",
+      "emptyTitle": "No actions yet",
+      "emptyDescription": "Add an endpoint the agent can call, turn it on, then test it here.",
+      "loadError": "Failed to load actions",
+      "enabled": "Agent can use {{name}}",
+      "cancel": "Cancel",
+      "close": "Close",
+      "risk": {
+        "read": "Read",
+        "mutation": "Write · needs confirmation"
+      },
+      "status": {
+        "pending_approval": "Waiting for confirmation",
+        "approved": "Confirmed",
+        "rejected": "Rejected",
+        "executed": "Succeeded",
+        "failed": "Failed",
+        "blocked": "Blocked"
+      },
+      "form": {
+        "title": "New HTTP action",
+        "description": "Describe the endpoint. Only this host can be called, over HTTPS.",
+        "nameLabel": "Name",
+        "namePlaceholder": "Check order status",
+        "descriptionLabel": "When should the agent use it?",
+        "descriptionPlaceholder": "Looks up an order's status by its order number.",
+        "descriptionHint": "The agent reads this to decide when to call the action.",
+        "methodLabel": "Method",
+        "urlLabel": "URL",
+        "urlHint": "HTTPS only. Write {{token}} to insert a parameter into the path.",
+        "paramsLabel": "Parameters",
+        "paramsHint": "Inputs the agent fills in. Those not in the URL go in the query (GET) or the JSON body.",
+        "paramKey": "Name",
+        "paramType": "Type",
+        "paramDescription": "Description",
+        "addParam": "Add parameter",
+        "removeParam": "Remove parameter",
+        "types": {
+          "string": "Text",
+          "number": "Number",
+          "boolean": "Yes / no"
+        },
+        "secretLabel": "Authentication",
+        "noSecret": "None",
+        "secretHint": "Sent as a Bearer token. Keys stay encrypted in the vault and never reach the browser.",
+        "writeLabel": "This action changes data (write)",
+        "writeHint": "Write actions never run on their own: each call waits for a person to confirm it.",
+        "submit": "Create action",
+        "created": "Action created. Turn it on to test it.",
+        "errors": {
+          "required": "Required",
+          "url": "Enter an https:// URL with a fixed host name.",
+          "placeholder": "Every placeholder in the URL must be a parameter below.",
+          "key": "Parameter names use letters, digits and _ and cannot start with a digit.",
+          "duplicate": "Parameter names must be unique."
+        }
+      },
+      "test": {
+        "open": "Test",
+        "title": "Test {{name}}",
+        "description": "Calls the real endpoint once with these values.",
+        "writeDescription": "This action changes data. You will confirm before the endpoint is called.",
+        "noParams": "This action takes no parameters.",
+        "run": "Run test",
+        "confirmTitle": "Confirm this call",
+        "confirmDescription": "The endpoint has not been called yet. Confirm to run it now.",
+        "confirmRun": "Confirm and run",
+        "duration": "{{ms}} ms",
+        "invalid": {
+          "string": "Enter a value.",
+          "number": "Enter a number.",
+          "boolean": "Enter true or false."
+        }
+      },
+      "secrets": {
+        "title": "API keys",
+        "description": "Encrypted in the workspace vault and shared by every agent's actions. Values are never shown again.",
+        "empty": "No API keys yet.",
+        "nameLabel": "Key name",
+        "nameError": "Use UPPER_SNAKE_CASE, 2-64 characters (e.g. CRM_API_KEY).",
+        "valueLabel": "Value",
+        "valueError": "At least 8 characters, on one line.",
+        "add": "Save key",
+        "added": "API key saved"
+      },
+      "calls": {
+        "title": "Recent calls",
+        "description": "Every call is logged with its result and the conversation it came from.",
+        "empty": "No calls yet.",
+        "deleted": "Deleted action",
+        "conversation": "View conversation",
+        "manual": "Test run",
+        "approve": "Confirm",
+        "reject": "Reject"
+      },
+      "delete": {
+        "label": "Delete {{name}}",
+        "title": "Delete this action?",
+        "description": "The agent will no longer be able to call",
+        "confirm": "Delete",
+        "done": "Action deleted"
+      }
+    },
     "stats": {
       "period": "Last 30 days",
       "conversations": "Conversations",
