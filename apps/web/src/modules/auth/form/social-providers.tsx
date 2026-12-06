@@ -30,6 +30,13 @@ export const SocialIcons: Record<SocialProviderType, Icon> = {
   [SocialProviderType.APPLE]: Icons.Apple,
 };
 
+/** Brand names, spelled as each brand does; never translated. */
+const PROVIDER_NAMES: Record<SocialProviderType, string> = {
+  [SocialProviderType.GITHUB]: "GitHub",
+  [SocialProviderType.GOOGLE]: "Google",
+  [SocialProviderType.APPLE]: "Apple",
+};
+
 const SocialProvider = ({
   provider,
   redirectTo,
@@ -75,7 +82,9 @@ const SocialProvider = ({
       ) : (
         <>
           <Icon className="size-5 dark:brightness-125" />
-          <span className="leading-none capitalize">{provider}</span>
+          <span className="leading-none" translate="no">
+            {PROVIDER_NAMES[provider]}
+          </span>
         </>
       )}
 

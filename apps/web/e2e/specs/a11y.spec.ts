@@ -31,6 +31,7 @@ for (const { locale, dir } of MATRIX_LOCALES) {
                 theme,
                 viewport: viewport.name,
                 route,
+                checkLatin: true,
               }),
             );
           }
@@ -114,3 +115,46 @@ test.describe("mobile (375px)", () => {
     });
   }
 });
+
+for (const { locale } of MATRIX_LOCALES) {
+  test(`${locale} landing: reduced motion plays no movement (#357)`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(localized("/", locale));
+    await page.waitForLoadState("load");
+    // Bring every scroll-triggered scene into view once.
+    await page.evaluate(async () => {
+      for (let y = 0; y < document.body.scrollHeight; y += 600) {
+        window.scrollTo(0, y);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    });
+    const moving = await page.evaluate(() =>
+      document
+        .getAnimations()
+        .filter((animation) => {
+          const effect = animation.effect;
+          if (!(effect instanceof KeyframeEffect)) return false;
+          const duration = Number(effect.getComputedTiming().duration ?? 0);
+          const props = effect
+            .getKeyframes()
+            .flatMap((frame) => Object.keys(frame));
+          return (
+            duration > 1 &&
+            props.some((prop) =>
+              ["transform", "translate", "scale", "rotate"].includes(prop),
+            )
+          );
+        })
+        .map((animation) => {
+          const target = (animation.effect as KeyframeEffect).target;
+          return target instanceof Element
+            ? `${target.tagName.toLowerCase()}.${[...target.classList].slice(0, 3).join(".")}`
+            : "unknown";
+        }),
+    );
+    expect(moving, "animations that move under reduced motion").toEqual([]);
+  });
+}

@@ -81,6 +81,25 @@ These are **targets**, not measured gates. They need a staging host and a load t
 | Traces               | OpenTelemetry spans, batched OTLP export when configured | `packages/api/src/lib/otel.ts`                   |
 | PII in traces        | Planned: no PII masking of spans yet. #23                |                                                  |
 
+### 3.5 UX gates (#357)
+
+Run inside the E2E route matrix (`apps/web/e2e/routes.ts`,
+`helpers/a11y.ts`: every route × ar/en × light/dark × 375/1440) in
+`e2e-web.yml`. Command: `pnpm --filter web exec playwright test e2e/specs/a11y.spec.ts e2e/specs/a11y.authenticated.spec.ts`.
+
+| Gate                | Threshold                                                                                                        | Status                                                                  |
+| :------------------ | :--------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
+| Accessibility       | axe WCAG 2.2 A/AA: 0 violations (any impact)                                                                     | In CI (#96)                                                             |
+| Target size         | 0 targets < 24 px (axe `target-size`, WCAG 2.5.8)                                                                | In CI (part of axe)                                                     |
+| Layout              | 0 horizontal overflow at 375 and 1440                                                                            | In CI                                                                   |
+| Locale              | `lang` and `dir` match the locale; theme class matches                                                           | In CI                                                                   |
+| i18n                | 0 Latin UI words on `/ar` pages outside the allow-list (brand, file formats, key names)                          | In CI for public and auth routes; dashboard after user data is isolated |
+| Reduced motion      | landing (ar, en): 0 transform animations under `prefers-reduced-motion: reduce`                                  | In CI                                                                   |
+| Visual regression   | ~12 key screens, `maxDiffPixelRatio` ≤ 0.002, dynamic data masked; baselines change only by an owner-approved PR | Planned (#357)                                                          |
+| Token drift         | no new off-token colours, radii or font sizes per route                                                          | Planned (#357)                                                          |
+| 320 px / 200 % zoom | reflow with no clipping                                                                                          | Planned (#357)                                                          |
+| Performance         | LCP ≤ 2.5 s, CLS ≤ 0.1, INP ≤ 200 ms (mobile)                                                                    | Planned (#97)                                                           |
+
 ---
 
 ## 4. Explicitly Deferred Capabilities (Post-Phase 1)
