@@ -29,7 +29,7 @@ export const wasil = {
     "success-foreground": [0.99, 0, 0],
     warning: [0.52, 0.12, 65],
     "warning-foreground": [0.99, 0, 0],
-    destructive: [0.55, 0.19, 27],
+    destructive: [0.5, 0.19, 27],
     "destructive-foreground": [0.99, 0, 0],
     info: [0.52, 0.12, 240],
     "info-foreground": [0.99, 0, 0],

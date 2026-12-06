@@ -34,6 +34,7 @@ import { authClient } from "~/lib/auth/client";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
+import { AppearanceCard } from "../appearance/appearance-card";
 import { agentDetailQuery } from "../lib/agent-detail";
 import {
   buildEmbedSnippet,
@@ -56,6 +57,7 @@ import {
 } from "../lib/pre-chat";
 import { widgetActivityQuery } from "../lib/widget-activity";
 import { CopyButton } from "./copy-button";
+import { DeployChannelsCard } from "./deploy-channels-card";
 
 import type { DomainErrorKey } from "../lib/domains-api";
 import type { PreChatKey, PreChatSetting } from "../lib/pre-chat";
@@ -554,7 +556,7 @@ function PreChatFormEditor({
   );
 }
 
-function GuidesCard() {
+function GuidesCard({ snippet }: { snippet: string }) {
   const { t } = useTranslation("dashboard");
   return (
     <Card>
@@ -591,6 +593,20 @@ function GuidesCard() {
                   <li key={step}>{t(`agents.deploy.guides.${id}.${step}`)}</li>
                 ))}
               </ol>
+              <CodeBlock
+                code={snippet}
+                label={t("agents.deploy.guideSnippetLabel", {
+                  platform: t(`agents.deploy.guides.${id}.name`),
+                })}
+              />
+              <div>
+                <CopyButton
+                  text={snippet}
+                  label={t("agents.deploy.copyGuideSnippet", {
+                    platform: t(`agents.deploy.guides.${id}.name`),
+                  })}
+                />
+              </div>
             </TabsContent>
           ))}
         </Tabs>
@@ -730,6 +746,8 @@ export function DeployView({ agentId }: { agentId: string }) {
         </Card>
       </div>
 
+      <DeployChannelsCard agentId={agentId} />
+
       <DomainsCard
         orgId={orgId}
         agentId={agentId}
@@ -737,9 +755,11 @@ export function DeployView({ agentId }: { agentId: string }) {
         roleKnown={!!activeMember}
       />
 
+      <AppearanceCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
+
       <PreChatFormCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
 
-      <GuidesCard />
+      <GuidesCard snippet={snippet} />
     </div>
   );
 }

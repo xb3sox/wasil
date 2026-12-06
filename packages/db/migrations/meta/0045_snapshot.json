@@ -1,5 +1,5 @@
 {
-  "id": "13a33aa7-054d-46a0-b22a-e85bbbc2a09d",
+  "id": "f6f56af7-fc3e-4c31-8d8b-0411ae512a08",
   "prevId": "30db1d64-2e38-4f42-a844-70ac459a09d5",
   "version": "7",
   "dialect": "postgresql",
@@ -1191,6 +1191,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Asia/Riyadh'"
         }
       },
       "indexes": {},
@@ -2968,13 +2975,6 @@
           "notNull": true,
           "default": "'approved'"
         },
-        "appointment_notice": {
-          "name": "appointment_notice",
-          "type": "whatsapp_template_appointment_notice",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "text",
@@ -3035,34 +3035,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "whatsapp_template_appointment_notice_idx": {
-          "name": "whatsapp_template_appointment_notice_idx",
-          "columns": [
-            {
-              "expression": "connection_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "appointment_notice",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "language_code",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"whatsapp_template\".\"appointment_notice\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -7645,15 +7617,6 @@
         "sending",
         "done",
         "failed"
-      ]
-    },
-    "public.whatsapp_template_appointment_notice": {
-      "name": "whatsapp_template_appointment_notice",
-      "schema": "public",
-      "values": [
-        "confirm",
-        "reschedule",
-        "cancel"
       ]
     },
     "public.whatsapp_template_category": {

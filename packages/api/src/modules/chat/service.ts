@@ -23,11 +23,16 @@ import { db } from "@workspace/db/server";
 import { getTranslation } from "@workspace/i18n/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
-import { generateId, HttpException } from "@workspace/shared/utils";
+import {
+  generateId,
+  HttpException,
+  resolveTimeZone,
+} from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
+import { legacyInquiryKey, normalizeInquiryQuestion } from "../agents/inquiry";
 import {
   aiConfig,
   assertChatConfigured,
@@ -47,6 +52,10 @@ import {
   watchAiTurn,
   withAiTurnGuard,
 } from "../escalation/handoff";
+import {
+  answerOrderStatus,
+  ORDER_LOOKUP_METADATA_KEY,
+} from "../integrations/salla/order-reply";
 import { upsertConversationLead } from "../leads/service";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
@@ -54,6 +63,10 @@ import {
 } from "../retrieval/retrieval-service";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import { downloadAttachmentFromStorage } from "./attachments";
+import {
+  DEFAULT_OUT_OF_HOURS_MESSAGE,
+  evaluateBusinessHours,
+} from "./business-hours";
 import { applyChatDirectives, createReplyResolver } from "./directive-actions";
 import {
   isDirectiveTurn,
@@ -86,6 +99,7 @@ import type {
   TraceSpanInput,
 } from "../core/contracts";
 import type { DirectiveAcknowledgements } from "./directives";
+import type { SQL } from "@workspace/db";
 import type { AgentBusinessHours } from "@workspace/db/schema";
 
 type AgentRow = typeof agent.$inferSelect;
@@ -402,35 +416,81 @@ export async function loadStoredChatHistory(
     }));
 }
 
+/**
+ * Most rows one cursor read returns: the oldest rows after the cursor (the
+ * client resumes from the last id). A read without a cursor returns the whole
+ * conversation, since hosted chat and the playground have no "load older"
+ * yet; pass `limit` to get only the newest rows, oldest first.
+ */
+export const CONVERSATION_PAGE_LIMIT = 200;
+
 export async function getEnrichedConversationMessages(input: {
   conversationId: string;
   workspaceId?: string;
+  /** Cursor: rows after this message by (created_at, id). Unknown → newest. */
   afterMessageId?: string;
   /** Staff (workspace-member) reads only: include `note`/`system` rows. */
   includeInternal?: boolean;
+  limit?: number;
 }) {
-  const allMsgs = await db
-    .select()
-    .from(message)
-    .where(
-      and(
-        eq(message.conversationId, input.conversationId),
-        input.includeInternal
-          ? undefined
-          : inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
-      ),
-    )
-    .orderBy(asc(message.createdAt), asc(message.id));
+  const [cursor] = input.afterMessageId
+    ? await db
+        .select({ id: message.id })
+        .from(message)
+        .where(
+          and(
+            eq(message.id, input.afterMessageId),
+            eq(message.conversationId, input.conversationId),
+          ),
+        )
+        .limit(1)
+    : [];
 
-  let msgs = allMsgs;
-  if (input.afterMessageId) {
-    const idx = allMsgs.findIndex((m) => m.id === input.afterMessageId);
-    if (idx >= 0) {
-      msgs = allMsgs.slice(idx + 1);
-    }
-  }
+  const filter = and(
+    eq(message.conversationId, input.conversationId),
+    input.includeInternal
+      ? undefined
+      : inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+    // The cursor row is compared in SQL, not through a JS Date, so the
+    // microsecond created_at is kept exactly.
+    cursor
+      ? sql`(${message.createdAt}, ${message.id}) > (select c.created_at, c.id from message c where c.id = ${cursor.id})`
+      : undefined,
+  );
+  const msgs = await readConversationRows(filter, {
+    hasCursor: Boolean(cursor),
+    limit: input.limit,
+  });
 
   return enrichConversationMessages(msgs, input);
+}
+
+async function readConversationRows(
+  filter: SQL | undefined,
+  options: { hasCursor: boolean; limit?: number },
+) {
+  if (options.hasCursor) {
+    return db
+      .select()
+      .from(message)
+      .where(filter)
+      .orderBy(asc(message.createdAt), asc(message.id))
+      .limit(options.limit ?? CONVERSATION_PAGE_LIMIT);
+  }
+  if (options.limit === undefined) {
+    return db
+      .select()
+      .from(message)
+      .where(filter)
+      .orderBy(asc(message.createdAt), asc(message.id));
+  }
+  const newest = await db
+    .select()
+    .from(message)
+    .where(filter)
+    .orderBy(desc(message.createdAt), desc(message.id))
+    .limit(options.limit);
+  return newest.reverse();
 }
 
 /** Attaches citation sources and attachments to already-loaded messages. */
@@ -488,11 +548,17 @@ export async function enrichConversationMessages(
       sourcesByMessageId.set(row.messageId, list);
     }
 
-    for (const row of attachmentRows) {
+    const downloadUrls = await Promise.all(
+      attachmentRows.map(async (row) =>
+        row.messageId
+          ? (await getSignedUrl({ path: row.storagePath })).url
+          : null,
+      ),
+    );
+
+    for (const [i, row] of attachmentRows.entries()) {
       if (!row.messageId) continue;
-      const { url: downloadUrl } = await getSignedUrl({
-        path: row.storagePath,
-      });
+      const downloadUrl = downloadUrls[i] ?? "";
       const list = attachmentsByMessageId.get(row.messageId) ?? [];
       list.push({
         id: row.id,
@@ -516,38 +582,21 @@ export async function enrichConversationMessages(
   }));
 }
 
-const DEFAULT_TIME_ZONE = "Asia/Riyadh";
+export { evaluateBusinessHours };
 
-/** The agent's business-hours zone when valid, else Asia/Riyadh. */
+/**
+ * The agent's business-hours zone when valid, else the workspace zone
+ * (issue #213), else Asia/Riyadh.
+ */
 export function resolveWorkspaceTimeZone(
   businessHours: AgentBusinessHours | null | undefined,
+  workspaceTimeZone?: string | null,
 ): string {
-  const zone = businessHours?.timezone?.trim();
-  if (!zone) return DEFAULT_TIME_ZONE;
-  try {
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-    }).resolvedOptions().timeZone;
-  } catch {
-    return DEFAULT_TIME_ZONE;
-  }
+  return resolveTimeZone(businessHours?.timezone, workspaceTimeZone);
 }
 
 const PROMPT_VARIABLE_REGEX = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
 const BUILTIN_PROMPT_VARIABLES = new Set(["company_name"]);
-
-const WEEKDAY_TO_INDEX: Record<string, number> = {
-  Sun: 0,
-  Mon: 1,
-  Tue: 2,
-  Wed: 3,
-  Thu: 4,
-  Fri: 5,
-  Sat: 6,
-};
-
-const DEFAULT_OUT_OF_HOURS_MESSAGE =
-  "We are currently outside of business hours. Please leave your contact details and we will follow up soon.";
 
 export function extractPromptVariables(template: string): string[] {
   const seen = new Set<string>();
@@ -582,87 +631,6 @@ export function interpolatePromptVariables(
   });
 }
 
-function parseHHMM(value: string): number | null {
-  const match = /^(\d{2}):(\d{2})$/.exec(value.trim());
-  if (!match) return null;
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  if (hours === 24 && minutes === 0) {
-    return 24 * 60;
-  }
-  if (
-    !Number.isInteger(hours) ||
-    !Number.isInteger(minutes) ||
-    hours < 0 ||
-    hours > 23 ||
-    minutes < 0 ||
-    minutes > 59
-  ) {
-    return null;
-  }
-  return hours * 60 + minutes;
-}
-
-export function evaluateBusinessHours(
-  businessHours: AgentBusinessHours | null | undefined,
-  now: Date = new Date(),
-): { isOpen: boolean; outOfHoursMessage?: string } {
-  if (!businessHours || !businessHours.enabled) {
-    return { isOpen: true };
-  }
-
-  const outOfHoursMessage =
-    businessHours.outOfHoursMessage?.trim() || DEFAULT_OUT_OF_HOURS_MESSAGE;
-
-  if (businessHours.schedule.length === 0) {
-    return { isOpen: false, outOfHoursMessage };
-  }
-
-  let formatter: Intl.DateTimeFormat;
-  try {
-    formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: businessHours.timezone || "UTC",
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-  } catch {
-    formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: "UTC",
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-  }
-
-  const parts = formatter.formatToParts(now);
-  const weekdayLabel = parts.find((p) => p.type === "weekday")?.value ?? "Mon";
-  const rawHour = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
-  const hour = rawHour === 24 ? 0 : rawHour;
-  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
-
-  const dayOfWeek = WEEKDAY_TO_INDEX[weekdayLabel] ?? 1;
-  const currentMinutes = hour * 60 + minute;
-
-  const isWithinSlot = businessHours.schedule.some((slot) => {
-    if (slot.dayOfWeek !== dayOfWeek) return false;
-    const startMin = parseHHMM(slot.startTime);
-    const endMin = parseHHMM(slot.endTime);
-    if (startMin === null || endMin === null || startMin >= endMin) {
-      return false;
-    }
-    return currentMinutes >= startMin && currentMinutes < endMin;
-  });
-
-  if (isWithinSlot) {
-    return { isOpen: true };
-  }
-
-  return { isOpen: false, outOfHoursMessage };
-}
-
 export async function recordUnresolvedInquiry(input: {
   workspaceId: string;
   agentId: string;
@@ -670,14 +638,13 @@ export async function recordUnresolvedInquiry(input: {
   question: string;
 }): Promise<void> {
   const trimmed = input.question.trim();
-  if (trimmed.length === 0) return;
+  const normalizedQuestion = normalizeInquiryQuestion(trimmed);
+  if (normalizedQuestion.length === 0) return;
 
-  const normalizedQuestion = trimmed
-    .toLowerCase()
-    .replaceAll(/\s+/g, " ")
-    .slice(0, 500);
   const sampleQuestion = trimmed.slice(0, 1000);
   const now = new Date();
+
+  await adoptLegacyInquiry(input.agentId, trimmed, normalizedQuestion);
 
   await db
     .insert(unresolvedInquiry)
@@ -697,11 +664,63 @@ export async function recordUnresolvedInquiry(input: {
         occurrenceCount: sql`${unresolvedInquiry.occurrenceCount} + 1`,
         sampleQuestion,
         lastConversationId: input.conversationId,
-        status: "open",
-        resolvedSourceId: null,
+        // Ignored stays ignored; a resolved question asked again reopens.
+        status: sql`case when ${unresolvedInquiry.status} = 'dismissed' then 'dismissed'::unresolved_inquiry_status else 'open'::unresolved_inquiry_status end`,
+        resolvedSourceId: sql`case when ${unresolvedInquiry.status} = 'dismissed' then ${unresolvedInquiry.resolvedSourceId} else null end`,
         lastSeenAt: now,
       },
     });
+}
+
+/**
+ * Re-keys a row stored under the pre-#90 key so the upsert lands on it and
+ * keeps its count and status (an ignored question stays ignored). Skipped
+ * when a row with the new key already exists.
+ */
+async function adoptLegacyInquiry(
+  agentId: string,
+  question: string,
+  normalizedQuestion: string,
+): Promise<void> {
+  const legacyKey = legacyInquiryKey(question);
+  if (legacyKey === normalizedQuestion) return;
+
+  const [current] = await db
+    .select({ id: unresolvedInquiry.id })
+    .from(unresolvedInquiry)
+    .where(
+      and(
+        eq(unresolvedInquiry.agentId, agentId),
+        eq(unresolvedInquiry.normalizedQuestion, normalizedQuestion),
+      ),
+    )
+    .limit(1);
+  if (current) return;
+
+  try {
+    await db
+      .update(unresolvedInquiry)
+      .set({ normalizedQuestion })
+      .where(
+        and(
+          eq(unresolvedInquiry.agentId, agentId),
+          eq(unresolvedInquiry.normalizedQuestion, legacyKey),
+        ),
+      );
+  } catch (error) {
+    // A concurrent insert took the new key first; the upsert updates that row.
+    if (!isUniqueViolation(error)) throw error;
+  }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  for (const candidate of [
+    error,
+    (error as { cause?: unknown } | null)?.cause,
+  ]) {
+    if ((candidate as { code?: unknown } | null)?.code === "23505") return true;
+  }
+  return false;
 }
 
 export const messageFeedbackInputSchema = z.object({
@@ -1036,7 +1055,7 @@ export async function executeGroundedChatTurn(input: {
 
   const refusalPhrase = activeVersion?.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE;
   const [orgRow] = await db
-    .select({ name: organization.name })
+    .select({ name: organization.name, timeZone: organization.timeZone })
     .from(organization)
     .where(eq(organization.id, input.workspaceId))
     .limit(1);
@@ -1058,7 +1077,10 @@ export async function executeGroundedChatTurn(input: {
     mergedVariables,
   );
 
-  const timeZone = resolveWorkspaceTimeZone(input.foundAgent.businessHours);
+  const timeZone = resolveWorkspaceTimeZone(
+    input.foundAgent.businessHours,
+    orgRow?.timeZone,
+  );
   const now = input.currentTime ?? new Date();
   const buildSystem = (chunks: VectorSearchResult[]) =>
     buildGroundedSystemPrompt({
@@ -1357,6 +1379,43 @@ export async function executeGroundedChatTurn(input: {
   // Taken over since ingest: skip query rewrite, retrieval and the model.
   if (!(await isAiTurnCurrent(aiTurn))) {
     return humanHandled();
+  }
+
+  // Order status from the connected store (#99): answered by the server,
+  // never by the model. Null falls through to the normal grounded turn.
+  const orderReply =
+    input.channel === "playground"
+      ? null
+      : await answerOrderStatus({
+          workspaceId: input.workspaceId,
+          conversationId: convId,
+          channel: input.channel,
+          text: latestUserMessage.content,
+          language: input.foundAgent.branding?.language ?? input.locale,
+        });
+  if (orderReply !== null) {
+    const stored = await withAiTurnGuard(aiTurn, async (tx) => {
+      const [saved] = await tx
+        .insert(message)
+        .values({
+          conversationId: convId,
+          senderType: "agent",
+          metadata: orderReply.lookedUp
+            ? { ...replyMetadata, [ORDER_LOOKUP_METADATA_KEY]: true }
+            : replyMetadata,
+          deliveryStatus: agentReplyDelivery,
+          content: orderReply.text,
+          latencyMs: Date.now() - start,
+        })
+        .returning({ id: message.id });
+      await queueChannelReply(tx, input, saved?.id);
+      return saved;
+    });
+    if (stored === null) return humanHandled();
+    const res = createStaticStreamResponse(orderReply.text);
+    res.headers.set("X-Conversation-Id", convId);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    return res;
   }
 
   const retrievalQuery =

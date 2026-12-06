@@ -30,6 +30,7 @@ import {
 import { safeHttpRequest } from "../modules/core/safe-http";
 import { createChatwootEscalationAdapter } from "../modules/escalation/chatwoot-adapter";
 import { createOpenAIEmbeddingProvider } from "../modules/knowledge/embeddings";
+import { agentEmbeddingModel } from "../modules/knowledge/indexer";
 import { retrieveWorkspaceChunks } from "../modules/retrieval/retrieval-service";
 import {
   approveAndExecuteToolInvocation,
@@ -1418,7 +1419,7 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
       ),
     ).toBe(false);
 
-    // 2. Migrate orgA source to text-embedding-3-large -> retrieval picks up active model automatically
+    // 2. Migrate orgA source (offline: the lexical model) -> retrieval picks up active model automatically
     const migrateRes = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgAId}/agents/${agentAId}/sources/migrate-embeddings`,
       {
@@ -1429,7 +1430,7 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
           cookie: ownerACookie,
         },
         body: JSON.stringify({
-          targetModel: "text-embedding-3-large",
+          targetModel: "deterministic-test-1536",
           targetDimensions: 1536,
         }),
       },
@@ -1441,7 +1442,7 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
       .from(dataSource)
       .where(eq(dataSource.id, seededSourceAId))
       .limit(1);
-    expect(migratedSourceRow?.embeddingModel).toBe("text-embedding-3-large");
+    expect(migratedSourceRow?.embeddingModel).toBe("deterministic-test-1536");
 
     const retrieved = await retrieveWorkspaceChunks({
       workspaceId: orgAId,
@@ -1449,6 +1450,30 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
       query: "hardware warranty screen receipt",
     });
     expect(retrieved.chunks.length).toBeGreaterThanOrEqual(1);
+
+    // New sources inherit the agent's embedding model (issue #199); a ready
+    // source without chunks holds no vectors and neither sets the model nor
+    // blocks retrieval.
+    await db.insert(dataSource).values({
+      id: generateId(),
+      workspaceId: orgAId,
+      agentId: agentAId,
+      type: "text",
+      name: "empty-large.txt",
+      status: "ready",
+      contentHash: `empty_large_${RUN_ID}`,
+      embeddingModel: "text-embedding-3-large",
+      totalChunks: 0,
+    });
+    expect(await agentEmbeddingModel(orgAId, agentAId)).toBe(
+      "deterministic-test-1536",
+    );
+    const stillRetrieved = await retrieveWorkspaceChunks({
+      workspaceId: orgAId,
+      agentId: agentAId,
+      query: "hardware warranty screen receipt",
+    });
+    expect(stillRetrieved.chunks.length).toBeGreaterThanOrEqual(1);
 
     // 3. Over-quota resync (402) does NOT leave orphaned 'processing' ingestionJob & crawl fails fast with 402
     const orgQuota = await auth.api.createOrganization({

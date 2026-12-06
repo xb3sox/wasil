@@ -31,13 +31,14 @@ import {
   conversation,
   dbClockUtc,
   message,
+  organization,
   whatsappTemplate,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { isEmailConfigured } from "@workspace/email/server";
 import { getTranslation } from "@workspace/i18n/server";
-import { DEFAULT_TIME_ZONE } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
+import { resolveTimeZone } from "@workspace/shared/utils";
 
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import {
@@ -68,17 +69,17 @@ const STORED_READ_CHANNELS = new Set(["widget", "hosted", "playground"]);
 
 const SERVICE_MAX_LENGTH = 80;
 
-/** A valid IANA zone id, else the platform default. */
-export function resolveNoticeTimeZone(zone: string | null | undefined): string {
-  const candidate = zone?.trim();
-  if (!candidate) return DEFAULT_TIME_ZONE;
-  try {
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: candidate,
-    }).resolvedOptions().timeZone;
-  } catch {
-    return DEFAULT_TIME_ZONE;
-  }
+/**
+ * The appointment's zone when it is a valid IANA id, else the workspace zone
+ * (issue #213), else the platform default. The workspace zone is a required
+ * argument so a new notice path cannot silently skip it; pass `null` only
+ * when no workspace zone is known.
+ */
+export function resolveNoticeTimeZone(
+  zone: string | null | undefined,
+  workspaceTimeZone: string | null | undefined,
+): string {
+  return resolveTimeZone(zone, workspaceTimeZone);
 }
 
 /**
@@ -361,8 +362,10 @@ export async function notifyCustomerOfAppointment(
       language: sql<string | null>`${agent.branding} ->> 'language'`.as(
         "agent_language",
       ),
+      workspaceTimeZone: organization.timeZone,
     })
     .from(conversation)
+    .innerJoin(organization, eq(organization.id, conversation.workspaceId))
     .innerJoin(
       agent,
       and(
@@ -398,7 +401,7 @@ export async function notifyCustomerOfAppointment(
     action: input.action,
     locale: agentLanguage(conv.language) ?? input.requestLocale,
     at: input.at,
-    timeZone: resolveNoticeTimeZone(appt.timezone),
+    timeZone: resolveNoticeTimeZone(appt.timezone, conv.workspaceTimeZone),
     service: appt.service,
   });
 
@@ -410,7 +413,10 @@ export async function notifyCustomerOfAppointment(
           action: input.action,
           language,
           at: input.at,
-          timeZone: resolveNoticeTimeZone(appt.timezone),
+          timeZone: resolveNoticeTimeZone(
+            appt.timezone,
+            conv.workspaceTimeZone,
+          ),
           service: appt.service,
         })
       : null;

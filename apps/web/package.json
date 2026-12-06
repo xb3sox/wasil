@@ -8,6 +8,7 @@
     "build:widget": "node widget/build.mjs",
     "clean": "git clean -xdf .cache .next .turbo node_modules",
     "dev": "next dev",
+    "perf:budget": "node scripts/perf-budget.ts",
     "start": "next start",
     "test": "vitest run",
     "test:e2e": "playwright test",
@@ -52,6 +53,7 @@
     "zustand": "catalog:"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.61.0",
     "@svgr/webpack": "8.1.0",
     "@tailwindcss/postcss": "4.3.3",

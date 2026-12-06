@@ -7,14 +7,35 @@ export const confirmationPhrase = (preferred: string, fallback: string) =>
 
 /**
  * Whether the typed text equals the phrase a destructive action asks for.
- * Compared after Unicode normalisation (NFKC), trimming and collapsing runs of
- * whitespace, so stray spaces or a differently composed Arabic letter do not
- * block a deliberate confirmation. Case matters, as it does in the phrase.
+ * Compared after Unicode normalisation (NFKC), folding Arabic-Indic and
+ * Persian digits to ASCII, trimming and collapsing runs of whitespace, so
+ * stray spaces, a differently composed Arabic letter or an Arabic keyboard do
+ * not block a deliberate confirmation. Case matters, as it does in the phrase.
+ * A phone-number phrase ("+966 50 123 4567") is compared digits only, so the
+ * "+", spaces, hyphens and parentheses need not be typed.
  */
 export const matchesConfirmation = (typed: string, phrase: string) => {
   const expected = normalize(phrase);
-  return expected.length > 0 && normalize(typed) === expected;
+  if (!expected) return false;
+  if (PHONE_LIKE.test(expected)) {
+    return digitsOnly(normalize(typed)) === digitsOnly(expected);
+  }
+  return normalize(typed) === expected;
 };
 
+const PHONE_LIKE = /^\+?[\d\s().-]*\d[\d\s().-]*$/;
+
+const ARABIC_INDIC_ZERO = 0x0660;
+const PERSIAN_ZERO = 0x06f0;
+
+const foldDigits = (value: string) =>
+  value
+    .replace(/[\u0660-\u0669]/g, (d) =>
+      String(d.charCodeAt(0) - ARABIC_INDIC_ZERO),
+    )
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - PERSIAN_ZERO));
+
+const digitsOnly = (value: string) => value.replace(/\D/g, "");
+
 const normalize = (value: string) =>
-  value.normalize("NFKC").replace(/\s+/g, " ").trim();
+  foldDigits(value.normalize("NFKC")).replace(/\s+/g, " ").trim();
