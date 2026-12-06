@@ -208,3 +208,14 @@ export async function assertWorkspaceStorageQuota(
     });
   }
 }
+
+/** An hourly, daily or weekly source re-sync needs premium or higher. */
+export async function assertWorkspaceCanScheduleResync(workspaceId: string) {
+  const { plan, limits } = await resolveWorkspaceEntitlements(workspaceId);
+  if (!limits.allowScheduledResync) {
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "billing.scheduled_resync_required",
+      message: `Your ${plan} plan re-syncs sources manually only. Please upgrade to schedule re-syncs.`,
+    });
+  }
+}
