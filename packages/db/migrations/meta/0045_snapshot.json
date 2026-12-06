@@ -1,5 +1,5 @@
 {
-  "id": "514049fd-3b6c-4489-850e-8542f2d11a25",
+  "id": "f6f56af7-fc3e-4c31-8d8b-0411ae512a08",
   "prevId": "30db1d64-2e38-4f42-a844-70ac459a09d5",
   "version": "7",
   "dialect": "postgresql",
@@ -1191,6 +1191,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Asia/Riyadh'"
         }
       },
       "indexes": {},
@@ -1948,12 +1955,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "provider_invoice_url": {
-          "name": "provider_invoice_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "provider_payment_id": {
           "name": "provider_payment_id",
           "type": "text",
@@ -1974,12 +1975,6 @@
         },
         "order_id": {
           "name": "order_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "renews_subscription_id": {
-          "name": "renews_subscription_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -2080,19 +2075,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-        },
-        "payment_attempt_renews_subscription_id_subscription_id_fk": {
-          "name": "payment_attempt_renews_subscription_id_subscription_id_fk",
-          "tableFrom": "payment_attempt",
-          "tableTo": "subscription",
-          "columnsFrom": [
-            "renews_subscription_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2111,13 +2093,6 @@
           "columns": [
             "provider",
             "provider_payment_id"
-          ]
-        },
-        "payment_attempt_renewsSubscriptionId_unique": {
-          "name": "payment_attempt_renewsSubscriptionId_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "renews_subscription_id"
           ]
         }
       },

@@ -1,7 +1,7 @@
 import { Icons } from "@workspace/ui-web/icons";
 
+import { appConfig } from "~/config/app";
 import { pathsConfig } from "~/config/paths";
-import { getTranslation } from "~/lib/i18n";
 import { noindexMetadata } from "~/lib/metadata";
 import { AppSegmentProviders } from "~/lib/providers/app-segment";
 import { AuthChatVignette } from "~/modules/auth/layout/chat-vignette";
@@ -15,8 +15,6 @@ export default async function AuthLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { t } = await getTranslation({ ns: "common" });
-
   return (
     <AppSegmentProviders>
       <main
@@ -28,7 +26,7 @@ export default async function AuthLayout({
             <TurboLink
               href={pathsConfig.index}
               className="flex min-h-10 shrink-0 items-center gap-3"
-              aria-label={t("home")}
+              aria-label={appConfig.name}
             >
               <Icons.Logo className="text-primary h-8" />
               <Icons.LogoText className="text-foreground h-4" />

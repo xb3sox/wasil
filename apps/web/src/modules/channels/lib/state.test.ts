@@ -8,6 +8,7 @@ import {
   canManageChannels,
   channelsErrorKey,
   connectionsForAgent,
+  connectionsToAttach,
   deliveryKey,
   EMPTY_DRAFT,
   hasErrors,
@@ -220,6 +221,16 @@ describe("simulator helpers", () => {
   it("filters connections by routed agent", () => {
     const list = [{ agentId: "a" }, { agentId: "b" }, { agentId: "a" }];
     expect(connectionsForAgent(list, "a")).toHaveLength(2);
+  });
+
+  it("lists the connections another agent answers, to attach here", () => {
+    const list = [
+      { id: "1", agentId: "a" },
+      { id: "2", agentId: "b" },
+      { id: "3", agentId: "c" },
+    ];
+    expect(connectionsToAttach(list, "a").map((c) => c.id)).toEqual(["2", "3"]);
+    expect(connectionsToAttach([], "a")).toEqual([]);
   });
 });
 
