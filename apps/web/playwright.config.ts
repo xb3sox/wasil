@@ -20,6 +20,30 @@ const browsers = [
   { name: "safari", device: "Desktop Safari" },
 ] as const;
 
+// The app and the worker run with the same test-only settings.
+// Test-only: the suite signs in several times a minute and parallel
+// workers share one address (127.0.0.1 under
+// TRUSTED_PROXY_PROVIDER=none), above the production sign-in and
+// global per-IP limits. Both are ignored unless the app URL is
+// localhost.
+const serverEnv = {
+  AUTH_RATE_LIMIT_MULTIPLIER: "10",
+  IP_RATE_LIMIT_MULTIPLIER: "10",
+  // The suite runs a PRODUCTION build on localhost, which the production
+  // configuration check (packages/api/src/production-config.ts) would
+  // reject. ALLOW_LOCAL_PRODUCTION relaxes only the https/non-localhost
+  // and multiplier rules, and only while URL is localhost. The templates'
+  // sample secrets are still rejected, so the run supplies explicit
+  // test-only values (public fixtures, accepted only for a local run).
+  ALLOW_LOCAL_PRODUCTION: "true",
+  BETTER_AUTH_SECRET: "ci-only-not-a-real-auth-secret-0123456789",
+  SECRETS_ENCRYPTION_KEY: "ci-e2e-only-not-a-real-secret-key-0123456789",
+  AI_CHAT_PROVIDER: "offline",
+  AI_EMBEDDING_PROVIDER: "offline",
+  MOYASAR_SECRET_KEY: "sk_test_ci_not_a_real_key",
+  MOYASAR_WEBHOOK_SECRET: "ci_only_not_a_real_moyasar_webhook_secret",
+};
+
 export default defineConfig({
   testDir: "./e2e",
   outputDir: "./e2e/test-results",
@@ -72,37 +96,28 @@ export default defineConfig({
   ]),
   webServer: process.env.E2E_BASE_URL
     ? undefined
-    : {
-        // Migrate before the server starts: Playwright starts the web server
-        // before globalSetup, and the readiness probe already hits the
-        // Postgres-backed rate limiter.
-        command: `pnpm with-env pnpm -F @workspace/db db:migrate && pnpm with-env pnpm turbo build --filter=web && pnpm --filter web start -H localhost -p ${PORT}`,
-        cwd: repoRoot,
-        // Test-only: the suite signs in several times a minute and parallel
-        // workers share one address (127.0.0.1 under
-        // TRUSTED_PROXY_PROVIDER=none), above the production sign-in and
-        // global per-IP limits. Both are ignored unless the app URL is
-        // localhost.
-        env: {
-          AUTH_RATE_LIMIT_MULTIPLIER: "10",
-          IP_RATE_LIMIT_MULTIPLIER: "10",
-          // The suite runs a PRODUCTION build on localhost, which the production
-          // configuration check (packages/api/src/production-config.ts) would
-          // reject. ALLOW_LOCAL_PRODUCTION relaxes only the https/non-localhost
-          // and multiplier rules, and only while URL is localhost. The templates'
-          // sample secrets are still rejected, so the run supplies explicit
-          // test-only values (public fixtures, accepted only for a local run).
-          ALLOW_LOCAL_PRODUCTION: "true",
-          BETTER_AUTH_SECRET: "ci-only-not-a-real-auth-secret-0123456789",
-          SECRETS_ENCRYPTION_KEY:
-            "ci-e2e-only-not-a-real-secret-key-0123456789",
-          AI_CHAT_PROVIDER: "offline",
-          AI_EMBEDDING_PROVIDER: "offline",
-          MOYASAR_SECRET_KEY: "sk_test_ci_not_a_real_key",
-          MOYASAR_WEBHOOK_SECRET: "ci_only_not_a_real_moyasar_webhook_secret",
+    : [
+        {
+          // Migrate before the server starts: Playwright starts the web server
+          // before globalSetup, and the readiness probe already hits the
+          // Postgres-backed rate limiter.
+          command: `pnpm with-env pnpm -F @workspace/db db:migrate && pnpm with-env pnpm turbo build --filter=web && pnpm --filter web start -H localhost -p ${PORT}`,
+          cwd: repoRoot,
+          env: serverEnv,
+          reuseExistingServer: !isCI,
+          url: `${baseURL}/api/health`,
+          timeout: 300_000,
         },
-        reuseExistingServer: !isCI,
-        url: `${baseURL}/api/health`,
-        timeout: 300_000,
-      },
+        {
+          // Knowledge work (text, files, websites) is queued for the worker
+          // (#40): the journeys need one draining the queue, as in
+          // production. Started after the app, so the migrations are done.
+          name: "Worker",
+          command: "pnpm with-env pnpm -F @workspace/worker start",
+          cwd: repoRoot,
+          env: serverEnv,
+          wait: { stdout: /Starting Wasil background ingestion worker/ },
+          timeout: 120_000,
+        },
+      ],
 });

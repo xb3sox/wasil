@@ -336,6 +336,8 @@
       "unpublishedBody": "The widget and the hosted chat only serve published agents. Use Publish Release above, then come back here.",
       "loadError": "Unable to load the deploy settings.",
       "statusTitle": "Widget activity",
+      "statusLive": "Live on {{domain}} · {{time}}",
+      "statusLiveHint": "The widget last loaded on this site. Installed it on another site? Open that page, then check again.",
       "statusDetected": "Last widget conversation {{time}}",
       "statusDetectedHint": "A visitor last chatted through the widget. This does not confirm the code is still installed.",
       "statusNotDetected": "Not detected yet",
@@ -547,6 +549,13 @@
         "instructionsLabel": "Instructions",
         "instructionsHint": "How the agent should behave. It always answers from its knowledge only.",
         "languageHint": "Switching language also switches the instructions, suggested questions and refusal message, unless you have edited them.",
+        "replyStyle": {
+          "label": "Arabic reply style",
+          "hint": "How the agent writes when it answers in Arabic.",
+          "mirror": "Match the customer",
+          "saudi": "Saudi dialect",
+          "msa": "Modern Standard Arabic"
+        },
         "saved": "Agent updated",
         "saving": "Saving...",
         "save": "Save changes"
