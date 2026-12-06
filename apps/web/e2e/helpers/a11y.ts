@@ -85,7 +85,7 @@ const findLatinText = (page: Page) =>
         // First-strong isolates wrap interpolated user data.
         .replace(/\u2068[^\u2069]*\u2069/g, " ")
         .replace(
-          /\S+@\S+|https?:\/\/\S+|[\w*-]+(?:\.[\w-]+)+|localhost(?::\d+)?/g,
+          /\S+@\S+|https?:\/\/\S*|[\w*-]+(?:\.[\w-]+)+|localhost(?::\d+)?/g,
           " ",
         );
       for (const match of text.matchAll(/[A-Za-z][A-Za-z'’-]{2,}/g)) {
