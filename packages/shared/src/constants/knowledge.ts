@@ -10,6 +10,13 @@ export const KNOWLEDGE_MAX_INLINE_CHARS = 500_000;
 
 export const KNOWLEDGE_MAX_NAME_CHARS = 255;
 
+/**
+ * Question plus answer, in characters, for one Q&A pair. A pair is stored as a
+ * single chunk and the edit form reads it back from there, so a longer pair is
+ * refused rather than cut.
+ */
+export const KNOWLEDGE_QA_MAX_PAIR_CHARS = 7500;
+
 /** Data rows (header excluded) one CSV or XLSX upload may hold, all sheets. */
 export const KNOWLEDGE_MAX_TABLE_ROWS = 5000;
 

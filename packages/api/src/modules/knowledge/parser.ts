@@ -6,6 +6,7 @@ import * as z from "zod";
 
 import {
   KNOWLEDGE_MAX_TABLE_ROWS,
+  KNOWLEDGE_QA_MAX_PAIR_CHARS,
   KNOWLEDGE_XLSX_CONTENT_TYPE,
 } from "@workspace/shared/constants";
 import { env as storageEnv } from "@workspace/storage/env";
@@ -315,9 +316,19 @@ function parseJsonOrQaChunks(
   if (qaItems.length > 0 && qaItems.length === items.length) {
     const chunks = qaItems
       .map((item, idx) => {
-        const q = formatJsonValue(item.question).trim();
+        // One line, so a question can never hold the "\nAnswer: " separator.
+        const q = formatJsonValue(item.question).replace(/\s+/g, " ").trim();
         const a = formatJsonValue(item.answer).trim();
         if (!q && !a) return null;
+        // A Q&A set is edited from its chunks, so a pair is never cut.
+        if (
+          expectedFormat === "qa" &&
+          q.length + a.length > KNOWLEDGE_QA_MAX_PAIR_CHARS
+        ) {
+          throw new ParserUnsupportedFormatError(
+            `Invalid Q&A JSON format; a question and its answer may hold at most ${KNOWLEDGE_QA_MAX_PAIR_CHARS} characters`,
+          );
+        }
         const content = `Question: ${q}\nAnswer: ${a}`.slice(
           0,
           MAX_STRUCTURED_CHUNK_CHARS * 2,

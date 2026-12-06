@@ -636,6 +636,7 @@
         "error": {
           "empty": "Add at least one question with its answer.",
           "incomplete": "Fill in both the question and the answer for each pair, or remove the empty one.",
+          "pairTooLong": "One question and its answer together can hold at most 7,500 characters. Split the long answer into more pairs.",
           "tooLong": "The Q&A is longer than the limit. Split it into two sets."
         },
         "edit": {
@@ -645,7 +646,8 @@
           "saving": "Saving...",
           "saved": "Q&A saved",
           "failed": "Couldn't save the Q&A",
-          "loadFailed": "Couldn't load this Q&A set. Close and try again."
+          "loadFailed": "Couldn't load this Q&A set. Close and try again.",
+          "noPairs": "This set has no saved questions to edit. Delete it and add it again."
         }
       },
       "list": {

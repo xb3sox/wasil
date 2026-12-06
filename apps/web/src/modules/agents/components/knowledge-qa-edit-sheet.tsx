@@ -107,6 +107,19 @@ function EditForm({
     );
   }
 
+  // No stored pairs (purged, or never indexed): saving would replace the set
+  // with whatever is typed, so there is nothing to edit here.
+  if (pairs.data.length === 0) {
+    return (
+      <Alert>
+        <Icons.Info />
+        <AlertTitle className="line-clamp-none">
+          {t("agents.sources.qa.edit.noPairs")}
+        </AlertTitle>
+      </Alert>
+    );
+  }
+
   return (
     <KnowledgeQaTab
       orgId={orgId}

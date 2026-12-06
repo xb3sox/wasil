@@ -1,6 +1,7 @@
 import {
   KNOWLEDGE_MAX_FILE_BYTES,
   KNOWLEDGE_MAX_INLINE_CHARS,
+  KNOWLEDGE_QA_MAX_PAIR_CHARS,
   KNOWLEDGE_UPLOAD_EXTENSIONS,
   KNOWLEDGE_UPLOAD_TYPES,
 } from "@workspace/shared/constants";
@@ -209,7 +210,10 @@ export interface QaPairDraft {
 
 export type QaBuild =
   | { ok: true; content: string; count: number }
-  | { ok: false; reason: "empty" | "incomplete" | "tooLong" };
+  | {
+      ok: false;
+      reason: "empty" | "incomplete" | "pairTooLong" | "tooLong";
+    };
 
 /**
  * Blank pairs are dropped; a pair with only one side filled is an error, since
@@ -222,6 +226,9 @@ export function buildQaContent(pairs: readonly QaPairDraft[]): QaBuild {
     const answer = pair.answer.trim();
     if (!question && !answer) continue;
     if (!question || !answer) return { ok: false, reason: "incomplete" };
+    if (question.length + answer.length > KNOWLEDGE_QA_MAX_PAIR_CHARS) {
+      return { ok: false, reason: "pairTooLong" };
+    }
     filled.push({ question, answer });
   }
   if (filled.length === 0) return { ok: false, reason: "empty" };

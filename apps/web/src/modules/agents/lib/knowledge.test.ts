@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   KNOWLEDGE_MAX_FILE_BYTES,
   KNOWLEDGE_MAX_INLINE_CHARS,
+  KNOWLEDGE_QA_MAX_PAIR_CHARS,
   KNOWLEDGE_UPLOAD_EXTENSIONS,
   KNOWLEDGE_UPLOAD_TYPES,
 } from "@workspace/shared/constants";
@@ -246,11 +247,24 @@ describe("buildQaContent", () => {
   });
 
   it("rejects content over the shared limit", () => {
-    expect(
-      buildQaContent([
-        { question: "Q", answer: "a".repeat(KNOWLEDGE_MAX_INLINE_CHARS) },
-      ]),
-    ).toEqual({ ok: false, reason: "tooLong" });
+    const pair = { question: "Q", answer: "a".repeat(5000) };
+    const count = Math.ceil(KNOWLEDGE_MAX_INLINE_CHARS / 5000) + 1;
+    expect(buildQaContent(Array.from({ length: count }, () => pair))).toEqual({
+      ok: false,
+      reason: "tooLong",
+    });
+  });
+
+  it("rejects a pair longer than one stored chunk holds", () => {
+    const question = "Refunds?";
+    const fits = "a".repeat(KNOWLEDGE_QA_MAX_PAIR_CHARS - question.length);
+    expect(buildQaContent([{ question, answer: fits }])).toMatchObject({
+      ok: true,
+    });
+    expect(buildQaContent([{ question, answer: `${fits}a` }])).toEqual({
+      ok: false,
+      reason: "pairTooLong",
+    });
   });
 });
 

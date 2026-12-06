@@ -11,6 +11,7 @@ import {
 import { db } from "@workspace/db/server";
 import {
   KNOWLEDGE_MAX_TABLE_ROWS,
+  KNOWLEDGE_QA_MAX_PAIR_CHARS,
   KNOWLEDGE_XLSX_CONTENT_TYPE,
 } from "@workspace/shared/constants";
 import { generateId } from "@workspace/shared/utils";
@@ -347,6 +348,66 @@ describe("tabular sources are read one chunk per row", () => {
       parseQaChunkContent("Question: Open?\nAnswer: 9 to 5\nDaily"),
     ).toEqual({ question: "Open?", answer: "9 to 5\nDaily" });
     expect(parseQaChunkContent("Row 1: Product: Latte")).toBeNull();
+  });
+
+  it("stores a long Q&A pair whole, so the edit form gets it back exactly", async () => {
+    const question = "What is the refund policy?";
+    const answer = "Refunds within 30 days.\n"
+      .repeat(400)
+      .slice(0, KNOWLEDGE_QA_MAX_PAIR_CHARS - question.length);
+    expect(answer.length).toBeGreaterThan(7000);
+    const parsed = await parser.parse({
+      workspaceId: "org_qa",
+      sourceId: "src_long_qa",
+      fileBuffer: Buffer.from(JSON.stringify([{ question, answer }]), "utf8"),
+      contentType: "application/x-qa+json",
+      filename: "faq",
+    });
+    expect(parsed.chunks).toHaveLength(1);
+    expect(parseQaChunkContent(parsed.chunks?.[0]?.content ?? "")).toEqual({
+      question,
+      answer: answer.trim(),
+    });
+  });
+
+  it("refuses a Q&A pair longer than one chunk, instead of cutting it", async () => {
+    const error = await parser
+      .parse({
+        workspaceId: "org_qa",
+        sourceId: "src_too_long_qa",
+        fileBuffer: Buffer.from(
+          JSON.stringify([
+            { question: "Q", answer: "a".repeat(KNOWLEDGE_QA_MAX_PAIR_CHARS) },
+          ]),
+          "utf8",
+        ),
+        contentType: "application/x-qa+json",
+        filename: "faq",
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ParserUnsupportedFormatError);
+    expect(publicFailureReason((error as Error).message)).toBe(
+      `Unsupported content type: Invalid Q&A JSON format; a question and its answer may hold at most ${KNOWLEDGE_QA_MAX_PAIR_CHARS} characters`,
+    );
+  });
+
+  it("keeps a question with a line starting 'Answer: ' in one piece", async () => {
+    const parsed = await parser.parse({
+      workspaceId: "org_qa",
+      sourceId: "src_tricky_qa",
+      fileBuffer: Buffer.from(
+        JSON.stringify([
+          { question: "Open late?\nAnswer: tell me", answer: "Until 11" },
+        ]),
+        "utf8",
+      ),
+      contentType: "application/x-qa+json",
+      filename: "faq",
+    });
+    expect(parseQaChunkContent(parsed.chunks?.[0]?.content ?? "")).toEqual({
+      question: "Open late? Answer: tell me",
+      answer: "Until 11",
+    });
   });
 });
 
