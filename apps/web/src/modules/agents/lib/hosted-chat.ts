@@ -109,6 +109,31 @@ export function createLatestGate() {
 }
 
 /**
+ * The stored visitor message of the latest turn (`X-Visitor-Message-Id`): a
+ * Retry (`regenerate-message`) of a turn whose stream broke answers it by id
+ * instead of storing it again. A new turn or another conversation forgets it.
+ */
+export function createRetryTarget() {
+  let stored: { conversationId: string; messageId: string } | null = null;
+  return {
+    /** Before a request: the stored id this request retries, if any. */
+    forRequest: (trigger: unknown, conversationId: string | null) => {
+      if (trigger !== "regenerate-message") {
+        stored = null;
+        return undefined;
+      }
+      return stored && stored.conversationId === conversationId
+        ? stored.messageId
+        : undefined;
+    },
+    /** After a response: the turn the server stored, if it named one. */
+    record: (conversationId: string | null, messageId: string | null) => {
+      if (conversationId && messageId) stored = { conversationId, messageId };
+    },
+  };
+}
+
+/**
  * Whether the agent the slug resolved to may be shown under the page's
  * framing policy. The proxy names the agent whose allowed domains it listed
  * in `frame-ancestors`; if the slug now resolves to another agent (renamed
