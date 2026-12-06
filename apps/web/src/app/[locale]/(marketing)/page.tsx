@@ -1,6 +1,7 @@
 import { config } from "@workspace/i18n";
 
 import { appConfig } from "~/config/app";
+import { claims } from "~/config/claims";
 import { pathsConfig } from "~/config/paths";
 import { getLocale, getTranslation } from "~/lib/i18n";
 import { buildLandingJsonLd, toJsonLdScript } from "~/lib/json-ld";
@@ -11,7 +12,7 @@ import { Channels } from "~/modules/marketing/home/channels";
 import { FinalCta, PricingNote } from "~/modules/marketing/home/closing";
 import { Dialects } from "~/modules/marketing/home/dialects";
 import { Faq } from "~/modules/marketing/home/faq";
-import { FAQ_ITEMS } from "~/modules/marketing/home/faq-items";
+import { FAQ_ITEMS, faqAnswerKey } from "~/modules/marketing/home/faq-items";
 import { Handoff } from "~/modules/marketing/home/handoff";
 import { HashScroll } from "~/modules/marketing/home/hash-scroll";
 import { Hero } from "~/modules/marketing/home/hero";
@@ -50,7 +51,7 @@ const JsonLd = async () => {
     // Same keys the visible FAQ renders, so the two cannot drift apart.
     faq: FAQ_ITEMS.map((item) => ({
       question: t(`landing.faq.items.${item}.q`),
-      answer: t(`landing.faq.items.${item}.a`),
+      answer: t(faqAnswerKey(item, claims)),
     })),
     // The same inbox the footer shows.
     contactEmail: getCompanyIdentity(env, locale).supportEmail,
