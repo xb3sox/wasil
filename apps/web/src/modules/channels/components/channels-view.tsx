@@ -120,7 +120,7 @@ function Channels({
                   key={agent.id}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 ps-3"
                 >
-                  <span className="min-w-0 truncate font-medium">
+                  <span dir="auto" className="min-w-0 truncate font-medium">
                     {agent.name}
                   </span>
                   <Link
@@ -324,7 +324,11 @@ function ConnectionRow({
         </div>
         <p className="text-muted-foreground text-sm">
           {t("channels.whatsapp.routedTo")}{" "}
-          <Link href={agentHref} className="text-foreground underline">
+          <Link
+            href={agentHref}
+            dir="auto"
+            className="text-foreground underline"
+          >
             {agentName ?? t("channels.whatsapp.unknownAgent")}
           </Link>
           {" · "}

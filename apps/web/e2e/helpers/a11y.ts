@@ -35,6 +35,20 @@ const ARABIC_LATIN_ALLOWED = [
   "URL",
   "UTC",
   "English",
+  // Platforms, apps and protocols named in setup and security help.
+  "HTML",
+  "body",
+  "WordPress",
+  "Shopify",
+  "Webflow",
+  "Meta",
+  "Webhook",
+  "PIN",
+  "TOTP",
+  "Google",
+  "Authenticator",
+  "Okta",
+  "Verify",
 ];
 
 interface RouteCheck {
@@ -57,7 +71,7 @@ interface RouteCheck {
 const findLatinText = (page: Page) =>
   page.evaluate(() => {
     const SKIP =
-      "script,style,code,pre,kbd,samp,bdi,[dir=ltr],[translate=no],input,textarea,select,svg,[aria-hidden=true]";
+      "script,style,code,pre,kbd,samp,bdi,[dir=ltr],[dir=auto],[translate=no],input,textarea,select,svg,[aria-hidden=true]";
     const found = new Set<string>();
     const walker = document.createTreeWalker(
       document.body,
@@ -70,7 +84,10 @@ const findLatinText = (page: Page) =>
       const text = (walker.currentNode.textContent ?? "")
         // First-strong isolates wrap interpolated user data.
         .replace(/\u2068[^\u2069]*\u2069/g, " ")
-        .replace(/\S+@\S+|https?:\/\/\S+/g, " ");
+        .replace(
+          /\S+@\S+|https?:\/\/\S+|[\w*-]+(?:\.[\w-]+)+|localhost(?::\d+)?/g,
+          " ",
+        );
       for (const match of text.matchAll(/[A-Za-z][A-Za-z'’-]{2,}/g)) {
         found.add(match[0]);
       }

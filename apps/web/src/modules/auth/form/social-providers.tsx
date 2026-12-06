@@ -31,7 +31,7 @@ export const SocialIcons: Record<SocialProviderType, Icon> = {
 };
 
 /** Brand names, spelled as each brand does; never translated. */
-const PROVIDER_NAMES: Record<SocialProviderType, string> = {
+export const PROVIDER_NAMES: Record<SocialProviderType, string> = {
   [SocialProviderType.GITHUB]: "GitHub",
   [SocialProviderType.GOOGLE]: "Google",
   [SocialProviderType.APPLE]: "Apple",
