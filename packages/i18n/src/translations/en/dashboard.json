@@ -89,9 +89,9 @@
       "appointments": "Appointment requests",
       "unanswered": "Questions it could not answer",
       "unansweredShare": "{{percent}} of AI replies",
-      "aiReplies": "AI replies this month",
+      "aiReplies": "AI credits this month",
       "aiRepliesValue": "{{used}} of {{limit}}",
-      "aiRepliesNote": "Your plan's monthly limit, counted per calendar month (UTC), playground included."
+      "aiRepliesNote": "Your plan's monthly limit: each AI reply uses at least 1 credit; larger models use more. Counted per calendar month (UTC), playground included."
     },
     "chart": {
       "title": "Conversations per day",

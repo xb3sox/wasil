@@ -28,7 +28,7 @@ test("workspace billing settings show no template plans or prices", async ({
     ).toBeVisible();
     for (const limit of [
       "Up to 3 agents",
-      "Up to 100 agent replies per month",
+      "Up to 100 AI credits per month",
       "Up to 20 knowledge sources per agent",
       "Up to 25 MB of storage",
     ]) {

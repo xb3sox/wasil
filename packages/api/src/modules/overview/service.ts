@@ -35,7 +35,7 @@ import { db } from "@workspace/db/server";
 
 import { getMonthlyMessageQuota } from "../billing/entitlements";
 
-/** Stored quota-exceeded notices are not AI replies (see countMonthlyAgentMessages). */
+/** Stored quota-exceeded notices are not AI replies (see countMonthlyAgentCredits). */
 const notQuotaNotice = sql`(${message.metadata}->>'quotaExceeded') is distinct from 'true'`;
 
 export const OVERVIEW_PERIODS = [7, 30, 90] as const;
@@ -538,7 +538,7 @@ export async function getWorkspaceOverview(
     agents,
     setup,
     ...activity,
-    // What the API enforces: agent messages this UTC calendar month.
+    // What the API enforces: AI credits used this UTC calendar month.
     aiReplyQuota: quota,
     attention,
   };

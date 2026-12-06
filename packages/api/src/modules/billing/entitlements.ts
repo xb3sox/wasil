@@ -15,6 +15,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   notExists,
   sql,
 } from "@workspace/db";
@@ -36,6 +37,7 @@ export const QUOTA_EXCEEDED_NOTICE =
 
 export interface WorkspaceQuotaUsage {
   agentsCount: number;
+  /** AI credits used this UTC month (see `countMonthlyAgentCredits`). */
   monthlyMessagesUsed: number;
   storageBytesUsed: number;
 }
@@ -182,19 +184,37 @@ export async function getOpenRenewal(
 }
 
 /**
- * Messages counted against the monthly limit: every agent message in the
- * workspace (all channels, playground included) this UTC calendar month,
- * except stored quota-exceeded notices, which are not AI replies.
+ * A reply's weight against the monthly limit: its `creditMultiplier` (set
+ * per reply from the model catalog), or 1 when it has none (legacy replies,
+ * static notices) or the value is not a positive number.
  */
-export async function countMonthlyAgentMessages(
+const replyCredits = sql`CASE
+  WHEN jsonb_typeof(${message.metadata}->'creditMultiplier') = 'number'
+    AND (${message.metadata}->>'creditMultiplier')::numeric > 0
+  THEN (${message.metadata}->>'creditMultiplier')::numeric
+  ELSE 1
+END`;
+
+/**
+ * Credits counted against the monthly limit: every agent message in the
+ * workspace (all channels, playground included) this UTC calendar month,
+ * each weighted by its credit multiplier, except stored quota-exceeded
+ * notices, which are not AI replies.
+ */
+export async function countMonthlyAgentCredits(
   workspaceId: string,
   now: Date = new Date(),
 ): Promise<number> {
   const monthStart = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
   );
+  const monthEnd = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+  );
   const [row] = await db
-    .select({ count: sql<number>`COUNT(*)::int` })
+    .select({
+      credits: sql<number>`COALESCE(CEIL(SUM(${replyCredits})), 0)::int`,
+    })
     .from(message)
     .innerJoin(conversation, eq(conversation.id, message.conversationId))
     .where(
@@ -202,23 +222,25 @@ export async function countMonthlyAgentMessages(
         eq(conversation.workspaceId, workspaceId),
         eq(message.senderType, "agent"),
         gte(message.createdAt, monthStart),
+        lt(message.createdAt, monthEnd),
         sql`(${message.metadata}->>'quotaExceeded') IS DISTINCT FROM 'true'`,
       ),
     );
-  return row?.count ?? 0;
+  return row?.credits ?? 0;
 }
 
-/** The monthly AI reply quota as enforced: used this month and the limit. */
+/** The monthly AI quota as enforced: credits used this month and the limit. */
 export async function getMonthlyMessageQuota(workspaceId: string) {
   const [{ limits }, used] = await Promise.all([
     resolveWorkspaceEntitlements(workspaceId),
-    countMonthlyAgentMessages(workspaceId),
+    countMonthlyAgentCredits(workspaceId),
   ]);
   return { used, limit: limits.maxMonthlyMessages };
 }
 
 export async function getWorkspaceQuotaUsage(
   workspaceId: string,
+  now: Date = new Date(),
 ): Promise<WorkspaceQuotaUsage> {
   const [[agentAgg], monthlyMessagesUsed, storageBytesUsed] = await Promise.all(
     [
@@ -226,7 +248,7 @@ export async function getWorkspaceQuotaUsage(
         .select({ count: sql<number>`COUNT(*)::int` })
         .from(agent)
         .where(eq(agent.workspaceId, workspaceId)),
-      countMonthlyAgentMessages(workspaceId),
+      countMonthlyAgentCredits(workspaceId, now),
       workspaceStorageBytes(workspaceId),
     ],
   );
@@ -241,10 +263,11 @@ export async function getWorkspaceQuotaUsage(
 export async function checkWorkspaceChatQuota(
   workspaceId: string,
   overrideMonthlyLimit?: number,
+  now: Date = new Date(),
 ) {
   const [{ plan, limits }, usage] = await Promise.all([
     resolveWorkspaceEntitlements(workspaceId),
-    getWorkspaceQuotaUsage(workspaceId),
+    getWorkspaceQuotaUsage(workspaceId, now),
   ]);
   const limit = overrideMonthlyLimit ?? limits.maxMonthlyMessages;
   const allowed = usage.monthlyMessagesUsed < limit;
