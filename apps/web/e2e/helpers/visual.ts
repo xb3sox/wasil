@@ -34,6 +34,9 @@ const CAPTURE_STYLE = `
 const VOLATILE =
   "time, [data-volatile], .recharts-xAxis .recharts-cartesian-axis-ticks";
 
+/** Loading placeholders: no capture while one is on the page. */
+const LOADING = '[data-slot="skeleton"], [aria-busy="true"]';
+
 /** Skips the visual specs outside Chrome. */
 export const chromeOnly = (testInfo: TestInfo) =>
   testInfo.project.name.startsWith("chrome");
@@ -88,6 +91,8 @@ const settle = async (page: Page) => {
   });
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
+  // Data still loading (a production build gets here before the queries).
+  await expect(page.locator(LOADING)).toHaveCount(0, { timeout: 15_000 });
   // Streamed sections (the footer status) can still grow the page.
   let height = -1;
   await expect
