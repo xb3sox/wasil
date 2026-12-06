@@ -15,6 +15,7 @@ describe("Billing Plan Entitlements", () => {
     expect(free.maxAgents).toBe(3);
     expect(free.maxMonthlyMessages).toBe(100);
     expect(free.allowTools).toBe(false);
+    expect(free.allowHidePoweredBy).toBe(false);
     expect(free.defaultMonthlySpendCapUsd).toBe(5);
     expect(free.workspaceRequestsPerMinute).toBe(120);
 
@@ -23,6 +24,7 @@ describe("Billing Plan Entitlements", () => {
     expect(premium.maxMonthlyMessages).toBeGreaterThan(free.maxMonthlyMessages);
     expect(premium.maxStorageBytes).toBeGreaterThan(free.maxStorageBytes);
     expect(premium.allowTools).toBe(true);
+    expect(premium.allowHidePoweredBy).toBe(true);
     expect(premium.defaultMonthlySpendCapUsd).toBeGreaterThan(
       free.defaultMonthlySpendCapUsd,
     );
@@ -39,6 +41,7 @@ describe("Billing Plan Entitlements", () => {
     );
     expect(enterprise.maxStorageBytes).toBeGreaterThan(premium.maxStorageBytes);
     expect(enterprise.allowTools).toBe(true);
+    expect(enterprise.allowHidePoweredBy).toBe(true);
     expect(enterprise.defaultMonthlySpendCapUsd).toBeGreaterThan(
       premium.defaultMonthlySpendCapUsd,
     );

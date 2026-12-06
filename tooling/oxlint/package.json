@@ -7,7 +7,8 @@
     "./*": "./src/*.ts"
   },
   "scripts": {
-    "clean": "git clean -xdf .cache .turbo dist node_modules"
+    "clean": "git clean -xdf .cache .turbo dist node_modules",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@tanstack/eslint-plugin-query": "5.102.8",
@@ -16,5 +17,9 @@
     "eslint-plugin-unused-imports": "4.4.1",
     "oxlint": "1.79.0",
     "oxlint-tsgolint": "0.22.1"
+  },
+  "devDependencies": {
+    "@workspace/tsconfig": "workspace:*",
+    "typescript": "catalog:"
   }
 }
