@@ -525,7 +525,7 @@ export async function getWorkspaceOverview(
     agents,
     setup,
     ...activity,
-    // What the API enforces: agent messages this UTC calendar month.
+    // What the API enforces: AI credits used this UTC calendar month.
     aiReplyQuota: quota,
     attention,
   };
