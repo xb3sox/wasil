@@ -23,17 +23,20 @@ export const BillingPeriodProgress = ({
   const { progress, daysRemaining, trial, startsAt, endsAt } =
     getBillingPeriod(subscription);
 
+  const label = trial ? t("trial.label") : t("currentBillingCycle");
+
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs sm:text-sm">
-          {trial ? t("trial.label") : t("currentBillingCycle")}
-        </span>
+        <span className="text-xs sm:text-sm">{label}</span>
         <span className="text-muted-foreground text-xs sm:text-sm">
           {t("daysRemaining", { count: daysRemaining })}
         </span>
       </div>
-      <Progress value={Math.min(Math.max(progress, 0), 100)} />
+      <Progress
+        aria-label={label}
+        value={Math.min(Math.max(progress, 0), 100)}
+      />
       <div className="flex items-center justify-between gap-2">
         <span className="text-muted-foreground text-xs">
           {dayjs(startsAt).format("Do MMM")}
