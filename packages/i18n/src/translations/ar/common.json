@@ -366,7 +366,8 @@
   "settingsNavHint": "اختيار قسم يفتحه مباشرة.",
   "lifecycleEmail": {
     "footer": {
-      "support": "لديك سؤال؟ راسلنا على"
+      "support": "لديك سؤال؟ راسلنا على",
+      "help": "مركز المساعدة"
     },
     "welcome": {
       "subject": "مساحة العمل في واصل جاهزة",
