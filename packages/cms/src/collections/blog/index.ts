@@ -17,6 +17,8 @@ export const blog = defineCollection({
   schema: z.object({
     title: z.string(),
     description: z.string(),
+    /** The search phrase this post targets (SEO keyword plan). */
+    keyword: z.string().min(1),
     thumbnail: z.string(),
     publishedAt: z.coerce.date(),
     tags: z.array(z.enum(ContentTag)),

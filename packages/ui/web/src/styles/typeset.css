@@ -545,4 +545,18 @@
     --typeset-leading: 1.6;
     --typeset-flow: 1em;
   }
+
+  /* Arabic needs room for its marks; `dir="auto"` resolves per block. */
+  .typeset-chat:dir(rtl) {
+    --typeset-leading: 1.75;
+  }
+  .typeset-chat :where([dir="rtl"]) {
+    line-height: 1.75;
+  }
+
+  /* Code reads left to right, even inside an Arabic sentence. */
+  .typeset-chat :where(code) {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
 }
