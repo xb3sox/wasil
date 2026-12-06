@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { sweepNoticeEmails } from "@workspace/api/appointment-email-outbox";
 import { SELECTED_BILLING_PROVIDER } from "@workspace/api/billing-provider";
+import { dispatchDueWebhookEvents } from "@workspace/api/webhook-outbox";
 import {
   processNextWhatsAppSendJob,
   sweepWhatsAppOutbox,
@@ -21,6 +22,7 @@ import { logger } from "@workspace/shared/logger";
 
 import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-outbox";
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
+import type { WebhookDeliveryDeps } from "@workspace/api/webhook-outbox";
 import type {
   WhatsAppOutboxDependencies,
   WhatsAppSendOutcome,
@@ -40,6 +42,8 @@ const DEFAULT_MEMORY_CHECK_INTERVAL_MS = 5_000;
 const DEFAULT_OUTBOX_SWEEP_INTERVAL_MS = 60_000;
 /** One appointment notice email pass (a small batch of due emails) this often. */
 const DEFAULT_NOTICE_EMAIL_INTERVAL_MS = 15_000;
+/** One outbound webhook pass (a small batch of due deliveries) this often. */
+const DEFAULT_WEBHOOK_INTERVAL_MS = 5_000;
 /** One Moyasar reconciliation pass this often (each pass is one small batch). */
 const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
 /** Ceiling for the pass interval while Moyasar rate-limits or errors. */
@@ -300,6 +304,8 @@ export interface WorkerLoopOptions {
   outboxSweepIntervalMs?: number;
   noticeEmailIntervalMs?: number;
   noticeEmailDeps?: NoticeEmailDependencies;
+  webhookIntervalMs?: number;
+  webhookDeps?: WebhookDeliveryDeps;
   billingReconcileIntervalMs?: number;
   /** One reconciliation pass; null turns it off. Default: Moyasar if configured. */
   billingReconcile?: (() => Promise<ReconcileResult>) | null;
@@ -346,13 +352,17 @@ export async function startWorkerLoop(
     signal: controller.signal,
   };
   try {
-    const [ingested, sent, emailed] = await Promise.all([
+    const [ingested, sent, emailed, , webhooks] = await Promise.all([
       runIngestionLoop(loopOptions),
       runWhatsAppOutboxLoop(loopOptions),
       runNoticeEmailLoop(loopOptions),
       runBillingReconcileLoop(loopOptions),
+      runWebhookOutboxLoop(loopOptions),
     ]);
-    return { processedCount: ingested + sent + emailed, memoryExceeded };
+    return {
+      processedCount: ingested + sent + emailed + webhooks,
+      memoryExceeded,
+    };
   } finally {
     clearInterval(memoryWatch);
     options.signal?.removeEventListener("abort", stop);
@@ -547,6 +557,48 @@ export async function runBillingReconcileLoop(
   }
 
   return checked;
+}
+
+/**
+ * Outbound webhooks (issue #75): each pass delivers the due events (signed),
+ * schedules retries with exponential backoff and dead-letters events past
+ * the attempt limit. A full batch runs the next pass at once. Several worker
+ * instances may run it: rows are claimed with SKIP LOCKED and leased.
+ */
+export async function runWebhookOutboxLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  const intervalMs = options.webhookIntervalMs ?? DEFAULT_WEBHOOK_INTERVAL_MS;
+  let delivered = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let claimed = 0;
+    try {
+      const result = await dispatchDueWebhookEvents(
+        { workspaceId: options.workspaceId },
+        options.webhookDeps,
+      );
+      claimed = result.claimed;
+      delivered += result.delivered;
+      if (result.claimed > 0) {
+        // Counts only: no URLs or payloads.
+        logger.info(result, "Outbound webhooks processed");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Outbound webhook pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (claimed === 0) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return delivered;
 }
 
 /**

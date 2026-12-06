@@ -2358,6 +2358,218 @@ describe("moyasar renewal", () => {
     expect((await attemptById(renewal!.id)).status).toBe("expired");
   });
 
+  it("refunding a renewal paid before it starts never ends it before its start", async () => {
+    const referenceId = await createOrg(owner, "renew-refund-early");
+    const endsAt = new Date(Date.now() + DAY);
+    const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    const paid = sim.pay(renewal!.providerInvoiceId!);
+    expect((await webhook(paid.id)).status).toBe(200);
+    const { subscriptionId: nextId } = await attemptById(renewal!.id);
+
+    sim.refund(paid.id, 9_900);
+    await webhook(paid.id, "payment_refunded");
+
+    const next = (await subscriptionsOf(referenceId)).find(
+      (s) => s.id === nextId,
+    )!;
+    expect(next.status).toBe("canceled");
+    expect(next.periodEndsAt.getTime()).toBeGreaterThanOrEqual(
+      next.periodStartsAt.getTime(),
+    );
+    // The running period is untouched.
+    expect(await statusOf(referenceId, subscriptionId)).toBe("active");
+  });
+
+  it("paying a new checkout cancels the open renewal invoice at Moyasar", async () => {
+    const referenceId = await createOrg(owner, "renew-cancel");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    const invoiceId = renewal!.providerInvoiceId!;
+
+    await paidPeriod(referenceId, PREMIUM);
+
+    expect(sim.invoices.get(invoiceId)!.status).toBe("canceled");
+    expect(
+      sim.requests.some(
+        (r) => r.method === "PUT" && r.path === `/invoices/${invoiceId}/cancel`,
+      ),
+    ).toBe(true);
+  });
+
+  it("a paid renewal cancels no other invoice", async () => {
+    const referenceId = await createOrg(owner, "renew-no-cancel");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    const paid = sim.pay(renewal!.providerInvoiceId!);
+    const before = sim.requests.length;
+    expect((await webhook(paid.id)).status).toBe(200);
+    expect(
+      sim.requests
+        .slice(before)
+        .some((r) => r.method === "PUT" && r.path.endsWith("/cancel")),
+    ).toBe(false);
+  });
+
+  it("a cancel failure at Moyasar never blocks the new period", async () => {
+    const referenceId = await createOrg(owner, "renew-cancel-fail");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+
+    sim.failNext(`/invoices/${renewal!.providerInvoiceId!}/cancel`, 500);
+    await paidPeriod(referenceId, PREMIUM);
+    expect((await entitlementsOf(owner, referenceId)).plan).toBe("premium");
+  });
+
+  it("reports a price change on the renewal it applies to, before it is paid", async () => {
+    const referenceId = await createOrg(owner, "renew-price");
+    const endsAt = new Date(Date.now() + DAY);
+    const { attempt, subscriptionId } = await periodEndingAt(
+      referenceId,
+      endsAt,
+    );
+    // The period was bought at an older price than the catalog's 9,900.
+    await db
+      .update(paymentAttempt)
+      .set({ amount: 8_900 })
+      .where(eq(paymentAttempt.id, attempt.id));
+
+    const notices: unknown[] = [];
+    await renewMoyasarSubscriptions({
+      returnUrl: RETURN_URL,
+      referenceIds: [referenceId],
+      onPriceChange: (notice) => {
+        notices.push(notice);
+        return Promise.resolve();
+      },
+    });
+    const [renewal] = await renewalOf(subscriptionId);
+    expect(notices).toEqual([
+      {
+        referenceId,
+        variantId: "sar-month",
+        previousAmount: 8_900,
+        amount: 9_900,
+        currency: "SAR",
+        periodEndsAt: endsAt,
+        invoiceUrl: renewal!.providerInvoiceUrl,
+      },
+    ]);
+  });
+
+  it("an unchanged price sends no notice, and a failed notice keeps the invoice", async () => {
+    const referenceId = await createOrg(owner, "renew-price-same");
+    const { attempt, subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    const onPriceChange = vi.fn<() => Promise<void>>(() =>
+      Promise.reject(new Error("smtp down")),
+    );
+    await renewMoyasarSubscriptions({
+      returnUrl: RETURN_URL,
+      referenceIds: [referenceId],
+      onPriceChange,
+    });
+    expect(onPriceChange).not.toHaveBeenCalled();
+    expect(await renewalOf(subscriptionId)).toHaveLength(1);
+
+    const other = await createOrg(owner, "renew-price-fail");
+    const second = await periodEndingAt(other, new Date(Date.now() + DAY));
+    await db
+      .update(paymentAttempt)
+      .set({ amount: 8_900 })
+      .where(eq(paymentAttempt.id, second.attempt.id));
+    expect(
+      await renewMoyasarSubscriptions({
+        returnUrl: RETURN_URL,
+        referenceIds: [other],
+        onPriceChange,
+      }),
+    ).toMatchObject({ invoiced: 1, errors: 0 });
+    expect(onPriceChange).toHaveBeenCalledTimes(1);
+    expect(attempt.id).not.toBe(second.attempt.id);
+  });
+
+  it("the worker emails the workspace owner a price change with its billing page", async () => {
+    const referenceId = await createOrg(owner, "renew-price-mail");
+    const { attempt } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await db
+      .update(paymentAttempt)
+      .set({ amount: 8_900 })
+      .where(eq(paymentAttempt.id, attempt.id));
+    const sent: { to: string; variables: Record<string, string> }[] = [];
+    const { notifyPriceChange } =
+      await import("../modules/billing/price-change");
+    await renewMoyasarSubscriptions({
+      returnUrl: RETURN_URL,
+      referenceIds: [referenceId],
+      onPriceChange: (notice) =>
+        notifyPriceChange(notice, {
+          isConfigured: () => true,
+          send: (email) => {
+            sent.push(email);
+            return Promise.resolve();
+          },
+        }),
+    });
+    const [ownerRow] = await db
+      .select({ email: user.email })
+      .from(user)
+      .where(eq(user.id, owner.id));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.to).toBe(ownerRow!.email);
+    expect(sent[0]!.variables.url).toBe(
+      new URL(
+        `/dashboard/moy-renew-price-mail-${RUN_ID}/settings/billing`,
+        process.env.URL,
+      ).toString(),
+    );
+    expect(sent[0]!.variables.amount).toContain("99.00");
+    expect(sent[0]!.variables.previousAmount).toContain("89.00");
+  });
+
+  it("the worker's renewal invoice returns the payer to the workspace billing page", async () => {
+    const referenceId = await createOrg(owner, "renew-return");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await runBillingReconciliation({ referenceIds: [referenceId] });
+    const [renewal] = await renewalOf(subscriptionId);
+    const created = sim.requests.find(
+      (r) =>
+        r.method === "POST" &&
+        r.path === "/invoices" &&
+        (r.body?.metadata as Record<string, string> | undefined)?.attemptId ===
+          renewal!.id,
+    );
+    const billingPage = new URL(
+      `/dashboard/moy-renew-return-${RUN_ID}/settings/billing`,
+      process.env.URL,
+    ).toString();
+    expect(created?.body).toMatchObject({
+      success_url: billingPage,
+      back_url: billingPage,
+    });
+  });
+
   it("runs from the worker's reconciliation pass", async () => {
     const referenceId = await createOrg(owner, "renew-job");
     const { subscriptionId } = await periodEndingAt(
