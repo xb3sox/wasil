@@ -8,7 +8,6 @@ import * as z from "zod";
 import { useTranslation } from "@workspace/i18n";
 import { Avatar, AvatarFallback, AvatarImage } from "@workspace/ui-web/avatar";
 import { Badge } from "@workspace/ui-web/badge";
-import { Bubble, BubbleContent } from "@workspace/ui-web/bubble";
 import { Button } from "@workspace/ui-web/button";
 import {
   Card,
@@ -37,7 +36,6 @@ import {
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
-import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 
 import { withDeadline } from "../../../../widget/src/deadline";
 import {
@@ -55,6 +53,7 @@ import {
   publicPreChatFormSchema,
   validatePreChat,
 } from "../lib/pre-chat";
+import { ChatMessage, ChatReplyAnnouncer, lastReply } from "./chat-message";
 import { HostedPreChatForm } from "./hosted-pre-chat-form";
 
 import type { CitationSource, Csat, Handling } from "../lib/hosted-chat";
@@ -687,6 +686,11 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       <p className="sr-only" aria-live="polite">
         {staffAnnouncement}
       </p>
+      <ChatReplyAnnouncer
+        reply={lastReply(messagesToDisplay)}
+        isStreaming={isLoading}
+        hasError={status === "error"}
+      />
 
       {escalateError && (
         <div
@@ -782,23 +786,15 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                                   {t("agents.hostedTeamMember")}
                                 </span>
                               ) : null}
-                              <Bubble variant={isUser ? "muted" : "outline"}>
-                                <BubbleContent
-                                  className={
-                                    !isUser && !isHuman
-                                      ? "bg-ai! text-ai-foreground! border-transparent!"
-                                      : undefined
-                                  }
-                                >
-                                  {isUser ? (
-                                    text
-                                  ) : (
-                                    <SafeMarkdown streaming>
-                                      {text}
-                                    </SafeMarkdown>
-                                  )}
-                                </BubbleContent>
-                              </Bubble>
+                              <ChatMessage
+                                text={text}
+                                align={isUser ? "end" : "start"}
+                                variant={
+                                  isUser ? "muted" : isHuman ? "outline" : "ai"
+                                }
+                                markdown={!isUser}
+                                streaming={!isUser}
+                              />
                               {!isUser && msgSources.length > 0 && (
                                 <div className="mt-2 flex flex-wrap gap-2">
                                   {msgSources.map((src) => (
@@ -816,7 +812,8 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                                       }
                                       onClick={() => setSelectedCitation(src)}
                                     >
-                                      {`[${src.citationIndex}] ${src.sourceName ?? ""}`}
+                                      <bdi>{`[${src.citationIndex}]`}</bdi>
+                                      <bdi>{src.sourceName ?? ""}</bdi>
                                       {src.pageNumber ? (
                                         <Badge
                                           variant="secondary"

@@ -109,7 +109,8 @@
       "failedSources": "Knowledge sources that failed to process",
       "visitor": "Visitor",
       "openInbox": "Open the inbox",
-      "more": "and {{n}} more"
+      "more": "and {{n}} more",
+      "unanswered": "Questions your assistant could not answer"
     },
     "error": {
       "title": "The overview did not load",
@@ -682,6 +683,25 @@
         "spendCap": "Your workspace reached its monthly AI spend limit.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
       }
+    },
+    "unanswered": {
+      "title": "Unanswered questions",
+      "description": "Questions your assistant could not answer from its knowledge, most asked first. Answer one once and it becomes a Q&A source.",
+      "back": "Back to knowledge",
+      "empty": "No open questions. Your assistant had an answer for everything it was asked.",
+      "error": "The questions did not load.",
+      "timesAsked_one": "Asked {{formatted}} time",
+      "timesAsked_other": "Asked {{formatted}} times",
+      "lastAsked": "Last asked",
+      "answerLabel": "Your answer",
+      "answerPlaceholder": "Write the answer customers should get",
+      "answer": "Add to knowledge",
+      "ignore": "Ignore",
+      "answered": "Answer added to knowledge as Q&A.",
+      "answerError": "The answer was not added. Try again.",
+      "ignored": "Question ignored.",
+      "ignoreError": "The question was not ignored. Try again.",
+      "open": "Review unanswered questions"
     }
   },
   "inbox": {
@@ -920,7 +940,17 @@
       "created": "Canned reply created",
       "updated": "Canned reply updated",
       "deleted": "Canned reply deleted",
-      "tooLong": "That reply would make your draft longer than 4,000 characters. Shorten the draft first."
+      "tooLong": "That reply would make your draft longer than 4,000 characters. Shorten the draft first.",
+      "defaults": {
+        "greetingTitle": "Greeting",
+        "greetingBody": "Welcome! How can I help you today?",
+        "detailsTitle": "Ask for details",
+        "detailsBody": "Thanks for reaching out. Could you share a few more details so I can help you better?",
+        "followUpTitle": "Follow-up",
+        "followUpBody": "Thanks for your patience. We are looking into your request and will get back to you shortly.",
+        "thanksTitle": "Thanks for reaching out",
+        "thanksBody": "Thank you for contacting us. We are always happy to help."
+      }
     },
     "shortcuts": {
       "open": "Keyboard shortcuts",
@@ -986,9 +1016,11 @@
     "all": "All",
     "agent": "Agent",
     "allAgents": "All agents",
-    "from": "From",
-    "to": "To",
+    "dateRange": "Date",
+    "anyDate": "Any date",
+    "clearDates": "Clear dates",
     "clearFilters": "Clear filters",
+    "setUpAgent": "Set up an agent",
     "retry": "Retry",
     "loading": "Loading",
     "loadMore": "Load more",

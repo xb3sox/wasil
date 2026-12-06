@@ -113,6 +113,18 @@ export function ConversationList({
   const isLoading = query.isPending || typed !== search;
   const isEmpty = rows.length === 0;
 
+  const clearFiltersButton = (
+    <Button
+      variant="outline"
+      onClick={() => {
+        setSearchInput("");
+        setLabelId(ALL_LABELS);
+      }}
+    >
+      {t("records.clearFilters")}
+    </Button>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-3 border-b p-3">
@@ -232,6 +244,7 @@ export function ConversationList({
               description={t("inbox.emptySearchDescription", {
                 query: search,
               })}
+              action={clearFiltersButton}
             />
           ) : (
             <Notice
@@ -241,6 +254,7 @@ export function ConversationList({
                   ? t("inbox.labels.emptyFiltered")
                   : t(`inbox.empty.${view}`)
               }
+              action={activeLabelId ? clearFiltersButton : undefined}
             />
           )
         ) : (

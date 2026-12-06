@@ -29,6 +29,7 @@ import {
   dataSource,
   lead,
   message,
+  unresolvedInquiry,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
@@ -344,7 +345,7 @@ function withTotal<T extends { total: number }>(rows: T[]) {
 
 async function getAttention(workspaceId: string, now: Date) {
   const total = sql<number>`(count(*) over ())::int`;
-  const [waiting, failedSends, failedSources] = await Promise.all([
+  const [waiting, failedSends, failedSources, unanswered] = await Promise.all([
     db
       .select({
         id: conversation.id,
@@ -425,11 +426,42 @@ async function getAttention(workspaceId: string, now: Date) {
       )
       .orderBy(desc(dataSource.updatedAt), desc(dataSource.id))
       .limit(ATTENTION_LIMIT),
+    // Issue #90: open questions the agents could not answer, most asked first.
+    db
+      .select({
+        id: unresolvedInquiry.id,
+        question: unresolvedInquiry.sampleQuestion,
+        occurrenceCount: unresolvedInquiry.occurrenceCount,
+        agentId: unresolvedInquiry.agentId,
+        agentName: agent.name,
+        total,
+      })
+      .from(unresolvedInquiry)
+      .innerJoin(
+        agent,
+        and(
+          eq(agent.id, unresolvedInquiry.agentId),
+          eq(agent.workspaceId, workspaceId),
+        ),
+      )
+      .where(
+        and(
+          eq(unresolvedInquiry.workspaceId, workspaceId),
+          eq(unresolvedInquiry.status, "open"),
+        ),
+      )
+      .orderBy(
+        desc(unresolvedInquiry.occurrenceCount),
+        desc(unresolvedInquiry.lastSeenAt),
+        desc(unresolvedInquiry.id),
+      )
+      .limit(ATTENTION_LIMIT),
   ]);
   return {
     waiting: withTotal(waiting),
     failedWhatsApp: withTotal(failedSends),
     failedSources: withTotal(failedSources),
+    unanswered: withTotal(unanswered),
   };
 }
 

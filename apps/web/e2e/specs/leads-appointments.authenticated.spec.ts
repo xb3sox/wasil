@@ -19,10 +19,10 @@ test("leads and appointments pages open from the nav and show their empty states
 
   try {
     await page.goto(localized(organization.index));
-    // Leads and Appointments sit under the Customers group.
+    // Leads and Appointments are listed under Customers, which opens Leads.
     await expect(
       page.getByRole("link", { name: "Leads", exact: true }),
-    ).toHaveCount(0);
+    ).toBeVisible();
     await page
       .getByRole("link", { name: "Customers", exact: true })
       .first()
