@@ -194,6 +194,22 @@ export function verifyShopifyCallbackHmac(
   return safeEqual(Buffer.from(hmac.toLowerCase(), "hex"), expected);
 }
 
+/**
+ * Verifies `X-Shopify-Hmac-Sha256` on a webhook: base64 HMAC-SHA256 of the raw
+ * request body with the app's client secret, compared in constant time.
+ */
+export function verifyShopifyWebhookHmac(
+  rawBody: Buffer,
+  header: string | null | undefined,
+  clientSecret: string,
+): boolean {
+  if (!header || !/^[A-Za-z0-9+/]{43}=$/.test(header)) {
+    return false;
+  }
+  const expected = createHmac("sha256", clientSecret).update(rawBody).digest();
+  return safeEqual(Buffer.from(header, "base64"), expected);
+}
+
 export async function exchangeShopifyCode(
   input: { shop: string; code: string; clientId: string; clientSecret: string },
   deps: { safeHttpDeps?: SafeHttpDeps } = {},

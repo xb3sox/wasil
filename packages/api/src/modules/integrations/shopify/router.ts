@@ -161,9 +161,13 @@ async function readShopifyCredentials(
   return { accessToken, shop };
 }
 
-/** Browser redirect target registered as the Shopify app's redirect URL. */
-export const shopifyCallbackRouter = new Hono().use(enforceAuth).get(
+/**
+ * Browser redirect target registered as the Shopify app's redirect URL. Auth
+ * is per route: the webhooks mounted next to it are signed, not signed in.
+ */
+export const shopifyCallbackRouter = new Hono().get(
   "/callback",
+  enforceAuth,
   (c, next) =>
     enforceOrganizationPermission({
       organizationId: verifyCallback(c.req.query()).state.workspaceId,
