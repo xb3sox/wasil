@@ -733,6 +733,7 @@
         "pages": "Pages: {{count}}",
         "chunks": "Sections: {{count}}",
         "added": "Added {{time}}",
+        "nextSync": "Next refresh {{time}}",
         "stalled": "Processing is taking longer than usual.",
         "showReason": "Show reason",
         "hideReason": "Hide reason",

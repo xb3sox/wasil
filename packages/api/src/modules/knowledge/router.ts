@@ -28,6 +28,7 @@ import { assertWorkspaceSpendCap } from "../abuse/service";
 import { isEmbeddingLive } from "../ai/provider";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
+  assertWorkspaceCanScheduleResync,
   assertWorkspaceStorageQuota,
   resolveWorkspaceEntitlements,
 } from "../billing/entitlements";
@@ -37,6 +38,7 @@ import { assertEmbeddingMigrationTarget } from "./embedding-migration";
 import { publicFailureReason } from "./failure-reason";
 import { agentEmbeddingModel, isCrawlSource } from "./indexer";
 import { parseQaChunkContent } from "./parser";
+import { nextSyncAt } from "./schedule";
 
 import type { InlineJobPayload } from "./indexer";
 import type { SelectDataSource } from "@workspace/db/schema";
@@ -67,6 +69,16 @@ const inlineSourceInputSchema = z.object({
   sourceId: z.string().min(1).max(128).optional(),
   syncSchedule: syncScheduleValueSchema.optional(),
 });
+
+/** Hourly, daily or weekly (not manual) re-sync: premium or higher only. */
+async function assertScheduleAllowed(
+  workspaceId: string,
+  syncSchedule: z.infer<typeof syncScheduleValueSchema> | null | undefined,
+) {
+  if (syncSchedule && syncSchedule !== "manual") {
+    await assertWorkspaceCanScheduleResync(workspaceId);
+  }
+}
 
 const updateScheduleInputSchema = z.object({
   syncSchedule: syncScheduleValueSchema.nullable(),
@@ -369,6 +381,7 @@ export const knowledgeRouter = new Hono()
           status: ingestionJob.status,
           errorMessage: ingestionJob.errorMessage,
           completedAt: ingestionJob.completedAt,
+          createdAt: ingestionJob.createdAt,
         })
         .from(ingestionJob)
         .innerJoin(dataSource, eq(dataSource.id, ingestionJob.sourceId))
@@ -395,6 +408,9 @@ export const knowledgeRouter = new Hono()
       // read for failed sources, so a healthy list costs no extra query.
       const lastErrors = await lastFailureReasons(workspaceId, sources);
       const latest = new Map(latestJobs.map((job) => [job.sourceId, job]));
+      // A plan without scheduled re-sync keeps its stored schedule but gets
+      // no runs, so no next refresh is shown.
+      const { limits } = await resolveWorkspaceEntitlements(workspaceId);
 
       return c.json({
         sources: sources.map((source) => {
@@ -412,6 +428,9 @@ export const knowledgeRouter = new Hono()
                 }
               : null,
             refreshFailed: isRefreshFailed(source, job),
+            nextSyncAt: limits.allowScheduledResync
+              ? nextSyncAt(source, job?.createdAt)
+              : null,
           };
         }),
       });
@@ -658,6 +677,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      await assertScheduleAllowed(workspaceId, body.syncSchedule);
       if (isEmbeddingLive()) {
         await assertWorkspaceSpendCap({
           workspaceId,
@@ -794,6 +814,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      await assertScheduleAllowed(workspaceId, body.syncSchedule);
 
       // The same site asked for again while it is being read answers with
       // that reading, before any check that only guards new work (a retried
@@ -1129,6 +1150,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      await assertScheduleAllowed(workspaceId, body.syncSchedule);
 
       const [existing] = await db
         .select()

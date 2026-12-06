@@ -28,6 +28,8 @@ export const sourceSchema = z.object({
    * source since, so it still serves its previous reading.
    */
   refreshFailed: z.boolean().optional(),
+  /** When the scheduler next reads a website again; null if not scheduled. */
+  nextSyncAt: z.string().nullable().optional(),
 });
 
 export type KnowledgeSource = z.infer<typeof sourceSchema>;
