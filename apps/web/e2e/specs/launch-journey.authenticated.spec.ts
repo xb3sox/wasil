@@ -9,7 +9,7 @@ import { deleteOrganization } from "../helpers/organization";
 import { isAbortFailure, watchPageHealth } from "../helpers/page-health";
 import { rawKeyPattern, translator } from "../helpers/translations";
 
-import type { Page, Response } from "@playwright/test";
+import type { Page, Request, Response } from "@playwright/test";
 import type { AddressInfo } from "node:net";
 
 /**
@@ -244,14 +244,44 @@ for (const locale of ["ar", "en"] as const) {
       await page.goto(localized(routes.agents.new, locale));
       await expectLocale(page, locale);
       const agentName = locale === "ar" ? "مساعد العيادة" : "Clinic assistant";
-      await page.getByLabel(t("agents.nameLabel")).fill(agentName);
-      await page
-        .getByRole("radio", { name: t(`agents.create.language.${locale}`) })
-        .check();
-      await page
-        .getByRole("button", { name: t("agents.create.start.submit") })
-        .click();
-      await expect(page).toHaveURL(/[?&]step=knowledge\b/);
+      // A name typed before React hydrates the form is reset on hydration,
+      // and the submit then fails on an empty name. WebKit hydrates later
+      // than Chromium (#381): fill and submit again until a create request
+      // goes out, then only wait for the step to move on (never a second
+      // agent).
+      const nameField = page.getByLabel(t("agents.nameLabel"));
+      let hasCreateRequest = false;
+      const onCreateRequest = (request: Request) => {
+        if (
+          request.method() === "POST" &&
+          /^\/api\/organizations\/[^/]+\/agents$/.test(
+            new URL(request.url()).pathname,
+          )
+        ) {
+          hasCreateRequest = true;
+        }
+      };
+      page.on("request", onCreateRequest);
+      await expect(async () => {
+        if (hasCreateRequest) {
+          await expect(page).toHaveURL(/[?&]step=knowledge\b/, {
+            timeout: 5_000,
+          });
+          return;
+        }
+        await nameField.clear({ timeout: 2_000 });
+        await nameField.fill(agentName, { timeout: 2_000 });
+        await page
+          .getByRole("radio", { name: t(`agents.create.language.${locale}`) })
+          .check({ timeout: 2_000 });
+        await page
+          .getByRole("button", { name: t("agents.create.start.submit") })
+          .click({ timeout: 2_000 });
+        await expect(page).toHaveURL(/[?&]step=knowledge\b/, {
+          timeout: 5_000,
+        });
+      }).toPass({ timeout: 30_000 });
+      page.off("request", onCreateRequest);
       const agentId = new URL(page.url()).searchParams.get("agent") ?? "";
       expect(agentId).toBeTruthy();
       await expect(

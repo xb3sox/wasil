@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import * as z from "zod";
 
-import { and, desc, eq, inArray, or, sql } from "@workspace/db";
+import { and, asc, desc, eq, inArray, or, sql } from "@workspace/db";
 import { dataSource, documentChunk, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import {
@@ -11,6 +11,7 @@ import {
   KNOWLEDGE_MAX_INLINE_CHARS,
   KNOWLEDGE_MAX_NAME_CHARS,
   KNOWLEDGE_UPLOAD_TYPES,
+  KNOWLEDGE_XLSX_CONTENT_TYPE,
 } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
@@ -36,8 +37,8 @@ import { canonicalizeUrl, resolveCrawlSeed } from "./crawler";
 import { assertEmbeddingMigrationTarget } from "./embedding-migration";
 import { publicFailureReason } from "./failure-reason";
 import { agentEmbeddingModel, isCrawlSource } from "./indexer";
+import { parseQaChunkContent } from "./parser";
 import { nextSyncAt } from "./schedule";
-import { createPgVectorStore } from "./vector-store";
 
 import type { InlineJobPayload } from "./indexer";
 import type { SelectDataSource } from "@workspace/db/schema";
@@ -525,6 +526,56 @@ export const knowledgeRouter = new Hono()
           : null,
         superseded,
       });
+    },
+  )
+  .get(
+    "/:sourceId/qa",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const sourceId = c.req.param("sourceId") ?? "";
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const [source] = await db
+        .select({ id: dataSource.id, type: dataSource.type })
+        .from(dataSource)
+        .where(
+          and(
+            eq(dataSource.id, sourceId),
+            eq(dataSource.workspaceId, workspaceId),
+            eq(dataSource.agentId, agentId),
+          ),
+        )
+        .limit(1);
+
+      if (source?.type !== "qa") {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Source not found",
+        });
+      }
+
+      // A Q&A set is kept only as its chunks, one pair each, in order.
+      const chunks = await db
+        .select({ content: documentChunk.content })
+        .from(documentChunk)
+        .where(
+          and(
+            eq(documentChunk.workspaceId, workspaceId),
+            eq(documentChunk.sourceId, source.id),
+          ),
+        )
+        .orderBy(asc(documentChunk.chunkIndex));
+
+      const pairs = chunks.flatMap((chunk) => {
+        const pair = parseQaChunkContent(chunk.content);
+        return pair ? [pair] : [];
+      });
+      return c.json({ pairs });
     },
   )
   .post(
@@ -1256,12 +1307,13 @@ export const knowledgeRouter = new Hono()
         if (
           source.type === "file" &&
           (source.metadata?.contentType === "application/pdf" ||
-            source.name.toLowerCase().endsWith(".pdf"))
+            source.metadata?.contentType === KNOWLEDGE_XLSX_CONTENT_TYPE ||
+            /\.(pdf|xlsx)$/i.test(source.name))
         ) {
           throw new HttpException(HttpStatusCode.BAD_REQUEST, {
             code: "knowledge.invalid_inline_resync",
             message:
-              "Binary PDF sources cannot be resynced with inline text content",
+              "Binary PDF or XLSX sources cannot be resynced with inline text content",
           });
         }
 
@@ -1433,9 +1485,28 @@ export const knowledgeRouter = new Hono()
         });
       }
 
-      const vectorStore = createPgVectorStore();
-      await vectorStore.deleteBySource(workspaceId, source.id);
+      // Chunks (vectors) and the source go together or not at all: a failed
+      // delete never leaves a listed source with no chunks, or orphan chunks.
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(documentChunk)
+          .where(
+            and(
+              eq(documentChunk.workspaceId, workspaceId),
+              eq(documentChunk.sourceId, source.id),
+            ),
+          );
+        await tx
+          .delete(dataSource)
+          .where(
+            and(
+              eq(dataSource.id, source.id),
+              eq(dataSource.workspaceId, workspaceId),
+            ),
+          );
+      });
 
+      // The stored file goes once the rows are gone (best effort).
       if (source.storagePath) {
         try {
           const { url } = await getDeleteUrl({ path: source.storagePath });
@@ -1450,15 +1521,6 @@ export const knowledgeRouter = new Hono()
           );
         }
       }
-
-      await db
-        .delete(dataSource)
-        .where(
-          and(
-            eq(dataSource.id, source.id),
-            eq(dataSource.workspaceId, workspaceId),
-          ),
-        );
 
       return c.json({ deleted: true, sourceId: source.id });
     },

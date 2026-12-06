@@ -261,6 +261,47 @@ export async function addInlineSource(
   }
 }
 
+const qaPairsSchema = z.object({
+  pairs: z.array(z.object({ question: z.string(), answer: z.string() })),
+});
+
+export type QaPair = z.infer<typeof qaPairsSchema>["pairs"][number];
+
+/** Under `sourcesKey`, so refreshing the list refreshes an open edit too. */
+export const qaPairsKey = (orgId: string, agentId: string, sourceId: string) =>
+  [...sourcesKey(orgId, agentId), sourceId, "qa"] as const;
+
+/** A Q&A set's pairs, in order, for the edit form. */
+export async function fetchQaPairs(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+) {
+  const res = await fetch(`${base(orgId, agentId)}/${sourceId}/qa`, {
+    credentials: "include",
+  });
+  if (!res.ok) throw await toApiError(res);
+  return qaPairsSchema.parse(await res.json()).pairs;
+}
+
+/**
+ * Replaces a Q&A set's pairs. The API indexes the new set before it answers:
+ * 422 with the reason when that failed (the previous set keeps serving).
+ */
+export async function updateQaSource(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+  content: string,
+) {
+  const res = await fetch(`${base(orgId, agentId)}/${sourceId}/resync`, {
+    ...json,
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+  if (!res.ok) throw await toApiError(res);
+}
+
 export async function requestUpload(
   orgId: string,
   agentId: string,

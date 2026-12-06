@@ -174,8 +174,11 @@ for (const {
       await page.getByRole("dialog").locator(`a[href$="#faq"]`).first().click();
       await expectClearOfHeader(page, "faq");
 
-      // Fresh document opened at the fragment: placeholder heights still apply.
+      // Fresh document opened at the fragment: placeholder heights still
+      // apply (#299: at 375px, the viewport the anchor is reported broken
+      // on WebKit/Firefox mobile).
       const fresh = await context.newPage();
+      await fresh.setViewportSize({ width: 375, height: 812 });
       await fresh.goto(`${localized(pathsConfig.index, locale)}#faq`);
       await expectClearOfHeader(fresh, "faq");
       await fresh.close();

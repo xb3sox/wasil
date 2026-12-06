@@ -1,6 +1,6 @@
 # Go-live runbook (public launch gate)
 
-**Issue:** #142 · **Epic:** #25 Launch · **Last reviewed:** 2026-12-01
+**Issue:** #142 · **Epic:** #25 Launch · **Last reviewed:** 2026-12-06
 
 Public launch happens only when every row in the gate table is **pass** with an evidence link. Nothing has been deployed yet and there is no staging environment: hosting, region and domain are an owner decision (#135), and the deploy pipeline is #134: the web and worker images and the deploy steps are in [`deploy.md`](deploy.md), not yet run on a host. The drills below are written down but **have not been executed**.
 
@@ -31,7 +31,7 @@ For launch purposes this runbook supersedes the Qdrant parts of `docs/BACKUP_AND
 | G6  | S3 bucket backup + restore drill      | Eng   | Bucket versioning (or a scheduled copy) is on; one deleted test object is restored byte-identical and its knowledge source opens again ([recipe](#s3-bucket-backup-and-restore))                                                                                       | blocked-on-staging |          |
 | G7  | `SECRETS_ENCRYPTION_KEY` escrowed     | Owner | The key is stored outside the host (second secret store or offline), and the restore drill (G5) used that copy. Without it, restored WhatsApp tokens and tool secrets cannot be decrypted and the audit chain's keyed hashes cannot be verified                        | blocked-on-owner   |          |
 | G8  | Error tracking on (PostHog)           | Eng   | `NEXT_PUBLIC_POSTHOG_KEY` set at build and runtime; a browser test error and a server-side test error from staging both show up in PostHog error tracking; an alert rule routes to a human ([recipe](#error-tracking))                                                 | blocked-on-owner   |          |
-| G9  | Uptime alert on `/api/health`         | Eng   | External monitor polls `GET /api/health` every 1 min, alerts a human after 2 failures; a test alert was received ([recipe](#uptime-alerts))                                                                                                                            | blocked-on-staging |          |
+| G9  | Uptime alerts on health and ready     | Eng   | External monitor polls `GET /api/health` and `GET /api/ready` every 1 min, alerts a human after 2 failures; a test alert was received for each ([recipe](#uptime-alerts))                                                                                              | blocked-on-staging |          |
 | G10 | Worker running and alerting           | Eng   | Worker container healthy (Docker `HEALTHCHECK`); seeded work completes (a knowledge file indexes, a staged WhatsApp send leaves the outbox, with Moyasar a pending payment is reconciled); a forced unhealthy state raises an alert ([recipe](#worker))                | blocked-on-staging |          |
 | G11 | Load test at target                   | Eng   | Proposed target met as **successful** (2xx) RPS per route: 50 RPS mixed for 10 min, 429 < 1 %, 5xx < 0.1 %, non-chat p95 < 500 ms; on the real model, chat first streamed text p95 < 800 ms and complete turn p95 < 3.5 s ([recipe](#load-test))                       | blocked-on-staging |          |
 | G12 | Security pass                         | Eng   | Findings register shows 0 open P0/P1 ([process](#security-findings-process)), including a staging scan; `pnpm audit:deps` green on the release commit                                                                                                                  | blocked-on-staging |          |
@@ -156,7 +156,9 @@ Pass evidence for G8 (links or screenshots from PostHog error tracking):
 
 - Monitor `GET https://<domain>/api/health` (expects HTTP 200 and `{"status":"ok"}`) from an external uptime service, every 1 min, alert after 2 consecutive failures, to at least one phone and one email.
 - Do **not** monitor `/api/status`: since #254 it needs a signed-in global admin outside local development, so an unauthenticated probe would always fail.
-- Limit: `/api/health` is liveness only. It answers before the rate limiter and does not touch the database (`packages/api/src/monitor.ts`), so it stays green during a database outage. Add a second check that exercises the database, for example a synthetic `GET /api/widget/<agentId>/config` for a published test agent every 5 min (that route reads the agent row). It must send an `Origin` (or `Referer`) header from the agent's allowed domains, or it gets a 403. A database-aware readiness endpoint is a follow-up.
+- Also monitor `GET https://<domain>/api/ready` (expects HTTP 200 and `{"status":"ok"}`) with the same cadence and alert rule. `/api/health` is liveness only: it answers before the rate limiter and does not touch the database, so it stays green during a database outage. `/api/ready` runs `SELECT 1` and answers 503 `{"status":"unavailable"}` when the database fails or takes over 3 s (`packages/api/src/monitor.ts`). It sits behind the global per-IP limit (300/min), which a 1 min probe never reaches.
+- Test alert for `/api/ready`: during the G5 restore drill or a planned staging window, make the database unreachable for 3 min and confirm the alert arrives.
+- Optional end-to-end check: a synthetic `GET /api/widget/<agentId>/config` for a published test agent every 5 min (that route reads the agent row). It must send an `Origin` (or `Referer`) header from the agent's allowed domains, or it gets a 403.
 - Also alert on the host's own signals: container restarts, disk above 80 %, database connections near the limit.
 
 ### Worker
@@ -237,7 +239,6 @@ Blocked until the host (#135) exists. The images and deploy steps are in [`deplo
 
 ## Known gaps (follow-ups, not blocking this runbook)
 
-- No database-aware readiness endpoint; `/api/health` is liveness only.
 - Worker errors are logged only; they do not reach PostHog.
 - Sentry is not wired; PostHog is the only error tracker.
 - No image registry and no automated deploy to a host yet: the images build in CI only (`CI / Docker images`), and [`deploy.md`](deploy.md) is a manual procedure (#134, #135).
