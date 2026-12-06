@@ -34,15 +34,14 @@ import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
 import { legacyInquiryKey, normalizeInquiryQuestion } from "../agents/inquiry";
 import {
+  agentChatModel,
   creditMultiplier,
   fallbackChatModel,
-  isChatModelAllowed,
 } from "../ai/model-catalog";
 import {
   aiConfig,
   assertChatConfigured,
   assistantNotConfiguredError,
-  resolveChatModel,
 } from "../ai/provider";
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
@@ -1597,16 +1596,9 @@ export async function executeGroundedChatTurn(input: {
     channel: input.channel,
   });
 
-  // A stored model the plan no longer allows (downgrade) gives way to the
-  // platform model (issue #102).
-  const storedModel = activeVersion?.modelName;
-  const modelName = resolveChatModel(
-    storedModel &&
-      workspacePlan &&
-      !isChatModelAllowed(storedModel, workspacePlan)
-      ? undefined
-      : storedModel,
-  );
+  // A stored model outside the catalog or the plan (downgrade) gives way to
+  // the plan's default model, with a logged warning (issue #102).
+  const modelName = agentChatModel(activeVersion?.modelName, workspacePlan);
   const gateway = createDefaultModelGateway();
   const { timeoutMessage, errorMessage } = await turnErrorTexts(
     input.foundAgent.branding?.language,

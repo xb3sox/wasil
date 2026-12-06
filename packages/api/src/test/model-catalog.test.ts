@@ -2,11 +2,13 @@
  * Issue #102: per-agent model choice. The curated list a plan may pick
  * from, the credit multiplier of each model and the fallback model.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { BillingPlan } from "@workspace/billing";
+import { logger } from "@workspace/shared/logger";
 
 import {
+  agentChatModel,
   chatModelsForPlan,
   creditMultiplier,
   fallbackChatModel,
@@ -94,5 +96,48 @@ describe("fallbackChatModel", () => {
 
   it("has no fallback when the platform model already answers", () => {
     expect(fallbackChatModel("gpt-4o-mini", openai)).toBeUndefined();
+  });
+});
+
+describe("agentChatModel", () => {
+  it("keeps a stored model the plan allows", () => {
+    expect(agentChatModel("gpt-4o", BillingPlan.PREMIUM, openai)).toBe(
+      "gpt-4o",
+    );
+    expect(agentChatModel(undefined, BillingPlan.FREE, openai)).toBe(
+      "gpt-4o-mini",
+    );
+  });
+
+  it("gives a model outside the catalog or plan the plan default, with a warning", () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    expect(agentChatModel("gpt-4.1", BillingPlan.ENTERPRISE, openai)).toBe(
+      "gpt-4o-mini",
+    );
+    expect(agentChatModel("gpt-4o", BillingPlan.FREE, openai)).toBe(
+      "gpt-4o-mini",
+    );
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ storedModel: "gpt-4.1", model: "gpt-4o-mini" }),
+      expect.any(String),
+    );
+    warn.mockRestore();
+  });
+
+  it("treats an unknown plan as the free plan (no silent upgrade)", () => {
+    expect(agentChatModel("gpt-4o", undefined, openai)).toBe("gpt-4o-mini");
+  });
+
+  it("lets the pinned platform model answer without a warning", () => {
+    const pinned = resolveAiConfig({
+      OPENAI_API_KEY: "k",
+      AI_CHAT_MODEL: "gpt-4.1-nano",
+    });
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    expect(agentChatModel("gpt-4o", BillingPlan.FREE, pinned)).toBe(
+      "gpt-4.1-nano",
+    );
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

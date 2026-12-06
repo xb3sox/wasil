@@ -1,6 +1,7 @@
 import { BillingPlan } from "@workspace/billing";
+import { logger } from "@workspace/shared/logger";
 
-import { aiConfig, modelPrice } from "./provider";
+import { aiConfig, modelPrice, resolveChatModel } from "./provider";
 
 import type { AiConfig } from "./provider";
 
@@ -90,4 +91,40 @@ export function fallbackChatModel(
   config: AiConfig = aiConfig,
 ): string | undefined {
   return model === config.chatModel ? undefined : config.chatModel;
+}
+
+const replacedStoredModels = new Set<string>();
+
+/**
+ * The model an agent's turn uses on `plan`. A stored model outside the
+ * catalog, or above the plan (after a downgrade), gives way to the plan's
+ * default model with a logged warning; never a dearer one. An unknown plan
+ * counts as free.
+ */
+export function agentChatModel(
+  storedModel: string | null | undefined,
+  plan: string | undefined,
+  config: AiConfig = aiConfig,
+): string {
+  const effectivePlan = plan ?? BillingPlan.FREE;
+  if (
+    !storedModel ||
+    !storedModelsHonoured(config) ||
+    isChatModelAllowed(storedModel, effectivePlan, config)
+  ) {
+    return resolveChatModel(storedModel, config);
+  }
+  const allowed = chatModelsForPlan(effectivePlan, config);
+  const model = allowed.some((m) => m.model === config.chatModel)
+    ? config.chatModel
+    : (allowed[0]?.model ?? config.chatModel);
+  const key = `${effectivePlan}:${storedModel}`;
+  if (!replacedStoredModels.has(key)) {
+    replacedStoredModels.add(key);
+    logger.warn(
+      { storedModel, plan: effectivePlan, model },
+      "Stored agent model is not in the plan's catalog: the plan default answers",
+    );
+  }
+  return model;
 }
