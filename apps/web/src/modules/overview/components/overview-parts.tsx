@@ -43,11 +43,14 @@ export function metricDelta(
 export async function loadOverview(
   organizationId: string,
   period: OverviewPeriod,
+  agentId?: string,
 ): Promise<Overview | null> {
   try {
     const res = await api.organizations[":id"].overview.$get({
       param: { id: organizationId },
-      query: { days: String(period) },
+      query: agentId
+        ? { days: String(period), agentId }
+        : { days: String(period) },
     });
     return res.ok ? await res.json() : null;
   } catch {

@@ -121,6 +121,11 @@
   "analytics": {
     "heading": "Analytics",
     "description": "How customers reach your assistant and how it copes, from your workspace's real data.",
+    "filter": {
+      "agent": "Agent",
+      "allAgents": "All agents"
+    },
+    "export": "Export CSV",
     "metrics": {
       "title": "Key numbers",
       "csat": "Customer satisfaction",
