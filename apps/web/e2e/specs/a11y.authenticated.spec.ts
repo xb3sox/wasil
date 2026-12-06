@@ -53,6 +53,7 @@ for (const { locale, dir } of MATRIX_LOCALES) {
                   theme,
                   viewport: viewport.name,
                   route,
+                  checkLatin: true,
                 }),
               );
             }
