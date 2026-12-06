@@ -221,8 +221,8 @@ async function deleteSallaSecrets(tx: AuditTx, workspaceId: string) {
   await tx.delete(workspaceSecret).where(
     and(
       eq(workspaceSecret.workspaceId, workspaceId),
-      // `_` is a LIKE wildcard: escape it so only SALLA_* names match.
-      like(workspaceSecret.name, `${SALLA_SECRET_PREFIX.replace("_", "\\_")}%`),
+      // The prefix holds no LIKE wildcards (`_`, `%`).
+      like(workspaceSecret.name, `${SALLA_SECRET_PREFIX}%`),
     ),
   );
 }
