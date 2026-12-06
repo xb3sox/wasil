@@ -175,6 +175,7 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /secrets", "owner", 200],
   ["POST /secrets", "owner", 422],
   ["PUT /secrets/:secretId", "owner", 422],
+  ["PATCH /secrets/:secretId", "owner", 422],
   ["DELETE /secrets/:secretId", "owner", 404],
   ["GET /whatsapp/connections", "admin", 200],
   ["POST /whatsapp/connections", "admin", 422],
@@ -320,6 +321,9 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   }),
   "PATCH /leads/:leadId": () => ({ name: "Hijacked" }),
   "PUT /secrets/:secretId": () => ({ value: "hijacked-secret-value" }),
+  "PATCH /secrets/:secretId": () => ({
+    allowedHosts: ["hijack.example.com"],
+  }),
   "PATCH /whatsapp/connections/:connectionId": () => ({
     displayPhoneNumber: "+966500000000",
   }),
