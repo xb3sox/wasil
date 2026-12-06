@@ -336,6 +336,8 @@
       "unpublishedBody": "The widget and the hosted chat only serve published agents. Use Publish Release above, then come back here.",
       "loadError": "Unable to load the deploy settings.",
       "statusTitle": "Widget activity",
+      "statusLive": "Live on {{domain}} · {{time}}",
+      "statusLiveHint": "The widget last loaded on this site. Installed it on another site? Open that page, then check again.",
       "statusDetected": "Last widget conversation {{time}}",
       "statusDetectedHint": "A visitor last chatted through the widget. This does not confirm the code is still installed.",
       "statusNotDetected": "Not detected yet",
