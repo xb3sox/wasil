@@ -28,7 +28,7 @@ export const INVOICE_TTL_MS = 24 * 60 * 60 * 1000;
  * charge is that price plus VAT. Moyasar charges one flat SAR amount per period, so per-seat, metered and non-SAR variants are
  * not purchasable through it.
  */
-const resolvePrice = (variantId: string) => {
+export const resolvePrice = (variantId: string) => {
   const variant = findVariantById(variantId);
   if (!variant) {
     throw new HttpException(HttpStatusCode.NOT_FOUND, {

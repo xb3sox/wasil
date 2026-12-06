@@ -27,6 +27,7 @@ import {
 import { extractRequestAuditMeta } from "../audit/service";
 import { recordBillingAudit } from "./audit";
 import {
+  getOpenRenewal,
   getWorkspaceQuotaUsage,
   resolveBillingStatus,
   resolveWorkspaceEntitlements,
@@ -88,12 +89,13 @@ export const billingRouter = new Hono()
     enforceAccessToReference(["read"]),
     async (c) => {
       const workspaceId = c.req.valid("query").referenceId ?? c.var.user.id;
-      const [{ plan, limits, customers }, usage] = await Promise.all([
+      const [{ plan, limits, customers }, usage, renewal] = await Promise.all([
         resolveWorkspaceEntitlements(workspaceId),
         getWorkspaceQuotaUsage(workspaceId),
+        getOpenRenewal(workspaceId),
       ]);
       const billing = await resolveBillingStatus(customers, plan);
-      return c.json({ plan, limits, usage, billing });
+      return c.json({ plan, limits, usage, billing, renewal });
     },
   )
   // Tax invoices: owner/admin only (billing `create`, which members lack),
