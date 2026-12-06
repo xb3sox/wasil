@@ -23,6 +23,18 @@ const browsers = [
 export default defineConfig({
   testDir: "./e2e",
   outputDir: "./e2e/test-results",
+  // Visual baselines (#357): one set, from Chrome on Linux (CI).
+  snapshotPathTemplate: "{testDir}/__screenshots__/{testFileName}/{arg}{ext}",
+  expect: {
+    toHaveScreenshot: {
+      // Zero differing pixels: a full-page ratio would let a radius change pass.
+      // `threshold` (per-pixel colour tolerance) absorbs anti-aliasing noise.
+      maxDiffPixels: 0,
+      animations: "disabled",
+      caret: "hide",
+      scale: "css",
+    },
+  },
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,

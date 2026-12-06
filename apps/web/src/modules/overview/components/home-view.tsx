@@ -475,7 +475,7 @@ function ChartCard({
     <Card className="lg:col-span-3">
       <CardHeader className="gap-1 space-y-0">
         <h2 className="font-semibold">{t("home.chart.title")}</h2>
-        <p className="text-muted-foreground text-sm">
+        <p className="text-muted-foreground text-sm" data-volatile>
           {busiest
             ? t("home.chart.summary", {
                 period: periodLabel,
@@ -486,7 +486,7 @@ function ChartCard({
             : t("home.chart.summaryEmpty", { period: periodLabel })}
         </p>
         {first && last && (
-          <p className="text-muted-foreground text-xs">
+          <p className="text-muted-foreground text-xs" data-volatile>
             {t("home.periodRange", {
               from: formatDay(first, locale, "long"),
               to: formatDay(last, locale, "long"),
