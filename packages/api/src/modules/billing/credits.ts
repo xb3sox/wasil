@@ -32,7 +32,10 @@ export const grantTopUpCredits = async (
   }
   const pack = findTopUpPackById(event.variantId);
   if (!pack || !event.paymentId) return;
-  const grantedAt = event.occurredAt ? new Date(event.occurredAt) : new Date();
+  // Credited when we confirm the payment (not the provider's paid time): a
+  // payment made just before a month ends but confirmed after it must not
+  // grant credits that are already expired.
+  const grantedAt = new Date();
   const inserted = await tx
     .insert(messageCredit)
     .values({
