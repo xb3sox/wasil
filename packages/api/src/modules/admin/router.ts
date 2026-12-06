@@ -1,9 +1,11 @@
 import { Hono } from "hono";
 
-import { enforceAdmin, enforceAuth } from "../../middleware";
+import { enforceAdmin, enforceAuth, validate } from "../../middleware";
+import { getFunnelInputSchema } from "../../schema";
 import { getSellerProfile } from "../billing/zatca/seller";
 import { getCustomersCount } from "./customers/queries";
 import { customersRouter } from "./customers/router";
+import { getFunnel } from "./funnel/queries";
 import { getOrganizationsCount } from "./organizations/queries";
 import { organizationsRouter } from "./organizations/router";
 import { getUsersCount } from "./users/queries";
@@ -29,4 +31,7 @@ export const adminRouter = new Hono()
       : { enabled: false, problems: seller.problems };
 
     return c.json({ users, organizations, customers, invoicing });
-  });
+  })
+  .get("/funnel", validate("query", getFunnelInputSchema), async (c) =>
+    c.json(await getFunnel(c.req.valid("query"))),
+  );

@@ -61,6 +61,11 @@ interface ConvSpec {
 
 const ORG = "seed_org_wasil";
 const SEED_USER = "seed_user_wasil";
+/** The org owner `pnpm -F @workspace/auth db:seed` creates (same SEED_EMAIL rule). */
+const ownerEmail = (seedEmail = process.env.SEED_EMAIL || "me@wasil.test") => {
+  const [name, domain] = seedEmail.split("@");
+  return `${name}+org-owner@${domain}`;
+};
 const ABEER = "seed_agent_support_wasil";
 const CLINIC = "demo_agent_clinic";
 const agentIds = { abeer: ABEER, clinic: CLINIC } as const;
@@ -767,7 +772,7 @@ async function ensureOwnerMember(): Promise<string> {
   const owners = await db
     .select({ id: user.id })
     .from(user)
-    .where(eq(user.email, "owner+org-owner@wasil.test"));
+    .where(eq(user.email, ownerEmail()));
   const owner = owners[0];
   if (!owner) return SEED_USER;
   const existing = await db
