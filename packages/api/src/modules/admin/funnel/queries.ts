@@ -1,0 +1,110 @@
+import { findVariantById } from "@workspace/billing";
+import { and, eq, gt, sql } from "@workspace/db";
+import { customer, subscription } from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+
+import { monthlyRevenue } from "./mrr";
+
+import type { GetFunnelInput } from "../../../schema";
+
+// Channels a real customer reaches; playground traffic is the owner testing.
+const LIVE_CHANNELS = sql`('widget', 'hosted', 'whatsapp', 'api', 'email')`;
+
+interface FunnelCounts {
+  workspaces: number;
+  withAgent: number;
+  withReadySource: number;
+  firstCitedAnswer: number;
+  activatedWithin24h: number;
+  live: number;
+}
+
+/**
+ * Launch funnel for workspaces created in the cohort window, derived from
+ * existing tables: no tracking events, no personal data (#352).
+ */
+export const getFunnel = async ({ days }: GetFunnelInput) => {
+  const [row] = await db.execute<Record<keyof FunnelCounts, string>>(sql`
+    with cohort as (
+      select o.id, o.created_at
+      from organization o
+      where o.created_at >= now() - make_interval(days => ${days})
+    ),
+    first_cited as (
+      select c.workspace_id, min(m.created_at) as at
+      from conversation c
+      join message m on m.conversation_id = c.id
+      where m.sender_type = 'agent'
+        and m.is_refusal = false
+        and exists (select 1 from message_source s where s.message_id = m.id)
+        and c.workspace_id in (select id from cohort)
+      group by c.workspace_id
+    )
+    select
+      count(*) as "workspaces",
+      count(*) filter (where exists (
+        select 1 from agent a where a.workspace_id = k.id
+      )) as "withAgent",
+      count(*) filter (where exists (
+        select 1 from data_source d
+        where d.workspace_id = k.id and d.status = 'ready'
+      )) as "withReadySource",
+      count(f.at) as "firstCitedAnswer",
+      count(*) filter (
+        where f.at <= k.created_at + interval '24 hours'
+      ) as "activatedWithin24h",
+      count(*) filter (where exists (
+        select 1 from conversation c
+        where c.workspace_id = k.id and c.channel in ${LIVE_CHANNELS}
+      )) as "live"
+    from cohort k
+    left join first_cited f on f.workspace_id = k.id
+  `);
+
+  const counts: FunnelCounts = {
+    workspaces: Number(row?.workspaces ?? 0),
+    withAgent: Number(row?.withAgent ?? 0),
+    withReadySource: Number(row?.withReadySource ?? 0),
+    firstCitedAnswer: Number(row?.firstCitedAnswer ?? 0),
+    activatedWithin24h: Number(row?.activatedWithin24h ?? 0),
+    live: Number(row?.live ?? 0),
+  };
+
+  return { days, ...counts, ...(await getRevenue()) };
+};
+
+/** Paying workspaces and MRR (halalas) across all workspaces, not the cohort. */
+const getRevenue = async () => {
+  const paid = await db
+    .selectDistinctOn([customer.referenceId], {
+      referenceId: customer.referenceId,
+      variantId: subscription.variantId,
+    })
+    .from(subscription)
+    .innerJoin(customer, eq(customer.id, subscription.customerId))
+    .where(
+      and(
+        eq(subscription.status, "active"),
+        gt(subscription.periodEndsAt, sql`now()`),
+      ),
+    );
+
+  return {
+    payingWorkspaces: paid.length,
+    mrr: paid.reduce(
+      (sum, row) => sum + monthlyRevenue(toPricedVariant(row.variantId)),
+      0,
+    ),
+  };
+};
+
+const toPricedVariant = (variantId: string) => {
+  const variant = findVariantById(variantId);
+  if (!variant || !("cost" in variant) || typeof variant.cost !== "number") {
+    return undefined;
+  }
+  return {
+    cost: variant.cost,
+    interval: "interval" in variant ? variant.interval : undefined,
+  };
+};
