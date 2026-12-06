@@ -8,6 +8,8 @@ export interface PlanEntitlements {
   maxStorageBytes: number;
   maxCrawlPages: number;
   allowTools: boolean;
+  /** May set an hourly, daily or weekly source re-sync (else manual only). */
+  allowScheduledResync: boolean;
   defaultMonthlySpendCapUsd: number;
   workspaceRequestsPerMinute: number;
 }
@@ -21,6 +23,7 @@ export const PLAN_ENTITLEMENTS: Record<BillingPlan, PlanEntitlements> = {
     maxStorageBytes: 25 * 1024 * 1024,
     maxCrawlPages: 10,
     allowTools: false,
+    allowScheduledResync: false,
     defaultMonthlySpendCapUsd: 5,
     workspaceRequestsPerMinute: 120,
   },
@@ -32,6 +35,7 @@ export const PLAN_ENTITLEMENTS: Record<BillingPlan, PlanEntitlements> = {
     maxStorageBytes: 500 * 1024 * 1024,
     maxCrawlPages: 50,
     allowTools: true,
+    allowScheduledResync: true,
     defaultMonthlySpendCapUsd: 100,
     workspaceRequestsPerMinute: 300,
   },
@@ -43,6 +47,7 @@ export const PLAN_ENTITLEMENTS: Record<BillingPlan, PlanEntitlements> = {
     maxStorageBytes: 5 * 1024 * 1024 * 1024,
     maxCrawlPages: 50,
     allowTools: true,
+    allowScheduledResync: true,
     defaultMonthlySpendCapUsd: 1000,
     workspaceRequestsPerMinute: 1200,
   },

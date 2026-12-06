@@ -90,21 +90,22 @@ export interface SourceScheduleResult {
 }
 
 /**
- * Spend cap (only while embeddings are billed, as on a manual re-sync) and
- * plan entitlements: a workspace at or above its plan's storage (e.g. after a
- * downgrade) gets no automatic runs, as a manual crawl is refused there too.
+ * Plan entitlements, then the spend cap (only while embeddings are billed, as
+ * on a manual re-sync). Scheduled re-sync is premium or higher, so a plan
+ * without it (e.g. after a downgrade) keeps its schedule but gets no runs. A
+ * workspace at or above its plan's storage gets none either, as a manual
+ * crawl is refused there too.
  */
 export async function isWorkspaceAllowedToResync(
   workspaceId: string,
 ): Promise<boolean> {
+  const { limits } = await resolveWorkspaceEntitlements(workspaceId);
+  if (!limits.allowScheduledResync) return false;
   if (isEmbeddingLive()) {
     const spend = await checkWorkspaceSpendCap(workspaceId);
     if (!spend.allowed) return false;
   }
-  const [{ limits }, usage] = await Promise.all([
-    resolveWorkspaceEntitlements(workspaceId),
-    getWorkspaceQuotaUsage(workspaceId),
-  ]);
+  const usage = await getWorkspaceQuotaUsage(workspaceId);
   return usage.storageBytesUsed < limits.maxStorageBytes;
 }
 

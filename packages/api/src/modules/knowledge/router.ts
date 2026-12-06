@@ -27,6 +27,7 @@ import { assertWorkspaceSpendCap } from "../abuse/service";
 import { isEmbeddingLive } from "../ai/provider";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
+  assertWorkspaceCanScheduleResync,
   assertWorkspaceStorageQuota,
   resolveWorkspaceEntitlements,
 } from "../billing/entitlements";
@@ -70,6 +71,16 @@ const inlineSourceInputSchema = z.object({
   sourceId: z.string().min(1).max(128).optional(),
   syncSchedule: syncScheduleValueSchema.optional(),
 });
+
+/** Hourly, daily or weekly (not manual) re-sync: premium or higher only. */
+async function assertScheduleAllowed(
+  workspaceId: string,
+  syncSchedule: z.infer<typeof syncScheduleValueSchema> | null | undefined,
+) {
+  if (syncSchedule && syncSchedule !== "manual") {
+    await assertWorkspaceCanScheduleResync(workspaceId);
+  }
+}
 
 const updateScheduleInputSchema = z.object({
   syncSchedule: syncScheduleValueSchema.nullable(),
@@ -592,6 +603,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      await assertScheduleAllowed(workspaceId, body.syncSchedule);
       if (isEmbeddingLive()) {
         await assertWorkspaceSpendCap({
           workspaceId,
@@ -662,6 +674,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      await assertScheduleAllowed(workspaceId, body.syncSchedule);
 
       // The same site asked for again while it is being read answers with
       // that reading, before any check that only guards new work (a retried
@@ -874,6 +887,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      await assertScheduleAllowed(workspaceId, body.syncSchedule);
 
       const [existing] = await db
         .select()
