@@ -1,31 +1,15 @@
-import { Suspense } from "react";
+import { redirect } from "next/navigation";
 
-import { Skeleton } from "@workspace/ui-web/skeleton";
+import { pathsConfig } from "~/config/paths";
 
-import { getMetadata } from "~/lib/metadata";
-import { AgentChannelsTab } from "~/modules/agents/components/agent-channels-tab";
-import { AgentNav } from "~/modules/agents/components/agent-nav";
-
-export const generateMetadata = getMetadata({
-  title: "common:agents",
-  description: "dashboard:channels.description",
-});
-
+/** Channels moved to the Deploy tab; keeps old links working. */
 export default async function AgentChannelsPage({
   params,
 }: {
-  params: Promise<{ agentId: string }>;
+  params: Promise<{ organization: string; agentId: string }>;
 }) {
-  const { agentId } = await params;
-
-  return (
-    <div className="flex w-full flex-col gap-6">
-      <Suspense fallback={<Skeleton className="h-16 w-full" />}>
-        <AgentNav agentId={agentId} />
-      </Suspense>
-      <Suspense fallback={<Skeleton className="h-64 w-full" />}>
-        <AgentChannelsTab agentId={agentId} />
-      </Suspense>
-    </div>
+  const { organization, agentId } = await params;
+  redirect(
+    pathsConfig.dashboard.organization(organization).agents.channels(agentId),
   );
 }

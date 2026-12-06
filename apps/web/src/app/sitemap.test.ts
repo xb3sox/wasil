@@ -29,10 +29,10 @@ describe("sitemap", () => {
   });
 
   it("leaves private areas out", () => {
-    for (const path of ["/dashboard", "/chat", "/api", "/admin", "/auth"]) {
-      expect(urls.some((url) => new URL(url).pathname.includes(path))).toBe(
-        false,
-      );
+    // Whole path segments, so `/compare/chatbase` is not taken for `/chat`.
+    const segments = urls.flatMap((url) => new URL(url).pathname.split("/"));
+    for (const area of ["dashboard", "chat", "api", "admin", "auth"]) {
+      expect(segments).not.toContain(area);
     }
   });
 
@@ -42,6 +42,16 @@ describe("sitemap", () => {
       expect(
         urls.some((url) => url.endsWith(`/${locale}/docs/embed-widget`)),
       ).toBe(true);
+    }
+  });
+
+  it("lists the Chatbase comparison and alternatives pages in both languages", () => {
+    for (const locale of ["ar", "en"]) {
+      for (const path of ["compare/chatbase", "alternatives/chatbase"]) {
+        expect(urls.some((url) => url.endsWith(`/${locale}/${path}`))).toBe(
+          true,
+        );
+      }
     }
   });
 });

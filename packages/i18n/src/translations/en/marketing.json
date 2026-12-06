@@ -262,7 +262,7 @@
         },
         "data": {
           "q": "How do you handle my data?",
-          "a": "Start with our <policy>privacy policy</policy>, and contact us with any question it doesn't answer."
+          "a": "Start with our <policy>privacy policy</policy> and the <security>security page</security>, and contact us with any question they don't answer."
         },
         "setup": {
           "q": "Do I need a developer to set it up?",
@@ -412,5 +412,72 @@
       "noteLive": "A legal review has checked how Wasil handles personal data against the Saudi PDPL. Questions about your data? Contact us, or",
       "link": "read the privacy policy"
     }
+  },
+  "security": {
+    "label": "Security",
+    "title": "How Wasil protects your workspace",
+    "description": "The security controls Wasil has today. We list only what the product does now, with no badges we haven't earned.",
+    "controlsTitle": "Controls in place",
+    "controls": {
+      "isolation": {
+        "title": "Separate workspaces",
+        "body": "Every workspace request checks that you belong to that workspace, so one workspace's conversations, sources and leads can't be opened from another."
+      },
+      "roles": {
+        "title": "Roles and permissions",
+        "body": "Members, admins and owners get different permissions. Only owners can publish or delete agents."
+      },
+      "twoFactor": {
+        "title": "Two-factor sign-in",
+        "body": "Each user can turn on two-factor sign-in with an authenticator app, or sign in with a passkey."
+      },
+      "audit": {
+        "title": "Audit log",
+        "body": "Sensitive actions in a workspace are recorded in an append-only log that admins and owners can read."
+      },
+      "export": {
+        "title": "Conversation export",
+        "body": "Export any conversation transcript as JSON or CSV."
+      },
+      "deletion": {
+        "title": "Deletion",
+        "body": "Remove the pages and files an agent learns from at any time, and delete your account after confirming by email."
+      },
+      "secrets": {
+        "title": "Encrypted keys",
+        "body": "API keys and tokens you give agent tools are stored encrypted and never sent back to the browser."
+      }
+    },
+    "subProcessors": {
+      "title": "Sub-processors",
+      "description": "Third parties that process data on our behalf.",
+      "empty": "The list is being prepared and reviewed. Until it is published, contact us with any question.",
+      "link": "Sub-processors page",
+      "name": "Name",
+      "purpose": "Purpose",
+      "location": "Location"
+    },
+    "contact": {
+      "text": "Found a security issue or have a question about your data?",
+      "link": "Contact us"
+    }
+  },
+  "compare": {
+    "badge": "Comparison",
+    "alternativesBadge": "Alternative",
+    "home": "Home",
+    "table": {
+      "caption": "Wasil and {{name}} side by side. Each {{name}} fact links to the page it came from, with the date we read it.",
+      "feature": "Feature",
+      "source": "Source",
+      "read": "read {{date}}"
+    },
+    "migration": {
+      "title": "Move from {{name}} to Wasil"
+    },
+    "faqTitle": "Questions",
+    "toCompare": "See the full comparison",
+    "toAlternatives": "Moving from {{name}}? See the steps",
+    "disclaimer": "{{name}} is a trademark of its owner. We read these facts on its public pages on the dates shown; they may have changed since."
   }
 }

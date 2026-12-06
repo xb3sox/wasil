@@ -28,6 +28,7 @@ import { toast } from "@workspace/ui-web/toast";
 
 import { RecordsApiError } from "~/modules/common/records/errors";
 import { formatDateTime } from "~/modules/common/records/format";
+import { TypedConfirmDialog } from "~/modules/common/typed-confirm/typed-confirm-dialog";
 import { Notice } from "~/modules/inbox/components/notice";
 
 import { channels } from "../lib/api";
@@ -206,6 +207,7 @@ function ManageForm({
   });
   const [rotateErrors, setRotateErrors] = useState<RotateErrors>({});
   const [newToken, setNewToken] = useState<string | null>(null);
+  const [confirmDisable, setConfirmDisable] = useState(false);
 
   const update = useMutation({
     ...channels.mutations.update,
@@ -547,24 +549,32 @@ function ManageForm({
                 {t("channels.manage.enable")}
               </Button>
             ) : (
-              <ConfirmAction
-                trigger={
-                  <Button type="button" size="sm" variant="destructive">
-                    {t("channels.manage.disable")}
-                  </Button>
-                }
-                title={t("channels.manage.disableTitle")}
-                description={t("channels.manage.disableConfirm")}
-                confirmLabel={t("channels.manage.disable")}
-                destructive
-                pending={update.isPending}
-                onConfirm={() =>
-                  save(
-                    toggleStatusPatch(connection.status),
-                    t("channels.manage.disabled"),
-                  )
-                }
-              />
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setConfirmDisable(true)}
+                >
+                  {t("channels.manage.disable")}
+                </Button>
+                <TypedConfirmDialog
+                  open={confirmDisable}
+                  onOpenChange={setConfirmDisable}
+                  title={t("channels.manage.disableTitle")}
+                  description={t("channels.manage.disableConfirm")}
+                  phrase={title}
+                  confirmLabel={t("channels.manage.disable")}
+                  pending={update.isPending}
+                  onConfirm={() =>
+                    save(
+                      toggleStatusPatch(connection.status),
+                      t("channels.manage.disabled"),
+                      () => setConfirmDisable(false),
+                    )
+                  }
+                />
+              </>
             )}
           </div>
           <p className="text-muted-foreground text-xs">

@@ -10,6 +10,7 @@ import { logger } from "@workspace/shared/logger";
 import {
   aiConfig,
   assertChatConfigured,
+  OFFLINE_EMBEDDING_MODEL,
   isChatLive,
   modelPrice,
   resolveLanguageModel,
@@ -58,8 +59,7 @@ function warnUnpriced(model: string) {
   );
 }
 
-/** The model id the offline deterministic embedder reports. */
-export const OFFLINE_EMBEDDING_MODEL = "deterministic-test-1536";
+export { OFFLINE_EMBEDDING_MODEL };
 
 const EMBEDDING_PRICING_PER_1M: Record<string, number> = {
   "text-embedding-3-small": 0.02,

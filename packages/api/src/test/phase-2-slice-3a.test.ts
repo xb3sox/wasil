@@ -466,7 +466,7 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
           cookie: ownerCookie,
         },
         body: JSON.stringify({
-          targetModel: "text-embedding-3-large",
+          targetModel: "deterministic-test-1536",
           targetDimensions: 512,
         }),
       },
@@ -490,7 +490,8 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
     );
     expect(badModelMigrateRes.status).toBe(422);
 
-    const migrateRes = await appRouter.request(
+    // Offline vectors are lexical: never labelled with a live model (#199).
+    const liveNameOfflineRes = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/migrate-embeddings`,
       {
         method: "POST",
@@ -501,6 +502,23 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
         },
         body: JSON.stringify({
           targetModel: "text-embedding-3-large",
+          targetDimensions: 1536,
+        }),
+      },
+    );
+    expect(liveNameOfflineRes.status).toBe(422);
+
+    const migrateRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/migrate-embeddings`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          targetModel: "deterministic-test-1536",
           targetDimensions: 1536,
         }),
       },
@@ -519,14 +537,14 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
 
     expect(migrateBody.migration.migratedSources).toBeGreaterThanOrEqual(1);
     expect(migrateBody.migration.migratedChunks).toBeGreaterThanOrEqual(1);
-    expect(migrateBody.migration.targetModel).toBe("text-embedding-3-large");
+    expect(migrateBody.migration.targetModel).toBe("deterministic-test-1536");
 
     const [updatedSource] = await db
       .select({ embeddingModel: dataSource.embeddingModel })
       .from(dataSource)
       .where(eq(dataSource.id, seededSourceId))
       .limit(1);
-    expect(updatedSource?.embeddingModel).toBe("text-embedding-3-large");
+    expect(updatedSource?.embeddingModel).toBe("deterministic-test-1536");
 
     const [audit] = await db
       .select()

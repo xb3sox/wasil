@@ -473,7 +473,7 @@ export function CreateAgentFlow() {
           agentQuery={agentQuery}
           deployHref={routes.deploy(agentId)}
           channelsHref={routes.channels(agentId)}
-          overviewHref={routes.detail(agentId)}
+          overviewHref={routes.behaviour(agentId)}
           onPublished={() => invalidateAgent(agentId)}
           onBack={() => goTo({ step: "preview" })}
         />
