@@ -18,6 +18,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { pathsConfig } from "~/config/paths";
 import { channels } from "~/modules/channels/lib/api";
 import { canGoLive, canManageChannels } from "~/modules/channels/lib/state";
+import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
@@ -71,24 +72,23 @@ export function AgentsView() {
 
   return (
     <div className="flex w-full flex-col gap-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
-            {t("agents.listTitle")}
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            {t("agents.listDescription", {
-              name: activeOrganization?.name ?? "",
-            })}
-          </p>
-        </div>
-        {agents.length > 0 && (
-          <Button nativeButton={false} render={<TurboLink href={routes.new} />}>
-            <Icons.Plus />
-            {t("agents.newAgent")}
-          </Button>
-        )}
-      </header>
+      <PageHeader
+        title={t("agents.listTitle")}
+        description={t("agents.listDescription", {
+          name: activeOrganization?.name ?? "",
+        })}
+        actions={
+          agents.length > 0 && (
+            <Button
+              nativeButton={false}
+              render={<TurboLink href={routes.new} />}
+            >
+              <Icons.Plus />
+              {t("agents.newAgent")}
+            </Button>
+          )
+        }
+      />
 
       {!orgId || agentsQuery.isLoading ? (
         <Skeleton className="h-48 w-full" />

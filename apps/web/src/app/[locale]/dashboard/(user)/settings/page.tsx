@@ -8,7 +8,7 @@ import { api } from "~/lib/api/server";
 import { getSession } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
-import { getQueryClient } from "~/lib/query/server";
+import { createQueryClient } from "~/lib/query/utils";
 import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-heading";
 import { organization } from "~/modules/organization/lib/api";
 import { DeleteAccount } from "~/modules/user/settings/general/delete-account";
@@ -36,7 +36,10 @@ export default async function SettingsPage() {
   // hydration. The billing summary it also reads comes from the layout. On
   // failure nothing is seeded: the card stays disabled and the client
   // fetches, while the other settings still render.
-  const queryClient = getQueryClient();
+  // Its own client, not the request-shared one: the layout renders in
+  // parallel and would otherwise dehydrate this query as "pending", which
+  // makes the client hydrate it after the first render (React #418).
+  const queryClient = createQueryClient();
   await queryClient.prefetchQuery({
     ...organization.queries.getBlockingAccountDeletion(user.id),
     queryFn: () =>

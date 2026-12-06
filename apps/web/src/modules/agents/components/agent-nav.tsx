@@ -13,6 +13,7 @@ import { tabsListVariants } from "@workspace/ui-web/tabs";
 import { toast } from "@workspace/ui-web/toast";
 
 import { pathsConfig } from "~/config/paths";
+import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { agentDetailQuery } from "../lib/agent-detail";
@@ -92,29 +93,31 @@ export function AgentNav({ agentId }: { agentId: string }) {
     },
   };
   const links = AGENT_TABS.map((tab) => tabs[tab]);
+  // Sub-pages (e.g. knowledge/unanswered) keep their section selected.
   const selected =
-    links.find((item) => pathname.endsWith(item.href)) ?? links[0];
+    links.find((item) => pathname.endsWith(item.href)) ??
+    links.find(
+      (item, index) => index > 0 && pathname.includes(`${item.href}/`),
+    ) ??
+    links[0];
   const agent = detailQuery.data?.agent;
 
   return (
-    <header className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="bg-accent text-accent-foreground grid size-11 shrink-0 place-items-center rounded-lg">
-            <Icons.Brain aria-hidden className="size-5" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="font-heading text-2xl font-semibold sm:text-3xl">
-              {selected?.label}
-            </h1>
-            <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-              <bdi className="break-all">
-                {agent?.name ?? t("agents.defaultName")}
-              </bdi>
-              {agent && <AgentStatus status={agent.status} />}
-            </div>
-          </div>
-        </div>
+    <PageHeader
+      className="min-w-0"
+      leading={
+        <span className="bg-accent text-accent-foreground grid size-11 shrink-0 place-items-center rounded-lg">
+          <Icons.Brain aria-hidden className="size-5" />
+        </span>
+      }
+      title={selected?.label}
+      description={
+        <bdi className="break-all">
+          {agent?.name ?? t("agents.defaultName")}
+        </bdi>
+      }
+      status={agent && <AgentStatus status={agent.status} />}
+      actions={
         <Button
           disabled={!orgId || publishMutation.isPending}
           onClick={() => publishMutation.mutate()}
@@ -123,7 +126,8 @@ export function AgentNav({ agentId }: { agentId: string }) {
             ? t("agents.publishing")
             : t("agents.publish")}
         </Button>
-      </div>
+      }
+    >
       <nav aria-label={t("agents.navLabel")} className="overflow-x-auto">
         <div
           className={cn(
@@ -152,6 +156,6 @@ export function AgentNav({ agentId }: { agentId: string }) {
           })}
         </div>
       </nav>
-    </header>
+    </PageHeader>
   );
 }

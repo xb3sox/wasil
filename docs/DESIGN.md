@@ -44,7 +44,7 @@ are gone. Users still choose light, dark or system.
 | `accent-foreground`                      | 0.38 0.1 268                   | 0.88 0.05 268                 |                                     |
 | `success` / `-foreground`                | 0.52 0.12 155 / 0.99 0 0       | 0.7 0.13 158 / 0.18 0.03 220  | Resolved, connected                 |
 | `warning` / `-foreground`                | 0.52 0.12 65 / 0.99 0 0        | 0.75 0.13 75 / 0.2 0.04 70    | Handoff, window closing             |
-| `destructive` / `-foreground`            | 0.55 0.19 27 / 0.99 0 0        | 0.68 0.16 25 / 0.18 0.03 220  | Errors, delete                      |
+| `destructive` / `-foreground`            | 0.50 0.19 27 / 0.99 0 0        | 0.68 0.16 25 / 0.18 0.03 220  | Errors, delete                      |
 | `info` / `-foreground`                   | 0.52 0.12 240 / 0.99 0 0       | 0.74 0.11 235 / 0.18 0.03 220 | Citations, notices (sky)            |
 | `ai` / `-foreground`                     | 0.96 0.018 268 / 0.36 0.1 268  | 0.26 0.04 268 / 0.88 0.05 268 | Indigo tint for AI-authored bubbles |
 | `border` / `input`                       | 0.9 0.008 100                  | 0.31 0.018 250                | Hairlines, field borders            |
@@ -99,10 +99,10 @@ Light:
 | ai-foreground on ai                                  | #273871 / #ecf2fe | 9.89:1                             |
 | success-foreground on success                        | #fcfcfc / #187c49 | 5.09:1                             |
 | warning-foreground on warning                        | #fcfcfc / #975800 | 5.51:1                             |
-| destructive-foreground on destructive                | #fcfcfc / #c9302d | 5.19:1                             |
+| destructive-foreground on destructive                | #fcfcfc / #b7191c | 6.44:1                             |
 | info-foreground on info                              | #fcfcfc / #0070a6 | 5.29:1                             |
 | primary on background (links)                        | #395097 / #fafaf7 | 7.25:1                             |
-| success / warning / destructive / info on background |                   | 5.00 / 5.41 / 5.09 / 5.19:1        |
+| success / warning / destructive / info on background |                   | 5.00 / 5.41 / 6.33 / 5.19:1        |
 | sidebar-foreground on sidebar                        | #222a33 / #f8f7f2 | 13.53:1                            |
 | sidebar-primary-foreground on sidebar-primary        | #fbfaf6 / #395097 | 7.26:1                             |
 | sidebar-accent-foreground on sidebar-accent          | #2c3e77 / #e5ebfb | 8.54:1                             |
