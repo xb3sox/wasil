@@ -10,9 +10,11 @@ const SAFE_REASONS: readonly RegExp[] = [
   /^Unsupported content type: Invalid JSON document$/,
   /^Unsupported content type: Invalid Q&A JSON format; each item must include question and answer$/,
   /^Unsupported content type: Invalid PDF signature$/,
+  /^Unsupported content type: Invalid XLSX workbook$/,
   /^Unsupported content type: [\w.+-]+\/[\w.+-]+$/,
   /^No extractable text found in document$/,
   /^File exceeds \d+MB limit$/,
+  /^File exceeds \d+ row limit$/,
   /^Document exceeds safe uncompressed size limit$/,
   /^Document parsing timed out$/,
   // Website readings (CRAWL_FAILURE in indexer.ts).

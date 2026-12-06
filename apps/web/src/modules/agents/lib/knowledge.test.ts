@@ -59,7 +59,7 @@ describe("checkKnowledgeFile", () => {
   });
 
   it("rejects types the server does not take", () => {
-    for (const name of ["a.docx", "a.xlsx", "a.png", "a.exe", "a"]) {
+    for (const name of ["a.docx", "a.xls", "a.png", "a.exe", "a"]) {
       expect(checkKnowledgeFile({ name, size: 10 })).toEqual({
         ok: false,
         reason: "type",
@@ -292,6 +292,7 @@ describe("failureReasonKey", () => {
       "noText",
     );
     expect(failureReasonKey("File exceeds 25MB limit")).toBe("tooLarge");
+    expect(failureReasonKey("File exceeds 5000 row limit")).toBe("tooManyRows");
     expect(failureReasonKey("Document parsing timed out")).toBe("timeout");
     expect(
       failureReasonKey("No crawlable text content extracted from target URL"),

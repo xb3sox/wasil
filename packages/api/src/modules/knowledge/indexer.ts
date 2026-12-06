@@ -10,7 +10,10 @@ import {
   ingestionJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
-import { HttpStatusCode } from "@workspace/shared/constants";
+import {
+  HttpStatusCode,
+  KNOWLEDGE_XLSX_CONTENT_TYPE,
+} from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
@@ -360,6 +363,7 @@ function resolveSourceContentType(source: {
   if (source.type === "file") {
     const lowerName = source.name.toLowerCase();
     if (lowerName.endsWith(".csv")) return "text/csv";
+    if (lowerName.endsWith(".xlsx")) return KNOWLEDGE_XLSX_CONTENT_TYPE;
     if (lowerName.endsWith(".json")) return "application/json";
     if (lowerName.endsWith(".md") || lowerName.endsWith(".markdown")) {
       return "text/markdown";
