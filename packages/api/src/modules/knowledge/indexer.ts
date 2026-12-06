@@ -1559,26 +1559,33 @@ export async function ingestInlineKnowledgeSource(input: {
       .update(`${workspaceId}:${targetSourceId}:${incomingHash}`)
       .digest("hex");
 
-    const inheritedModel = await agentEmbeddingModel(
-      workspaceId,
-      input.agentId,
-    );
-    await db.insert(dataSource).values({
-      id: targetSourceId,
-      workspaceId,
-      agentId: input.agentId,
-      type: input.type,
-      name: input.name,
-      status: "pending",
-      ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
-      contentHash: placeholderHash,
-      syncSchedule: input.syncSchedule,
-      metadata: {
-        contentType: input.contentType,
-        sizeBytes: contentBuffer.byteLength,
-        inline: true,
-        ...input.extraMetadata,
-      },
+    // Under the agent's source lock, so an embedding migration's swap
+    // cannot run between reading the model and saving the source.
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-sources:${input.agentId}`}))`,
+      );
+      const inheritedModel = await agentEmbeddingModel(
+        workspaceId,
+        input.agentId,
+      );
+      await tx.insert(dataSource).values({
+        id: targetSourceId,
+        workspaceId,
+        agentId: input.agentId,
+        type: input.type,
+        name: input.name,
+        status: "pending",
+        ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
+        contentHash: placeholderHash,
+        syncSchedule: input.syncSchedule,
+        metadata: {
+          contentType: input.contentType,
+          sizeBytes: contentBuffer.byteLength,
+          inline: true,
+          ...input.extraMetadata,
+        },
+      });
     });
   }
 

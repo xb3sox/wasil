@@ -552,18 +552,25 @@ export const knowledgeRouter = new Hono()
         .update(`${workspaceId}:${sourceId}:${safeName}:${sizeBytes}`)
         .digest("hex");
 
-      const inheritedModel = await agentEmbeddingModel(workspaceId, agentId);
-      await db.insert(dataSource).values({
-        id: sourceId,
-        workspaceId,
-        agentId,
-        type: "file",
-        name: filename,
-        status: "pending",
-        ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
-        storagePath,
-        contentHash: placeholderHash,
-        metadata: { sizeBytes, contentType },
+      // Under the agent's source lock, so an embedding migration's swap
+      // cannot run between reading the model and saving the source.
+      await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-sources:${agentId}`}))`,
+        );
+        const inheritedModel = await agentEmbeddingModel(workspaceId, agentId);
+        await tx.insert(dataSource).values({
+          id: sourceId,
+          workspaceId,
+          agentId,
+          type: "file",
+          name: filename,
+          status: "pending",
+          ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
+          storagePath,
+          contentHash: placeholderHash,
+          metadata: { sizeBytes, contentType },
+        });
       });
 
       try {

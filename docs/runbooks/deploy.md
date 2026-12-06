@@ -101,6 +101,8 @@ Order: **build → migrate → web + worker → checks**. The previous release k
 
 List the new files in `packages/db/migrations` since the running release. Most migrations are additive and the previous images keep working on the new schema. When a migration is not (a drop or rename, or one whose PR says to run it with the app stopped), stop the web and worker containers before step 2 and start the new ones right after it. Example: the tenant-isolation migrations planned in #247 (`0045`, `0046`, not merged yet) are marked "run with the app stopped".
 
+**`0045_ingestion_job_types` (#40, worker-run inline text, resync and embedding migration):** stop the old worker before step 2 and start the new worker before (or together with) the new web. An old worker cannot read the new job types: it fails to claim a `migrate` job (no source), and that job, oldest in the queue, blocks every workspace's ingestion; it also fails `inline` jobs (their text is in the job payload). The migration marks duplicate active jobs of one source as failed: count them first (`SELECT source_id, count(*) FROM ingestion_job WHERE status IN ('queued','processing') GROUP BY source_id HAVING count(*) > 1;`). Its unique indexes are built without `CONCURRENTLY`, so job writes wait while they build. Rollback of the schema (previous images only): drop the two `ingestion_job_one_active_*` indexes and `embedding_migration_stage`; restore `source_id NOT NULL` only once no job has a null `source_id`.
+
 ### 2. Migrate (before starting the new images)
 
 Run from the **new worker image**, with the target `DATABASE_URL` (drizzle-kit applies the migrations in `packages/db/migrations`, forward only):

@@ -277,6 +277,11 @@ export async function migrateAgentEmbeddings(
   );
 
   const migratedChunks = await runFinal(async (tx) => {
+    // Requests adding a source hold this lock while they save it with the
+    // agent's current model, so none is added mid-swap with the old one.
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-sources:${input.agentId}`}))`,
+    );
     // Every source of the agent is locked, so none is saved mid-swap.
     const agentSources = await tx
       .select({

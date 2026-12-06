@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { auth } from "@workspace/auth/server";
-import { and, count, eq, gte, inArray } from "@workspace/db";
+import { and, count, eq, gte, inArray, sql } from "@workspace/db";
 import {
   auditEvent,
   conversation,
@@ -700,6 +700,70 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
       query: "Enterprise zero-downtime backups",
     });
     expect(retrieval.chunks.length).toBeGreaterThanOrEqual(1);
+  }, 30_000);
+
+  it("P2-05b (#40): a source added during the migration swap moves to the target model", async () => {
+    const [migrateJob] = await db
+      .insert(ingestionJob)
+      .values({
+        workspaceId: orgId,
+        agentId: primaryAgentId,
+        type: "migrate",
+        payload: {
+          targetModel: "deterministic-test-1536",
+          targetDimensions: 1536,
+        },
+        idempotencyKey: `migrate-race:${primaryAgentId}:${generateId()}`,
+        status: "queued",
+        attempts: 0,
+      })
+      .returning({ id: ingestionJob.id });
+    expect(migrateJob).toBeDefined();
+
+    // A request adding a source holds the agent's source lock, as /inline,
+    // /crawl and /upload-url do, and saves it with the model it read before
+    // the swap. The swap must wait for it, then move it too.
+    const racingSourceId = generateId();
+    const release: Array<() => void> = [];
+    const committed = new Promise<void>((resolve) => {
+      release.push(resolve);
+    });
+    const adding = db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-sources:${primaryAgentId}`}))`,
+      );
+      await tx.insert(dataSource).values({
+        id: racingSourceId,
+        workspaceId: orgId,
+        agentId: primaryAgentId,
+        type: "text",
+        name: "racing.txt",
+        status: "pending",
+        embeddingModel: "text-embedding-3-small",
+        contentHash: `racing_${racingSourceId}`,
+      });
+      await committed;
+    });
+
+    const draining = drainIngestionJobs(orgId, {
+      embedder: createDeterministicEmbeddingProvider(),
+    });
+    await Promise.race([
+      draining,
+      new Promise((resolve) => setTimeout(resolve, 1_500)),
+    ]);
+    for (const commit of release) commit();
+    await adding;
+    const outcomes = await draining;
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]).toMatchObject({ status: "ready" });
+
+    const [racing] = await db
+      .select({ embeddingModel: dataSource.embeddingModel })
+      .from(dataSource)
+      .where(eq(dataSource.id, racingSourceId));
+    await db.delete(dataSource).where(eq(dataSource.id, racingSourceId));
+    expect(racing?.embeddingModel).toBe("deterministic-test-1536");
   }, 30_000);
 
   it("P2-06: enqueues source ingestion job cleanly for background worker claiming", async () => {
