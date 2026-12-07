@@ -255,6 +255,22 @@ export function Composer({
   // The template picker is its own form: never nest it in the reply form,
   // and never let its submit reach the reply handler.
   const Container = templateOnly ? "div" : "form";
+  const noteToggle = (
+    <Button
+      type="button"
+      size="icon-sm"
+      variant="ghost"
+      aria-pressed={note}
+      aria-label={t("inbox.composer.noteToggle")}
+      title={t("inbox.composer.noteToggle")}
+      onClick={() => setNote((n) => !n)}
+    >
+      <Icons.StickyNote
+        aria-hidden
+        className={cn("size-4", note && "text-warning")}
+      />
+    </Button>
+  );
 
   return (
     <>
@@ -288,7 +304,11 @@ export function Composer({
           </p>
         ) : null}
         {templateOnly ? (
-          templateComposer
+          <>
+            {templateComposer}
+            {/* Notes stay reachable outside the 24h window too. */}
+            <div className="flex items-center gap-1">{noteToggle}</div>
+          </>
         ) : (
           <>
             {pickerOpen && token ? (
@@ -364,20 +384,7 @@ export function Composer({
                 the same row at every size. At 390 the admin's manage action
                 folds into an overflow menu instead of wrapping. */}
             <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-pressed={note}
-                aria-label={t("inbox.composer.noteToggle")}
-                title={t("inbox.composer.noteToggle")}
-                onClick={() => setNote((n) => !n)}
-              >
-                <Icons.StickyNote
-                  aria-hidden
-                  className={cn("size-4", note && "text-warning")}
-                />
-              </Button>
+              {noteToggle}
               {note ? null : (
                 <Button
                   type="button"

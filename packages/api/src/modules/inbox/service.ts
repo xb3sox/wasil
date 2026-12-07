@@ -388,37 +388,59 @@ export async function listConversations(input: ListConversationsInput) {
 }
 
 /**
+ * The Closed view's count stops here (the UI shows "99+"), so it never scans
+ * a workspace's whole closed history.
+ */
+export const CLOSED_COUNT_CAP = 100;
+
+/**
  * Queue counts for the inbox views and the dashboard nav badge, in one
- * aggregate over the workspace's non-playground conversations (the
+ * aggregate over the workspace's open conversations (the
  * `(workspace_id, status, ...)` index), with the same scope as the list:
  * `open` is every status except closed, playground threads are excluded.
- * `closed` feeds the Closed view chip; `unread` counts open conversations
- * with unread visitor messages.
+ * `unread` counts open conversations with unread visitor messages.
+ * `closed` feeds the Closed view chip from a separate query capped at
+ * `CLOSED_COUNT_CAP` rows, so closed threads piling up never grow the cost.
  */
 export async function getQueueCounts(workspaceId: string, userId: string) {
-  const [row] = await db
-    .select({
-      open: sql<number>`(count(*) filter (where ${conversation.status} <> 'closed'))::int`,
-      waiting: sql<number>`(count(*) filter (where ${conversation.status} = 'waiting'))::int`,
-      mine: sql<number>`(count(*) filter (where ${conversation.status} <> 'closed' and ${conversation.assignedUserId} = ${userId}))::int`,
-      unassigned: sql<number>`(count(*) filter (where ${conversation.status} <> 'closed' and ${conversation.assignedUserId} is null))::int`,
-      unread: sql<number>`(count(*) filter (where ${conversation.status} <> 'closed' and ${conversation.unreadCount} > 0))::int`,
-      closed: sql<number>`(count(*) filter (where ${conversation.status} = 'closed'))::int`,
-    })
+  const closedRows = db
+    .select({ id: conversation.id })
     .from(conversation)
     .where(
       and(
         eq(conversation.workspaceId, workspaceId),
+        eq(conversation.status, "closed"),
         ne(conversation.channel, "playground"),
       ),
-    );
+    )
+    .limit(CLOSED_COUNT_CAP)
+    .as("closed_rows");
+  const [[row], [closedRow]] = await Promise.all([
+    db
+      .select({
+        open: sql<number>`count(*)::int`,
+        waiting: sql<number>`(count(*) filter (where ${conversation.status} = 'waiting'))::int`,
+        mine: sql<number>`(count(*) filter (where ${conversation.assignedUserId} = ${userId}))::int`,
+        unassigned: sql<number>`(count(*) filter (where ${conversation.assignedUserId} is null))::int`,
+        unread: sql<number>`(count(*) filter (where ${conversation.unreadCount} > 0))::int`,
+      })
+      .from(conversation)
+      .where(
+        and(
+          eq(conversation.workspaceId, workspaceId),
+          ne(conversation.status, "closed"),
+          ne(conversation.channel, "playground"),
+        ),
+      ),
+    db.select({ closed: sql<number>`count(*)::int` }).from(closedRows),
+  ]);
   return {
     open: row?.open ?? 0,
     waiting: row?.waiting ?? 0,
     mine: row?.mine ?? 0,
     unassigned: row?.unassigned ?? 0,
     unread: row?.unread ?? 0,
-    closed: row?.closed ?? 0,
+    closed: closedRow?.closed ?? 0,
   };
 }
 

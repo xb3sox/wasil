@@ -20,6 +20,11 @@ export const INBOX_VIEWS = [
 ] as const;
 export type InboxView = (typeof INBOX_VIEWS)[number];
 
+/** The server caps view counts at 100 (the Closed view); show that as "99+". */
+export function viewCountLabel(count: number): string {
+  return count > 99 ? "99+" : String(count);
+}
+
 export type HandlingState = "ai" | "waiting" | "human" | "external" | "closed";
 
 export function handlingStateOf(status: ConversationStatus): HandlingState {

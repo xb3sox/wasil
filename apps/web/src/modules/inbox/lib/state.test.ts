@@ -13,6 +13,7 @@ import {
   retryActionFor,
   systemEventKey,
   threadActionLayout,
+  viewCountLabel,
 } from "./state";
 
 describe("inbox state rules", () => {
@@ -242,5 +243,13 @@ describe("thread action layout (#288)", () => {
       visible: [],
       overflow: [],
     });
+  });
+});
+
+describe("viewCountLabel", () => {
+  it("shows the capped server count as 99+", () => {
+    expect(viewCountLabel(0)).toBe("0");
+    expect(viewCountLabel(99)).toBe("99");
+    expect(viewCountLabel(100)).toBe("99+");
   });
 });

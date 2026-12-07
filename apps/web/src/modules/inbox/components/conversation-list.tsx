@@ -20,7 +20,7 @@ import { pathsConfig } from "~/config/paths";
 import { FilterChip } from "~/modules/common/layout/dashboard/filter-bar";
 
 import { inbox } from "../lib/api";
-import { INBOX_VIEWS } from "../lib/state";
+import { INBOX_VIEWS, viewCountLabel } from "../lib/state";
 import { ConversationRow } from "./conversation-row";
 import { LabelChip } from "./label-chip";
 import { ManageLabelsDialog } from "./manage-labels-dialog";
@@ -181,7 +181,9 @@ export function ConversationList({
               >
                 {count === undefined
                   ? t(`inbox.views.${id}`)
-                  : t(`inbox.viewCounts.${id}`, { count })}
+                  : t(`inbox.viewCounts.${id}`, {
+                      count: viewCountLabel(count),
+                    })}
               </FilterChip>
             );
           })}

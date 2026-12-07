@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 import { Button, buttonVariants } from "@workspace/ui-web/button";
@@ -21,6 +23,11 @@ import { ThreadLabels } from "./thread-labels";
 import type { HandoffAction } from "../lib/api";
 import type { ThreadAction } from "../lib/state";
 import type { ConversationSummary } from "../lib/types";
+
+/** `focusableWhenDisabled` keeps focus on a button that just became inert, but
+ * the base button only styles the native `disabled` attribute. */
+const disabledStyle =
+  "data-disabled:pointer-events-none data-disabled:opacity-50";
 
 export function ThreadHeader({
   organizationId,
@@ -62,6 +69,28 @@ export function ThreadHeader({
     : t("inbox.unassigned");
 
   const layout = threadActionLayout(actions, assignedToMe);
+  const primaryRef = useRef<HTMLButtonElement>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
+  // After an action, the focused button may be removed once the new state
+  // lands (Resolve -> Reopen). Send focus to the new primary instead of
+  // letting it drop to <body>. Runs after every render: the removal can land
+  // in any later render, not only when `busy` flips.
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (busy || !restoreFocus.current) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) {
+      // Focus moved somewhere else on purpose: stop tracking.
+      if (!groupRef.current?.contains(active)) restoreFocus.current = false;
+      return;
+    }
+    restoreFocus.current = false;
+    primaryRef.current?.focus();
+  });
+  const runAction = (run: () => void) => {
+    restoreFocus.current = true;
+    run();
+  };
   const actionItems: Record<
     ThreadAction,
     { label: string; icon: React.ReactNode; run: () => void }
@@ -69,27 +98,27 @@ export function ThreadHeader({
     takeover: {
       label: t("inbox.actions.takeover"),
       icon: <Icons.Headset aria-hidden />,
-      run: () => onAction("takeover"),
+      run: () => runAction(() => onAction("takeover")),
     },
     "resume-ai": {
       label: t("inbox.actions.resumeAi"),
       icon: <Icons.Bot aria-hidden />,
-      run: () => onAction("resume-ai"),
+      run: () => runAction(() => onAction("resume-ai")),
     },
     resolve: {
       label: t("inbox.actions.resolve"),
       icon: <Icons.CircleCheck aria-hidden />,
-      run: () => onAction("resolve"),
+      run: () => runAction(() => onAction("resolve")),
     },
     reopen: {
       label: t("inbox.actions.reopen"),
       icon: <Icons.Undo2 aria-hidden />,
-      run: () => onAction("reopen"),
+      run: () => runAction(() => onAction("reopen")),
     },
     "assign-me": {
       label: t("inbox.actions.assignMe"),
       icon: <Icons.UserCheck aria-hidden />,
-      run: onAssignMe,
+      run: () => runAction(onAssignMe),
     },
   };
 
@@ -155,12 +184,16 @@ export function ThreadHeader({
           only the primary stays inline so the row never wraps at 390. */}
       {layout.primary ? (
         <div
+          ref={groupRef}
           role="group"
           aria-label={t("inbox.actionsLabel")}
           className="flex items-center gap-2"
         >
           <Button
+            ref={primaryRef}
             size="sm"
+            focusableWhenDisabled
+            className={disabledStyle}
             disabled={busy}
             onClick={actionItems[layout.primary].run}
           >
@@ -172,7 +205,8 @@ export function ThreadHeader({
               key={key}
               size="sm"
               variant="outline"
-              className="max-sm:hidden"
+              focusableWhenDisabled
+              className={cn(disabledStyle, "max-sm:hidden")}
               disabled={busy}
               onClick={actionItems[key].run}
             >
@@ -189,7 +223,6 @@ export function ThreadHeader({
                     variant="ghost"
                     aria-label={t("inbox.actions.more")}
                     className={cn(layout.overflow.length === 0 && "sm:hidden")}
-                    disabled={busy}
                   >
                     <Icons.Ellipsis aria-hidden className="size-4" />
                   </Button>
@@ -200,6 +233,7 @@ export function ThreadHeader({
                   <DropdownMenuItem
                     key={key}
                     className="sm:hidden"
+                    disabled={busy}
                     onClick={actionItems[key].run}
                   >
                     {actionItems[key].icon}
@@ -207,7 +241,11 @@ export function ThreadHeader({
                   </DropdownMenuItem>
                 ))}
                 {layout.overflow.map((key) => (
-                  <DropdownMenuItem key={key} onClick={actionItems[key].run}>
+                  <DropdownMenuItem
+                    key={key}
+                    disabled={busy}
+                    onClick={actionItems[key].run}
+                  >
                     {actionItems[key].icon}
                     {actionItems[key].label}
                   </DropdownMenuItem>
