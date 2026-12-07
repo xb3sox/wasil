@@ -590,6 +590,7 @@
         "storageQuota": "Your workspace storage is full for this plan.",
         "spendCap": "Your workspace reached its monthly AI spend limit.",
         "modelNotInPlan": "This model isn't on your plan. Pick another model or upgrade the plan.",
+        "scheduleNotInPlan": "Your plan re-reads websites manually only. Upgrade to Premium to refresh them on a schedule.",
         "network": "We couldn't reach the server. Check your connection and try again.",
         "server": "Something went wrong. Please try again.",
         "secretHost": "The API key {{secret}} can't be sent to {{host}}. A workspace owner must add {{host}} to the key's allowed hosts.",
@@ -749,6 +750,7 @@
         "chunks": "Sections: {{count}}",
         "added": "Added {{time}}",
         "nextSync": "Next refresh {{time}}",
+        "nextSyncPending": "Next refresh pending",
         "stalled": "Processing is taking longer than usual.",
         "showReason": "Show reason",
         "hideReason": "Hide reason",
@@ -759,6 +761,15 @@
         "refreshFailed": "The last refresh failed. Your agent still answers from the previous version.",
         "delete": "Delete {{name}}",
         "edit": "Edit {{name}}"
+      },
+      "schedule": {
+        "label": "Refresh",
+        "manual": "Manually",
+        "hourly": "Every hour",
+        "daily": "Every day",
+        "weekly": "Every week",
+        "upgradeHint": "Upgrade to Premium to refresh this website automatically.",
+        "saved": "Refresh schedule saved"
       },
       "delete": {
         "title": "Delete this source?",
