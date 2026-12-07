@@ -990,6 +990,7 @@
       "freshness": "Knowledge",
       "freshnessSynced": "Updated {{time}}",
       "freshnessPending": "Still reading your sources",
+      "freshnessFailed": "Your sources could not be read. Check Knowledge.",
       "freshnessEmpty": "No knowledge yet",
       "error": "Unable to load these numbers.",
       "advanced": "Advanced",

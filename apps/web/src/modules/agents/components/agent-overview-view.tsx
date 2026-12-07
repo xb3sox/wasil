@@ -232,6 +232,10 @@ function AgentHealth({
             loading
           ) : !freshness ? (
             failed
+          ) : freshness.kind === "failed" ? (
+            <span className="text-destructive text-sm font-normal">
+              {t("agents.health.freshnessFailed")}
+            </span>
           ) : (
             <span className="text-base">
               {freshness.kind === "synced"

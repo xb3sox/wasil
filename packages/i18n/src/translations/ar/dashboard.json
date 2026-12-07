@@ -994,6 +994,7 @@
       "freshness": "المعرفة",
       "freshnessSynced": "حُدِّثت {{time}}",
       "freshnessPending": "ما زال يقرأ مصادرك",
+      "freshnessFailed": "تعذّرت قراءة مصادرك. راجع المعرفة.",
       "freshnessEmpty": "لا توجد معرفة بعد",
       "error": "تعذّر تحميل هذه الأرقام.",
       "advanced": "إعدادات متقدمة",

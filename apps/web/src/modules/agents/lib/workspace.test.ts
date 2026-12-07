@@ -8,13 +8,15 @@ const source = (
     name: string;
     type: string;
     status: string;
-    updatedAt: string;
+    createdAt: string;
+    lastSyncedAt: string | null;
   }> = {},
 ) => ({
   name: "Prices",
   type: "text",
   status: "ready",
-  updatedAt: "2026-12-01T12:00:00Z",
+  createdAt: "2026-10-01T12:00:00Z",
+  lastSyncedAt: "2026-12-01T12:00:00Z" as string | null,
   ...overrides,
 });
 
@@ -65,14 +67,50 @@ describe("knowledgeFreshness", () => {
     });
   });
 
-  it("reports the newest ready source's update time", () => {
+  it("is pending while one source is still read and the others failed", () => {
     expect(
       knowledgeFreshness([
-        source({ updatedAt: "2026-11-01T00:00:00Z" }),
-        source({ updatedAt: "2026-12-03T00:00:00Z" }),
-        source({ status: "failed", updatedAt: "2026-12-06T00:00:00Z" }),
+        source({ status: "failed" }),
+        source({ status: "pending" }),
+      ]),
+    ).toEqual({ kind: "pending" });
+  });
+
+  it("is failed when every source failed", () => {
+    expect(
+      knowledgeFreshness([
+        source({ status: "failed" }),
+        source({ status: "failed" }),
+      ]),
+    ).toEqual({ kind: "failed" });
+  });
+
+  it("reports the newest ready source's last reading", () => {
+    expect(
+      knowledgeFreshness([
+        source({ lastSyncedAt: "2026-11-01T00:00:00Z" }),
+        source({ lastSyncedAt: "2026-12-03T00:00:00Z" }),
+        source({ status: "failed", lastSyncedAt: "2026-12-06T00:00:00Z" }),
       ]),
     ).toEqual({ kind: "synced", at: "2026-12-03T00:00:00Z" });
+  });
+
+  it("ignores edits that are not a reading", () => {
+    const edited = {
+      ...source({ lastSyncedAt: "2026-11-01T00:00:00Z" }),
+      updatedAt: "2026-12-06T00:00:00Z",
+    };
+    expect(knowledgeFreshness([edited])).toEqual({
+      kind: "synced",
+      at: "2026-11-01T00:00:00Z",
+    });
+  });
+
+  it("falls back to when a ready source was added if it has no reading time", () => {
+    expect(knowledgeFreshness([source({ lastSyncedAt: null })])).toEqual({
+      kind: "synced",
+      at: "2026-10-01T12:00:00Z",
+    });
   });
 });
 

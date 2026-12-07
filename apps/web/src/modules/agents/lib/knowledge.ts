@@ -91,21 +91,33 @@ export function filterSources<T extends { name: string; type: string }>(
 export type KnowledgeFreshness =
   | { kind: "empty" }
   | { kind: "pending" }
+  | { kind: "failed" }
   | { kind: "synced"; at: string };
 
-/** How current the agent's knowledge is: when a ready source last changed. */
+/**
+ * How current the agent's knowledge is: when a ready source was last read.
+ * `updatedAt` moves on any edit (e.g. a schedule change), so only
+ * `lastSyncedAt` counts; a ready source without one falls back to when it
+ * was added.
+ */
 export function knowledgeFreshness(
-  sources: readonly { status: string; updatedAt: string }[],
+  sources: readonly {
+    status: string;
+    createdAt: string;
+    lastSyncedAt?: string | null;
+  }[],
 ): KnowledgeFreshness {
   if (sources.length === 0) return { kind: "empty" };
   let latest: string | null = null;
   for (const source of sources) {
     if (source.status !== "ready") continue;
-    if (!latest || Date.parse(source.updatedAt) > Date.parse(latest)) {
-      latest = source.updatedAt;
-    }
+    const at = source.lastSyncedAt ?? source.createdAt;
+    if (!latest || Date.parse(at) > Date.parse(latest)) latest = at;
   }
-  return latest ? { kind: "synced", at: latest } : { kind: "pending" };
+  if (latest) return { kind: "synced", at: latest };
+  return sources.every((source) => source.status === "failed")
+    ? { kind: "failed" }
+    : { kind: "pending" };
 }
 
 export type SourceStatus = "processing" | "ready" | "failed";
