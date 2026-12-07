@@ -60,7 +60,9 @@ export async function billingPageUrl(
 }
 
 /** Emails of the people who pay for this workspace. */
-async function billingRecipients(referenceId: string): Promise<string[]> {
+export async function billingRecipients(
+  referenceId: string,
+): Promise<string[]> {
   const owners = await db
     .select({ email: user.email })
     .from(member)
