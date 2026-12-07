@@ -3,16 +3,15 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { MemberRole } from "@workspace/auth";
 import { isSubscriptionActive } from "@workspace/billing";
 import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertTitle, AlertDescription } from "@workspace/ui-web/alert";
 import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
+import { Skeleton } from "@workspace/ui-web/skeleton";
 import { toast } from "@workspace/ui-web/toast";
 
 import { pathsConfig } from "~/config/paths";
-import { authClient } from "~/lib/auth/client";
 import { billing } from "~/modules/billing/lib/api";
 import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import {
@@ -27,7 +26,7 @@ import { TurboLink } from "~/modules/common/turbo-link";
 import { TypedConfirmDialog } from "~/modules/common/typed-confirm/typed-confirm-dialog";
 import { organization } from "~/modules/organization/lib/api";
 
-import { useActiveOrganization } from "../hooks/use-active-organization";
+import { usePermission } from "../hooks/use-permission";
 
 export const DeleteOrganization = ({
   organizationId,
@@ -35,18 +34,13 @@ export const DeleteOrganization = ({
   organizationId: string;
 }) => {
   const { t } = useTranslation("organization");
-  const { activeMember } = useActiveOrganization();
+  const permission = usePermission({ organization: ["delete"] });
 
   const { data: activeOrganization } = useQuery(
     organization.queries.get({ id: organizationId }),
   );
 
-  const hasDeletePermission = authClient.organization.checkRolePermission({
-    permissions: {
-      organization: ["delete"],
-    },
-    role: activeMember?.role ?? MemberRole.MEMBER,
-  });
+  const hasDeletePermission = permission.allowed;
 
   const summary = useQuery({
     ...billing.queries.summary.get(organizationId),
@@ -72,7 +66,10 @@ export const DeleteOrganization = ({
   }
 
   return (
-    <SettingsCard variant="destructive" disabled={!hasDeletePermission}>
+    <SettingsCard
+      variant="destructive"
+      disabled={!permission.isLoading && !hasDeletePermission}
+    >
       <SettingsCardHeader>
         <SettingsCardTitle>{t("delete.title")}</SettingsCardTitle>
         <SettingsCardDescription>
@@ -112,7 +109,9 @@ export const DeleteOrganization = ({
         )}
 
       <SettingsCardFooter>
-        {hasDeletePermission ? (
+        {permission.isLoading ? (
+          <Skeleton className="ms-auto h-8 w-24" />
+        ) : hasDeletePermission ? (
           <ConfirmModal
             organizationId={activeOrganization.id}
             organizationName={activeOrganization.name}
