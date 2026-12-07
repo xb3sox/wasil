@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
@@ -19,6 +18,7 @@ import { Icons } from "@workspace/ui-web/icons";
 import { pathsConfig } from "~/config/paths";
 import { CopyValue } from "~/modules/common/records/copy-value";
 import { formatDateTime } from "~/modules/common/records/format";
+import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { appointments } from "../lib/api";
 import {
@@ -58,9 +58,9 @@ export function AppointmentRow({
   ) => void;
 }) {
   const { t, i18n } = useTranslation("dashboard");
-  const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
+  const detailsId = useId();
   const time = effectiveTime(appointment);
   const confirmed = isConfirmedAppointment(appointment.status);
   const aiRead = isAiReadTime(appointment);
@@ -75,7 +75,7 @@ export function AppointmentRow({
     .inbox.conversation(appointment.conversationId);
 
   // The overflow menu: the staff actions that are not the inline primary,
-  // then details and the source conversation — always reachable (#289).
+  // then the source conversation — always reachable (#289).
   const overflow = overflowActions(appointment.status);
 
   const title =
@@ -86,143 +86,163 @@ export function AppointmentRow({
 
   return (
     <li>
+      {/* The article holds the row and its details, so the view's focus
+          restore (`[data-appointment-id]`) also covers the details' controls. */}
       <article
         aria-labelledby={headingId}
         data-appointment-id={appointment.id}
         tabIndex={-1}
-        // Row height stays ≤ 56px at desktop widths (#289): two text lines,
-        // a 32px action and 6px block padding.
-        className="bg-card focus-visible:outline-ring flex flex-col gap-2 rounded-lg border p-3 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 sm:flex-row sm:items-center sm:gap-4 sm:px-4 sm:py-1.5"
+        className="bg-card focus-visible:outline-ring rounded-lg border outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
       >
-        {/* Time block: the slot (or the missing one), with its kind. */}
-        <div className="flex w-full min-w-0 shrink-0 flex-col sm:w-52">
-          {time ? (
-            <>
-              <time
-                dateTime={time}
-                className="truncate text-sm font-semibold tabular-nums"
-              >
-                {formatDateTime(time, i18n.language, appointment.timezone)}
-              </time>
-              {/* One line: the full hint stays reachable as a tooltip. */}
-              <span
-                title={timeKind}
-                className="text-muted-foreground text-2xs truncate"
-              >
-                {timeKind}
-                {" · "}
-                <bdi dir="ltr">{appointment.timezone}</bdi>
-              </span>
-            </>
-          ) : (
-            <span className="text-muted-foreground text-sm">
-              {t("appointments.timeNotSpecified")}
-            </span>
-          )}
-        </div>
-
-        {/* Main: customer, service, status. */}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h3
-              id={headingId}
-              className="min-w-0 truncate text-sm font-semibold"
-            >
-              <bdi>{appointment.contactName ?? t("appointments.customer")}</bdi>
-            </h3>
-            <Badge
-              variant={appointmentStatusVariant(appointment.status)}
-              className="shrink-0"
-            >
-              <span
-                aria-hidden
-                className="size-1.5 shrink-0 rounded-full bg-current"
-              />
-              {t(`appointments.status.${appointment.status}`)}
-            </Badge>
-          </div>
-          <p className="text-muted-foreground truncate text-sm">
-            <bdi>{title}</bdi>
-            {agentName ? (
+        {/* Row height stays ≤ 56px at desktop widths (#289): two text lines,
+            a 32px action and 6px block padding. */}
+        <div className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-4 sm:px-4 sm:py-1.5">
+          {/* Time block: the slot (or the missing one), with its kind. */}
+          <div className="flex w-full min-w-0 shrink-0 flex-col sm:w-52">
+            {time ? (
               <>
-                {" · "}
-                <bdi>{agentName}</bdi>
+                <time
+                  dateTime={time}
+                  className="truncate text-sm font-semibold tabular-nums"
+                >
+                  {formatDateTime(time, i18n.language, appointment.timezone)}
+                </time>
+                {/* One line: the full hint stays reachable as a tooltip. */}
+                <span
+                  title={timeKind}
+                  className="text-muted-foreground text-2xs truncate"
+                >
+                  {timeKind}
+                  {" · "}
+                  <bdi dir="ltr">{appointment.timezone}</bdi>
+                </span>
               </>
+            ) : (
+              <span className="text-muted-foreground text-sm">
+                {t("appointments.timeNotSpecified")}
+              </span>
+            )}
+          </div>
+
+          {/* Main: customer, service, status. */}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <h3
+                id={headingId}
+                className="min-w-0 truncate text-sm font-semibold"
+              >
+                <bdi>
+                  {appointment.contactName ?? t("appointments.customer")}
+                </bdi>
+              </h3>
+              <Badge
+                variant={appointmentStatusVariant(appointment.status)}
+                className="shrink-0"
+              >
+                <span
+                  aria-hidden
+                  className="size-1.5 shrink-0 rounded-full bg-current"
+                />
+                {t(`appointments.status.${appointment.status}`)}
+              </Badge>
+            </div>
+            <p className="text-muted-foreground truncate text-sm">
+              <bdi>{title}</bdi>
+              {agentName ? (
+                <>
+                  {" · "}
+                  <bdi>{agentName}</bdi>
+                </>
+              ) : null}
+            </p>
+          </div>
+
+          {/* One primary action plus an overflow menu (#289). */}
+          <div
+            role="group"
+            aria-label={t("appointments.actionsLabel")}
+            className="flex shrink-0 items-center gap-1.5"
+          >
+            {primary ? (
+              <Button
+                data-focus-key={primary}
+                size="sm"
+                variant="default"
+                focusableWhenDisabled
+                className={disabledStyle}
+                disabled={busy}
+                onClick={() => onAction(appointment, primary)}
+              >
+                <ActionIcon action={primary} />
+                {t(`appointments.actions.${primary}`)}
+              </Button>
             ) : null}
-          </p>
+            {/* A real disclosure: its state is announced via aria-expanded. */}
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t("appointments.details")}
+              aria-expanded={expanded}
+              aria-controls={detailsId}
+              data-focus-key="details"
+              onClick={() => setExpanded((open) => !open)}
+            >
+              {expanded ? (
+                <Icons.ChevronUp aria-hidden />
+              ) : (
+                <Icons.ChevronDown aria-hidden />
+              )}
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                data-focus-key="overflow"
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="outline"
+                    aria-label={t("appointments.actionsLabel")}
+                    disabled={busy}
+                  >
+                    <Icons.Ellipsis aria-hidden className="size-4" />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end" className="w-48">
+                {overflow.map((action) => (
+                  <DropdownMenuItem
+                    key={action}
+                    onClick={() => onAction(appointment, action)}
+                  >
+                    <ActionIcon action={action} />
+                    {t(`appointments.actions.${action}`)}
+                  </DropdownMenuItem>
+                ))}
+                {overflow.length > 0 ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem
+                  render={
+                    <Link href={conversationHref}>
+                      <Icons.MessageCircle aria-hidden />
+                      {t("appointments.openConversation")}
+                    </Link>
+                  }
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
 
-        {/* One primary action plus an overflow menu (#289). */}
-        <div
-          role="group"
-          aria-label={t("appointments.actionsLabel")}
-          className="flex shrink-0 items-center gap-1.5"
-        >
-          {primary ? (
-            <Button
-              data-focus-key={primary}
-              size="sm"
-              variant="default"
-              focusableWhenDisabled
-              className={disabledStyle}
-              disabled={busy}
-              onClick={() => onAction(appointment, primary)}
-            >
-              <ActionIcon action={primary} />
-              {t(`appointments.actions.${primary}`)}
-            </Button>
-          ) : null}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              data-focus-key="overflow"
-              render={
-                <Button
-                  size="icon-sm"
-                  variant="outline"
-                  aria-label={t("appointments.actionsLabel")}
-                  disabled={busy}
-                >
-                  <Icons.Ellipsis aria-hidden className="size-4" />
-                </Button>
-              }
+        {/* Details: the customer's own words, contact and notes (#289),
+            loaded only when opened. */}
+        <div id={detailsId} hidden={!expanded} className="px-3 pb-3 sm:px-4">
+          {expanded ? (
+            <AppointmentDetails
+              organizationId={organizationId}
+              appointment={appointment}
+              conversationHref={conversationHref}
             />
-            <DropdownMenuContent align="end" className="w-48">
-              {overflow.map((action) => (
-                <DropdownMenuItem
-                  key={action}
-                  onClick={() => onAction(appointment, action)}
-                >
-                  <ActionIcon action={action} />
-                  {t(`appointments.actions.${action}`)}
-                </DropdownMenuItem>
-              ))}
-              {overflow.length > 0 ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuItem onClick={() => setExpanded((open) => !open)}>
-                {expanded ? (
-                  <Icons.ChevronUp aria-hidden />
-                ) : (
-                  <Icons.ChevronDown aria-hidden />
-                )}
-                {t("appointments.details")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => router.push(conversationHref)}>
-                <Icons.MessageCircle aria-hidden />
-                {t("appointments.openConversation")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          ) : null}
         </div>
       </article>
-
-      {/* Details: the customer's own words, contact and notes (#289: moved
-          out of the row into this expandable zone). */}
-      {expanded ? (
-        <AppointmentDetails
-          organizationId={organizationId}
-          appointment={appointment}
-          conversationHref={conversationHref}
-        />
-      ) : null}
     </li>
   );
 }
@@ -271,7 +291,7 @@ function AppointmentDetails({
   const contact = query.data?.contact;
   const notes = query.data?.notes;
   return (
-    <div className="bg-muted/50 mt-1 flex flex-col gap-3 rounded-md p-3">
+    <div className="bg-muted/50 flex flex-col gap-3 rounded-md p-3">
       {appointment.requestedTimeText ? (
         <figure className="flex flex-col gap-1">
           <figcaption className="text-muted-foreground text-2xs">
@@ -323,13 +343,13 @@ function AppointmentDetails({
           </>
         ) : null}
       </dl>
-      <a
+      <Link
         href={conversationHref}
         data-focus-key="conversation"
         className="text-primary self-start text-sm hover:underline"
       >
         {t("appointments.openConversation")}
-      </a>
+      </Link>
     </div>
   );
 }
