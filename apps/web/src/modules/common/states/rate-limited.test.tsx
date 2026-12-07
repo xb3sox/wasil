@@ -55,7 +55,10 @@ describe("RateLimited", () => {
     const root = createRoot(host);
     act(() => root.render(<RateLimited retryAfterSeconds={2} />));
 
-    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    const alert = host.querySelector('[role="alert"]');
+    const status = host.querySelector('[role="status"]');
+    expect(alert?.textContent).toBe("t:error.rateLimited.retryIn:2");
+    expect(status?.textContent).toBe("");
     expect(host.textContent).toContain("t:error.rateLimited.title");
     expect(host.textContent).toContain("t:error.rateLimited.retryIn:2");
 
@@ -67,6 +70,10 @@ describe("RateLimited", () => {
       vi.advanceTimersByTime(1000);
     });
     expect(host.textContent).toContain("t:error.rateLimited.ready");
+    // The live regions never tick: the alert keeps its first text, and only
+    // the polite status announces that retrying is possible.
+    expect(alert?.textContent).toBe("t:error.rateLimited.retryIn:2");
+    expect(status?.textContent).toBe("t:error.rateLimited.ready");
 
     act(() => host.querySelector("button")?.click());
     expect(refresh).toHaveBeenCalledOnce();
