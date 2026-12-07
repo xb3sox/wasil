@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 
 import { authConfig } from "~/config/auth";
 import { pathsConfig } from "~/config/paths";
-import { getSession } from "~/lib/auth/server";
+import { getSession, getSocialProviders } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
 import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-heading";
@@ -36,7 +36,7 @@ export default async function SettingsPage() {
       />
       <EditEmail user={user} />
       <EditPassword />
-      <Accounts />
+      <Accounts socialProviders={getSocialProviders()} />
       {authConfig.providers.passkey && <Passkeys />}
       <TwoFactorAuthentication />
       <Sessions />

@@ -38,7 +38,12 @@ import {
 
 import type { SocialProvider } from "@workspace/auth";
 
-export const Accounts = () => {
+interface AccountsProps {
+  /** Configured social providers only (see getSocialProviders). */
+  readonly socialProviders: SocialProvider[];
+}
+
+export const Accounts = ({ socialProviders }: AccountsProps) => {
   const { t, i18n } = useTranslation(["auth", "common"]);
   const { data: session } = authClient.useSession();
   const userId = session?.user.id;
@@ -53,7 +58,7 @@ export const Accounts = () => {
   const socials = accounts.filter((account) =>
     authConfig.providers.oAuth.includes(account.providerId),
   );
-  const missing = authConfig.providers.oAuth.filter(
+  const missing = socialProviders.filter(
     (provider) => !socials.some((social) => social.providerId === provider),
   );
 
