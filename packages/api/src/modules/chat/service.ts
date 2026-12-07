@@ -1133,9 +1133,16 @@ export async function executeGroundedChatTurn(input: {
   );
   const now = input.currentTime ?? new Date();
   // The agent's enabled HTTP actions, offered to the model as tools (#364).
+  // A failed load (issue #45) answers without tools rather than failing.
   const actionTools = await loadChatActionTools({
     workspaceId: input.workspaceId,
     agentId: input.foundAgent.id,
+  }).catch((error: unknown) => {
+    logger.error(
+      { error, workspaceId: input.workspaceId, agentId: input.foundAgent.id },
+      "Loading chat action tools failed",
+    );
+    return [];
   });
   const buildSystem = (chunks: VectorSearchResult[]) =>
     buildGroundedSystemPrompt({
@@ -1767,6 +1774,18 @@ export async function executeGroundedChatTurn(input: {
     input.locale,
   );
 
+  // Each action call is recorded as a `tool_invocation` on the conversation
+  // and listed on the reply (`message.metadata.toolCalls`).
+  // Built before the takeover watcher starts, so nothing here can leak it.
+  const actionCalls: ChatActionCall[] = [];
+  const tools = buildChatActionToolSet({
+    tools: actionTools,
+    workspaceId: input.workspaceId,
+    agentId: input.foundAgent.id,
+    conversationId: convId,
+    onCall: (call) => actionCalls.push(call),
+  });
+
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
     return lostTurn();
@@ -1779,17 +1798,6 @@ export async function executeGroundedChatTurn(input: {
     : turnAbort.signal;
   const stopWatching = watchAiTurn(aiTurn, () => turnAbort.abort());
   generationSignal.addEventListener("abort", stopWatching, { once: true });
-
-  // Each action call is recorded as a `tool_invocation` on the conversation
-  // and listed on the reply (`message.metadata.toolCalls`).
-  const actionCalls: ChatActionCall[] = [];
-  const tools = buildChatActionToolSet({
-    tools: actionTools,
-    workspaceId: input.workspaceId,
-    agentId: input.foundAgent.id,
-    conversationId: convId,
-    onCall: (call) => actionCalls.push(call),
-  });
 
   const streamOutput = await gateway
     .streamText({

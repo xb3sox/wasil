@@ -4,6 +4,7 @@ import { and, eq } from "@workspace/db";
 import { agentTool } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
 
 import { invokeAgentTool } from "../tools/executor";
@@ -48,12 +49,16 @@ export interface ChatActionCall {
 
 type InvokeAgentTool = typeof invokeAgentTool;
 
-/** The agent's enabled HTTP actions: the only tools a chat turn gets. */
+/**
+ * The agent's enabled HTTP actions: the only tools a chat turn gets. A row
+ * whose stored input schema cannot be built is skipped and logged (issue
+ * #45): one malformed action never breaks the agent's turns.
+ */
 export async function loadChatActionTools(input: {
   workspaceId: string;
   agentId: string;
 }): Promise<ChatActionTool[]> {
-  return db
+  const rows = await db
     .select({
       id: agentTool.id,
       name: agentTool.name,
@@ -69,6 +74,18 @@ export async function loadChatActionTools(input: {
         eq(agentTool.kind, "http_action"),
       ),
     );
+  return rows.filter((row) => {
+    try {
+      buildRuntimeArgsSchema(row.inputSchema);
+      return true;
+    } catch (error) {
+      logger.warn(
+        { error, toolId: row.id, workspaceId: input.workspaceId },
+        "Chat action skipped: invalid input schema",
+      );
+      return false;
+    }
+  });
 }
 
 /**
