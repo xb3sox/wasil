@@ -130,6 +130,17 @@ describe("KnowledgeSourceList schedule", () => {
     );
   });
 
+  it("shows a ready website's page count and last sync", async () => {
+    await render(website(), true);
+    expect(host.textContent).toContain("agents.sources.list.pages");
+    expect(host.textContent).toContain("agents.sources.list.lastSync:");
+  });
+
+  it("shows no last sync for a website still being read", async () => {
+    await render(website({ status: "indexing" }), true);
+    expect(host.textContent).not.toContain("agents.sources.list.lastSync");
+  });
+
   it("offers no schedule for sources that are never read again", async () => {
     await render(
       website({ type: "text", metadata: null, syncSchedule: null }),

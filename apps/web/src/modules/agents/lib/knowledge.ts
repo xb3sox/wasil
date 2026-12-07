@@ -72,6 +72,42 @@ export function sourceKind(type: string): SourceKind {
   return type === "file" || type === "url" || type === "qa" ? type : "text";
 }
 
+export const SOURCE_KINDS = ["url", "file", "text", "qa"] as const;
+export type SourceKindFilter = SourceKind | "all";
+
+/** The Knowledge list's search box and type filter. */
+export function filterSources<T extends { name: string; type: string }>(
+  sources: readonly T[],
+  { query, kind }: { query: string; kind: SourceKindFilter },
+): T[] {
+  const needle = query.trim().toLocaleLowerCase();
+  return sources.filter(
+    (source) =>
+      (kind === "all" || sourceKind(source.type) === kind) &&
+      (!needle || source.name.toLocaleLowerCase().includes(needle)),
+  );
+}
+
+export type KnowledgeFreshness =
+  | { kind: "empty" }
+  | { kind: "pending" }
+  | { kind: "synced"; at: string };
+
+/** How current the agent's knowledge is: when a ready source last changed. */
+export function knowledgeFreshness(
+  sources: readonly { status: string; updatedAt: string }[],
+): KnowledgeFreshness {
+  if (sources.length === 0) return { kind: "empty" };
+  let latest: string | null = null;
+  for (const source of sources) {
+    if (source.status !== "ready") continue;
+    if (!latest || Date.parse(source.updatedAt) > Date.parse(latest)) {
+      latest = source.updatedAt;
+    }
+  }
+  return latest ? { kind: "synced", at: latest } : { kind: "pending" };
+}
+
 export type SourceStatus = "processing" | "ready" | "failed";
 
 /** The API's pending and indexing both mean "not finished yet". */
