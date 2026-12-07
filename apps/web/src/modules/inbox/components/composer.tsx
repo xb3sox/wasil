@@ -14,9 +14,13 @@ import {
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 import { Button } from "@workspace/ui-web/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@workspace/ui-web/dropdown-menu";
 import { Icons } from "@workspace/ui-web/icons";
-import { Label } from "@workspace/ui-web/label";
-import { Switch } from "@workspace/ui-web/switch";
 import { Textarea } from "@workspace/ui-web/textarea";
 import { toast } from "@workspace/ui-web/toast";
 
@@ -76,7 +80,6 @@ export function Composer({
   const [note, setNote] = useState(false);
   const mode = note ? "note" : "reply";
   const draft = drafts[mode];
-  const toggleId = useId();
   const hintId = useId();
   const listId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -279,24 +282,6 @@ export function Composer({
           note && "bg-warning/10 border-warning/50 border-t-2",
         )}
       >
-        <div className="flex items-center justify-between gap-3">
-          <Label htmlFor={toggleId} className="cursor-pointer gap-2">
-            <Icons.StickyNote
-              aria-hidden
-              className={cn(
-                "size-4",
-                note ? "text-warning" : "text-muted-foreground",
-              )}
-            />
-            {t("inbox.composer.noteToggle")}
-          </Label>
-          <Switch
-            id={toggleId}
-            size="sm"
-            checked={note}
-            onCheckedChange={setNote}
-          />
-        </div>
         {whatsapp?.optedOut && !note ? (
           <p role="note" className="text-muted-foreground text-xs">
             {t("inbox.composer.optedOut")}
@@ -362,11 +347,11 @@ export function Composer({
                 note && "border-warning/60 border-dashed",
               )}
             />
-            <div className="flex items-start justify-between gap-3">
+            {hint ? (
               <p
                 id={hintId}
                 className={cn(
-                  "min-w-0 flex-1 text-xs",
+                  "min-w-0 text-xs",
                   blocked && !note
                     ? "text-foreground"
                     : "text-muted-foreground",
@@ -374,29 +359,73 @@ export function Composer({
               >
                 {hint}
               </p>
-              <div className="flex shrink-0 items-center gap-1">
-                {note ? null : (
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    disabled={disabled || isSending}
-                    aria-label={t("inbox.canned.open")}
-                    onClick={openPicker}
-                  >
-                    <Icons.Slash aria-hidden />
-                  </Button>
-                )}
-                <Button type="submit" size="sm" disabled={!canSend}>
-                  <Icons.SendHorizontal
-                    aria-hidden
-                    className="rtl:-scale-x-100"
-                  />
-                  {note
-                    ? t("inbox.composer.addNote")
-                    : t("inbox.composer.send")}
+            ) : null}
+            {/* One row of actions (#288): note toggle, canned replies, send —
+                the same row at every size. At 390 the admin's manage action
+                folds into an overflow menu instead of wrapping. */}
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-pressed={note}
+                aria-label={t("inbox.composer.noteToggle")}
+                title={t("inbox.composer.noteToggle")}
+                onClick={() => setNote((n) => !n)}
+              >
+                <Icons.StickyNote
+                  aria-hidden
+                  className={cn("size-4", note && "text-warning")}
+                />
+              </Button>
+              {note ? null : (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={disabled || isSending}
+                  aria-label={t("inbox.canned.open")}
+                  title={t("inbox.canned.open")}
+                  onClick={openPicker}
+                >
+                  <Icons.Slash aria-hidden />
                 </Button>
-              </div>
+              )}
+              <span className="min-w-0 flex-1" aria-hidden />
+              {/* Overflow at 390 (#288): the admin actions that fold into one
+                  menu below `sm`, so the action row itself never wraps. Wider
+                  screens reach manage from the canned picker instead. */}
+              {canManage ? (
+                <span className="hidden max-sm:block">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label={t("inbox.actions.more")}
+                        >
+                          <Icons.Ellipsis aria-hidden className="size-4" />
+                        </Button>
+                      }
+                    />
+                    <DropdownMenuContent align="end" className="w-44">
+                      <DropdownMenuItem onClick={() => setManageOpen(true)}>
+                        <Icons.Tag aria-hidden className="size-4" />
+                        {t("inbox.canned.manage")}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </span>
+              ) : null}
+              <Button type="submit" size="sm" disabled={!canSend}>
+                <Icons.SendHorizontal
+                  aria-hidden
+                  className="rtl:-scale-x-100"
+                />
+                {note ? t("inbox.composer.addNote") : t("inbox.composer.send")}
+              </Button>
             </div>
           </>
         )}

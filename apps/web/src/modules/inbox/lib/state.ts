@@ -56,6 +56,52 @@ export function actionsFor(status: ConversationStatus): ConversationActions {
   };
 }
 
+export type ThreadAction =
+  | "takeover"
+  | "resume-ai"
+  | "resolve"
+  | "reopen"
+  | "assign-me";
+
+export interface ThreadActionLayout {
+  /** The one filled action (highest priority that applies). */
+  primary: ThreadAction | null;
+  /** Up to two more actions shown inline. */
+  visible: ThreadAction[];
+  /** Everything else, folded into the overflow menu. */
+  overflow: ThreadAction[];
+}
+
+const MAX_VISIBLE_SECONDARY = 2;
+
+/**
+ * The thread header's action rhythm (#288): only the actions that apply,
+ * in priority order; one primary, at most two more inline, the rest in a
+ * menu.
+ */
+export function threadActionLayout(
+  actions: ConversationActions,
+  assignedToMe: boolean,
+): ThreadActionLayout {
+  const applicable = (
+    [
+      ["takeover", actions.takeover],
+      ["resume-ai", actions.resumeAi],
+      ["resolve", actions.resolve],
+      ["reopen", actions.reopen],
+      ["assign-me", !assignedToMe],
+    ] as const
+  )
+    .filter(([, applies]) => applies)
+    .map(([action]) => action);
+  const [primary = null, ...rest] = applicable;
+  return {
+    primary,
+    visible: rest.slice(0, MAX_VISIBLE_SECONDARY),
+    overflow: rest.slice(MAX_VISIBLE_SECONDARY),
+  };
+}
+
 export type ReplyAccess =
   /** Staff may reply now. */
   | "allowed"

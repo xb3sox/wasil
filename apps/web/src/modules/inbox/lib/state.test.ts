@@ -12,6 +12,7 @@ import {
   replyAccessFor,
   retryActionFor,
   systemEventKey,
+  threadActionLayout,
 } from "./state";
 
 describe("inbox state rules", () => {
@@ -210,5 +211,36 @@ describe("WhatsApp composer and delivery rules", () => {
     expect(
       errorKeyFor({ status: 422, code: "whatsapp.template_parameters" }),
     ).toBe("errorTemplate");
+  });
+});
+
+describe("thread action layout (#288)", () => {
+  it("shows one primary and at most two more; the rest go to the menu", () => {
+    expect(threadActionLayout(actionsFor("waiting"), false)).toEqual({
+      primary: "takeover",
+      visible: ["resume-ai", "resolve"],
+      overflow: ["assign-me"],
+    });
+  });
+
+  it("drops actions that do not apply", () => {
+    expect(threadActionLayout(actionsFor("human_handling"), true)).toEqual({
+      primary: "resume-ai",
+      visible: ["resolve"],
+      overflow: [],
+    });
+    expect(threadActionLayout(actionsFor("closed"), false)).toEqual({
+      primary: "reopen",
+      visible: ["assign-me"],
+      overflow: [],
+    });
+  });
+
+  it("has no primary when nothing applies", () => {
+    expect(threadActionLayout(actionsFor("escalated"), true)).toEqual({
+      primary: null,
+      visible: [],
+      overflow: [],
+    });
   });
 });

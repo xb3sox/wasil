@@ -949,6 +949,13 @@
       "waiting": "Waiting for human",
       "closed": "Closed"
     },
+    "viewCounts": {
+      "open": "All open ({{count}})",
+      "mine": "Mine ({{count}})",
+      "unassigned": "Unassigned ({{count}})",
+      "waiting": "Waiting for human ({{count}})",
+      "closed": "Closed ({{count}})"
+    },
     "listLabel": "Conversations",
     "listError": "Unable to load conversations",
     "retry": "Retry",
@@ -1001,7 +1008,8 @@
       "resumeAi": "Resume AI",
       "resolve": "Resolve",
       "reopen": "Reopen",
-      "assignMe": "Assign to me"
+      "assignMe": "Assign to me",
+      "more": "More actions"
     },
     "actionDone": {
       "takeover": "You took over the conversation",
@@ -1163,7 +1171,8 @@
         "chart-4": "Colour 4",
         "chart-5": "Colour 5"
       },
-      "emptyFiltered": "No conversations in this view have this label."
+      "emptyFiltered": "No conversations in this view have this label.",
+      "more": "+{{count}} more labels"
     },
     "canned": {
       "open": "Canned replies",
@@ -1262,6 +1271,12 @@
         "description": "When a conversation asks for a teammate. Only in this browser.",
         "body": "Open the inbox to take over the conversation."
       }
+    },
+    "sources": {
+      "heading": "Sources",
+      "sourceLabel": "Source {{index}}: {{name}}",
+      "page": "p. {{page}}",
+      "quoted": "Quoted passage"
     }
   },
   "records": {

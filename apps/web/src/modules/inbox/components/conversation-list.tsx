@@ -17,6 +17,7 @@ import {
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
+import { FilterChip } from "~/modules/common/layout/dashboard/filter-bar";
 
 import { inbox } from "../lib/api";
 import { INBOX_VIEWS } from "../lib/state";
@@ -77,6 +78,10 @@ export function ConversationList({
 
   const labelsQuery = useQuery(inbox.queries.labels(organizationId));
   const labels = labelsQuery.data?.labels ?? [];
+  // View counts (#288): the same aggregate that feeds the nav badge drives
+  // the chip counts, so the two never disagree.
+  const countsQuery = useQuery(inbox.queries.counts(organizationId));
+  const counts = countsQuery.data?.counts;
   // A deleted label must not keep filtering the list to nothing.
   const activeLabelId =
     labelId !== ALL_LABELS && labels.some((label) => label.id === labelId)
@@ -158,24 +163,28 @@ export function ConversationList({
             <Icons.Keyboard aria-hidden />
           </Button>
         </div>
-        {/* Filters, not tabs: they narrow the one list below, so a group of
-            pressed buttons (styled as the coss segmented control). */}
+        {/* Views (#288, the #287 filter-bar pattern): a scrollable chip row
+            with counts — nothing is clipped, RTL scrolls inline-first, and
+            overflow hides its scrollbar. */}
         <div
-          role="group"
+          role="toolbar"
           aria-label={t("inbox.viewsLabel")}
-          className="bg-muted flex [scrollbar-width:none] gap-0.5 overflow-x-auto rounded-lg p-0.5"
+          className="no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5"
         >
-          {INBOX_VIEWS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={view === id}
-              onClick={() => setView(id)}
-              className="text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground dark:aria-pressed:bg-input focus-visible:outline-ring inline-flex h-8 shrink-0 items-center rounded-md px-2.5 text-sm font-medium whitespace-nowrap transition-colors duration-(--duration-micro) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid aria-pressed:shadow-sm"
-            >
-              {t(`inbox.views.${id}`)}
-            </button>
-          ))}
+          {INBOX_VIEWS.map((id) => {
+            const count = counts?.[id];
+            return (
+              <FilterChip
+                key={id}
+                active={view === id}
+                onClick={() => setView(id)}
+              >
+                {count === undefined
+                  ? t(`inbox.views.${id}`)
+                  : t(`inbox.viewCounts.${id}`, { count })}
+              </FilterChip>
+            );
+          })}
         </div>
         {labels.length > 0 || canManage ? (
           <div className="flex items-center gap-2">
