@@ -84,7 +84,6 @@ export const TopUpPacks = ({
                   <span className="text-muted-foreground text-sm tabular-nums">
                     {t("settings.topUp.price", {
                       amount: formatSar(pack.cost),
-                      currency: pack.currency.toUpperCase(),
                     })}
                   </span>
                 </div>

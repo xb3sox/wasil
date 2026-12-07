@@ -66,7 +66,6 @@ describe("TopUpPacks", () => {
     expect(items).toHaveLength(2);
     expect(items[0]?.textContent).toContain('"credits":"1,000"');
     expect(items[0]?.textContent).toContain('"amount":"49.00"');
-    expect(items[0]?.textContent).toContain('"currency":"SAR"');
     expect(items[1]?.textContent).toContain('"credits":"5,000"');
     expect(items[1]?.textContent).toContain('"amount":"199.00"');
     await act(async () => root.unmount());
