@@ -8,9 +8,20 @@ import { DataTableToolbar } from "@workspace/ui-web/data-table/data-table-toolba
 
 import { useDataTable } from "~/modules/common/hooks/use-data-table";
 import { organization } from "~/modules/organization/lib/api";
-import { getTableChrome } from "~/modules/organization/lib/compact-table";
+import {
+  countChangedFilters,
+  getTableChrome,
+} from "~/modules/organization/lib/compact-table";
 
 import { useColumns } from "./columns";
+
+// The default view, not a user filter: it does not keep the toolbar (#292).
+const INITIAL_COLUMN_FILTERS = [
+  {
+    id: "status",
+    value: [InvitationStatus.PENDING],
+  },
+];
 
 interface InvitationsDataTableProps {
   readonly organizationId: string;
@@ -31,12 +42,7 @@ export const InvitationsDataTable = ({
           desc: true,
         },
       ],
-      columnFilters: [
-        {
-          id: "status",
-          value: [InvitationStatus.PENDING],
-        },
-      ],
+      columnFilters: INITIAL_COLUMN_FILTERS,
     },
     enableRowSelection: false,
     query: ({ page, perPage, sorting, filters }) =>
@@ -63,7 +69,10 @@ export const InvitationsDataTable = ({
   // Under 10 rows the table reads whole: no pagination, no filters (#292).
   const chrome = getTableChrome({
     total: query.data?.total ?? 0,
-    filterCount: table.state.columnFilters.length,
+    filterCount: countChangedFilters(
+      table.state.columnFilters,
+      INITIAL_COLUMN_FILTERS,
+    ),
   });
 
   return (
