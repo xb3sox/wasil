@@ -168,6 +168,11 @@ export const paymentAttempt = pgTable(
     reconcileClaim: text(),
     /** When reconciliation expired the invoice; set once, never cleared. */
     expiredAt: timestamp(),
+    /**
+     * Renewal invoice: when the payer was warned that the lapsed period
+     * downgrades to Free; set once, so the warning is sent at most once.
+     */
+    downgradeWarnedAt: timestamp(),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()
@@ -227,6 +232,59 @@ export const paymentEvent = pgTable(
   ],
 );
 
+/**
+ * Message credits ledger (#412): one row per grant of extra monthly AI
+ * credits to a workspace (today only paid top-up packs). Credits raise the
+ * workspace's monthly allowance while `grantedAt <= now < expiresAt` and the
+ * grant is not revoked (its payment refunded or voided). One grant per
+ * provider payment (unique), so a redelivered webhook never adds twice.
+ * Tenant-scoped by `workspaceId`; read and written only with it.
+ */
+export const messageCredit = pgTable(
+  "message_credit",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text().notNull(),
+    credits: integer().notNull(),
+    /** `top_up`: a purchased pack. */
+    source: text().notNull().default("top_up"),
+    /** The top-up pack id from the billing config. */
+    variantId: text().notNull(),
+    provider: text().notNull(),
+    providerPaymentId: text().notNull(),
+    attemptId: text(),
+    grantedAt: timestamp().notNull(),
+    expiresAt: timestamp().notNull(),
+    revokedAt: timestamp(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.provider, t.providerPaymentId),
+    index("message_credit_workspace_expires_idx").on(
+      t.workspaceId,
+      t.expiresAt,
+    ),
+    check("message_credit_credits_positive", sql`${t.credits} > 0`),
+  ],
+);
+
+/**
+ * Monthly quota emails sent (#414): one row per workspace, UTC month
+ * (`YYYY-MM`) and threshold percent (80, 100). The unique key makes each
+ * email at most once per period, even when turns race.
+ */
+export const quotaNotice = pgTable(
+  "quota_notice",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text().notNull(),
+    period: text().notNull(),
+    threshold: integer().notNull(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [unique().on(t.workspaceId, t.period, t.threshold)],
+);
+
 export const customerRelations = relations(customer, ({ many }) => ({
   subscriptions: many(subscription),
   orders: many(order),
@@ -271,6 +329,9 @@ export type InsertPaymentAttempt = typeof paymentAttempt.$inferInsert;
 
 export type SelectPaymentEvent = typeof paymentEvent.$inferSelect;
 export type InsertPaymentEvent = typeof paymentEvent.$inferInsert;
+
+export type SelectMessageCredit = typeof messageCredit.$inferSelect;
+export type InsertMessageCredit = typeof messageCredit.$inferInsert;
 
 export type SelectOrder = z.infer<typeof selectOrderSchema>;
 export type InsertOrder = z.infer<typeof insertOrderSchema>;

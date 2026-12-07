@@ -3,6 +3,7 @@ import * as z from "zod";
 import { ApiError, toApiError } from "./api-error";
 import { sourceStatus } from "./knowledge";
 
+import type { SyncSchedule } from "./knowledge";
 import type { KnowledgeUploadType } from "@workspace/shared/constants";
 
 /** Typed calls to the agent's `/sources` API. Failures throw `ApiError`. */
@@ -28,6 +29,12 @@ export const sourceSchema = z.object({
    * source since, so it still serves its previous reading.
    */
   refreshFailed: z.boolean().optional(),
+  /** Set for uploaded files; a crawled website has none. */
+  storagePath: z.string().nullable().optional(),
+  /** manual, hourly, daily or weekly; null is manual. */
+  syncSchedule: z.string().nullable().optional(),
+  /** When the scheduler next reads a website again; null if not scheduled. */
+  nextSyncAt: z.string().nullable().optional(),
 });
 
 export type KnowledgeSource = z.infer<typeof sourceSchema>;
@@ -259,6 +266,47 @@ export async function addInlineSource(
   }
 }
 
+const qaPairsSchema = z.object({
+  pairs: z.array(z.object({ question: z.string(), answer: z.string() })),
+});
+
+export type QaPair = z.infer<typeof qaPairsSchema>["pairs"][number];
+
+/** Under `sourcesKey`, so refreshing the list refreshes an open edit too. */
+export const qaPairsKey = (orgId: string, agentId: string, sourceId: string) =>
+  [...sourcesKey(orgId, agentId), sourceId, "qa"] as const;
+
+/** A Q&A set's pairs, in order, for the edit form. */
+export async function fetchQaPairs(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+) {
+  const res = await fetch(`${base(orgId, agentId)}/${sourceId}/qa`, {
+    credentials: "include",
+  });
+  if (!res.ok) throw await toApiError(res);
+  return qaPairsSchema.parse(await res.json()).pairs;
+}
+
+/**
+ * Replaces a Q&A set's pairs. The API indexes the new set before it answers:
+ * 422 with the reason when that failed (the previous set keeps serving).
+ */
+export async function updateQaSource(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+  content: string,
+) {
+  const res = await fetch(`${base(orgId, agentId)}/${sourceId}/resync`, {
+    ...json,
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+  if (!res.ok) throw await toApiError(res);
+}
+
 export async function requestUpload(
   orgId: string,
   agentId: string,
@@ -368,6 +416,24 @@ export async function processSource(
     if (!job || job.id === target.jobId) return;
     target = { sourceId, jobId: job.id };
   }
+}
+
+/**
+ * Sets how often a website is read again. A plan without scheduled re-sync
+ * is refused with 403 `billing.scheduled_resync_required`.
+ */
+export async function updateSourceSchedule(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+  syncSchedule: SyncSchedule,
+) {
+  const res = await fetch(`${base(orgId, agentId)}/${sourceId}/schedule`, {
+    ...json,
+    method: "PATCH",
+    body: JSON.stringify({ syncSchedule }),
+  });
+  if (!res.ok) throw await toApiError(res);
 }
 
 export async function deleteSource(

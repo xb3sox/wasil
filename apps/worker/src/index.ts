@@ -4,6 +4,10 @@ import { join } from "node:path";
 
 import { sweepNoticeEmails } from "@workspace/api/appointment-email-outbox";
 import { SELECTED_BILLING_PROVIDER } from "@workspace/api/billing-provider";
+import {
+  enqueueDueSourceResyncs,
+  insertActiveSourceJob,
+} from "@workspace/api/knowledge-schedule";
 import { dispatchDueWebhookEvents } from "@workspace/api/webhook-outbox";
 import {
   processNextWhatsAppSendJob,
@@ -22,6 +26,7 @@ import { logger } from "@workspace/shared/logger";
 
 import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-outbox";
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
+import type { SourceScheduleDependencies } from "@workspace/api/knowledge-schedule";
 import type { WebhookDeliveryDeps } from "@workspace/api/webhook-outbox";
 import type {
   WhatsAppOutboxDependencies,
@@ -48,6 +53,8 @@ const DEFAULT_WEBHOOK_INTERVAL_MS = 5_000;
 const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
 /** Ceiling for the pass interval while Moyasar rate-limits or errors. */
 const MAX_BILLING_RECONCILE_INTERVAL_MS = 60 * 60_000;
+/** One scheduled re-sync tick (queues due website sources) this often. */
+const DEFAULT_SOURCE_SCHEDULE_INTERVAL_MS = 5 * 60_000;
 /** After SIGTERM (or memory pressure) in-flight work gets this long. */
 const DEFAULT_DRAIN_TIMEOUT_MS = 30_000;
 const DEFAULT_LIVENESS_INTERVAL_MS = 15_000;
@@ -195,22 +202,24 @@ export async function reapStaleIngestionJobs(
 export function createPostgresJobQueue(): IJobQueue {
   return {
     async enqueue(input: EnqueueIngestionJobInput): Promise<{ jobId: string }> {
-      const [row] = await db
-        .insert(ingestionJob)
-        .values({
-          workspaceId: input.workspaceId,
-          sourceId: input.sourceId,
-          idempotencyKey: input.idempotencyKey,
-          status: "queued",
-          attempts: 0,
-        })
-        .returning({ id: ingestionJob.id });
+      const row = await insertActiveSourceJob(db, input);
+      if (row) return { jobId: row.id };
 
-      if (!row) {
+      // Already queued or running: answer with that run.
+      const [active] = await db
+        .select({ id: ingestionJob.id })
+        .from(ingestionJob)
+        .where(
+          and(
+            eq(ingestionJob.sourceId, input.sourceId),
+            inArray(ingestionJob.status, ["queued", "processing"]),
+          ),
+        )
+        .limit(1);
+      if (!active) {
         throw new Error("Failed to enqueue ingestion job");
       }
-
-      return { jobId: row.id };
+      return { jobId: active.id };
     },
 
     async claimAndProcessNext(
@@ -309,6 +318,9 @@ export interface WorkerLoopOptions {
   billingReconcileIntervalMs?: number;
   /** One reconciliation pass; null turns it off. Default: Moyasar if configured. */
   billingReconcile?: (() => Promise<ReconcileResult>) | null;
+  sourceScheduleIntervalMs?: number;
+  /** Overrides for the scheduled re-sync tick; null turns it off. */
+  sourceScheduleDeps?: SourceScheduleDependencies | null;
   /** Called once when RSS exceeds maxRssMb; every loop then stops. */
   onMemoryPressure?: () => void;
 }
@@ -358,6 +370,7 @@ export async function startWorkerLoop(
       runNoticeEmailLoop(loopOptions),
       runBillingReconcileLoop(loopOptions),
       runWebhookOutboxLoop(loopOptions),
+      runSourceScheduleLoop(loopOptions),
     ]);
     return {
       processedCount: ingested + sent + emailed + webhooks,
@@ -478,13 +491,17 @@ export async function runWorker(
  * also needs the Moyasar key: the preset validates its keys on import, and a
  * development worker without keys (SKIP_ENV_VALIDATION) must not call Moyasar
  * unauthenticated. Production always has the key (the startup guard requires
- * the selected provider's keys).
+ * the selected provider's keys). The local/e2e billing sandbox
+ * (`BILLING_PROVIDER=sandbox`) needs no key and never calls Moyasar.
  */
 export function isBillingReconcileEnabled(
   provider: string = SELECTED_BILLING_PROVIDER,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): boolean {
-  return provider === "moyasar" && !!env.MOYASAR_SECRET_KEY?.trim();
+  return (
+    provider === "moyasar" &&
+    (env.BILLING_PROVIDER === "sandbox" || !!env.MOYASAR_SECRET_KEY?.trim())
+  );
 }
 
 async function loadBillingReconcile(): Promise<
@@ -599,6 +616,47 @@ export async function runWebhookOutboxLoop(
   }
 
   return delivered;
+}
+
+/**
+ * Scheduled re-sync of website sources (issue #46): each tick queues the
+ * due ones as ingestion jobs, which the ingestion loop then runs. Several
+ * worker instances may tick at once: sources are locked with SKIP LOCKED and
+ * one with an active job is never due, so each is queued once.
+ */
+export async function runSourceScheduleLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.sourceScheduleDeps === null) return 0;
+  const intervalMs =
+    options.sourceScheduleIntervalMs ?? DEFAULT_SOURCE_SCHEDULE_INTERVAL_MS;
+  let enqueued = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    try {
+      const result = await enqueueDueSourceResyncs({
+        ...options.sourceScheduleDeps,
+        workspaceId: options.workspaceId,
+      });
+      enqueued += result.enqueued;
+      if (result.enqueued + result.skipped > 0) {
+        logger.info(result, "Scheduled source re-sync tick");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Scheduled source re-sync failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return enqueued;
 }
 
 /**

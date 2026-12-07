@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import { MemberRole } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
 import { Badge } from "@workspace/ui-web/badge";
 import { Button } from "@workspace/ui-web/button";
@@ -15,18 +16,32 @@ import {
   DialogTitle,
 } from "@workspace/ui-web/dialog";
 import { Icons } from "@workspace/ui-web/icons";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui-web/select";
 import { Spinner } from "@workspace/ui-web/spinner";
+
+import { authClient } from "~/lib/auth/client";
+import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { useReasonText } from "../hooks/use-reason-text";
 import {
   formatBytes,
+  isSchedulableSource,
   isStalled,
   lastRefreshFailure,
+  nextRefresh,
   sourceKind,
   sourceStatus,
+  SYNC_SCHEDULES,
+  toSyncSchedule,
 } from "../lib/knowledge";
 
-import type { SourceKind } from "../lib/knowledge";
+import type { SourceKind, SyncSchedule } from "../lib/knowledge";
 import type { KnowledgeSource } from "../lib/knowledge-api";
 
 const KIND_ICONS: Record<SourceKind, (typeof Icons)[keyof typeof Icons]> = {
@@ -46,16 +61,32 @@ export function KnowledgeSourceList({
   sources,
   now,
   retryingIds,
+  canSchedule,
+  savingScheduleIds,
+  onScheduleChange,
   onRetry,
+  onEdit,
   onDelete,
 }: {
   sources: readonly KnowledgeSource[];
   /** When the list was last fetched, to tell a stuck source from a live one. */
   now: number;
   retryingIds: ReadonlySet<string>;
+  /**
+   * The plan's `allowScheduledResync`; undefined while it loads or when it
+   * failed to load, so only a plan that lacks it shows the upgrade hint.
+   */
+  canSchedule: boolean | undefined;
+  savingScheduleIds: ReadonlySet<string>;
+  onScheduleChange: (source: KnowledgeSource, schedule: SyncSchedule) => void;
   onRetry: (source: KnowledgeSource) => void;
+  /** Opens a ready Q&A set's pairs for editing. */
+  onEdit: (source: KnowledgeSource) => void;
   onDelete: (source: KnowledgeSource) => void;
 }) {
+  // The fetch time stops while the list is idle; the next refresh is compared
+  // against a clock that keeps moving, so a passed time turns into "pending".
+  const clock = useClock();
   return (
     <Card>
       <ul className="divide-y">
@@ -64,8 +95,13 @@ export function KnowledgeSourceList({
             key={source.id}
             source={source}
             now={now}
+            clock={clock}
             retrying={retryingIds.has(source.id)}
+            canSchedule={canSchedule}
+            savingSchedule={savingScheduleIds.has(source.id)}
+            onScheduleChange={onScheduleChange}
             onRetry={onRetry}
+            onEdit={onEdit}
             onDelete={onDelete}
           />
         ))}
@@ -77,34 +113,62 @@ export function KnowledgeSourceList({
 function SourceRow({
   source,
   now,
+  clock,
   retrying,
+  canSchedule,
+  savingSchedule,
+  onScheduleChange,
   onRetry,
+  onEdit,
   onDelete,
 }: {
   source: KnowledgeSource;
   now: number;
+  /** The current time, kept moving while the page is open. */
+  clock: number;
   retrying: boolean;
+  canSchedule: boolean | undefined;
+  savingSchedule: boolean;
+  onScheduleChange: (source: KnowledgeSource, schedule: SyncSchedule) => void;
   onRetry: (source: KnowledgeSource) => void;
+  onEdit: (source: KnowledgeSource) => void;
   onDelete: (source: KnowledgeSource) => void;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const reasonText = useReasonText();
+  const { activeMember } = useActiveOrganization();
   const [showReason, setShowReason] = useState(false);
   const kind = sourceKind(source.type);
   const Icon = KIND_ICONS[kind];
   const status = retrying ? "processing" : sourceStatus(source.status);
   const stalled = !retrying && isStalled(source, now);
   const refreshFailure = retrying ? null : lastRefreshFailure(source);
+  // The API enforces these too; hiding them spares a refusal on click.
+  const role = activeMember?.role ?? MemberRole.MEMBER;
+  const can = (action: "create" | "sync" | "delete") =>
+    authClient.organization.checkRolePermission({
+      permissions: { knowledge: [action] },
+      role,
+    });
   // Only an uploaded file or a website can be read again; text and Q&A content
   // is not kept, so those are added again instead.
   // The API refuses to process a source that claims to be indexing, so a stuck
   // one is only offered when it never started.
+  // Retrying re-processes the source, which the API treats as creating it.
   const canRetry =
+    can("create") &&
     (kind === "file" || kind === "url") &&
     !retrying &&
     (status === "failed" ||
       refreshFailure !== null ||
       (stalled && source.status === "pending"));
+  // Editing a Q&A set and changing a schedule both need knowledge sync.
+  const canSync = can("sync");
+  // A Q&A set's pairs are read back from its chunks, so only a ready one.
+  // Saving is a resync, so only roles that may sync knowledge see Edit.
+  const canEdit = kind === "qa" && status === "ready" && canSync;
+  const canDelete = can("delete");
+  const refresh = nextRefresh(source.nextSyncAt, clock);
   const sizeBytes = metaNumber(source, "sizeBytes");
   const pages = metaNumber(source, "pagesCount");
   const isTechnical = kind === "file" || kind === "url";
@@ -126,6 +190,18 @@ function SourceRow({
         timeStyle: "short",
       }).format(new Date(source.createdAt)),
     }),
+    // A due or overdue run (e.g. skipped for the spend cap) is never shown
+    // with a time in the past.
+    refresh?.kind === "at"
+      ? t("agents.sources.list.nextSync", {
+          time: new Intl.DateTimeFormat(i18n.language, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }).format(refresh.time),
+        })
+      : refresh?.kind === "pending"
+        ? t("agents.sources.list.nextSyncPending")
+        : null,
   ].filter((part): part is string => part !== null);
 
   return (
@@ -152,6 +228,15 @@ function SourceRow({
             </span>
           ))}
         </p>
+        {isSchedulableSource(source) && (
+          <ScheduleField
+            source={source}
+            canSchedule={canSchedule}
+            canSync={canSync}
+            saving={savingSchedule}
+            onChange={onScheduleChange}
+          />
+        )}
         {stalled && (
           <p className="text-muted-foreground text-xs">
             {t("agents.sources.list.stalled")}
@@ -194,17 +279,110 @@ function SourceRow({
             {t("agents.sources.list.retry")}
           </Button>
         )}
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={t("agents.sources.list.delete", { name: source.name })}
-          disabled={retrying}
-          onClick={() => onDelete(source)}
-        >
-          <Icons.Trash />
-        </Button>
+        {canEdit && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t("agents.sources.list.edit", { name: source.name })}
+            onClick={() => onEdit(source)}
+          >
+            <Icons.Pencil />
+          </Button>
+        )}
+        {canDelete && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t("agents.sources.list.delete", { name: source.name })}
+            disabled={retrying}
+            onClick={() => onDelete(source)}
+          >
+            <Icons.Trash />
+          </Button>
+        )}
       </div>
     </li>
+  );
+}
+
+/** The current time, updated every minute. */
+function useClock(): number {
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), CLOCK_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return clock;
+}
+
+const CLOCK_TICK_MS = 60_000;
+
+/**
+ * How often a website is read again. Plans without scheduled re-sync see it
+ * locked on its value with an upgrade hint; the API enforces both the plan
+ * and the role.
+ */
+function ScheduleField({
+  source,
+  canSchedule,
+  canSync,
+  saving,
+  onChange,
+}: {
+  source: KnowledgeSource;
+  canSchedule: boolean | undefined;
+  canSync: boolean;
+  saving: boolean;
+  onChange: (source: KnowledgeSource, schedule: SyncSchedule) => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  const value = toSyncSchedule(source.syncSchedule);
+  const items = SYNC_SCHEDULES.map((schedule) => ({
+    value: schedule,
+    label: t(`agents.sources.schedule.${schedule}`),
+  }));
+  const labelId = `source-schedule-${source.id}-label`;
+  const hintId = `source-schedule-${source.id}-hint`;
+  const isLocked = canSchedule === false;
+
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span id={labelId} className="text-muted-foreground">
+          {t("agents.sources.schedule.label")}
+        </span>
+        <Select
+          items={items}
+          value={value}
+          disabled={canSchedule !== true || !canSync || saving}
+          onValueChange={(next) => {
+            const schedule = toSyncSchedule(next);
+            if (next && schedule !== value) onChange(source, schedule);
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-labelledby={labelId}
+            aria-describedby={isLocked ? hintId : undefined}
+          >
+            <SelectValue />
+            {saving && <Spinner aria-hidden className="size-3" />}
+          </SelectTrigger>
+          <SelectContent align="start">
+            {items.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {isLocked && (
+        <p id={hintId} className="text-muted-foreground">
+          {t("agents.sources.schedule.upgradeHint")}
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -1,0 +1,791 @@
+/**
+ * Issue #49: per-router tenancy matrix. Every route mounted under
+ * `/api/organizations/:id`, and every billing route (org-scoped by its
+ * `referenceId`), is called as five actors against workspace A: a signed-in
+ * non-member, the owner of another workspace, and A's member, admin and
+ * owner. Outsiders must always be refused (403). Roles below the route's
+ * minimum are refused (403); roles at or above it get past the guard and
+ * receive the route's own answer (200, 404/422 for unknown child ids and
+ * empty bodies, or 503 for an unconfigured third-party app). Empty bodies are not a no-op guarantee: a few allowed calls
+ * (e.g. `PATCH /abuse-controls`, `POST /inbox/notifications/read`) answer 200
+ * and may write. Everything lives in the two throwaway workspaces.
+ *
+ * A second pass covers cross-tenant ids (IDOR): A's owner and admin call A's
+ * routes with real child ids from workspace B (with B's agent, and with A's
+ * own agent plus B's nested ids). Each call must be refused or not found,
+ * and B's rows must be unchanged afterwards.
+ *
+ * A route that is added without a row here fails the coverage check, so new
+ * org-scoped routes must state their minimum role.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { auth } from "@workspace/auth/server";
+import { eq, inArray } from "@workspace/db";
+import {
+  agent,
+  agentTool,
+  allowedDomain,
+  appointmentRequest,
+  cannedResponse,
+  channelConnection,
+  conversation,
+  conversationLabel,
+  dataSource,
+  label,
+  lead,
+  message,
+  messageFeedback,
+  organization,
+  user,
+  workspaceSecret,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { generateId } from "@workspace/shared/utils";
+
+import { appRouter } from "../index";
+import { setWhatsAppSimulatorEnabledForTest } from "../modules/whatsapp/router";
+
+// Billing routes past the guard would call the payment provider: stub the
+// provider calls so allowed roles get a 200 and no paid API is reached.
+vi.mock("@workspace/billing-web/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@workspace/billing-web/server")>()),
+  checkout: async () => ({ url: "https://checkout.invalid/" }),
+  getBillingPortal: async () => ({ url: "https://portal.invalid/" }),
+  getUsage: async () => ({ usage: 0, start: new Date(), end: new Date() }),
+}));
+
+const ORIGIN = "http://localhost:3000";
+const PASSWORD = "TestPassword123!";
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const ORG_PREFIX = "/api/organizations/:id";
+const BILLING_PREFIX = "/api/billing";
+const UNKNOWN_ID = "tenancy-matrix-unknown-id";
+
+const ACTORS = [
+  "nonMember",
+  "otherOrgOwner",
+  "member",
+  "admin",
+  "owner",
+] as const;
+const MEMBER_ROLES: readonly string[] = ["member", "admin", "owner"];
+
+type Actor = (typeof ACTORS)[number];
+type MinRole = "member" | "admin" | "owner";
+type AllowedStatus = 200 | 404 | 422 | 503;
+
+interface RouteCase {
+  route: string;
+  minRole: MinRole;
+  allowed: AllowedStatus;
+}
+
+interface SignedInActor {
+  id: string;
+  cookie: string;
+}
+
+// [method + path below /api/organizations/:id, minimum role, status for allowed roles]
+const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
+  ["GET ", "member", 200],
+  ["POST /logo", "admin", 422],
+  ["DELETE /logo", "admin", 422],
+  ["GET /members", "member", 200],
+  ["GET /invitations", "member", 200],
+  ["GET /can-leave", "owner", 200],
+  ["GET /two-factor-policy", "member", 200],
+  ["PUT /two-factor-policy", "admin", 422],
+  ["GET /time-zone", "member", 200],
+  ["PUT /time-zone", "admin", 422],
+  ["GET /abuse-controls", "admin", 200],
+  ["PATCH /abuse-controls", "owner", 200],
+  ["GET /audit", "admin", 200],
+  ["GET /audit/verify", "admin", 200],
+  ["GET /inbox/conversations", "member", 200],
+  ["GET /inbox/counts", "member", 200],
+  ["GET /inbox/conversations/:conversationId/export", "member", 404],
+  ["GET /inbox/conversations/:conversationId", "member", 404],
+  ["GET /inbox/conversations/:conversationId/messages", "member", 404],
+  ["POST /inbox/conversations/:conversationId/messages", "member", 422],
+  [
+    "POST /inbox/conversations/:conversationId/messages/:messageId/retry",
+    "member",
+    404,
+  ],
+  [
+    "POST /inbox/conversations/:conversationId/template-messages",
+    "member",
+    422,
+  ],
+  ["POST /inbox/conversations/:conversationId/notes", "member", 422],
+  ["POST /inbox/conversations/:conversationId/read", "member", 422],
+  ["POST /inbox/conversations/:conversationId/takeover", "member", 404],
+  ["POST /inbox/conversations/:conversationId/resume-ai", "member", 404],
+  ["POST /inbox/conversations/:conversationId/resolve", "member", 404],
+  ["POST /inbox/conversations/:conversationId/reopen", "member", 404],
+  ["POST /inbox/conversations/:conversationId/assign", "member", 422],
+  ["PATCH /inbox/conversations/:conversationId", "member", 422],
+  ["POST /inbox/conversations/:conversationId/labels", "member", 422],
+  [
+    "DELETE /inbox/conversations/:conversationId/labels/:labelId",
+    "member",
+    404,
+  ],
+  ["GET /inbox/labels", "member", 200],
+  ["POST /inbox/labels", "admin", 422],
+  ["PATCH /inbox/labels/:labelId", "admin", 422],
+  ["DELETE /inbox/labels/:labelId", "admin", 404],
+  ["GET /inbox/canned-responses", "member", 200],
+  ["POST /inbox/canned-responses", "admin", 422],
+  ["PATCH /inbox/canned-responses/:cannedResponseId", "admin", 422],
+  ["DELETE /inbox/canned-responses/:cannedResponseId", "admin", 404],
+  ["GET /inbox/notifications", "member", 200],
+  ["POST /inbox/notifications/read", "member", 200],
+  ["POST /inbox/notifications/:notificationId/read", "member", 404],
+  ["GET /overview", "member", 200],
+  ["GET /overview/export", "member", 200],
+  ["GET /overview/agents", "member", 200],
+  // 503: the Salla app is not configured in tests (no real provider call).
+  ["POST /integrations/salla/install", "owner", 503],
+  ["POST /integrations/salla/orders/lookup", "owner", 422],
+  ["DELETE /integrations/salla", "owner", 200],
+  ["POST /integrations/shopify/install", "owner", 422],
+  ["POST /integrations/shopify/orders/lookup", "owner", 422],
+  ["DELETE /integrations/shopify", "owner", 404],
+  ["GET /channels/email/inboxes", "admin", 200],
+  ["POST /channels/email/inboxes", "admin", 422],
+  ["PATCH /channels/email/inboxes/:inboxId", "admin", 422],
+  ["POST /channels/email/drafts/:messageId/approve", "member", 404],
+  ["GET /webhooks", "admin", 200],
+  ["POST /webhooks", "owner", 422],
+  ["PATCH /webhooks/:endpointId", "owner", 422],
+  ["DELETE /webhooks/:endpointId", "owner", 404],
+  ["POST /webhooks/:endpointId/test", "owner", 404],
+  ["GET /webhooks/:endpointId/deliveries", "admin", 404],
+  ["GET /api-keys", "admin", 200],
+  ["POST /api-keys", "owner", 422],
+  ["DELETE /api-keys/:keyId", "owner", 404],
+  ["GET /leads", "member", 200],
+  ["GET /leads/:leadId", "member", 404],
+  ["PATCH /leads/:leadId", "member", 422],
+  ["GET /appointments", "member", 200],
+  ["GET /appointments/:appointmentId", "member", 404],
+  ["POST /appointments/:appointmentId/:action", "member", 404],
+  ["GET /secrets", "owner", 200],
+  ["POST /secrets", "owner", 422],
+  ["PUT /secrets/:secretId", "owner", 422],
+  ["PATCH /secrets/:secretId", "owner", 422],
+  ["DELETE /secrets/:secretId", "owner", 404],
+  ["GET /whatsapp/connections", "admin", 200],
+  ["POST /whatsapp/connections", "admin", 422],
+  ["PATCH /whatsapp/connections/:connectionId", "admin", 422],
+  ["GET /whatsapp/connections/:connectionId/templates", "member", 404],
+  ["POST /whatsapp/connections/:connectionId/templates", "admin", 422],
+  [
+    "PATCH /whatsapp/connections/:connectionId/templates/:templateId",
+    "admin",
+    422,
+  ],
+  [
+    "DELETE /whatsapp/connections/:connectionId/templates/:templateId",
+    "admin",
+    404,
+  ],
+  ["GET /whatsapp/stuck-sends", "admin", 200],
+  ["POST /whatsapp/simulate", "admin", 422],
+  ["GET /agents", "member", 200],
+  ["GET /agents/models", "member", 200],
+  ["POST /agents", "admin", 422],
+  ["POST /agents/onboarding", "admin", 422],
+  ["GET /agents/:agentId", "member", 404],
+  ["PATCH /agents/:agentId", "admin", 404],
+  ["POST /agents/:agentId/releases", "owner", 404],
+  ["DELETE /agents/:agentId", "owner", 404],
+  ["GET /agents/:agentId/domains", "member", 404],
+  ["GET /agents/:agentId/widget-activity", "member", 404],
+  ["POST /agents/:agentId/domains", "admin", 422],
+  ["DELETE /agents/:agentId/domains/:domainId", "admin", 404],
+  ["GET /agents/:agentId/inquiries", "member", 404],
+  ["POST /agents/:agentId/inquiries/:inquiryId/resolve-qa", "admin", 422],
+  ["POST /agents/:agentId/inquiries/:inquiryId/dismiss", "admin", 404],
+  ["GET /agents/:agentId/analytics", "member", 404],
+  ["GET /agents/:agentId/sources", "member", 404],
+  ["GET /agents/:agentId/sources/:sourceId", "member", 404],
+  ["GET /agents/:agentId/sources/:sourceId/qa", "member", 404],
+  ["GET /agents/:agentId/sources/jobs/:jobId", "member", 404],
+  ["POST /agents/:agentId/sources/upload-url", "admin", 422],
+  ["POST /agents/:agentId/sources/inline", "admin", 422],
+  ["POST /agents/:agentId/sources/crawl", "admin", 422],
+  ["POST /agents/:agentId/sources/migrate-embeddings", "admin", 422],
+  ["POST /agents/:agentId/sources/:sourceId/enqueue", "admin", 404],
+  ["PATCH /agents/:agentId/sources/:sourceId/schedule", "admin", 422],
+  ["POST /agents/:agentId/sources/:sourceId/resync", "admin", 404],
+  ["POST /agents/:agentId/sources/:sourceId/process", "admin", 404],
+  ["DELETE /agents/:agentId/sources/:sourceId", "admin", 404],
+  ["GET /agents/:agentId/chat/conversations", "member", 404],
+  ["GET /agents/:agentId/chat/conversations/:conversationId", "member", 404],
+  [
+    "POST /agents/:agentId/chat/conversations/:conversationId/escalate",
+    "member",
+    404,
+  ],
+  ["POST /agents/:agentId/chat/stream", "member", 422],
+  [
+    "GET /agents/:agentId/chat/conversations/:conversationId/attachments",
+    "member",
+    404,
+  ],
+  [
+    "POST /agents/:agentId/chat/conversations/:conversationId/attachments",
+    "member",
+    404,
+  ],
+  ["GET /agents/:agentId/chat/leads", "member", 404],
+  ["GET /agents/:agentId/chat/feedback", "member", 404],
+  [
+    "POST /agents/:agentId/chat/conversations/:conversationId/messages/:messageId/feedback",
+    "member",
+    422,
+  ],
+  ["GET /agents/:agentId/tools", "member", 404],
+  ["POST /agents/:agentId/tools", "owner", 422],
+  ["POST /agents/:agentId/tools/mcp/register", "owner", 422],
+  ["GET /agents/:agentId/tools/invocations", "member", 404],
+  [
+    "POST /agents/:agentId/tools/invocations/:invocationId/approve",
+    "owner",
+    404,
+  ],
+  [
+    "POST /agents/:agentId/tools/invocations/:invocationId/reject",
+    "owner",
+    404,
+  ],
+  ["PATCH /agents/:agentId/tools/:toolId", "owner", 404],
+  ["DELETE /agents/:agentId/tools/:toolId", "owner", 404],
+  ["POST /agents/:agentId/tools/:toolId/invoke", "member", 404],
+];
+
+// Billing is org-scoped by `referenceId` (query or body), not the path:
+// enforceAccessToReference checks the caller's billing permission on it.
+// Members have billing `read`, admins `create`, owners `update`/`delete`.
+// The provider webhook is not org-scoped (signature-checked) and is skipped.
+const BILLING_ROUTES: Array<[string, MinRole, AllowedStatus]> = [
+  ["GET /summary", "member", 200],
+  ["GET /entitlements", "member", 200],
+  ["GET /usage/:meterId", "member", 200],
+  ["GET /invoices", "admin", 200],
+  ["GET /invoices/:invoiceId", "admin", 404],
+  ["POST /checkout", "admin", 200],
+  ["GET /portal", "owner", 200],
+];
+
+const BILLING_CASES: RouteCase[] = BILLING_ROUTES.map(
+  ([route, minRole, allowed]) => ({ route, minRole, allowed }),
+);
+
+const ROUTE_CASES: RouteCase[] = ROUTES.map(([route, minRole, allowed]) => ({
+  route,
+  minRole,
+  allowed,
+}));
+
+const userIds: string[] = [];
+const orgIds: string[] = [];
+const actors = new Map<Actor, SignedInActor>();
+let workspaceId = "";
+// Real child rows owned by workspace B, keyed by route param name.
+const foreignIds: Record<string, string> = {};
+let ownAgentId = "";
+
+// Valid bodies for the cross-tenant pass, so a mutating route reaches its
+// child lookup instead of stopping at body validation (422).
+const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
+  "POST /inbox/conversations/:conversationId/messages": () => ({
+    content: "cross-tenant reply",
+  }),
+  "POST /inbox/conversations/:conversationId/notes": () => ({
+    content: "cross-tenant note",
+  }),
+  "POST /inbox/conversations/:conversationId/read": (ids) => ({
+    throughMessageId: ids.messageId,
+  }),
+  "POST /inbox/conversations/:conversationId/assign": () => ({ userId: null }),
+  "PATCH /inbox/conversations/:conversationId": () => ({ pinned: true }),
+  "POST /inbox/conversations/:conversationId/labels": (ids) => ({
+    labelId: ids.labelId,
+  }),
+  "PATCH /inbox/labels/:labelId": () => ({ name: "Hijacked" }),
+  "PATCH /inbox/canned-responses/:cannedResponseId": () => ({
+    title: "Hijacked",
+  }),
+  "PATCH /leads/:leadId": () => ({ name: "Hijacked" }),
+  "PUT /secrets/:secretId": () => ({ value: "hijacked-secret-value" }),
+  "PATCH /secrets/:secretId": () => ({
+    allowedHosts: ["hijack.example.com"],
+  }),
+  "PATCH /whatsapp/connections/:connectionId": () => ({
+    displayPhoneNumber: "+966500000000",
+  }),
+  "POST /agents/:agentId/domains": () => ({ domain: "hijack.example.com" }),
+  "POST /agents/:agentId/sources/inline": () => ({
+    name: "hijack.txt",
+    content: "cross-tenant source",
+  }),
+  "PATCH /agents/:agentId/sources/:sourceId/schedule": () => ({
+    syncSchedule: null,
+  }),
+  "POST /agents/:agentId/chat/conversations/:conversationId/messages/:messageId/feedback":
+    () => ({ rating: "down" }),
+};
+
+// Every route with a child id (anything besides :id and :action).
+const CHILD_ROUTES = ROUTE_CASES.map((entry) => entry.route).filter((route) =>
+  /:(?!id\b|action\b)[A-Za-z]+/.test(route),
+);
+
+describe("tenancy matrix: every org-scoped route x every actor", () => {
+  beforeAll(async () => {
+    for (const label of ACTORS) {
+      actors.set(label, await signIn(label));
+    }
+
+    workspaceId = await createWorkspace("a", requireActor("owner").id);
+    const otherWorkspaceId = await createWorkspace(
+      "b",
+      requireActor("otherOrgOwner").id,
+    );
+    Object.assign(foreignIds, await seedChildren(otherWorkspaceId));
+    ownAgentId = await insertAgent(workspaceId);
+
+    await auth.api.addMember({
+      body: {
+        userId: requireActor("admin").id,
+        organizationId: workspaceId,
+        role: "admin",
+      },
+    });
+    await auth.api.addMember({
+      body: {
+        userId: requireActor("member").id,
+        organizationId: workspaceId,
+        role: "member",
+      },
+    });
+
+    // The simulator route only exists when the simulator is on.
+    setWhatsAppSimulatorEnabledForTest(true);
+  }, 60_000);
+
+  afterAll(async () => {
+    setWhatsAppSimulatorEnabledForTest(null);
+    if (orgIds.length > 0) {
+      await db.delete(organization).where(inArray(organization.id, orgIds));
+    }
+    if (userIds.length > 0) {
+      await db.delete(user).where(inArray(user.id, userIds));
+    }
+  }, 30_000);
+
+  it("has a row for every route mounted under /api/organizations/:id", () => {
+    const mounted = new Set(
+      appRouter.routes
+        .filter(
+          (route) =>
+            route.method !== "ALL" && route.path.startsWith(ORG_PREFIX),
+        )
+        .map(
+          (route) => `${route.method} ${route.path.slice(ORG_PREFIX.length)}`,
+        ),
+    );
+    const listed = new Set(ROUTE_CASES.map((entry) => entry.route));
+
+    expect([...mounted].filter((route) => !listed.has(route))).toEqual([]);
+    expect([...listed].filter((route) => !mounted.has(route))).toEqual([]);
+  });
+
+  it("has a row for every org-scoped billing route", () => {
+    const mounted = new Set(
+      appRouter.routes
+        .filter(
+          (route) =>
+            route.method !== "ALL" &&
+            route.path.startsWith(`${BILLING_PREFIX}/`) &&
+            !route.path.startsWith(`${BILLING_PREFIX}/webhook/`) &&
+            // Local/e2e sandbox pay page: not org-scoped, 404 outside it.
+            !route.path.startsWith(`${BILLING_PREFIX}/sandbox/`),
+        )
+        .map(
+          (route) =>
+            `${route.method} ${route.path.slice(BILLING_PREFIX.length)}`,
+        ),
+    );
+    const listed = new Set(BILLING_CASES.map((entry) => entry.route));
+
+    expect([...mounted].filter((route) => !listed.has(route))).toEqual([]);
+    expect([...listed].filter((route) => !mounted.has(route))).toEqual([]);
+  });
+
+  it.each(BILLING_CASES)(
+    "billing $route with referenceId=A (min $minRole)",
+    async ({ route, minRole, allowed }) => {
+      const statuses: Partial<Record<Actor, number>> = {};
+      const expected: Partial<Record<Actor, number>> = {};
+
+      for (const actor of ACTORS) {
+        statuses[actor] = await callBillingAs(actor, route);
+        expected[actor] = isAllowed(actor, minRole) ? allowed : 403;
+      }
+
+      expect(statuses).toEqual(expected);
+    },
+    30_000,
+  );
+
+  it.each(ROUTE_CASES)(
+    "$route (min $minRole)",
+    async ({ route, minRole, allowed }) => {
+      const statuses: Partial<Record<Actor, number>> = {};
+      const expected: Partial<Record<Actor, number>> = {};
+
+      for (const actor of ACTORS) {
+        statuses[actor] = await callAs(actor, route);
+        expected[actor] = isAllowed(actor, minRole) ? allowed : 403;
+      }
+
+      expect(statuses).toEqual(expected);
+    },
+    30_000,
+  );
+
+  // Cross-tenant IDOR: A's owner and admin pass the role guard on A's URL but
+  // name B's real child rows. Each call must be refused or not found, and B's
+  // rows must be untouched. Run once with every id from B, and once with A's
+  // own agent but B's other ids (catches a lookup scoped by agent only).
+  it.each(CHILD_ROUTES)(
+    "%s refuses workspace B's child ids",
+    async (route) => {
+      const before = await snapshotChildren();
+      const hasNestedChild = /:agentId\/.*:(?!action\b)[A-Za-z]+/.test(route);
+      const variants = hasNestedChild
+        ? [foreignIds, { ...foreignIds, agentId: ownAgentId }]
+        : [foreignIds];
+      for (const actor of ["owner", "admin"] as const) {
+        for (const params of variants) {
+          const status = await callAs(
+            actor,
+            route,
+            params,
+            IDOR_BODIES[route]?.(params),
+          );
+          const agentFrom = params.agentId === ownAgentId ? "A" : "B";
+          expect({ actor, agentFrom, status }).toEqual({
+            actor,
+            agentFrom,
+            status: expect.toBeOneOf([403, 404, 422]),
+          });
+        }
+      }
+      expect(await snapshotChildren()).toEqual(before);
+    },
+    30_000,
+  );
+});
+
+function isAllowed(actor: Actor, minRole: MinRole): boolean {
+  const rank = MEMBER_ROLES.indexOf(actor);
+  return rank !== -1 && rank >= MEMBER_ROLES.indexOf(minRole);
+}
+
+function requireActor(label: Actor): SignedInActor {
+  const actor = actors.get(label);
+  if (!actor) {
+    throw new Error(`Actor ${label} is not signed in`);
+  }
+  return actor;
+}
+
+async function callAs(
+  actor: Actor,
+  route: string,
+  params: Record<string, string> = {},
+  body: object = {},
+): Promise<number> {
+  const [method = "GET", path = ""] = route.split(" ");
+  const url = `${ORIGIN}${ORG_PREFIX}${path}`
+    .replace(":id", workspaceId)
+    .replace(":action", "confirm")
+    .replace(/:([A-Za-z]+)/g, (_, name: string) => params[name] ?? UNKNOWN_ID);
+  const hasBody = method !== "GET";
+  const res = await appRouter.request(url, {
+    method,
+    headers: {
+      cookie: requireActor(actor).cookie,
+      origin: ORIGIN,
+      ...(hasBody ? { "content-type": "application/json" } : {}),
+    },
+    ...(hasBody ? { body: JSON.stringify(body) } : {}),
+  });
+  return res.status;
+}
+
+async function callBillingAs(actor: Actor, route: string): Promise<number> {
+  const [method = "GET", path = ""] = route.split(" ");
+  const url = new URL(
+    `${BILLING_PREFIX}${path.replace(/:[A-Za-z]+/g, UNKNOWN_ID)}`,
+    ORIGIN,
+  );
+  const headers: Record<string, string> = {
+    cookie: requireActor(actor).cookie,
+    origin: ORIGIN,
+  };
+  if (method === "GET") {
+    url.searchParams.set("referenceId", workspaceId);
+    url.searchParams.set("redirectUrl", `${ORIGIN}/dashboard`);
+    const res = await appRouter.request(url.toString(), { method, headers });
+    return res.status;
+  }
+  const res = await appRouter.request(url.toString(), {
+    method,
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({
+      referenceId: workspaceId,
+      variant: { id: "tenancy-matrix-variant" },
+      redirect: {
+        success: `${ORIGIN}/dashboard`,
+        cancel: `${ORIGIN}/dashboard`,
+      },
+    }),
+  });
+  return res.status;
+}
+
+async function signIn(label: string): Promise<SignedInActor> {
+  const email = `tenancy-matrix-${label.toLowerCase()}-${RUN_ID}@example.com`;
+  const signUp = await auth.api.signUpEmail({
+    body: { email, password: PASSWORD, name: label },
+  });
+  userIds.push(signUp.user.id);
+  await db
+    .update(user)
+    .set({ emailVerified: true })
+    .where(eq(user.id, signUp.user.id));
+
+  const res = await appRouter.request(`${ORIGIN}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ORIGIN },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  });
+  if (!res.ok) {
+    throw new Error(`Sign-in failed for ${label}: ${res.status}`);
+  }
+  const cookie = res.headers
+    .getSetCookie()
+    .map((entry) => entry.split(";")[0])
+    .filter((entry) => !entry?.includes("session_data"))
+    .join("; ");
+  return { id: signUp.user.id, cookie };
+}
+
+async function createWorkspace(label: string, userId: string): Promise<string> {
+  const created = await auth.api.createOrganization({
+    body: {
+      name: `Tenancy matrix ${label} ${RUN_ID}`,
+      slug: `tenancy-matrix-${label}-${RUN_ID}`,
+      userId,
+    },
+  });
+  if (!created) {
+    throw new Error(`Failed to create workspace ${label}`);
+  }
+  orgIds.push(created.id);
+  return created.id;
+}
+
+async function insertAgent(workspace: string): Promise<string> {
+  const id = generateId();
+  await db.insert(agent).values({
+    id,
+    workspaceId: workspace,
+    name: "Tenancy matrix agent",
+    slug: `tenancy-matrix-${id}`,
+    status: "active",
+  });
+  return id;
+}
+
+/** One real row of each child kind the org routes address, in `workspace`. */
+async function seedChildren(
+  workspace: string,
+): Promise<Record<string, string>> {
+  const agentId = await insertAgent(workspace);
+  const ids = {
+    agentId,
+    conversationId: generateId(),
+    messageId: generateId(),
+    labelId: generateId(),
+    cannedResponseId: generateId(),
+    secretId: generateId(),
+    connectionId: generateId(),
+    toolId: generateId(),
+    sourceId: generateId(),
+    leadId: generateId(),
+    appointmentId: generateId(),
+    domainId: generateId(),
+  };
+  await db.insert(conversation).values({
+    id: ids.conversationId,
+    workspaceId: workspace,
+    agentId,
+    visitorId: `tenancy-matrix-${RUN_ID}`,
+    channel: "widget",
+  });
+  await db.insert(message).values({
+    id: ids.messageId,
+    conversationId: ids.conversationId,
+    senderType: "visitor",
+    content: "Workspace B's message",
+  });
+  await db.insert(label).values({
+    id: ids.labelId,
+    workspaceId: workspace,
+    name: "B label",
+  });
+  await db.insert(cannedResponse).values({
+    id: ids.cannedResponseId,
+    workspaceId: workspace,
+    title: "B canned",
+    body: "B body",
+  });
+  await db.insert(workspaceSecret).values({
+    id: ids.secretId,
+    workspaceId: workspace,
+    name: "B_SECRET",
+    encryptedValue: "not-a-real-ciphertext",
+  });
+  await db.insert(channelConnection).values({
+    id: ids.connectionId,
+    workspaceId: workspace,
+    agentId,
+    phoneNumberId: `tenancy-matrix-${RUN_ID}`,
+    sandbox: true,
+  });
+  await db.insert(agentTool).values({
+    id: ids.toolId,
+    workspaceId: workspace,
+    agentId,
+    name: "b_tool",
+    displayName: "B tool",
+    description: "Workspace B's tool",
+    kind: "http_action",
+    riskLevel: "read",
+    requiresApproval: false,
+    enabled: true,
+    inputSchema: { properties: {} },
+    // Unroutable host: if a cross-tenant invoke ever got through, it fails.
+    config: {
+      kind: "http_action",
+      method: "GET",
+      urlTemplate: "https://tenancy-matrix.invalid/",
+      allowedHosts: ["tenancy-matrix.invalid"],
+    },
+  });
+  await db.insert(dataSource).values({
+    id: ids.sourceId,
+    workspaceId: workspace,
+    agentId,
+    // A Q&A source, so `GET .../sources/:sourceId/qa` reaches its tenancy
+    // check instead of 404ing on the source type.
+    type: "qa",
+    name: "b-source.txt",
+    contentHash: `tenancy-matrix-${RUN_ID}`,
+  });
+  await db.insert(lead).values({
+    id: ids.leadId,
+    workspaceId: workspace,
+    agentId,
+    conversationId: ids.conversationId,
+    visitorId: `tenancy-matrix-${RUN_ID}`,
+    name: "B lead",
+  });
+  await db.insert(appointmentRequest).values({
+    id: ids.appointmentId,
+    workspaceId: workspace,
+    agentId,
+    conversationId: ids.conversationId,
+    service: "B service",
+  });
+  await db.insert(allowedDomain).values({
+    id: ids.domainId,
+    agentId,
+    domain: "b.example.com",
+  });
+  return ids;
+}
+
+/**
+ * Workspace B's child rows (and the rows hanging off them), so a test can
+ * assert a cross-tenant call neither changed nor added any.
+ */
+async function snapshotChildren(): Promise<unknown[]> {
+  const ids = foreignIds;
+  return Promise.all([
+    db
+      .select()
+      .from(agent)
+      .where(eq(agent.id, ids.agentId ?? "")),
+    db
+      .select()
+      .from(conversation)
+      .where(eq(conversation.id, ids.conversationId ?? "")),
+    db
+      .select()
+      .from(message)
+      .where(eq(message.conversationId, ids.conversationId ?? "")),
+    db
+      .select()
+      .from(conversationLabel)
+      .where(eq(conversationLabel.conversationId, ids.conversationId ?? "")),
+    db
+      .select()
+      .from(messageFeedback)
+      .where(eq(messageFeedback.conversationId, ids.conversationId ?? "")),
+    db
+      .select()
+      .from(label)
+      .where(eq(label.id, ids.labelId ?? "")),
+    db
+      .select()
+      .from(cannedResponse)
+      .where(eq(cannedResponse.id, ids.cannedResponseId ?? "")),
+    db
+      .select()
+      .from(workspaceSecret)
+      .where(eq(workspaceSecret.id, ids.secretId ?? "")),
+    db
+      .select()
+      .from(channelConnection)
+      .where(eq(channelConnection.id, ids.connectionId ?? "")),
+    db
+      .select()
+      .from(agentTool)
+      .where(eq(agentTool.agentId, ids.agentId ?? "")),
+    db
+      .select()
+      .from(dataSource)
+      .where(eq(dataSource.agentId, ids.agentId ?? "")),
+    db
+      .select()
+      .from(lead)
+      .where(eq(lead.id, ids.leadId ?? "")),
+    db
+      .select()
+      .from(appointmentRequest)
+      .where(eq(appointmentRequest.id, ids.appointmentId ?? "")),
+    db
+      .select()
+      .from(allowedDomain)
+      .where(eq(allowedDomain.agentId, ids.agentId ?? "")),
+  ]);
+}
