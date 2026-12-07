@@ -106,11 +106,20 @@ function SourceRow({
   const status = retrying ? "processing" : sourceStatus(source.status);
   const stalled = !retrying && isStalled(source, now);
   const refreshFailure = retrying ? null : lastRefreshFailure(source);
+  // The API enforces these too; hiding them spares a refusal on click.
+  const role = activeMember?.role ?? MemberRole.MEMBER;
+  const can = (action: "create" | "sync" | "delete") =>
+    authClient.organization.checkRolePermission({
+      permissions: { knowledge: [action] },
+      role,
+    });
   // Only an uploaded file or a website can be read again; text and Q&A content
   // is not kept, so those are added again instead.
   // The API refuses to process a source that claims to be indexing, so a stuck
   // one is only offered when it never started.
+  // Retrying re-processes the source, which the API treats as creating it.
   const canRetry =
+    can("create") &&
     (kind === "file" || kind === "url") &&
     !retrying &&
     (status === "failed" ||
@@ -118,13 +127,8 @@ function SourceRow({
       (stalled && source.status === "pending"));
   // A Q&A set's pairs are read back from its chunks, so only a ready one.
   // Saving is a resync, so only roles that may sync knowledge see Edit.
-  const canEdit =
-    kind === "qa" &&
-    status === "ready" &&
-    authClient.organization.checkRolePermission({
-      permissions: { knowledge: ["sync"] },
-      role: activeMember?.role ?? MemberRole.MEMBER,
-    });
+  const canEdit = kind === "qa" && status === "ready" && can("sync");
+  const canDelete = can("delete");
   const sizeBytes = metaNumber(source, "sizeBytes");
   const pages = metaNumber(source, "pagesCount");
   const isTechnical = kind === "file" || kind === "url";
@@ -232,15 +236,17 @@ function SourceRow({
             <Icons.Pencil />
           </Button>
         )}
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={t("agents.sources.list.delete", { name: source.name })}
-          disabled={retrying}
-          onClick={() => onDelete(source)}
-        >
-          <Icons.Trash />
-        </Button>
+        {canDelete && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t("agents.sources.list.delete", { name: source.name })}
+            disabled={retrying}
+            onClick={() => onDelete(source)}
+          >
+            <Icons.Trash />
+          </Button>
+        )}
       </div>
     </li>
   );

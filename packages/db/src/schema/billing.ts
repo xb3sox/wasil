@@ -263,6 +263,23 @@ export const messageCredit = pgTable(
   ],
 );
 
+/**
+ * Monthly quota emails sent (#414): one row per workspace, UTC month
+ * (`YYYY-MM`) and threshold percent (80, 100). The unique key makes each
+ * email at most once per period, even when turns race.
+ */
+export const quotaNotice = pgTable(
+  "quota_notice",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text().notNull(),
+    period: text().notNull(),
+    threshold: integer().notNull(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [unique().on(t.workspaceId, t.period, t.threshold)],
+);
+
 export const customerRelations = relations(customer, ({ many }) => ({
   subscriptions: many(subscription),
   orders: many(order),

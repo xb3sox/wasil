@@ -6,7 +6,7 @@ import {
 } from "@workspace/api/schema";
 import { handle } from "@workspace/api/utils";
 import { toMemberRole } from "@workspace/auth";
-import { BillingReference } from "@workspace/billing";
+import { BillingReference, config as billingConfig } from "@workspace/billing";
 
 import { pathsConfig } from "~/config/paths";
 import { api } from "~/lib/api/server";
@@ -24,6 +24,7 @@ import { OrdersList } from "~/modules/billing/settings/orders/list/orders-list";
 import { BillingInfo } from "~/modules/billing/settings/portal/billing-info";
 import { RenewalNotice } from "~/modules/billing/settings/renewal-notice";
 import { SubscriptionsList } from "~/modules/billing/settings/subscriptions/list/subscriptions-list";
+import { TopUpPacks } from "~/modules/billing/settings/top-up-packs";
 import { UsageMeters } from "~/modules/billing/settings/usage-meters";
 import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-heading";
 
@@ -102,6 +103,14 @@ export default async function BillingPage({
     canManage && entitlements?.renewal ? (
       <RenewalNotice renewal={entitlements.renewal} />
     ) : null;
+  // Top-up packs (#412): owners and admins buy them (checkout needs `create`).
+  const topUpPacks =
+    canManage && billingConfig.topUpPacks.length ? (
+      <TopUpPacks
+        packs={billingConfig.topUpPacks}
+        referenceId={activeOrganization.id}
+      />
+    ) : null;
   const invoicesList = invoices ? (
     <InvoicesList invoices={invoices} organizationSlug={organization} />
   ) : null;
@@ -119,6 +128,7 @@ export default async function BillingPage({
         />
         <BillingEmpty />
         {usageMeters}
+        {topUpPacks}
         {invoicesList}
       </>
     );
@@ -136,6 +146,7 @@ export default async function BillingPage({
         referenceType={BillingReference.ORGANIZATION}
       />
       {usageMeters}
+      {topUpPacks}
       <OrdersList
         referenceId={activeOrganization.id}
         referenceType={BillingReference.ORGANIZATION}

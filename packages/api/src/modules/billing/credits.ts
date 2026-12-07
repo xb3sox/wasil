@@ -81,6 +81,21 @@ export const revokeTopUpCredits = async (
     );
 };
 
+/**
+ * Purchased credits not yet spent this period (#413). The plan allowance is
+ * spent first (see `checkWorkspaceChatQuota`); only usage above it draws on
+ * the credits.
+ */
+export const creditsRemaining = ({
+  used,
+  planLimit,
+  credits,
+}: {
+  used: number;
+  planLimit: number;
+  credits: number;
+}) => Math.max(0, Math.min(credits, planLimit + credits - used));
+
 /** Unexpired, unrevoked credits of one workspace at `now`. */
 export async function countActiveCredits(
   workspaceId: string,
