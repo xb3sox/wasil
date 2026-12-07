@@ -178,7 +178,8 @@ export function DatePicker({
           selected={selected}
           defaultMonth={selected}
           onSelect={(date) => {
-            onChange(date ? toIso(date) : "");
+            // Re-clicking the selected day yields `undefined`; keep the value.
+            if (date) onChange(toIso(date));
             setOpen(false);
           }}
         />
