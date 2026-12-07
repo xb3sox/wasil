@@ -412,7 +412,9 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
           (route) =>
             route.method !== "ALL" &&
             route.path.startsWith(`${BILLING_PREFIX}/`) &&
-            !route.path.startsWith(`${BILLING_PREFIX}/webhook/`),
+            !route.path.startsWith(`${BILLING_PREFIX}/webhook/`) &&
+            // Local/e2e sandbox pay page: not org-scoped, 404 outside it.
+            !route.path.startsWith(`${BILLING_PREFIX}/sandbox/`),
         )
         .map(
           (route) =>
