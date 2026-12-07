@@ -52,6 +52,7 @@ describe("KnowledgeSourceList schedule", () => {
   let root: Root;
 
   beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
     host = document.createElement("div");
     document.body.append(host);
@@ -61,6 +62,7 @@ describe("KnowledgeSourceList schedule", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     host.remove();
+    vi.useRealTimers();
   });
 
   const render = async (
@@ -110,6 +112,22 @@ describe("KnowledgeSourceList schedule", () => {
     await render(website({ nextSyncAt: "2026-12-07T09:00:00Z" }), true);
     expect(host.textContent).toContain("agents.sources.list.nextSyncPending");
     expect(host.textContent).not.toContain("agents.sources.list.nextSync:");
+  });
+
+  it("turns a passed refresh time into pending without new data", async () => {
+    await render(website({ nextSyncAt: "2026-12-07T12:01:00Z" }), true);
+    expect(host.textContent).toContain("agents.sources.list.nextSync:");
+    await act(async () => vi.advanceTimersByTime(2 * 60_000));
+    expect(host.textContent).toContain("agents.sources.list.nextSyncPending");
+    expect(host.textContent).not.toContain("agents.sources.list.nextSync:");
+  });
+
+  it("shows no upgrade hint while the plan is unknown", async () => {
+    await render(website(), undefined);
+    expect(trigger()?.disabled).toBe(true);
+    expect(host.textContent).not.toContain(
+      "agents.sources.schedule.upgradeHint",
+    );
   });
 
   it("offers no schedule for sources that are never read again", async () => {

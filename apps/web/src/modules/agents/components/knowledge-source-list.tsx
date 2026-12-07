@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { MemberRole } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
@@ -72,7 +72,10 @@ export function KnowledgeSourceList({
   /** When the list was last fetched, to tell a stuck source from a live one. */
   now: number;
   retryingIds: ReadonlySet<string>;
-  /** The plan's `allowScheduledResync`; undefined while it loads. */
+  /**
+   * The plan's `allowScheduledResync`; undefined while it loads or when it
+   * failed to load, so only a plan that lacks it shows the upgrade hint.
+   */
   canSchedule: boolean | undefined;
   savingScheduleIds: ReadonlySet<string>;
   onScheduleChange: (source: KnowledgeSource, schedule: SyncSchedule) => void;
@@ -81,6 +84,9 @@ export function KnowledgeSourceList({
   onEdit: (source: KnowledgeSource) => void;
   onDelete: (source: KnowledgeSource) => void;
 }) {
+  // The fetch time stops while the list is idle; the next refresh is compared
+  // against a clock that keeps moving, so a passed time turns into "pending".
+  const clock = useClock();
   return (
     <Card>
       <ul className="divide-y">
@@ -89,6 +95,7 @@ export function KnowledgeSourceList({
             key={source.id}
             source={source}
             now={now}
+            clock={clock}
             retrying={retryingIds.has(source.id)}
             canSchedule={canSchedule}
             savingSchedule={savingScheduleIds.has(source.id)}
@@ -106,6 +113,7 @@ export function KnowledgeSourceList({
 function SourceRow({
   source,
   now,
+  clock,
   retrying,
   canSchedule,
   savingSchedule,
@@ -116,6 +124,8 @@ function SourceRow({
 }: {
   source: KnowledgeSource;
   now: number;
+  /** The current time, kept moving while the page is open. */
+  clock: number;
   retrying: boolean;
   canSchedule: boolean | undefined;
   savingSchedule: boolean;
@@ -151,7 +161,7 @@ function SourceRow({
   // A Q&A set's pairs are read back from its chunks, so only a ready one.
   // Saving is a resync, so only roles that may sync knowledge see Edit.
   const canEdit = kind === "qa" && status === "ready" && canSync;
-  const refresh = nextRefresh(source.nextSyncAt, now);
+  const refresh = nextRefresh(source.nextSyncAt, clock);
   const sizeBytes = metaNumber(source, "sizeBytes");
   const pages = metaNumber(source, "pagesCount");
   const isTechnical = kind === "file" || kind === "url";
@@ -285,6 +295,18 @@ function SourceRow({
     </li>
   );
 }
+
+/** The current time, updated every minute. */
+function useClock(): number {
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), CLOCK_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return clock;
+}
+
+const CLOCK_TICK_MS = 60_000;
 
 /**
  * How often a website is read again. Plans without scheduled re-sync see it

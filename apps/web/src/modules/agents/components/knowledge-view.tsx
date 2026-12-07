@@ -146,8 +146,9 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
     },
   });
 
-  // Plan check for scheduled re-sync; the API enforces it too. Until it loads
-  // the schedule control stays disabled.
+  // Plan check for scheduled re-sync; the API enforces it too. Until it loads,
+  // or when it fails, the schedule control stays disabled with no upgrade
+  // hint: a failed request says nothing about the plan.
   const entitlementsKey = ["billing-entitlements", orgId, "schedule"] as const;
   const entitlements = useQuery({
     queryKey: entitlementsKey,
@@ -161,9 +162,9 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
       return scheduleEntitlementSchema.parse(await res.json());
     },
   });
-  const canSchedule = entitlements.isError
-    ? false
-    : entitlements.data?.limits.allowScheduledResync;
+  const canSchedule = entitlements.isSuccess
+    ? entitlements.data.limits.allowScheduledResync === true
+    : undefined;
 
   const [savingSchedule, setSavingSchedule] = useState<ReadonlySet<string>>(
     new Set(),
