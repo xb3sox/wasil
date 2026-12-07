@@ -1386,7 +1386,13 @@ export async function executeGroundedChatTurn(input: {
       )
       .limit(1);
 
-    if (mapping) {
+    // The forward state lives on the visitor message (#400): claimed here,
+    // released if the send fails, so a retry forwards it at most once.
+    const claimedMessage = mapping
+      ? await claimChatwootForward(ingest.messageId)
+      : false;
+
+    if (mapping && claimedMessage) {
       const adapter = input.chatwootAdapter ?? createDefaultChatwootAdapter();
       const downloadFn =
         input.downloadAttachmentBuffer ?? downloadAttachmentFromStorage;
@@ -1437,6 +1443,7 @@ export async function executeGroundedChatTurn(input: {
           escalationAttachments.length > 0 ? escalationAttachments : undefined,
         );
       } catch (error) {
+        await releaseChatwootForward(ingest.messageId);
         if (claimedForForward.length > 0) {
           await db
             .update(messageAttachment)
@@ -2045,6 +2052,34 @@ async function captureHandoffLead(
 }
 
 /**
+ * Marks a visitor message as forwarded to Chatwoot (`chatwootForwardedAt` in
+ * its metadata). False when it already was: a retry must not post it again.
+ */
+async function claimChatwootForward(messageId: string): Promise<boolean> {
+  const claimed = await db
+    .update(message)
+    .set({
+      metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || jsonb_build_object('chatwootForwardedAt', ${new Date().toISOString()}::text)`,
+    })
+    .where(
+      and(
+        eq(message.id, messageId),
+        sql`(${message.metadata}->>'chatwootForwardedAt') is null`,
+      ),
+    )
+    .returning({ id: message.id });
+  return claimed.length > 0;
+}
+
+/** Undoes `claimChatwootForward` after a failed send, so a retry resends. */
+async function releaseChatwootForward(messageId: string): Promise<void> {
+  await db
+    .update(message)
+    .set({ metadata: sql`${message.metadata} - 'chatwootForwardedAt'` })
+    .where(eq(message.id, messageId));
+}
+
+/**
  * Retry of a public turn whose visitor message is already stored (the stream
  * broke before an answer): answers that message by id, never storing it
  * again. A reply already stored for it (`metadata.replyTo`) is returned as is.
@@ -2137,6 +2172,20 @@ export async function executeVisitorMessageRetry(
     conversationId: conv.id,
     visitorMessageId: stored.id,
   });
+  // Escalated to Chatwoot: forward the message if its forward never
+  // finished (#400); one already forwarded is not posted again.
+  if (retryTurn.status === "escalated") {
+    return executeGroundedChatTurn({
+      ...turn,
+      conversationId: conv.id,
+      recordedVisitorMessage: {
+        messageId: stored.id,
+        status: retryTurn.status,
+        aiAnswers: false,
+      },
+      messages: [{ role: "user", content: stored.content }],
+    });
+  }
   if (!retryTurn.aiAnswers) {
     return createHumanHandledResponse({
       conversationId: conv.id,
