@@ -111,6 +111,46 @@ export function lastRefreshFailure(source: {
     : null;
 }
 
+/** The re-sync choices the API accepts (`PATCH /sources/:id/schedule`). */
+export const SYNC_SCHEDULES = ["manual", "hourly", "daily", "weekly"] as const;
+export type SyncSchedule = (typeof SYNC_SCHEDULES)[number];
+
+/** A stored schedule; none (or an unknown value) means manual. */
+export function toSyncSchedule(value: string | null | undefined): SyncSchedule {
+  return SYNC_SCHEDULES.find((schedule) => schedule === value) ?? "manual";
+}
+
+/**
+ * Only a crawled website is read again on a schedule (the API's
+ * `isCrawlSource`): a stored file never changes, text and Q&A are not kept.
+ */
+export function isSchedulableSource(source: {
+  type: string;
+  storagePath?: string | null;
+  metadata: Record<string, unknown> | null;
+}): boolean {
+  return (
+    source.type === "url" &&
+    !source.storagePath &&
+    typeof source.metadata?.seedUrl === "string"
+  );
+}
+
+/**
+ * The next scheduled refresh as shown: a time still ahead, "pending" when it
+ * is due or overdue (e.g. a run was skipped for the spend cap or storage), or
+ * null when the source is not scheduled.
+ */
+export function nextRefresh(
+  nextSyncAt: string | null | undefined,
+  now: number,
+): { kind: "at"; time: Date } | { kind: "pending" } | null {
+  if (!nextSyncAt) return null;
+  const time = new Date(nextSyncAt);
+  if (Number.isNaN(time.getTime())) return null;
+  return time.getTime() > now ? { kind: "at", time } : { kind: "pending" };
+}
+
 /** A source still "processing" after this long is treated as stuck, not live. */
 export const STALE_PROCESSING_MS = 30 * 60_000;
 

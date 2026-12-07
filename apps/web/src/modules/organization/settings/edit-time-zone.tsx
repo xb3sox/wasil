@@ -3,7 +3,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
-import { MemberRole } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
 import { DEFAULT_TIME_ZONE } from "@workspace/shared/constants";
 import { Button } from "@workspace/ui-web/button";
@@ -15,10 +14,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui-web/select";
+import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
 
-import { authClient } from "~/lib/auth/client";
 import {
   SettingsCard,
   SettingsCardContent,
@@ -30,7 +29,7 @@ import {
 import { timeZoneLabel } from "~/modules/common/records/format";
 import { organization } from "~/modules/organization/lib/api";
 
-import { useActiveOrganization } from "../hooks/use-active-organization";
+import { usePermission } from "../hooks/use-permission";
 import { refreshAfterTimeZoneChange } from "./time-zone-refresh";
 
 /** Workspace time zone (issue #213): the fallback for appointment times. */
@@ -40,7 +39,7 @@ export const EditTimeZone = ({
   organizationId: string;
 }) => {
   const { t, i18n } = useTranslation(["common", "organization"]);
-  const { activeMember } = useActiveOrganization();
+  const permission = usePermission({ organization: ["update"] });
   const queryClient = useQueryClient();
   const query = organization.queries.timeZone(organizationId);
   const { data } = useQuery(query);
@@ -71,14 +70,12 @@ export const EditTimeZone = ({
 
   if (!data) return null;
 
-  const hasUpdatePermission = authClient.organization.checkRolePermission({
-    permissions: { organization: ["update"] },
-    role: activeMember?.role ?? MemberRole.MEMBER,
-  });
+  const hasUpdatePermission = permission.allowed;
+  const isDenied = !permission.isLoading && !hasUpdatePermission;
   const isPending = update.isPending;
 
   return (
-    <SettingsCard disabled={!hasUpdatePermission}>
+    <SettingsCard disabled={isDenied}>
       <SettingsCardHeader>
         <SettingsCardTitle>{t("timeZone.edit.title")}</SettingsCardTitle>
         <SettingsCardDescription>
@@ -93,7 +90,7 @@ export const EditTimeZone = ({
           <Select
             items={items}
             value={value}
-            disabled={!hasUpdatePermission || isPending}
+            disabled={isDenied || isPending}
             onValueChange={(next) => {
               if (next) setSelected(next);
             }}
@@ -115,7 +112,9 @@ export const EditTimeZone = ({
         </Field>
       </SettingsCardContent>
       <SettingsCardFooter>
-        {hasUpdatePermission ? (
+        {permission.isLoading ? (
+          <Skeleton className="h-8 w-full" />
+        ) : hasUpdatePermission ? (
           <>
             {t("timeZone.edit.info")}
             <Button
