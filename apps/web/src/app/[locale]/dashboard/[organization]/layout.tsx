@@ -8,6 +8,7 @@ import { SidebarInset, SidebarProvider } from "@workspace/ui-web/sidebar";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
+import { rateLimitRetryAfter } from "~/lib/api/rate-limit";
 import { api } from "~/lib/api/server";
 import {
   getMemberByUserId,
@@ -25,6 +26,7 @@ import { toNavRole } from "~/modules/common/layout/dashboard/nav/config";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
 import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
 import { SkipLink } from "~/modules/common/skip-link";
+import { RateLimited } from "~/modules/common/states/rate-limited";
 import { inbox } from "~/modules/inbox/lib/api";
 import { NOTIFICATION_PAGE } from "~/modules/inbox/lib/notifications";
 import { ActiveOrganizationProvider } from "~/modules/organization/hooks/active-organization-context";
@@ -130,15 +132,20 @@ async function OrganizationWorkspace({
   // Awaited on purpose: a streamed (pending) summary can resolve before the
   // client hydrates, so the account switcher would render the plan where the
   // server rendered its skeleton.
-  await queryClient.query({
-    ...billing.queries.summary.get(activeOrganization.id),
-    queryFn: () =>
-      handle(api.billing.summary.$get, {
-        schema: getBillingSummaryResponseSchema,
-      })({
-        query: { referenceId: activeOrganization.id },
-      }),
+  const summary = await api.billing.summary.$get({
+    query: { referenceId: activeOrganization.id },
   });
+  // Rate limited: render an inline retry state in place of the page, not
+  // the full error page. The summary is left to the client query.
+  const retryAfterSeconds = rateLimitRetryAfter(summary);
+  if (retryAfterSeconds === null) {
+    queryClient.setQueryData(
+      billing.queries.summary.get(activeOrganization.id).queryKey,
+      await handle(() => Promise.resolve(summary), {
+        schema: getBillingSummaryResponseSchema,
+      })(),
+    );
+  }
   // First paint of the Inbox badge and the notification bell; on failure the
   // client queries fetch them. Read the same way, in parallel.
   const [counts, notifications] = await Promise.all([
@@ -178,9 +185,13 @@ async function OrganizationWorkspace({
         />
         <DashboardInset>
           <ActiveOrganizationProvider organization={activeOrganization}>
-            <Suspense fallback={<Skeleton className="h-96 w-full" />}>
-              {children}
-            </Suspense>
+            {retryAfterSeconds === null ? (
+              <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+                {children}
+              </Suspense>
+            ) : (
+              <RateLimited retryAfterSeconds={retryAfterSeconds} />
+            )}
           </ActiveOrganizationProvider>
         </DashboardInset>
       </SidebarInset>

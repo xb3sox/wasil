@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   enqueueDueSourceResyncs,
+  insertActiveSourceJob,
   nextSyncAt,
   SYNC_INTERVAL_MS,
 } from "@workspace/api/knowledge-schedule";
@@ -15,7 +16,7 @@ import {
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
-import { runSourceScheduleLoop } from "../index";
+import { createPostgresJobQueue, runSourceScheduleLoop } from "../index";
 
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const ORG_ID = `wrk_sched_${RUN_ID}`;
@@ -61,6 +62,15 @@ async function seedSource(input: SeedInput = {}) {
         : { contentType: "text/plain", sizeBytes: 10 },
   });
   return id;
+}
+
+/** A promise the test settles by hand, to hold a transaction open. */
+function deferred() {
+  let resolve: (() => void) | undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve: () => resolve?.() };
 }
 
 async function jobsFor(sourceIds: string[]) {
@@ -231,6 +241,58 @@ describe("scheduled source re-sync", () => {
     expect(result.enqueued).toBe(0);
     expect(await jobsFor([id])).toHaveLength(1);
     await db.delete(dataSource).where(eq(dataSource.id, id));
+  });
+
+  it("keeps one active job when two enqueues race past their checks", async () => {
+    // Neither transaction checks for an active run: only the partial unique
+    // index stands between them. The first holds its insert uncommitted while
+    // the second tries, so the two overlap.
+    const id = await seedSource();
+    try {
+      const held = deferred();
+      const inserted = deferred();
+      const first = db.transaction(async (tx) => {
+        const job = await insertActiveSourceJob(tx, {
+          workspaceId: ORG_ID,
+          sourceId: id,
+          idempotencyKey: `${id}:first`,
+        });
+        inserted.resolve();
+        await held.promise;
+        return job;
+      });
+      await inserted.promise;
+      const second = db.transaction(async (tx) => {
+        await tx.execute(sql`set local lock_timeout = '5s'`);
+        return insertActiveSourceJob(tx, {
+          workspaceId: ORG_ID,
+          sourceId: id,
+          idempotencyKey: `${id}:second`,
+        });
+      });
+      held.resolve();
+      const [a, b] = await Promise.all([first, second]);
+      expect(a).not.toBeNull();
+      expect(b).toBeNull();
+      const jobs = await jobsFor([id]);
+      expect(jobs).toEqual([{ sourceId: id, status: "queued" }]);
+
+      // The queue's enqueue answers with the run already queued.
+      const queue = createPostgresJobQueue();
+      const enqueued = await Promise.all(
+        [1, 2].map((n) =>
+          queue.enqueue({
+            workspaceId: ORG_ID,
+            sourceId: id,
+            idempotencyKey: `${id}:queue${n}`,
+          }),
+        ),
+      );
+      expect(enqueued.map((r) => r.jobId)).toEqual([a?.id, a?.id]);
+      expect(await jobsFor([id])).toHaveLength(1);
+    } finally {
+      await db.delete(dataSource).where(eq(dataSource.id, id));
+    }
   });
 
   it("skips a workspace over its spend cap or plan limits", async () => {
