@@ -2,6 +2,7 @@ import {
   createUIMessageStream,
   createUIMessageStreamResponse,
   generateText,
+  isStepCount,
   streamText,
   wrapLanguageModel,
 } from "ai";
@@ -484,9 +485,12 @@ export function createDirectiveStreamTransform(
             controller.enqueue({ type: "text-delta", id: part.id, text: tail });
           }
         }
-        // Chat turns are one step (no tools): its end is the generation's.
+        // A step that ends in tool calls (issue #364) is followed by another;
+        // any other step end is the generation's.
         if (
-          (part.type === "finish-step" || part.type === "finish") &&
+          ((part.type === "finish-step" &&
+            part.finishReason !== "tool-calls") ||
+            part.type === "finish") &&
           !settled
         ) {
           settled = true;
@@ -532,6 +536,15 @@ export function createDirectiveStreamTransform(
       },
     });
   };
+}
+
+/** Drops tool call / result chunks: the visitor only reads the reply. */
+function withoutToolChunks(): TransformStream<UIMessageChunk, UIMessageChunk> {
+  return new TransformStream({
+    transform(chunk, controller) {
+      if (!chunk.type.startsWith("tool-")) controller.enqueue(chunk);
+    },
+  });
 }
 
 /** One UI message stream chunk as the SSE frame the SDK writes. */
@@ -760,6 +773,13 @@ export function createVercelModelGateway(
         temperature: parsed.temperature,
         maxOutputTokens: parsed.maxTokens,
         abortSignal,
+        // HTTP actions as tools (issue #364): tool rounds, then the answer.
+        ...(input.tools && Object.keys(input.tools).length > 0
+          ? {
+              tools: input.tools,
+              stopWhen: isStepCount(input.maxSteps ?? 1),
+            }
+          : {}),
         experimental_transform: createDirectiveStreamTransform(
           (text) => {
             rawText = text;
@@ -859,8 +879,13 @@ export function createVercelModelGateway(
       return {
         toUIMessageStreamResponse: () => {
           // Error frames carry the turn's localized text, never details.
-          const res = result.toUIMessageStreamResponse({
-            onError: () => input.errorMessage ?? TURN_ERROR_MESSAGE,
+          // Tool calls and their results (issue #364) stay server-side.
+          const res = createUIMessageStreamResponse({
+            stream: result
+              .toUIMessageStream({
+                onError: () => input.errorMessage ?? TURN_ERROR_MESSAGE,
+              })
+              .pipeThrough(withoutToolChunks()),
           });
           // useChat shows an error frame's text; the widget shows its own
           // error copy for it.
