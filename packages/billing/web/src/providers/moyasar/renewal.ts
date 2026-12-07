@@ -22,7 +22,10 @@ import { BillingProvider } from "../types";
 import { cancelInvoice, createInvoice, fetchInvoice } from "./api";
 import { MOYASAR_CURRENCY, resolvePrice } from "./checkout";
 import { canExpire, SETTLED_STATUSES, UNPAID_STATUSES } from "./lifecycle";
-import { isAttemptBusy, lockAttempt } from "./payment";
+import { isAttemptBusy, lockAttempt, settledPaymentIds } from "./payment";
+
+import type { MoyasarInvoice } from "./api";
+import type { SelectPaymentAttempt } from "@workspace/db/schema";
 
 /** Defaults; every one can be overridden per call (tests, ops tuning). */
 export const RENEWAL_DEFAULTS = {
@@ -437,10 +440,8 @@ export const renewMoyasarSubscriptions = async (
     referenceIds,
   )) {
     try {
-      if (row.invoiceId && !(await closeInvoice(row.invoiceId))) {
-        // Paid at Moyasar: the webhook / reconciliation grants the period.
-        continue;
-      }
+      // null: no invoice, or Moyasar no longer takes payments on it.
+      const paid = row.invoiceId ? await closeInvoice(row.invoiceId) : null;
       const downgraded = await db.transaction(async (tx) => {
         const attempt = await lockAttempt(tx, row.attemptId);
         // Paid (or refunded) since it was read: nothing to downgrade.
@@ -450,7 +451,16 @@ export const renewMoyasarSubscriptions = async (
         ) {
           return false;
         }
-        if (canExpire(attempt)) {
+        // The invoice took a payment, but the attempt is unpaid. Every
+        // listed payment already settled for good here (refunded or voided
+        // before the capture was seen, amount/currency/metadata off) means
+        // no capture is left to grant the period: downgrade. Otherwise a
+        // capture is not applied yet; the webhook / reconciliation grants
+        // the period, or settles it as unpaid for a later pass.
+        if (paid && !(await capturesSettled(paid, attempt, tx))) {
+          return false;
+        }
+        if (!paid && canExpire(attempt)) {
           await tx
             .update(paymentAttempt)
             .set({
@@ -553,15 +563,22 @@ const noticeOf = (
   invoiceUrl: row.invoiceUrl,
 });
 
+/** Invoice statuses Moyasar may still take a payment on. */
+const PAYABLE_INVOICE_STATUSES = new Set(["initiated", "failed"]);
+
 /**
- * Makes the invoice unpayable at Moyasar: true once it is canceled or
- * expired, false when it was paid (the downgrade must not happen). Throws
- * while it may still be payable, so the downgrade is retried next pass.
+ * Makes the invoice unpayable at Moyasar. Returns the invoice when it was
+ * paid (the caller checks whether that payment can still grant the period),
+ * null once no payment can be taken any more (canceled, expired, refunded,
+ * voided or any other closed status). Throws while it may still be payable
+ * or its identity does not match, so the downgrade is retried next pass.
  */
-const closeInvoice = async (invoiceId: string): Promise<boolean> => {
+const closeInvoice = async (
+  invoiceId: string,
+): Promise<MoyasarInvoice | null> => {
   try {
     const canceled = await cancelInvoice(invoiceId);
-    if (canceled.status === "canceled") return true;
+    if (canceled.status === "canceled") return null;
   } catch (error) {
     // Already closed or paid (Moyasar refuses the cancel): read it.
     logger.warn(
@@ -569,9 +586,30 @@ const closeInvoice = async (invoiceId: string): Promise<boolean> => {
     );
   }
   const invoice = await fetchInvoice(invoiceId);
-  if (invoice.status === "canceled" || invoice.status === "expired") {
-    return true;
+  // RULE 1: another invoice's object decides nothing.
+  if (invoice.id !== invoiceId) {
+    throw new Error(`renewal invoice ${invoiceId} answered as ${invoice.id}`);
   }
-  if (invoice.status === "paid") return false;
-  throw new Error(`renewal invoice ${invoiceId} is still ${invoice.status}`);
+  if (PAYABLE_INVOICE_STATUSES.has(invoice.status)) {
+    throw new Error(`renewal invoice ${invoiceId} is still ${invoice.status}`);
+  }
+  return invoice.status === "paid" ? invoice : null;
+};
+
+/**
+ * Every payment the paid invoice lists has a final outcome recorded on the
+ * (unpaid) attempt, so none of them is a capture still to be applied.
+ */
+const capturesSettled = async (
+  invoice: MoyasarInvoice,
+  attempt: SelectPaymentAttempt,
+  reader: Pick<typeof db, "select">,
+) => {
+  const listed = (invoice.payments ?? [])
+    .map((payment) => payment?.id)
+    .filter((id): id is string => typeof id === "string" && id.length > 0);
+  // A paid invoice without payments: never downgrade on a missing list.
+  if (!listed.length) return false;
+  const settled = await settledPaymentIds(attempt, reader);
+  return listed.every((id) => settled.has(id));
 };
