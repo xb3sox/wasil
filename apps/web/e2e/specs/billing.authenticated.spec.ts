@@ -8,7 +8,7 @@ import { deleteOrganization } from "../helpers/organization";
 import { watchPageHealth } from "../helpers/page-health";
 import { DashboardPage } from "../pages/dashboard.page";
 
-test("workspace billing settings show no template plans or prices", async ({
+test("workspace billing settings show top-up packs but no template plans", async ({
   page,
 }) => {
   const dashboard = new DashboardPage(page);
@@ -42,7 +42,22 @@ test("workspace billing settings show no template plans or prices", async ({
       "No invoices yet. An invoice appears here after each confirmed payment.",
     );
 
-    // Whole page, sidebar included: no template catalog copy anywhere.
+    // The owner sees the configured top-up packs (#425), each with a Buy
+    // button (not clicked: it opens the paid provider's hosted invoice).
+    const topUps = page.getByTestId("billing-topups");
+    await expect(
+      topUps.getByText("Buy more AI credits", { exact: true }),
+    ).toBeVisible();
+    await expect(topUps.getByTestId("billing-topup-pack")).toHaveCount(2);
+    await expect(topUps.getByText("1,000 AI credits")).toBeVisible();
+    await expect(topUps.getByText("49.00 SAR, incl. VAT")).toBeVisible();
+    await expect(
+      topUps.getByRole("button", { name: "Buy 5,000 AI credits" }),
+    ).toBeEnabled();
+
+    // Whole page but the top-up packs, sidebar included: no template catalog
+    // copy anywhere.
+    await topUps.evaluate((card) => card.remove());
     const text = await page.locator("body").innerText();
     expect(text).not.toMatch(CURRENCY_AMOUNT);
     for (const name of [
