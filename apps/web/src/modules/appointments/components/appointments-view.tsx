@@ -31,7 +31,7 @@ import {
 } from "../lib/state";
 import { useAppointmentAction } from "../lib/use-appointment-action";
 import { ActionDialog } from "./action-dialog";
-import { AppointmentCard } from "./appointment-card";
+import { AppointmentRow } from "./appointment-card";
 
 import type { AppointmentFilters } from "../lib/api";
 import type { AppointmentAction, AppointmentStatus } from "../lib/state";
@@ -307,9 +307,12 @@ function Appointments({
                   {t(`appointments.groups.${group.id}.description`)}
                 </p>
               </div>
-              <ul className="grid gap-3 2xl:grid-cols-2">
+              {/* #289: a compact work list — one row per appointment (time,
+                  customer, service, status, one primary action plus an
+                  overflow menu), never a wall of multi-button cards. */}
+              <ul className="flex flex-col gap-2">
                 {group.items.map((appointment) => (
-                  <AppointmentCard
+                  <AppointmentRow
                     key={appointment.id}
                     appointment={appointment}
                     organizationId={organizationId}

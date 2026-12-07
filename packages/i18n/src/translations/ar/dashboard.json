@@ -1405,6 +1405,7 @@
     "visitorWrote": "كتب الزائر: «{{text}}»",
     "received": "وصل {{time}}",
     "actionsLabel": "إجراءات الموعد",
+    "customer": "العميل",
     "actions": {
       "confirm": "تأكيد",
       "reschedule": "إعادة جدولة",

@@ -247,7 +247,8 @@ function LeadsTable({ rows, hrefFor, selectedId, agentName }: RowsProps) {
                 key={lead.id}
                 data-lead-id={lead.id}
                 data-state={lead.id === selectedId ? "selected" : undefined}
-                className="hover:bg-accent/60 data-[state=selected]:bg-accent cursor-pointer"
+                // Compact rows: ≤ 56px at 1440 (#289).
+                className="hover:bg-accent/60 data-[state=selected]:bg-accent cursor-pointer [&>td]:py-1.5"
                 onClick={(event) => {
                   if ((event.target as HTMLElement).closest("a,button")) return;
                   router.push(hrefFor(lead.id), { scroll: false });
@@ -338,7 +339,11 @@ function LeadsCards({ rows, hrefFor, selectedId, agentName }: RowsProps) {
                 <span className="min-w-0 flex-1 truncate font-semibold">
                   <bdi>{leadLabel(lead, t("leads.guest"))}</bdi>
                 </span>
-                <LeadStatusBadge status={lead.status} />
+                {/* #289: never clipped at 390 — the name truncates, the badge
+                    keeps its full pill shape (shrink-0). */}
+                <span className="shrink-0">
+                  <LeadStatusBadge status={lead.status} />
+                </span>
               </div>
               <ContactLines phone={lead.phone} email={lead.email} />
               {preview ? (

@@ -55,6 +55,34 @@ export function allowedActions(
   return result;
 }
 
+/** The row's inline primary action per status (the forward move): confirm a
+ * request, complete a confirmed slot. Everything else folds into the
+ * overflow menu (#289). */
+const PRIMARY_BY_STATUS: Partial<Record<AppointmentStatus, AppointmentAction>> =
+  {
+    requested: "confirm",
+    rescheduled: "confirm",
+    confirmed: "complete",
+  };
+
+export function primaryAction(
+  status: AppointmentStatus,
+): AppointmentAction | undefined {
+  const action = PRIMARY_BY_STATUS[status];
+  return action && allowedActions(status)[action] ? action : undefined;
+}
+
+/** The allowed staff actions that are not the primary, in display order. */
+export function overflowActions(
+  status: AppointmentStatus,
+): AppointmentAction[] {
+  const allowed = allowedActions(status);
+  const primary = primaryAction(status);
+  return APPOINTMENT_ACTIONS.filter(
+    (action) => allowed[action] && action !== primary,
+  );
+}
+
 /**
  * Until staff confirm, it is only a request. "Rescheduled" also stays a
  * request: nobody has told the customer yet.

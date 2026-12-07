@@ -11,6 +11,8 @@ import {
   groupAppointments,
   isAiReadTime,
   isConfirmedAppointment,
+  overflowActions,
+  primaryAction,
 } from "./state";
 
 import type { AppointmentStatus } from "./state";
@@ -184,5 +186,36 @@ describe("AI-read times (issue #201)", () => {
         confirmedAt: "2026-12-02T15:00:00Z",
       }),
     ).toBe(true);
+  });
+});
+
+describe("primaryAction / overflowActions (#289 compact rows)", () => {
+  it("offers one forward move per open status, and only when allowed", () => {
+    expect(primaryAction("requested")).toBe("confirm");
+    expect(primaryAction("rescheduled")).toBe("confirm");
+    expect(primaryAction("confirmed")).toBe("complete");
+    for (const status of ["rejected", "cancelled", "completed"] as const) {
+      expect(primaryAction(status)).toBeUndefined();
+    }
+    for (const status of APPOINTMENT_STATUSES) {
+      const primary = primaryAction(status);
+      if (primary) expect(allowedActions(status)[primary]).toBe(true);
+    }
+  });
+
+  it("folds every other allowed action into the overflow menu", () => {
+    for (const status of APPOINTMENT_STATUSES) {
+      const allowed = allowedActions(status);
+      const primary = primaryAction(status);
+      const overflow = overflowActions(status);
+      expect(overflow).not.toContain(primary);
+      const all = [...overflow, ...(primary ? [primary] : [])].sort();
+      expect(all).toEqual(
+        Object.entries(allowed)
+          .filter(([, ok]) => ok)
+          .map(([action]) => action)
+          .sort(),
+      );
+    }
   });
 });
