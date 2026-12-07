@@ -67,8 +67,12 @@ import {
   DEFAULT_CALIBRATED_THRESHOLD,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
-import { loadAgentChatTools } from "../tools/chat-tools";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
+import {
+  buildChatActionToolSet,
+  CHAT_ACTION_MAX_STEPS,
+  loadChatActionTools,
+} from "./action-tools";
 import { downloadAttachmentFromStorage } from "./attachments";
 import {
   DEFAULT_OUT_OF_HOURS_MESSAGE,
@@ -111,6 +115,7 @@ import type {
   IEscalationProvider,
   TraceSpanInput,
 } from "../core/contracts";
+import type { ChatActionCall } from "./action-tools";
 import type { DirectiveAcknowledgements } from "./directives";
 import type { SQL } from "@workspace/db";
 import type { AgentBusinessHours } from "@workspace/db/schema";
@@ -1127,6 +1132,18 @@ export async function executeGroundedChatTurn(input: {
     orgRow?.timeZone,
   );
   const now = input.currentTime ?? new Date();
+  // The agent's enabled HTTP actions, offered to the model as tools (#364).
+  // A failed load (issue #45) answers without tools rather than failing.
+  const actionTools = await loadChatActionTools({
+    workspaceId: input.workspaceId,
+    agentId: input.foundAgent.id,
+  }).catch((error: unknown) => {
+    logger.error(
+      { error, workspaceId: input.workspaceId, agentId: input.foundAgent.id },
+      "Loading chat action tools failed",
+    );
+    return [];
+  });
   const buildSystem = (chunks: VectorSearchResult[]) =>
     buildGroundedSystemPrompt({
       baseInstructions: interpolatedBaseInstructions,
@@ -1134,6 +1151,7 @@ export async function executeGroundedChatTurn(input: {
       chunks,
       directives: { timeZone, now },
       replyStyle: activeVersion?.replyStyle,
+      hasActionTools: actionTools.length > 0,
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything
@@ -1664,8 +1682,12 @@ export async function executeGroundedChatTurn(input: {
   ].some((text) => isDirectiveTurn(text));
   const directiveTurn =
     refusal.reason === "no_grounded_chunks" && directiveIntent;
+  // The agent's HTTP actions can answer what the knowledge base cannot, so
+  // a turn without sources still reaches the model.
+  const actionTurn =
+    refusal.reason === "no_grounded_chunks" && actionTools.length > 0;
 
-  if (refusal.shouldRefuse && !directiveTurn) {
+  if (refusal.shouldRefuse && !directiveTurn && !actionTurn) {
     const totalDurationMs = Date.now() - start;
     const stored = await withAiTurnGuard(aiTurn, async (tx) => {
       const [saved] = await tx
@@ -1752,18 +1774,16 @@ export async function executeGroundedChatTurn(input: {
     input.locale,
   );
 
-  // The agent's enabled tools and HTTP actions (issue #45), loaded before
-  // the takeover watcher starts. A failed load answers without tools.
-  const tools = await loadAgentChatTools({
+  // Each action call is recorded as a `tool_invocation` on the conversation
+  // and listed on the reply (`message.metadata.toolCalls`).
+  // Built before the takeover watcher starts, so nothing here can leak it.
+  const actionCalls: ChatActionCall[] = [];
+  const tools = buildChatActionToolSet({
+    tools: actionTools,
     workspaceId: input.workspaceId,
     agentId: input.foundAgent.id,
     conversationId: convId,
-  }).catch((error: unknown) => {
-    logger.error(
-      { error, workspaceId: input.workspaceId, agentId: input.foundAgent.id },
-      "Loading chat tools failed",
-    );
-    return {};
+    onCall: (call) => actionCalls.push(call),
   });
 
   // Taken over / escalated while retrieving: skip the model call entirely.
@@ -1793,11 +1813,12 @@ export async function executeGroundedChatTurn(input: {
         { role: "user", content: prompt.newMessage },
       ],
       abortSignal: generationSignal,
-      tools,
       waitUntil: input.waitUntil,
       timeoutMessage,
       errorMessage,
       resolveReply,
+      tools,
+      maxSteps: CHAT_ACTION_MAX_STEPS,
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's
       // prose (which could state a time the AI read wrongly). Turns with
@@ -1936,6 +1957,7 @@ export async function executeGroundedChatTurn(input: {
                 model: answeredModel,
                 creditMultiplier: creditMultiplier(answeredModel),
                 estimatedCostUsd,
+                ...(actionCalls.length > 0 ? { toolCalls: actionCalls } : {}),
               },
               // An empty reply (the model sent nothing) has nothing to deliver.
               deliveryStatus: visibleText ? agentReplyDelivery : "sent",

@@ -417,7 +417,11 @@ export async function invokeAgentTool(
     conversationId?: string;
     requestedByUserId?: string;
   },
-  deps: { safeHttpDeps?: SafeHttpDeps } = {},
+  deps: {
+    safeHttpDeps?: SafeHttpDeps;
+    /** The recorded `tool_invocation` id, also when the call then throws. */
+    onRecorded?: (invocationId: string) => void;
+  } = {},
 ) {
   const [tool] = await db
     .select()
@@ -439,7 +443,7 @@ export async function invokeAgentTool(
   }
 
   if (!tool.enabled) {
-    await db.transaction(async (tx) => {
+    const blockedId = await db.transaction(async (tx) => {
       const [blockedInvocation] = await tx
         .insert(toolInvocation)
         .values({
@@ -471,7 +475,9 @@ export async function invokeAgentTool(
         },
         tx,
       );
+      return blockedInvocation?.id;
     });
+    if (blockedId) deps.onRecorded?.(blockedId);
 
     throw new HttpException(HttpStatusCode.FORBIDDEN, {
       code: "tool.not_enabled",
@@ -575,6 +581,7 @@ export async function invokeAgentTool(
 
     return saved;
   });
+  if (savedInvocation) deps.onRecorded?.(savedInvocation.id);
 
   if (execOutcome.thrownError) {
     rethrowSanitizedToolError(

@@ -431,6 +431,9 @@ export function createDirectiveStreamTransform(
     const gated = Boolean(resolveReply);
     let pending = "";
     let blocked = false;
+    // Visible text came before a tool round: the next step's text is
+    // separated from it, not run on.
+    let stepBreak = false;
     const gate = (text: string, final: boolean): string => {
       if (!gated) return text;
       if (blocked) return "";
@@ -459,15 +462,6 @@ export function createDirectiveStreamTransform(
       shown += text;
       onVisibleText?.(shown);
     };
-    // A step that ends in tool calls closes a paragraph: the next step's
-    // readable text starts after a blank line, so steps never run together
-    // (parts within one step still join as streamed).
-    let paragraphEnded = false;
-    const nextParagraph = (text: string): string => {
-      if (!paragraphEnded || isBlankReply(text)) return text;
-      paragraphEnded = false;
-      return `\n\n${text.replace(/^\s+/, "")}`;
-    };
     return new TransformStream({
       transform(part, controller) {
         onPart?.(part);
@@ -476,7 +470,13 @@ export function createDirectiveStreamTransform(
           raw += part.text;
           onRawText(raw);
           lastId = part.id;
-          const text = visible(nextParagraph(scrubber.feed(part.text)));
+          let scrubbed = scrubber.feed(part.text);
+          // A new step's text after a tool round starts its own paragraph.
+          if (stepBreak && /\S/.test(scrubbed)) {
+            scrubbed = `\n\n${scrubbed.trimStart()}`;
+            stepBreak = false;
+          }
+          const text = visible(scrubbed);
           if (text) {
             show(text);
             controller.enqueue({ ...part, text });
@@ -488,18 +488,21 @@ export function createDirectiveStreamTransform(
             raw += "\n";
             onRawText(raw);
           }
-          const tail = visible(nextParagraph(scrubber.flush()));
+          const tail = visible(scrubber.flush());
           if (tail) {
             show(tail);
             controller.enqueue({ type: "text-delta", id: part.id, text: tail });
           }
         }
-        // Only after visible text: a reply never starts with a blank line.
-        if (part.type === "finish-step" && part.finishReason === "tool-calls") {
-          paragraphEnded = !isBlankReply(held + pending + shown);
+        // A step that ends in tool calls (issue #364) is followed by another;
+        // any other step end is the generation's.
+        if (
+          part.type === "finish-step" &&
+          part.finishReason === "tool-calls" &&
+          /\S/.test(shown + held + pending)
+        ) {
+          stepBreak = true;
         }
-        // A step that ends in tool calls is followed by another step (issue
-        // #45); any other step's end is the generation's.
         if (
           ((part.type === "finish-step" &&
             part.finishReason !== "tool-calls") ||
@@ -551,15 +554,11 @@ export function createDirectiveStreamTransform(
   };
 }
 
-/** Most model steps in a chat turn with tools: tool calls, then a reply. */
-export const MAX_TOOL_STEPS = 4;
-
-/** Drops tool call / result chunks from a UI message stream. */
+/** Drops tool call / result chunks: the visitor only reads the reply. */
 function withoutToolChunks(): TransformStream<UIMessageChunk, UIMessageChunk> {
   return new TransformStream({
     transform(chunk, controller) {
-      if (chunk.type.startsWith("tool-")) return;
-      controller.enqueue(chunk);
+      if (!chunk.type.startsWith("tool-")) controller.enqueue(chunk);
     },
   });
 }
@@ -710,6 +709,8 @@ export function createVercelModelGateway(
       // getMetrics() resolves (before the caller's callback, so a slow or
       // failing callback cannot hold it), then usage is reported.
       let settled = false;
+      // Usage reported by the steps finished so far (tool rounds, #364).
+      const finishedSteps = { promptTokens: 0, completionTokens: 0 };
       const settle = async (
         status: "completed" | "aborted" | "errored",
         usage?: { promptTokens?: number; completionTokens?: number },
@@ -721,16 +722,22 @@ export function createVercelModelGateway(
         // an error part and then hangs must still be cut off.
         if (status === "completed") stopDeadline();
         const durationMs = Date.now() - start;
+        // A turn cut short after finished tool steps is metered at least
+        // at what those steps reported (the estimate covers one prompt).
         const promptTokens =
           usage?.promptTokens ??
-          estimateTokens(
-            [
-              parsed.systemInstructions,
-              ...parsed.messages.map((m) => m.content),
-            ].join("\n"),
+          Math.max(
+            finishedSteps.promptTokens,
+            estimateTokens(
+              [
+                parsed.systemInstructions,
+                ...parsed.messages.map((m) => m.content),
+              ].join("\n"),
+            ),
           );
         const completionTokens =
-          usage?.completionTokens ?? estimateTokens(rawText);
+          usage?.completionTokens ??
+          Math.max(finishedSteps.completionTokens, estimateTokens(rawText));
         metrics = {
           promptTokens,
           completionTokens,
@@ -782,7 +789,6 @@ export function createVercelModelGateway(
 
       // Shared with the stream transform: one outcome for the generation.
       const failure = { failed: false };
-      const hasTools = Object.keys(input.tools ?? {}).length > 0;
 
       const result = streamText({
         model,
@@ -791,14 +797,15 @@ export function createVercelModelGateway(
         temperature: parsed.temperature,
         maxOutputTokens: parsed.maxTokens,
         abortSignal,
-        ...(hasTools
+        // HTTP actions as tools (issue #364): tool rounds, then the answer.
+        ...(input.tools && Object.keys(input.tools).length > 0
           ? {
               tools: input.tools,
-              stopWhen: isStepCount(MAX_TOOL_STEPS),
-              // The last allowed step must reply: tool calls there would run
-              // with their results discarded, and the turn end blank.
+              stopWhen: isStepCount(input.maxSteps ?? 1),
+              // The last step answers: a tool call there would run with
+              // its result unread and the turn would end with no reply.
               prepareStep: ({ stepNumber }: { stepNumber: number }) =>
-                stepNumber >= MAX_TOOL_STEPS - 1
+                stepNumber >= (input.maxSteps ?? 1) - 1
                   ? { toolChoice: "none" as const }
                   : undefined,
             }
@@ -835,13 +842,18 @@ export function createVercelModelGateway(
             firstChunkMs = Math.max(1, Date.now() - start);
           }
         },
+        onStepFinish: ({ usage }) => {
+          finishedSteps.promptTokens += usage.inputTokens ?? 0;
+          finishedSteps.completionTokens += usage.outputTokens ?? 0;
+        },
         // `text` here is the scrubbed stream; the raw model text (with its
         // directives) is what onFinish hands to the caller to parse.
-        onFinish: async ({ totalUsage, finishReason }) => {
-          // Every step of the turn (tool steps included) is metered.
+        // `usage` is the sum over every step (ai v7: tool rounds included),
+        // so a multi-step turn is metered and spend-capped in full.
+        onFinish: async ({ usage, finishReason }) => {
           const reported = {
-            promptTokens: totalUsage.inputTokens,
-            completionTokens: totalUsage.outputTokens,
+            promptTokens: usage.inputTokens,
+            completionTokens: usage.outputTokens,
           };
           // Not completed (error part, reason error / other): metered as
           // errored; the output is never stored or acted on. Either way,
@@ -903,16 +915,14 @@ export function createVercelModelGateway(
       return {
         toUIMessageStreamResponse: () => {
           // Error frames carry the turn's localized text, never details.
-          const onError = () => input.errorMessage ?? TURN_ERROR_MESSAGE;
-          // Tool inputs and outputs stay server-side (issue #45): the
-          // visitor's stream carries the reply, not partner API payloads.
-          const res = hasTools
-            ? createUIMessageStreamResponse({
-                stream: result
-                  .toUIMessageStream({ onError })
-                  .pipeThrough(withoutToolChunks()),
+          // Tool calls and their results (issue #364) stay server-side.
+          const res = createUIMessageStreamResponse({
+            stream: result
+              .toUIMessageStream({
+                onError: () => input.errorMessage ?? TURN_ERROR_MESSAGE,
               })
-            : result.toUIMessageStreamResponse({ onError });
+              .pipeThrough(withoutToolChunks()),
+          });
           // useChat shows an error frame's text; the widget shows its own
           // error copy for it.
           const timeoutFrame = () =>

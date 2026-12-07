@@ -1,15 +1,17 @@
 /**
- * Issue #45: enabled agent tools are offered to the model in chat. A read
- * HTTP action runs inside the turn and its result reaches the model's next
- * step; a requiresApproval tool only creates a pending invocation. The
- * reply's citations are stored as for any other turn.
+ * Issue #45, end to end over the widget route (chat actions are #364's
+ * `action-tools.ts`): a read HTTP action runs inside the turn and its
+ * result reaches the model's next step; a requiresApproval tool only
+ * creates a pending invocation; an action with a malformed stored schema
+ * is skipped without breaking the turn. The reply's citations are stored
+ * as for any other turn.
  */
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { auth } from "@workspace/auth/server";
-import { and, eq, inArray } from "@workspace/db";
+import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   agentTool,
@@ -320,6 +322,24 @@ describe("chat turns offer enabled agent tools", () => {
         {
           workspaceId: org.id,
           agentId: found.id,
+          name: "broken_tool",
+          displayName: "Broken",
+          description: "Its stored schema is corrupted below",
+          kind: "http_action",
+          riskLevel: "read",
+          requiresApproval: false,
+          enabled: true,
+          inputSchema: { properties: {} },
+          config: {
+            kind: "http_action",
+            method: "GET",
+            urlTemplate: "https://api.tools-partner.example/broken",
+            allowedHosts: ["api.tools-partner.example"],
+          },
+        },
+        {
+          workspaceId: org.id,
+          agentId: found.id,
           name: "disabled_tool",
           displayName: "Disabled",
           description: "Never offered",
@@ -339,6 +359,12 @@ describe("chat turns offer enabled agent tools", () => {
       .returning({ id: agentTool.id, name: agentTool.name });
     readToolId = tools.find((t) => t.name === "order_status")?.id ?? "";
     mutationToolId = tools.find((t) => t.name === "cancel_order")?.id ?? "";
+    // A row written before validation tightened (no `properties`): its
+    // schema cannot be built, so it is skipped, not fatal to the turn.
+    const brokenToolId = tools.find((t) => t.name === "broken_tool")?.id ?? "";
+    await db.execute(
+      sql`UPDATE agent_tool SET input_schema = '{}'::jsonb WHERE id = ${brokenToolId}`,
+    );
   }, 30_000);
 
   afterAll(async () => {
@@ -363,7 +389,7 @@ describe("chat turns offer enabled agent tools", () => {
     );
     expect(status).toBe(200);
 
-    // Only enabled tools are offered to the model.
+    // Only enabled tools with a valid schema are offered to the model.
     const firstCall = scenario.prompts[0] as LanguageModelV4CallOptions;
     const offered = (firstCall.tools ?? []).map((t) => t.name).sort();
     expect(offered).toEqual(["cancel_order", "order_status"]);
