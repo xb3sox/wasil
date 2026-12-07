@@ -1090,4 +1090,37 @@ describe("Issue #54: handoff state machine", () => {
     expect(state.sent).toEqual([]);
     expect(spy.modelCalls).toHaveLength(0);
   });
+
+  it("stores no acknowledgement while another request is still forwarding (#400)", async () => {
+    const { conv, adapter, state } = await seedChatwootEscalation("inflight");
+    // The first request claimed it and is still waiting on Chatwoot.
+    const [stored] = await db
+      .insert(message)
+      .values({
+        conversationId: conv.id,
+        senderType: "visitor",
+        content: "Still sending",
+        metadata: { chatwootForwardingAt: new Date().toISOString() },
+      })
+      .returning();
+
+    await retryTurn(conv.id, stored!.id, adapter);
+    expect(state.sent).toEqual([]);
+    const acks = (await messagesOf(conv.id)).filter(
+      (m) => m.metadata?.replyTo === stored!.id,
+    );
+    expect(acks).toHaveLength(0);
+
+    // That send failed and released its claim: the next retry forwards it.
+    await db
+      .update(message)
+      .set({ metadata: {} })
+      .where(eq(message.id, stored!.id));
+    const res = await retryTurn(conv.id, stored!.id, adapter);
+    expect(await res.text()).toContain(
+      "Your message has been sent to our human support team.",
+    );
+    expect(state.sent).toEqual(["Still sending"]);
+    expect(spy.modelCalls).toHaveLength(0);
+  });
 });
