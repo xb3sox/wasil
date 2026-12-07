@@ -28,8 +28,8 @@ export default async function AuthLayout({
               className="flex min-h-10 shrink-0 items-center gap-3"
               aria-label={appConfig.name}
             >
-              <Icons.Logo className="text-primary h-8" />
-              <Icons.LogoText className="text-foreground h-4" />
+              {/* Wordmark only: no sparkle mark on the auth pages (#293). */}
+              <Icons.LogoText className="text-foreground h-5" />
             </TurboLink>
           </header>
           <div className="my-auto flex w-full max-w-md flex-col gap-6 py-10 sm:py-14">

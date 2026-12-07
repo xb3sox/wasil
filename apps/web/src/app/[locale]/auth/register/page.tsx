@@ -2,6 +2,7 @@ import { toInternalPath } from "@workspace/shared/utils";
 import { FieldSeparator } from "@workspace/ui-web/field";
 
 import { authConfig } from "~/config/auth";
+import { getSocialProviders } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
 import { AnonymousLogin } from "~/modules/auth/form/anonymous";
@@ -26,6 +27,7 @@ const Register = async ({
 }) => {
   const { redirectTo, invitationId, email } = await searchParams;
   const { t } = await getTranslation({ ns: "auth" });
+  const socialProviders = getSocialProviders();
 
   return (
     <>
@@ -35,11 +37,11 @@ const Register = async ({
       />
       {invitationId && <InvitationDisclaimer />}
       <SocialProviders
-        providers={authConfig.providers.oAuth}
+        providers={socialProviders}
         redirectTo={toInternalPath(redirectTo)}
         context="signup"
       />
-      {authConfig.providers.oAuth.length > 0 && (
+      {socialProviders.length > 0 && (
         <FieldSeparator>{t("divider")}</FieldSeparator>
       )}
       <div className="flex flex-col gap-2">

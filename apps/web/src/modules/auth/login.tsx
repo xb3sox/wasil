@@ -21,6 +21,7 @@ import { AuthHeader } from "./layout/header";
 import { InvitationDisclaimer } from "./layout/invitation-disclaimer";
 
 import type { LoginOption } from "./form/login/constants";
+import type { SocialProvider } from "@workspace/auth";
 
 const LoginStep = {
   FORM: "form",
@@ -30,12 +31,15 @@ const LoginStep = {
 type LoginStep = (typeof LoginStep)[keyof typeof LoginStep];
 
 interface LoginFlowProps {
+  /** Configured social providers only (see getSocialProviders). */
+  readonly socialProviders: SocialProvider[];
   readonly redirectTo?: string;
   readonly invitationId?: string;
   readonly email?: string;
 }
 
 export const LoginFlow = ({
+  socialProviders,
   redirectTo,
   invitationId,
   email,
@@ -46,6 +50,7 @@ export const LoginFlow = ({
     case LoginStep.FORM:
       return (
         <Login
+          socialProviders={socialProviders}
           redirectTo={redirectTo}
           invitationId={invitationId}
           email={email}
@@ -62,7 +67,13 @@ interface LoginProps extends LoginFlowProps {
 }
 
 const Login = memo<LoginProps>(
-  ({ redirectTo, invitationId, email, onTwoFactorRedirect }) => {
+  ({
+    socialProviders,
+    redirectTo,
+    invitationId,
+    email,
+    onTwoFactorRedirect,
+  }) => {
     const { t } = useTranslation("auth");
     const options = Object.entries(authConfig.providers)
       .filter(
@@ -82,7 +93,7 @@ const Login = memo<LoginProps>(
 
         <div className="flex flex-col gap-2">
           <SocialProviders
-            providers={authConfig.providers.oAuth}
+            providers={socialProviders}
             redirectTo={redirectTo}
             context="signin"
           />
@@ -91,8 +102,7 @@ const Login = memo<LoginProps>(
           )}
         </div>
 
-        {(authConfig.providers.oAuth.length > 0 ||
-          authConfig.providers.passkey) &&
+        {(socialProviders.length > 0 || authConfig.providers.passkey) &&
           options.length > 0 && <FieldSeparator>{t("divider")}</FieldSeparator>}
 
         <div className="flex flex-col gap-2">
@@ -114,7 +124,7 @@ const Login = memo<LoginProps>(
   },
 );
 
-const TwoFactor = memo<LoginFlowProps>(({ redirectTo }) => {
+const TwoFactor = memo<Pick<LoginFlowProps, "redirectTo">>(({ redirectTo }) => {
   const [factor, setFactor] = useState<SecondFactor>(SecondFactor.TOTP);
   const { t } = useTranslation("auth");
 

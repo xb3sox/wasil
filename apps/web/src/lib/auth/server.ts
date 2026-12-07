@@ -1,11 +1,22 @@
 import { headers } from "next/headers";
 import { cache } from "react";
 
+import { getConfiguredSocialProviders } from "@workspace/auth";
+import { env as authEnv } from "@workspace/auth/env";
 import { auth } from "@workspace/auth/server";
 import { ExecutionSide, Platform } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 
+import { authConfig } from "~/config/auth";
+
 import type { User } from "@workspace/auth/server";
+
+/**
+ * Social sign-in buttons to show: only providers whose OAuth app is set in
+ * the server env (unset GitHub/Apple/Google would fail on click).
+ */
+export const getSocialProviders = () =>
+  getConfiguredSocialProviders(authConfig.providers.oAuth, authEnv);
 
 const getHeaders = async () => {
   const newHeaders = new Headers(await headers());
