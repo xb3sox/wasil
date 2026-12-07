@@ -643,6 +643,10 @@ describe("billing reconciliation loop", () => {
       isBillingReconcileEnabled("moyasar", { MOYASAR_SECRET_KEY: "  " }),
     ).toBe(false);
     expect(isBillingReconcileEnabled("stripe", key)).toBe(false);
+    // The local/e2e billing sandbox needs no Moyasar key.
+    expect(
+      isBillingReconcileEnabled("moyasar", { BILLING_PROVIDER: "sandbox" }),
+    ).toBe(true);
   });
 
   it("is off when no reconciler is configured", async () => {

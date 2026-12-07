@@ -491,6 +491,23 @@ describe("validateProductionConfig", () => {
       ).toEqual([]);
     });
 
+    it("rejects the billing sandbox, even for a local run", () => {
+      expect(names(withValue({ BILLING_PROVIDER: "sandbox" }))).toEqual([
+        "BILLING_PROVIDER",
+      ]);
+      expect(
+        names({
+          ...GOOD,
+          ...LOCAL,
+          ALLOW_LOCAL_PRODUCTION: "true",
+          BILLING_PROVIDER: "sandbox",
+        }),
+      ).toEqual(["BILLING_PROVIDER"]);
+      expect(
+        validateProductionConfig(withValue({ BILLING_PROVIDER: "moyasar" })),
+      ).toEqual([]);
+    });
+
     it("rejects rate-limit multipliers above 1", () => {
       expect(
         names(
@@ -600,7 +617,7 @@ describe("parity with the env presets", () => {
     expect(billingId).toBe(SELECTED_BILLING_PROVIDER);
     const billingKeys =
       billingId === "moyasar"
-        ? ["MOYASAR_SECRET_KEY", "MOYASAR_WEBHOOK_SECRET"]
+        ? ["BILLING_PROVIDER", "MOYASAR_SECRET_KEY", "MOYASAR_WEBHOOK_SECRET"]
         : ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"];
     for (const name of [
       "DATABASE_URL",

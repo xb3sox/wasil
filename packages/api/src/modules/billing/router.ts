@@ -34,6 +34,7 @@ import {
   resolveWorkspaceEntitlements,
 } from "./entitlements";
 import { onPaymentEvent } from "./payment-events";
+import { billingSandboxRouter } from "./sandbox";
 import { getTaxInvoice, listTaxInvoices } from "./zatca/invoice";
 
 const enforceAccessToReference = (permissions: Permissions["billing"]) =>
@@ -218,4 +219,6 @@ export const billingRouter = new Hono()
   )
   .post(`/webhook/${web.provider}`, (c) =>
     web.webhookHandler(c.req.raw, { onPaymentEvent }),
-  );
+  )
+  // Local/e2e billing sandbox pay page; 404 unless BILLING_PROVIDER=sandbox.
+  .route("/sandbox", billingSandboxRouter);

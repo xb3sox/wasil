@@ -290,6 +290,11 @@ export function validateProductionConfig(
   // `providers/selected.ts`); another provider's keys are ignored. The type
   // only admits the providers handled here.
   if (billingProvider === "moyasar") {
+    // The local/e2e sandbox fakes payments: never in a production build.
+    const mode = value(source, "BILLING_PROVIDER");
+    if (mode !== undefined && mode !== "moyasar") {
+      add("BILLING_PROVIDER", "must be moyasar or unset in production");
+    }
     need("MOYASAR_SECRET_KEY", {
       schema: z.string().regex(/^sk_(test|live)_\S+$/),
       hint: "must look like sk_test_... or sk_live_...",
