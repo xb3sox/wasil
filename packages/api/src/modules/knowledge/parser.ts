@@ -20,7 +20,6 @@ import {
   ParserUnsupportedFormatError,
 } from "../core/contracts";
 import { chunkPages } from "./chunker";
-import { readXlsxSheets } from "./xlsx";
 
 import type {
   IDocumentParser,
@@ -31,8 +30,8 @@ import type {
 const MAX_COMPRESSED_BYTES = 25 * 1024 * 1024;
 const MAX_UNCOMPRESSED_TEXT_BYTES = 50 * 1024 * 1024;
 const PARSE_TIMEOUT_MS = 60_000;
-/** Heap cap for the PDF worker: a hostile PDF crashes the thread, not us. */
-const PDF_WORKER_MAX_HEAP_MB = 256;
+/** Heap cap for a parser worker: a hostile file crashes the thread, not us. */
+const PARSER_WORKER_MAX_HEAP_MB = 256;
 const JSON_RECORDS_PER_CHUNK = 10;
 const MAX_STRUCTURED_CHUNK_CHARS = 4000;
 
@@ -234,8 +233,7 @@ function assertTableRowLimit(tables: readonly (readonly string[][])[]) {
   }
 }
 
-function parseXlsxChunks(buffer: Buffer, filename: string) {
-  const sheets = readXlsxSheets(buffer, MAX_UNCOMPRESSED_TEXT_BYTES);
+function parseXlsxChunks(sheets: readonly XlsxSheet[], filename: string) {
   assertTableRowLimit(sheets.map((sheet) => sheet.rows));
   const chunks: TableChunk[] = [];
   let tables = 0;
@@ -558,49 +556,26 @@ async function loadDocumentBuffer(input: ParseDocumentInput): Promise<Buffer> {
   throw new Error("Either fileBuffer or storageUrl is required");
 }
 
-const pdfWorkerResultSchema = z.union([
-  z.object({
-    totalPages: z.number().int().nonnegative(),
-    pages: z.array(z.string()),
-  }),
-  z.object({ tooLarge: z.literal(true) }),
-]);
-
 /**
- * Parses a PDF in a worker thread that is terminated on timeout or abort, so
- * a hung pdf.js stops using CPU and memory instead of running on unobserved.
+ * Runs `script` in a worker thread that is terminated on timeout or abort, so
+ * a hung parse stops using CPU and memory instead of running on unobserved.
+ * Resolves with the thread's first message.
  */
-export function parsePdfInWorker(
-  buffer: Buffer,
-  options: {
-    maxPages?: number;
-    timeoutMs?: number;
-    signal?: AbortSignal;
-    maxTextBytes?: number;
-  } = {},
-): Promise<{
-  fullText: string;
-  totalPages: number;
-  pages: Array<{ pageNumber: number; text: string }>;
-}> {
+function runParserWorker(
+  script: URL,
+  workerData: Record<string, unknown>,
+  options: { label: string; timeoutMs?: number; signal?: AbortSignal },
+): Promise<unknown> {
   const { signal } = options;
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new ParserTimeoutError("Document parsing aborted"));
       return;
     }
-    const worker = new Worker(
-      new URL("./pdf-parse-worker.mjs", import.meta.url),
-      {
-        // A copy: the Buffer may share a pooled ArrayBuffer.
-        workerData: {
-          data: new Uint8Array(buffer),
-          maxPages: options.maxPages ?? null,
-          maxTextBytes: options.maxTextBytes ?? MAX_UNCOMPRESSED_TEXT_BYTES,
-        },
-        resourceLimits: { maxOldGenerationSizeMb: PDF_WORKER_MAX_HEAP_MB },
-      },
-    );
+    const worker = new Worker(script, {
+      workerData,
+      resourceLimits: { maxOldGenerationSizeMb: PARSER_WORKER_MAX_HEAP_MB },
+    });
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settle = (outcome: () => void) => {
@@ -620,34 +595,115 @@ export function parsePdfInWorker(
     signal?.addEventListener("abort", onAbort, { once: true });
 
     worker.once("message", (message: unknown) => {
-      settle(() => {
-        const parsed = pdfWorkerResultSchema.safeParse(message);
-        if (!parsed.success) {
-          reject(new Error("PDF parser returned an invalid result"));
-          return;
-        }
-        if ("tooLarge" in parsed.data) {
-          reject(new ParserDecompressionBombError());
-          return;
-        }
-        const pages = parsed.data.pages.map((text, idx) => ({
-          pageNumber: idx + 1,
-          text: text.replaceAll("\x00", ""),
-        }));
-        resolve({
-          fullText: pages.map((p) => p.text).join("\n\n"),
-          totalPages: parsed.data.totalPages,
-          pages,
-        });
-      });
+      settle(() => resolve(message));
     });
     worker.once("error", (error) => {
       settle(() => reject(error));
     });
     worker.once("exit", (code) => {
-      settle(() => reject(new Error(`PDF parser exited with code ${code}`)));
+      settle(() =>
+        reject(new Error(`${options.label} parser exited with code ${code}`)),
+      );
     });
   });
+}
+
+const pdfWorkerResultSchema = z.union([
+  z.object({
+    totalPages: z.number().int().nonnegative(),
+    pages: z.array(z.string()),
+  }),
+  z.object({ tooLarge: z.literal(true) }),
+]);
+
+/**
+ * Parses a PDF in a worker thread that is terminated on timeout or abort, so
+ * a hung pdf.js stops using CPU and memory instead of running on unobserved.
+ */
+export async function parsePdfInWorker(
+  buffer: Buffer,
+  options: {
+    maxPages?: number;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    maxTextBytes?: number;
+  } = {},
+): Promise<{
+  fullText: string;
+  totalPages: number;
+  pages: Array<{ pageNumber: number; text: string }>;
+}> {
+  const message = await runParserWorker(
+    new URL("./pdf-parse-worker.mjs", import.meta.url),
+    {
+      // A copy: the Buffer may share a pooled ArrayBuffer.
+      data: new Uint8Array(buffer),
+      maxPages: options.maxPages ?? null,
+      maxTextBytes: options.maxTextBytes ?? MAX_UNCOMPRESSED_TEXT_BYTES,
+    },
+    { label: "PDF", timeoutMs: options.timeoutMs, signal: options.signal },
+  );
+  const parsed = pdfWorkerResultSchema.safeParse(message);
+  if (!parsed.success) {
+    throw new Error("PDF parser returned an invalid result");
+  }
+  if ("tooLarge" in parsed.data) {
+    throw new ParserDecompressionBombError();
+  }
+  const pages = parsed.data.pages.map((text, idx) => ({
+    pageNumber: idx + 1,
+    text: text.replaceAll("\x00", ""),
+  }));
+  return {
+    fullText: pages.map((p) => p.text).join("\n\n"),
+    totalPages: parsed.data.totalPages,
+    pages,
+  };
+}
+
+const xlsxWorkerResultSchema = z.union([
+  z.object({
+    sheets: z.array(
+      z.object({ name: z.string(), rows: z.array(z.array(z.string())) }),
+    ),
+  }),
+  z.object({ failure: z.enum(["invalid", "tooLarge"]) }),
+]);
+
+export interface XlsxSheet {
+  name: string;
+  rows: string[][];
+}
+
+/**
+ * Reads every sheet of a workbook (in order, non-empty rows only) in a worker
+ * thread that is terminated on timeout or abort. The reader's own inflate,
+ * cell and slot limits still apply inside the thread.
+ */
+export async function parseXlsxInWorker(
+  buffer: Buffer,
+  options: { timeoutMs?: number; signal?: AbortSignal; maxBytes?: number } = {},
+): Promise<XlsxSheet[]> {
+  const message = await runParserWorker(
+    new URL("./xlsx-parse-worker.mjs", import.meta.url),
+    {
+      // A copy: the Buffer may share a pooled ArrayBuffer.
+      data: new Uint8Array(buffer),
+      maxBytes: options.maxBytes ?? MAX_UNCOMPRESSED_TEXT_BYTES,
+    },
+    { label: "XLSX", timeoutMs: options.timeoutMs, signal: options.signal },
+  );
+  const parsed = xlsxWorkerResultSchema.safeParse(message);
+  if (!parsed.success) {
+    throw new Error("XLSX parser returned an invalid result");
+  }
+  if ("failure" in parsed.data) {
+    if (parsed.data.failure === "tooLarge") {
+      throw new ParserDecompressionBombError();
+    }
+    throw new ParserUnsupportedFormatError("Invalid XLSX workbook");
+  }
+  return parsed.data.sheets;
 }
 
 function supportsDocumentContentType(contentType: string): boolean {
@@ -662,7 +718,14 @@ function supportsDocumentContentType(contentType: string): boolean {
   );
 }
 
-export function createUnpdfDocumentParser(): IDocumentParser {
+/**
+ * `parseTimeoutMs` is the hard limit for a PDF or XLSX parse thread (default
+ * 60 s); past it the thread is terminated and the parse fails.
+ */
+export function createUnpdfDocumentParser(
+  options: { parseTimeoutMs?: number } = {},
+): IDocumentParser {
+  const timeoutMs = options.parseTimeoutMs ?? PARSE_TIMEOUT_MS;
   return {
     supportsContentType: supportsDocumentContentType,
     async parse(input: ParseDocumentInput): Promise<ParseDocumentOutput> {
@@ -722,7 +785,11 @@ export function createUnpdfDocumentParser(): IDocumentParser {
       }
 
       if (parsed.contentType === KNOWLEDGE_XLSX_CONTENT_TYPE) {
-        const workbook = parseXlsxChunks(buffer, parsed.filename);
+        const sheets = await parseXlsxInWorker(buffer, {
+          timeoutMs,
+          signal: parsed.signal,
+        });
+        const workbook = parseXlsxChunks(sheets, parsed.filename);
         return {
           ...workbook,
           contentHash,
@@ -756,6 +823,7 @@ export function createUnpdfDocumentParser(): IDocumentParser {
 
       const pdfResult = await parsePdfInWorker(buffer, {
         maxPages: parsed.maxPages,
+        timeoutMs,
         signal: parsed.signal,
       });
       const totalBytes = Buffer.byteLength(pdfResult.fullText, "utf8");

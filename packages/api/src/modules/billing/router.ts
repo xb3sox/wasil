@@ -26,7 +26,7 @@ import {
 } from "../../middleware";
 import { extractRequestAuditMeta } from "../audit/service";
 import { recordBillingAudit } from "./audit";
-import { countActiveCredits } from "./credits";
+import { countActiveCredits, creditsRemaining } from "./credits";
 import {
   getOpenRenewal,
   getWorkspaceQuotaUsage,
@@ -104,8 +104,17 @@ export const billingRouter = new Hono()
           getOpenRenewal(workspaceId),
         ]);
       const billing = await resolveBillingStatus(customers, plan);
-      // Purchased credits (#412) extend the monthly AI allowance as enforced.
-      const usage = { ...quotaUsage, activeCredits };
+      // Purchased credits (#412) extend the monthly AI allowance as enforced;
+      // the plan allowance is spent first (#413).
+      const usage = {
+        ...quotaUsage,
+        activeCredits,
+        creditsRemaining: creditsRemaining({
+          used: quotaUsage.monthlyMessagesUsed,
+          planLimit: limits.maxMonthlyMessages,
+          credits: activeCredits,
+        }),
+      };
       return c.json({ plan, limits, usage, billing, renewal });
     },
   )

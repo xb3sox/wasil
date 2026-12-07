@@ -75,6 +75,7 @@ test("the settings sub-nav is a select on phones", async ({ page }) => {
     await expect(
       page.getByTestId("billing-usage").getByRole("progressbar"),
     ).toHaveCount(3);
+    await expect(page.getByTestId("billing-credits-remaining")).toHaveText("0");
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );

@@ -291,6 +291,11 @@
     "reference": "Reference:",
     "invalid": "Invalid payload!",
     "tooManyRequests": "Too many messages. Please try again later.",
+    "rateLimited": {
+      "title": "Too many requests",
+      "retryIn": "Too many requests, retry in {{seconds}} s.",
+      "ready": "You can retry now."
+    },
     "notFound": "Not found!",
     "resourceDoesNotExist": "The resource you are looking for does not exist.",
     "unauthorized": "You need to be logged in to access this feature!",
