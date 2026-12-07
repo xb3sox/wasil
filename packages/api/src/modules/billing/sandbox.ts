@@ -3,7 +3,8 @@
  * local/e2e only). It stands in for Moyasar's hosted invoice: the payer
  * picks "pay" or "fail", and the choice settles through the same handler as a
  * verified Moyasar webhook. Every route answers 404 outside the sandbox, and
- * the sandbox itself refuses to run in production.
+ * the sandbox itself refuses to run in production outside a local run
+ * (billing-web `moyasar/sandbox-guard.ts`).
  */
 import { Hono } from "hono";
 import { html } from "hono/html";

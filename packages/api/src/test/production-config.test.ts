@@ -491,10 +491,23 @@ describe("validateProductionConfig", () => {
       ).toEqual([]);
     });
 
-    it("rejects the billing sandbox, even for a local run", () => {
+    it("allows the billing sandbox only for a local run", () => {
       expect(names(withValue({ BILLING_PROVIDER: "sandbox" }))).toEqual([
         "BILLING_PROVIDER",
       ]);
+      expect(names(withValue({ BILLING_PROVIDER: "stripe" }))).toEqual([
+        "BILLING_PROVIDER",
+      ]);
+      // A public URL is never a local run, even with the flag.
+      expect(
+        names(
+          withValue({
+            ALLOW_LOCAL_PRODUCTION: "true",
+            BILLING_PROVIDER: "sandbox",
+          }),
+        ),
+      ).toEqual(["BILLING_PROVIDER"]);
+      // The E2E suite: a production build on localhost.
       expect(
         names({
           ...GOOD,
@@ -502,7 +515,10 @@ describe("validateProductionConfig", () => {
           ALLOW_LOCAL_PRODUCTION: "true",
           BILLING_PROVIDER: "sandbox",
         }),
-      ).toEqual(["BILLING_PROVIDER"]);
+      ).toEqual([]);
+      expect(
+        names({ ...GOOD, ...LOCAL, BILLING_PROVIDER: "sandbox" }),
+      ).toContain("BILLING_PROVIDER");
       expect(
         validateProductionConfig(withValue({ BILLING_PROVIDER: "moyasar" })),
       ).toEqual([]);

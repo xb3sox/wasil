@@ -368,10 +368,27 @@ describe("billing sandbox (BILLING_PROVIDER=sandbox)", () => {
     expect(hook.status).toBe(503);
   });
 
-  it("refuses to run in production", async () => {
+  it("runs in a production build for a local run (the E2E suite)", async () => {
+    const referenceId = await createOrg(owner, "local-prod");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ALLOW_LOCAL_PRODUCTION", "true");
+    try {
+      const { url, attempt } = await checkout(owner, referenceId, "sar-month");
+      expect((await page(url)).status).toBe(200);
+      expect((await pay(url, "paid")).status).toBe(303);
+      expect((await attemptById(attempt.id)).status).toBe("paid");
+      expect(moyasarCalls()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("refuses to run in production outside a local run", async () => {
     const referenceId = await createOrg(owner, "prod");
     const { url, attempt } = await checkout(owner, referenceId, "sar-month");
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ALLOW_LOCAL_PRODUCTION", "true");
+    vi.stubEnv("URL", "https://app.wasil.example");
     try {
       expect((await page(url)).status).toBe(500);
       expect((await pay(url, "paid")).status).toBe(500);

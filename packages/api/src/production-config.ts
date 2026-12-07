@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { isSandboxAllowed } from "@workspace/billing-web/moyasar/sandbox-guard";
 import { SELECTED_BILLING_PROVIDER } from "@workspace/billing-web/provider";
 import { NodeEnv } from "@workspace/shared/constants";
 
@@ -290,10 +291,17 @@ export function validateProductionConfig(
   // `providers/selected.ts`); another provider's keys are ignored. The type
   // only admits the providers handled here.
   if (billingProvider === "moyasar") {
-    // The local/e2e sandbox fakes payments: never in a production build.
+    // The sandbox fakes payments: in a production build only for a local run
+    // (the E2E suite), by the same rule the sandbox itself enforces.
     const mode = value(source, "BILLING_PROVIDER");
-    if (mode !== undefined && mode !== "moyasar") {
-      add("BILLING_PROVIDER", "must be moyasar or unset in production");
+    const sandboxOk =
+      mode === "sandbox" &&
+      isSandboxAllowed({ ...source, NODE_ENV: NodeEnv.PRODUCTION });
+    if (mode !== undefined && mode !== "moyasar" && !sandboxOk) {
+      add(
+        "BILLING_PROVIDER",
+        "must be moyasar or unset in production (sandbox only for a local run)",
+      );
     }
     need("MOYASAR_SECRET_KEY", {
       schema: z.string().regex(/^sk_(test|live)_\S+$/),

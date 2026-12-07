@@ -12,8 +12,7 @@ import type { Preset } from "envin/types";
  * Test keys (`sk_test_`/`pk_test_`) run the same code path against Moyasar's
  * test environment; the key alone decides the mode.
  *
- * `BILLING_PROVIDER=sandbox` (local/e2e only; the production guard refuses
- * it) swaps Moyasar's API for the in-app sandbox (`sandbox.ts`), so no key is
+ * `BILLING_PROVIDER=sandbox` (local/e2e only: `sandbox-guard.ts`) swaps Moyasar's API for the in-app sandbox (`sandbox.ts`), so no key is
  * needed and no request leaves the app.
  */
 const isSandbox = process.env.BILLING_PROVIDER === "sandbox";

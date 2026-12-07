@@ -1,11 +1,11 @@
 import { and, eq } from "@workspace/db";
 import { paymentAttempt } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
-import { NodeEnv } from "@workspace/shared/constants";
 
 import { BillingProvider } from "../types";
 import { env } from "./env";
 import { SETTLED_STATUSES } from "./lifecycle";
+import { isSandboxAllowed } from "./sandbox-guard";
 
 import type { CreateInvoiceInput, MoyasarInvoice, MoyasarPayment } from "./api";
 import type { SelectPaymentAttempt } from "@workspace/db/schema";
@@ -14,8 +14,9 @@ import type { SelectPaymentAttempt } from "@workspace/db/schema";
  * Local/e2e billing sandbox (`BILLING_PROVIDER=sandbox`): answers the four
  * Moyasar API calls in-app, so checkout, renewal and top-up run the real
  * Moyasar code (settlement, reconciliation, ledger, audit) with no Moyasar
- * account and no network call. The production startup guard refuses it, and
- * every call fails in production.
+ * account and no network call. In a production build it runs only for a local
+ * run (`sandbox-guard.ts`; the E2E suite is one): anywhere else the production
+ * startup guard refuses it and every call fails.
  *
  * It keeps no state of its own: an invoice is its `payment_attempt` row
  * (`sbx_inv_<attemptId>`), and a payment is derived from its id
@@ -42,8 +43,10 @@ const PAYMENT_PATTERN = /^sbx_pay_(paid|failed)_(.+)$/;
 const canceled = new Set<string>();
 
 export const assertSandboxAllowed = () => {
-  if (process.env.NODE_ENV === NodeEnv.PRODUCTION) {
-    throw new Error("The billing sandbox cannot run in production");
+  if (!isSandboxAllowed(process.env)) {
+    throw new Error(
+      "The billing sandbox runs in production only for a local run (ALLOW_LOCAL_PRODUCTION=true with a localhost URL)",
+    );
   }
 };
 
