@@ -25,17 +25,21 @@ import { toast } from "@workspace/ui-web/toast";
 
 import { organization } from "~/modules/organization/lib/api";
 
-import { usePermission } from "../../hooks/use-permission";
+import { useActiveOrganization } from "../../hooks/use-active-organization";
+import { checkPermission } from "../../hooks/use-permission";
 
 import type { ColumnDef } from "@tanstack/react-table";
 import type { Invitation } from "@workspace/auth";
 import type { DataTableFeatures } from "@workspace/ui-web/data-table/data-table-features";
 
-const Actions = ({ invitation }: { invitation: Invitation }) => {
+export const Actions = ({ invitation }: { invitation: Invitation }) => {
   const { t } = useTranslation(["common", "organization"]);
   const queryClient = useQueryClient();
-  const invite = usePermission({ invitation: ["create"] });
-  const cancel = usePermission({ invitation: ["cancel"] });
+  // One member read per row: each useActiveOrganization call schedules its
+  // own setActive sync, so do not call it once per permission.
+  const member = useActiveOrganization();
+  const invite = checkPermission(member, { invitation: ["create"] });
+  const cancel = checkPermission(member, { invitation: ["cancel"] });
 
   const resendInvitation = useMutation({
     ...organization.mutations.invitations.resend,

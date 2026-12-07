@@ -10,6 +10,11 @@ type Permissions = Parameters<
   typeof authClient.organization.checkRolePermission
 >[0]["permissions"];
 
+type ActiveMemberState = Pick<
+  ReturnType<typeof useActiveOrganization>,
+  "activeMember" | "isMemberLoading"
+>;
+
 interface PermissionState {
   /** The member's role is still loading: render a neutral state. */
   readonly isLoading: boolean;
@@ -20,12 +25,13 @@ interface PermissionState {
 }
 
 /**
- * Checks the active member's role against `permissions`. While the member
- * loads, `isLoading` is true so callers never flash "missing permission".
+ * Checks an already-read member state against `permissions`. Use it to run
+ * several checks from one `useActiveOrganization` call.
  */
-export const usePermission = (permissions: Permissions): PermissionState => {
-  const { activeMember, isMemberLoading } = useActiveOrganization();
-
+export const checkPermission = (
+  { activeMember, isMemberLoading }: ActiveMemberState,
+  permissions: Permissions,
+): PermissionState => {
   if (isMemberLoading) {
     return { isLoading: true, allowed: false, role: null };
   }
@@ -39,3 +45,10 @@ export const usePermission = (permissions: Permissions): PermissionState => {
     role,
   };
 };
+
+/**
+ * Checks the active member's role against `permissions`. While the member
+ * loads, `isLoading` is true so callers never flash "missing permission".
+ */
+export const usePermission = (permissions: Permissions): PermissionState =>
+  checkPermission(useActiveOrganization(), permissions);
