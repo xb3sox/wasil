@@ -84,7 +84,7 @@ export async function billingRecipients(
 }
 
 /** Minor units as "1,099.00 SAR": Latin digits, LTR-safe in both locales. */
-const formatAmount = (minor: number, currency: string) =>
+export const formatAmount = (minor: number, currency: string) =>
   `${Math.floor(minor / 100).toLocaleString("en-US")}.${String(minor % 100).padStart(2, "0")} ${currency}`;
 
 const sendTemplate = async (email: PriceChangeEmail) => {

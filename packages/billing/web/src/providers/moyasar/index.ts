@@ -18,6 +18,7 @@ export { reconcileMoyasarPayments, RECONCILE_DEFAULTS } from "./reconcile";
 export type { ReconcileOptions, ReconcileResult } from "./reconcile";
 export { renewMoyasarSubscriptions, RENEWAL_DEFAULTS } from "./renewal";
 export type {
+  RenewalDowngradeNotice,
   RenewalOptions,
   RenewalPriceChange,
   RenewalResult,
