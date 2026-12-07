@@ -2,6 +2,7 @@ import {
   createUIMessageStream,
   createUIMessageStreamResponse,
   generateText,
+  isStepCount,
   streamText,
   wrapLanguageModel,
 } from "ai";
@@ -484,9 +485,12 @@ export function createDirectiveStreamTransform(
             controller.enqueue({ type: "text-delta", id: part.id, text: tail });
           }
         }
-        // Chat turns are one step (no tools): its end is the generation's.
+        // A step that ends in tool calls is followed by another step (issue
+        // #45); any other step's end is the generation's.
         if (
-          (part.type === "finish-step" || part.type === "finish") &&
+          ((part.type === "finish-step" &&
+            part.finishReason !== "tool-calls") ||
+            part.type === "finish") &&
           !settled
         ) {
           settled = true;
@@ -532,6 +536,19 @@ export function createDirectiveStreamTransform(
       },
     });
   };
+}
+
+/** Most model steps in a chat turn with tools: tool calls, then a reply. */
+export const MAX_TOOL_STEPS = 4;
+
+/** Drops tool call / result chunks from a UI message stream. */
+function withoutToolChunks(): TransformStream<UIMessageChunk, UIMessageChunk> {
+  return new TransformStream({
+    transform(chunk, controller) {
+      if (chunk.type.startsWith("tool-")) return;
+      controller.enqueue(chunk);
+    },
+  });
 }
 
 /** One UI message stream chunk as the SSE frame the SDK writes. */
@@ -752,6 +769,7 @@ export function createVercelModelGateway(
 
       // Shared with the stream transform: one outcome for the generation.
       const failure = { failed: false };
+      const hasTools = Object.keys(input.tools ?? {}).length > 0;
 
       const result = streamText({
         model,
@@ -760,6 +778,9 @@ export function createVercelModelGateway(
         temperature: parsed.temperature,
         maxOutputTokens: parsed.maxTokens,
         abortSignal,
+        ...(hasTools
+          ? { tools: input.tools, stopWhen: isStepCount(MAX_TOOL_STEPS) }
+          : {}),
         experimental_transform: createDirectiveStreamTransform(
           (text) => {
             rawText = text;
@@ -794,10 +815,11 @@ export function createVercelModelGateway(
         },
         // `text` here is the scrubbed stream; the raw model text (with its
         // directives) is what onFinish hands to the caller to parse.
-        onFinish: async ({ usage, finishReason }) => {
+        onFinish: async ({ totalUsage, finishReason }) => {
+          // Every step of the turn (tool steps included) is metered.
           const reported = {
-            promptTokens: usage.inputTokens,
-            completionTokens: usage.outputTokens,
+            promptTokens: totalUsage.inputTokens,
+            completionTokens: totalUsage.outputTokens,
           };
           // Not completed (error part, reason error / other): metered as
           // errored; the output is never stored or acted on. Either way,
@@ -859,9 +881,16 @@ export function createVercelModelGateway(
       return {
         toUIMessageStreamResponse: () => {
           // Error frames carry the turn's localized text, never details.
-          const res = result.toUIMessageStreamResponse({
-            onError: () => input.errorMessage ?? TURN_ERROR_MESSAGE,
-          });
+          const onError = () => input.errorMessage ?? TURN_ERROR_MESSAGE;
+          // Tool inputs and outputs stay server-side (issue #45): the
+          // visitor's stream carries the reply, not partner API payloads.
+          const res = hasTools
+            ? createUIMessageStreamResponse({
+                stream: result
+                  .toUIMessageStream({ onError })
+                  .pipeThrough(withoutToolChunks()),
+              })
+            : result.toUIMessageStreamResponse({ onError });
           // useChat shows an error frame's text; the widget shows its own
           // error copy for it.
           const timeoutFrame = () =>

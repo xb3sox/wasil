@@ -67,6 +67,7 @@ import {
   DEFAULT_CALIBRATED_THRESHOLD,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
+import { loadAgentChatTools } from "../tools/chat-tools";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import { downloadAttachmentFromStorage } from "./attachments";
 import {
@@ -1764,6 +1765,13 @@ export async function executeGroundedChatTurn(input: {
   const stopWatching = watchAiTurn(aiTurn, () => turnAbort.abort());
   generationSignal.addEventListener("abort", stopWatching, { once: true });
 
+  // The agent's enabled tools and HTTP actions (issue #45).
+  const tools = await loadAgentChatTools({
+    workspaceId: input.workspaceId,
+    agentId: input.foundAgent.id,
+    conversationId: convId,
+  });
+
   const streamOutput = await gateway
     .streamText({
       workspaceId: input.workspaceId,
@@ -1778,6 +1786,7 @@ export async function executeGroundedChatTurn(input: {
         { role: "user", content: prompt.newMessage },
       ],
       abortSignal: generationSignal,
+      tools,
       waitUntil: input.waitUntil,
       timeoutMessage,
       errorMessage,

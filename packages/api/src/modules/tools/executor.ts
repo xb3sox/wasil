@@ -617,6 +617,8 @@ export async function approveAndExecuteToolInvocation(
           eq(toolInvocation.workspaceId, input.workspaceId),
           eq(toolInvocation.agentId, input.agentId),
           eq(toolInvocation.status, "pending_approval"),
+          // Issue #45: a requester never approves their own invocation.
+          sql`${toolInvocation.requestedBy} IS DISTINCT FROM ${input.approverUserId}`,
           sql`EXISTS (
             SELECT 1 FROM ${agentTool}
             WHERE ${agentTool.id} = ${toolInvocation.toolId}
@@ -630,7 +632,11 @@ export async function approveAndExecuteToolInvocation(
 
     if (!claimed) {
       const [existing] = await tx
-        .select({ id: toolInvocation.id, status: toolInvocation.status })
+        .select({
+          id: toolInvocation.id,
+          status: toolInvocation.status,
+          requestedBy: toolInvocation.requestedBy,
+        })
         .from(toolInvocation)
         .where(
           and(
@@ -650,6 +656,10 @@ export async function approveAndExecuteToolInvocation(
           kind: "already_decided" as const,
           status: existing.status,
         };
+      }
+
+      if (existing.requestedBy === input.approverUserId) {
+        return { kind: "self_approval" as const };
       }
 
       await tx
@@ -805,6 +815,13 @@ export async function approveAndExecuteToolInvocation(
     throw new HttpException(HttpStatusCode.CONFLICT, {
       code: "tool.invocation_already_decided",
       message: `Tool invocation has already been processed (status: ${prep.status})`,
+    });
+  }
+
+  if (prep.kind === "self_approval") {
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "tool.self_approval_forbidden",
+      message: "A requester cannot approve their own tool invocation",
     });
   }
 

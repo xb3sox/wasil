@@ -2,6 +2,8 @@ import * as z from "zod";
 
 import { workspaceIdSchema } from "./errors";
 
+import type { ToolSet } from "ai";
+
 export const modelMessageSchema = z.object({
   role: z.enum(["system", "user", "assistant"]),
   content: z.string(),
@@ -36,6 +38,12 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
    * streaming (issue #102). Callbacks report which model answered.
    */
   fallbackModel?: string;
+  /**
+   * The agent's enabled tools (issue #45). With tools the turn may take a
+   * few steps (tool call, then the reply); the visitor's stream carries the
+   * reply text only, never tool inputs or outputs.
+   */
+  tools?: ToolSet;
   /**
    * Chat turns: given the raw model text at the end of the generation's
    * step, returns the deterministic text the visitor gets instead of the

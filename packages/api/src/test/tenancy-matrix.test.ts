@@ -264,7 +264,7 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ],
   ["PATCH /agents/:agentId/tools/:toolId", "owner", 404],
   ["DELETE /agents/:agentId/tools/:toolId", "owner", 404],
-  ["POST /agents/:agentId/tools/:toolId/invoke", "member", 404],
+  ["POST /agents/:agentId/tools/:toolId/invoke", "owner", 404],
 ];
 
 // Billing is org-scoped by `referenceId` (query or body), not the path:
