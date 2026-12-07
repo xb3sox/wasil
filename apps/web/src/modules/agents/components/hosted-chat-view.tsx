@@ -40,6 +40,7 @@ import { pathsConfig } from "~/config/paths";
 import { withDeadline } from "../../../../widget/src/deadline";
 import {
   createLatestGate,
+  createRetryTarget,
   createWriteClock,
   isAgentAllowedInFrame,
   sameMessageIds,
@@ -126,6 +127,8 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   // Overlapping reads (poll, post-turn, escalate): a superseded snapshot
   // must not bring back an older handoff state or transcript.
   const [historyGate] = useState(createLatestGate);
+  // Read by the transport's fetch: Retry answers a stored turn by id.
+  const [retryTarget] = useState(createRetryTarget);
   // Staff replies that arrive by polling are announced once (screen readers).
   const [staffAnnouncement, setStaffAnnouncement] = useState("");
   const seenHumanIds = useRef<{
@@ -293,6 +296,11 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                 ? parsedBody.messages.slice(-1)
                 : parsedBody.messages,
               conversationId: currentConvId ?? undefined,
+              // A turn stored before its stream broke is not stored again.
+              retryOfMessageId: retryTarget.forRequest(
+                parsedBody.trigger,
+                currentConvId,
+              ),
               visitorId: getOrCreateVisitorId(visitorStorageKey),
               channel: "hosted",
               // Pre-chat answers until the server confirms them (a failed
@@ -333,6 +341,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       }
       const headerConvId = res.headers.get("X-Conversation-Id");
       const headerToken = res.headers.get("X-Visitor-Token");
+      retryTarget.record(headerConvId, res.headers.get("X-Visitor-Message-Id"));
       if (headerConvId) {
         setConversationId(headerConvId);
         if (typeof window !== "undefined") {
@@ -368,6 +377,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     visitorStorageKey,
     locale,
     preChatBox,
+    retryTarget,
   ]);
 
   const { messages, setMessages, sendMessage, status, error, regenerate } =
@@ -963,7 +973,8 @@ export function HostedChatView({
   frameAgentId,
 }: {
   slug: string;
-  workspaceSlug?: string;
+  /** Agent slugs are unique per workspace only, so links always carry it. */
+  workspaceSlug: string;
   /**
    * The agent whose allowed domains the page's `frame-ancestors` lists (set
    * by the proxy). Any other agent the slug resolves to now is not shown.
@@ -981,10 +992,9 @@ export function HostedChatView({
       setIsLoading(true);
       setNotFoundState(false);
       try {
-        const endpoint = workspaceSlug
-          ? `/api/widget/by-workspace/${encodeURIComponent(workspaceSlug)}/${encodeURIComponent(slug)}`
-          : `/api/widget/by-slug/${encodeURIComponent(slug)}`;
-        const res = await fetch(endpoint);
+        const res = await fetch(
+          `/api/widget/by-workspace/${encodeURIComponent(workspaceSlug)}/${encodeURIComponent(slug)}`,
+        );
         if (!res.ok) {
           if (!cancelled) setNotFoundState(true);
           return;

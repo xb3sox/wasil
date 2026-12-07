@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
@@ -33,17 +34,24 @@ import {
   fetchSources,
   requestProcessing,
   sourcesKey,
+  updateSourceSchedule,
 } from "../lib/knowledge-api";
 import { isActive } from "../lib/upload-queue";
 import { AgentEmptyState } from "./agent-empty-state";
 import { KnowledgeAddSheet } from "./knowledge-add-sheet";
+import { KnowledgeQaEditSheet } from "./knowledge-qa-edit-sheet";
 import {
   DeleteSourceDialog,
   KnowledgeSourceList,
 } from "./knowledge-source-list";
 
-import type { SourceTab } from "../lib/knowledge";
+import type { SourceTab, SyncSchedule } from "../lib/knowledge";
 import type { KnowledgeSource } from "../lib/knowledge-api";
+
+/** `GET /billing/entitlements`, only the part this page reads. */
+const scheduleEntitlementSchema = z.object({
+  limits: z.object({ allowScheduledResync: z.boolean().optional() }),
+});
 
 /**
  * The agent's knowledge: the sources it answers from, and one sheet to add
@@ -138,6 +146,64 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
     },
   });
 
+  // Plan check for scheduled re-sync; the API enforces it too. Until it loads,
+  // or when it fails, the schedule control stays disabled with no upgrade
+  // hint: a failed request says nothing about the plan.
+  const entitlementsKey = ["billing-entitlements", orgId, "schedule"] as const;
+  const entitlements = useQuery({
+    queryKey: entitlementsKey,
+    enabled: !!orgId,
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/billing/entitlements?referenceId=${encodeURIComponent(orgId)}`,
+        { credentials: "include" },
+      );
+      if (!res.ok) throw new Error(`Failed to load plan (${res.status})`);
+      return scheduleEntitlementSchema.parse(await res.json());
+    },
+  });
+  const canSchedule = entitlements.isSuccess
+    ? entitlements.data.limits.allowScheduledResync === true
+    : undefined;
+
+  const [savingSchedule, setSavingSchedule] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const schedule = useMutation({
+    mutationFn: ({
+      source,
+      syncSchedule,
+    }: {
+      source: KnowledgeSource;
+      syncSchedule: SyncSchedule;
+    }) => updateSourceSchedule(orgId, agentId, source.id, syncSchedule),
+    onMutate: ({ source }) =>
+      setSavingSchedule((ids) => new Set(ids).add(source.id)),
+    onSuccess: () =>
+      toast.add({ title: t("agents.sources.schedule.saved"), type: "success" }),
+    onError: async (error) => {
+      toast.add({ title: errorText(error), type: "error" });
+      // The plan changed since the page loaded: show the locked control.
+      if (
+        error instanceof ApiError &&
+        error.code === "billing.scheduled_resync_required"
+      ) {
+        await queryClient.invalidateQueries({ queryKey: entitlementsKey });
+      }
+    },
+    onSettled: async (_data, _error, { source }) => {
+      await queryClient.invalidateQueries({
+        queryKey: sourcesKey(orgId, agentId),
+      });
+      setSavingSchedule((ids) => {
+        const next = new Set(ids);
+        next.delete(source.id);
+        return next;
+      });
+    },
+  });
+
+  const [editing, setEditing] = useState<KnowledgeSource | null>(null);
   const [pendingDelete, setPendingDelete] = useState<KnowledgeSource | null>(
     null,
   );
@@ -314,7 +380,13 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
           sources={sources}
           now={sourcesQuery.dataUpdatedAt}
           retryingIds={retrying}
+          canSchedule={canSchedule}
+          savingScheduleIds={savingSchedule}
+          onScheduleChange={(source, syncSchedule) =>
+            schedule.mutate({ source, syncSchedule })
+          }
           onRetry={(source) => retry.mutate(source)}
+          onEdit={setEditing}
           onDelete={setPendingDelete}
         />
       )}
@@ -330,6 +402,12 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
         reader={reader}
         uploads={uploads}
         returnFocusTo={returnFocusTo}
+      />
+      <KnowledgeQaEditSheet
+        orgId={orgId}
+        agentId={agentId}
+        source={editing}
+        onClose={() => setEditing(null)}
       />
       <DeleteSourceDialog
         source={pendingDelete}

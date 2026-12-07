@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   KNOWLEDGE_MAX_FILE_BYTES,
   KNOWLEDGE_MAX_INLINE_CHARS,
+  KNOWLEDGE_QA_MAX_PAIR_CHARS,
   KNOWLEDGE_UPLOAD_EXTENSIONS,
   KNOWLEDGE_UPLOAD_TYPES,
 } from "@workspace/shared/constants";
@@ -16,13 +17,16 @@ import {
   findDuplicateWebsite,
   formatBytes,
   KNOWLEDGE_FILE_ACCEPT,
+  isSchedulableSource,
   nextPollDelay,
+  nextRefresh,
   parseAddParam,
   processingKey,
   sourceKind,
   sourceStatus,
   summarizeKnowledge,
   STALE_PROCESSING_MS,
+  toSyncSchedule,
 } from "./knowledge";
 
 const NOW = Date.parse("2026-01-01T12:00:00Z");
@@ -59,7 +63,7 @@ describe("checkKnowledgeFile", () => {
   });
 
   it("rejects types the server does not take", () => {
-    for (const name of ["a.docx", "a.xlsx", "a.png", "a.exe", "a"]) {
+    for (const name of ["a.docx", "a.xls", "a.png", "a.exe", "a"]) {
       expect(checkKnowledgeFile({ name, size: 10 })).toEqual({
         ok: false,
         reason: "type",
@@ -246,11 +250,24 @@ describe("buildQaContent", () => {
   });
 
   it("rejects content over the shared limit", () => {
-    expect(
-      buildQaContent([
-        { question: "Q", answer: "a".repeat(KNOWLEDGE_MAX_INLINE_CHARS) },
-      ]),
-    ).toEqual({ ok: false, reason: "tooLong" });
+    const pair = { question: "Q", answer: "a".repeat(5000) };
+    const count = Math.ceil(KNOWLEDGE_MAX_INLINE_CHARS / 5000) + 1;
+    expect(buildQaContent(Array.from({ length: count }, () => pair))).toEqual({
+      ok: false,
+      reason: "tooLong",
+    });
+  });
+
+  it("rejects a pair longer than one stored chunk holds", () => {
+    const question = "Refunds?";
+    const fits = "a".repeat(KNOWLEDGE_QA_MAX_PAIR_CHARS - question.length);
+    expect(buildQaContent([{ question, answer: fits }])).toMatchObject({
+      ok: true,
+    });
+    expect(buildQaContent([{ question, answer: `${fits}a` }])).toEqual({
+      ok: false,
+      reason: "pairTooLong",
+    });
   });
 });
 
@@ -292,6 +309,7 @@ describe("failureReasonKey", () => {
       "noText",
     );
     expect(failureReasonKey("File exceeds 25MB limit")).toBe("tooLarge");
+    expect(failureReasonKey("File exceeds 5000 row limit")).toBe("tooManyRows");
     expect(failureReasonKey("Document parsing timed out")).toBe("timeout");
     expect(
       failureReasonKey("No crawlable text content extracted from target URL"),
@@ -357,5 +375,34 @@ describe("lastRefreshFailure", () => {
       }),
     ).toBeNull();
     expect(lastRefreshFailure({ latestJob: null })).toBeNull();
+  });
+});
+
+describe("refresh schedule", () => {
+  it("reads unknown or missing schedules as manual", () => {
+    expect(toSyncSchedule("daily")).toBe("daily");
+    expect(toSyncSchedule(null)).toBe("manual");
+    expect(toSyncSchedule("monthly")).toBe("manual");
+  });
+
+  it("schedules only crawled websites", () => {
+    const site = { type: "url", metadata: { seedUrl: "https://a.sa" } };
+    expect(isSchedulableSource(site)).toBe(true);
+    expect(isSchedulableSource({ ...site, storagePath: "k/a.pdf" })).toBe(
+      false,
+    );
+    expect(isSchedulableSource({ type: "text", metadata: null })).toBe(false);
+  });
+
+  it("never shows a past next refresh", () => {
+    expect(nextRefresh(null, NOW)).toBeNull();
+    expect(nextRefresh(new Date(NOW + 60_000).toISOString(), NOW)).toEqual({
+      kind: "at",
+      time: new Date(NOW + 60_000),
+    });
+    expect(nextRefresh(iso(60_000), NOW)).toEqual({ kind: "pending" });
+    expect(nextRefresh(new Date(NOW).toISOString(), NOW)).toEqual({
+      kind: "pending",
+    });
   });
 });

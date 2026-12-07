@@ -66,6 +66,8 @@ export type ApiErrorKind =
   | "sourceLimit"
   | "storageQuota"
   | "spendCap"
+  | "modelNotInPlan"
+  | "scheduleNotInPlan"
   | "network"
   | "server";
 
@@ -92,5 +94,7 @@ export function classifyApiError(
   if (code === "knowledge.source_limit_reached") return "sourceLimit";
   if (code === "billing.storage_quota_exceeded") return "storageQuota";
   if (code === "abuse.spend_cap_exceeded") return "spendCap";
+  if (code === "agent.model_not_in_plan") return "modelNotInPlan";
+  if (code === "billing.scheduled_resync_required") return "scheduleNotInPlan";
   return "server";
 }

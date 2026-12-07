@@ -2,6 +2,8 @@ import * as z from "zod";
 
 import { workspaceIdSchema } from "./errors";
 
+import type { ToolSet } from "ai";
+
 export const modelMessageSchema = z.object({
   role: z.enum(["system", "user", "assistant"]),
   content: z.string(),
@@ -32,6 +34,11 @@ export interface GenerationMetrics {
 export interface StreamGenerationInput extends StreamGenerationInputBase {
   abortSignal?: AbortSignal;
   /**
+   * Answers instead when the provider call for `model` fails before
+   * streaming (issue #102). Callbacks report which model answered.
+   */
+  fallbackModel?: string;
+  /**
    * Chat turns: given the raw model text at the end of the generation's
    * step, returns the deterministic text the visitor gets instead of the
    * model's (`streamed` false) or after it (`streamed` true: readable text
@@ -41,7 +48,16 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
   resolveReply?: (rawModelText: string, streamed: boolean) => string | null;
   /** Hold the whole visible reply until the step ends (one chunk). */
   holdReplyUntilEnd?: boolean;
+  /**
+   * Tools the model may call (issue #364: the agent's HTTP actions). Their
+   * calls and results never reach the visitor's stream.
+   */
+  tools?: ToolSet;
+  /** Steps allowed with `tools`: tool rounds plus the final answer. */
+  maxSteps?: number;
   onFinish?: (metrics: {
+    /** The model that answered: `model`, or `fallbackModel` after a failure. */
+    model: string;
     /** Raw model text (directives included) for directive parsing. */
     text: string;
     /** Exactly what the visitor was streamed (directives removed). */
@@ -49,7 +65,13 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
     promptTokens: number;
     completionTokens: number;
     durationMs: number;
+    /** First text the visitor received. */
     ttftMs: number;
+    /**
+     * First text the model produced. `ttftMs - modelTtftMs` is what holding
+     * a reply and the time-promise gate (issue #208) cost.
+     */
+    modelTtftMs?: number;
   }) => Promise<void>;
   /**
    * The generation ended without finishing (aborted: visitor disconnect,
@@ -76,6 +98,8 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
   onTimeout?: () => Promise<void>;
   onIncomplete?: (usage: {
     status: "aborted" | "errored";
+    /** The model that was answering (see onFinish). */
+    model: string;
     /** The turn deadline ended it (status is then errored). */
     timedOut?: boolean;
     promptTokens: number;

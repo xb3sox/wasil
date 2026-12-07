@@ -120,6 +120,7 @@ export function createPgVectorStore(
             dc.content,
             dc.page_number,
             dc.heading,
+            ds.type::text AS source_type,
             COALESCE(1 - NULLIF(dc.embedding <=> ${vectorLiteral}::vector, 'NaN'::float8), 0)::float8 AS dense_score,
             ts_rank_cd(dc.fts, fq.q) AS fts_score
           FROM document_chunk dc
@@ -132,7 +133,8 @@ export function createPgVectorStore(
         ),
         fts_candidates AS (
           SELECT
-            id, source_id, source_name, content, page_number, heading, dense_score,
+            id, source_id, source_name, content, page_number, heading,
+            source_type, dense_score,
             ROW_NUMBER() OVER (ORDER BY fts_score DESC, id) AS fts_rank
           FROM fts_ranked
         )`
@@ -145,6 +147,7 @@ export function createPgVectorStore(
             NULL::text AS content,
             NULL::int AS page_number,
             NULL::text AS heading,
+            NULL::text AS source_type,
             0.0::float8 AS dense_score,
             0::bigint AS fts_rank
           WHERE false
@@ -171,7 +174,7 @@ export function createPgVectorStore(
         WITH dense_ann AS MATERIALIZED (
           SELECT
             dc.id, dc.source_id, ds.name AS source_name, dc.content,
-            dc.page_number, dc.heading,
+            dc.page_number, dc.heading, ds.type::text AS source_type,
             dc.embedding <=> ${vectorLiteral}::vector AS distance
           FROM document_chunk dc
           INNER JOIN data_source ds ON ds.id = dc.source_id
@@ -182,7 +185,7 @@ export function createPgVectorStore(
         dense_exact AS MATERIALIZED (
           SELECT
             dc.id, dc.source_id, ds.name AS source_name, dc.content,
-            dc.page_number, dc.heading,
+            dc.page_number, dc.heading, ds.type::text AS source_type,
             (dc.embedding <=> ${vectorLiteral}::vector) + 0 AS distance
           FROM document_chunk dc
           INNER JOIN data_source ds ON ds.id = dc.source_id
@@ -199,6 +202,7 @@ export function createPgVectorStore(
         dense_candidates AS (
           SELECT
             id, source_id, source_name, content, page_number, heading,
+            source_type,
             -- a zero vector has NaN cosine distance; score it 0, not NaN
             COALESCE(1 - NULLIF(distance, 'NaN'::float8), 0)::float8 AS dense_score,
             ROW_NUMBER() OVER (ORDER BY distance + 0 ASC, id) AS dense_rank
@@ -224,7 +228,12 @@ export function createPgVectorStore(
             f.fts_rank IS NOT NULL
             AND COALESCE(d.dense_score, f.dense_score) >= ${Math.max(parsed.scoreThreshold * 0.5, 0.1)}
           )
-        ORDER BY rrf_score DESC, dense_score DESC
+        -- On a tie a Q&A answer, written for exactly this kind of question,
+        -- comes before free text.
+        ORDER BY
+          rrf_score DESC,
+          (COALESCE(d.source_type, f.source_type) = 'qa') DESC,
+          dense_score DESC
         LIMIT ${parsed.limit}
       `);
       });

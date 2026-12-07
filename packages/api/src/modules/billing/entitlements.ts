@@ -1,5 +1,6 @@
 import {
   BillingPlan,
+  findTopUpPackById,
   getActivePlan,
   getPlanEntitlements,
   isSubscriptionActive,
@@ -15,6 +16,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   notExists,
   sql,
 } from "@workspace/db";
@@ -29,6 +31,7 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
+import { countActiveCredits } from "./credits";
 import { workspaceStorageBytes } from "./storage-usage";
 
 export const QUOTA_EXCEEDED_NOTICE =
@@ -36,6 +39,7 @@ export const QUOTA_EXCEEDED_NOTICE =
 
 export interface WorkspaceQuotaUsage {
   agentsCount: number;
+  /** AI credits used this UTC month (see `countMonthlyAgentCredits`). */
   monthlyMessagesUsed: number;
   storageBytesUsed: number;
 }
@@ -92,9 +96,10 @@ export async function resolveBillingStatus(
 
   const last = latestEnd(subscriptions);
   if (!last) {
+    // A refunded top-up pack (#412) is not a plan purchase.
     const refundedOrder = customers
       .flatMap((c) => c.orders)
-      .some((o) => o.status === "refunded");
+      .some((o) => o.status === "refunded" && !findTopUpPackById(o.variantId));
     return { status: refundedOrder ? "refunded" : "none", periodEndsAt: null };
   }
   const [endedByRefund] = await db
@@ -182,18 +187,37 @@ export async function getOpenRenewal(
 }
 
 /**
- * Messages counted against the monthly limit: every agent message in the
- * workspace (all channels, playground included) this UTC calendar month.
+ * A reply's weight against the monthly limit: its `creditMultiplier` (set
+ * per reply from the model catalog), or 1 when it has none (legacy replies,
+ * static notices) or the value is not a positive number.
  */
-export async function countMonthlyAgentMessages(
+const replyCredits = sql`CASE
+  WHEN jsonb_typeof(${message.metadata}->'creditMultiplier') = 'number'
+    AND (${message.metadata}->>'creditMultiplier')::numeric > 0
+  THEN (${message.metadata}->>'creditMultiplier')::numeric
+  ELSE 1
+END`;
+
+/**
+ * Credits counted against the monthly limit: every agent message in the
+ * workspace (all channels, playground included) this UTC calendar month,
+ * each weighted by its credit multiplier, except stored quota-exceeded
+ * notices, which are not AI replies.
+ */
+export async function countMonthlyAgentCredits(
   workspaceId: string,
   now: Date = new Date(),
 ): Promise<number> {
   const monthStart = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
   );
+  const monthEnd = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+  );
   const [row] = await db
-    .select({ count: sql<number>`COUNT(*)::int` })
+    .select({
+      credits: sql<number>`COALESCE(CEIL(SUM(${replyCredits})), 0)::int`,
+    })
     .from(message)
     .innerJoin(conversation, eq(conversation.id, message.conversationId))
     .where(
@@ -201,22 +225,33 @@ export async function countMonthlyAgentMessages(
         eq(conversation.workspaceId, workspaceId),
         eq(message.senderType, "agent"),
         gte(message.createdAt, monthStart),
+        lt(message.createdAt, monthEnd),
+        sql`(${message.metadata}->>'quotaExceeded') IS DISTINCT FROM 'true'`,
       ),
     );
-  return row?.count ?? 0;
+  return row?.credits ?? 0;
 }
 
-/** The monthly AI reply quota as enforced: used this month and the limit. */
-export async function getMonthlyMessageQuota(workspaceId: string) {
-  const [{ limits }, used] = await Promise.all([
-    resolveWorkspaceEntitlements(workspaceId),
-    countMonthlyAgentMessages(workspaceId),
-  ]);
-  return { used, limit: limits.maxMonthlyMessages };
+/**
+ * The monthly AI quota as enforced: credits used this month and the limit
+ * (plan allowance + unexpired purchased credits). Reads
+ * `checkWorkspaceChatQuota` so the shown and enforced quota cannot drift.
+ */
+export async function getMonthlyMessageQuota(
+  workspaceId: string,
+  now: Date = new Date(),
+) {
+  const { used, limit, planLimit, credits } = await checkWorkspaceChatQuota(
+    workspaceId,
+    undefined,
+    now,
+  );
+  return { used, limit, planLimit, credits };
 }
 
 export async function getWorkspaceQuotaUsage(
   workspaceId: string,
+  now: Date = new Date(),
 ): Promise<WorkspaceQuotaUsage> {
   const [[agentAgg], monthlyMessagesUsed, storageBytesUsed] = await Promise.all(
     [
@@ -224,7 +259,7 @@ export async function getWorkspaceQuotaUsage(
         .select({ count: sql<number>`COUNT(*)::int` })
         .from(agent)
         .where(eq(agent.workspaceId, workspaceId)),
-      countMonthlyAgentMessages(workspaceId),
+      countMonthlyAgentCredits(workspaceId, now),
       workspaceStorageBytes(workspaceId),
     ],
   );
@@ -239,12 +274,17 @@ export async function getWorkspaceQuotaUsage(
 export async function checkWorkspaceChatQuota(
   workspaceId: string,
   overrideMonthlyLimit?: number,
+  now: Date = new Date(),
 ) {
-  const [{ plan, limits }, usage] = await Promise.all([
+  const [{ plan, limits }, usage, credits] = await Promise.all([
     resolveWorkspaceEntitlements(workspaceId),
-    getWorkspaceQuotaUsage(workspaceId),
+    getWorkspaceQuotaUsage(workspaceId, now),
+    countActiveCredits(workspaceId, now),
   ]);
-  const limit = overrideMonthlyLimit ?? limits.maxMonthlyMessages;
+  const planLimit = overrideMonthlyLimit ?? limits.maxMonthlyMessages;
+  // Purchased credits (#412) are spent only after the plan allowance: they
+  // extend it while unexpired, so the turn is allowed below their sum.
+  const limit = planLimit + credits;
   const allowed = usage.monthlyMessagesUsed < limit;
 
   return {
@@ -252,6 +292,8 @@ export async function checkWorkspaceChatQuota(
     plan,
     used: usage.monthlyMessagesUsed,
     limit,
+    planLimit,
+    credits,
     notice: QUOTA_EXCEEDED_NOTICE,
   };
 }
@@ -286,6 +328,17 @@ export async function assertWorkspaceStorageQuota(
     throw new HttpException(HttpStatusCode.PAYMENT_REQUIRED, {
       code: "billing.storage_quota_exceeded",
       message: `Storage quota exceeded for your ${plan} plan (${limits.maxStorageBytes} bytes). Please upgrade your plan.`,
+    });
+  }
+}
+
+/** An hourly, daily or weekly source re-sync needs premium or higher. */
+export async function assertWorkspaceCanScheduleResync(workspaceId: string) {
+  const { plan, limits } = await resolveWorkspaceEntitlements(workspaceId);
+  if (!limits.allowScheduledResync) {
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "billing.scheduled_resync_required",
+      message: `Your ${plan} plan re-syncs sources manually only. Please upgrade to schedule re-syncs.`,
     });
   }
 }

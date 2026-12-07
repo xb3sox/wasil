@@ -21,6 +21,18 @@ const lifecycle = {
     plan: "Pro",
     paidOn: "5 December 2026",
   },
+  [EmailTemplate.PRICE_CHANGE]: {
+    url: URL,
+    previousAmount: "SAR 89.00",
+    amount: "SAR 99.00",
+    renewsOn: "5 January 2027",
+  },
+  [EmailTemplate.RENEWAL_OVERDUE]: {
+    url: URL,
+    amount: "99.00 SAR",
+    downgradesOn: "12 January 2027",
+  },
+  [EmailTemplate.PLAN_DOWNGRADED]: { url: URL },
   [EmailTemplate.EXPORT_READY]: { url: URL, expiresOn: "12 December 2026" },
   [EmailTemplate.SECURITY_ALERT]: {
     url: URL,
@@ -68,6 +80,13 @@ describe("lifecycle email templates", () => {
       expect(html).toMatch(
         /<a[^>]*dir="ltr"[^>]*href="mailto:support@wasil\.example"|<a[^>]*href="mailto:support@wasil\.example"[^>]*dir="ltr"/,
       );
+    });
+
+    it.each(LIFECYCLE)("%s links the help centre", async (id) => {
+      const { html, text } = await render(id, locale);
+
+      expect(html).toContain(`href="https://app.wasil.example/${locale}/docs"`);
+      expect(text).toContain(`https://app.wasil.example/${locale}/docs`);
     });
 
     it.each(LIFECYCLE)("%s has one primary button and no emoji", async (id) => {

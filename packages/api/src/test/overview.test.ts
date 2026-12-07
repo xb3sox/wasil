@@ -150,6 +150,9 @@ describe("Issue #89: workspace overview", () => {
       appointments: 0,
       aiReplies: 0,
       unanswered: 0,
+      aiModelReplies: 0,
+      aiCostUsd: 0,
+      aiCredits: 0,
     });
     expect(body.aiReplyQuota.used).toBe(0);
     expect(body.aiReplyQuota.limit).toBeGreaterThan(0);
@@ -353,6 +356,12 @@ describe("Issue #89: workspace overview", () => {
         conversationId: today.id,
         senderType: "agent",
         content: "answer",
+        // A larger model's reply: its credits and cost (issue #102).
+        metadata: {
+          model: "gpt-4o",
+          creditMultiplier: 17,
+          estimatedCostUsd: 0.0002,
+        },
         createdAt: new Date("2030-06-15T08:01:00.000Z"),
       },
       {
@@ -361,6 +370,14 @@ describe("Issue #89: workspace overview", () => {
         content: "I don't know",
         isRefusal: true,
         createdAt: new Date("2030-06-15T08:02:00.000Z"),
+      },
+      {
+        // A stored quota notice is not an AI reply.
+        conversationId: today.id,
+        senderType: "agent",
+        content: "Quota notice",
+        metadata: { quotaExceeded: true },
+        createdAt: new Date("2030-06-15T08:02:30.000Z"),
       },
       {
         conversationId: today.id,
@@ -420,6 +437,11 @@ describe("Issue #89: workspace overview", () => {
       appointments: 1,
       aiReplies: 2,
       unanswered: 1,
+      // Only model replies carry credits and cost: the gpt-4o reply's 17;
+      // the refusal ran no model and counts none.
+      aiModelReplies: 1,
+      aiCostUsd: 0.0002,
+      aiCredits: 17,
     });
     expect(week.series.find((d) => d.date === "2030-06-09")).toEqual({
       date: "2030-06-09",
@@ -438,6 +460,9 @@ describe("Issue #89: workspace overview", () => {
       appointments: 0,
       aiReplies: 0,
       unanswered: 0,
+      aiModelReplies: 0,
+      aiCostUsd: 0,
+      aiCredits: 0,
     });
     expect(week.period.previousFrom).toEqual(previousFrom);
     expect(week.channels).toEqual([

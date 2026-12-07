@@ -20,7 +20,7 @@
       "description": "Paid plans are not available in this workspace yet, so there is nothing to subscribe to or pay for. Your workspace works within these limits.",
       "limitsTitle": "Current limits",
       "agents": "Up to {{count}} agents",
-      "messages": "Up to {{count}} agent replies per month",
+      "messages": "Up to {{count}} AI credits per month",
       "sources": "Up to {{count}} knowledge sources per agent",
       "storage": "Up to {{count}} MB of storage"
     },
@@ -32,16 +32,25 @@
     },
     "usage": {
       "title": "Usage",
-      "description": "What this workspace uses against its current limits. Agent replies reset at the start of each calendar month (UTC).",
-      "messages": "Agent replies this month",
+      "description": "What this workspace uses against its current limits. Each AI reply uses at least 1 credit; larger models use more. Credits reset at the start of each calendar month (UTC).",
+      "messages": "AI credits this month",
       "agents": "Agents",
       "storage": "Storage",
+      "creditsRemaining": "Top-up credits remaining",
       "value": "{{used}} of {{limit}}"
     },
     "renewal": {
       "title": "Renewal invoice",
       "description": "Your next paid period is invoiced. Pay {{amount}} {{currency}} to keep your plan after {{date}}.",
       "pay": "Pay renewal"
+    },
+    "topUp": {
+      "title": "Buy more AI credits",
+      "description": "Add AI credits to this workspace's monthly allowance. Credits you buy last until the end of the calendar month (UTC) and appear in Usage once the payment is confirmed.",
+      "credits": "{{credits}} AI credits",
+      "price": "{{amount}} SAR, incl. VAT",
+      "buy": "Buy",
+      "buyLabel": "Buy {{credits}} AI credits"
     }
   },
   "additionalUsage": "Additional {{unit}}",

@@ -976,6 +976,7 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
           agentsCount: z.number(),
           monthlyMessagesUsed: z.number(),
           storageBytesUsed: z.number(),
+          activeCredits: z.number(),
         }),
       })
       .parse(await entRes.json());
@@ -983,6 +984,7 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
     expect(entBody.limits.maxAgents).toBe(3);
     expect(entBody.limits.maxMonthlyMessages).toBe(100);
     expect(entBody.usage.agentsCount).toBe(1);
+    expect(entBody.usage.activeCredits).toBe(0);
 
     // Create 2 more agents to reach FREE limit (3)
     for (const num of [2, 3]) {

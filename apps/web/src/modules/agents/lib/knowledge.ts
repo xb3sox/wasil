@@ -1,6 +1,7 @@
 import {
   KNOWLEDGE_MAX_FILE_BYTES,
   KNOWLEDGE_MAX_INLINE_CHARS,
+  KNOWLEDGE_QA_MAX_PAIR_CHARS,
   KNOWLEDGE_UPLOAD_EXTENSIONS,
   KNOWLEDGE_UPLOAD_TYPES,
 } from "@workspace/shared/constants";
@@ -110,6 +111,46 @@ export function lastRefreshFailure(source: {
     : null;
 }
 
+/** The re-sync choices the API accepts (`PATCH /sources/:id/schedule`). */
+export const SYNC_SCHEDULES = ["manual", "hourly", "daily", "weekly"] as const;
+export type SyncSchedule = (typeof SYNC_SCHEDULES)[number];
+
+/** A stored schedule; none (or an unknown value) means manual. */
+export function toSyncSchedule(value: string | null | undefined): SyncSchedule {
+  return SYNC_SCHEDULES.find((schedule) => schedule === value) ?? "manual";
+}
+
+/**
+ * Only a crawled website is read again on a schedule (the API's
+ * `isCrawlSource`): a stored file never changes, text and Q&A are not kept.
+ */
+export function isSchedulableSource(source: {
+  type: string;
+  storagePath?: string | null;
+  metadata: Record<string, unknown> | null;
+}): boolean {
+  return (
+    source.type === "url" &&
+    !source.storagePath &&
+    typeof source.metadata?.seedUrl === "string"
+  );
+}
+
+/**
+ * The next scheduled refresh as shown: a time still ahead, "pending" when it
+ * is due or overdue (e.g. a run was skipped for the spend cap or storage), or
+ * null when the source is not scheduled.
+ */
+export function nextRefresh(
+  nextSyncAt: string | null | undefined,
+  now: number,
+): { kind: "at"; time: Date } | { kind: "pending" } | null {
+  if (!nextSyncAt) return null;
+  const time = new Date(nextSyncAt);
+  if (Number.isNaN(time.getTime())) return null;
+  return time.getTime() > now ? { kind: "at", time } : { kind: "pending" };
+}
+
 /** A source still "processing" after this long is treated as stuck, not live. */
 export const STALE_PROCESSING_MS = 30 * 60_000;
 
@@ -209,7 +250,10 @@ export interface QaPairDraft {
 
 export type QaBuild =
   | { ok: true; content: string; count: number }
-  | { ok: false; reason: "empty" | "incomplete" | "tooLong" };
+  | {
+      ok: false;
+      reason: "empty" | "incomplete" | "pairTooLong" | "tooLong";
+    };
 
 /**
  * Blank pairs are dropped; a pair with only one side filled is an error, since
@@ -222,6 +266,9 @@ export function buildQaContent(pairs: readonly QaPairDraft[]): QaBuild {
     const answer = pair.answer.trim();
     if (!question && !answer) continue;
     if (!question || !answer) return { ok: false, reason: "incomplete" };
+    if (question.length + answer.length > KNOWLEDGE_QA_MAX_PAIR_CHARS) {
+      return { ok: false, reason: "pairTooLong" };
+    }
     filled.push({ question, answer });
   }
   if (filled.length === 0) return { ok: false, reason: "empty" };
@@ -259,6 +306,7 @@ export type ReasonKey =
   | "unsupported"
   | "noText"
   | "tooLarge"
+  | "tooManyRows"
   | "timeout"
   | "crawlEmpty"
   | "siteNotFound"
@@ -282,6 +330,7 @@ const REASONS: readonly (readonly [RegExp, ReasonKey])[] = [
   [/Invalid PDF signature/, "invalidPdf"],
   [/^Unsupported content type/, "unsupported"],
   [/^No extractable text/, "noText"],
+  [/^File exceeds \d+ row limit$/, "tooManyRows"],
   [/exceeds|uncompressed size/, "tooLarge"],
   [/timed out/, "timeout"],
   [/^Processing failed\./, "generic"],

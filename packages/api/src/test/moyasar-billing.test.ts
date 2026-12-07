@@ -19,6 +19,8 @@ import { logger } from "@workspace/shared/logger";
 
 import { createMoyasarSimulator } from "./moyasar-simulator";
 
+import type { RenewalDowngradeNotice } from "@workspace/billing-web/moyasar";
+
 const SECRET = vi.hoisted(() => {
   const secret = "whsec_test_moyasar_0123456789";
   process.env.MOYASAR_SECRET_KEY = "sk_test_simulated";
@@ -2220,6 +2222,278 @@ describe("moyasar renewal", () => {
     expect(await statusOf(referenceId, subscriptionId)).toBe("past_due");
   });
 
+  describe("unpaid renewal downgrade (#378)", () => {
+    /** A pass at `at` that records every notice it sends. */
+    const passAt = async (referenceId: string, at: Date) => {
+      const warnings: RenewalDowngradeNotice[] = [];
+      const downgrades: RenewalDowngradeNotice[] = [];
+      const result = await renewMoyasarSubscriptions({
+        returnUrl: RETURN_URL,
+        referenceIds: [referenceId],
+        now: () => at,
+        onDowngradeWarning: (notice) => {
+          warnings.push(notice);
+          return Promise.resolve();
+        },
+        onDowngrade: (notice) => {
+          downgrades.push(notice);
+          return Promise.resolve();
+        },
+      });
+      return { result, warnings, downgrades };
+    };
+
+    /** An issued renewal for a period ending at `endsAt`, then lapsed. */
+    async function lapsedRenewal(label: string) {
+      const referenceId = await createOrg(owner, label);
+      const endsAt = new Date(Date.now() + DAY);
+      const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
+      await renew(referenceId);
+      const [renewal] = await renewalOf(subscriptionId);
+      await renew(referenceId, new Date(endsAt.getTime() + 60_000));
+      expect(await statusOf(referenceId, subscriptionId)).toBe("past_due");
+      return { referenceId, endsAt, subscriptionId, renewal: renewal! };
+    }
+
+    it("keeps the renewal invoice payable for the whole 7-day grace", async () => {
+      const { endsAt, renewal } = await lapsedRenewal("lapse-grace");
+      const invoice = sim.invoices.get(renewal.providerInvoiceId!)!;
+      expect(new Date(invoice.expired_at!).getTime()).toBe(
+        endsAt.getTime() + 7 * DAY,
+      );
+    });
+
+    it("warns the owner once on day 5, before the downgrade", async () => {
+      const { referenceId, endsAt, subscriptionId, renewal } =
+        await lapsedRenewal("lapse-warn");
+
+      const day4 = await passAt(
+        referenceId,
+        new Date(endsAt.getTime() + 4 * DAY),
+      );
+      expect(day4.warnings).toHaveLength(0);
+
+      const day5 = await passAt(
+        referenceId,
+        new Date(endsAt.getTime() + 5 * DAY + 60_000),
+      );
+      expect(day5.result).toMatchObject({ warned: 1, downgraded: 0 });
+      expect(day5.warnings).toEqual([
+        {
+          referenceId,
+          variantId: "sar-month",
+          amount: 9_900,
+          currency: "SAR",
+          periodEndsAt: endsAt,
+          downgradesAt: new Date(endsAt.getTime() + 7 * DAY),
+          invoiceUrl: renewal.providerInvoiceUrl,
+        },
+      ]);
+      expect(day5.downgrades).toHaveLength(0);
+      expect(await statusOf(referenceId, subscriptionId)).toBe("past_due");
+
+      // Re-run (another worker, the next pass): no second warning.
+      const again = await passAt(
+        referenceId,
+        new Date(endsAt.getTime() + 6 * DAY),
+      );
+      expect(again.result).toMatchObject({ warned: 0, downgraded: 0 });
+      expect(again.warnings).toHaveLength(0);
+    });
+
+    it("downgrades to Free 7 days after the period end and cancels the open invoice", async () => {
+      const { referenceId, endsAt, subscriptionId, renewal } =
+        await lapsedRenewal("lapse-down");
+      const invoiceId = renewal.providerInvoiceId!;
+
+      // Just before day 7: still past_due, the invoice still payable.
+      const before = await passAt(
+        referenceId,
+        new Date(endsAt.getTime() + 7 * DAY - 60_000),
+      );
+      expect(before.result).toMatchObject({ downgraded: 0 });
+      expect(sim.invoices.get(invoiceId)!.status).toBe("initiated");
+
+      const at = new Date(endsAt.getTime() + 7 * DAY);
+      const down = await passAt(referenceId, at);
+      expect(down.result).toMatchObject({ downgraded: 1, errors: 0 });
+      expect(down.downgrades).toEqual([
+        {
+          referenceId,
+          variantId: "sar-month",
+          amount: 9_900,
+          currency: "SAR",
+          periodEndsAt: endsAt,
+          downgradesAt: at,
+          invoiceUrl: renewal.providerInvoiceUrl,
+        },
+      ]);
+      expect(await statusOf(referenceId, subscriptionId)).toBe("canceled");
+      expect((await entitlementsOf(owner, referenceId)).plan).toBe("free");
+
+      // The open invoice can no longer be paid: canceled at Moyasar, expired
+      // locally, and no "Pay renewal" link any more.
+      expect(sim.invoices.get(invoiceId)!.status).toBe("canceled");
+      expect(await attemptById(renewal.id)).toMatchObject({
+        status: "expired",
+        failureReason: "canceled",
+      });
+      expect(await renewalLinkOf(referenceId)).toBeNull();
+
+      // Idempotent: a re-run downgrades, cancels and emails nothing more.
+      const cancels = () =>
+        sim.requests.filter(
+          (r) =>
+            r.method === "PUT" && r.path === `/invoices/${invoiceId}/cancel`,
+        ).length;
+      const canceled = cancels();
+      const again = await passAt(referenceId, new Date(at.getTime() + DAY));
+      expect(again.result).toMatchObject({ downgraded: 0, warned: 0 });
+      expect(again.downgrades).toHaveLength(0);
+      expect(cancels()).toBe(canceled);
+      expect(await statusOf(referenceId, subscriptionId)).toBe("canceled");
+    });
+
+    it("does not downgrade a renewal paid inside the grace", async () => {
+      const { referenceId, endsAt, subscriptionId, renewal } =
+        await lapsedRenewal("lapse-paid");
+      const paid = sim.pay(renewal.providerInvoiceId!);
+      expect((await webhook(paid.id)).status).toBe(200);
+
+      const down = await passAt(
+        referenceId,
+        new Date(endsAt.getTime() + 8 * DAY),
+      );
+      expect(down.result).toMatchObject({ downgraded: 0, warned: 0 });
+      expect(down.downgrades).toHaveLength(0);
+      expect(await statusOf(referenceId, subscriptionId)).toBe("active");
+      expect(sim.invoices.get(renewal.providerInvoiceId!)!.status).not.toBe(
+        "canceled",
+      );
+      expect((await attemptById(renewal.id)).status).toBe("paid");
+    });
+
+    it("retries the downgrade when the invoice cannot be canceled yet", async () => {
+      const { referenceId, endsAt, subscriptionId, renewal } =
+        await lapsedRenewal("lapse-retry");
+      const at = new Date(endsAt.getTime() + 7 * DAY);
+      sim.failNext(`/invoices/${renewal.providerInvoiceId!}/cancel`, 500);
+      const failed = await passAt(referenceId, at);
+      expect(failed.result).toMatchObject({ downgraded: 0, errors: 1 });
+      // Still payable, so not downgraded yet.
+      expect(await statusOf(referenceId, subscriptionId)).toBe("past_due");
+
+      const retried = await passAt(referenceId, at);
+      expect(retried.result).toMatchObject({ downgraded: 1 });
+      expect(await statusOf(referenceId, subscriptionId)).toBe("canceled");
+    });
+
+    it("downgrades when the invoice's payment was refunded before its capture was seen", async () => {
+      const { referenceId, endsAt, subscriptionId, renewal } =
+        await lapsedRenewal("lapse-refunded");
+      const invoiceId = renewal.providerInvoiceId!;
+      const payment = sim.pay(invoiceId);
+      sim.setPayment(payment.id, { status: "refunded", refunded: 9_900 });
+      expect((await webhook(payment.id, "payment_refunded")).status).toBe(200);
+      expect(await attemptById(renewal.id)).toMatchObject({
+        status: "failed",
+        failureReason: "refunded",
+      });
+      expect(sim.invoices.get(invoiceId)!.status).toBe("paid");
+
+      const at = new Date(endsAt.getTime() + 7 * DAY);
+      const down = await passAt(referenceId, at);
+      expect(down.result).toMatchObject({ downgraded: 1, errors: 0 });
+      expect(down.downgrades).toHaveLength(1);
+      expect(await statusOf(referenceId, subscriptionId)).toBe("canceled");
+      expect((await entitlementsOf(owner, referenceId)).plan).toBe("free");
+      expect(await renewalLinkOf(referenceId)).toBeNull();
+      // The recorded refund is kept, not overwritten by the downgrade.
+      expect(await attemptById(renewal.id)).toMatchObject({
+        status: "failed",
+        failureReason: "refunded",
+      });
+
+      const again = await passAt(referenceId, new Date(at.getTime() + DAY));
+      expect(again.result).toMatchObject({ downgraded: 0, errors: 0 });
+    });
+
+    it("leaves a paid invoice whose capture is not applied yet to the webhook", async () => {
+      const { referenceId, endsAt, subscriptionId, renewal } =
+        await lapsedRenewal("lapse-unseen");
+      const payment = sim.pay(renewal.providerInvoiceId!);
+
+      const down = await passAt(
+        referenceId,
+        new Date(endsAt.getTime() + 7 * DAY),
+      );
+      expect(down.result).toMatchObject({ downgraded: 0, errors: 0 });
+      expect(await statusOf(referenceId, subscriptionId)).toBe("past_due");
+
+      expect((await webhook(payment.id)).status).toBe(200);
+      expect(await statusOf(referenceId, subscriptionId)).toBe("active");
+      expect((await attemptById(renewal.id)).status).toBe("paid");
+    });
+
+    it("downgrades when the invoice is closed in a status that cannot be canceled", async () => {
+      const { referenceId, endsAt, subscriptionId, renewal } =
+        await lapsedRenewal("lapse-voided");
+      const invoiceId = renewal.providerInvoiceId!;
+      sim.setInvoice(invoiceId, { status: "voided" });
+      sim.failNext(`/invoices/${invoiceId}/cancel`, 400);
+
+      const down = await passAt(
+        referenceId,
+        new Date(endsAt.getTime() + 7 * DAY),
+      );
+      expect(down.result).toMatchObject({ downgraded: 1, errors: 0 });
+      expect(await statusOf(referenceId, subscriptionId)).toBe("canceled");
+      expect(await renewalLinkOf(referenceId)).toBeNull();
+    });
+
+    it("the worker emails the owner the warning and the downgrade", async () => {
+      const { referenceId, endsAt } = await lapsedRenewal("lapse-mail");
+      const { notifyDowngradeWarning, notifyDowngrade } =
+        await import("../modules/billing/renewal-downgrade");
+      const sent: { to: string; template: string; variables: object }[] = [];
+      const deps = {
+        isConfigured: () => true,
+        send: (email: { to: string; template: string; variables: object }) => {
+          sent.push(email);
+          return Promise.resolve();
+        },
+      };
+      const pass = (at: Date) =>
+        renewMoyasarSubscriptions({
+          returnUrl: RETURN_URL,
+          referenceIds: [referenceId],
+          now: () => at,
+          onDowngradeWarning: (notice) => notifyDowngradeWarning(notice, deps),
+          onDowngrade: (notice) => notifyDowngrade(notice, deps),
+        });
+      await pass(new Date(endsAt.getTime() + 5 * DAY + 60_000));
+      await pass(new Date(endsAt.getTime() + 7 * DAY));
+
+      const [ownerRow] = await db
+        .select({ email: user.email })
+        .from(user)
+        .where(eq(user.id, owner.id));
+      const billingUrl = new URL(
+        `/dashboard/moy-lapse-mail-${RUN_ID}/settings/billing`,
+        process.env.URL,
+      ).toString();
+      expect(sent.map((e) => [e.to, e.template])).toEqual([
+        [ownerRow!.email, "renewal-overdue"],
+        [ownerRow!.email, "plan-downgraded"],
+      ]);
+      expect(sent[0]!.variables).toMatchObject({ url: billingUrl });
+      expect((sent[0]!.variables as Record<string, string>).amount).toContain(
+        "99.00",
+      );
+      expect(sent[1]!.variables).toMatchObject({ url: billingUrl });
+    });
+  });
+
   const renewalLinkOf = async (referenceId: string) => {
     const res = await call(
       owner,
@@ -2354,8 +2628,220 @@ describe("moyasar renewal", () => {
 
     // Past the period end plus the renewal grace: expired.
     await makeDue(referenceId);
-    await reconcileAt(new Date(endsAt.getTime() + 4 * DAY));
+    await reconcileAt(new Date(endsAt.getTime() + 8 * DAY));
     expect((await attemptById(renewal!.id)).status).toBe("expired");
+  });
+
+  it("refunding a renewal paid before it starts never ends it before its start", async () => {
+    const referenceId = await createOrg(owner, "renew-refund-early");
+    const endsAt = new Date(Date.now() + DAY);
+    const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    const paid = sim.pay(renewal!.providerInvoiceId!);
+    expect((await webhook(paid.id)).status).toBe(200);
+    const { subscriptionId: nextId } = await attemptById(renewal!.id);
+
+    sim.refund(paid.id, 9_900);
+    await webhook(paid.id, "payment_refunded");
+
+    const next = (await subscriptionsOf(referenceId)).find(
+      (s) => s.id === nextId,
+    )!;
+    expect(next.status).toBe("canceled");
+    expect(next.periodEndsAt.getTime()).toBeGreaterThanOrEqual(
+      next.periodStartsAt.getTime(),
+    );
+    // The running period is untouched.
+    expect(await statusOf(referenceId, subscriptionId)).toBe("active");
+  });
+
+  it("paying a new checkout cancels the open renewal invoice at Moyasar", async () => {
+    const referenceId = await createOrg(owner, "renew-cancel");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    const invoiceId = renewal!.providerInvoiceId!;
+
+    await paidPeriod(referenceId, PREMIUM);
+
+    expect(sim.invoices.get(invoiceId)!.status).toBe("canceled");
+    expect(
+      sim.requests.some(
+        (r) => r.method === "PUT" && r.path === `/invoices/${invoiceId}/cancel`,
+      ),
+    ).toBe(true);
+  });
+
+  it("a paid renewal cancels no other invoice", async () => {
+    const referenceId = await createOrg(owner, "renew-no-cancel");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+    const paid = sim.pay(renewal!.providerInvoiceId!);
+    const before = sim.requests.length;
+    expect((await webhook(paid.id)).status).toBe(200);
+    expect(
+      sim.requests
+        .slice(before)
+        .some((r) => r.method === "PUT" && r.path.endsWith("/cancel")),
+    ).toBe(false);
+  });
+
+  it("a cancel failure at Moyasar never blocks the new period", async () => {
+    const referenceId = await createOrg(owner, "renew-cancel-fail");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await renew(referenceId);
+    const [renewal] = await renewalOf(subscriptionId);
+
+    sim.failNext(`/invoices/${renewal!.providerInvoiceId!}/cancel`, 500);
+    await paidPeriod(referenceId, PREMIUM);
+    expect((await entitlementsOf(owner, referenceId)).plan).toBe("premium");
+  });
+
+  it("reports a price change on the renewal it applies to, before it is paid", async () => {
+    const referenceId = await createOrg(owner, "renew-price");
+    const endsAt = new Date(Date.now() + DAY);
+    const { attempt, subscriptionId } = await periodEndingAt(
+      referenceId,
+      endsAt,
+    );
+    // The period was bought at an older price than the catalog's 9,900.
+    await db
+      .update(paymentAttempt)
+      .set({ amount: 8_900 })
+      .where(eq(paymentAttempt.id, attempt.id));
+
+    const notices: unknown[] = [];
+    await renewMoyasarSubscriptions({
+      returnUrl: RETURN_URL,
+      referenceIds: [referenceId],
+      onPriceChange: (notice) => {
+        notices.push(notice);
+        return Promise.resolve();
+      },
+    });
+    const [renewal] = await renewalOf(subscriptionId);
+    expect(notices).toEqual([
+      {
+        referenceId,
+        variantId: "sar-month",
+        previousAmount: 8_900,
+        amount: 9_900,
+        currency: "SAR",
+        periodEndsAt: endsAt,
+        invoiceUrl: renewal!.providerInvoiceUrl,
+      },
+    ]);
+  });
+
+  it("an unchanged price sends no notice, and a failed notice keeps the invoice", async () => {
+    const referenceId = await createOrg(owner, "renew-price-same");
+    const { attempt, subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    const onPriceChange = vi.fn<() => Promise<void>>(() =>
+      Promise.reject(new Error("smtp down")),
+    );
+    await renewMoyasarSubscriptions({
+      returnUrl: RETURN_URL,
+      referenceIds: [referenceId],
+      onPriceChange,
+    });
+    expect(onPriceChange).not.toHaveBeenCalled();
+    expect(await renewalOf(subscriptionId)).toHaveLength(1);
+
+    const other = await createOrg(owner, "renew-price-fail");
+    const second = await periodEndingAt(other, new Date(Date.now() + DAY));
+    await db
+      .update(paymentAttempt)
+      .set({ amount: 8_900 })
+      .where(eq(paymentAttempt.id, second.attempt.id));
+    expect(
+      await renewMoyasarSubscriptions({
+        returnUrl: RETURN_URL,
+        referenceIds: [other],
+        onPriceChange,
+      }),
+    ).toMatchObject({ invoiced: 1, errors: 0 });
+    expect(onPriceChange).toHaveBeenCalledTimes(1);
+    expect(attempt.id).not.toBe(second.attempt.id);
+  });
+
+  it("the worker emails the workspace owner a price change with its billing page", async () => {
+    const referenceId = await createOrg(owner, "renew-price-mail");
+    const { attempt } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await db
+      .update(paymentAttempt)
+      .set({ amount: 8_900 })
+      .where(eq(paymentAttempt.id, attempt.id));
+    const sent: { to: string; variables: Record<string, string> }[] = [];
+    const { notifyPriceChange } =
+      await import("../modules/billing/price-change");
+    await renewMoyasarSubscriptions({
+      returnUrl: RETURN_URL,
+      referenceIds: [referenceId],
+      onPriceChange: (notice) =>
+        notifyPriceChange(notice, {
+          isConfigured: () => true,
+          send: (email) => {
+            sent.push(email);
+            return Promise.resolve();
+          },
+        }),
+    });
+    const [ownerRow] = await db
+      .select({ email: user.email })
+      .from(user)
+      .where(eq(user.id, owner.id));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.to).toBe(ownerRow!.email);
+    expect(sent[0]!.variables.url).toBe(
+      new URL(
+        `/dashboard/moy-renew-price-mail-${RUN_ID}/settings/billing`,
+        process.env.URL,
+      ).toString(),
+    );
+    expect(sent[0]!.variables.amount).toContain("99.00");
+    expect(sent[0]!.variables.previousAmount).toContain("89.00");
+  });
+
+  it("the worker's renewal invoice returns the payer to the workspace billing page", async () => {
+    const referenceId = await createOrg(owner, "renew-return");
+    const { subscriptionId } = await periodEndingAt(
+      referenceId,
+      new Date(Date.now() + DAY),
+    );
+    await runBillingReconciliation({ referenceIds: [referenceId] });
+    const [renewal] = await renewalOf(subscriptionId);
+    const created = sim.requests.find(
+      (r) =>
+        r.method === "POST" &&
+        r.path === "/invoices" &&
+        (r.body?.metadata as Record<string, string> | undefined)?.attemptId ===
+          renewal!.id,
+    );
+    const billingPage = new URL(
+      `/dashboard/moy-renew-return-${RUN_ID}/settings/billing`,
+      process.env.URL,
+    ).toString();
+    expect(created?.body).toMatchObject({
+      success_url: billingPage,
+      back_url: billingPage,
+    });
   });
 
   it("runs from the worker's reconciliation pass", async () => {
