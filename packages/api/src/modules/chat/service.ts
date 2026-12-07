@@ -68,6 +68,11 @@ import {
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
+import {
+  buildChatActionToolSet,
+  CHAT_ACTION_MAX_STEPS,
+  loadChatActionTools,
+} from "./action-tools";
 import { downloadAttachmentFromStorage } from "./attachments";
 import {
   DEFAULT_OUT_OF_HOURS_MESSAGE,
@@ -110,6 +115,7 @@ import type {
   IEscalationProvider,
   TraceSpanInput,
 } from "../core/contracts";
+import type { ChatActionCall } from "./action-tools";
 import type { DirectiveAcknowledgements } from "./directives";
 import type { SQL } from "@workspace/db";
 import type { AgentBusinessHours } from "@workspace/db/schema";
@@ -1126,6 +1132,11 @@ export async function executeGroundedChatTurn(input: {
     orgRow?.timeZone,
   );
   const now = input.currentTime ?? new Date();
+  // The agent's enabled HTTP actions, offered to the model as tools (#364).
+  const actionTools = await loadChatActionTools({
+    workspaceId: input.workspaceId,
+    agentId: input.foundAgent.id,
+  });
   const buildSystem = (chunks: VectorSearchResult[]) =>
     buildGroundedSystemPrompt({
       baseInstructions: interpolatedBaseInstructions,
@@ -1133,6 +1144,7 @@ export async function executeGroundedChatTurn(input: {
       chunks,
       directives: { timeZone, now },
       replyStyle: activeVersion?.replyStyle,
+      hasActionTools: actionTools.length > 0,
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything
@@ -1395,7 +1407,29 @@ export async function executeGroundedChatTurn(input: {
       )
       .limit(1);
 
-    if (mapping) {
+    // The forward state lives on the visitor message (#400): claimed here,
+    // marked forwarded only once the send succeeds and released if it fails,
+    // so a retry forwards it at most once.
+    const forward = mapping
+      ? await claimChatwootForward(ingest.messageId)
+      : "claimed";
+
+    // Another request is still sending it: store nothing, so a later retry can
+    // forward it (if that send fails) or find the reply it stores.
+    if (forward === "in_flight") return lostTurn();
+
+    if (forward === "forwarded") {
+      const reply = await findStoredReply(convId, ingest.messageId);
+      if (reply !== undefined) {
+        const res = createStaticStreamResponse(reply);
+        res.headers.set("X-Conversation-Id", convId);
+        res.headers.set("X-Visitor-Token", visitorToken);
+        res.headers.set("X-Escalated", "true");
+        return res;
+      }
+    }
+
+    if (mapping && forward === "claimed") {
       const adapter = input.chatwootAdapter ?? createDefaultChatwootAdapter();
       const downloadFn =
         input.downloadAttachmentBuffer ?? downloadAttachmentFromStorage;
@@ -1445,7 +1479,9 @@ export async function executeGroundedChatTurn(input: {
           latestUserMessage.content,
           escalationAttachments.length > 0 ? escalationAttachments : undefined,
         );
+        await markChatwootForwarded(ingest.messageId);
       } catch (error) {
+        await releaseChatwootForward(ingest.messageId);
         if (claimedForForward.length > 0) {
           await db
             .update(messageAttachment)
@@ -1639,8 +1675,12 @@ export async function executeGroundedChatTurn(input: {
   ].some((text) => isDirectiveTurn(text));
   const directiveTurn =
     refusal.reason === "no_grounded_chunks" && directiveIntent;
+  // The agent's HTTP actions can answer what the knowledge base cannot, so
+  // a turn without sources still reaches the model.
+  const actionTurn =
+    refusal.reason === "no_grounded_chunks" && actionTools.length > 0;
 
-  if (refusal.shouldRefuse && !directiveTurn) {
+  if (refusal.shouldRefuse && !directiveTurn && !actionTurn) {
     const totalDurationMs = Date.now() - start;
     const stored = await withAiTurnGuard(aiTurn, async (tx) => {
       const [saved] = await tx
@@ -1740,6 +1780,17 @@ export async function executeGroundedChatTurn(input: {
   const stopWatching = watchAiTurn(aiTurn, () => turnAbort.abort());
   generationSignal.addEventListener("abort", stopWatching, { once: true });
 
+  // Each action call is recorded as a `tool_invocation` on the conversation
+  // and listed on the reply (`message.metadata.toolCalls`).
+  const actionCalls: ChatActionCall[] = [];
+  const tools = buildChatActionToolSet({
+    tools: actionTools,
+    workspaceId: input.workspaceId,
+    agentId: input.foundAgent.id,
+    conversationId: convId,
+    onCall: (call) => actionCalls.push(call),
+  });
+
   const streamOutput = await gateway
     .streamText({
       workspaceId: input.workspaceId,
@@ -1758,6 +1809,8 @@ export async function executeGroundedChatTurn(input: {
       timeoutMessage,
       errorMessage,
       resolveReply,
+      tools,
+      maxSteps: CHAT_ACTION_MAX_STEPS,
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's
       // prose (which could state a time the AI read wrongly). Turns with
@@ -1896,6 +1949,7 @@ export async function executeGroundedChatTurn(input: {
                 model: answeredModel,
                 creditMultiplier: creditMultiplier(answeredModel),
                 estimatedCostUsd,
+                ...(actionCalls.length > 0 ? { toolCalls: actionCalls } : {}),
               },
               // An empty reply (the model sent nothing) has nothing to deliver.
               deliveryStatus: visibleText ? agentReplyDelivery : "sent",
@@ -2053,6 +2107,63 @@ async function captureHandoffLead(
   });
 }
 
+/** A forward claim older than this is from a request that died mid-send. */
+const CHATWOOT_FORWARD_CLAIM_TTL_SECONDS = 120;
+
+type ChatwootForwardClaim = "claimed" | "in_flight" | "forwarded";
+
+/**
+ * Claims a visitor message for forwarding to Chatwoot (`chatwootForwardingAt`
+ * in its metadata). `forwarded` when a send already succeeded
+ * (`chatwootForwardedAt`); `in_flight` while another request is still sending.
+ */
+async function claimChatwootForward(
+  messageId: string,
+): Promise<ChatwootForwardClaim> {
+  const claimed = await db
+    .update(message)
+    .set({
+      metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || jsonb_build_object('chatwootForwardingAt', ${new Date().toISOString()}::text)`,
+    })
+    .where(
+      and(
+        eq(message.id, messageId),
+        sql`(${message.metadata}->>'chatwootForwardedAt') is null`,
+        sql`(
+          (${message.metadata}->>'chatwootForwardingAt') is null
+          or (${message.metadata}->>'chatwootForwardingAt')::timestamptz
+            < now() - make_interval(secs => ${CHATWOOT_FORWARD_CLAIM_TTL_SECONDS})
+        )`,
+      ),
+    )
+    .returning({ id: message.id });
+  if (claimed.length > 0) return "claimed";
+  const [row] = await db
+    .select({ metadata: message.metadata })
+    .from(message)
+    .where(eq(message.id, messageId))
+    .limit(1);
+  return row?.metadata?.chatwootForwardedAt ? "forwarded" : "in_flight";
+}
+
+/** Records a successful send: a retry must not post the message again. */
+async function markChatwootForwarded(messageId: string): Promise<void> {
+  await db
+    .update(message)
+    .set({
+      metadata: sql`(coalesce(${message.metadata}, '{}'::jsonb) - 'chatwootForwardingAt') || jsonb_build_object('chatwootForwardedAt', ${new Date().toISOString()}::text)`,
+    })
+    .where(eq(message.id, messageId));
+}
+
+/** Undoes `claimChatwootForward` after a failed send, so a retry resends. */
+async function releaseChatwootForward(messageId: string): Promise<void> {
+  await db
+    .update(message)
+    .set({ metadata: sql`${message.metadata} - 'chatwootForwardingAt'` })
+    .where(eq(message.id, messageId));
+}
+
 /**
  * Retry of a public turn whose visitor message is already stored (the stream
  * broke before an answer): answers that message by id, never storing it
@@ -2146,6 +2257,20 @@ export async function executeVisitorMessageRetry(
     conversationId: conv.id,
     visitorMessageId: stored.id,
   });
+  // Escalated to Chatwoot: forward the message if its forward never
+  // finished (#400); one already forwarded is not posted again.
+  if (retryTurn.status === "escalated") {
+    return executeGroundedChatTurn({
+      ...turn,
+      conversationId: conv.id,
+      recordedVisitorMessage: {
+        messageId: stored.id,
+        status: retryTurn.status,
+        aiAnswers: false,
+      },
+      messages: [{ role: "user", content: stored.content }],
+    });
+  }
   if (!retryTurn.aiAnswers) {
     return createHumanHandledResponse({
       conversationId: conv.id,

@@ -168,6 +168,11 @@ export const paymentAttempt = pgTable(
     reconcileClaim: text(),
     /** When reconciliation expired the invoice; set once, never cleared. */
     expiredAt: timestamp(),
+    /**
+     * Renewal invoice: when the payer was warned that the lapsed period
+     * downgrades to Free; set once, so the warning is sent at most once.
+     */
+    downgradeWarnedAt: timestamp(),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()

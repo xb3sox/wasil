@@ -1,23 +1,26 @@
+// Runs in a worker thread so a slow or hostile workbook can be killed
+// (terminate()) after a time budget, on top of the reader's own limits. Plain
+// .mjs with no imports but node:*: it must load as-is under tsx, vitest and
+// the Next.js server bundle.
+//
+// A minimal XLSX reader (no dependency): unzips the workbook with node:zlib
+// and reads each sheet's cells as text. Only what a knowledge source needs:
+// cell values in row order, shared and inline strings, sheet names. Formulas
+// give their cached value; dates stay as Excel serial numbers.
+import { parentPort, workerData } from "node:worker_threads";
 import { inflateRawSync } from "node:zlib";
 
-import {
-  ParserDecompressionBombError,
-  ParserUnsupportedFormatError,
-} from "../core/contracts";
-
 /**
- * A minimal XLSX reader (no dependency): unzips the workbook with node:zlib
- * and reads each sheet's cells as text. Only what a knowledge source needs:
- * cell values in row order, shared and inline strings, sheet names. Formulas
- * give their cached value; dates stay as Excel serial numbers.
+ * @typedef {{ name: string, rows: string[][] }} XlsxSheet
+ * @typedef {{ cells: number, slots: number }} CellBudget
+ * @typedef {{ method: number, compressedSize: number, localOffset: number }} ZipEntry
+ * @typedef {{ tag: string, body: string }} XmlElement
  */
 
-export interface XlsxSheet {
-  name: string;
-  rows: string[][];
-}
+/** Failure codes posted back; parser.ts maps them to its domain errors. */
+const INVALID = "invalid";
+const TOO_LARGE = "tooLarge";
 
-const INVALID_WORKBOOK = "Invalid XLSX workbook";
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
 const LOCAL_SIGNATURE = 0x04034b50;
@@ -30,22 +33,24 @@ const MAX_SHEET_COLUMNS = 512;
 /** Row × column slots built per workbook (what the chunker pads to). */
 const MAX_TABLE_SLOTS = 2_000_000;
 
-interface CellBudget {
-  cells: number;
-  slots: number;
+/**
+ * @param {typeof INVALID | typeof TOO_LARGE} code
+ * @returns {never}
+ */
+function fail(code) {
+  throw Object.assign(new Error(code), { xlsxFailure: code });
 }
 
-interface ZipEntry {
-  method: number;
-  compressedSize: number;
-  localOffset: number;
+/** @returns {never} */
+function invalid() {
+  return fail(INVALID);
 }
 
-function invalid(): never {
-  throw new ParserUnsupportedFormatError(INVALID_WORKBOOK);
-}
-
-function readZipDirectory(buffer: Buffer): Map<string, ZipEntry> {
+/**
+ * @param {Buffer} buffer
+ * @returns {Map<string, ZipEntry>}
+ */
+function readZipDirectory(buffer) {
   const searchFrom = Math.max(0, buffer.length - 65_557);
   let eocd = -1;
   for (let i = buffer.length - 22; i >= searchFrom; i--) {
@@ -60,7 +65,8 @@ function readZipDirectory(buffer: Buffer): Map<string, ZipEntry> {
   let offset = buffer.readUInt32LE(eocd + 16);
   if (count > MAX_ENTRIES) invalid();
 
-  const entries = new Map<string, ZipEntry>();
+  /** @type {Map<string, ZipEntry>} */
+  const entries = new Map();
   for (let i = 0; i < count; i++) {
     if (offset + 46 > buffer.length) invalid();
     if (buffer.readUInt32LE(offset) !== CENTRAL_SIGNATURE) invalid();
@@ -77,12 +83,17 @@ function readZipDirectory(buffer: Buffer): Map<string, ZipEntry> {
   return entries;
 }
 
-/** Inflates entries while keeping the total under `budget` bytes. */
-function createEntryReader(buffer: Buffer, budget: number) {
+/**
+ * Inflates entries while keeping the total under `budget` bytes.
+ * @param {Buffer} buffer
+ * @param {number} budget
+ * @returns {(name: string) => string | null}
+ */
+function createEntryReader(buffer, budget) {
   const entries = readZipDirectory(buffer);
   let remaining = budget;
 
-  return (name: string): string | null => {
+  return (name) => {
     const entry = entries.get(name);
     if (!entry) return null;
     const local = entry.localOffset;
@@ -97,28 +108,28 @@ function createEntryReader(buffer: Buffer, budget: number) {
     if (end > buffer.length) invalid();
     const data = buffer.subarray(start, end);
 
-    let output: Buffer;
+    /** @type {Buffer} */
+    let output;
     if (entry.method === 0) {
       output = data;
     } else if (entry.method === 8) {
       try {
         output = inflateRawSync(data, { maxOutputLength: remaining + 1 });
       } catch (error) {
-        if (error instanceof RangeError) {
-          throw new ParserDecompressionBombError();
-        }
+        if (error instanceof RangeError) fail(TOO_LARGE);
         invalid();
       }
     } else {
       invalid();
     }
-    if (output.length > remaining) throw new ParserDecompressionBombError();
+    if (output.length > remaining) fail(TOO_LARGE);
     remaining -= output.length;
     return output.toString("utf8");
   };
 }
 
-const XML_ENTITIES: Record<string, string> = {
+/** @type {Record<string, string>} */
+const XML_ENTITIES = {
   amp: "&",
   lt: "<",
   gt: ">",
@@ -126,10 +137,14 @@ const XML_ENTITIES: Record<string, string> = {
   apos: "'",
 };
 
-function decodeXml(value: string): string {
+/**
+ * @param {string} value
+ * @returns {string}
+ */
+function decodeXml(value) {
   return value.replace(
     /&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g,
-    (match, entity: string) => {
+    (/** @type {string} */ match, /** @type {string} */ entity) => {
       if (entity.startsWith("#x")) {
         return safeCodePoint(Number.parseInt(entity.slice(2), 16), match);
       }
@@ -141,25 +156,32 @@ function decodeXml(value: string): string {
   );
 }
 
-function safeCodePoint(code: number, fallback: string): string {
+/**
+ * @param {number} code
+ * @param {string} fallback
+ * @returns {string}
+ */
+function safeCodePoint(code, fallback) {
   return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
     ? String.fromCodePoint(code)
     : fallback;
 }
 
-function attribute(tag: string, name: string): string | undefined {
+/**
+ * @param {string} tag
+ * @param {string} name
+ * @returns {string | undefined}
+ */
+function attribute(tag, name) {
   const match = new RegExp(`\\s${name}="([^"]*)"`).exec(tag);
   return match?.[1] === undefined ? undefined : decodeXml(match[1]);
 }
 
-interface XmlElement {
-  /** The open tag's attribute text (between the name and ">"). */
-  tag: string;
-  /** Everything between the open and close tags; "" when self-closing. */
-  body: string;
-}
-
-function isNameEnd(char: string | undefined): boolean {
+/**
+ * @param {string | undefined} char
+ * @returns {boolean}
+ */
+function isNameEnd(char) {
   return (
     char === ">" ||
     char === "/" ||
@@ -175,13 +197,13 @@ function isNameEnd(char: string | undefined): boolean {
  * the scan is linear: a missing ">" or close tag throws instead of rescanning
  * the rest of the document for each open tag (a lazy regex is quadratic).
  * With `openOnly`, only the open tags are read (no body, no close tag).
+ * @param {string} xml
+ * @param {string} name
+ * @param {boolean} [openOnly]
+ * @returns {Generator<XmlElement>}
  * @yields Each element's open-tag attributes and body.
  */
-function* elements(
-  xml: string,
-  name: string,
-  openOnly = false,
-): Generator<XmlElement> {
+function* elements(xml, name, openOnly = false) {
   const open = `<${name}`;
   const close = `</${name}>`;
   let position = 0;
@@ -209,20 +231,32 @@ function* elements(
   }
 }
 
-/** The text of every <t> run inside an element (rich text has several). */
-function textRuns(xml: string): string {
+/**
+ * The text of every <t> run inside an element (rich text has several).
+ * @param {string} xml
+ * @returns {string}
+ */
+function textRuns(xml) {
   let text = "";
   for (const run of elements(xml, "t")) text += decodeXml(run.body);
   return text;
 }
 
-function readSharedStrings(xml: string | null): string[] {
+/**
+ * @param {string | null} xml
+ * @returns {string[]}
+ */
+function readSharedStrings(xml) {
   if (!xml) return [];
   return Array.from(elements(xml, "si"), (item) => textRuns(item.body));
 }
 
-/** "AB12" → 27 (zero-based column). */
-function columnIndex(ref: string | undefined): number | null {
+/**
+ * "AB12" → 27 (zero-based column).
+ * @param {string | undefined} ref
+ * @returns {number | null}
+ */
+function columnIndex(ref) {
   const letters = ref ? /^([A-Z]+)/.exec(ref)?.[1] : undefined;
   if (!letters) return null;
   let index = 0;
@@ -231,11 +265,13 @@ function columnIndex(ref: string | undefined): number | null {
   return index - 1;
 }
 
-function cellValue(
-  tag: string,
-  body: string,
-  sharedStrings: readonly string[],
-): string {
+/**
+ * @param {string} tag
+ * @param {string} body
+ * @param {readonly string[]} sharedStrings
+ * @returns {string}
+ */
+function cellValue(tag, body, sharedStrings) {
   const type = attribute(tag, "t");
   if (type === "inlineStr") return textRuns(body);
   const raw = elements(body, "v").next().value?.body;
@@ -250,20 +286,23 @@ function cellValue(
  * Reads cells sparsely (column → value) so a far-right column reference costs
  * one entry, not a padded row. Columns empty across the whole sheet are
  * dropped, so the dense rows are only as wide as the columns in use.
+ * @param {string} xml
+ * @param {readonly string[]} sharedStrings
+ * @param {CellBudget} budget
+ * @returns {string[][]}
  */
-function readSheetRows(
-  xml: string,
-  sharedStrings: readonly string[],
-  budget: CellBudget,
-): string[][] {
-  const sparseRows: Map<number, string>[] = [];
-  const usedColumns = new Set<number>();
+function readSheetRows(xml, sharedStrings, budget) {
+  /** @type {Map<number, string>[]} */
+  const sparseRows = [];
+  /** @type {Set<number>} */
+  const usedColumns = new Set();
   for (const rowElement of elements(xml, "row")) {
-    const row = new Map<number, string>();
+    /** @type {Map<number, string>} */
+    const row = new Map();
     let next = 0;
     for (const cell of elements(rowElement.body, "c")) {
       budget.cells += 1;
-      if (budget.cells > MAX_CELLS) throw new ParserDecompressionBombError();
+      if (budget.cells > MAX_CELLS) fail(TOO_LARGE);
       const column = columnIndex(attribute(cell.tag, "r")) ?? next;
       next = column + 1;
       if (column >= MAX_COLUMNS) continue;
@@ -279,16 +318,21 @@ function readSheetRows(
     .sort((a, b) => a - b)
     .slice(0, MAX_SHEET_COLUMNS);
   budget.slots += sparseRows.length * columns.length;
-  if (budget.slots > MAX_TABLE_SLOTS) throw new ParserDecompressionBombError();
+  if (budget.slots > MAX_TABLE_SLOTS) fail(TOO_LARGE);
 
   return sparseRows
     .map((row) => columns.map((column) => row.get(column) ?? ""))
     .filter((row) => row.some((cell) => cell.length > 0));
 }
 
-function resolveTarget(target: string): string {
+/**
+ * @param {string} target
+ * @returns {string}
+ */
+function resolveTarget(target) {
   if (target.startsWith("/")) return target.slice(1);
-  const segments: string[] = [];
+  /** @type {string[]} */
+  const segments = [];
   for (const segment of `xl/${target}`.split("/")) {
     if (segment === "..") segments.pop();
     else segments.push(segment);
@@ -296,14 +340,20 @@ function resolveTarget(target: string): string {
   return segments.join("/");
 }
 
-/** Every sheet in workbook order, with its non-empty rows. */
-export function readXlsxSheets(buffer: Buffer, maxBytes: number): XlsxSheet[] {
+/**
+ * Every sheet in workbook order, with its non-empty rows.
+ * @param {Buffer} buffer
+ * @param {number} maxBytes
+ * @returns {XlsxSheet[]}
+ */
+function readXlsxSheets(buffer, maxBytes) {
   const read = createEntryReader(buffer, maxBytes);
   const workbook = read("xl/workbook.xml");
   if (!workbook) invalid();
 
   const rels = read("xl/_rels/workbook.xml.rels") ?? "";
-  const targets = new Map<string, string>();
+  /** @type {Map<string, string>} */
+  const targets = new Map();
   for (const relationship of elements(rels, "Relationship", true)) {
     const id = attribute(relationship.tag, "Id");
     const target = attribute(relationship.tag, "Target");
@@ -311,8 +361,10 @@ export function readXlsxSheets(buffer: Buffer, maxBytes: number): XlsxSheet[] {
   }
 
   const sharedStrings = readSharedStrings(read("xl/sharedStrings.xml"));
-  const budget: CellBudget = { cells: 0, slots: 0 };
-  const sheets: XlsxSheet[] = [];
+  /** @type {CellBudget} */
+  const budget = { cells: 0, slots: 0 };
+  /** @type {XlsxSheet[]} */
+  const sheets = [];
   const sheetTags = Array.from(elements(workbook, "sheet", true));
   for (const [index, sheet] of sheetTags.entries()) {
     const name = attribute(sheet.tag, "name") ?? `Sheet${index + 1}`;
@@ -325,3 +377,18 @@ export function readXlsxSheets(buffer: Buffer, maxBytes: number): XlsxSheet[] {
   }
   return sheets;
 }
+
+/** @type {{ data: Uint8Array, maxBytes: number }} */
+const { data, maxBytes } = workerData;
+/** @type {{ sheets: XlsxSheet[] } | { failure: string }} */
+let result;
+try {
+  const buffer = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  result = { sheets: readXlsxSheets(buffer, maxBytes) };
+} catch (error) {
+  // Only the reader's own refusals are posted; anything else is a crash.
+  if (!(error instanceof Error) || !("xlsxFailure" in error)) throw error;
+  result = { failure: String(error.xlsxFailure) };
+}
+// No transfer list: the result is a plain structured-clone copy.
+parentPort?.postMessage(result, []);

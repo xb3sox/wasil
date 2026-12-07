@@ -14,12 +14,7 @@ import {
   or,
   sql,
 } from "@workspace/db";
-import {
-  order,
-  paymentAttempt,
-  paymentEvent,
-  subscription,
-} from "@workspace/db/schema";
+import { order, paymentAttempt, subscription } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
@@ -32,6 +27,7 @@ import {
   lockAttempt,
   processPayment,
   rejectSnapshot,
+  settledPaymentIds,
 } from "./payment";
 import { RENEWAL_DEFAULTS } from "./renewal";
 
@@ -97,51 +93,6 @@ export interface ReconcileResult {
  * `partial`: more listed payments than the per-pass budget; continued soon.
  */
 type RowOutcome = "checked" | "expired" | "mismatch" | "partial";
-
-/** Content checks that ran after the identity check passed. */
-const CONTENT_REJECTIONS = new Set(["amount", "currency", "metadata"]);
-
-/**
- * Payments whose OWN final outcome was verified for this attempt, so they
- * need no re-fetch. Every ledger row we write, and whether it qualifies:
- *
- * | type      | reason                         | skip? | why                                         |
- * | --------- | ------------------------------ | ----- | ------------------------------------------- |
- * | failed    | null                           | yes   | the payment failed; Moyasar failures are final |
- * | voided    | null                           | yes   | voided is final                             |
- * | refunded  | null, refunded_total >= amount | yes   | fully refunded is final                     |
- * | refunded  | null, partial total            | no    | can still grow (and would have granted)     |
- * | confirmed | null                           | no    | a capture pays the attempt; never "settled" here |
- * | rejected  | amount / currency / metadata   | yes   | identity matched; the content is fixed      |
- * | rejected  | refund_amount                  | no    | an unusable total may be corrected later    |
- * | rejected  | payment / invoice              | no    | identity failed: the payment's own outcome  |
- * |           |                                |       | was never verified (stays in backoff)       |
- * | rejected  | other_payment / double_payment | no    | written only on a paid attempt, never here  |
- * | rejected  | invoice:<id> key (expiry path) | no    | not a payment id at all                     |
- */
-const settledPaymentIds = async (attempt: SelectPaymentAttempt) => {
-  const rows = await db
-    .select({
-      id: paymentEvent.providerPaymentId,
-      type: paymentEvent.type,
-      reason: paymentEvent.reason,
-      refundedTotal: paymentEvent.refundedTotal,
-    })
-    .from(paymentEvent)
-    .where(eq(paymentEvent.attemptId, attempt.id));
-  const settled = new Set<string>();
-  for (const row of rows) {
-    const final =
-      (row.type === "failed" && row.reason === null) ||
-      (row.type === "voided" && row.reason === null) ||
-      (row.type === "refunded" &&
-        row.reason === null &&
-        row.refundedTotal >= attempt.amount) ||
-      (row.type === "rejected" && CONTENT_REJECTIONS.has(row.reason ?? ""));
-    if (final) settled.add(row.id);
-  }
-  return settled;
-};
 
 const UNPAID_RECHECK = ["pending", "failed", "rejected"] as const;
 
@@ -283,10 +234,8 @@ const ownDeadline = async (
     .select({ periodEndsAt: subscription.periodEndsAt })
     .from(subscription)
     .where(eq(subscription.id, attempt.renewsSubscriptionId));
-  const from = Math.max(
-    renewed?.periodEndsAt.getTime() ?? 0,
-    attempt.createdAt.getTime(),
-  );
+  // The invoice is payable until the downgrade, however late it was issued.
+  const from = renewed?.periodEndsAt.getTime() ?? attempt.createdAt.getTime();
   return from + RENEWAL_DEFAULTS.graceMs;
 };
 

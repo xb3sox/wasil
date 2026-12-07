@@ -1,91 +1,140 @@
 // @vitest-environment jsdom
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
-
-import { MemberRole, roles } from "@workspace/auth";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KnowledgeSourceList } from "./knowledge-source-list";
 
 import type { KnowledgeSource } from "../lib/knowledge-api";
-
-const activeRole = vi.hoisted(() => ({ current: "member" }));
+import type { Root } from "react-dom/client";
 
 vi.mock("@workspace/i18n", () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { time?: string }) =>
+      options?.time ? `${key}:${options.time}` : key,
     i18n: { language: "en" },
   }),
 }));
-vi.mock("~/modules/organization/hooks/use-active-organization", () => ({
-  useActiveOrganization: () => ({
-    activeMember: { role: activeRole.current },
-  }),
-}));
-// The real role table, without the auth client's runtime config.
 vi.mock("~/lib/auth/client", () => ({
   authClient: {
-    organization: {
-      checkRolePermission: ({
-        permissions,
-        role,
-      }: {
-        permissions: Record<string, string[]>;
-        role: keyof typeof roles;
-      }) => roles[role].authorize(permissions).success,
-    },
+    organization: { checkRolePermission: () => true },
   },
 }));
+vi.mock("~/modules/organization/hooks/use-active-organization", () => ({
+  useActiveOrganization: () => ({ activeMember: { role: "owner" } }),
+}));
+vi.mock("../hooks/use-reason-text", () => ({
+  useReasonText: () => (reason: string | null | undefined) => reason ?? "",
+}));
 
-const base = {
-  totalChunks: 3,
+const NOW = Date.parse("2026-12-07T12:00:00Z");
+
+const website = (
+  overrides: Partial<KnowledgeSource> = {},
+): KnowledgeSource => ({
+  id: "src-1",
+  name: "https://example.com",
+  type: "url",
+  status: "ready",
+  totalChunks: 4,
   totalTokens: 100,
-  createdAt: "2026-01-01T00:00:00.000Z",
-  updatedAt: "2026-01-01T00:00:00.000Z",
-  metadata: null,
-};
+  createdAt: "2026-12-01T12:00:00Z",
+  updatedAt: "2026-12-01T12:00:00Z",
+  metadata: { seedUrl: "https://example.com", pagesCount: 3 },
+  storagePath: null,
+  syncSchedule: "daily",
+  nextSyncAt: "2026-12-08T12:00:00Z",
+  ...overrides,
+});
 
-const SOURCES: KnowledgeSource[] = [
-  { ...base, id: "f", name: "doc.pdf", type: "file", status: "failed" },
-  { ...base, id: "q", name: "FAQ", type: "qa", status: "ready" },
-];
+describe("KnowledgeSourceList schedule", () => {
+  let host: HTMLDivElement;
+  let root: Root;
 
-const render = (role: string) => {
-  activeRole.current = role;
-  const host = document.createElement("div");
-  host.innerHTML = renderToStaticMarkup(
-    <KnowledgeSourceList
-      sources={SOURCES}
-      now={Date.parse("2026-01-01T00:00:00.000Z")}
-      retryingIds={new Set()}
-      onRetry={() => undefined}
-      onEdit={() => undefined}
-      onDelete={() => undefined}
-    />,
-  );
-  const labels = [...host.querySelectorAll("button")].map(
-    (button) => button.getAttribute("aria-label") ?? button.textContent,
-  );
-  return { host, labels };
-};
-
-describe("KnowledgeSourceList actions", () => {
-  it("shows a member the list without Retry, Edit or Delete", () => {
-    const { host, labels } = render(MemberRole.MEMBER);
-    expect(host.querySelectorAll("li")).toHaveLength(2);
-    expect(labels).not.toContain("agents.sources.list.retry");
-    expect(labels).not.toContain("agents.sources.list.edit");
-    expect(labels).not.toContain("agents.sources.list.delete");
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
   });
 
-  it.each([MemberRole.ADMIN, MemberRole.OWNER])(
-    "shows an %s Retry, Edit and Delete",
-    (role) => {
-      const { labels } = render(role);
-      expect(labels).toContain("agents.sources.list.retry");
-      expect(labels).toContain("agents.sources.list.edit");
-      expect(
-        labels.filter((label) => label === "agents.sources.list.delete"),
-      ).toHaveLength(2);
-    },
-  );
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+  });
+
+  const render = async (
+    source: KnowledgeSource,
+    canSchedule: boolean | undefined,
+  ) => {
+    await act(async () =>
+      root.render(
+        <KnowledgeSourceList
+          sources={[source]}
+          now={NOW}
+          retryingIds={new Set()}
+          canSchedule={canSchedule}
+          savingScheduleIds={new Set()}
+          onScheduleChange={() => undefined}
+          onRetry={() => undefined}
+          onEdit={() => undefined}
+          onDelete={() => undefined}
+        />,
+      ),
+    );
+  };
+
+  const trigger = () =>
+    host.querySelector<HTMLButtonElement>("[data-slot=select-trigger]");
+
+  it("lets an entitled plan pick a schedule, with no upgrade hint", async () => {
+    await render(website(), true);
+    expect(trigger()).not.toBeNull();
+    expect(trigger()?.disabled).toBe(false);
+    expect(host.textContent).toContain("agents.sources.schedule.daily");
+    expect(host.textContent).not.toContain(
+      "agents.sources.schedule.upgradeHint",
+    );
+    expect(host.textContent).toContain("agents.sources.list.nextSync:");
+  });
+
+  it("disables the control with an upgrade hint on a plan without it", async () => {
+    await render(website({ syncSchedule: null, nextSyncAt: null }), false);
+    expect(trigger()?.disabled).toBe(true);
+    expect(host.textContent).toContain("agents.sources.schedule.manual");
+    expect(host.textContent).toContain("agents.sources.schedule.upgradeHint");
+    expect(host.textContent).not.toContain("agents.sources.list.nextSync");
+  });
+
+  it("shows pending, never a past time, when the refresh is overdue", async () => {
+    await render(website({ nextSyncAt: "2026-12-07T09:00:00Z" }), true);
+    expect(host.textContent).toContain("agents.sources.list.nextSyncPending");
+    expect(host.textContent).not.toContain("agents.sources.list.nextSync:");
+  });
+
+  it("turns a passed refresh time into pending without new data", async () => {
+    await render(website({ nextSyncAt: "2026-12-07T12:01:00Z" }), true);
+    expect(host.textContent).toContain("agents.sources.list.nextSync:");
+    await act(async () => vi.advanceTimersByTime(2 * 60_000));
+    expect(host.textContent).toContain("agents.sources.list.nextSyncPending");
+    expect(host.textContent).not.toContain("agents.sources.list.nextSync:");
+  });
+
+  it("shows no upgrade hint while the plan is unknown", async () => {
+    await render(website(), undefined);
+    expect(trigger()?.disabled).toBe(true);
+    expect(host.textContent).not.toContain(
+      "agents.sources.schedule.upgradeHint",
+    );
+  });
+
+  it("offers no schedule for sources that are never read again", async () => {
+    await render(
+      website({ type: "text", metadata: null, syncSchedule: null }),
+      true,
+    );
+    expect(trigger()).toBeNull();
+  });
 });

@@ -323,6 +323,54 @@ export const lockAttempt = async (tx: Tx, attemptId: string) => {
   return attempt ?? null;
 };
 
+/** Content checks that ran after the identity check passed. */
+const CONTENT_REJECTIONS = new Set(["amount", "currency", "metadata"]);
+
+/**
+ * Payments whose OWN final outcome was verified for this attempt, so they
+ * need no re-fetch. Every ledger row we write, and whether it qualifies:
+ *
+ * | type      | reason                         | skip? | why                                         |
+ * | --------- | ------------------------------ | ----- | ------------------------------------------- |
+ * | failed    | null                           | yes   | the payment failed; Moyasar failures are final |
+ * | voided    | null                           | yes   | voided is final                             |
+ * | refunded  | null, refunded_total >= amount | yes   | fully refunded is final                     |
+ * | refunded  | null, partial total            | no    | can still grow (and would have granted)     |
+ * | confirmed | null                           | no    | a capture pays the attempt; never "settled" here |
+ * | rejected  | amount / currency / metadata   | yes   | identity matched; the content is fixed      |
+ * | rejected  | refund_amount                  | no    | an unusable total may be corrected later    |
+ * | rejected  | payment / invoice              | no    | identity failed: the payment's own outcome  |
+ * |           |                                |       | was never verified (stays in backoff)       |
+ * | rejected  | other_payment / double_payment | no    | written only on a paid attempt, never here  |
+ * | rejected  | invoice:<id> key (expiry path) | no    | not a payment id at all                     |
+ */
+export const settledPaymentIds = async (
+  attempt: SelectPaymentAttempt,
+  reader: Pick<typeof db, "select"> = db,
+) => {
+  const rows = await reader
+    .select({
+      id: paymentEvent.providerPaymentId,
+      type: paymentEvent.type,
+      reason: paymentEvent.reason,
+      refundedTotal: paymentEvent.refundedTotal,
+    })
+    .from(paymentEvent)
+    .where(eq(paymentEvent.attemptId, attempt.id));
+  const settled = new Set<string>();
+  for (const row of rows) {
+    const final =
+      (row.type === "failed" && row.reason === null) ||
+      (row.type === "voided" && row.reason === null) ||
+      (row.type === "refunded" &&
+        row.reason === null &&
+        row.refundedTotal >= attempt.amount) ||
+      (row.type === "rejected" && CONTENT_REJECTIONS.has(row.reason ?? ""));
+    if (final) settled.add(row.id);
+  }
+  return settled;
+};
+
 const fetchInvoiceOrEmpty = async (id: string): Promise<MoyasarInvoice> => {
   try {
     return await fetchInvoice(id);
