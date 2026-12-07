@@ -36,21 +36,39 @@ export function formatDate(value: string | Date, locale: string): string {
   );
 }
 
-/** "Arabia Standard Time (Asia/Riyadh)", localized; the id when unknown. */
+/**
+ * "Saudi Arabia Time (GMT+3)": the localized place and offset; the id when
+ * unknown. Where the locale only has an abbreviation ("ET"), the city from
+ * the zone id is shown instead ("New York (GMT-5)").
+ */
 export function timeZoneLabel(
   timeZone: string,
   locale: string,
   at: Date = new Date(),
 ): string {
   if (!isValidTimeZone(timeZone)) return timeZone;
-  const name = new Intl.DateTimeFormat(locale, {
-    timeZone,
-    timeZoneName: "long",
-  })
+  const name = zoneNamePart(timeZone, locale, "shortGeneric", at);
+  const place =
+    name && !NOT_A_PLACE.test(name)
+      ? name
+      : (timeZone.split("/").at(-1)?.replaceAll("_", " ") ?? timeZone);
+  const offset = zoneNamePart(timeZone, locale, "shortOffset", at);
+  // The offset reads left to right in every UI language: isolate it.
+  return offset ? `${place} ${isolate(`(${offset})`)}` : place;
+}
+
+/** Abbreviations ("ET") and offsets ("GMT+3", "غرينتش+3") are not places. */
+const NOT_A_PLACE = /GMT|UTC|غرينتش|\d|^[A-Z]{1,5}$/;
+
+function zoneNamePart(
+  timeZone: string,
+  locale: string,
+  timeZoneName: Intl.DateTimeFormatOptions["timeZoneName"],
+  at: Date,
+): string | undefined {
+  return new Intl.DateTimeFormat(locale, { timeZone, timeZoneName })
     .formatToParts(at)
     .find((part) => part.type === "timeZoneName")?.value;
-  // The id is Latin in every UI language: isolate it so Arabic text keeps its order.
-  return name ? `${name} ${isolate(`(${timeZone})`)}` : timeZone;
 }
 
 interface WallTime {

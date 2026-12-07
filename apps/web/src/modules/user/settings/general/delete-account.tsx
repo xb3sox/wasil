@@ -5,6 +5,7 @@ import { useMemo } from "react";
 
 import { isSubscriptionActive } from "@workspace/billing";
 import { useTranslation } from "@workspace/i18n";
+import { cn } from "@workspace/ui";
 import { Alert, AlertTitle, AlertDescription } from "@workspace/ui-web/alert";
 import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
@@ -32,6 +33,7 @@ import {
   SettingsCardDescription,
   SettingsCardFooter,
   SettingsCardContent,
+  dangerButtonClassName,
 } from "~/modules/common/layout/dashboard/settings-card";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { organization } from "~/modules/organization/lib/api";
@@ -143,8 +145,8 @@ export const DeleteAccount = ({ user }: DeleteAccountProps) => {
           render={
             <Button
               size="sm"
-              className="ms-auto"
-              variant="destructive"
+              variant="outline"
+              className={cn("ms-auto", dangerButtonClassName)}
               disabled={!canDelete}
             >
               {t("account.delete.cta")}

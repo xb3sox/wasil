@@ -16,7 +16,6 @@ import {
   getOrganization,
   getSession,
 } from "~/lib/auth/server";
-import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
 import { InvoicesList } from "~/modules/billing/invoices/invoices-list";
 import { BillingEmpty } from "~/modules/billing/settings/billing-empty";
@@ -26,7 +25,6 @@ import { RenewalNotice } from "~/modules/billing/settings/renewal-notice";
 import { SubscriptionsList } from "~/modules/billing/settings/subscriptions/list/subscriptions-list";
 import { TopUpPacks } from "~/modules/billing/settings/top-up-packs";
 import { UsageMeters } from "~/modules/billing/settings/usage-meters";
-import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-heading";
 
 export const generateMetadata = getMetadata({
   title: "organization:billing.title",
@@ -40,7 +38,6 @@ export default async function BillingPage({
 }) {
   const { organization } = await params;
   const activeOrganization = await getOrganization({ slug: organization });
-  const { t } = await getTranslation({ ns: "organization" });
   const session = await getSession();
 
   if (!activeOrganization) {
@@ -122,10 +119,6 @@ export default async function BillingPage({
   ) {
     return (
       <>
-        <SettingsHeading
-          title={t("billing.title")}
-          description={t("billing.description")}
-        />
         <BillingEmpty />
         {usageMeters}
         {topUpPacks}
@@ -136,10 +129,6 @@ export default async function BillingPage({
 
   return (
     <>
-      <SettingsHeading
-        title={t("billing.title")}
-        description={t("billing.description")}
-      />
       {renewalNotice}
       <SubscriptionsList
         referenceId={activeOrganization.id}

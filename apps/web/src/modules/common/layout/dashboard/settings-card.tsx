@@ -19,7 +19,8 @@ export function SettingsCard({
       data-disabled={disabled || undefined}
       className={cn(
         "group/settings grid w-full min-w-0 items-start gap-x-8 gap-y-4 border-bs py-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]",
-        "data-[variant=destructive]:border-destructive/30 data-[variant=destructive]:bg-destructive/5 data-[variant=destructive]:rounded-lg data-[variant=destructive]:border data-[variant=destructive]:px-5",
+        // The danger zone stays quiet (#292): a red rule and title, no tinted box.
+        "data-[variant=destructive]:border-destructive/40",
         className,
       )}
       {...props}
@@ -88,5 +89,35 @@ export function SettingsCardFooter({
       )}
       {...props}
     />
+  );
+}
+
+/**
+ * The danger zone's actions: outline buttons in the destructive colour, the
+ * same style on every settings page (#292). A confirm dialog guards each.
+ */
+export const dangerButtonClassName =
+  "border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-destructive/50 dark:hover:bg-destructive/20";
+
+interface DangerZoneItemProps {
+  readonly title: string;
+  readonly description: React.ReactNode;
+  readonly action: React.ReactNode;
+}
+
+/** One action in the danger zone: what it does, then its button. */
+export function DangerZoneItem({
+  title,
+  description,
+  action,
+}: DangerZoneItemProps) {
+  return (
+    <div className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-col gap-1">
+        <h3 className="text-sm font-medium">{title}</h3>
+        <div className="text-muted-foreground text-sm">{description}</div>
+      </div>
+      <div className="shrink-0">{action}</div>
+    </div>
   );
 }

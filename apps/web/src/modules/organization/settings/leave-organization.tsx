@@ -11,11 +11,8 @@ import { pathsConfig } from "~/config/paths";
 import { authClient } from "~/lib/auth/client";
 import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import {
-  SettingsCard,
-  SettingsCardHeader,
-  SettingsCardTitle,
-  SettingsCardDescription,
-  SettingsCardFooter,
+  DangerZoneItem,
+  dangerButtonClassName,
 } from "~/modules/common/layout/dashboard/settings-card";
 import { TypedConfirmDialog } from "~/modules/common/typed-confirm/typed-confirm-dialog";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
@@ -48,34 +45,30 @@ export const LeaveOrganization = ({
   }
 
   return (
-    <SettingsCard
-      variant="destructive"
-      disabled={!canCurrentMemberLeave}
-      className="text-start"
-    >
-      <SettingsCardHeader>
-        <SettingsCardTitle>{t("leave.title")}</SettingsCardTitle>
-        <SettingsCardDescription>
-          {t("leave.description")}
-        </SettingsCardDescription>
-      </SettingsCardHeader>
-
-      <SettingsCardFooter>
-        {canCurrentMemberLeave ? (
-          <ConfirmLeaveModal
-            organizationId={activeOrganization.id}
-            organizationName={activeOrganization.name}
-            render={
-              <Button size="sm" className="ms-auto" variant="destructive">
-                {t("leave.cta")}
-              </Button>
-            }
-          />
-        ) : (
-          t("leave.cannotLeaveAsOnlyOwner")
-        )}
-      </SettingsCardFooter>
-    </SettingsCard>
+    <DangerZoneItem
+      title={t("leave.title")}
+      description={
+        canCurrentMemberLeave
+          ? t("leave.description")
+          : t("leave.cannotLeaveAsOnlyOwner")
+      }
+      action={
+        <ConfirmLeaveModal
+          organizationId={activeOrganization.id}
+          organizationName={activeOrganization.name}
+          render={
+            <Button
+              size="sm"
+              variant="outline"
+              className={dangerButtonClassName}
+              disabled={!canCurrentMemberLeave}
+            >
+              {t("leave.cta")}
+            </Button>
+          }
+        />
+      }
+    />
   );
 };
 

@@ -1,15 +1,12 @@
 import { notFound } from "next/navigation";
 
 import { getOrganization } from "~/lib/auth/server";
-import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
-import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-heading";
-import { DeleteOrganization } from "~/modules/organization/settings/delete-organization";
+import { OrganizationDangerZone } from "~/modules/organization/settings/danger-zone";
 import { EditLogo } from "~/modules/organization/settings/edit-logo";
 import { EditName } from "~/modules/organization/settings/edit-name";
 import { EditTimeZone } from "~/modules/organization/settings/edit-time-zone";
 import { EditTwoFactorPolicy } from "~/modules/organization/settings/edit-two-factor-policy";
-import { LeaveOrganization } from "~/modules/organization/settings/leave-organization";
 
 export const generateMetadata = getMetadata({
   title: "organization:settings.title",
@@ -23,7 +20,6 @@ export default async function SettingsPage({
 }) {
   const { organization } = await params;
   const activeOrganization = await getOrganization({ slug: organization });
-  const { t } = await getTranslation({ ns: "organization" });
 
   if (!activeOrganization) {
     return notFound();
@@ -31,16 +27,11 @@ export default async function SettingsPage({
 
   return (
     <>
-      <SettingsHeading
-        title={t("settings.header.title")}
-        description={t("settings.header.description")}
-      />
       <EditLogo organizationId={activeOrganization.id} />
       <EditName organizationId={activeOrganization.id} />
       <EditTimeZone organizationId={activeOrganization.id} />
       <EditTwoFactorPolicy organizationId={activeOrganization.id} />
-      <LeaveOrganization organizationId={activeOrganization.id} />
-      <DeleteOrganization organizationId={activeOrganization.id} />
+      <OrganizationDangerZone organizationId={activeOrganization.id} />
     </>
   );
 }

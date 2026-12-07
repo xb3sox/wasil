@@ -147,6 +147,10 @@
       "success": "Organization logo removed successfully!"
     }
   },
+  "dangerZone": {
+    "title": "Danger zone",
+    "description": "These actions cannot be undone. Each one asks you to confirm first."
+  },
   "leave": {
     "title": "Leave organization",
     "description": "Revoke your access to this organization. Any resources you've added to the organization will remain.",

@@ -23,7 +23,6 @@ import {
   SettingsCardHeader,
   SettingsCardTitle,
 } from "~/modules/common/layout/dashboard/settings-card";
-import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-heading";
 import { unwrap } from "~/modules/common/records/errors";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
@@ -86,10 +85,6 @@ function Integrations({
   const { t } = useTranslation("dashboard");
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">
-      <SettingsHeading
-        title={t("integrations.title")}
-        description={t("integrations.description")}
-      />
       {canManage ? null : (
         <Alert variant="primary">
           <Icons.Info aria-hidden="true" />

@@ -7,6 +7,7 @@ import { DataTableToolbar } from "@workspace/ui-web/data-table/data-table-toolba
 
 import { useDataTable } from "~/modules/common/hooks/use-data-table";
 import { organization } from "~/modules/organization/lib/api";
+import { getTableChrome } from "~/modules/organization/lib/compact-table";
 
 import { useColumns } from "./columns";
 
@@ -52,10 +53,16 @@ export const MembersDataTable = ({ organizationId }: MembersDataTableProps) => {
     );
   }
 
+  // Under 10 rows the table reads whole: no pagination, no filters (#292).
+  const chrome = getTableChrome({
+    total: query.data?.total ?? 0,
+    filterCount: table.state.columnFilters.length,
+  });
+
   return (
     <div className="flex w-full flex-col gap-2">
-      <DataTableToolbar table={table} />
-      <DataTable table={table} />
+      {chrome.showToolbar ? <DataTableToolbar table={table} /> : null}
+      <DataTable table={table} hidePagination={!chrome.showPagination} />
     </div>
   );
 };

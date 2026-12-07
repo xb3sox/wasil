@@ -17,7 +17,6 @@ import {
   SettingsCardHeader,
   SettingsCardTitle,
 } from "~/modules/common/layout/dashboard/settings-card";
-import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-heading";
 import { useSelectedParam } from "~/modules/common/records/use-selected-param";
 import { useAgents } from "~/modules/common/records/use-workspace-lookups";
 import { TurboLink as Link } from "~/modules/common/turbo-link";
@@ -89,11 +88,6 @@ function Channels({
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">
-      <SettingsHeading
-        title={t("channels.title")}
-        description={t("channels.description")}
-      />
-
       <SettingsCard>
         <SettingsCardHeader>
           <SettingsCardTitle>{t("channels.website.title")}</SettingsCardTitle>

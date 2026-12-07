@@ -29,10 +29,26 @@ describe("formatDateTime", () => {
 });
 
 describe("timeZoneLabel", () => {
-  it("shows the zone id with a readable name", () => {
+  it("names the place, not the raw zone id", () => {
     const label = timeZoneLabel("Asia/Riyadh", "en");
-    expect(label).toContain("(Asia/Riyadh)");
-    expect(label.length).toBeGreaterThan("(Asia/Riyadh)".length);
+    expect(label).not.toContain("Asia/Riyadh");
+    expect(label).toContain("Saudi Arabia");
+    expect(label).toContain("GMT+3");
+  });
+
+  it("localizes the place name", () => {
+    expect(timeZoneLabel("Asia/Riyadh", "ar")).toMatch(/السعودية/);
+  });
+
+  it("falls back to the city when the locale only has an abbreviation", () => {
+    // English names New York "ET": show the city instead.
+    expect(timeZoneLabel("America/New_York", "en")).toMatch(/^New York /);
+  });
+
+  it("keeps zones with the same offset apart", () => {
+    expect(timeZoneLabel("Asia/Riyadh", "en")).not.toBe(
+      timeZoneLabel("Asia/Kuwait", "en"),
+    );
   });
 
   it("falls back to the id for an unknown zone", () => {

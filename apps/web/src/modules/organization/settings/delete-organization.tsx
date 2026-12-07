@@ -16,12 +16,8 @@ import { authClient } from "~/lib/auth/client";
 import { billing } from "~/modules/billing/lib/api";
 import { useLocaleRouter } from "~/modules/common/hooks/use-locale-router";
 import {
-  SettingsCard,
-  SettingsCardHeader,
-  SettingsCardTitle,
-  SettingsCardDescription,
-  SettingsCardFooter,
-  SettingsCardContent,
+  DangerZoneItem,
+  dangerButtonClassName,
 } from "~/modules/common/layout/dashboard/settings-card";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { TypedConfirmDialog } from "~/modules/common/typed-confirm/typed-confirm-dialog";
@@ -67,29 +63,24 @@ export const DeleteOrganization = ({
     );
   }, [hasDeletePermission, summary.isLoading, activeSubscriptions]);
 
-  if (!activeOrganization) {
+  // Members who cannot delete see nothing here, not a disabled button.
+  if (!activeOrganization || !hasDeletePermission) {
     return null;
   }
 
   return (
-    <SettingsCard variant="destructive" disabled={!hasDeletePermission}>
-      <SettingsCardHeader>
-        <SettingsCardTitle>{t("delete.title")}</SettingsCardTitle>
-        <SettingsCardDescription>
-          {t("delete.description")}
-        </SettingsCardDescription>
-      </SettingsCardHeader>
-
-      {hasDeletePermission &&
-        activeSubscriptions &&
-        activeSubscriptions.length > 0 && (
-          <SettingsCardContent className="flex flex-col gap-2">
+    <DangerZoneItem
+      title={t("delete.title")}
+      description={
+        <>
+          <p>{t("delete.description")}</p>
+          {activeSubscriptions && activeSubscriptions.length > 0 && (
             <TurboLink
               href={
                 pathsConfig.dashboard.organization(activeOrganization.slug)
                   .settings.billing
               }
-              className="group"
+              className="group mt-2 block"
             >
               <Alert
                 variant="destructive"
@@ -108,30 +99,26 @@ export const DeleteOrganization = ({
                 </AlertDescription>
               </Alert>
             </TurboLink>
-          </SettingsCardContent>
-        )}
-
-      <SettingsCardFooter>
-        {hasDeletePermission ? (
-          <ConfirmModal
-            organizationId={activeOrganization.id}
-            organizationName={activeOrganization.name}
-            render={
-              <Button
-                size="sm"
-                className="ms-auto"
-                variant="destructive"
-                disabled={!canDelete}
-              >
-                {t("delete.cta")}
-              </Button>
-            }
-          />
-        ) : (
-          t("delete.blocker.missingPermission")
-        )}
-      </SettingsCardFooter>
-    </SettingsCard>
+          )}
+        </>
+      }
+      action={
+        <ConfirmModal
+          organizationId={activeOrganization.id}
+          organizationName={activeOrganization.name}
+          render={
+            <Button
+              size="sm"
+              variant="outline"
+              className={dangerButtonClassName}
+              disabled={!canDelete}
+            >
+              {t("delete.cta")}
+            </Button>
+          }
+        />
+      }
+    />
   );
 };
 
