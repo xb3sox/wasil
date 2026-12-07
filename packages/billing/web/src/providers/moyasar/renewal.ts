@@ -19,9 +19,10 @@ import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
 import { BillingProvider } from "../types";
-import { createInvoice } from "./api";
+import { cancelInvoice, createInvoice, fetchInvoice } from "./api";
 import { MOYASAR_CURRENCY, resolvePrice } from "./checkout";
-import { SETTLED_STATUSES, UNPAID_STATUSES } from "./lifecycle";
+import { canExpire, SETTLED_STATUSES, UNPAID_STATUSES } from "./lifecycle";
+import { isAttemptBusy, lockAttempt } from "./payment";
 
 /** Defaults; every one can be overridden per call (tests, ops tuning). */
 export const RENEWAL_DEFAULTS = {
@@ -30,9 +31,12 @@ export const RENEWAL_DEFAULTS = {
   /**
    * The renewal invoice stays payable this long after the period ends; a
    * period that ended without one (worker down, invoice error) is still
-   * invoiced within this window.
+   * invoiced within this window. Still unpaid at its end, the period is
+   * downgraded to Free and the invoice canceled (issue #378).
    */
-  graceMs: 3 * 24 * 60 * 60 * 1000,
+  graceMs: 7 * 24 * 60 * 60 * 1000,
+  /** The payer is warned of the coming downgrade this long after the end. */
+  warnAfterMs: 5 * 24 * 60 * 60 * 1000,
   /** Due periods read per query; a pass reads until none are left. */
   batchSize: 25,
   /** A renewal row still without an invoice after this long was abandoned. */
@@ -57,6 +61,21 @@ export interface RenewalPriceChange {
   invoiceUrl: string;
 }
 
+/** A lapsed period with an unpaid renewal, warned of or downgraded. */
+export interface RenewalDowngradeNotice {
+  referenceId: string;
+  variantId: string;
+  /** Minor units of the unpaid renewal invoice. */
+  amount: number;
+  currency: string;
+  /** When the unpaid period ended. */
+  periodEndsAt: Date;
+  /** When it is (or was) downgraded to Free. */
+  downgradesAt: Date;
+  /** The hosted renewal invoice (no longer payable once downgraded). */
+  invoiceUrl: string | null;
+}
+
 export interface RenewalOptions extends Partial<typeof RENEWAL_DEFAULTS> {
   /**
    * Where the hosted invoice sends the payer back (success and back): one
@@ -70,6 +89,13 @@ export interface RenewalOptions extends Partial<typeof RENEWAL_DEFAULTS> {
    * stays issued.
    */
   onPriceChange?: (notice: RenewalPriceChange) => Promise<void>;
+  /**
+   * Called at most once per unpaid renewal, `warnAfterMs` after its period
+   * ended, while it can still be paid. A failure is logged.
+   */
+  onDowngradeWarning?: (notice: RenewalDowngradeNotice) => Promise<void>;
+  /** Called once per period downgraded to Free. A failure is logged. */
+  onDowngrade?: (notice: RenewalDowngradeNotice) => Promise<void>;
   /** Restrict to these tenants (tests on a shared database). */
   referenceIds?: string[];
   now?: () => Date;
@@ -82,6 +108,10 @@ export interface RenewalResult {
   pastDue: number;
   /** Periods whose variant can no longer be bought through Moyasar. */
   skipped: number;
+  /** Unpaid renewals whose payer was warned of the downgrade this pass. */
+  warned: number;
+  /** Lapsed periods downgraded to Free (invoice canceled) this pass. */
+  downgraded: number;
   errors: number;
 }
 
@@ -121,6 +151,11 @@ const tenantFilter = (referenceIds?: string[]) =>
  * A period that ends while its renewal invoice is unpaid moves to
  * `past_due` (no longer active, so free limits apply); paying the invoice
  * later still grants a period, from the payment time.
+ *
+ * Unpaid `graceMs` after the period end (issue #378), the invoice is
+ * canceled at Moyasar and the period ends (`canceled`): the workspace is on
+ * Free with no open renewal. The payer is warned once at `warnAfterMs` and
+ * told at the downgrade. Re-runs are no-ops (conditional writes).
  */
 export const renewMoyasarSubscriptions = async (
   options: RenewalOptions,
@@ -128,6 +163,8 @@ export const renewMoyasarSubscriptions = async (
   const {
     returnUrl,
     onPriceChange,
+    onDowngradeWarning,
+    onDowngrade,
     referenceIds,
     now: clock,
     ...overrides
@@ -138,6 +175,8 @@ export const renewMoyasarSubscriptions = async (
     invoiced: 0,
     pastDue: 0,
     skipped: 0,
+    warned: 0,
+    downgraded: 0,
     errors: 0,
   };
 
@@ -210,10 +249,10 @@ export const renewMoyasarSubscriptions = async (
         description: `Wasil ${attempt.variantId} renewal`,
         success_url: backUrl,
         back_url: backUrl,
-        // Payable through the grace after the period end (or after now,
-        // for a late invoice).
+        // Payable through the grace after the period end, never past the
+        // downgrade (a late invoice is payable for what is left of it).
         expired_at: new Date(
-          Math.max(period.periodEndsAt.getTime(), now.getTime()) + opts.graceMs,
+          period.periodEndsAt.getTime() + opts.graceMs,
         ).toISOString(),
         metadata: {
           attemptId: attempt.id,
@@ -358,5 +397,181 @@ export const renewMoyasarSubscriptions = async (
   if (lapsed.length) {
     logger.info(`[moyasar] ${lapsed.length} period(s) moved to past_due`);
   }
+
+  // Day `warnAfterMs`: warn once while the renewal can still be paid.
+  const warnFrom = new Date(now.getTime() - opts.warnAfterMs);
+  const downgradeFrom = new Date(now.getTime() - opts.graceMs);
+  for (const row of await lapsedRenewals(
+    and(
+      lte(subscription.periodEndsAt, warnFrom),
+      gt(subscription.periodEndsAt, downgradeFrom),
+      isNull(renewal.downgradeWarnedAt),
+      inArray(renewal.status, ["pending", "failed", "rejected"]),
+    ),
+    referenceIds,
+  )) {
+    // The conditional write claims the warning: one per renewal, even with
+    // several workers.
+    const claimed = await db
+      .update(paymentAttempt)
+      .set({ downgradeWarnedAt: now })
+      .where(
+        and(
+          eq(paymentAttempt.id, row.attemptId),
+          isNull(paymentAttempt.downgradeWarnedAt),
+        ),
+      )
+      .returning({ id: paymentAttempt.id });
+    if (!claimed.length) continue;
+    result.warned += 1;
+    await notify(
+      "warning",
+      onDowngradeWarning,
+      noticeOf(row, new Date(row.periodEndsAt.getTime() + opts.graceMs)),
+    );
+  }
+
+  // Past the grace: the open invoice is canceled, then the period ends.
+  for (const row of await lapsedRenewals(
+    lte(subscription.periodEndsAt, downgradeFrom),
+    referenceIds,
+  )) {
+    try {
+      if (row.invoiceId && !(await closeInvoice(row.invoiceId))) {
+        // Paid at Moyasar: the webhook / reconciliation grants the period.
+        continue;
+      }
+      const downgraded = await db.transaction(async (tx) => {
+        const attempt = await lockAttempt(tx, row.attemptId);
+        // Paid (or refunded) since it was read: nothing to downgrade.
+        if (
+          !attempt ||
+          !(UNPAID_STATUSES as readonly string[]).includes(attempt.status)
+        ) {
+          return false;
+        }
+        if (canExpire(attempt)) {
+          await tx
+            .update(paymentAttempt)
+            .set({
+              status: "expired",
+              failureReason: "canceled",
+              expiredAt: now,
+            })
+            .where(eq(paymentAttempt.id, attempt.id));
+        }
+        const ended = await tx
+          .update(subscription)
+          .set({ status: "canceled" })
+          .where(
+            and(
+              eq(subscription.id, row.subscriptionId),
+              eq(subscription.status, "past_due"),
+            ),
+          )
+          .returning({ id: subscription.id });
+        return ended.length > 0;
+      });
+      if (!downgraded) continue;
+      result.downgraded += 1;
+      logger.info(
+        `[moyasar] period ${row.subscriptionId} downgraded to free: renewal ${row.attemptId} unpaid`,
+      );
+      await notify("downgrade", onDowngrade, noticeOf(row, now));
+    } catch (error) {
+      if (isAttemptBusy(error)) continue; // next pass
+      result.errors += 1;
+      logger.error(
+        `[moyasar] downgrade of ${row.subscriptionId} failed: ${String(error)}`,
+      );
+    }
+  }
   return result;
+};
+
+/**
+ * `past_due` Moyasar periods (not superseded) with their unpaid renewal,
+ * filtered by `where`.
+ */
+const lapsedRenewals = (
+  where: ReturnType<typeof and>,
+  referenceIds?: string[],
+) =>
+  db
+    .select({
+      subscriptionId: subscription.id,
+      periodEndsAt: subscription.periodEndsAt,
+      attemptId: renewal.id,
+      referenceId: renewal.referenceId,
+      variantId: renewal.variantId,
+      amount: renewal.amount,
+      currency: renewal.currency,
+      invoiceId: renewal.providerInvoiceId,
+      invoiceUrl: renewal.providerInvoiceUrl,
+    })
+    .from(subscription)
+    .innerJoin(renewal, eq(renewal.renewsSubscriptionId, subscription.id))
+    .where(
+      and(
+        eq(subscription.store, BillingProvider.MOYASAR),
+        eq(subscription.status, "past_due"),
+        inArray(renewal.status, [...UNPAID_STATUSES]),
+        sql`not ${superseded()}`,
+        referenceIds ? inArray(renewal.referenceId, referenceIds) : undefined,
+        where,
+      ),
+    )
+    .orderBy(asc(subscription.periodEndsAt));
+
+/** Runs a notice callback; a failure is logged, never thrown. */
+const notify = async (
+  kind: "warning" | "downgrade",
+  callback: RenewalOptions["onDowngrade"],
+  notice: RenewalDowngradeNotice,
+) => {
+  try {
+    await callback?.(notice);
+  } catch (error) {
+    logger.error(
+      `[moyasar] downgrade ${kind} notice for ${notice.referenceId} failed: ${String(error)}`,
+    );
+  }
+};
+
+type LapsedRenewal = Awaited<ReturnType<typeof lapsedRenewals>>[number];
+
+const noticeOf = (
+  row: LapsedRenewal,
+  downgradesAt: Date,
+): RenewalDowngradeNotice => ({
+  referenceId: row.referenceId,
+  variantId: row.variantId,
+  amount: row.amount,
+  currency: row.currency,
+  periodEndsAt: row.periodEndsAt,
+  downgradesAt,
+  invoiceUrl: row.invoiceUrl,
+});
+
+/**
+ * Makes the invoice unpayable at Moyasar: true once it is canceled or
+ * expired, false when it was paid (the downgrade must not happen). Throws
+ * while it may still be payable, so the downgrade is retried next pass.
+ */
+const closeInvoice = async (invoiceId: string): Promise<boolean> => {
+  try {
+    const canceled = await cancelInvoice(invoiceId);
+    if (canceled.status === "canceled") return true;
+  } catch (error) {
+    // Already closed or paid (Moyasar refuses the cancel): read it.
+    logger.warn(
+      `[moyasar] cancel of renewal invoice ${invoiceId} failed: ${String(error)}`,
+    );
+  }
+  const invoice = await fetchInvoice(invoiceId);
+  if (invoice.status === "canceled" || invoice.status === "expired") {
+    return true;
+  }
+  if (invoice.status === "paid") return false;
+  throw new Error(`renewal invoice ${invoiceId} is still ${invoice.status}`);
 };

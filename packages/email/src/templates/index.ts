@@ -14,9 +14,11 @@ import { ExportReady } from "./lifecycle/export-ready";
 import { HandoffWaiting } from "./lifecycle/handoff-waiting";
 import { PaymentFailed } from "./lifecycle/payment-failed";
 import { PaymentReceipt } from "./lifecycle/payment-receipt";
+import { PlanDowngraded } from "./lifecycle/plan-downgraded";
 import { PriceChange } from "./lifecycle/price-change";
 import { QuotaReached } from "./lifecycle/quota-reached";
 import { QuotaWarning } from "./lifecycle/quota-warning";
+import { RenewalOverdue } from "./lifecycle/renewal-overdue";
 import { SecurityAlert } from "./lifecycle/security-alert";
 import { TrialEnding } from "./lifecycle/trial-ending";
 import { Welcome } from "./lifecycle/welcome";
@@ -50,6 +52,8 @@ export const templates: {
   [EmailTemplate.PAYMENT_FAILED]: PaymentFailed,
   [EmailTemplate.PAYMENT_RECEIPT]: PaymentReceipt,
   [EmailTemplate.PRICE_CHANGE]: PriceChange,
+  [EmailTemplate.RENEWAL_OVERDUE]: RenewalOverdue,
+  [EmailTemplate.PLAN_DOWNGRADED]: PlanDowngraded,
   [EmailTemplate.EXPORT_READY]: ExportReady,
   [EmailTemplate.SECURITY_ALERT]: SecurityAlert,
 } as const;

@@ -404,6 +404,20 @@
       "body": "Your plan renews on {{date}} at {{amount}} instead of {{previousAmount}}. The new price applies only if you pay the renewal invoice; your current period is not affected.",
       "cta": "Review renewal"
     },
+    "renewalOverdue": {
+      "subject": "Your Wasil renewal is unpaid",
+      "preview": "Pay your renewal to keep your plan.",
+      "heading": "Your renewal is still unpaid",
+      "body": "Your renewal invoice of {{amount}} is unpaid. Pay it before {{date}} to keep your plan; after that, your workspace moves to the Free plan.",
+      "cta": "Pay renewal"
+    },
+    "planDowngraded": {
+      "subject": "Your Wasil workspace moved to the Free plan",
+      "preview": "Your renewal was not paid.",
+      "heading": "Your workspace is on the Free plan",
+      "body": "Your renewal was not paid, so your workspace moved to the Free plan and the renewal invoice was canceled. Your data is kept; choose a plan any time to upgrade again.",
+      "cta": "Choose a plan"
+    },
     "paymentReceipt": {
       "subject": "Your Wasil receipt",
       "preview": "Payment received for your {{plan}} plan.",

@@ -283,10 +283,8 @@ const ownDeadline = async (
     .select({ periodEndsAt: subscription.periodEndsAt })
     .from(subscription)
     .where(eq(subscription.id, attempt.renewsSubscriptionId));
-  const from = Math.max(
-    renewed?.periodEndsAt.getTime() ?? 0,
-    attempt.createdAt.getTime(),
-  );
+  // The invoice is payable until the downgrade, however late it was issued.
+  const from = renewed?.periodEndsAt.getTime() ?? attempt.createdAt.getTime();
   return from + RENEWAL_DEFAULTS.graceMs;
 };
 
