@@ -227,7 +227,11 @@ async function chatTurn(conversationId: string, content: string) {
   return { res, body: await res.text() };
 }
 
-function retryTurn(conversationId: string, retryOfMessageId: string) {
+function retryTurn(
+  conversationId: string,
+  retryOfMessageId: string,
+  chatwootAdapter?: IEscalationProvider,
+) {
   return executeVisitorMessageRetry({
     foundAgent: agentRow,
     workspaceId: ORG_A,
@@ -237,7 +241,45 @@ function retryTurn(conversationId: string, retryOfMessageId: string) {
     locale: "en",
     conversationId,
     retryOfMessageId,
+    chatwootAdapter,
   });
+}
+
+/** A Chatwoot adapter that records forwards; `failNext` fails one send. */
+function recordingChatwoot(externalConversationId: string) {
+  const state = { sent: [] as string[], failNext: false };
+  const adapter: IEscalationProvider = {
+    checkAvailability: async () => ({ available: true, onlineAgents: 1 }),
+    createHandoff: async () => ({
+      externalConversationId,
+      inboxId: "inbox-1",
+      status: "assigned",
+      available: true,
+    }),
+    sendMessage: async (_ws, _ext, text) => {
+      if (state.failNext) {
+        state.failNext = false;
+        throw new Error("Chatwoot unavailable");
+      }
+      state.sent.push(text);
+    },
+    verifyWebhookSignature: () => true,
+  };
+  return { adapter, state };
+}
+
+async function seedChatwootEscalation(tag: string) {
+  const conv = await seedConversation("active");
+  const cw = recordingChatwoot(`cw-${tag}-${RUN_ID}`);
+  await executeConversationEscalation({
+    workspaceId: ORG_A,
+    agentId: agentRow.id,
+    conversationId: conv.id,
+    reason: "user_request",
+    locale: "en",
+    chatwootAdapter: cw.adapter,
+  });
+  return { conv, ...cw };
 }
 
 async function readConversation(id: string) {
@@ -976,6 +1018,109 @@ describe("Issue #54: handoff state machine", () => {
       "Your message has been sent to our human support team.",
     );
     expect(sent).toEqual(["Forward me please"]);
+    expect(spy.modelCalls).toHaveLength(0);
+  });
+
+  it("re-forwards a retried escalated message whose forward failed, once (#400)", async () => {
+    const { conv, adapter, state } = await seedChatwootEscalation("refwd");
+    state.failNext = true;
+    await expect(
+      executeGroundedChatTurn({
+        foundAgent: agentRow,
+        workspaceId: ORG_A,
+        visitorId: "",
+        channel: "widget",
+        waitUntil,
+        conversationId: conv.id,
+        messages: [{ role: "user", content: "Is anyone there?" }],
+        chatwootAdapter: adapter,
+      }),
+    ).rejects.toThrow("Chatwoot unavailable");
+    expect(state.sent).toEqual([]);
+    const stored = (await messagesOf(conv.id)).find(
+      (m) => m.senderType === "visitor",
+    );
+    expect(stored?.metadata?.chatwootForwardedAt).toBeUndefined();
+
+    const res = await retryTurn(conv.id, stored!.id, adapter);
+    expect(res.headers.get("X-Escalated")).toBe("true");
+    expect(await res.text()).toContain(
+      "Your message has been sent to our human support team.",
+    );
+    expect(state.sent).toEqual(["Is anyone there?"]);
+    const [forwarded] = await db
+      .select()
+      .from(message)
+      .where(eq(message.id, stored!.id));
+    expect(forwarded?.metadata?.chatwootForwardedAt).toEqual(
+      expect.any(String),
+    );
+
+    // A second retry finds the stored acknowledgement: nothing is re-sent.
+    const again = await retryTurn(conv.id, stored!.id, adapter);
+    expect(await again.text()).toContain(
+      "Your message has been sent to our human support team.",
+    );
+    expect(state.sent).toEqual(["Is anyone there?"]);
+    const replies = (await messagesOf(conv.id)).filter(
+      (m) => m.metadata?.replyTo === stored!.id,
+    );
+    expect(replies).toHaveLength(1);
+    expect(spy.modelCalls).toHaveLength(0);
+  });
+
+  it("does not post an already forwarded message to Chatwoot again on retry (#400)", async () => {
+    const { conv, adapter, state } = await seedChatwootEscalation("fwd");
+    // Forwarded, but the acknowledgement was never stored (the request died).
+    const [stored] = await db
+      .insert(message)
+      .values({
+        conversationId: conv.id,
+        senderType: "visitor",
+        content: "Already with staff",
+        metadata: { chatwootForwardedAt: new Date().toISOString() },
+      })
+      .returning();
+
+    const res = await retryTurn(conv.id, stored!.id, adapter);
+    expect(res.headers.get("X-Escalated")).toBe("true");
+    expect(await res.text()).toContain(
+      "Your message has been sent to our human support team.",
+    );
+    expect(state.sent).toEqual([]);
+    expect(spy.modelCalls).toHaveLength(0);
+  });
+
+  it("stores no acknowledgement while another request is still forwarding (#400)", async () => {
+    const { conv, adapter, state } = await seedChatwootEscalation("inflight");
+    // The first request claimed it and is still waiting on Chatwoot.
+    const [stored] = await db
+      .insert(message)
+      .values({
+        conversationId: conv.id,
+        senderType: "visitor",
+        content: "Still sending",
+        metadata: { chatwootForwardingAt: new Date().toISOString() },
+      })
+      .returning();
+
+    await retryTurn(conv.id, stored!.id, adapter);
+    expect(state.sent).toEqual([]);
+    const acks = (await messagesOf(conv.id)).filter(
+      (m) => m.metadata?.replyTo === stored!.id,
+    );
+    expect(acks).toHaveLength(0);
+
+    // That send failed and released its claim: the next retry forwards it.
+    await db
+      .update(message)
+      .set({ metadata: {} })
+      .where(eq(message.id, stored!.id));
+    const res = await retryTurn(conv.id, stored!.id, adapter);
+    expect(await res.text()).toContain(
+      "Your message has been sent to our human support team.",
+    );
+    expect(state.sent).toEqual(["Still sending"]);
     expect(spy.modelCalls).toHaveLength(0);
   });
 });
