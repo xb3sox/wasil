@@ -283,3 +283,22 @@ test("export of a conversation over the limit shows the translated 413", async (
     expect(health.errors).toEqual([]);
   });
 });
+
+// #404: a server render the API rate limited threw to the full error page.
+test("five consecutive inbox loads never show the error page", async ({
+  page,
+}) => {
+  await withWorkspace(page, "reloads", async ({ routes }) => {
+    for (let load = 1; load <= 5; load++) {
+      await page.goto(localized(routes.inbox.index));
+      await expect(
+        page.getByRole("searchbox", { name: "Search conversations" }),
+        `load ${load}`,
+      ).toBeVisible();
+      await expect(
+        page.getByText("Something went wrong, please try again."),
+      ).toHaveCount(0);
+      await expect(page.getByText("Too many requests")).toHaveCount(0);
+    }
+  });
+});

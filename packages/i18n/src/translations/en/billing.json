@@ -36,6 +36,7 @@
       "messages": "AI credits this month",
       "agents": "Agents",
       "storage": "Storage",
+      "creditsRemaining": "Top-up credits remaining",
       "value": "{{used}} of {{limit}}"
     },
     "renewal": {

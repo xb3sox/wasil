@@ -89,6 +89,37 @@ export interface SourceScheduleResult {
   skipped: number;
 }
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export interface ActiveSourceJobValues {
+  workspaceId: string;
+  sourceId: string;
+  idempotencyKey: string;
+  type?: (typeof ingestionJob.$inferInsert)["type"];
+  payload?: Record<string, unknown> | null;
+}
+
+/**
+ * Queues a run for a source unless one is already queued or running. The
+ * partial unique index `ingestion_job_one_active_per_source_idx` is the guard:
+ * a conflicting insert is skipped, not raised, so a caller that lost a race
+ * (or forgot its own active-job check) reads `null` as "already queued".
+ */
+export async function insertActiveSourceJob(
+  executor: typeof db | Transaction,
+  values: ActiveSourceJobValues,
+): Promise<{ id: string } | null> {
+  const [job] = await executor
+    .insert(ingestionJob)
+    .values({ ...values, status: "queued", attempts: 0 })
+    .onConflictDoNothing({
+      target: ingestionJob.sourceId,
+      where: sql`status in ('queued', 'processing')`,
+    })
+    .returning({ id: ingestionJob.id });
+  return job ?? null;
+}
+
 /**
  * Plan entitlements, then the spend cap (only while embeddings are billed, as
  * on a manual re-sync). Scheduled re-sync is premium or higher, so a plan
@@ -171,17 +202,13 @@ async function queueDueSource(sourceId: string, now: Date): Promise<boolean> {
       .limit(1);
     if (activeJob) return false;
 
-    const [job] = await tx
-      .insert(ingestionJob)
-      .values({
-        workspaceId: source.workspaceId,
-        sourceId: source.id,
-        idempotencyKey: `${source.id}:${source.contentHash}`,
-        status: "queued",
-        attempts: 0,
-      })
-      .returning({ id: ingestionJob.id });
-    if (!job) throw new Error("Ingestion job was not created");
+    const job = await insertActiveSourceJob(tx, {
+      workspaceId: source.workspaceId,
+      sourceId: source.id,
+      idempotencyKey: `${source.id}:${source.contentHash}`,
+    });
+    // Another run was queued since the check above: already queued.
+    if (!job) return false;
 
     // A ready source keeps serving its chunks until the new run replaces them.
     if (source.status !== "ready") {
