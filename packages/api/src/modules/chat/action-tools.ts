@@ -20,6 +20,13 @@ import type { ToolSet } from "ai";
  */
 export const CHAT_ACTION_MAX_STEPS = 4;
 
+/**
+ * Most action calls one chat turn may make: a step can call several tools
+ * at once, so the step bound alone does not bound the calls. Calls beyond
+ * it are denied without running.
+ */
+export const CHAT_ACTION_MAX_CALLS = 5;
+
 /** Longest tool result (serialized) the model reads back. */
 const MAX_RESULT_CHARS = 4000;
 
@@ -82,11 +89,25 @@ export function buildChatActionToolSet(input: {
 }): ToolSet {
   const invoke = input.invoke ?? invokeAgentTool;
   const toolSet: ToolSet = {};
+  // One tool set per turn: this counts the turn's calls, parallel ones too.
+  let callCount = 0;
   for (const action of input.tools) {
     toolSet[action.name] = tool({
       description: action.description,
       inputSchema: buildRuntimeArgsSchema(action.inputSchema),
       execute: async (args: Record<string, unknown>) => {
+        callCount += 1;
+        if (callCount > CHAT_ACTION_MAX_CALLS) {
+          const call: ChatActionCall = {
+            toolId: action.id,
+            name: action.name,
+            status: "denied",
+            invocationId: null,
+            error: "tool.call_limit",
+          };
+          input.onCall(call);
+          return toModelResult(call, undefined);
+        }
         const { body, ...call } = await runChatAction(
           invoke,
           input,

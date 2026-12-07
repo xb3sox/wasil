@@ -709,6 +709,8 @@ export function createVercelModelGateway(
       // getMetrics() resolves (before the caller's callback, so a slow or
       // failing callback cannot hold it), then usage is reported.
       let settled = false;
+      // Usage reported by the steps finished so far (tool rounds, #364).
+      const finishedSteps = { promptTokens: 0, completionTokens: 0 };
       const settle = async (
         status: "completed" | "aborted" | "errored",
         usage?: { promptTokens?: number; completionTokens?: number },
@@ -720,16 +722,22 @@ export function createVercelModelGateway(
         // an error part and then hangs must still be cut off.
         if (status === "completed") stopDeadline();
         const durationMs = Date.now() - start;
+        // A turn cut short after finished tool steps is metered at least
+        // at what those steps reported (the estimate covers one prompt).
         const promptTokens =
           usage?.promptTokens ??
-          estimateTokens(
-            [
-              parsed.systemInstructions,
-              ...parsed.messages.map((m) => m.content),
-            ].join("\n"),
+          Math.max(
+            finishedSteps.promptTokens,
+            estimateTokens(
+              [
+                parsed.systemInstructions,
+                ...parsed.messages.map((m) => m.content),
+              ].join("\n"),
+            ),
           );
         const completionTokens =
-          usage?.completionTokens ?? estimateTokens(rawText);
+          usage?.completionTokens ??
+          Math.max(finishedSteps.completionTokens, estimateTokens(rawText));
         metrics = {
           promptTokens,
           completionTokens,
@@ -834,8 +842,14 @@ export function createVercelModelGateway(
             firstChunkMs = Math.max(1, Date.now() - start);
           }
         },
+        onStepFinish: ({ usage }) => {
+          finishedSteps.promptTokens += usage.inputTokens ?? 0;
+          finishedSteps.completionTokens += usage.outputTokens ?? 0;
+        },
         // `text` here is the scrubbed stream; the raw model text (with its
         // directives) is what onFinish hands to the caller to parse.
+        // `usage` is the sum over every step (ai v7: tool rounds included),
+        // so a multi-step turn is metered and spend-capped in full.
         onFinish: async ({ usage, finishReason }) => {
           const reported = {
             promptTokens: usage.inputTokens,

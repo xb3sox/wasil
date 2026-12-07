@@ -21,6 +21,7 @@ import { generateId } from "@workspace/shared/utils";
 
 import {
   buildChatActionToolSet,
+  CHAT_ACTION_MAX_CALLS,
   CHAT_ACTION_MAX_STEPS,
   loadChatActionTools,
 } from "../modules/chat/action-tools";
@@ -190,6 +191,7 @@ async function runTurn(input: {
   );
   let finishedText = "";
   let visibleText = "";
+  let metered = { promptTokens: 0, completionTokens: 0 };
   // Chat turns resolve the reply at the generation's end, not the tool step's.
   let resolvedRaw: string | undefined;
   const out = await createVercelModelGateway(() => model).streamText({
@@ -210,6 +212,10 @@ async function runTurn(input: {
     onFinish: async (finished) => {
       finishedText = finished.text;
       visibleText = finished.visibleText ?? "";
+      metered = {
+        promptTokens: finished.promptTokens,
+        completionTokens: finished.completionTokens,
+      };
     },
   });
   let body = "";
@@ -227,6 +233,7 @@ async function runTurn(input: {
     finishedText,
     visibleText,
     resolvedRaw,
+    metered,
     toolResult,
     steps: prompts.length,
     stepTools,
@@ -563,5 +570,101 @@ describe("Issue #364: chat agents call HTTP actions as tools", () => {
     });
     expect(turn.calls).toHaveLength(CHAT_ACTION_MAX_STEPS - 1);
     expect(turn.body).toBe("Done.");
+  });
+
+  it("a multi-step turn is metered for every step, not only the last", async () => {
+    const http = httpDeps(async () => ({ status: 200, body: {} }));
+    const turn = await runTurn({
+      toolName: "lookup_order",
+      args: { orderId: "A9" },
+      deps: http,
+      alwaysCall: true,
+    });
+    // Each step reports 10 prompt + 5 completion tokens.
+    expect(turn.steps).toBe(CHAT_ACTION_MAX_STEPS);
+    expect(turn.metered).toEqual({
+      promptTokens: 10 * CHAT_ACTION_MAX_STEPS,
+      completionTokens: 5 * CHAT_ACTION_MAX_STEPS,
+    });
+  });
+
+  it("parallel calls past the per-turn limit are denied without running", async () => {
+    const http = httpDeps(async () => ({ status: 200, body: {} }));
+    const calls: ChatActionCall[] = [];
+    const tools = buildChatActionToolSet({
+      tools: await loadChatActionTools({ workspaceId: orgId, agentId }),
+      workspaceId: orgId,
+      agentId,
+      conversationId: convId,
+      onCall: (call) => calls.push(call),
+      deps: http,
+    });
+    const total = CHAT_ACTION_MAX_CALLS + 2;
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      doStream: async () => {
+        step += 1;
+        const chunks =
+          step === 1
+            ? [
+                ...Array.from({ length: total }, (_, i) => ({
+                  type: "tool-call" as const,
+                  toolCallId: `call_${i}`,
+                  toolName: "lookup_order",
+                  input: JSON.stringify({ orderId: `B${i}` }),
+                })),
+                {
+                  type: "finish" as const,
+                  finishReason: {
+                    unified: "tool-calls" as const,
+                    raw: undefined,
+                  },
+                  usage: USAGE,
+                },
+              ]
+            : [
+                { type: "text-start" as const, id: "t" },
+                { type: "text-delta" as const, id: "t", delta: "Done." },
+                { type: "text-end" as const, id: "t" },
+                {
+                  type: "finish" as const,
+                  finishReason: { unified: "stop" as const, raw: undefined },
+                  usage: USAGE,
+                },
+              ];
+        return {
+          stream: new ReadableStream({
+            start(controller) {
+              for (const chunk of chunks) controller.enqueue(chunk);
+              controller.close();
+            },
+          }),
+        };
+      },
+    });
+    const out = await createVercelModelGateway(() => model).streamText({
+      workspaceId: orgId,
+      agentId,
+      model: "gpt-4o-mini",
+      temperature: 0,
+      maxTokens: 100,
+      systemInstructions: "system",
+      messages: [{ role: "user", content: "Look up many orders" }],
+      tools,
+      maxSteps: CHAT_ACTION_MAX_STEPS,
+    });
+    let text = "";
+    for await (const delta of out.textStream) text += delta;
+
+    expect(text).toBe("Done.");
+    expect(http.urls).toHaveLength(CHAT_ACTION_MAX_CALLS);
+    expect(calls).toHaveLength(total);
+    const limited = calls.filter((c) => c.error === "tool.call_limit");
+    expect(limited).toHaveLength(total - CHAT_ACTION_MAX_CALLS);
+    expect(limited).toEqual(
+      limited.map(() =>
+        expect.objectContaining({ status: "denied", invocationId: null }),
+      ),
+    );
   });
 });
