@@ -2,7 +2,9 @@
   "user": {
     "home": {
       "title": "لوحة التحكم",
-      "description": "نظرة عامة على نشاط حسابك الشخصي في جميع مشاريعك."
+      "description": "نظرة عامة على نشاط حسابك الشخصي في جميع مشاريعك.",
+      "heading": "مساحات العمل",
+      "pickerDescription": "افتح مساحة عمل، أو أنشئ مساحة جديدة."
     }
   },
   "organization": {
@@ -1441,6 +1443,9 @@
         "description": "سيتم تسجيله كملغي."
       },
       "timeLabel": "التاريخ والوقت",
+      "dateLabel": "التاريخ",
+      "datePlaceholder": "اختر تاريخًا",
+      "timeOnlyLabel": "الوقت",
       "timeZone": "المنطقة الزمنية: {{zone}}",
       "current": "الوقت الحالي: {{time}}",
       "notice": {
