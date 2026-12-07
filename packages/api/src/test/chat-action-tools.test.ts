@@ -55,7 +55,14 @@ const lookupConfig: HttpActionToolConfig = {
 };
 
 const orderSchema = {
-  properties: { orderId: { type: "string" as const, required: true } },
+  properties: {
+    orderId: {
+      type: "string" as const,
+      required: true,
+      description: "The order's id, e.g. A1",
+    },
+    detail: { type: "enum" as const, enumValues: ["summary", "full"] },
+  },
 };
 
 const toolIds = {
@@ -88,18 +95,44 @@ function httpDeps(respond: () => Promise<{ status: number; body: unknown }>): {
   };
 }
 
-/** Step 1 calls `toolName`; step 2 answers. Records each step's prompt. */
-function toolCallingModel(toolName: string, args: Record<string, unknown>) {
+/**
+ * Step 1 calls `toolName` (after `preamble`, if any); step 2 answers. With
+ * `alwaysCall`, every step calls the tool unless told `toolChoice: none`.
+ * Records each step's prompt, tools and tool choice.
+ */
+function toolCallingModel(
+  toolName: string,
+  args: Record<string, unknown>,
+  options: { preamble?: string; alwaysCall?: boolean } = {},
+) {
   const prompts: unknown[] = [];
+  const stepTools: unknown[] = [];
+  const toolChoices: unknown[] = [];
   const model = new MockLanguageModelV4({
-    doStream: async ({ prompt }) => {
+    doStream: async ({ prompt, tools, toolChoice }) => {
       prompts.push(prompt);
-      const first = prompts.length === 1;
-      const chunks = first
+      stepTools.push(tools);
+      toolChoices.push(toolChoice);
+      const callsTool = options.alwaysCall
+        ? toolChoice?.type !== "none"
+        : prompts.length === 1;
+      const preamble = options.preamble
         ? [
+            { type: "text-start" as const, id: "p" },
+            {
+              type: "text-delta" as const,
+              id: "p",
+              delta: options.preamble,
+            },
+            { type: "text-end" as const, id: "p" },
+          ]
+        : [];
+      const chunks = callsTool
+        ? [
+            ...preamble,
             {
               type: "tool-call" as const,
-              toolCallId: "call_1",
+              toolCallId: `call_${prompts.length}`,
               toolName,
               input: JSON.stringify(args),
             },
@@ -129,7 +162,7 @@ function toolCallingModel(toolName: string, args: Record<string, unknown>) {
       };
     },
   });
-  return { model, prompts };
+  return { model, prompts, stepTools, toolChoices };
 }
 
 async function runTurn(input: {
@@ -138,6 +171,8 @@ async function runTurn(input: {
   deps: { safeHttpDeps: SafeHttpDeps };
   /** Read the visitor's SSE body instead of the text projection. */
   readBody?: boolean;
+  preamble?: string;
+  alwaysCall?: boolean;
 }) {
   const calls: ChatActionCall[] = [];
   const tools = buildChatActionToolSet({
@@ -148,8 +183,13 @@ async function runTurn(input: {
     onCall: (call) => calls.push(call),
     deps: input.deps,
   });
-  const { model, prompts } = toolCallingModel(input.toolName, input.args);
+  const { model, prompts, stepTools, toolChoices } = toolCallingModel(
+    input.toolName,
+    input.args,
+    { preamble: input.preamble, alwaysCall: input.alwaysCall },
+  );
   let finishedText = "";
+  let visibleText = "";
   // Chat turns resolve the reply at the generation's end, not the tool step's.
   let resolvedRaw: string | undefined;
   const out = await createVercelModelGateway(() => model).streamText({
@@ -167,8 +207,9 @@ async function runTurn(input: {
       resolvedRaw = raw;
       return null;
     },
-    onFinish: async ({ text }) => {
-      finishedText = text;
+    onFinish: async (finished) => {
+      finishedText = finished.text;
+      visibleText = finished.visibleText ?? "";
     },
   });
   let body = "";
@@ -184,9 +225,12 @@ async function runTurn(input: {
     calls,
     body,
     finishedText,
+    visibleText,
     resolvedRaw,
     toolResult,
     steps: prompts.length,
+    stepTools,
+    toolChoices,
   };
 }
 
@@ -379,11 +423,16 @@ describe("Issue #364: chat agents call HTTP actions as tools", () => {
 
     expect(turn.body).toBe("Done.");
     expect(turn.calls).toEqual([
-      expect.objectContaining({ name: "lookup_order", status: "failed" }),
+      expect.objectContaining({
+        name: "lookup_order",
+        status: "failed",
+        invocationId: expect.any(String),
+      }),
     ]);
     expect(turn.toolResult).toContain("failed");
     expect(await invocationRow(toolIds.lookup, "failed")).toEqual([
       expect.objectContaining({
+        id: turn.calls[0]?.invocationId,
         conversationId: convId,
         inputArgs: { orderId: "A3" },
       }),
@@ -456,11 +505,15 @@ describe("Issue #364: chat agents call HTTP actions as tools", () => {
           name: "lookup_order",
           status: "denied",
           error: "tool.not_enabled",
+          invocationId: expect.any(String),
         }),
       ]);
       expect(JSON.stringify(prompts[1])).toContain("denied");
       expect(await invocationRow(toolIds.lookup, "blocked")).toEqual([
-        expect.objectContaining({ conversationId: convId }),
+        expect.objectContaining({
+          id: calls[0]?.invocationId,
+          conversationId: convId,
+        }),
       ]);
     } finally {
       await db
@@ -468,5 +521,47 @@ describe("Issue #364: chat agents call HTTP actions as tools", () => {
         .set({ enabled: true })
         .where(eq(agentTool.id, toolIds.lookup));
     }
+  });
+
+  it("the model sees each parameter's description and allowed enum values", async () => {
+    const http = httpDeps(async () => ({ status: 200, body: {} }));
+    const turn = await runTurn({
+      toolName: "lookup_order",
+      args: { orderId: "A6", detail: "full" },
+      deps: http,
+    });
+    const offered = JSON.stringify(turn.stepTools[0]);
+    expect(offered).toContain("The order's id, e.g. A1");
+    expect(offered).toContain('"enum":["summary","full"]');
+    expect(turn.calls[0]?.status).toBe("executed");
+  });
+
+  it("text before a tool round and the answer after it are separate paragraphs", async () => {
+    const http = httpDeps(async () => ({ status: 200, body: {} }));
+    const turn = await runTurn({
+      toolName: "lookup_order",
+      args: { orderId: "A7" },
+      deps: http,
+      preamble: "Let me check that.",
+    });
+    expect(turn.body).toBe("Let me check that.\n\nDone.");
+    expect(turn.visibleText).toBe("Let me check that.\n\nDone.");
+  });
+
+  it("the last step cannot call a tool: the turn always ends with an answer", async () => {
+    const http = httpDeps(async () => ({ status: 200, body: {} }));
+    const turn = await runTurn({
+      toolName: "lookup_order",
+      args: { orderId: "A8" },
+      deps: http,
+      alwaysCall: true,
+    });
+    expect(turn.steps).toBe(CHAT_ACTION_MAX_STEPS);
+    expect(turn.toolChoices.at(-1)).toEqual({ type: "none" });
+    expect(turn.toolChoices.slice(0, -1)).not.toContainEqual({
+      type: "none",
+    });
+    expect(turn.calls).toHaveLength(CHAT_ACTION_MAX_STEPS - 1);
+    expect(turn.body).toBe("Done.");
   });
 });

@@ -431,6 +431,9 @@ export function createDirectiveStreamTransform(
     const gated = Boolean(resolveReply);
     let pending = "";
     let blocked = false;
+    // Visible text came before a tool round: the next step's text is
+    // separated from it, not run on.
+    let stepBreak = false;
     const gate = (text: string, final: boolean): string => {
       if (!gated) return text;
       if (blocked) return "";
@@ -467,7 +470,13 @@ export function createDirectiveStreamTransform(
           raw += part.text;
           onRawText(raw);
           lastId = part.id;
-          const text = visible(scrubber.feed(part.text));
+          let scrubbed = scrubber.feed(part.text);
+          // A new step's text after a tool round starts its own paragraph.
+          if (stepBreak && /\S/.test(scrubbed)) {
+            scrubbed = `\n\n${scrubbed.trimStart()}`;
+            stepBreak = false;
+          }
+          const text = visible(scrubbed);
           if (text) {
             show(text);
             controller.enqueue({ ...part, text });
@@ -487,6 +496,13 @@ export function createDirectiveStreamTransform(
         }
         // A step that ends in tool calls (issue #364) is followed by another;
         // any other step end is the generation's.
+        if (
+          part.type === "finish-step" &&
+          part.finishReason === "tool-calls" &&
+          /\S/.test(shown + held + pending)
+        ) {
+          stepBreak = true;
+        }
         if (
           ((part.type === "finish-step" &&
             part.finishReason !== "tool-calls") ||
@@ -778,6 +794,12 @@ export function createVercelModelGateway(
           ? {
               tools: input.tools,
               stopWhen: isStepCount(input.maxSteps ?? 1),
+              // The last step answers: a tool call there would run with
+              // its result unread and the turn would end with no reply.
+              prepareStep: ({ stepNumber }: { stepNumber: number }) =>
+                stepNumber >= (input.maxSteps ?? 1) - 1
+                  ? { toolChoice: "none" as const }
+                  : undefined,
             }
           : {}),
         experimental_transform: createDirectiveStreamTransform(

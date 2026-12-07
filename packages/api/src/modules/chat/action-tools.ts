@@ -113,6 +113,8 @@ async function runChatAction(
   args: Record<string, unknown>,
 ): Promise<ChatActionCall & { body?: unknown }> {
   const base = { toolId: action.id, name: action.name };
+  // A failed or blocked call is recorded before the executor throws.
+  let recordedId: string | null = null;
   try {
     const outcome = await invoke(
       {
@@ -122,7 +124,12 @@ async function runChatAction(
         args,
         conversationId: input.conversationId,
       },
-      input.deps,
+      {
+        ...input.deps,
+        onRecorded: (id) => {
+          recordedId = id;
+        },
+      },
     );
     const invocationId = outcome.invocation?.id ?? null;
     if (!outcome.executed) {
@@ -146,7 +153,7 @@ async function runChatAction(
     return {
       ...base,
       status: denied ? "denied" : "failed",
-      invocationId: null,
+      invocationId: recordedId,
       error: isHttp ? error.code : "tool.execution_failed",
     };
   }
