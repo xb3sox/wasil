@@ -461,5 +461,199 @@
       "note": "إن لم يكن هذا منك، أمّن حسابك الآن.",
       "cta": "أمّن حسابك"
     }
+  },
+  "brand": "واصل AI",
+  "common": {
+    "loading": "جارٍ التحميل…",
+    "jumpToEnd": "انتقل إلى أحدث رسالة",
+    "save": "حفظ",
+    "cancel": "إلغاء",
+    "create": "إنشاء",
+    "delete": "حذف",
+    "confirm": "تأكيد",
+    "copy": "نسخ",
+    "copied": "تم النسخ",
+    "retry": "إعادة المحاولة",
+    "back": "رجوع",
+    "next": "التالي",
+    "previous": "السابق",
+    "finish": "إنهاء",
+    "add": "إضافة",
+    "remove": "إزالة",
+    "clear": "مسح",
+    "status": "الحالة",
+    "actions": "إجراءات",
+    "close": "إغلاق",
+    "name": "الاسم",
+    "email": "البريد الإلكتروني",
+    "phone": "رقم الجوال",
+    "all": "الكل",
+    "error": "حدث خطأ",
+    "errorDesc": "تحقق من اتصالك ثم أعد المحاولة",
+    "success": "تم بنجاح",
+    "permissions": "لا تملك صلاحية لهذا الإجراء",
+    "assignToMe": "أسند لي",
+    "language": "اللغة",
+    "perMonth": "شهريًا",
+    "internalNote": "ملاحظة داخلية",
+    "copyCode": "نسخ الكود"
+  },
+  "wasilStatus": {
+    "DRAFT": "مسودة",
+    "ACTIVE": "نشط",
+    "PAUSED": "موقوف",
+    "ARCHIVED": "مؤرشف",
+    "READY": "جاهز",
+    "PROCESSING": "قيد المعالجة",
+    "PENDING": "بالانتظار",
+    "FAILED": "فشل",
+    "OPEN": "مفتوحة",
+    "AI_HANDLING": "يديرها الذكاء",
+    "ESCALATED": "محولة لموظف",
+    "HUMAN_HANDLING": "يديرها موظف",
+    "WAITING": "بانتظار العميل",
+    "RESOLVED": "تم حلها",
+    "NEW": "جديد",
+    "QUALIFIED": "مؤهل",
+    "CONTACTED": "تم التواصل",
+    "CONVERTED": "تم التحويل",
+    "LOST": "مفقود",
+    "REQUESTED": "مطلوب",
+    "CONFIRMED": "مؤكد",
+    "REJECTED": "مرفوض",
+    "CANCELLED": "ملغي",
+    "COMPLETED": "مكتمل",
+    "CONNECTED": "متصل",
+    "DISCONNECTED": "غير متصل",
+    "ERROR": "خطأ"
+  },
+  "priority": {
+    "URGENT": "عاجل",
+    "HIGH": "مهم",
+    "NORMAL": "عادي",
+    "LOW": "منخفض"
+  },
+  "nav": {
+    "overview": "نظرة عامة",
+    "agents": "الوكلاء",
+    "knowledge": "قاعدة المعرفة",
+    "inbox": "المحادثات",
+    "leads": "العملاء المحتملون",
+    "appointments": "طلبات المواعيد",
+    "analytics": "التحليلات",
+    "channels": "القنوات",
+    "billing": "الاشتراك",
+    "settings": "الإعدادات",
+    "help": "المساعدة",
+    "mission": "مركز المهمة",
+    "groupWork": "التشغيل",
+    "groupIntelligence": "الذكاء",
+    "groupBusiness": "الأعمال",
+    "groupAdmin": "الإدارة",
+    "contacts": "جهات الاتصال"
+  },
+  "cmd": {
+    "open": "فتح قائمة الأوامر",
+    "placeholder": "اكتب أمرًا أو ابحث…",
+    "empty": "لا نتائج مطابقة",
+    "actions": "إجراءات سريعة",
+    "createAgent": "إنشاء وكيل جديد",
+    "createAgentDesc": "معالج الإعداد خطوة بخطوة",
+    "openMission": "فتح مركز المهمة",
+    "hintNav": "للتنقل",
+    "hintSelect": "للاختيار",
+    "hintClose": "للإغلاق",
+    "conversations": "محادثات",
+    "knowledge": "المصادر",
+    "searching": "جارٍ البحث…"
+  },
+  "me": {
+    "errorTitle": "تعذر تحميل بياناتك",
+    "errorDesc": "تحقق من اتصالك ثم أعد المحاولة"
+  },
+  "org": {
+    "switched": "تم التبديل إلى {{name}}",
+    "switching": "جارٍ تبديل مساحة العمل…",
+    "switchFailed": "تعذر تبديل مساحة العمل"
+  },
+  "wasilPlan": {
+    "free": "خطة مجانية"
+  },
+  "toast": {
+    "orgCreated": "تم إنشاء مساحة العمل",
+    "agentCreated": "تم إنشاء الوكيل",
+    "agentPublished": "الوكيل نشط الآن ويرد على العملاء",
+    "agentPaused": "تم إيقاف الردود الآلية مؤقتًا",
+    "agentResumed": "استأنف الوكيل العمل",
+    "demoLoaded": "تم تجهيز بيانات تجريبية غنية — استكشف المنصة بحرية",
+    "demoChip": "مساحة تجريبية",
+    "quotaTitle": "استهلاك الخطة",
+    "quotaBody": "استهلكت رصيد رسائل الشهر ({{used}}/{{limit}}) — رقِّ للمتابعة"
+  },
+  "banner": {
+    "trialEnded": "انتهت فترتك التجريبية — فعّل خطة للمتابعة",
+    "trialEndsOne": "تنتهي فترتك التجريبية خلال يوم واحد — فعّل خطة للمتابعة",
+    "trialEndsFew": "تنتهي فترتك التجريبية خلال {{days}} أيام — فعّل خطة للمتابعة",
+    "trialEndsMany": "تنتهي فترتك التجريبية خلال {{days}} يومًا — فعّل خطة للمتابعة",
+    "quotaTitle": "{{pct}}% من الحصة المستخدمة"
+  },
+  "notif": {
+    "title": "الإشعارات",
+    "markAllRead": "تعليم الكل كمقروء",
+    "empty": "لا إشعارات جديدة — ستظهر هنا عند تحويل محادثة أو وصول عميل",
+    "a11yBell": "الإشعارات",
+    "a11yBellUnread": "الإشعارات — {{count}} غير مقروءة"
+  },
+  "a11y": {
+    "mainNav": "التنقل الرئيسي",
+    "toggleSidebar": "إظهار/إخفاء القائمة",
+    "switchLang": "التبديل بين العربية والإنجليزية",
+    "toggleTheme": "التبديل بين الوضع الفاتح والداكن",
+    "userMenu": "قائمة المستخدم",
+    "switchOrg": "تبديل مساحة العمل",
+    "skipToContent": "تجاوز إلى المحتوى"
+  },
+  "dt": {
+    "pagination": "التنقل بين الصفحات",
+    "columns": "الأعمدة",
+    "rowsPerPage": "الصفوف في كل صفحة",
+    "total": "إجمالي {{n}}",
+    "pageOf": "صفحة {{x}} من {{y}}",
+    "prev": "الصفحة السابقة",
+    "next": "الصفحة التالية",
+    "noResults": "لا توجد نتائج مطابقة"
+  },
+  "shellfix": {
+    "noAccess": "هذا القسم يتطلب صلاحية أعلى",
+    "forgot": "نسيت كلمة المرور؟ تواصل مع مالك مساحة العمل لإعادة تعيينها.",
+    "seedTitle": "تحميل بيانات تجريبية؟",
+    "seedDesc": "سيضيف محادثات وعملاء تجريبيين إلى مساحة العمل الحالية",
+    "sidebarSheetDesc": "يعرض قائمة التنقل الجانبية",
+    "orgsLabel": "مساحات العمل",
+    "createOrgDesc": "جهّز مساحة عمل منفصلة لفريق أو نشاط تجاري آخر — ستنتقل إليها مباشرة بعد الإنشاء.",
+    "themeLight": "الوضع الفاتح",
+    "themeDark": "الوضع الداكن",
+    "demoRole": "تبديل الدور التجريبي",
+    "demoRoleSwitched": "تم التبديل إلى {{role}}"
+  },
+  "uifix": {
+    "chat": {
+      "citationSource": "مصدر معرفي",
+      "citationChunk": "المقطع #{{n}}",
+      "citationRelevance": "تطابق {{p}}%",
+      "citationMore": "عرض بقية المصادر ({{n}})",
+      "citationPrev": "المصدر السابق",
+      "citationNext": "المصدر التالي",
+      "citationOf": "المصدر {{n}} من {{m}}"
+    },
+    "kb": {
+      "searchAgents": "ابحث عن وكيل…",
+      "noAgentsMatch": "لا يوجد وكيل مطابق",
+      "hoverHint": "انقر لفتح المعاينة الكاملة"
+    },
+    "pg": {
+      "briefTitle": "بطاقة الاختبار",
+      "briefEmpty": "لا توجد تعليمات بعد — أضفها من تبويب التعليمات ثم جرّبها هنا."
+    }
   }
 }

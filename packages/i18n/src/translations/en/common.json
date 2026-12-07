@@ -445,5 +445,199 @@
       "note": "If this wasn't you, secure your account now.",
       "cta": "Secure account"
     }
+  },
+  "brand": "Wasil AI",
+  "common": {
+    "loading": "Loading…",
+    "jumpToEnd": "Jump to latest message",
+    "save": "Save",
+    "cancel": "Cancel",
+    "create": "Create",
+    "delete": "Delete",
+    "confirm": "Confirm",
+    "copy": "Copy",
+    "copied": "Copied",
+    "retry": "Retry",
+    "back": "Back",
+    "next": "Next",
+    "previous": "Previous",
+    "finish": "Finish",
+    "add": "Add",
+    "remove": "Remove",
+    "clear": "Clear",
+    "status": "Status",
+    "actions": "Actions",
+    "close": "Close",
+    "name": "Name",
+    "email": "Email",
+    "phone": "Mobile number",
+    "all": "All",
+    "error": "Something went wrong",
+    "errorDesc": "Check your connection and try again",
+    "success": "Success",
+    "permissions": "You don't have permission for this action",
+    "assignToMe": "Assign to me",
+    "language": "Language",
+    "perMonth": "/month",
+    "internalNote": "Internal note",
+    "copyCode": "Copy code"
+  },
+  "wasilStatus": {
+    "DRAFT": "Draft",
+    "ACTIVE": "Active",
+    "PAUSED": "Paused",
+    "ARCHIVED": "Archived",
+    "READY": "Ready",
+    "PROCESSING": "Processing",
+    "PENDING": "Pending",
+    "FAILED": "Failed",
+    "OPEN": "Open",
+    "AI_HANDLING": "AI handling",
+    "ESCALATED": "Escalated",
+    "HUMAN_HANDLING": "Human handling",
+    "WAITING": "Waiting on customer",
+    "RESOLVED": "Resolved",
+    "NEW": "New",
+    "QUALIFIED": "Qualified",
+    "CONTACTED": "Contacted",
+    "CONVERTED": "Converted",
+    "LOST": "Lost",
+    "REQUESTED": "Requested",
+    "CONFIRMED": "Confirmed",
+    "REJECTED": "Rejected",
+    "CANCELLED": "Cancelled",
+    "COMPLETED": "Completed",
+    "CONNECTED": "Connected",
+    "DISCONNECTED": "Disconnected",
+    "ERROR": "Error"
+  },
+  "priority": {
+    "URGENT": "Urgent",
+    "HIGH": "High",
+    "NORMAL": "Normal",
+    "LOW": "Low"
+  },
+  "nav": {
+    "overview": "Overview",
+    "agents": "AI Agents",
+    "knowledge": "Knowledge",
+    "inbox": "Inbox",
+    "leads": "Leads",
+    "appointments": "Appointments",
+    "analytics": "Analytics",
+    "channels": "Channels",
+    "billing": "Billing & Usage",
+    "settings": "Settings",
+    "help": "Help Center",
+    "mission": "Mission Control",
+    "groupWork": "Operations",
+    "groupIntelligence": "Intelligence",
+    "groupBusiness": "Business",
+    "groupAdmin": "Administration",
+    "contacts": "Contacts"
+  },
+  "cmd": {
+    "open": "Open command menu",
+    "placeholder": "Type a command or search…",
+    "empty": "No matching results",
+    "actions": "Quick actions",
+    "createAgent": "Create a new agent",
+    "createAgentDesc": "Open the step-by-step setup wizard",
+    "openMission": "Open Mission Control",
+    "hintNav": "to navigate",
+    "hintSelect": "to select",
+    "hintClose": "to close",
+    "conversations": "Conversations",
+    "knowledge": "Knowledge",
+    "searching": "Searching…"
+  },
+  "me": {
+    "errorTitle": "Couldn't load your account",
+    "errorDesc": "Check your connection and try again"
+  },
+  "org": {
+    "switched": "Switched to {{name}}",
+    "switching": "Switching workspace…",
+    "switchFailed": "Couldn't switch workspace"
+  },
+  "wasilPlan": {
+    "free": "Free plan"
+  },
+  "toast": {
+    "orgCreated": "Workspace created",
+    "agentCreated": "Agent created",
+    "agentPublished": "Agent is now live and answering customers",
+    "agentPaused": "Automated replies paused",
+    "agentResumed": "Agent resumed",
+    "demoLoaded": "Rich demo data is ready — explore freely",
+    "demoChip": "Demo workspace",
+    "quotaTitle": "Plan usage",
+    "quotaBody": "Monthly message limit reached ({{used}}/{{limit}}) — upgrade to continue"
+  },
+  "banner": {
+    "trialEnded": "Your trial has ended — upgrade to continue",
+    "trialEndsOne": "Your trial ends in 1 day — upgrade to continue",
+    "trialEndsFew": "Your trial ends in {{days}} days — upgrade to continue",
+    "trialEndsMany": "Your trial ends in {{days}} days — upgrade to continue",
+    "quotaTitle": "{{pct}}% of your message quota used"
+  },
+  "notif": {
+    "title": "Notifications",
+    "markAllRead": "Mark all as read",
+    "empty": "No new notifications — escalations and new leads will appear here",
+    "a11yBell": "Notifications",
+    "a11yBellUnread": "Notifications — {{count}} unread"
+  },
+  "a11y": {
+    "mainNav": "Main navigation",
+    "toggleSidebar": "Toggle sidebar",
+    "switchLang": "Switch between Arabic and English",
+    "toggleTheme": "Toggle light/dark theme",
+    "userMenu": "User menu",
+    "switchOrg": "Switch workspace",
+    "skipToContent": "Skip to content"
+  },
+  "dt": {
+    "pagination": "Pagination",
+    "columns": "Columns",
+    "rowsPerPage": "Rows per page",
+    "total": "Total {{n}}",
+    "pageOf": "Page {{x}} of {{y}}",
+    "prev": "Previous page",
+    "next": "Next page",
+    "noResults": "No matching results"
+  },
+  "shellfix": {
+    "noAccess": "This section requires a higher role",
+    "forgot": "Forgot your password? Ask your workspace owner to reset it.",
+    "seedTitle": "Load demo data?",
+    "seedDesc": "Adds sample conversations and leads to this workspace",
+    "sidebarSheetDesc": "Displays the navigation sidebar",
+    "orgsLabel": "Workspaces",
+    "createOrgDesc": "Set up a separate workspace for another team or business — you switch to it right after creation.",
+    "themeLight": "Light mode",
+    "themeDark": "Dark mode",
+    "demoRole": "Switch demo role",
+    "demoRoleSwitched": "Switched to {{role}}"
+  },
+  "uifix": {
+    "chat": {
+      "citationSource": "Knowledge source",
+      "citationChunk": "Chunk #{{n}}",
+      "citationRelevance": "{{p}}% match",
+      "citationMore": "Show remaining sources ({{n}})",
+      "citationPrev": "Previous source",
+      "citationNext": "Next source",
+      "citationOf": "Source {{n}} of {{m}}"
+    },
+    "kb": {
+      "searchAgents": "Search agents…",
+      "noAgentsMatch": "No agents match",
+      "hoverHint": "Click to open the full preview"
+    },
+    "pg": {
+      "briefTitle": "Test brief",
+      "briefEmpty": "No instructions yet — add them in the Instructions tab, then test here."
+    }
   }
 }
