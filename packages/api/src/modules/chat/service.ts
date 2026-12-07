@@ -1752,6 +1752,20 @@ export async function executeGroundedChatTurn(input: {
     input.locale,
   );
 
+  // The agent's enabled tools and HTTP actions (issue #45), loaded before
+  // the takeover watcher starts. A failed load answers without tools.
+  const tools = await loadAgentChatTools({
+    workspaceId: input.workspaceId,
+    agentId: input.foundAgent.id,
+    conversationId: convId,
+  }).catch((error: unknown) => {
+    logger.error(
+      { error, workspaceId: input.workspaceId, agentId: input.foundAgent.id },
+      "Loading chat tools failed",
+    );
+    return {};
+  });
+
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
     return lostTurn();
@@ -1764,13 +1778,6 @@ export async function executeGroundedChatTurn(input: {
     : turnAbort.signal;
   const stopWatching = watchAiTurn(aiTurn, () => turnAbort.abort());
   generationSignal.addEventListener("abort", stopWatching, { once: true });
-
-  // The agent's enabled tools and HTTP actions (issue #45).
-  const tools = await loadAgentChatTools({
-    workspaceId: input.workspaceId,
-    agentId: input.foundAgent.id,
-    conversationId: convId,
-  });
 
   const streamOutput = await gateway
     .streamText({

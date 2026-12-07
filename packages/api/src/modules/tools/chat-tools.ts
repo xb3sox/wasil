@@ -45,9 +45,20 @@ export async function loadAgentChatTools(input: {
   const tools: ToolSet = {};
   for (const row of rows) {
     if (!MODEL_TOOL_NAME_REGEX.test(row.name)) continue;
+    // One malformed stored schema skips that tool, not the whole turn.
+    let inputSchema: ReturnType<typeof buildRuntimeArgsSchema>;
+    try {
+      inputSchema = buildRuntimeArgsSchema(row.inputSchema);
+    } catch (error) {
+      logger.warn(
+        { error, toolId: row.id, workspaceId: input.workspaceId },
+        "Chat tool skipped: invalid input schema",
+      );
+      continue;
+    }
     tools[row.name] = tool({
       description: row.description,
-      inputSchema: buildRuntimeArgsSchema(row.inputSchema),
+      inputSchema,
       execute: async (args: Record<string, unknown>) => {
         try {
           const outcome = await invokeAgentTool({

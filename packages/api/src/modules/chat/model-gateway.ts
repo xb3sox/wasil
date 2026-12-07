@@ -459,6 +459,15 @@ export function createDirectiveStreamTransform(
       shown += text;
       onVisibleText?.(shown);
     };
+    // A step that ends in tool calls closes a paragraph: the next step's
+    // readable text starts after a blank line, so steps never run together
+    // (parts within one step still join as streamed).
+    let paragraphEnded = false;
+    const nextParagraph = (text: string): string => {
+      if (!paragraphEnded || isBlankReply(text)) return text;
+      paragraphEnded = false;
+      return `\n\n${text.replace(/^\s+/, "")}`;
+    };
     return new TransformStream({
       transform(part, controller) {
         onPart?.(part);
@@ -467,7 +476,7 @@ export function createDirectiveStreamTransform(
           raw += part.text;
           onRawText(raw);
           lastId = part.id;
-          const text = visible(scrubber.feed(part.text));
+          const text = visible(nextParagraph(scrubber.feed(part.text)));
           if (text) {
             show(text);
             controller.enqueue({ ...part, text });
@@ -479,11 +488,15 @@ export function createDirectiveStreamTransform(
             raw += "\n";
             onRawText(raw);
           }
-          const tail = visible(scrubber.flush());
+          const tail = visible(nextParagraph(scrubber.flush()));
           if (tail) {
             show(tail);
             controller.enqueue({ type: "text-delta", id: part.id, text: tail });
           }
+        }
+        // Only after visible text: a reply never starts with a blank line.
+        if (part.type === "finish-step" && part.finishReason === "tool-calls") {
+          paragraphEnded = !isBlankReply(held + pending + shown);
         }
         // A step that ends in tool calls is followed by another step (issue
         // #45); any other step's end is the generation's.
@@ -779,7 +792,16 @@ export function createVercelModelGateway(
         maxOutputTokens: parsed.maxTokens,
         abortSignal,
         ...(hasTools
-          ? { tools: input.tools, stopWhen: isStepCount(MAX_TOOL_STEPS) }
+          ? {
+              tools: input.tools,
+              stopWhen: isStepCount(MAX_TOOL_STEPS),
+              // The last allowed step must reply: tool calls there would run
+              // with their results discarded, and the turn end blank.
+              prepareStep: ({ stepNumber }: { stepNumber: number }) =>
+                stepNumber >= MAX_TOOL_STEPS - 1
+                  ? { toolChoice: "none" as const }
+                  : undefined,
+            }
           : {}),
         experimental_transform: createDirectiveStreamTransform(
           (text) => {
