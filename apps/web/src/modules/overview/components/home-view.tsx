@@ -13,16 +13,9 @@ import { isolate } from "~/modules/common/records/format";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 
-import {
-  formatCount,
-  formatDay,
-  formatShare,
-  OVERVIEW_PERIODS,
-  summarizeSeries,
-} from "../lib/format";
+import { formatCount, OVERVIEW_PERIODS } from "../lib/format";
 import { setupComplete, setupSteps } from "../lib/setup";
 import { isSetupHidden, setupHiddenCookie } from "../lib/setup-visibility";
-import { ConversationsChart } from "./conversations-chart-lazy";
 import {
   loadOverview,
   Metric,
@@ -43,7 +36,12 @@ interface SetupAction {
   label: string;
 }
 
-/** The workspace Home: setup until the agent is live, then real numbers. */
+/**
+ * The workspace Home (issue #291): what needs the team today. The setup
+ * checklist until it is done (then one line), the "needs you" list and at
+ * most three numbers that Analytics does not repeat; trends live on
+ * Analytics.
+ */
 export async function HomeView({
   slug,
   organizationId,
@@ -74,7 +72,12 @@ export async function HomeView({
   }
 
   const steps = setupSteps(overview.setup);
+  const isSetupDone = setupComplete(steps);
   const hasAgent = overview.setup.agentCount > 0;
+  const progress = t("home.setup.progress", {
+    done: formatCount(steps.filter((step) => step.done).length, locale),
+    total: formatCount(steps.length, locale),
+  });
   const setupCookie = setupHiddenCookie(
     session?.user.id ?? "anonymous",
     organizationId,
@@ -98,46 +101,83 @@ export async function HomeView({
         }
       />
 
-      {!setupComplete(steps) && (
-        <SetupVisibility
-          defaultHidden={isSetupHidden(cookieStore.get(setupCookie)?.value)}
-          cookieName={setupCookie}
-          title={t("home.setup.title")}
-          progress={t("home.setup.progress", {
-            done: formatCount(steps.filter((step) => step.done).length, locale),
+      {isSetupDone && (
+        <SetupDone
+          label={t("home.setup.complete", {
+            done: formatCount(steps.length, locale),
             total: formatCount(steps.length, locale),
           })}
-          showLabel={t("home.setup.show")}
-        >
-          <SetupCard
-            t={t}
-            steps={steps}
-            setup={overview.setup}
-            paths={paths}
-            locale={locale}
-          />
-        </SetupVisibility>
+          action={{
+            href: paths.agents.index,
+            label: t("home.setup.completeAction"),
+          }}
+        />
       )}
 
-      {hasAgent && (
-        <>
-          <Metrics t={t} overview={overview} locale={locale} period={period} />
-          <div className="grid gap-6 lg:grid-cols-5">
-            <ChartCard
-              t={t}
-              overview={overview}
-              locale={locale}
-              period={period}
-            />
+      {/* Setup and the "needs you" list share the row: no half-empty card. */}
+      {(!isSetupDone || hasAgent) && (
+        <div
+          className={
+            !isSetupDone && hasAgent
+              ? "grid items-start gap-6 lg:grid-cols-2"
+              : "grid gap-6"
+          }
+        >
+          {!isSetupDone && (
+            <SetupVisibility
+              defaultHidden={isSetupHidden(cookieStore.get(setupCookie)?.value)}
+              cookieName={setupCookie}
+              title={t("home.setup.title")}
+              progress={progress}
+              showLabel={t("home.setup.show")}
+            >
+              <SetupCard
+                t={t}
+                steps={steps}
+                setup={overview.setup}
+                paths={paths}
+                locale={locale}
+              />
+            </SetupVisibility>
+          )}
+          {hasAgent && (
             <AttentionCard
               t={t}
               overview={overview}
               paths={paths}
               locale={locale}
             />
-          </div>
-        </>
+          )}
+        </div>
       )}
+
+      {hasAgent && (
+        <Metrics t={t} overview={overview} locale={locale} period={period} />
+      )}
+    </div>
+  );
+}
+
+/** The finished checklist, collapsed to one line. */
+function SetupDone({ label, action }: { label: string; action: SetupAction }) {
+  return (
+    <div
+      data-testid="home-setup-done"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2"
+    >
+      <p className="flex items-center gap-2 text-sm">
+        <Icons.Check aria-hidden className="text-primary size-4" />
+        <span className="tabular-nums">{label}</span>
+      </p>
+      <Button
+        size="sm"
+        variant="ghost"
+        nativeButton={false}
+        render={<TurboLink href={action.href} />}
+      >
+        {action.label}
+        <Icons.ArrowRight className="rtl:-scale-x-100" />
+      </Button>
     </div>
   );
 }
@@ -346,6 +386,10 @@ function SetupCard({
   );
 }
 
+/**
+ * At most three numbers, none repeated on Analytics (issue #291): leads and
+ * appointment requests in the period, and this month's AI credits.
+ */
 function Metrics({
   t,
   overview,
@@ -358,17 +402,14 @@ function Metrics({
   period: OverviewPeriod;
 }) {
   const { totals, previousTotals, aiReplyQuota } = overview;
-  const delta = (key: keyof typeof totals) =>
+  const delta = (key: "leads" | "appointments") =>
     metricDelta(t, totals[key], previousTotals[key], period, locale);
-  // "No data yet" only when the metric's base is empty in both periods (no
-  // conversations, or no AI replies for unanswered): a busy workspace with
-  // zero handoffs shows 0, which is a real result.
-  const noData = t("home.metrics.noData");
-  const noConversations =
-    totals.conversations === 0 && previousTotals.conversations === 0;
-  const noReplies = totals.aiReplies === 0 && previousTotals.aiReplies === 0;
-  const empty = (key: keyof typeof totals) =>
-    (key === "unanswered" ? noReplies : noConversations) ? noData : null;
+  // "No data yet" only when there were no conversations in either period: a
+  // busy workspace with zero leads shows 0, which is a real result.
+  const noData =
+    totals.conversations === 0 && previousTotals.conversations === 0
+      ? t("home.metrics.noData")
+      : null;
   const quotaPercent =
     aiReplyQuota.limit > 0
       ? Math.min(
@@ -376,60 +417,26 @@ function Metrics({
           Math.round((aiReplyQuota.used / aiReplyQuota.limit) * 100),
         )
       : 0;
-  const handedOffShare = formatShare(
-    totals.handedOff,
-    totals.conversations,
-    locale,
-  );
-  const unansweredShare = formatShare(
-    totals.unanswered,
-    totals.aiReplies,
-    locale,
-  );
   return (
     <section aria-labelledby="home-metrics" className="flex flex-col gap-3">
       <h2 id="home-metrics" className="sr-only">
         {t("home.metrics.title")}
       </h2>
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Metric
-          label={t("home.metrics.conversations")}
-          value={formatCount(totals.conversations, locale)}
-          delta={delta("conversations")}
-          empty={empty("conversations")}
-          note={t("home.metrics.conversationsNote")}
-        />
-        <Metric
-          label={t("home.metrics.handedOff")}
-          value={formatCount(totals.handedOff, locale)}
-          delta={delta("handedOff")}
-          empty={empty("handedOff")}
-          note={
-            handedOffShare &&
-            t("home.metrics.share", { percent: handedOffShare })
-          }
-        />
-        <Metric
-          label={t("home.metrics.unanswered")}
-          value={formatCount(totals.unanswered, locale)}
-          delta={delta("unanswered")}
-          empty={empty("unanswered")}
-          note={
-            unansweredShare &&
-            t("home.metrics.unansweredShare", { percent: unansweredShare })
-          }
-        />
+      <dl
+        data-testid="home-metrics"
+        className="grid grid-cols-2 gap-3 md:grid-cols-3"
+      >
         <Metric
           label={t("home.metrics.leads")}
           value={formatCount(totals.leads, locale)}
           delta={delta("leads")}
-          empty={empty("leads")}
+          empty={noData}
         />
         <Metric
           label={t("home.metrics.appointments")}
           value={formatCount(totals.appointments, locale)}
           delta={delta("appointments")}
-          empty={empty("appointments")}
+          empty={noData}
         />
         <Metric
           label={t("home.metrics.aiReplies")}
@@ -456,83 +463,6 @@ function Metrics({
   );
 }
 
-function ChartCard({
-  t,
-  overview,
-  locale,
-  period,
-}: {
-  t: T;
-  overview: Overview;
-  locale: string;
-  period: OverviewPeriod;
-}) {
-  const { total, busiest } = summarizeSeries(overview.series);
-  const periodLabel = t(`home.period.${period}`);
-  const first = overview.series[0]?.date;
-  const last = overview.series.at(-1)?.date;
-  return (
-    <Card className="lg:col-span-3">
-      <CardHeader className="gap-1 space-y-0">
-        <h2 className="font-semibold">{t("home.chart.title")}</h2>
-        <p className="text-muted-foreground text-sm">
-          {busiest
-            ? t("home.chart.summary", {
-                period: periodLabel,
-                total: formatCount(total, locale),
-                day: formatDay(busiest.date, locale, "long"),
-                count: formatCount(busiest.conversations, locale),
-              })
-            : t("home.chart.summaryEmpty", { period: periodLabel })}
-        </p>
-        {first && last && (
-          <p className="text-muted-foreground text-xs">
-            {t("home.periodRange", {
-              from: formatDay(first, locale, "long"),
-              to: formatDay(last, locale, "long"),
-            })}
-          </p>
-        )}
-      </CardHeader>
-      {total > 0 && (
-        <CardContent className="flex flex-col gap-3">
-          <ConversationsChart series={overview.series} />
-          <details className="text-sm">
-            <summary className="text-muted-foreground hover:text-foreground cursor-pointer">
-              {t("home.chart.showTable")}
-            </summary>
-            <table className="mt-2 w-full text-sm">
-              <caption className="sr-only">{t("home.chart.title")}</caption>
-              <thead>
-                <tr className="text-muted-foreground border-b">
-                  <th scope="col" className="py-1 text-start font-medium">
-                    {t("home.chart.date")}
-                  </th>
-                  <th scope="col" className="py-1 text-end font-medium">
-                    {t("home.chart.conversations")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.series.map((point) => (
-                  <tr key={point.date} className="border-b last:border-0">
-                    <td className="py-1">
-                      {formatDay(point.date, locale, "long")}
-                    </td>
-                    <td className="py-1 text-end tabular-nums">
-                      {formatCount(point.conversations, locale)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </details>
-        </CardContent>
-      )}
-    </Card>
-  );
-}
-
 function AttentionCard({
   t,
   overview,
@@ -544,14 +474,27 @@ function AttentionCard({
   paths: Paths;
   locale: string;
 }) {
-  const { waiting, failedWhatsApp, failedSources, unanswered } =
-    overview.attention;
+  const {
+    waiting,
+    failedWhatsApp,
+    failedSources,
+    unanswered,
+    newLeads,
+    todayAppointments,
+  } = overview.attention;
   const empty =
     waiting.count +
       failedWhatsApp.count +
       failedSources.count +
-      unanswered.count ===
+      unanswered.count +
+      newLeads.count +
+      todayAppointments.count ===
     0;
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
   const more = (count: number, shown: number) =>
     count > shown ? (
       <li className="text-muted-foreground text-sm">
@@ -560,7 +503,7 @@ function AttentionCard({
     ) : null;
 
   return (
-    <Card className="lg:col-span-2">
+    <Card data-testid="home-needs-you">
       <CardHeader className="gap-1 space-y-0">
         <h2 className="font-semibold">{t("home.attention.title")}</h2>
         {empty && (
@@ -591,6 +534,65 @@ function AttentionCard({
                 </li>
               ))}
               {more(waiting.count, waiting.items.length)}
+            </AttentionGroup>
+          )}
+          {todayAppointments.count > 0 && (
+            <AttentionGroup
+              title={t("home.attention.todayAppointments")}
+              count={formatCount(todayAppointments.count, locale)}
+            >
+              {todayAppointments.items.map((item) => (
+                <li key={item.id}>
+                  {item.requestedAt && (
+                    <time
+                      dateTime={item.requestedAt}
+                      className="text-muted-foreground tabular-nums"
+                    >
+                      {time.format(new Date(item.requestedAt))}
+                    </time>
+                  )}{" "}
+                  <bdi>
+                    {item.contactName ??
+                      item.service ??
+                      t("home.attention.appointment")}
+                  </bdi>
+                  {item.contactName && item.service && (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · <bdi>{item.service}</bdi>
+                    </span>
+                  )}
+                </li>
+              ))}
+              {more(todayAppointments.count, todayAppointments.items.length)}
+              <li>
+                <TurboLink href={paths.appointments} className="underline">
+                  {t("home.attention.openAppointments")}
+                </TurboLink>
+              </li>
+            </AttentionGroup>
+          )}
+          {newLeads.count > 0 && (
+            <AttentionGroup
+              title={t("home.attention.newLeads")}
+              count={formatCount(newLeads.count, locale)}
+            >
+              {newLeads.items.map((item) => (
+                <li key={item.id}>
+                  <bdi>
+                    {item.name ??
+                      item.phone ??
+                      item.email ??
+                      t("home.attention.visitor")}
+                  </bdi>
+                </li>
+              ))}
+              {more(newLeads.count, newLeads.items.length)}
+              <li>
+                <TurboLink href={paths.leads} className="underline">
+                  {t("home.attention.openLeads")}
+                </TurboLink>
+              </li>
             </AttentionGroup>
           )}
           {failedWhatsApp.count > 0 && (

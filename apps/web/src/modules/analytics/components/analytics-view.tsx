@@ -165,17 +165,19 @@ export async function AnalyticsView({
       ) : (
         <>
           <Metrics t={t} overview={overview} locale={locale} period={period} />
-          {hasConversations && (
-            <div className="grid gap-6 lg:grid-cols-5">
-              <TrendCard
-                t={t}
-                overview={overview}
-                locale={locale}
-                period={period}
-              />
+          {/* The trend always shows: a no-data state, never a blank half. */}
+          <div className="grid gap-6 lg:grid-cols-5">
+            <TrendCard
+              t={t}
+              overview={overview}
+              locale={locale}
+              period={period}
+              wide={!hasConversations}
+            />
+            {hasConversations && (
               <ChannelsCard t={t} overview={overview} locale={locale} />
-            </div>
-          )}
+            )}
+          </div>
         </>
       )}
     </div>
@@ -330,17 +332,23 @@ function TrendCard({
   overview,
   locale,
   period,
+  wide,
 }: {
   t: T;
   overview: Overview;
   locale: string;
   period: OverviewPeriod;
+  /** No channels card next to it: take the whole row. */
+  wide: boolean;
 }) {
   const { series, totals } = overview;
   const first = series[0]?.date;
   const last = series.at(-1)?.date;
   return (
-    <Card className="min-w-0 lg:col-span-3">
+    <Card
+      data-testid="analytics-trend"
+      className={wide ? "min-w-0 lg:col-span-5" : "min-w-0 lg:col-span-3"}
+    >
       <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
         <h2 className="font-heading font-semibold">
           {t("analytics.chart.title")}
@@ -352,17 +360,23 @@ function TrendCard({
             handedOff: formatCount(totals.handedOff, locale),
           })}
         </p>
-        {first && last && (
-          <p className="text-muted-foreground text-xs">
-            {t("home.periodRange", {
-              from: formatDay(first, locale, "long"),
-              to: formatDay(last, locale, "long"),
-            })}
-          </p>
-        )}
       </CardHeader>
       <CardContent className="flex flex-col gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
-        <ConversationsChart series={series} withHandoffs />
+        <ConversationsChart
+          series={series}
+          withHandoffs
+          summary={
+            first && last
+              ? t("home.periodRange", {
+                  from: formatDay(first, locale, "long"),
+                  to: formatDay(last, locale, "long"),
+                })
+              : null
+          }
+          emptyMessage={t("analytics.chart.empty", {
+            period: t(`home.period.${period}`),
+          })}
+        />
         <details className="border-t pt-2 text-sm">
           <summary className="text-muted-foreground hover:text-foreground min-h-6 cursor-pointer py-1">
             {t("home.chart.showTable")}
