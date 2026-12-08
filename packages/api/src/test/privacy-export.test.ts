@@ -1,5 +1,5 @@
 /**
- * Issue #76: workspace data export (docs/data-map.md §3). Owners and admins
+ * Issue #76: workspace data export (docs/data-map.md §3). Owners only
  * download one JSON file of the workspace's data; secrets, tokens and hashes
  * never ride it, other workspaces never leak in, every call is audited and
  * rate-limited, and caps are declared in `truncated`, never silent.
@@ -317,13 +317,25 @@ afterAll(async () => {
 });
 
 describe("Issue #76: workspace data export", () => {
-  it("refuses members and non-members", async () => {
+  it("refuses admins, members and non-members (owner-only)", async () => {
+    expect((await call(admin, "POST", exportPath())).status).toBe(403);
     expect((await call(plainMember, "POST", exportPath())).status).toBe(403);
     expect((await call(outsider, "POST", exportPath())).status).toBe(403);
+    // A refused call writes no export audit event.
+    const events = await db
+      .select({ id: auditEvent.id })
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, orgId),
+          eq(auditEvent.action, "workspace.data_exported"),
+        ),
+      );
+    expect(events).toHaveLength(0);
   });
 
-  it("gives an admin a JSON download of the workspace, secrets excluded", async () => {
-    const res = await call(admin, "POST", exportPath());
+  it("gives the owner a JSON download of the workspace, secrets excluded", async () => {
+    const res = await call(owner, "POST", exportPath());
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/json");
     expect(res.headers.get("content-disposition")).toMatch(
@@ -387,7 +399,7 @@ describe("Issue #76: workspace data export", () => {
       );
     expect(event).toMatchObject({
       actorType: "user",
-      actorId: admin.id,
+      actorId: owner.id,
       resourceType: "organization",
       resourceId: orgId,
     });
@@ -398,7 +410,7 @@ describe("Issue #76: workspace data export", () => {
     expect(JSON.stringify(event?.diff)).not.toContain("sara");
   });
 
-  it("lets the owner export too, and a later export lists the earlier one", async () => {
+  it("lists an earlier export in the audit section of a later one", async () => {
     const file = await json<ExportFile>(call(owner, "POST", exportPath()), 200);
     expect(
       file.auditEvents.some((e) => e.action === "workspace.data_exported"),

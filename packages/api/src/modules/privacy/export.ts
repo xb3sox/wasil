@@ -1,6 +1,6 @@
 /**
  * Workspace data export (issue #76, docs/data-map.md §3): one JSON file of
- * the workspace's data for its owners and admins.
+ * the workspace's data for its owners.
  *
  * Every section names its columns (an allowlist): secrets, tokens, hashes,
  * storage keys and embedding vectors never ride the file, and a column added

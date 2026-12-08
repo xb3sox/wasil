@@ -1,6 +1,6 @@
 /**
- * Workspace privacy controls (issue #76): the data export (owners and
- * admins) and the conversation retention window (owners change it).
+ * Workspace privacy controls (issue #76): the data export (owners only)
+ * and the conversation retention window (owners change it).
  */
 import { Hono } from "hono";
 
@@ -69,10 +69,11 @@ export const privacyRouter = new Hono()
   .post(
     "/export",
     enforceVerifiedUser,
+    // One file holds every contact, message, lead and member email: owners only.
     (c, next) =>
       enforceMembership({
         organizationId: c.req.param("id") ?? "",
-        role: MemberRole.ADMIN,
+        role: MemberRole.OWNER,
       })(c, next),
     async (c) => {
       const workspaceId = c.req.param("id") ?? "";

@@ -116,7 +116,7 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PUT /time-zone", "admin", 422],
   ["GET /privacy/retention", "member", 200],
   ["PUT /privacy/retention", "owner", 422],
-  ["POST /privacy/export", "admin", 200],
+  ["POST /privacy/export", "owner", 200],
   ["GET /abuse-controls", "admin", 200],
   ["PATCH /abuse-controls", "owner", 200],
   ["GET /audit", "admin", 200],
