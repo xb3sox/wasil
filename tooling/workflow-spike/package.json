@@ -1,0 +1,28 @@
+{
+  "name": "@workspace/workflow-spike",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Issue #501 spike: DBOS vs Workflow DevKit behind one IWorkflowEngine port. Never merged.",
+  "type": "module",
+  "scripts": {
+    "clean": "git clean -xdf .cache .turbo node_modules",
+    "test": "vitest run && vitest run --config vitest.wdk.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dbos-inc/dbos-sdk": "5.7.0",
+    "@workflow/world-postgres": "5.5.3",
+    "workflow": "5.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:node24",
+    "@workflow/vitest": "5.0.18",
+    "@workspace/tsconfig": "workspace:*",
+    "@workspace/vitest-config": "workspace:*",
+    "hono": "4.13.7",
+    "postgres": "3.4.9",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

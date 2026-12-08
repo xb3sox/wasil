@@ -60,6 +60,8 @@ overrides:
 
 allowBuilds:
   "@sentry/cli": true
+  "@swc/core": true
+  cbor-extract: true
   core-js: true
   esbuild: true
   lefthook: true
