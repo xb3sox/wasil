@@ -4,6 +4,8 @@ import {
   dayRangeToIso,
   formatDateTime,
   fromZonedInputValue,
+  joinInputValue,
+  splitInputValue,
   timeZoneLabel,
   toZonedInputValue,
 } from "./format";
@@ -91,5 +93,21 @@ describe("dayRangeToIso", () => {
   it("leaves unset ends out", () => {
     expect(dayRangeToIso("", "")).toEqual({});
     expect(Object.keys(dayRangeToIso("2026-12-03", ""))).toEqual(["from"]);
+  });
+});
+
+describe("splitInputValue / joinInputValue", () => {
+  it("splits a wall time into the date and time pickers' values", () => {
+    expect(splitInputValue("2026-12-03T16:30")).toEqual({
+      date: "2026-12-03",
+      time: "16:30",
+    });
+    expect(splitInputValue("")).toEqual({ date: "", time: "" });
+  });
+
+  it("joins them back, empty until both are picked", () => {
+    expect(joinInputValue("2026-12-03", "16:30")).toBe("2026-12-03T16:30");
+    expect(joinInputValue("2026-12-03", "")).toBe("");
+    expect(joinInputValue("", "16:30")).toBe("");
   });
 });

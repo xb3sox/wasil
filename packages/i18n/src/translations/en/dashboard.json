@@ -2,7 +2,9 @@
   "user": {
     "home": {
       "title": "Dashboard",
-      "description": "Overview of your personal account's activity across all your projects."
+      "description": "Overview of your personal account's activity across all your projects.",
+      "heading": "Your workspaces",
+      "pickerDescription": "Open a workspace, or create a new one."
     }
   },
   "organization": {
@@ -1444,6 +1446,9 @@
         "description": "It will be marked as cancelled."
       },
       "timeLabel": "Date and time",
+      "dateLabel": "Date",
+      "datePlaceholder": "Pick a date",
+      "timeOnlyLabel": "Time",
       "timeZone": "Time zone: {{zone}}",
       "current": "Current time: {{time}}",
       "notice": {
