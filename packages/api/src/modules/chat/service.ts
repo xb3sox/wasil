@@ -25,6 +25,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import {
   generateId,
+  helpCenterPath,
   HttpException,
   resolveTimeZone,
 } from "@workspace/shared/utils";
@@ -62,6 +63,7 @@ import {
   answerOrderStatus,
   ORDER_LOOKUP_METADATA_KEY,
 } from "../integrations/salla/order-reply";
+import { publishedSlugOf } from "../knowledge/help-center";
 import { upsertConversationLead } from "../leads/service";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
@@ -181,6 +183,8 @@ export interface EnrichedCitationSource {
   similarityScore: number;
   sourceName: string | null;
   pageNumber: number | null;
+  /** The cited source's help center page, while it is published (#520). */
+  articlePath: string | null;
 }
 
 export interface EnrichedMessageAttachment {
@@ -584,10 +588,13 @@ export async function enrichConversationMessages(
           similarityScore: messageSource.similarityScore,
           sourceName: dataSource.name,
           pageNumber: documentChunk.pageNumber,
+          articleSlug: publishedSlugOf(),
+          workspaceSlug: organization.slug,
         })
         .from(messageSource)
         .leftJoin(documentChunk, eq(documentChunk.id, messageSource.chunkId))
         .leftJoin(dataSource, eq(dataSource.id, documentChunk.sourceId))
+        .leftJoin(organization, eq(organization.id, dataSource.workspaceId))
         .where(inArray(messageSource.messageId, messageIds)),
       db
         .select()
@@ -605,6 +612,10 @@ export async function enrichConversationMessages(
         similarityScore: row.similarityScore,
         sourceName: row.sourceName,
         pageNumber: row.pageNumber,
+        articlePath:
+          row.articleSlug && row.workspaceSlug
+            ? helpCenterPath(row.workspaceSlug, row.articleSlug)
+            : null,
       });
       sourcesByMessageId.set(row.messageId, list);
     }

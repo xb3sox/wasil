@@ -236,6 +236,7 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /agents/:agentId/sources/migrate-embeddings", "admin", 422],
   ["POST /agents/:agentId/sources/:sourceId/enqueue", "admin", 404],
   ["PATCH /agents/:agentId/sources/:sourceId/schedule", "admin", 422],
+  ["PATCH /agents/:agentId/sources/:sourceId/publish", "admin", 422],
   ["POST /agents/:agentId/sources/:sourceId/resync", "admin", 404],
   ["POST /agents/:agentId/sources/:sourceId/process", "admin", 404],
   ["DELETE /agents/:agentId/sources/:sourceId", "admin", 404],
@@ -405,6 +406,10 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   }),
   "PATCH /agents/:agentId/sources/:sourceId/schedule": () => ({
     syncSchedule: null,
+  }),
+  "PATCH /agents/:agentId/sources/:sourceId/publish": () => ({
+    published: true,
+    slug: "hijacked",
   }),
   "POST /agents/:agentId/chat/stream": (ids) => ({
     conversationId: ids.conversationId,

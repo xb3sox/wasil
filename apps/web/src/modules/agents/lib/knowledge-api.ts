@@ -37,6 +37,12 @@ export const sourceSchema = z.object({
   syncSchedule: z.string().nullable().optional(),
   /** When the scheduler next reads a website again; null if not scheduled. */
   nextSyncAt: z.string().nullable().optional(),
+  /** A ready pasted article or Q&A set: can be shown in the help center. */
+  publishable: z.boolean().optional(),
+  /** Its help center address; kept while hidden so the link comes back. */
+  publicSlug: z.string().nullable().optional(),
+  /** Set while it is shown in the workspace help center. */
+  publishedAt: z.string().nullable().optional(),
 });
 
 export type KnowledgeSource = z.infer<typeof sourceSchema>;
@@ -446,6 +452,21 @@ export async function deleteSource(
   const res = await fetch(`${base(orgId, agentId)}/${sourceId}`, {
     method: "DELETE",
     credentials: "include",
+  });
+  if (!res.ok) throw await toApiError(res);
+}
+
+/** Shows the source in the workspace help center, or hides it (#520). */
+export async function setSourcePublished(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+  published: boolean,
+) {
+  const res = await fetch(`${base(orgId, agentId)}/${sourceId}/publish`, {
+    ...json,
+    method: "PATCH",
+    body: JSON.stringify({ published }),
   });
   if (!res.ok) throw await toApiError(res);
 }

@@ -97,12 +97,26 @@ export const dataSource = pgTable(
     lastSyncedAt: timestamp(),
     syncSchedule: text(),
     metadata: jsonb().$type<Record<string, unknown>>(),
+    /**
+     * The text of a pasted article (`text` source), kept as written so the
+     * help center can show it: chunks overlap and are not the article (#520).
+     */
+    articleBody: text(),
+    /** The item's address in the workspace help center (#520). */
+    publicSlug: text(),
+    /** Set while the item is published in the help center; null is hidden. */
+    publishedAt: timestamp(),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp().notNull().$onUpdate(dbClockUtc),
   },
   (t) => [
     index("data_source_workspace_agent_idx").on(t.workspaceId, t.agentId),
     index("data_source_content_hash_idx").on(t.workspaceId, t.contentHash),
+    // One help center address per item within a workspace; kept while
+    // unpublished so publishing again keeps the link.
+    uniqueIndex("data_source_workspace_public_slug_idx")
+      .on(t.workspaceId, t.publicSlug)
+      .where(sql`${t.publicSlug} is not null`),
   ],
 );
 

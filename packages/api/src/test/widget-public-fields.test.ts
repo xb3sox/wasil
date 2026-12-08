@@ -41,6 +41,7 @@ const MESSAGE_KEYS = [
   "sources",
 ].sort();
 const SOURCE_KEYS = [
+  "articlePath",
   "citationIndex",
   "id",
   "pageNumber",
@@ -91,6 +92,7 @@ describe("public serializers", () => {
           similarityScore: 0.9,
           sourceName: "FAQ",
           pageNumber: null,
+          articlePath: null,
         },
       ],
       attachments: [

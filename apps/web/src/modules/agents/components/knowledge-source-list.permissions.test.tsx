@@ -19,6 +19,7 @@ vi.mock("@workspace/i18n", () => ({
 vi.mock("~/modules/organization/hooks/use-active-organization", () => ({
   useActiveOrganization: () => ({
     activeMember: { role: activeRole.current },
+    activeOrganization: { slug: "acme" },
   }),
 }));
 // The real role table, without the auth client's runtime config.
@@ -46,7 +47,24 @@ const base = {
 
 const SOURCES: KnowledgeSource[] = [
   { ...base, id: "f", name: "doc.pdf", type: "file", status: "failed" },
-  { ...base, id: "q", name: "FAQ", type: "qa", status: "ready" },
+  {
+    ...base,
+    id: "q",
+    name: "FAQ",
+    type: "qa",
+    status: "ready",
+    publishable: true,
+  },
+  {
+    ...base,
+    id: "p",
+    name: "Returns",
+    type: "text",
+    status: "ready",
+    publishable: true,
+    publicSlug: "returns",
+    publishedAt: "2026-01-02T00:00:00.000Z",
+  },
 ];
 
 const render = (role: string) => {
@@ -60,6 +78,8 @@ const render = (role: string) => {
       canSchedule={true}
       savingScheduleIds={new Set()}
       onScheduleChange={() => undefined}
+      publishingIds={new Set()}
+      onPublishChange={() => undefined}
       onRetry={() => undefined}
       onEdit={() => undefined}
       onDelete={() => undefined}
@@ -74,10 +94,16 @@ const render = (role: string) => {
 describe("KnowledgeSourceList actions", () => {
   it("shows a member the list without Retry, Edit or Delete", () => {
     const { host, labels } = render(MemberRole.MEMBER);
-    expect(host.querySelectorAll("li")).toHaveLength(2);
+    expect(host.querySelectorAll("li")).toHaveLength(3);
     expect(labels).not.toContain("agents.sources.list.retry");
     expect(labels).not.toContain("agents.sources.list.edit");
     expect(labels).not.toContain("agents.sources.list.delete");
+    expect(labels).not.toContain("agents.sources.publish.publish");
+    expect(labels).not.toContain("agents.sources.publish.unpublish");
+    // Everyone sees what is public, and where.
+    expect(
+      host.querySelector('a[href="/en/help/acme/returns"]')?.textContent,
+    ).toContain("agents.sources.publish.view");
   });
 
   it.each([MemberRole.ADMIN, MemberRole.OWNER])(
@@ -88,7 +114,10 @@ describe("KnowledgeSourceList actions", () => {
       expect(labels).toContain("agents.sources.list.edit");
       expect(
         labels.filter((label) => label === "agents.sources.list.delete"),
-      ).toHaveLength(2);
+      ).toHaveLength(3);
+      // The Q&A set can be published; the published article hidden.
+      expect(labels).toContain("agents.sources.publish.publish");
+      expect(labels).toContain("agents.sources.publish.unpublish");
     },
   );
 });
