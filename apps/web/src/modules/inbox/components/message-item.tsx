@@ -28,6 +28,8 @@ import type { WhatsAppThreadInfo } from "../lib/state";
 import type { InboxMessage } from "../lib/types";
 import type { EmailReply } from "~/modules/channels/lib/email";
 
+type MessageSource = NonNullable<InboxMessage["sources"]>[number];
+
 export function MessageItem({
   message,
   currentUserId,
@@ -51,6 +53,7 @@ export function MessageItem({
   onApprove?: (content?: string) => Promise<unknown>;
 }) {
   const { t, i18n } = useTranslation("dashboard");
+  const [openSource, setOpenSource] = useState<MessageSource | null>(null);
   const time = formatClock(message.createdAt, i18n.language);
 
   if (message.senderType === "system") {
@@ -121,6 +124,13 @@ export function MessageItem({
               : undefined
           }
         />
+        {isAi ? (
+          <SourceChips
+            sources={message.sources ?? []}
+            open={openSource}
+            onToggle={setOpenSource}
+          />
+        ) : null}
         <MessageFooter className="gap-2 tabular-nums">
           <time dateTime={message.createdAt}>{time}</time>
           {message.deliveryStatus === "pending" &&
@@ -256,6 +266,69 @@ function EmailDraftActions({
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Citation chips under an AI answer (#288): the same sources the widget
+ * shows, in the compact register of the inbox thread. One chip toggles the
+ * quoted passage; the row never wraps the bubble layout. */
+function SourceChips({
+  sources,
+  open,
+  onToggle,
+}: {
+  sources: MessageSource[];
+  open: MessageSource | null;
+  onToggle: (source: MessageSource | null) => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  if (sources.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap gap-1.5">
+        {sources.map((source) => {
+          const selected = open?.id === source.id;
+          const label = t("inbox.sources.sourceLabel", {
+            index: source.citationIndex,
+            name: source.sourceName ?? t("inbox.sources.heading"),
+          });
+          return (
+            <Button
+              key={source.id}
+              type="button"
+              size="xs"
+              variant={selected ? "default" : "outline"}
+              aria-pressed={selected}
+              className="ms-0"
+              title={
+                source.quotedContent
+                  ? `${label} — ${source.quotedContent.slice(0, 160)}`
+                  : label
+              }
+              onClick={() => onToggle(selected ? null : source)}
+            >
+              <span className="tabular-nums">[{source.citationIndex}]</span>
+              <span dir="auto" className="max-w-32 truncate">
+                {source.sourceName ?? t("inbox.sources.heading")}
+              </span>
+              {source.pageNumber != null ? (
+                <span className="text-muted-foreground tabular-nums">
+                  {t("inbox.sources.page", { page: source.pageNumber })}
+                </span>
+              ) : null}
+            </Button>
+          );
+        })}
+      </div>
+      {open ? (
+        <blockquote
+          dir="auto"
+          className="bg-muted text-muted-foreground rounded-md p-2 text-xs"
+        >
+          {open.quotedContent}
+        </blockquote>
+      ) : null}
     </div>
   );
 }
