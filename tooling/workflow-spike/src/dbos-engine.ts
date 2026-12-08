@@ -1,4 +1,4 @@
-import { DBOS } from "@dbos-inc/dbos-sdk";
+import { DBOS, DBOSClient } from "@dbos-inc/dbos-sdk";
 
 import { fakeSend } from "./port";
 
@@ -11,6 +11,7 @@ import type {
 } from "./port";
 
 const SEND_QUEUE = "spike_send";
+const FLOW_QUEUE = "spike_flows";
 const SIGNAL_TOPIC = "inbound";
 
 /** One send = one child workflow on a queue partitioned by workspace (throttling). */
@@ -69,6 +70,10 @@ export async function launchDbosEngine(
   DBOS.setConfig({
     name: "wasil-spike",
     systemDatabaseUrl: options.systemDatabaseUrl,
+    // Recovery only picks up runs of the same version. The default is a hash
+    // of the registered code, so a deploy (or tsx vs Vitest) strands waiting
+    // runs. Pin it; ship workflow changes with DBOS.patch().
+    applicationVersion: "spike-1",
     logLevel: "error",
   });
   await DBOS.launch();
@@ -80,12 +85,17 @@ export async function launchDbosEngine(
     minPollingIntervalMs: 50,
     onConflict: "always_update",
   });
+  await DBOS.registerQueue(FLOW_QUEUE, {
+    minPollingIntervalMs: 50,
+    onConflict: "always_update",
+  });
 
   return {
     async startFollowUp(input) {
-      const runId = followUpRunId(input.conversationId);
-      await DBOS.startWorkflow(followUpWorkflow, { workflowID: runId })(input);
-      return { runId };
+      const handle = await DBOS.startWorkflow(followUpWorkflow, {
+        workflowID: followUpRunId(input.conversationId),
+      })(input);
+      return { runId: handle.workflowID };
     },
     async signal(conversationId, signal) {
       await DBOS.send(followUpRunId(conversationId), signal, SIGNAL_TOPIC);
@@ -96,6 +106,40 @@ export async function launchDbosEngine(
       if (!outcome) throw new Error(`run ${runId} has no result`);
       return outcome;
     },
+  };
+}
+
+/**
+ * API-side engine: no `DBOS.launch()` (that stays in the worker). Runs are
+ * enqueued by name and executed by a launched worker on the same database.
+ */
+export async function createDbosClientEngine(
+  systemDatabaseUrl: string,
+): Promise<IWorkflowEngine & { destroy(): Promise<void> }> {
+  const client = await DBOSClient.create({ systemDatabaseUrl });
+  return {
+    async startFollowUp(input) {
+      const handle = await client.enqueue(
+        {
+          queueName: FLOW_QUEUE,
+          workflowName: "spikeFollowUp",
+          workflowID: followUpRunId(input.conversationId),
+        },
+        input,
+      );
+      return { runId: handle.workflowID };
+    },
+    async signal(conversationId, signal) {
+      await client.send(followUpRunId(conversationId), signal, SIGNAL_TOPIC);
+    },
+    async result(runId) {
+      const outcome = await client
+        .retrieveWorkflow<FollowUpOutcome>(runId)
+        .getResult();
+      if (!outcome) throw new Error(`run ${runId} has no result`);
+      return outcome;
+    },
+    destroy: () => client.destroy(),
   };
 }
 

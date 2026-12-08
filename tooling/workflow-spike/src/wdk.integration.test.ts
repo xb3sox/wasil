@@ -7,7 +7,16 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import postgres from "postgres";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { getRun } from "workflow/api";
 
 import { failNextSends, getOutbox } from "./port";
@@ -149,8 +158,27 @@ describe("Workflow DevKit (Postgres World) behind IWorkflowEngine", () => {
     await waitUntil(async () => (await pendingSleeps(runId)).length === 1);
 
     await stopWorker();
+    expect(sends("c-restart")).toEqual(["initial"]);
     await bootWorker();
-    await getRun(runId).wakeUp();
+
+    // No wakeUp(). The wait is a delayed graphile-worker job (re-checked at
+    // most every ~2 h) in Postgres. Jump the JS clock past the deadline, make
+    // that job due now, and the new worker must finish the run on its own.
+    const realNow = Date.now.bind(Date);
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => realNow() + TWO_DAYS + 30_000);
+    const sql = postgres(url, { max: 1, onnotice: () => undefined });
+    try {
+      const due = await sql`
+        UPDATE graphile_worker._private_jobs SET run_at = now()
+        WHERE run_at > now() + interval '1 minute' RETURNING id`;
+      expect(due.length).toBeGreaterThan(0);
+      expect(await engine.result(runId)).toBe("followed_up");
+    } finally {
+      await sql.end();
+      clock.mockRestore();
+    }
 
     expect(await engine.result(runId)).toBe("followed_up");
     expect(sends("c-restart")).toEqual(["initial", "follow_up"]);
