@@ -213,6 +213,83 @@ describe("tabular sources are read one chunk per row", () => {
     expect(parsed.chunks).toHaveLength(KNOWLEDGE_MAX_TABLE_ROWS);
   });
 
+  it("refuses a CSV whose large header every row's chunk would repeat, before building the chunks", async () => {
+    // A 1 MiB header and 300 short rows: about 1 MB on disk, but each row's
+    // chunk repeats the header (+690 MB of parent RSS on main, measured).
+    const rows = Array.from({ length: 300 }, (_, idx) => `${idx},x`);
+    const csv = Buffer.from(
+      `${"x".repeat(1024 * 1024)},B\n${rows.join("\n")}`,
+      "utf8",
+    );
+    expect(csv.byteLength).toBeLessThan(1.1 * 1024 * 1024);
+
+    const rssBefore = process.memoryUsage().rss;
+    const error = await parser
+      .parse({
+        workspaceId: "org_rows",
+        sourceId: "src_csv_header_bomb",
+        fileBuffer: csv,
+        contentType: "text/csv",
+        filename: "bomb.csv",
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ParserDecompressionBombError);
+    expect(publicFailureReason((error as Error).message)).toBe(
+      "Document exceeds safe uncompressed size limit",
+    );
+    expect(process.memoryUsage().rss - rssBefore).toBeLessThan(
+      100 * 1024 * 1024,
+    );
+  });
+
+  it.each([
+    [2_500, "accepts"],
+    [2_700, "refuses"],
+  ])(
+    "counts a CSV's header again for each of %i rows against the output budget (%s)",
+    async (count, outcome) => {
+      // A 10,000-character header, counted at 2 bytes a character as the
+      // XLSX worker counts it: ~50.0 MB for 2,500 rows and ~54.0 MB for
+      // 2,700, against the 50 MiB (52.4 MB) budget.
+      const rows = Array.from({ length: count }, (_, idx) => `${idx}`);
+      const result = await parser
+        .parse({
+          workspaceId: "org_rows",
+          sourceId: "src_csv_budget",
+          fileBuffer: Buffer.from(
+            `${"x".repeat(10_000)}\n${rows.join("\n")}`,
+            "utf8",
+          ),
+          contentType: "text/csv",
+          filename: "budget.csv",
+        })
+        .catch((caught: unknown) => caught);
+      if (outcome === "accepts") {
+        expect(result).toMatchObject({ chunks: { length: count } });
+      } else {
+        expect(result).toBeInstanceOf(ParserDecompressionBombError);
+      }
+    },
+  );
+
+  it("refuses a CSV whose short headers pad every row past the slots a workbook may hold", async () => {
+    // 2,500 one-letter headers and 1,000 one-cell rows: about 9 KB on disk,
+    // but every row's chunk is built 2,500 columns wide (2.5M slots, over the
+    // 2M the XLSX reader allows).
+    const header = Array.from({ length: 2_500 }, () => "a").join(",");
+    const rows = Array.from({ length: 1_000 }, (_, idx) => `${idx}`);
+    const error = await parser
+      .parse({
+        workspaceId: "org_rows",
+        sourceId: "src_csv_wide",
+        fileBuffer: Buffer.from(`${header}\n${rows.join("\n")}`, "utf8"),
+        contentType: "text/csv",
+        filename: "wide.csv",
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ParserDecompressionBombError);
+  });
+
   it("counts rows across every sheet of a workbook against the cap", async () => {
     const half = Math.ceil((KNOWLEDGE_MAX_TABLE_ROWS + 1) / 2);
     const workbook = buildZip([

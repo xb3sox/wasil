@@ -34,6 +34,8 @@ const PARSE_TIMEOUT_MS = 60_000;
 const PARSER_WORKER_MAX_HEAP_MB = 256;
 const JSON_RECORDS_PER_CHUNK = 10;
 const MAX_STRUCTURED_CHUNK_CHARS = 4000;
+/** Row × column slots a table may be padded to (as in xlsx-parse-worker.mjs). */
+const MAX_TABLE_SLOTS = 2_000_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -161,15 +163,7 @@ function parseTableChunks(
   const firstIndex = options.firstIndex ?? 0;
   const label = options.sheet ? `${filename} › ${options.sheet}` : filename;
   const sheetMeta = options.sheet ? { sheet: options.sheet } : {};
-  const baseHeaders = rows[0] ?? [];
-  const maxCols = rows.reduce(
-    (max, r) => Math.max(max, r.length),
-    baseHeaders.length,
-  );
-  const headers = Array.from(
-    { length: maxCols },
-    (_, idx) => baseHeaders[idx] || `Column_${idx + 1}`,
-  );
+  const headers = tableHeaders(rows);
   const dataRows = rows.slice(1);
   const mdHeader = `| ${headers.map(escapeMarkdownTableCell).join(" | ")} |`;
   const mdSeparator = `| ${headers.map(() => "---").join(" | ")} |`;
@@ -230,6 +224,55 @@ function assertTableRowLimit(tables: readonly (readonly string[][])[]) {
   );
   if (dataRows > KNOWLEDGE_MAX_TABLE_ROWS) {
     throw new ParserTableRowLimitError(KNOWLEDGE_MAX_TABLE_ROWS);
+  }
+}
+
+function tableWidth(rows: readonly (readonly string[])[]): number {
+  return rows.reduce((max, row) => Math.max(max, row.length), 0);
+}
+
+/** The header row padded to the widest row; a blank header is `Column_<n>`. */
+function tableHeaders(rows: readonly (readonly string[])[]): string[] {
+  const baseHeaders = rows[0] ?? [];
+  return Array.from(
+    { length: tableWidth(rows) },
+    (_, idx) => baseHeaders[idx] || `Column_${idx + 1}`,
+  );
+}
+
+/**
+ * What a cell costs the parent: its UTF-8 size, but at least 2 bytes per
+ * UTF-16 code unit (one non-Latin-1 character, such as any Arabic letter,
+ * makes the whole string UTF-16). The XLSX worker counts its output the same.
+ */
+function tableTextBytes(cells: readonly string[]): number {
+  return cells.reduce(
+    (total, cell) =>
+      total + Math.max(Buffer.byteLength(cell, "utf8"), cell.length * 2),
+    0,
+  );
+}
+
+/**
+ * Refuses a table before its chunks are built when they would expand past the
+ * parser's output budget. Each row's chunk repeats the whole header row,
+ * padded to the widest row, so a 1 MB CSV with a 1 MiB header and 300 rows
+ * would otherwise build 300 copies of it. Same limits and error as the XLSX
+ * worker: row × column slots, then every cell plus the header again per data
+ * row against the 50 MiB budget.
+ */
+function assertTableOutputBudget(rows: readonly (readonly string[])[]): void {
+  if (rows.length * tableWidth(rows) > MAX_TABLE_SLOTS) {
+    throw new ParserDecompressionBombError();
+  }
+  const headerBytes = tableTextBytes(tableHeaders(rows));
+  let bytes = headerBytes;
+  for (const row of rows.slice(1)) {
+    if (bytes > MAX_UNCOMPRESSED_TEXT_BYTES) break;
+    bytes += headerBytes + tableTextBytes(row);
+  }
+  if (bytes > MAX_UNCOMPRESSED_TEXT_BYTES) {
+    throw new ParserDecompressionBombError();
   }
 }
 
@@ -773,6 +816,7 @@ export function createUnpdfDocumentParser(
         const text = decodeUtf8WithLimit(buffer);
         const rows = parseCsvRows(text);
         assertTableRowLimit([rows]);
+        assertTableOutputBudget(rows);
         const chunks = parseTableChunks(rows, parsed.filename);
         return {
           text,
