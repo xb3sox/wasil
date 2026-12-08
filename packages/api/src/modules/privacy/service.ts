@@ -1,0 +1,425 @@
+import { and, eq, inArray, isNotNull, or, sql } from "@workspace/db";
+import {
+  appointmentRequest,
+  auditEvent,
+  contact,
+  conversation,
+  dataSource,
+  lead,
+  messageAttachment,
+  notification,
+  organization,
+  outboxEvent,
+  quotaNotice,
+  toolInvocation,
+  unresolvedInquiry,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { HttpException } from "@workspace/shared/utils";
+
+import { getAvatarPath } from "../../lib/avatar";
+import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
+import {
+  conversationStoragePrefix,
+  pathsWithin,
+  purgeStoredObjects,
+  sweepStoredObjects,
+  workspaceStoragePrefixes,
+} from "./storage";
+
+import type { WorkspaceEraseRequest } from "@workspace/auth/server";
+
+/** The staff user behind an erase, for its audit event. */
+export interface PrivacyActor {
+  userId: string;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}
+
+export interface ContactEraseCounts {
+  conversations: number;
+  leads: number;
+  appointments: number;
+  notifications: number;
+  toolInvocations: number;
+  outboxEvents: number;
+  unresolvedInquiries: number;
+  storedObjects: number;
+}
+
+export interface EraseContactResult {
+  contactId: string;
+  /** True when an earlier request already erased this contact. */
+  alreadyErased: boolean;
+  erased: ContactEraseCounts | null;
+}
+
+export interface EraseWorkspaceResult {
+  alreadyErased: boolean;
+  storedObjects: number;
+}
+
+/**
+ * Erases one contact of a workspace (issue #76): its conversations (with
+ * their messages, attachments, feedback, labels and mappings, which cascade),
+ * every lead and appointment linked to the contact or captured in one of its
+ * conversations, the notifications about them, tool calls and outbound
+ * webhook events of those conversations, unanswered questions whose stored
+ * sample is the contact's own words, and the contact itself (its WhatsApp
+ * opt-out cascades). Every query is scoped to `workspaceId`.
+ *
+ * Order: stored files first, outside any transaction, so a storage failure
+ * (502) leaves every row for a retry. Then the rows and a PII-free audit
+ * event commit together. Then a sweep catches files uploaded meanwhile.
+ * A repeated request answers `alreadyErased` from the audit log.
+ */
+export async function eraseContact(input: {
+  workspaceId: string;
+  contactId: string;
+  actor: PrivacyActor;
+}): Promise<EraseContactResult> {
+  const { workspaceId, contactId, actor } = input;
+  const [found] = await db
+    .select({ id: contact.id })
+    .from(contact)
+    .where(and(eq(contact.workspaceId, workspaceId), eq(contact.id, contactId)))
+    .limit(1);
+  if (!found) return alreadyErasedContact(workspaceId, contactId);
+
+  const conversationIds = await contactConversationIds(workspaceId, contactId);
+  const prefixes = conversationIds.map((id) =>
+    conversationStoragePrefix(workspaceId, id),
+  );
+  const attachments = await db
+    .select({ path: messageAttachment.storagePath })
+    .from(messageAttachment)
+    .where(
+      and(
+        eq(messageAttachment.workspaceId, workspaceId),
+        inArray(messageAttachment.conversationId, conversationIds),
+      ),
+    );
+  const storedObjects = await purgeStoredObjects({
+    prefixes,
+    paths: pathsWithin(
+      attachments.map((row) => row.path),
+      prefixes,
+    ),
+  });
+
+  const outcome = await db.transaction(async (tx) => {
+    // Row locks first: a concurrent capture for this contact waits, then
+    // fails its foreign key, instead of landing after the erase.
+    const [locked] = await tx
+      .select({ id: contact.id })
+      .from(contact)
+      .where(
+        and(eq(contact.workspaceId, workspaceId), eq(contact.id, contactId)),
+      )
+      .for("update");
+    if (!locked) return null;
+
+    const conversations = await tx
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(
+        and(
+          eq(conversation.workspaceId, workspaceId),
+          eq(conversation.contactId, contactId),
+        ),
+      )
+      .for("update");
+    const lockedConversationIds = conversations.map((row) => row.id);
+
+    const leads = await tx
+      .select({ id: lead.id })
+      .from(lead)
+      .where(
+        and(
+          eq(lead.workspaceId, workspaceId),
+          or(
+            eq(lead.contactId, contactId),
+            inArray(lead.conversationId, lockedConversationIds),
+          ),
+        ),
+      )
+      .for("update");
+    const leadIds = leads.map((row) => row.id);
+
+    const appointments = await tx
+      .select({ id: appointmentRequest.id })
+      .from(appointmentRequest)
+      .where(
+        and(
+          eq(appointmentRequest.workspaceId, workspaceId),
+          or(
+            eq(appointmentRequest.contactId, contactId),
+            inArray(appointmentRequest.conversationId, lockedConversationIds),
+          ),
+        ),
+      )
+      .for("update");
+    const appointmentIds = appointments.map((row) => row.id);
+
+    const notifications = await tx
+      .delete(notification)
+      .where(
+        and(
+          eq(notification.workspaceId, workspaceId),
+          inArray(notification.resourceRef, [
+            ...lockedConversationIds,
+            ...leadIds,
+            ...appointmentIds,
+          ]),
+        ),
+      )
+      .returning({ id: notification.id });
+    const toolInvocations = await tx
+      .delete(toolInvocation)
+      .where(
+        and(
+          eq(toolInvocation.workspaceId, workspaceId),
+          inArray(toolInvocation.conversationId, lockedConversationIds),
+        ),
+      )
+      .returning({ id: toolInvocation.id });
+    // Webhook bodies are fixed JSON written by `enqueueWebhookEvent`.
+    const outboxEvents = await tx
+      .delete(outboxEvent)
+      .where(
+        and(
+          eq(outboxEvent.workspaceId, workspaceId),
+          inArray(
+            sql`(${outboxEvent.body}::jsonb #>> '{data,conversationId}')`,
+            lockedConversationIds,
+          ),
+        ),
+      )
+      .returning({ id: outboxEvent.id });
+    // The stored sample is the latest asker's verbatim text: when that was
+    // this contact, the whole row goes (other askers' count with it).
+    const unresolvedInquiries = await tx
+      .delete(unresolvedInquiry)
+      .where(
+        and(
+          eq(unresolvedInquiry.workspaceId, workspaceId),
+          inArray(unresolvedInquiry.lastConversationId, lockedConversationIds),
+        ),
+      )
+      .returning({ id: unresolvedInquiry.id });
+
+    await tx
+      .delete(lead)
+      .where(and(eq(lead.workspaceId, workspaceId), inArray(lead.id, leadIds)));
+    await tx
+      .delete(appointmentRequest)
+      .where(
+        and(
+          eq(appointmentRequest.workspaceId, workspaceId),
+          inArray(appointmentRequest.id, appointmentIds),
+        ),
+      );
+    await tx
+      .delete(conversation)
+      .where(
+        and(
+          eq(conversation.workspaceId, workspaceId),
+          inArray(conversation.id, lockedConversationIds),
+        ),
+      );
+    await tx
+      .delete(contact)
+      .where(
+        and(eq(contact.workspaceId, workspaceId), eq(contact.id, contactId)),
+      );
+
+    const counts: ContactEraseCounts = {
+      conversations: lockedConversationIds.length,
+      leads: leadIds.length,
+      appointments: appointmentIds.length,
+      notifications: notifications.length,
+      toolInvocations: toolInvocations.length,
+      outboxEvents: outboxEvents.length,
+      unresolvedInquiries: unresolvedInquiries.length,
+      storedObjects,
+    };
+    // Ids and counts only: never the contact's name, phone or email.
+    await recordAuditEvent(
+      {
+        workspaceId,
+        actorType: "user",
+        actorId: actor.userId,
+        action: "contact.erased",
+        resourceType: "contact",
+        resourceId: contactId,
+        ipAddress: actor.ipAddress,
+        userAgent: actor.userAgent,
+        diff: { ...counts },
+      },
+      tx,
+    );
+    return { counts, conversationIds: lockedConversationIds };
+  });
+
+  if (!outcome) return alreadyErasedContact(workspaceId, contactId);
+
+  await sweepStoredObjects(
+    outcome.conversationIds.map((id) =>
+      conversationStoragePrefix(workspaceId, id),
+    ),
+    { workspaceId, contactId },
+  );
+  return { contactId, alreadyErased: false, erased: outcome.counts };
+}
+
+/**
+ * Erases a whole workspace (issue #76): every stored object under its
+ * prefixes (plus row paths that lie under them and its logo), then, in one
+ * transaction, a `workspace.erased` audit event and the organization row,
+ * whose foreign keys cascade to every workspace-scoped table, plus
+ * `quota_notice` (no foreign key). The audit event has no foreign key, so it
+ * survives; audit, billing and tax records are kept. A storage failure keeps
+ * every row. Erasing a workspace that is already gone does nothing.
+ */
+export async function eraseWorkspace(input: {
+  workspaceId: string;
+  actor: PrivacyActor;
+  via: "owner" | "platform_admin";
+}): Promise<EraseWorkspaceResult> {
+  const { workspaceId, actor, via } = input;
+  const [workspace] = await db
+    .select({ logo: organization.logo })
+    .from(organization)
+    .where(eq(organization.id, workspaceId))
+    .limit(1);
+  if (!workspace) return { alreadyErased: true, storedObjects: 0 };
+
+  const prefixes = workspaceStoragePrefixes(workspaceId);
+  const [sources, attachments] = await Promise.all([
+    db
+      .select({ path: dataSource.storagePath })
+      .from(dataSource)
+      .where(
+        and(
+          eq(dataSource.workspaceId, workspaceId),
+          isNotNull(dataSource.storagePath),
+        ),
+      ),
+    db
+      .select({ path: messageAttachment.storagePath })
+      .from(messageAttachment)
+      .where(eq(messageAttachment.workspaceId, workspaceId)),
+  ]);
+  const logoPath = getAvatarPath({
+    avatar: workspace.logo,
+    ownerId: workspaceId,
+  });
+  const storedObjects = await purgeStoredObjects({
+    prefixes,
+    paths: [
+      ...pathsWithin(
+        [...sources, ...attachments].map((row) => row.path),
+        prefixes,
+      ),
+      ...(logoPath ? [logoPath] : []),
+    ],
+  });
+
+  const erased = await db.transaction(async (tx) => {
+    try {
+      // Locks the workspace's audit chain and row (key share) first, the
+      // order every audit writer uses.
+      await recordAuditEvent(
+        {
+          workspaceId,
+          actorType: "user",
+          actorId: actor.userId,
+          action: "workspace.erased",
+          resourceType: "organization",
+          resourceId: workspaceId,
+          ipAddress: actor.ipAddress,
+          userAgent: actor.userAgent,
+          diff: { via, storedObjects },
+        },
+        tx,
+      );
+    } catch (error) {
+      // Deleted by a concurrent request after the read above.
+      if (
+        error instanceof HttpException &&
+        error.status === HttpStatusCode.NOT_FOUND
+      ) {
+        return false;
+      }
+      throw error;
+    }
+    await tx
+      .delete(quotaNotice)
+      .where(eq(quotaNotice.workspaceId, workspaceId));
+    await tx.delete(organization).where(eq(organization.id, workspaceId));
+    return true;
+  });
+  if (!erased) return { alreadyErased: true, storedObjects };
+
+  await sweepStoredObjects(prefixes, { workspaceId });
+  return { alreadyErased: false, storedObjects };
+}
+
+/** Registered with Better Auth: an owner's `/organization/delete`. */
+export const eraseWorkspaceForOwner = async ({
+  workspaceId,
+  actorUserId,
+  headers,
+}: WorkspaceEraseRequest): Promise<void> => {
+  await eraseWorkspace({
+    workspaceId,
+    actor: {
+      userId: actorUserId,
+      ...(headers ? extractRequestAuditMeta(headers) : {}),
+    },
+    via: "owner",
+  });
+};
+
+async function contactConversationIds(
+  workspaceId: string,
+  contactId: string,
+): Promise<string[]> {
+  const rows = await db
+    .select({ id: conversation.id })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        eq(conversation.contactId, contactId),
+      ),
+    );
+  return rows.map((row) => row.id);
+}
+
+/** 200 `alreadyErased` when the audit log shows the erase, else 404. */
+async function alreadyErasedContact(
+  workspaceId: string,
+  contactId: string,
+): Promise<EraseContactResult> {
+  const [erased] = await db
+    .select({ id: auditEvent.id })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.workspaceId, workspaceId),
+        eq(auditEvent.resourceType, "contact"),
+        eq(auditEvent.resourceId, contactId),
+        eq(auditEvent.action, "contact.erased"),
+      ),
+    )
+    .limit(1);
+  if (!erased) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "privacy.contact_not_found",
+      message: "Contact not found",
+    });
+  }
+  return { contactId, alreadyErased: true, erased: null };
+}
