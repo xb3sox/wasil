@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +16,7 @@ const state = vi.hoisted(() => ({
   actionsError: null as Error | null,
   secretsError: null as Error | null,
   secretsEnabled: [] as boolean[],
+  secretsRefetch: vi.fn<() => void>(),
 }));
 
 vi.mock("@workspace/i18n", () => ({
@@ -117,7 +120,12 @@ vi.mock("@tanstack/react-query", () => ({
       return { isPending: true, isError: false, error: null, data: undefined };
     }
     return state.secretsError
-      ? { isPending: false, isError: true, error: state.secretsError }
+      ? {
+          isPending: false,
+          isError: true,
+          error: state.secretsError,
+          refetch: state.secretsRefetch,
+        }
       : { ...settled, data: [] };
   },
 }));
@@ -137,6 +145,7 @@ beforeEach(() => {
   state.actionsError = null;
   state.secretsError = null;
   state.secretsEnabled = [];
+  state.secretsRefetch.mockReset();
 });
 
 describe("ActionsView permissions", () => {
@@ -190,6 +199,28 @@ describe("ActionsView permissions", () => {
     expect(text).toContain("error:boom");
     expect(text).not.toContain("agents.actions.secrets.empty");
     expect(text).not.toContain("agents.actions.secrets.forbidden");
+  });
+
+  it("says why the API keys did not load and retries them (#128)", () => {
+    state.role = MemberRole.OWNER;
+    state.secretsError = new ApiError(500, undefined, "boom");
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(<ActionsView agentId="agent_1" />));
+
+    const alert = [...host.querySelectorAll('[role="alert"]')].find((node) =>
+      node.textContent?.includes("agents.actions.secrets.loadError"),
+    );
+    expect(alert?.textContent).toContain("error:boom");
+    const retry = alert?.querySelector("button");
+    expect(retry?.textContent).toBe("agents.retry");
+    act(() => retry?.click());
+    expect(state.secretsRefetch).toHaveBeenCalledOnce();
+
+    act(() => root.unmount());
+    host.remove();
   });
 
   it("says why the actions did not load and offers a retry (#128)", () => {

@@ -72,6 +72,8 @@ const LOAD_ERRORS: Record<string, string> = {
   "agents.health.error": "agents.retry",
   "agents.deploy.loadError": "agents.retry",
   "agents.actions.loadError": "agents.retry",
+  "agents.actions.secrets.loadError": "agents.retry",
+  "agents.statsError": "agents.retry",
   "agents.appearance.loadError": "agents.retry",
   "agents.behaviour.loadError": "agents.retry",
 };

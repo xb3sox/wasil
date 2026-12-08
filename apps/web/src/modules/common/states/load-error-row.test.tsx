@@ -40,6 +40,8 @@ const LOAD_ERROR_TITLES = [
   "agents.health.error",
   "agents.deploy.loadError",
   "agents.actions.loadError",
+  "agents.actions.secrets.loadError",
+  "agents.statsError",
   "agents.appearance.loadError",
   "agents.behaviour.loadError",
 ];

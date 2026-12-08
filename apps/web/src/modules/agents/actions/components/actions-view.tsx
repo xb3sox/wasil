@@ -244,6 +244,7 @@ export function ActionsView({ agentId }: { agentId: string }) {
         }
         isForbidden={isSecretsForbidden}
         loadError={isSecretsForbidden ? null : secretsQuery.error}
+        onRetry={() => void secretsQuery.refetch()}
       />
 
       <ActionCalls
