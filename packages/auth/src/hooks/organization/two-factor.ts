@@ -70,9 +70,11 @@ const TWO_FACTOR_GUARDED_PATHS = new Set([
   "/organization/delete-role",
 ]);
 
+const readField = (source: unknown, key: string): unknown =>
+  source && typeof source === "object" ? Reflect.get(source, key) : undefined;
+
 const readString = (source: unknown, key: string): string | undefined => {
-  if (!source || typeof source !== "object") return undefined;
-  const value: unknown = Reflect.get(source, key);
+  const value = readField(source, key);
   return typeof value === "string" && value ? value : undefined;
 };
 
@@ -102,6 +104,8 @@ export const twoFactorPolicyBeforeHook = createAuthMiddleware(async (ctx) => {
 
   const organizationId =
     readString(ctx.body, "organizationId") ??
+    // `update-team` names its workspace inside `data` (issue #478).
+    readString(readField(ctx.body, "data"), "organizationId") ??
     readString(ctx.query, "organizationId") ??
     (ctx.path === "/organization/cancel-invitation"
       ? await getInvitationOrganizationId(readString(ctx.body, "invitationId"))

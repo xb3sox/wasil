@@ -27,6 +27,8 @@ import {
   message,
   notification,
   notificationRead,
+  team,
+  teamMember,
   user,
   whatsappSendJob,
 } from "@workspace/db/schema";
@@ -47,6 +49,7 @@ import {
 } from "../whatsapp/outbox";
 import { findTemplate, renderTemplateBody } from "../whatsapp/templates";
 import { getWhatsAppThreadState } from "../whatsapp/window";
+import { autoAssignInTeam, openConversationCount } from "./assignment";
 import { toExportCsv, toExportJson } from "./export-format";
 
 import type { AuditTx } from "../audit/service";
@@ -80,7 +83,7 @@ function invalidCursor(): HttpException {
 /** `action` is `<resourceType>.<verb>`, e.g. `conversation.assign`. */
 function audit(
   actor: InboxActor,
-  action: `${"conversation" | "label" | "canned_response" | "notification"}.${string}`,
+  action: `${"conversation" | "label" | "canned_response" | "notification" | "member" | "agent"}.${string}`,
   resourceId: string,
   diff: Record<string, unknown>,
   tx?: AuditTx,
@@ -207,6 +210,7 @@ const conversationSummarySelect = {
     email: user.email,
     image: user.image,
   },
+  team: { id: team.id, name: team.name },
   lastMessageContent: sql<string | null>`${lastVisibleMessage("content")}`,
   lastMessageSenderType: sql<
     (typeof VISITOR_VISIBLE_SENDER_TYPES)[number] | null
@@ -231,7 +235,14 @@ function summaryQuery(workspaceId: string) {
         eq(contact.workspaceId, workspaceId),
       ),
     )
-    .leftJoin(user, eq(user.id, conversation.assignedUserId));
+    .leftJoin(user, eq(user.id, conversation.assignedUserId))
+    .leftJoin(
+      team,
+      and(
+        eq(team.id, conversation.teamId),
+        eq(team.organizationId, workspaceId),
+      ),
+    );
 }
 
 type SummaryRow = Awaited<ReturnType<typeof summaryQuery>>[number];
@@ -303,6 +314,7 @@ export interface ListConversationsInput {
   /** `me`, `unassigned`, or a user id. */
   assignee?: string;
   labelId?: string;
+  teamId?: string;
   channel?: ConversationRow["channel"];
   agentId?: string;
   unreadOnly?: boolean;
@@ -337,6 +349,7 @@ export async function listConversations(input: ListConversationsInput) {
       ? eq(conversation.handlingMode, input.handlingMode)
       : undefined,
     input.agentId ? eq(conversation.agentId, input.agentId) : undefined,
+    input.teamId ? eq(conversation.teamId, input.teamId) : undefined,
     input.unreadOnly ? sql`${conversation.unreadCount} > 0` : undefined,
     input.assignee === "me"
       ? eq(conversation.assignedUserId, input.userId)
@@ -693,6 +706,7 @@ async function assertConversation(
       handlingMode: conversation.handlingMode,
       channel: conversation.channel,
       assignedUserId: conversation.assignedUserId,
+      teamId: conversation.teamId,
       pinned: conversation.pinned,
       priority: conversation.priority,
       unreadCount: conversation.unreadCount,
@@ -909,6 +923,263 @@ export async function assignConversation(
     );
   });
   return getConversation(actor.workspaceId, conversationId);
+}
+
+// ---------------------------------------------------------------------------
+// Teams and automatic assignment (issue #478). Teams are Better Auth
+// organization teams: created, renamed and staffed through its endpoints.
+// ---------------------------------------------------------------------------
+
+/** Key-share locks the team so a concurrent removal waits for this change. */
+async function assertTeam(tx: AuditTx, workspaceId: string, teamId: string) {
+  const [found] = await tx
+    .select({ id: team.id })
+    .from(team)
+    .where(and(eq(team.id, teamId), eq(team.organizationId, workspaceId)))
+    .limit(1)
+    .for("key share");
+  if (!found) throw notFound("Team");
+}
+
+/** Statuses whose unassigned conversations a team change auto-assigns. */
+const ROUTABLE_STATUSES = new Set<ConversationRow["status"]>([
+  "waiting",
+  "human_handling",
+]);
+
+/**
+ * Puts a conversation in a team's queue (or takes it out with null). One
+ * waiting for or handled by a human without an assignee is auto-assigned in
+ * the team.
+ */
+export async function setConversationTeam(
+  actor: InboxActor,
+  conversationId: string,
+  teamId: string | null,
+) {
+  await db.transaction(async (tx) => {
+    const row = await assertConversation(
+      tx,
+      actor.workspaceId,
+      conversationId,
+      { lock: "no key update" },
+    );
+    if (teamId) await assertTeam(tx, actor.workspaceId, teamId);
+    if (row.teamId !== teamId) {
+      await tx
+        .update(conversation)
+        .set({ teamId })
+        .where(
+          and(
+            eq(conversation.id, conversationId),
+            eq(conversation.workspaceId, actor.workspaceId),
+          ),
+        );
+      await audit(
+        actor,
+        "conversation.team",
+        conversationId,
+        { from: row.teamId, to: teamId },
+        tx,
+      );
+    }
+    if (teamId && !row.assignedUserId && ROUTABLE_STATUSES.has(row.status)) {
+      await autoAssignInTeam(tx, {
+        workspaceId: actor.workspaceId,
+        conversationId,
+        teamId,
+        actor: { type: "user", id: actor.userId },
+      });
+    }
+  });
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+/**
+ * Teams (with their members), staff availability and load, and each agent's
+ * default team: everything the inbox filter and the teams settings need.
+ * Team members are listed only while they are members of this workspace.
+ */
+export async function getInboxTeams(workspaceId: string) {
+  const [teams, memberships, staff, agents] = await Promise.all([
+    db
+      .select({ id: team.id, name: team.name })
+      .from(team)
+      .where(eq(team.organizationId, workspaceId))
+      .orderBy(asc(team.name), asc(team.id)),
+    db
+      .select({ teamId: teamMember.teamId, userId: teamMember.userId })
+      .from(teamMember)
+      .innerJoin(
+        team,
+        and(
+          eq(team.id, teamMember.teamId),
+          eq(team.organizationId, workspaceId),
+        ),
+      )
+      .innerJoin(
+        member,
+        and(
+          eq(member.userId, teamMember.userId),
+          eq(member.organizationId, workspaceId),
+        ),
+      )
+      .orderBy(asc(teamMember.createdAt), asc(teamMember.id)),
+    db
+      .select({
+        userId: member.userId,
+        role: member.role,
+        name: user.name,
+        email: user.email,
+        image: user.image,
+        online: member.inboxOnline,
+        maxOpenConversations: member.maxOpenConversations,
+        openConversations: openConversationCount(workspaceId, member.userId),
+      })
+      .from(member)
+      .innerJoin(user, eq(user.id, member.userId))
+      .where(eq(member.organizationId, workspaceId))
+      .orderBy(asc(member.createdAt), asc(member.id)),
+    db
+      .select({
+        id: agent.id,
+        name: agent.name,
+        defaultTeamId: agent.defaultTeamId,
+      })
+      .from(agent)
+      .where(
+        and(eq(agent.workspaceId, workspaceId), ne(agent.status, "archived")),
+      )
+      .orderBy(asc(agent.name), asc(agent.id)),
+  ]);
+  return {
+    teams: teams.map((row) => ({
+      ...row,
+      memberIds: memberships
+        .filter((m) => m.teamId === row.id)
+        .map((m) => m.userId),
+    })),
+    staff,
+    agents,
+  };
+}
+
+function memberNotFound(): HttpException {
+  return notFound("Member");
+}
+
+/** The signed-in member's own availability for auto-assignment. */
+export async function setInboxAvailability(actor: InboxActor, online: boolean) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ online: member.inboxOnline })
+      .from(member)
+      .where(
+        and(
+          eq(member.organizationId, actor.workspaceId),
+          eq(member.userId, actor.userId),
+        ),
+      )
+      .limit(1)
+      .for("no key update");
+    if (!row) throw memberNotFound();
+    if (row.online !== online) {
+      await tx
+        .update(member)
+        .set({ inboxOnline: online })
+        .where(
+          and(
+            eq(member.organizationId, actor.workspaceId),
+            eq(member.userId, actor.userId),
+          ),
+        );
+      await audit(
+        actor,
+        "member.availability",
+        actor.userId,
+        { from: row.online, to: online },
+        tx,
+      );
+    }
+    return { online };
+  });
+}
+
+/** Admin: the most open conversations auto-assignment gives a member. */
+export async function setMemberCapacity(
+  actor: InboxActor,
+  userId: string,
+  maxOpenConversations: number | null,
+) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ max: member.maxOpenConversations })
+      .from(member)
+      .where(
+        and(
+          eq(member.organizationId, actor.workspaceId),
+          eq(member.userId, userId),
+        ),
+      )
+      .limit(1)
+      .for("no key update");
+    if (!row) throw memberNotFound();
+    if (row.max !== maxOpenConversations) {
+      await tx
+        .update(member)
+        .set({ maxOpenConversations })
+        .where(
+          and(
+            eq(member.organizationId, actor.workspaceId),
+            eq(member.userId, userId),
+          ),
+        );
+      await audit(
+        actor,
+        "member.capacity",
+        userId,
+        { from: row.max, to: maxOpenConversations },
+        tx,
+      );
+    }
+    return { userId, maxOpenConversations };
+  });
+}
+
+/** Admin: the team an agent's AI handoffs are routed to (null: none). */
+export async function setAgentDefaultTeam(
+  actor: InboxActor,
+  agentId: string,
+  teamId: string | null,
+) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ defaultTeamId: agent.defaultTeamId })
+      .from(agent)
+      .where(
+        and(eq(agent.id, agentId), eq(agent.workspaceId, actor.workspaceId)),
+      )
+      .limit(1)
+      .for("no key update");
+    if (!row) throw notFound("Agent");
+    if (teamId) await assertTeam(tx, actor.workspaceId, teamId);
+    if (row.defaultTeamId !== teamId) {
+      await tx
+        .update(agent)
+        .set({ defaultTeamId: teamId })
+        .where(
+          and(eq(agent.id, agentId), eq(agent.workspaceId, actor.workspaceId)),
+        );
+      await audit(
+        actor,
+        "agent.default_team",
+        agentId,
+        { from: row.defaultTeamId, to: teamId },
+        tx,
+      );
+    }
+    return { agentId, defaultTeamId: teamId };
+  });
 }
 
 export async function updateConversationFlags(

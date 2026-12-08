@@ -22,6 +22,7 @@ import { inbox } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { contactLabel } from "../lib/state";
 import { ContactLeadStatus } from "./contact-lead-status";
+import { ConversationTeam } from "./conversation-team";
 import { ExportDialog } from "./export-dialog";
 import { Notice } from "./notice";
 
@@ -162,6 +163,13 @@ function ContactDetails({
           ) : (
             t("inbox.unassigned")
           )}
+        </Field>
+        <Field label={t("inbox.teams.field")}>
+          <ConversationTeam
+            organizationId={organizationId}
+            conversationId={conversationId}
+            team={conversation.team}
+          />
         </Field>
         <Field label={t("inbox.contact.started")}>
           <time dateTime={conversation.createdAt}>

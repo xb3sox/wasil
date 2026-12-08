@@ -7,7 +7,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { auth } from "@workspace/auth/server";
 import { and, eq, inArray } from "@workspace/db";
-import { auditEvent, member, organization, user } from "@workspace/db/schema";
+import {
+  auditEvent,
+  member,
+  organization,
+  team,
+  user,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
@@ -218,6 +224,40 @@ describe("Issue #151: require 2FA for owners and admins", () => {
       .from(member)
       .where(eq(member.id, plainMemberId));
     expect(target?.role).toBe("member");
+  });
+
+  it("enforced: Better Auth team writes are blocked too (issue #478)", async () => {
+    const teamId = generateId();
+    await db.insert(team).values({
+      id: teamId,
+      name: "Support",
+      organizationId: orgId,
+      createdAt: new Date(),
+    });
+    for (const [path, body] of [
+      [
+        "/api/auth/organization/create-team",
+        { organizationId: orgId, name: "Sales" },
+      ],
+      // `update-team` names its workspace inside `data`, not at the top.
+      [
+        "/api/auth/organization/update-team",
+        { teamId, data: { organizationId: orgId, name: "Renamed" } },
+      ],
+      [
+        "/api/auth/organization/add-team-member",
+        { organizationId: orgId, teamId, userId: plainMember.id },
+      ],
+      ["/api/auth/organization/remove-team", { organizationId: orgId, teamId }],
+    ] as const) {
+      const res = await call(admin, "POST", path, body);
+      expect({ path, status: res.status }).toEqual({ path, status: 403 });
+    }
+    const teams = await db
+      .select({ name: team.name })
+      .from(team)
+      .where(eq(team.organizationId, orgId));
+    expect(teams).toEqual([{ name: "Support" }]);
   });
 
   it("enforced: workspace billing routes are blocked too", async () => {

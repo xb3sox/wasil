@@ -22,7 +22,7 @@ import {
   createUpdateSchema,
 } from "../lib/zod";
 import { agent } from "./agents";
-import { organization, user } from "./auth";
+import { organization, team, user } from "./auth";
 import { dataSource, documentChunk } from "./knowledge";
 
 import type * as z from "zod";
@@ -163,6 +163,9 @@ export const conversation = pgTable(
     handlingMode: conversationHandlingModeEnum().notNull().default("ai"),
     priority: conversationPriorityEnum().notNull().default("normal"),
     assignedUserId: text().references(() => user.id, { onDelete: "set null" }),
+    // Inbox team queue (issue #478). Same-workspace is also enforced by the
+    // hand-written composite FK conversation_team_workspace_fk.
+    teamId: text().references(() => team.id, { onDelete: "set null" }),
     // Same-workspace is also enforced by the hand-written composite FK
     // conversation_contact_workspace_fk (ON DELETE SET NULL (contact_id)) in
     // migration 0025 — drizzle cannot express a column-list SET NULL.
@@ -213,8 +216,14 @@ export const conversation = pgTable(
       t.assignedUserId,
       t.lastMessageAt,
     ),
+    index("conversation_workspace_team_last_msg_idx").on(
+      t.workspaceId,
+      t.teamId,
+      t.lastMessageAt,
+    ),
     index("conversation_contact_idx").on(t.contactId),
     index("conversation_assigned_user_idx").on(t.assignedUserId),
+    index("conversation_team_idx").on(t.teamId),
     // Target of tenant-qualified FKs (e.g. conversation_label).
     unique("conversation_id_workspace_unique").on(t.id, t.workspaceId),
   ],

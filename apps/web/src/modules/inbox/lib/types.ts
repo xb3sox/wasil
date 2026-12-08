@@ -13,3 +13,5 @@ export type InboxMessage = InferResponseType<
   ConversationRoute["messages"]["$get"],
   200
 >["messages"][number];
+
+export type InboxTeams = InferResponseType<Inbox["teams"]["$get"], 200>;

@@ -159,6 +159,11 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /inbox/notifications", "member", 200],
   ["POST /inbox/notifications/read", "member", 200],
   ["POST /inbox/notifications/:notificationId/read", "member", 404],
+  ["POST /inbox/conversations/:conversationId/team", "member", 422],
+  ["GET /inbox/teams", "member", 200],
+  ["PUT /inbox/availability", "member", 422],
+  ["PATCH /inbox/staff/:userId", "admin", 422],
+  ["PUT /inbox/agents/:agentId/default-team", "admin", 422],
   ["GET /overview", "member", 200],
   ["GET /overview/export", "member", 200],
   ["GET /overview/agents", "member", 200],
@@ -424,6 +429,9 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
       allowedHosts: ["tenancy-matrix.invalid"],
     },
   }),
+  "POST /inbox/conversations/:conversationId/team": () => ({ teamId: null }),
+  "PATCH /inbox/staff/:userId": () => ({ maxOpenConversations: 1 }),
+  "PUT /inbox/agents/:agentId/default-team": () => ({ teamId: null }),
   "POST /agents/:agentId/tools/mcp/register": () => ({
     serverUrl: "https://tenancy-matrix.invalid/mcp",
     allowedHosts: ["tenancy-matrix.invalid"],
@@ -461,6 +469,8 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
     );
     otherWorkspace = otherWorkspaceId;
     Object.assign(foreignIds, await seedChildren(otherWorkspaceId));
+    // B's owner: a real member of B only (inbox capacity, issue #478).
+    foreignIds.userId = requireActor("otherOrgOwner").id;
     ownAgentId = await insertAgent(workspaceId);
 
     await auth.api.addMember({
