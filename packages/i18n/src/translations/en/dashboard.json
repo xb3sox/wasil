@@ -2,7 +2,9 @@
   "user": {
     "home": {
       "title": "Dashboard",
-      "description": "Overview of your personal account's activity across all your projects."
+      "description": "Overview of your personal account's activity across all your projects.",
+      "heading": "Your workspaces",
+      "pickerDescription": "Open a workspace, or create a new one."
     }
   },
   "organization": {
@@ -40,13 +42,14 @@
     },
     "setup": {
       "title": "Get your agent live",
-      "description": "Four steps from a new agent to one answering your customers.",
+      "description": "Five steps from a new agent to its first real conversation.",
       "progress": "{{done}} of {{total}} done",
       "hide": "Hide",
       "hideLabel": "Hide the setup checklist",
       "show": "Show setup steps",
       "done": "Done",
       "notDone": "Not done yet",
+      "optional": "Optional",
       "create": {
         "title": "Create your agent",
         "todo": "Choose your type of business, a name and a tone. It takes about a minute.",
@@ -54,28 +57,40 @@
         "action": "Create your agent"
       },
       "knowledge": {
-        "title": "Give it your content",
+        "title": "Add a source",
         "todo": "Add your website or paste your information, so it answers from what you know.",
         "needsKnowledge": "{{name}} has nothing to answer from yet. Add your website, files or text.",
         "processing": "{{name}} is reading your sources. This usually takes a minute or two.",
         "done": "{{name}} has knowledge to answer from.",
-        "action": "Add knowledge"
+        "action": "Add a source"
       },
       "preview": {
-        "title": "Try it before your customers do",
-        "todo": "Ask it a few real questions in the playground.",
+        "title": "Test it in the playground",
+        "todo": "Ask it a few real questions before your customers do.",
         "done": "You tried it in the playground.",
         "action": "Open the playground"
       },
       "live": {
-        "title": "Publish it and reach your customers",
-        "todo": "Publish the agent, then add the chat to your website or connect WhatsApp.",
-        "waiting": "Published. Waiting for the first chat on your website, or for a connected WhatsApp number.",
-        "done": "A visitor started a chat through your website widget {{when}}.",
-        "doneWhatsApp": "Your WhatsApp number is connected to the agent.",
+        "title": "Publish on your website",
+        "todo": "Publish the agent, then add the chat to your website.",
+        "waiting": "Published. Paste the embed code on your website; this step completes when the chat loads there.",
+        "done": "The chat is live on {{host}}.",
+        "doneVisitor": "A visitor started a conversation on your website {{when}}.",
         "action": "Publish",
-        "embedAction": "Get the embed code",
-        "whatsappAction": "Connect WhatsApp"
+        "embedAction": "Get the embed code"
+      },
+      "conversation": {
+        "title": "Your first real conversation",
+        "todo": "Once the agent is published, its first conversation with a customer shows here.",
+        "waiting": "Waiting for the first customer to write on your website, hosted page or WhatsApp.",
+        "done": "A customer started a conversation {{when}}."
+      },
+      "whatsapp": {
+        "title": "Connect WhatsApp",
+        "todo": "Answer customers on WhatsApp too, with your WhatsApp Business number.",
+        "waiting": "Your WhatsApp number is connected. Publish the agent so it answers there.",
+        "done": "Your WhatsApp number is connected to the agent.",
+        "action": "Connect WhatsApp"
       }
     },
     "metrics": {
@@ -114,9 +129,12 @@
     },
     "error": {
       "title": "The overview did not load",
-      "description": "Your data is safe. Try again in a moment.",
+      "description": "Your data is safe. Check your connection, then try again.",
       "retry": "Try again"
     }
+  },
+  "loadError": {
+    "fix": "Your data is safe. Check your connection, then try again."
   },
   "analytics": {
     "heading": "Analytics",
@@ -158,7 +176,7 @@
     },
     "error": {
       "title": "Analytics did not load",
-      "description": "Your data is safe. Try again in a moment.",
+      "description": "Your data is safe. Check your connection, then try again.",
       "retry": "Try again"
     }
   },
@@ -172,6 +190,7 @@
     "hostedChatChannel": "Hosted chat",
     "noChannelData": "No channel data yet",
     "activityUnavailable": "Activity unavailable",
+    "statsError": "Failed to load agent activity",
     "knowledgeReadiness": "Knowledge sources ready",
     "overviewKnowledgePending": "No sources are ready yet.",
     "overview": "Overview",
@@ -335,6 +354,68 @@
         }
       }
     },
+    "behaviour": {
+      "loadError": "Unable to load the behaviour settings.",
+      "readOnly": "Only members who can edit agents can change these settings.",
+      "saving": "Saving…",
+      "prompts": {
+        "title": "Starter questions",
+        "description": "Up to {{max}} questions customers can tap before their first message, in the widget, the hosted chat page and the Test tab. Saved changes apply right away.",
+        "label": "Question {{number}}",
+        "placeholder": "For example: What are your opening hours?",
+        "add": "Add question",
+        "remove": "Remove question {{number}}",
+        "empty": "No starter questions yet.",
+        "hint": "Short questions your knowledge can answer work best.",
+        "tooMany": "Use at most {{max}} questions.",
+        "tooLong": "Keep each question to {{length}} characters or fewer.",
+        "save": "Save questions",
+        "saved": "Starter questions saved"
+      },
+      "hours": {
+        "title": "Business hours",
+        "description": "Outside these hours the agent sends your offline reply instead of answering. Saved changes apply right away.",
+        "enable": "Use business hours",
+        "enableHint": "When off, the agent answers at any time.",
+        "timezone": "Time zone",
+        "daysLegend": "Opening hours",
+        "closed": "Closed",
+        "opensAt": "{{day}}: opens at",
+        "closesAt": "{{day}}: closes at",
+        "addSlot": "Add hours",
+        "addSlotFor": "Add hours on {{day}}",
+        "removeSlot": "Remove {{start}} to {{end}} on {{day}}",
+        "errors": {
+          "range": "Each closing time must be after its opening time.",
+          "noHours": "Open at least one day, or turn business hours off."
+        },
+        "offlineLabel": "Offline reply",
+        "offlineHint": "Sent when a customer writes outside these hours. Leave it empty to send a standard reply in English.",
+        "save": "Save business hours",
+        "saved": "Business hours saved"
+      },
+      "variables": {
+        "title": "Prompt variables",
+        "description": "Write a name in curly braces in the instructions, like {{example}}, and the agent fills in its value before each reply. Saved changes apply right away.",
+        "builtin": "is always filled in with your workspace name.",
+        "keyLabel": "Variable {{number}} name",
+        "valueLabel": "Variable {{number}} value",
+        "add": "Add variable",
+        "addMissing": "Add them",
+        "remove": "Remove variable {{number}}",
+        "empty": "No variables yet.",
+        "missing": "Your instructions use these variables without a value. Add and save a value for each before you publish:",
+        "inUse": "The published version still uses a variable you removed or emptied. Keep its value, or publish instructions without it first.",
+        "errors": {
+          "keyInvalid": "Use English letters, digits and underscores only, and do not start with a digit.",
+          "keyReserved": "This name is built in. Choose another name.",
+          "keyDuplicate": "This name is already used above.",
+          "valueMissing": "Enter a value."
+        },
+        "save": "Save variables",
+        "saved": "Prompt variables saved"
+      }
+    },
     "deploy": {
       "nav": "Deploy",
       "title": "Put the agent on your website",
@@ -438,6 +519,32 @@
         "attached": "Number attached to this agent.",
         "moveNote": "A number answers through one agent: attaching it here moves it from its current agent.",
         "manage": "Manage channels"
+      },
+      "stepper": {
+        "label": "Go live in three steps",
+        "choose": "Choose a channel",
+        "copy": "Copy and install",
+        "verify": "Check it works",
+        "linkVerify": "Open the link and send a test message. Conversations appear in your inbox.",
+        "whatsappVerify": "Send a message to the connected number. Conversations appear in your inbox.",
+        "comingSoon": "Coming soon",
+        "whatsappSoon": "WhatsApp has not launched for customers yet. You can try it with a test number.",
+        "customize": "Customize",
+        "customizeDescription": "Allowed domains, look and pre-chat form.",
+        "channels": {
+          "website": {
+            "name": "Website widget",
+            "description": "A chat button on your website."
+          },
+          "link": {
+            "name": "Chat link",
+            "description": "A full-page chat you share by link."
+          },
+          "whatsapp": {
+            "name": "WhatsApp",
+            "description": "Answer customers in WhatsApp."
+          }
+        }
       }
     },
     "listTitle": "Agents",
@@ -579,20 +686,20 @@
       },
       "errors": {
         "verifyEmail": "Verify your email address first. Open the link we emailed you, then try again.",
-        "forbidden": "You don't have permission to do this in this workspace.",
+        "forbidden": "You don't have permission to do this in this workspace. Ask a workspace owner or admin.",
         "crawlEmpty": "We couldn't find readable text on that site. Check the address, or add files in Knowledge instead.",
         "siteNotFound": "We couldn't find that website. Check the address and try again.",
-        "siteTimeout": "The website took too long to respond. Try again in a moment.",
+        "siteTimeout": "The website took too long to respond. Check that it opens in your browser, then try again.",
         "siteBlocked": "This address can't be read. Use a public website address.",
         "siteUnreadable": "We couldn't read that website. Try again, or add files in Knowledge instead.",
         "agentQuota": "Your plan's agent limit is reached. Upgrade the plan or remove an agent.",
-        "sourceLimit": "This agent has reached its source limit for your plan.",
-        "storageQuota": "Your workspace storage is full for this plan.",
-        "spendCap": "Your workspace reached its monthly AI spend limit.",
+        "sourceLimit": "This agent has reached its source limit for your plan. Delete a source you no longer need, or upgrade the plan.",
+        "storageQuota": "Your workspace storage is full for this plan. Delete files you no longer need, or upgrade the plan.",
+        "spendCap": "Your workspace reached its monthly AI spend limit. It resets at the start of next month (UTC); try again then.",
         "modelNotInPlan": "This model isn't on your plan. Pick another model or upgrade the plan.",
         "scheduleNotInPlan": "Your plan re-reads websites manually only. Upgrade to Premium to refresh them on a schedule.",
         "network": "We couldn't reach the server. Check your connection and try again.",
-        "server": "Something went wrong. Please try again.",
+        "server": "Something went wrong on our side. Wait a moment, then try again.",
         "secretHost": "The API key {{secret}} can't be sent to {{host}}. A workspace owner must add {{host}} to the key's allowed hosts.",
         "secretHostUnnamed": "This API key can't be sent to this host. A workspace owner must add the host to the key's allowed hosts."
       },
@@ -760,7 +867,8 @@
         "retried": "Queued to be read again",
         "refreshFailed": "The last refresh failed. Your agent still answers from the previous version.",
         "delete": "Delete {{name}}",
-        "edit": "Edit {{name}}"
+        "edit": "Edit {{name}}",
+        "lastSync": "Last synced {{time}}"
       },
       "schedule": {
         "label": "Refresh",
@@ -783,22 +891,30 @@
         "description": "Add your website, files, text or questions and answers. Your agent only answers from what you add here."
       },
       "reason": {
-        "invalidJson": "The content isn't valid JSON.",
+        "invalidJson": "The content isn't valid JSON. Fix the file, then upload it again.",
         "invalidQa": "The Q&A content is malformed. Each item needs a question and an answer.",
-        "invalidPdf": "This doesn't look like a valid PDF file.",
-        "unsupported": "This file format can't be read.",
-        "noText": "No readable text was found.",
-        "tooLarge": "The content is larger than the allowed size.",
+        "invalidPdf": "This doesn't look like a valid PDF file. Save the file again, then upload it.",
+        "unsupported": "This file format can't be read. Upload it in a supported format instead.",
+        "noText": "No readable text was found. If it is a scanned image, paste its text instead.",
+        "tooLarge": "The content is larger than the allowed size. Split it into smaller files, then try again.",
         "tooManyRows": "This file has more than 5,000 rows. Split it into smaller files and upload each one.",
         "timeout": "Reading this took too long. Try again.",
         "crawlEmpty": "We couldn't find readable text on that site. Check the address, or add files instead.",
         "siteNotFound": "We couldn't find that website. Check the address and try again.",
-        "siteTimeout": "The website took too long to respond. Try again in a moment.",
+        "siteTimeout": "The website took too long to respond. Check that it opens in your browser, then try again.",
         "siteBlocked": "This address can't be read. Use a public website address.",
         "siteUnreadable": "We couldn't read that website. Try again, or add files instead.",
-        "storageQuota": "Your workspace storage is full for this plan.",
-        "spendCap": "Your workspace reached its monthly AI spend limit.",
+        "storageQuota": "Your workspace storage is full for this plan. Delete files you no longer need, or upgrade the plan.",
+        "spendCap": "Your workspace reached its monthly AI spend limit. It resets at the start of next month (UTC); try again then.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
+      },
+      "filter": {
+        "searchLabel": "Search sources",
+        "searchPlaceholder": "Search by name",
+        "typeLabel": "Source type",
+        "all": "All types",
+        "noMatch": "No sources match your search.",
+        "clear": "Clear filters"
       }
     },
     "actions": {
@@ -809,7 +925,12 @@
       "emptyTitle": "No actions yet",
       "emptyDescription": "Add an endpoint the agent can call, turn it on, then test it here.",
       "loadError": "Failed to load actions",
+      "readOnly": "Only workspace owners can add, change, test or delete actions.",
       "enabled": "Agent can use {{name}}",
+      "state": {
+        "on": "On",
+        "off": "Off"
+      },
       "cancel": "Cancel",
       "close": "Close",
       "risk": {
@@ -883,6 +1004,8 @@
         "title": "API keys",
         "description": "Encrypted in the workspace vault and shared by every agent's actions. Values are never shown again.",
         "empty": "No API keys yet.",
+        "loadError": "Failed to load API keys",
+        "forbidden": "You don't have permission to view API keys. Ask a workspace owner.",
         "nameLabel": "Key name",
         "nameError": "Use UPPER_SNAKE_CASE, 2-64 characters (e.g. CRM_API_KEY).",
         "valueLabel": "Value",
@@ -906,7 +1029,6 @@
         "title": "Recent calls",
         "description": "Every call is logged with its result and the conversation it came from.",
         "empty": "No calls yet.",
-        "deleted": "Deleted action",
         "conversation": "View conversation",
         "manual": "Test run",
         "approve": "Confirm",
@@ -945,7 +1067,22 @@
       "ignoreError": "The question was not ignored. Try again.",
       "open": "Review unanswered questions"
     },
-    "scrollToLatest": "Jump to the latest message"
+    "scrollToLatest": "Jump to the latest message",
+    "health": {
+      "title": "How your agent is doing",
+      "answers": "Answers given",
+      "answersHint": "Replies your agent sent to visitors.",
+      "unanswered": "Unanswered questions",
+      "unansweredHint": "Questions it could not answer yet.",
+      "freshness": "Knowledge",
+      "freshnessSynced": "Updated {{time}}",
+      "freshnessPending": "Still reading your sources",
+      "freshnessFailed": "Your sources could not be read. Check Knowledge.",
+      "freshnessEmpty": "No knowledge yet",
+      "error": "Unable to load these numbers.",
+      "advanced": "Advanced",
+      "advancedHint": "Model, instructions, response times and cost."
+    }
   },
   "inbox": {
     "title": "Inbox",
@@ -959,6 +1096,13 @@
       "unassigned": "Unassigned",
       "waiting": "Waiting for human",
       "closed": "Closed"
+    },
+    "viewCounts": {
+      "open": "All open ({{count}})",
+      "mine": "Mine ({{count}})",
+      "unassigned": "Unassigned ({{count}})",
+      "waiting": "Waiting for human ({{count}})",
+      "closed": "Closed ({{count}})"
     },
     "listLabel": "Conversations",
     "listError": "Unable to load conversations",
@@ -1012,7 +1156,8 @@
       "resumeAi": "Resume AI",
       "resolve": "Resolve",
       "reopen": "Reopen",
-      "assignMe": "Assign to me"
+      "assignMe": "Assign to me",
+      "more": "More actions"
     },
     "actionDone": {
       "takeover": "You took over the conversation",
@@ -1174,7 +1319,8 @@
         "chart-4": "Colour 4",
         "chart-5": "Colour 5"
       },
-      "emptyFiltered": "No conversations in this view have this label."
+      "emptyFiltered": "No conversations in this view have this label.",
+      "more": "+{{count}} more labels"
     },
     "canned": {
       "open": "Canned replies",
@@ -1273,6 +1419,12 @@
         "description": "When a conversation asks for a teammate. Only in this browser.",
         "body": "Open the inbox to take over the conversation."
       }
+    },
+    "sources": {
+      "heading": "Sources",
+      "sourceLabel": "Source {{index}}: {{name}}",
+      "page": "p. {{page}}",
+      "quoted": "Quoted passage"
     }
   },
   "records": {
@@ -1444,6 +1596,9 @@
         "description": "It will be marked as cancelled."
       },
       "timeLabel": "Date and time",
+      "dateLabel": "Date",
+      "datePlaceholder": "Pick a date",
+      "timeOnlyLabel": "Time",
       "timeZone": "Time zone: {{zone}}",
       "current": "Current time: {{time}}",
       "notice": {

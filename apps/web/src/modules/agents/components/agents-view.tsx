@@ -20,6 +20,7 @@ import { channels } from "~/modules/channels/lib/api";
 import { canGoLive, canManageChannels } from "~/modules/channels/lib/state";
 import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { isolate } from "~/modules/common/records/format";
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
@@ -72,6 +73,9 @@ export function AgentsView() {
     enabled:
       !!orgId && agents.length > 0 && canManageChannels(activeMember?.role),
   });
+  // One row for the whole list; each card still says its numbers are missing.
+  const hasStatsError =
+    agents.length > 0 && !agentsQuery.isError && statsQuery.isError;
   const dateFormat = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: "medium",
     timeZone: "UTC",
@@ -97,12 +101,21 @@ export function AgentsView() {
         }
       />
 
+      {hasStatsError && (
+        <LoadErrorRow
+          title={t("agents.statsError")}
+          retryLabel={t("agents.retry")}
+          onRetry={() => void statsQuery.refetch()}
+        />
+      )}
+
       {!orgId || agentsQuery.isLoading ? (
         <Skeleton className="h-48 w-full" />
       ) : agentsQuery.isError ? (
         <AgentEmptyState
           icon={<Icons.TriangleAlert />}
           title={t("agents.loadError")}
+          description={t("loadError.fix")}
         >
           <Button variant="outline" onClick={() => void agentsQuery.refetch()}>
             {t("agents.retry")}

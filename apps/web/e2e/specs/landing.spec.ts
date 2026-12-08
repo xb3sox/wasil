@@ -5,7 +5,7 @@ import { pathsConfig } from "~/config/paths";
 import { localized } from "../constants";
 import { watchPageHealth } from "../helpers/page-health";
 
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
 /** The section is in view and not hidden under the sticky header. */
 const expectClearOfHeader = async (target: Page, id: string) => {
@@ -18,6 +18,24 @@ const expectClearOfHeader = async (target: Page, id: string) => {
       return !!header && !!box && box.y >= header.y + header.height - 1;
     })
     .toBe(true);
+};
+
+/**
+ * The section sits where landing puts it: its top at its scroll margin, just
+ * under the sticky header (not merely somewhere in view).
+ */
+const expectLanded = async (target: Page, id: string) => {
+  await expectClearOfHeader(target, id);
+  await expect
+    .poll(() =>
+      target.locator(`#${id}`).evaluate((element) => {
+        const margin = Number.parseFloat(
+          getComputedStyle(element).scrollMarginTop,
+        );
+        return Math.abs(element.getBoundingClientRect().top - margin);
+      }),
+    )
+    .toBeLessThanOrEqual(1);
 };
 
 const cases = [
@@ -64,6 +82,42 @@ for (const {
     await page.waitForLoadState("networkidle");
     expect(health.documentLoads()).toBe(1);
     expect(health.errors).toEqual([]);
+  });
+
+  // #299: WebKit has no scroll anchoring, so a web font that swaps in after
+  // the anchor landed re-wraps every section above it and carries the FAQ
+  // off its landing (Safari CI, ar, first try only). The same in every
+  // engine: anchoring off, and the faces held until the anchor has landed
+  // on the fallback ones. Own test: a fresh document, no shared beforeEach.
+  test(`fresh /${locale}#faq stays landed when web fonts swap in late`, async ({
+    page,
+  }) => {
+    const heldFonts: Route[] = [];
+    let isHoldingFonts = true;
+    await page.route(/\.woff2$/, async (route) => {
+      if (isHoldingFonts) heldFonts.push(route);
+      else await route.continue();
+    });
+    await page.addInitScript(() => {
+      const noAnchoring = new CSSStyleSheet();
+      noAnchoring.replaceSync("html, body { overflow-anchor: none; }");
+      document.adoptedStyleSheets = [noAnchoring];
+    });
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`${localized(pathsConfig.index, locale)}#faq`, {
+      waitUntil: "commit",
+    });
+    await expectLanded(page, "faq");
+
+    isHoldingFonts = false;
+    await Promise.all(heldFonts.map((route) => route.continue()));
+    await page.waitForFunction(
+      () =>
+        document.readyState === "complete" &&
+        document.fonts.status === "loaded",
+    );
+    await expectLanded(page, "faq");
   });
 
   test.describe(`landing page (${locale})`, () => {

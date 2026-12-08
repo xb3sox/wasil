@@ -36,6 +36,12 @@ export function formatDate(value: string | Date, locale: string): string {
   );
 }
 
+/** IANA zone ids this browser knows, always including the current one. */
+export function timeZoneIds(current: string): string[] {
+  const zones = Intl.supportedValuesOf("timeZone");
+  return zones.includes(current) ? zones : [current, ...zones];
+}
+
 /** "Arabia Standard Time (Asia/Riyadh)", localized; the id when unknown. */
 export function timeZoneLabel(
   timeZone: string,
@@ -88,6 +94,21 @@ const pad = (n: number, length = 2) => String(n).padStart(length, "0");
 export function toZonedInputValue(value: string | Date, timeZone: string) {
   const w = wallTimeIn(new Date(value).getTime(), timeZone);
   return `${pad(w.year, 4)}-${pad(w.month)}-${pad(w.day)}T${pad(w.hour)}:${pad(w.minute)}`;
+}
+
+/**
+ * Splits a `YYYY-MM-DDTHH:mm` wall time into the values of a date picker
+ * (`YYYY-MM-DD`) and a time input (`HH:mm`), so no native `mm/dd/yyyy`
+ * field is needed (#287).
+ */
+export function splitInputValue(value: string): { date: string; time: string } {
+  const [date = "", time = ""] = value.split("T");
+  return { date, time };
+}
+
+/** Joins a picked date and time back into a wall time; empty until both are set. */
+export function joinInputValue(date: string, time: string): string {
+  return date && time ? `${date}T${time}` : "";
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -127,6 +127,7 @@ function ConnectionBody({
               ? t("channels.errors.forbidden")
               : t("channels.whatsapp.loadError")
           }
+          description={forbidden ? undefined : t("loadError.fix")}
           action={
             forbidden ? undefined : (
               <Button variant="outline" onClick={() => void query.refetch()}>

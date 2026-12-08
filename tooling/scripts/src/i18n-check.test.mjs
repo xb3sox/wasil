@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { check, findBanned, flattenKeys, load } from "./i18n-check.mjs";
+import {
+  ALLOWED,
+  check,
+  findBanned,
+  flattenKeys,
+  load,
+} from "./i18n-check.mjs";
 
 const banned = (text) => findBanned(text).map((r) => r.banned);
 
@@ -115,6 +121,43 @@ await test("banned terms are warnings, not errors", () => {
   });
   assert.deepEqual(errors, []);
   assert.equal(warnings.length, 1);
+});
+
+await test("an allowlisted glossary exception skips only that key and term", () => {
+  const allowlist = [
+    { file: "ar/c.json", key: "a", banned: "شركة", reason: "r" },
+    { file: "ar/c.json", key: "d", banned: "شركة", reason: "r" },
+  ];
+  const { warnings } = check(
+    {
+      en: { c: { a: "A", b: "B", d: "D" } },
+      ar: { c: { a: "الشركة", b: "الشركة", d: "الشركة والدردشة" } },
+    },
+    allowlist,
+  );
+  assert.deepEqual(warnings, [
+    'ar/c.json "b": uses "شركة", glossary term is "النشاط التجاري"',
+    'ar/c.json "d": uses "دردشة", glossary term is "محادثة"',
+  ]);
+});
+
+await test("a stale glossary allowlist entry is a warning", () => {
+  const allowlist = [
+    { file: "ar/c.json", key: "a", banned: "شركة", reason: "r" },
+  ];
+  const { errors, warnings } = check(
+    { en: { c: { a: "A" } }, ar: { c: { a: "النشاط التجاري" } } },
+    allowlist,
+  );
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings, [
+    'stale glossary allowlist entry (no longer matches): ar/c.json "a" شركة',
+  ]);
+});
+
+await test("every glossary allowlist entry gives a reason", () => {
+  assert.ok(ALLOWED.length > 0);
+  for (const entry of ALLOWED) assert.ok(entry.reason.trim(), entry.key);
 });
 
 await test("the repo translations are in parity", () => {
