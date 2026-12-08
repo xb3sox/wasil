@@ -28,7 +28,7 @@ export const SupportWidget = async () => {
         data-agent-id={agentId}
         data-lang={locale}
       />
-      <SupportWidgetPresence />
+      <SupportWidgetPresence agentId={agentId} lang={locale} />
     </>
   );
 };
