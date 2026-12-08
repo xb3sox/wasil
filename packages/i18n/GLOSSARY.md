@@ -10,6 +10,8 @@ with/without article) are fine; synonyms are not.
 The drift guard: `pnpm i18n:check` (`tooling/scripts/src/i18n-check.mjs`, run
 by `pnpm lint`) flags the confusable variants below as warnings in its output.
 It does not fail the build on them yet, so review those warnings on every PR.
+When a banned word names a different concept in one string (e.g. a lead's
+employer), add that key to `ALLOWED` in the script with a one-line reason.
 
 ## Canonical nouns
 
