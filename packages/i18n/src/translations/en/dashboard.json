@@ -1670,8 +1670,8 @@
     },
     "import": {
       "title": "Import contacts",
-      "description": "Upload a comma-separated file with a header row. Each row updates the contact with the same phone or email, or adds a new one.",
-      "columns": "Columns: name, phone, email, and your custom field keys or labels. Arabic headers work too. Each row needs a phone or an email.",
+      "description": "Upload a comma-separated file with a header row. Each row updates the contact with the same id (from an export), phone or email, or adds a new one.",
+      "columns": "Columns: name, phone, email, and your custom field keys or labels. Arabic headers work too. Each row needs a phone or an email, or the id column of an exported file.",
       "limits": "Up to 5,000 rows and 1 MB per file.",
       "file": "File",
       "check": "Check file",
@@ -1713,6 +1713,8 @@
     "errors": {
       "phoneTaken": "Another contact already has this phone number. Merge the two contacts instead.",
       "emailTaken": "Another contact already has this email. Merge the two contacts instead.",
+      "phoneInUse": "This number has WhatsApp conversations, so it cannot be changed. If the customer writes from a new number, it becomes a new contact.",
+      "emailInUse": "This address has email conversations, so it cannot be changed. If the customer writes from a new address, it becomes a new contact.",
       "invalidPhone": "Use the international format, for example +966500000000.",
       "invalidEmail": "Enter a valid email address.",
       "mergeConflict": "Both contacts have their own phone number or email, so they cannot be merged.",

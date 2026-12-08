@@ -139,6 +139,8 @@ export const importErrorKey = (code: string | undefined): ImportErrorKey =>
 const CONTACT_ERROR_KEYS = {
   "contact.phone_taken": "phoneTaken",
   "contact.email_taken": "emailTaken",
+  "contact.phone_in_use": "phoneInUse",
+  "contact.email_in_use": "emailInUse",
   "contact.invalid_phone": "invalidPhone",
   "contact.invalid_email": "invalidEmail",
   "contact.merge_conflict": "mergeConflict",

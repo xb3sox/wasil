@@ -96,6 +96,8 @@ export function parseCsv(input: string): string[][] {
 export interface ImportRow {
   /** 1-based line number of the data row (the header is row 1). */
   row: number;
+  /** A contact id from an export: matches that contact first. */
+  id: string | null;
   name: string | null;
   email: string | null;
   phone: string | null;
@@ -116,7 +118,8 @@ export interface ImportPlan {
 }
 
 /** Header names per built-in column, English and Arabic (case-insensitive). */
-const BUILT_IN_HEADERS: Record<string, "name" | "email" | "phone"> = {
+const BUILT_IN_HEADERS: Record<string, "id" | "name" | "email" | "phone"> = {
+  id: "id",
   name: "name",
   الاسم: "name",
   اسم: "name",
@@ -133,9 +136,12 @@ const BUILT_IN_HEADERS: Record<string, "name" | "email" | "phone"> = {
 /**
  * Maps the header to `name`, `email` and `phone` (English or Arabic names)
  * and to the workspace's custom fields (by key or label, case-insensitive),
- * then checks every data row. A row needs a phone or an email: that is what
- * matches it to an existing contact. A phone or email repeated in the file
- * is refused after its first row.
+ * then checks every data row. A row needs a phone, an email or an exported
+ * contact `id`: that is what matches it to an existing contact (an id that
+ * names no contact leaves the row needing a phone or email, checked on
+ * import). The `unverified_email` column of an export is ignored: a
+ * self-reported address never becomes an identity key. A phone, email or id
+ * repeated in the file is refused after its first row.
  */
 export function planContactImport(
   rows: readonly (readonly string[])[],
@@ -169,6 +175,7 @@ export function planContactImport(
   const byKey = new Map(fields.map((field) => [field.key, field]));
 
   const plan: ImportPlan = { rows: [], errors: [], ignoredColumns };
+  const ids = new Set<string>();
   const phones = new Set<string>();
   const emails = new Set<string>();
   for (const [index, cells] of data.entries()) {
@@ -178,6 +185,7 @@ export function planContactImport(
     };
     const out: ImportRow = {
       row: rowNumber,
+      id: null,
       name: null,
       email: null,
       phone: null,
@@ -187,7 +195,9 @@ export function planContactImport(
     for (const [col, column] of columns.entries()) {
       const value = unguardCell((cells[col] ?? "").trim());
       if (!value || !column) continue;
-      if (column === "name") {
+      if (column === "id") {
+        out.id = value;
+      } else if (column === "name") {
         if (value.length > MAX_NAME_CHARS) {
           fail("contact.import_name_too_long", column);
           valid = false;
@@ -216,17 +226,19 @@ export function planContactImport(
       }
     }
     if (!valid) continue;
-    if (!out.email && !out.phone) {
+    if (!out.email && !out.phone && !out.id) {
       fail("contact.import_missing_identity");
       continue;
     }
     if (
+      (out.id && ids.has(out.id)) ||
       (out.phone && phones.has(out.phone)) ||
       (out.email && emails.has(out.email))
     ) {
       fail("contact.import_duplicate_in_file");
       continue;
     }
+    if (out.id) ids.add(out.id);
     if (out.phone) phones.add(out.phone);
     if (out.email) emails.add(out.email);
     plan.rows.push(out);
@@ -248,6 +260,8 @@ export interface ExportContact {
   id: string;
   name: string | null;
   email: string | null;
+  /** False for a visitor's self-reported address (`unverified_email`). */
+  emailTrusted: boolean;
   phone: string | null;
   channel: string | null;
   whatsappStatus: string;
@@ -259,6 +273,7 @@ export const CONTACT_CSV_HEADER = [
   "id",
   "name",
   "email",
+  "unverified_email",
   "phone",
   "channel",
   "whatsapp_status",
@@ -269,7 +284,10 @@ export const CONTACT_CSV_HEADER = [
  * CSV with a UTF-8 byte-order mark (Arabic names open correctly in
  * spreadsheet apps), CRLF line endings, and every cell through the
  * formula-injection guard. Custom fields follow the built-in columns, in the
- * workspace's field order; the header re-imports as is.
+ * workspace's field order; the header re-imports as is. Only a trusted
+ * address goes in `email` (the column an import trusts); a visitor's
+ * self-reported one goes in `unverified_email`, which an import ignores, so
+ * a round trip never turns it into an identity key.
  */
 export function toContactsCsv(
   fieldKeys: readonly string[],
@@ -281,7 +299,8 @@ export function toContactsCsv(
       [
         c.id,
         c.name,
-        c.email,
+        c.emailTrusted ? c.email : null,
+        c.emailTrusted ? null : c.email,
         c.phone,
         c.channel,
         c.whatsappStatus,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CONTACT_CSV_HEADER,
   ContactImportError,
   MAX_IMPORT_BYTES,
   MAX_IMPORT_COLUMNS,
@@ -9,7 +10,7 @@ import {
   planContactImport,
   toContactsCsv,
 } from "./csv";
-import { parseFieldValue } from "./fields";
+import { parseFieldValue, RESERVED_FIELD_KEYS } from "./fields";
 import { normalizeContactEmail, normalizeContactPhone } from "./identity";
 
 import type { ContactFieldDefinition } from "./fields";
@@ -143,6 +144,7 @@ describe("import plan", () => {
     expect(plan.rows).toEqual([
       {
         row: 2,
+        id: null,
         name: "Sara",
         email: "sara@example.com",
         phone: "+966500000001",
@@ -179,6 +181,34 @@ describe("import headers", () => {
   });
 });
 
+describe("import by exported id", () => {
+  it("matches a row by its id alone, once per file", () => {
+    const plan = planContactImport(
+      [
+        ["id", "name", "phone", "email"],
+        ["c1", "Omar", "", ""],
+        ["c1", "Again", "", ""],
+        ["", "Nobody", "", ""],
+      ],
+      [],
+    );
+    expect(plan.rows).toEqual([
+      {
+        row: 2,
+        id: "c1",
+        name: "Omar",
+        email: null,
+        phone: null,
+        customFields: {},
+      },
+    ]);
+    expect(plan.errors).toEqual([
+      { row: 3, code: "contact.import_duplicate_in_file" },
+      { row: 4, code: "contact.import_missing_identity" },
+    ]);
+  });
+});
+
 describe("contact CSV export", () => {
   it("guards formula cells and re-imports unchanged", () => {
     const csv = toContactsCsv(
@@ -188,6 +218,7 @@ describe("contact CSV export", () => {
           id: "c1",
           name: "=HYPERLINK(1)",
           email: "sara@example.com",
+          emailTrusted: true,
           phone: "+966500000001",
           channel: "whatsapp",
           whatsappStatus: "opted_out",
@@ -197,7 +228,9 @@ describe("contact CSV export", () => {
       ],
     );
 
-    expect(csv.startsWith("﻿id,name,email,phone,channel")).toBe(true);
+    expect(csv.startsWith("﻿id,name,email,unverified_email,phone,channel")).toBe(
+      true,
+    );
     expect(csv).toContain("'=HYPERLINK(1)");
     expect(csv).toContain(",'+966500000001,");
 
@@ -206,15 +239,50 @@ describe("contact CSV export", () => {
     ]);
     expect(plan.errors).toEqual([]);
     expect(plan.rows[0]).toMatchObject({
+      id: "c1",
       phone: "+966500000001",
       email: "sara@example.com",
       customFields: { tier: "gold" },
     });
     expect(plan.ignoredColumns).toEqual([
-      "id",
+      "unverified_email",
       "channel",
       "whatsapp_status",
       "created_at",
     ]);
+  });
+
+  it("reserves every built-in column as a custom field key", () => {
+    for (const column of CONTACT_CSV_HEADER) {
+      expect(RESERVED_FIELD_KEYS.has(column)).toBe(true);
+    }
+  });
+
+  it("keeps a self-reported email out of the column an import trusts", () => {
+    const csv = toContactsCsv(
+      [],
+      [
+        {
+          id: "c2",
+          name: "Visitor",
+          email: "ceo@victim.example",
+          emailTrusted: false,
+          phone: "+966500000002",
+          channel: "whatsapp",
+          whatsappStatus: "unknown",
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+          customFields: {},
+        },
+      ],
+    );
+    expect(csv).toContain("c2,Visitor,,ceo@victim.example,'+966500000002,");
+
+    const plan = planContactImport(parseCsv(csv), []);
+    expect(plan.errors).toEqual([]);
+    expect(plan.rows[0]).toMatchObject({
+      id: "c2",
+      email: null,
+      phone: "+966500000002",
+    });
   });
 });

@@ -743,9 +743,49 @@ export interface UpdateContactInput {
 }
 
 /**
+ * Whether the contact's WhatsApp number or trusted email carries history on
+ * that channel. WhatsApp sends go to `contact.phone` at send time and consent
+ * is kept per contact; email replies thread under the sender's contact. So
+ * changing that identity would hand the thread (queued replies, the service
+ * window, an opt-out) to another number or address.
+ */
+async function hasChannelHistory(
+  tx: AuditTx,
+  workspaceId: string,
+  contactId: string,
+  channel: "whatsapp" | "email",
+): Promise<boolean> {
+  const [thread] = await tx
+    .select({ id: conversation.id })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        eq(conversation.contactId, contactId),
+        eq(conversation.channel, channel),
+      ),
+    )
+    .limit(1);
+  if (thread || channel === "email") return thread !== undefined;
+  const [consent] = await tx
+    .select({ id: whatsappOptOut.id })
+    .from(whatsappOptOut)
+    .where(
+      and(
+        eq(whatsappOptOut.workspaceId, workspaceId),
+        eq(whatsappOptOut.contactId, contactId),
+      ),
+    )
+    .limit(1);
+  return consent !== undefined;
+}
+
+/**
  * Staff edits. A staff-entered email is trusted (it identifies the contact
  * on the email channel); a phone is the WhatsApp identity. Either one held
- * by another contact is a 409: merge the two instead.
+ * by another contact is a 409: merge the two instead. Neither may change
+ * once that channel has history on it (also a 409): a customer writing from
+ * a new number or address becomes a new contact.
  */
 export async function updateContact(
   actor: StaffActor,
@@ -767,7 +807,22 @@ export async function updateContact(
             "Use the international format, e.g. +966500000000",
           );
         }
-        if (phone !== row.phone) changes.phone = phone;
+        if (phone !== row.phone) {
+          if (
+            await hasChannelHistory(
+              tx,
+              actor.workspaceId,
+              contactId,
+              "whatsapp",
+            )
+          ) {
+            throw conflict(
+              "contact.phone_in_use",
+              "This number has WhatsApp conversations",
+            );
+          }
+          changes.phone = phone;
+        }
       }
       if (patch.email !== undefined) {
         const email = patch.email ? normalizeContactEmail(patch.email) : null;
@@ -775,6 +830,16 @@ export async function updateContact(
           throw unprocessable("contact.invalid_email", "Invalid email");
         }
         if (email !== row.email || (email && !row.emailTrusted)) {
+          if (
+            row.emailTrusted &&
+            email !== row.email &&
+            (await hasChannelHistory(tx, actor.workspaceId, contactId, "email"))
+          ) {
+            throw conflict(
+              "contact.email_in_use",
+              "This address has email conversations",
+            );
+          }
           changes.email = email;
           changes.emailTrusted = email !== null;
         }
@@ -1177,7 +1242,12 @@ function sameFields(a: Record<string, string>, b: Record<string, string>) {
   return [...keys].every((key) => a[key] === b[key]);
 }
 
-/** What an import row changes on an existing contact (gaps for identity). */
+/**
+ * What an import row changes on an existing contact (gaps for identity). A
+ * file's email replaces a visitor's self-reported one, but the same address
+ * read back from the contact itself is not promoted to trusted: a file never
+ * vouches for an address the visitor typed.
+ */
 function importChanges(
   row: ImportRow,
   existing: Existing,
@@ -1185,7 +1255,11 @@ function importChanges(
   const changes: Partial<typeof contact.$inferInsert> = {};
   if (row.name && row.name !== existing.name) changes.name = row.name;
   if (row.phone && !existing.phone) changes.phone = row.phone;
-  if (row.email && (!existing.email || !existing.emailTrusted)) {
+  if (
+    row.email &&
+    (!existing.email ||
+      (!existing.emailTrusted && existing.email !== row.email))
+  ) {
     changes.email = row.email;
     changes.emailTrusted = true;
   }
@@ -1216,10 +1290,11 @@ export interface ContactImportResult {
 
 /**
  * Imports a CSV of contacts (admin). Each row matches an existing contact
- * by phone or trusted email and updates it (name and custom fields; phone
- * and email only fill gaps), or creates one. A row whose phone and email
- * name two different contacts is refused. `dryRun` validates and counts
- * without writing. One transaction, serialised per workspace.
+ * by its exported id, phone or trusted email and updates it (name and
+ * custom fields; phone and email only fill gaps), or creates one. A row
+ * whose id, phone and email name different contacts is refused. `dryRun`
+ * validates and counts without writing. One transaction, serialised per
+ * workspace.
  */
 export async function importContacts(
   actor: StaffActor,
@@ -1250,10 +1325,19 @@ export async function importContacts(
         emailTrusted: contact.emailTrusted,
         customFields: contact.customFields,
       };
+      const byId = new Map<string, Existing>();
       const byPhone = new Map<string, Existing>();
       const byEmail = new Map<string, Existing>();
+      const ids = plan.rows.flatMap((row) => (row.id ? [row.id] : []));
       const phones = plan.rows.flatMap((row) => (row.phone ? [row.phone] : []));
       const emails = plan.rows.flatMap((row) => (row.email ? [row.email] : []));
+      for (const batch of chunks(ids, IMPORT_BATCH)) {
+        const found = await tx
+          .select(select)
+          .from(contact)
+          .where(and(eq(contact.workspaceId, ws), inArray(contact.id, batch)));
+        for (const row of found) byId.set(row.id, row);
+      }
       for (const batch of chunks(phones, IMPORT_BATCH)) {
         const found = await tx
           .select(select)
@@ -1281,15 +1365,25 @@ export async function importContacts(
       let unchanged = 0;
       const inserts: ImportRow[] = [];
       for (const row of plan.rows) {
-        const a = row.phone ? byPhone.get(row.phone) : undefined;
-        const b = row.email ? byEmail.get(row.email) : undefined;
-        if (a && b && a.id !== b.id) {
+        const matches = [
+          row.id ? byId.get(row.id) : undefined,
+          row.phone ? byPhone.get(row.phone) : undefined,
+          row.email ? byEmail.get(row.email) : undefined,
+        ].filter((match): match is Existing => match !== undefined);
+        const existing = matches[0];
+        if (matches.some((match) => match.id !== existing?.id)) {
           errors.push({ row: row.row, code: "contact.import_conflict" });
           continue;
         }
-        const existing = a ?? b;
         if (!existing) {
-          inserts.push(row);
+          // An id that names no contact here is no identity on its own.
+          if (row.phone || row.email) inserts.push(row);
+          else {
+            errors.push({
+              row: row.row,
+              code: "contact.import_missing_identity",
+            });
+          }
           continue;
         }
         const changes = importChanges(row, existing);

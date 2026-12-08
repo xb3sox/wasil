@@ -19,6 +19,7 @@ export const RESERVED_FIELD_KEYS: ReadonlySet<string> = new Set([
   "id",
   "name",
   "email",
+  "unverified_email",
   "phone",
   "channel",
   "whatsapp",

@@ -3,10 +3,11 @@
  * sessions (membership, roles and tenant scoping as in production), plus the
  * WhatsApp and email ingest paths, against Postgres. No provider is called.
  */
+import { readdirSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { auth } from "@workspace/auth/server";
-import { and, eq, inArray } from "@workspace/db";
+import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   appointmentRequest,
@@ -440,13 +441,13 @@ describe("contacts (issue #480)", () => {
       customFields: { tier: "gold", birthday: "1990-05-01" },
       whatsappStatus: "opted_out",
     });
-    const taken = await json<{ code: string }>(
+    const inUse = await json<{ code: string }>(
       call(staff, "PATCH", `${base()}/${contactId}`, {
         phone: "+966500000301",
       }),
       409,
     );
-    expect(taken.code).toBe("contact.phone_taken");
+    expect(inUse.code).toBe("contact.phone_in_use");
 
     const note = await json<{ note: { id: string } }>(
       call(staff, "POST", `${base()}/${contactId}/notes`, {
@@ -600,13 +601,242 @@ describe("contacts (issue #480)", () => {
     const text = await res.text();
     const [header] = text.replace(/^﻿/, "").split("\r\n");
     expect(header).toBe(
-      "id,name,email,phone,channel,whatsapp_status,created_at,tier,birthday",
+      "id,name,email,unverified_email,phone,channel,whatsapp_status,created_at,tier,birthday",
     );
-    expect(text).toContain("huda@a.example,'+966500000351,,unknown");
+    expect(text).toContain("huda@a.example,,'+966500000351,,unknown");
 
     // The export re-imports without errors or changes.
     const again = await json<ImportResult>(importCsv(owner, text, true), 200);
     expect(again).toMatchObject({ created: 0, updated: 0, errorCount: 0 });
+  });
+
+  it("round-trips an export without trusting a visitor's self-reported email", async () => {
+    // A widget visitor's address alone; the same address as a trusted
+    // contact's; and a WhatsApp sender's (verified phone) typed address.
+    const [visitorOnly] = await db
+      .insert(contact)
+      .values({
+        workspaceId: ws,
+        name: "Visitor only",
+        email: `visitor-${RUN_ID}@a.example`,
+        channel: "widget",
+      })
+      .returning({ id: contact.id });
+    const [lookalike] = await db
+      .insert(contact)
+      .values({
+        workspaceId: ws,
+        name: "Lookalike",
+        email: "sara@a.example",
+        channel: "widget",
+      })
+      .returning({ id: contact.id });
+    const waSender =
+      (await contactOf(await whatsappFrom("966500000361"))) ?? "";
+    const typed = `ceo-${RUN_ID}@victim.example`;
+    await db
+      .update(contact)
+      .set({ email: typed, emailTrusted: false })
+      .where(eq(contact.id, waSender));
+    const count = async () =>
+      (
+        await db
+          .select({ id: contact.id })
+          .from(contact)
+          .where(eq(contact.workspaceId, ws))
+      ).length;
+    const before = await count();
+
+    const text = await (await call(owner, "GET", `${base()}/export`)).text();
+    expect(text).toContain(
+      `${visitorOnly?.id},Visitor only,,visitor-${RUN_ID}@a.example,`,
+    );
+    expect(text).toContain(`${waSender},,,${typed},'+966500000361,`);
+
+    const again = await json<ImportResult>(importCsv(owner, text), 200);
+    expect(again).toMatchObject({
+      created: 0,
+      updated: 0,
+      unchanged: before,
+      errorCount: 0,
+    });
+    expect(await count()).toBe(before);
+
+    // A file of its own that pairs the verified phone with the typed
+    // address does not vouch for it either.
+    const external = await json<ImportResult>(
+      importCsv(owner, `phone,email\n+966500000361,${typed}\n`),
+      200,
+    );
+    expect(external).toMatchObject({ created: 0, updated: 0, unchanged: 1 });
+    const rows = await db
+      .select({ id: contact.id, emailTrusted: contact.emailTrusted })
+      .from(contact)
+      .where(
+        inArray(contact.id, [
+          visitorOnly?.id ?? "",
+          lookalike?.id ?? "",
+          waSender,
+        ]),
+      );
+    expect(rows.every((row) => !row.emailTrusted)).toBe(true);
+
+    // So mail from that address never lands on the WhatsApp sender.
+    const mailed = await contactOf(await emailFrom(typed));
+    expect(mailed).not.toBe(waSender);
+  });
+
+  it("keeps a contact's number and address while that channel has history", async () => {
+    const waContact =
+      (await contactOf(await whatsappFrom("966500000371"))) ?? "";
+    for (const phone of ["+966500000372", null]) {
+      const refused = await json<{ code: string }>(
+        call(staff, "PATCH", `${base()}/${waContact}`, { phone }),
+        409,
+      );
+      expect(refused.code).toBe("contact.phone_in_use");
+    }
+    // Other edits still go through.
+    await json(
+      call(staff, "PATCH", `${base()}/${waContact}`, { name: "Renamed" }),
+      200,
+    );
+
+    // A WhatsApp opt-out also binds the number.
+    const [optedOut] = await db
+      .insert(contact)
+      .values({ workspaceId: ws, phone: "+966500000373" })
+      .returning({ id: contact.id });
+    await db.insert(whatsappOptOut).values({
+      workspaceId: ws,
+      connectionId: conn.id,
+      contactId: optedOut?.id ?? "",
+      optedOut: true,
+      eventAt: new Date(),
+      keyword: "stop",
+    });
+    const optOutRefused = await json<{ code: string }>(
+      call(owner, "PATCH", `${base()}/${optedOut?.id}`, {
+        phone: "+966500000374",
+      }),
+      409,
+    );
+    expect(optOutRefused.code).toBe("contact.phone_in_use");
+
+    const emailContact =
+      (await contactOf(await emailFrom(`kept-${RUN_ID}@a.example`))) ?? "";
+    for (const email of [`moved-${RUN_ID}@a.example`, null]) {
+      const refused = await json<{ code: string }>(
+        call(staff, "PATCH", `${base()}/${emailContact}`, { email }),
+        409,
+      );
+      expect(refused.code).toBe("contact.email_in_use");
+    }
+
+    const [after] = await db
+      .select({ phone: contact.phone, name: contact.name })
+      .from(contact)
+      .where(eq(contact.id, waContact));
+    expect(after).toEqual({ phone: "+966500000371", name: "Renamed" });
+    const [kept] = await db
+      .select({ email: contact.email, emailTrusted: contact.emailTrusted })
+      .from(contact)
+      .where(eq(contact.id, emailContact));
+    expect(kept).toEqual({
+      email: `kept-${RUN_ID}@a.example`,
+      emailTrusted: true,
+    });
+
+    // Without history the identity is editable; another contact's is a 409.
+    const [fresh] = await db
+      .insert(contact)
+      .values({ workspaceId: ws, name: "Fresh" })
+      .returning({ id: contact.id });
+    const taken = await json<{ code: string }>(
+      call(staff, "PATCH", `${base()}/${fresh?.id}`, {
+        phone: "+966500000301",
+      }),
+      409,
+    );
+    expect(taken.code).toBe("contact.phone_taken");
+    for (const phone of ["+966500000375", "+966500000376", null]) {
+      await json(
+        call(staff, "PATCH", `${base()}/${fresh?.id}`, { phone }),
+        200,
+      );
+    }
+    await json(
+      call(staff, "PATCH", `${base()}/${fresh?.id}`, {
+        email: `fresh-${RUN_ID}@a.example`,
+      }),
+      200,
+    );
+    await json(
+      call(staff, "PATCH", `${base()}/${fresh?.id}`, {
+        email: `fresh2-${RUN_ID}@a.example`,
+      }),
+      200,
+    );
+  });
+
+  it("trusts the contact that owns an address's email threads when migrating", async () => {
+    // Runs the migration's hand-written steps against session-temporary
+    // contact and conversation tables, which shadow the real ones inside
+    // this transaction.
+    const dir = new URL("../../../db/migrations/", import.meta.url);
+    const file = readdirSync(dir).find((f) => f.endsWith("_contacts.sql"));
+    const steps = readFileSync(new URL(file!, dir), "utf8")
+      .split("--> statement-breakpoint")
+      .map((part) => part.trim())
+      .filter(
+        (part) =>
+          part.includes('SET "email" = nullif') ||
+          part.includes('SET "email_trusted" = true') ||
+          part.includes('INDEX "contact_workspace_trusted_email_idx"'),
+      );
+    expect(steps).toHaveLength(3);
+    const rollback = new Error("rollback");
+    let trusted: string[] = [];
+    await db
+      .transaction(async (tx) => {
+        await tx.execute(sql`create temp table contact (
+          id text primary key, workspace_id text not null, email text,
+          email_trusted boolean not null default false, channel text,
+          created_at timestamp not null) on commit drop`);
+        await tx.execute(sql`create temp table conversation (
+          id text primary key, contact_id text, channel text not null,
+          last_message_at timestamp not null) on commit drop`);
+        await tx.execute(sql`insert into contact values
+          ('widget-owner', 'w1', ' Omar@A.example', false, 'widget', '2030-01-01 00:00'),
+          ('widget-other', 'w1', 'omar@a.example', false, 'widget', '2030-01-01 00:01'),
+          ('mail-old', 'w1', 'sara@a.example', false, 'email', '2030-01-01 00:00'),
+          ('mail-new', 'w1', 'sara@a.example', false, 'email', '2030-01-01 00:05'),
+          ('quiet-old', 'w1', 'lina@a.example', false, 'email', '2030-01-01 00:02'),
+          ('quiet-new', 'w1', 'lina@a.example', false, 'email', '2030-01-01 00:03'),
+          ('wa-typed', 'w1', 'ceo@a.example', false, 'whatsapp', '2030-01-01 00:00'),
+          ('w2-widget', 'w2', 'omar@a.example', false, 'widget', '2030-01-01 00:00'),
+          ('w2-blank', 'w2', '  ', false, 'email', '2030-01-01 00:00')`);
+        await tx.execute(sql`insert into conversation values
+          ('c1', 'widget-owner', 'email', '2030-01-02 00:00'),
+          ('c2', 'widget-other', 'widget', '2030-01-09 00:00'),
+          ('c3', 'mail-old', 'email', '2030-01-01 00:00'),
+          ('c4', 'mail-new', 'email', '2030-01-03 00:00'),
+          ('c5', 'wa-typed', 'whatsapp', '2030-01-01 00:00'),
+          ('c6', 'w2-widget', 'widget', '2030-01-01 00:00')`);
+        for (const step of steps) await tx.execute(sql.raw(step));
+        const rows = await tx.execute<{ id: string }>(
+          sql`select id from contact where email_trusted order by id`,
+        );
+        trusted = [...rows].map((row) => row.id);
+        throw rollback;
+      })
+      .catch((error: unknown) => {
+        if (error !== rollback) throw error;
+      });
+    // Omar's widget contact owns his email thread, so his replies still
+    // thread there; Sara's latest thread wins; without threads the oldest
+    // email-channel contact does. A typed address alone never counts.
+    expect(trusted).toEqual(["mail-new", "quiet-old", "widget-owner"]);
   });
 
   it("refuses another workspace's contacts, notes, fields and segments", async () => {
@@ -676,8 +906,14 @@ describe("contacts (issue #480)", () => {
       404,
     );
     // The same phone in another workspace is another contact.
+    const [blank] = await db
+      .insert(contact)
+      .values({ workspaceId: ws, name: "No phone yet" })
+      .returning({ id: contact.id });
     await json(
-      call(owner, "PATCH", `${base()}/${own}`, { phone: "+966500000391" }),
+      call(owner, "PATCH", `${base()}/${blank?.id}`, {
+        phone: "+966500000391",
+      }),
       200,
     );
 

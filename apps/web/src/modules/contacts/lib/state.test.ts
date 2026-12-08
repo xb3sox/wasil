@@ -67,6 +67,8 @@ describe("labels and errors", () => {
     expect(importErrorKey("something.else")).toBe("generic");
     expect(importErrorKey(undefined)).toBe("generic");
     expect(contactErrorKey("contact.phone_taken")).toBe("phoneTaken");
+    expect(contactErrorKey("contact.phone_in_use")).toBe("phoneInUse");
+    expect(contactErrorKey("contact.email_in_use")).toBe("emailInUse");
     expect(contactErrorKey("error.forbidden")).toBeUndefined();
     expect(contactErrorKey("constructor")).toBeUndefined();
     expect(importErrorKey("toString")).toBe("generic");
