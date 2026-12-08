@@ -20,6 +20,7 @@ const REQUIRED = [
   "https://shop.example",
 ];
 
+const frame = (/** @type {object} */ f) => `data: ${JSON.stringify(f)}\n\n`;
 const sseBody = (...frames) =>
   new Response(frames.map((f) => `data: ${f}\n\n`).join("")).body;
 
@@ -258,6 +259,38 @@ await test("a quota-exceeded or refused turn is told apart from a real answer", 
   assert.equal(report.routes.chat.refusals, 1);
 });
 
+await test("refused and broken turns stay out of the chat latency and first-text samples", async () => {
+  let chats = 0;
+  const fetchImpl = async (url) => {
+    if (!new URL(url).pathname.endsWith("/chat/stream")) {
+      return new Response("{}", { status: 200 });
+    }
+    chats += 1;
+    const kind = ["refusal", "broken", "answer"][chats - 1];
+    const body =
+      kind === "broken"
+        ? frame({ type: "text-delta", delta: "half" }) +
+          frame({ type: "error", errorText: "boom" })
+        : `${frame({ type: "text-delta", delta: kind })}data: [DONE]\n\n`;
+    return new Response(body, {
+      headers: {
+        "content-type": "text/event-stream",
+        "x-conversation-id": `c${chats}`,
+        "x-visitor-token": "t",
+        ...(kind === "refusal" ? { "x-refusal": "true" } : {}),
+      },
+    });
+  };
+  const options = parseOptions([...REQUIRED, "--rps", "30", "--duration", "1"]);
+  const report = await runLoad(options, { fetchImpl, tickMs: 5 });
+  assert.equal(report.routes.chat.sent, 3);
+  assert.equal(report.routes.chat.ok, 2, "a refusal is still a 2xx turn");
+  assert.equal(report.routes.chat.refusals, 1);
+  assert.equal(report.routes.chat.streamErrors, 1);
+  assert.equal(report.samples.chat.ok.length, 1, "only the answered turn");
+  assert.equal(report.samples.chat.ttft.length, 1, "only the answered turn");
+});
+
 await test("a short offline run or a saturated generator is not gate evidence", () => {
   assert.match(
     evaluateGate(passingReport({ durationS: 30 })).failures.join("\n"),
@@ -350,22 +383,36 @@ await test("a run sends the mix, threads the visitor session and summarises it",
   assert.equal(report.gate.pass, false, "a 1 s run is never gate evidence");
 });
 
+const T0 = "2026-12-08T10:00:00.000Z";
+let runnerCount = 0;
+/** One runner's half of a 50 RPS run; `ok` is its config 2xx count. */
+const runner = (ok = 9000, overrides = {}) => ({
+  ...passingReport(),
+  runId: `run-${++runnerCount}`,
+  startedAt: T0,
+  baseUrl: "https://staging.example.com",
+  agentId: "agent_1",
+  origin: "https://shop.example",
+  rps: 25,
+  routes: {
+    chat: { ...route(2.5), sent: 1500, ok: 1500 },
+    config: { ...route(15), sent: 9000, ok },
+    messages: { ...route(5), sent: 3000, ok: 3000 },
+    health: { ...route(2.5), sent: 1500, ok: 1500 },
+  },
+  samples: {
+    chat: { ok: [100, 200], ttft: [50] },
+    config: { ok: [10, 20, 30], ttft: [] },
+    messages: { ok: [5], ttft: [] },
+    health: { ok: [1], ttft: [] },
+  },
+  ...overrides,
+});
+/** Seconds after T0, as an ISO timestamp. */
+const at = (/** @type {number} */ s) =>
+  new Date(Date.parse(T0) + s * 1000).toISOString();
+
 await test("reports from several runners merge into one gate result", () => {
-  const runner = (ok) => ({
-    ...passingReport(),
-    routes: {
-      chat: { ...route(2.5), sent: 1500, ok: 1500 },
-      config: { ...route(15), sent: 9000, ok },
-      messages: { ...route(5), sent: 3000, ok: 3000 },
-      health: { ...route(2.5), sent: 1500, ok: 1500 },
-    },
-    samples: {
-      chat: { ok: [100, 200], ttft: [50] },
-      config: { ok: [10, 20, 30], ttft: [] },
-      messages: { ok: [5], ttft: [] },
-      health: { ok: [1], ttft: [] },
-    },
-  });
   const merged = mergeReports([runner(9000), runner(8000)]);
   assert.equal(merged.routes.config.targetRps, 30);
   assert.equal(merged.routes.config.sent, 18000);
@@ -373,4 +420,60 @@ await test("reports from several runners merge into one gate result", () => {
   assert.equal(merged.routes.config.latencyMs.p50, 20);
   assert.equal(merged.routes.chat.ttftMs.p95, 50);
   assert.match(merged.gate.failures.join("\n"), /config/);
+});
+
+await test("concurrent runners against one target merge to a pass, with an audit trail", () => {
+  const a = runner();
+  const b = runner(9000, { startedAt: at(20) });
+  const merged = mergeReports([a, b]);
+  assert.deepEqual(merged.gate.failures, []);
+  assert.equal(merged.gate.pass, true);
+  assert.equal(merged.agentId, "agent_1");
+  assert.equal(merged.origin, "https://shop.example");
+  assert.deepEqual(
+    merged.runs.map((r) => [r.runId, r.startedAt, r.durationS, r.rps]),
+    [
+      [a.runId, T0, 600, 25],
+      [b.runId, at(20), 600, 25],
+    ],
+  );
+  assert.deepEqual(merged.samples.config.ok, [10, 20, 30, 10, 20, 30]);
+  assert.deepEqual(merged.samples.chat.ttft, [50, 50]);
+});
+
+await test("runs one after another are not a concurrent load", () => {
+  const sequential = Array.from({ length: 10 }, (_, i) =>
+    runner(9000, { rps: 5, startedAt: at(i * 600) }),
+  );
+  const merged = mergeReports(sequential);
+  assert.equal(merged.gate.pass, false);
+  assert.match(merged.gate.failures.join("\n"), /not run at the same time/);
+  // Started 2 minutes apart, 600 s runs overlap for 480 s: under 90 %.
+  const staggered = mergeReports([
+    runner(),
+    runner(9000, { startedAt: at(120) }),
+  ]);
+  assert.match(staggered.gate.failures.join("\n"), /not run at the same time/);
+});
+
+await test("the same report twice, or a report without a run id, is refused", () => {
+  const one = runner();
+  const copied = mergeReports([one, structuredClone(one)]);
+  assert.equal(copied.gate.pass, false);
+  assert.match(copied.gate.failures.join("\n"), /more than once/);
+  const { runId: _runId, ...anonymous } = runner();
+  const unknown = mergeReports([runner(), anonymous]);
+  assert.match(unknown.gate.failures.join("\n"), /no runId/);
+});
+
+await test("reports against different targets do not merge into a pass", () => {
+  for (const [key, value] of [
+    ["baseUrl", "http://localhost:3000"],
+    ["agentId", "agent_2"],
+    ["origin", "https://other.example"],
+  ]) {
+    const merged = mergeReports([runner(), runner(9000, { [key]: value })]);
+    assert.equal(merged.gate.pass, false, key);
+    assert.match(merged.gate.failures.join("\n"), new RegExp(key));
+  }
 });

@@ -11,6 +11,7 @@
 //   node tooling/scripts/src/load-test.mjs merge <report.json>...
 //
 // Exit code: 0 when the G11 gate passes, 1 when it fails, 2 on bad usage.
+import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -31,6 +32,8 @@ export const GATE = {
   /** Above this share of refused turns the answer path was not measured. */
   maxRefusalShare: 0.5,
   minDurationS: { offline: 600, real: 60 },
+  /** Merged runners must all be running for this share of the merged duration. */
+  minRunnerOverlapShare: 0.9,
 };
 
 /**
@@ -269,6 +272,8 @@ function summarizeRoute(stats, targetRps, durationS) {
     refusals: stats.refusals,
     degraded: stats.degraded,
     statuses: stats.statuses,
+    // Chat: answered turns only. A refusal or a broken stream never shows how
+    // fast the model answers, so neither is a sample.
     latencyMs: spread(stats.samples.ok),
     ttftMs: spread(stats.samples.ttft),
   };
@@ -368,7 +373,9 @@ export async function runLoad(options, deps = {}) {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const tickMs = deps.tickMs ?? 10;
   const rates = routeRates(options.rps);
-  const runId = Date.now().toString(36);
+  // Random, so two runners never share visitor ids and `merge` can spot a
+  // report listed twice.
+  const runId = randomUUID();
   const widget = `${options.baseUrl}/api/widget/${encodeURIComponent(options.agentId)}`;
   const stats = Object.fromEntries(ROUTES.map((name) => [name, emptyRoute()]));
   const dispatched = Object.fromEntries(ROUTES.map((name) => [name, 0]));
@@ -385,7 +392,7 @@ export async function runLoad(options, deps = {}) {
    * @param {string} name
    * @param {string} url
    * @param {RequestInit} init
-   * @param {(res: Response, start: number) => Promise<string>} [readOk] reads a 2xx: "ok", "error", or the reason it was degraded
+   * @param {(res: Response, start: number) => Promise<string>} [readOk] reads a 2xx: "ok", "refusal", "error", or the reason it was degraded
    */
   const send = (name, url, init, readOk) => {
     if (inFlight.size >= options.maxInFlight) {
@@ -409,6 +416,11 @@ export async function runLoad(options, deps = {}) {
           if (outcome === "ok") {
             route.ok += 1;
             route.samples.ok.push(performance.now() - start);
+          } else if (outcome === "refusal") {
+            // A 2xx that counts toward the rate, but it was answered before
+            // the model was called: its latency would flatter the p95.
+            route.ok += 1;
+            route.refusals += 1;
           } else if (outcome === "error") {
             route.failed += 1;
             route.streamErrors += 1;
@@ -498,7 +510,8 @@ export async function runLoad(options, deps = {}) {
           await res.arrayBuffer();
           return degraded[1];
         }
-        if (res.headers.get("x-refusal") === "true") stats.chat.refusals += 1;
+        const answered =
+          res.headers.get("x-refusal") === "true" ? "refusal" : "ok";
         if (
           !(res.headers.get("content-type") ?? "").includes(
             "text/event-stream",
@@ -506,13 +519,16 @@ export async function runLoad(options, deps = {}) {
           !res.body
         ) {
           await res.arrayBuffer();
-          return "ok";
+          return answered;
         }
         const probe = await readChatStream(res.body, start, () =>
           performance.now(),
         );
-        if (probe.ttftMs !== null) stats.chat.samples.ttft.push(probe.ttftMs);
-        return probe.streamError === null ? "ok" : "error";
+        if (probe.streamError !== null) return "error";
+        if (answered === "ok" && probe.ttftMs !== null) {
+          stats.chat.samples.ttft.push(probe.ttftMs);
+        }
+        return answered;
       },
     ).then(() => {
       current.busy = false;
@@ -585,6 +601,7 @@ export async function runLoad(options, deps = {}) {
   const report = {
     tool: "wasil-load-test",
     version: 1,
+    runId,
     startedAt: startedAt.toISOString(),
     baseUrl: options.baseUrl,
     agentId: options.agentId,
@@ -624,13 +641,72 @@ function addCounts(maps) {
 }
 
 /**
+ * Why `reports` are not one concurrent load on one target: they hit different
+ * targets, list one run twice, or were not all running for most of the
+ * merged duration (runs one after another add up to a rate nobody sent).
+ * @param {any[]} reports
+ * @param {number} durationS the merged duration
+ */
+function concurrencyFailures(reports, durationS) {
+  const failures = [];
+  for (const key of ["baseUrl", "agentId", "origin"]) {
+    const values = [...new Set(reports.map((r) => String(r[key])))];
+    if (values.length > 1) {
+      failures.push(
+        `reports hit different targets (${key}: ${values.join(", ")}): merge runs against one target only`,
+      );
+    }
+  }
+  const runIds = reports.map((r) => r.runId);
+  if (runIds.some((id) => typeof id !== "string" || id === "")) {
+    failures.push(
+      "a report has no runId: merge only reports a runner wrote, not merged or edited ones",
+    );
+  } else if (new Set(runIds).size < runIds.length) {
+    failures.push(
+      "the same run is listed more than once: merge one report per runner",
+    );
+  }
+  const windows = reports.map((r) => {
+    const start = Date.parse(String(r.startedAt));
+    return { start, end: start + Number(r.durationS) * 1000 };
+  });
+  if (windows.some((w) => !Number.isFinite(w.end))) {
+    failures.push(
+      "a report has no valid startedAt or durationS: cannot show the runs overlapped",
+    );
+    return failures;
+  }
+  const overlapMs =
+    Math.min(...windows.map((w) => w.end)) -
+    Math.max(...windows.map((w) => w.start));
+  const overlapS = Math.max(0, Math.round(overlapMs / 1000));
+  if (overlapMs < durationS * 1000 * GATE.minRunnerOverlapShare) {
+    failures.push(
+      `runners did not run at the same time: all of them were running for ${overlapS} s of ${durationS} s (need ${GATE.minRunnerOverlapShare * 100} %); start them together with the same --duration`,
+    );
+  }
+  return failures;
+}
+
+/**
  * Combines reports from runners that ran at the same time (one per source
- * IP): counts and targets add up, percentiles are recomputed from samples.
+ * IP) against one target: counts and targets add up, percentiles are
+ * recomputed from samples. Reports that were not one concurrent load fail.
  * @param {any[]} reports
  */
 export function mergeReports(reports) {
   if (reports.length === 0) throw new Error("merge needs report files");
   const durationS = Math.max(...reports.map((r) => r.durationS));
+  const samples = Object.fromEntries(
+    ROUTES.map((name) => [
+      name,
+      {
+        ok: reports.flatMap((r) => r.samples?.[name]?.ok ?? []),
+        ttft: reports.flatMap((r) => r.samples?.[name]?.ttft ?? []),
+      },
+    ]),
+  );
   const routes = Object.fromEntries(
     ROUTES.map((name) => {
       const parts = reports.map((r) => r.routes[name]);
@@ -653,10 +729,8 @@ export function mergeReports(reports) {
           refusals: sum("refusals"),
           degraded: addCounts(parts.map((part) => part?.degraded)),
           statuses,
-          latencyMs: spread(
-            reports.flatMap((r) => r.samples?.[name]?.ok ?? []),
-          ),
-          ttftMs: spread(reports.flatMap((r) => r.samples?.[name]?.ttft ?? [])),
+          latencyMs: spread(samples[name].ok),
+          ttftMs: spread(samples[name].ttft),
         },
       ];
     }),
@@ -670,19 +744,32 @@ export function mergeReports(reports) {
       .map((r) => String(r.startedAt))
       .sort((a, b) => a.localeCompare(b))[0],
     baseUrl: reports[0].baseUrl,
+    agentId: reports[0].agentId,
+    origin: reports[0].origin,
     model: models.size === 1 ? reports[0].model : "mixed",
     rps: reports.reduce((n, r) => n + (r.rps ?? 0), 0),
     durationS,
     dropped: reports.reduce((n, r) => n + (r.dropped ?? 0), 0),
     skipped: reports.reduce((n, r) => n + (r.skipped ?? 0), 0),
+    // Each runner's window, so the merged verdict can be audited.
+    runs: reports.map((r) => ({
+      runId: r.runId ?? null,
+      startedAt: r.startedAt ?? null,
+      durationS: r.durationS ?? null,
+      rps: r.rps ?? null,
+      baseUrl: r.baseUrl ?? null,
+    })),
     routes,
   };
   const gate = evaluateGate(merged);
-  if (models.size > 1) {
-    gate.failures.unshift("reports mix offline and real model runs");
+  const blockers = concurrencyFailures(reports, durationS);
+  if (models.size > 1)
+    blockers.unshift("reports mix offline and real model runs");
+  if (blockers.length > 0) {
+    gate.failures.unshift(...blockers);
     gate.pass = false;
   }
-  return { ...merged, gate };
+  return { ...merged, gate, samples };
 }
 
 /** @param {any} report */
