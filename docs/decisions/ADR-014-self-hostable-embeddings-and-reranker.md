@@ -10,14 +10,14 @@ ADR-011 sets `text-embedding-3-small` (1,536 dimensions, OpenAI API) as the embe
 
 ## Options (licences read from each model card, 2026-12-08)
 
-| Model | Licence | Dimensions | Notes |
-| --- | --- | --- | --- |
-| `text-embedding-3-small` (current) | OpenAI API terms | 1,536 | Hosted only; data leaves our infrastructure. |
-| **BAAI/bge-m3** | MIT | 1,024 | Multilingual including Arabic; dense and sparse output. |
-| **BAAI/bge-reranker-v2-m3** | Apache-2.0 | n/a | Multilingual reranker. |
-| Qwen/Qwen3-Embedding (0.6B, 4B, 8B) | Apache-2.0 | up to 4,096 | Above 2,000 dimensions needs `halfvec` for a pgvector index. |
-| intfloat/multilingual-e5-large-instruct | MIT | 1,024 | Alternative to bge-m3. |
-| jinaai/jina-embeddings-v3 | CC-BY-NC-4.0 | n/a | Rejected: non-commercial. |
+| Model                                   | Licence          | Dimensions  | Notes                                                        |
+| --------------------------------------- | ---------------- | ----------- | ------------------------------------------------------------ |
+| `text-embedding-3-small` (current)      | OpenAI API terms | 1,536       | Hosted only; data leaves our infrastructure.                 |
+| **BAAI/bge-m3**                         | MIT              | 1,024       | Multilingual including Arabic; dense and sparse output.      |
+| **BAAI/bge-reranker-v2-m3**             | Apache-2.0       | n/a         | Multilingual reranker.                                       |
+| Qwen/Qwen3-Embedding (0.6B, 4B, 8B)     | Apache-2.0       | up to 4,096 | Above 2,000 dimensions needs `halfvec` for a pgvector index. |
+| intfloat/multilingual-e5-large-instruct | MIT              | 1,024       | Alternative to bge-m3.                                       |
+| jinaai/jina-embeddings-v3               | CC-BY-NC-4.0     | n/a         | Rejected: non-commercial.                                    |
 
 ## Decision (proposed)
 

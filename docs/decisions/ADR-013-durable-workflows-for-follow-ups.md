@@ -15,13 +15,13 @@ Automation rules (#479) do not need a new engine: they are short jobs the existi
 
 ## Options (licences read from each project's licence file, 2026-12-08)
 
-| Option | Licence | Runs as | Notes |
-| --- | --- | --- | --- |
-| Keep the `SKIP LOCKED` worker, add a `run_at` column and step state | in repo | existing worker | Least new code to learn; we own every edge case (restarts mid-wait, replays). |
-| **DBOS Transact TS** | MIT | library in `apps/worker` on our Postgres | No extra service; durable steps, queues with concurrency limits, scheduling. |
-| **Workflow DevKit** (`workflow`, `@workflow/world-postgres`) | Apache-2.0 | library + compiler plugin | Postgres "world" is a reference implementation on graphile-worker. Integrations for Next.js, Nitro, Vite, Nest; none for Hono. |
-| Trigger.dev | Apache-2.0 | separate service | Adds a service to run and ship on-prem. |
-| Inngest | Server: SSPL 1.0 (Apache 2.0 future licence) | separate service | SSPL server is unfit for on-prem distribution. |
+| Option                                                              | Licence                                      | Runs as                                  | Notes                                                                                                                          |
+| ------------------------------------------------------------------- | -------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Keep the `SKIP LOCKED` worker, add a `run_at` column and step state | in repo                                      | existing worker                          | Least new code to learn; we own every edge case (restarts mid-wait, replays).                                                  |
+| **DBOS Transact TS**                                                | MIT                                          | library in `apps/worker` on our Postgres | No extra service; durable steps, queues with concurrency limits, scheduling.                                                   |
+| **Workflow DevKit** (`workflow`, `@workflow/world-postgres`)        | Apache-2.0                                   | library + compiler plugin                | Postgres "world" is a reference implementation on graphile-worker. Integrations for Next.js, Nitro, Vite, Nest; none for Hono. |
+| Trigger.dev                                                         | Apache-2.0                                   | separate service                         | Adds a service to run and ship on-prem.                                                                                        |
+| Inngest                                                             | Server: SSPL 1.0 (Apache 2.0 future licence) | separate service                         | SSPL server is unfit for on-prem distribution.                                                                                 |
 
 ## Decision (proposed)
 
