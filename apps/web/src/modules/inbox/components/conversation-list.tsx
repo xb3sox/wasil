@@ -240,6 +240,7 @@ export function ConversationList({
         {query.isError ? (
           <Notice
             title={t("inbox.listError")}
+            description={t("loadError.fix")}
             action={
               <Button variant="outline" onClick={() => void query.refetch()}>
                 {t("inbox.retry")}

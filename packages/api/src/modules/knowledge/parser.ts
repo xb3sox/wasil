@@ -34,6 +34,8 @@ const PARSE_TIMEOUT_MS = 60_000;
 const PARSER_WORKER_MAX_HEAP_MB = 256;
 const JSON_RECORDS_PER_CHUNK = 10;
 const MAX_STRUCTURED_CHUNK_CHARS = 4000;
+/** Row × column slots a table may be padded to (as in xlsx-parse-worker.mjs). */
+const MAX_TABLE_SLOTS = 2_000_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -135,6 +137,63 @@ function escapeMarkdownTableCell(value: string): string {
   return value.replaceAll("|", "\\|").replace(/\r?\n/g, " ");
 }
 
+/**
+ * `[...parts].join("").slice(0, maxChars)`, without building the full string.
+ * A row's header and cells can be far longer than its chunk (a crafted
+ * workbook repeats one large shared string in every row), and a slice of the
+ * full string would keep all of it alive behind each chunk. Parts are read
+ * lazily, so the ones past the cap are never built.
+ */
+function joinWithin(parts: Iterable<string>, maxChars: number): string {
+  const kept: string[] = [];
+  let room = maxChars;
+  for (const part of parts) {
+    if (room <= 0) break;
+    const piece = part.length > room ? part.slice(0, room) : part;
+    kept.push(piece);
+    room -= piece.length;
+  }
+  return kept.join("");
+}
+
+/**
+ * A row's chunk text: `<prefix><n>: <header>: <cell> | …`.
+ * @yields The text in order, one header, cell or separator at a time.
+ */
+function* rowContentParts(
+  prefix: string,
+  rowNum: number,
+  headers: readonly string[],
+  row: readonly string[],
+): Generator<string> {
+  yield prefix;
+  yield `${rowNum}: `;
+  for (const [colIdx, header] of headers.entries()) {
+    if (colIdx > 0) yield " | ";
+    yield header;
+    yield ": ";
+    yield row[colIdx] ?? "";
+  }
+}
+
+/**
+ * A row as a markdown table under `top` (the header and separator lines).
+ * @yields The markdown in order, one escaped cell or separator at a time.
+ */
+function* rowMarkdownParts(
+  top: string,
+  width: number,
+  row: readonly string[],
+): Generator<string> {
+  yield top;
+  yield "\n| ";
+  for (let colIdx = 0; colIdx < width; colIdx++) {
+    if (colIdx > 0) yield " | ";
+    yield escapeMarkdownTableCell(row[colIdx] ?? "");
+  }
+  yield " |";
+}
+
 interface TableChunk {
   content: string;
   pageNumber: number;
@@ -147,6 +206,8 @@ interface TableChunk {
  * One chunk per data row (the first row is the header), so a question about
  * one product or price matches that row alone. Each chunk repeats the headers
  * so the row reads on its own. `sheet` names the XLSX sheet the rows are from.
+ * A chunk's content and markdown are each cut to MAX_STRUCTURED_CHUNK_CHARS,
+ * so what every chunk keeps is bounded however long its header and cells are.
  */
 function parseTableChunks(
   rows: string[][],
@@ -161,27 +222,21 @@ function parseTableChunks(
   const firstIndex = options.firstIndex ?? 0;
   const label = options.sheet ? `${filename} › ${options.sheet}` : filename;
   const sheetMeta = options.sheet ? { sheet: options.sheet } : {};
-  const baseHeaders = rows[0] ?? [];
-  const maxCols = rows.reduce(
-    (max, r) => Math.max(max, r.length),
-    baseHeaders.length,
-  );
-  const headers = Array.from(
-    { length: maxCols },
-    (_, idx) => baseHeaders[idx] || `Column_${idx + 1}`,
-  );
+  const headers = tableHeaders(rows);
   const dataRows = rows.slice(1);
-  const mdHeader = `| ${headers.map(escapeMarkdownTableCell).join(" | ")} |`;
-  const mdSeparator = `| ${headers.map(() => "---").join(" | ")} |`;
+  const mdTop = tableMarkdownTop(headers);
 
   if (dataRows.length === 0) {
-    const content = `Headers: ${headers.join(" | ")}`;
+    const content = joinWithin(
+      headerListParts(headers),
+      MAX_STRUCTURED_CHUNK_CHARS,
+    );
     return [
       {
         content,
         pageNumber,
         heading: `${label} (headers)`,
-        tableMarkdown: `${mdHeader}\n${mdSeparator}`,
+        tableMarkdown: mdTop,
         metadata: {
           chunkIndex: firstIndex,
           tokenCount: Math.max(1, Math.ceil(content.length / 4)),
@@ -195,20 +250,21 @@ function parseTableChunks(
     ];
   }
 
+  const prefix = options.sheet ? `${options.sheet} row ` : "Row ";
   return dataRows.map((row, idx) => {
     const rowNum = idx + 1;
-    const cells = headers.map((h, colIdx) => `${h}: ${row[colIdx] ?? ""}`);
-    const prefix = options.sheet ? `${options.sheet} row` : "Row";
-    const content = `${prefix} ${rowNum}: ${cells.join(" | ")}`.slice(
-      0,
+    const content = joinWithin(
+      rowContentParts(prefix, rowNum, headers, row),
       MAX_STRUCTURED_CHUNK_CHARS,
     );
-    const mdRow = `| ${headers.map((_, colIdx) => escapeMarkdownTableCell(row[colIdx] ?? "")).join(" | ")} |`;
     return {
       content,
       pageNumber,
       heading: `${label} (row ${rowNum})`,
-      tableMarkdown: [mdHeader, mdSeparator, mdRow].join("\n"),
+      tableMarkdown: joinWithin(
+        rowMarkdownParts(mdTop, headers.length, row),
+        MAX_STRUCTURED_CHUNK_CHARS,
+      ),
       metadata: {
         chunkIndex: firstIndex + idx,
         tokenCount: Math.max(1, Math.ceil(content.length / 4)),
@@ -230,6 +286,123 @@ function assertTableRowLimit(tables: readonly (readonly string[][])[]) {
   );
   if (dataRows > KNOWLEDGE_MAX_TABLE_ROWS) {
     throw new ParserTableRowLimitError(KNOWLEDGE_MAX_TABLE_ROWS);
+  }
+}
+
+function tableWidth(rows: readonly (readonly string[])[]): number {
+  return rows.reduce((max, row) => Math.max(max, row.length), 0);
+}
+
+/** The header row padded to the widest row; a blank header is `Column_<n>`. */
+function tableHeaders(rows: readonly (readonly string[])[]): string[] {
+  const baseHeaders = rows[0] ?? [];
+  return Array.from(
+    { length: tableWidth(rows) },
+    (_, idx) => baseHeaders[idx] || `Column_${idx + 1}`,
+  );
+}
+
+/**
+ * A headers-only table's chunk text: `Headers: <header> | …`.
+ * @yields The text in order, one header or separator at a time.
+ */
+function* headerListParts(headers: readonly string[]): Generator<string> {
+  yield "Headers: ";
+  for (const [colIdx, header] of headers.entries()) {
+    if (colIdx > 0) yield " | ";
+    yield header;
+  }
+}
+
+/**
+ * A table's markdown header and separator lines.
+ * @yields The markdown in order, one escaped header or separator at a time.
+ */
+function* markdownTopParts(headers: readonly string[]): Generator<string> {
+  yield "| ";
+  for (const [colIdx, header] of headers.entries()) {
+    if (colIdx > 0) yield " | ";
+    yield escapeMarkdownTableCell(header);
+  }
+  yield " |\n| ";
+  for (let colIdx = 0; colIdx < headers.length; colIdx++) {
+    if (colIdx > 0) yield " | ";
+    yield "---";
+  }
+  yield " |";
+}
+
+/**
+ * The header and separator lines every chunk's markdown starts with, cut to
+ * MAX_STRUCTURED_CHUNK_CHARS: no chunk keeps more of them than that.
+ */
+function tableMarkdownTop(headers: readonly string[]): string {
+  return joinWithin(markdownTopParts(headers), MAX_STRUCTURED_CHUNK_CHARS);
+}
+
+/** The length `joinWithin(parts, maxChars)` returns, without building it. */
+function lengthWithin(parts: Iterable<string>, maxChars: number): number {
+  let length = 0;
+  for (const part of parts) {
+    length += part.length;
+    if (length >= maxChars) return maxChars;
+  }
+  return length;
+}
+
+/**
+ * What a cell costs the parent: its UTF-8 size, but at least 2 bytes per
+ * UTF-16 code unit (one non-Latin-1 character, such as any Arabic letter,
+ * makes the whole string UTF-16). The XLSX worker counts its output the same.
+ */
+function tableTextBytes(cells: readonly string[]): number {
+  return cells.reduce(
+    (total, cell) =>
+      total + Math.max(Buffer.byteLength(cell, "utf8"), cell.length * 2),
+    0,
+  );
+}
+
+/**
+ * Refuses a CSV table before its chunks are built when they would expand past
+ * the parser's output budget. Each row's chunk repeats the whole header row,
+ * padded to the widest row, so a 1 MB CSV with a 1 MiB header and 300 rows
+ * would otherwise build 300 copies of it. Same limits and error as the XLSX
+ * worker: row × column slots, then bytes against the 50 MiB budget. Bytes are
+ * every cell and, per data row, the header again (as the worker counts it)
+ * plus the text that row's chunk keeps: its heading, content and markdown as
+ * parseTableChunks builds them (cut to MAX_STRUCTURED_CHUNK_CHARS each), at 2
+ * bytes per character. A headers-only table builds one chunk, cut the same way.
+ */
+function assertTableOutputBudget(
+  rows: readonly (readonly string[])[],
+  filename: string,
+): void {
+  const width = tableWidth(rows);
+  if (rows.length * width > MAX_TABLE_SLOTS) {
+    throw new ParserDecompressionBombError();
+  }
+  const headers = tableHeaders(rows);
+  const headerBytes = tableTextBytes(headers);
+  const mdTop = tableMarkdownTop(headers);
+  let bytes = headerBytes;
+  for (const [idx, row] of rows.slice(1).entries()) {
+    if (bytes > MAX_UNCOMPRESSED_TEXT_BYTES) break;
+    const rowNum = idx + 1;
+    const chunkChars =
+      `${filename} (row ${rowNum})`.length +
+      lengthWithin(
+        rowContentParts("Row ", rowNum, headers, row),
+        MAX_STRUCTURED_CHUNK_CHARS,
+      ) +
+      lengthWithin(
+        rowMarkdownParts(mdTop, width, row),
+        MAX_STRUCTURED_CHUNK_CHARS,
+      );
+    bytes += headerBytes + tableTextBytes(row) + chunkChars * 2;
+  }
+  if (bytes > MAX_UNCOMPRESSED_TEXT_BYTES) {
+    throw new ParserDecompressionBombError();
   }
 }
 
@@ -667,7 +840,7 @@ const xlsxWorkerResultSchema = z.union([
       z.object({ name: z.string(), rows: z.array(z.array(z.string())) }),
     ),
   }),
-  z.object({ failure: z.enum(["invalid", "tooLarge"]) }),
+  z.object({ failure: z.enum(["invalid", "tooLarge", "tooManyRows"]) }),
 ]);
 
 export interface XlsxSheet {
@@ -678,7 +851,8 @@ export interface XlsxSheet {
 /**
  * Reads every sheet of a workbook (in order, non-empty rows only) in a worker
  * thread that is terminated on timeout or abort. The reader's own inflate,
- * cell and slot limits still apply inside the thread.
+ * cell and slot limits still apply inside the thread, and the row cap and
+ * output byte budget are enforced there before the rows are copied out.
  */
 export async function parseXlsxInWorker(
   buffer: Buffer,
@@ -690,6 +864,7 @@ export async function parseXlsxInWorker(
       // A copy: the Buffer may share a pooled ArrayBuffer.
       data: new Uint8Array(buffer),
       maxBytes: options.maxBytes ?? MAX_UNCOMPRESSED_TEXT_BYTES,
+      maxRows: KNOWLEDGE_MAX_TABLE_ROWS,
     },
     { label: "XLSX", timeoutMs: options.timeoutMs, signal: options.signal },
   );
@@ -700,6 +875,9 @@ export async function parseXlsxInWorker(
   if ("failure" in parsed.data) {
     if (parsed.data.failure === "tooLarge") {
       throw new ParserDecompressionBombError();
+    }
+    if (parsed.data.failure === "tooManyRows") {
+      throw new ParserTableRowLimitError(KNOWLEDGE_MAX_TABLE_ROWS);
     }
     throw new ParserUnsupportedFormatError("Invalid XLSX workbook");
   }
@@ -773,6 +951,7 @@ export function createUnpdfDocumentParser(
         const text = decodeUtf8WithLimit(buffer);
         const rows = parseCsvRows(text);
         assertTableRowLimit([rows]);
+        assertTableOutputBudget(rows, parsed.filename);
         const chunks = parseTableChunks(rows, parsed.filename);
         return {
           text,

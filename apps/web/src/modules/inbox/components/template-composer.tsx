@@ -85,7 +85,10 @@ export function TemplateComposer({
         <Skeleton className="h-10 w-full" />
       ) : query.isError ? (
         <div className="flex items-center justify-between gap-2 text-sm">
-          <span>{t("inbox.template.loadError")}</span>
+          <div className="flex flex-col gap-0.5">
+            <span>{t("inbox.template.loadError")}</span>
+            <span className="text-muted-foreground">{t("loadError.fix")}</span>
+          </div>
           <Button
             type="button"
             size="sm"
