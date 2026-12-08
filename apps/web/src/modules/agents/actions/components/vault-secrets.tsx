@@ -20,6 +20,7 @@ import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
 
 import { authClient } from "~/lib/auth/client";
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { useApiErrorText } from "../../hooks/use-api-error-text";
@@ -49,12 +50,22 @@ export function VaultSecrets({
   orgId,
   secrets,
   isLoading,
+  isForbidden,
+  loadError,
+  onRetry,
 }: {
   orgId: string;
   secrets: VaultSecret[];
   isLoading: boolean;
+  /** The member may not list keys (no `agent:tools`, or the API said 403). */
+  isForbidden: boolean;
+  /** Any other failure to list keys. */
+  loadError: Error | null;
+  /** Asks for the keys again after `loadError`. */
+  onRetry: () => void;
 }) {
   const { t } = useTranslation("dashboard");
+  const errorText = useApiErrorText();
   const { activeMember } = useActiveOrganization();
   const canManage =
     !!activeMember &&
@@ -79,6 +90,18 @@ export function VaultSecrets({
 
       {isLoading ? (
         <Skeleton className="h-10 w-full" />
+      ) : isForbidden ? (
+        <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
+          <Icons.Lock aria-hidden className="size-3.5 shrink-0" />
+          {t("agents.actions.secrets.forbidden")}
+        </p>
+      ) : loadError ? (
+        <LoadErrorRow
+          title={t("agents.actions.secrets.loadError")}
+          fix={errorText(loadError)}
+          retryLabel={t("agents.retry")}
+          onRetry={onRetry}
+        />
       ) : secrets.length > 0 ? (
         <ul className="flex flex-col gap-2">
           {secrets.map((secret) => (
@@ -96,7 +119,7 @@ export function VaultSecrets({
         </p>
       )}
 
-      {canManage ? (
+      {isForbidden ? null : canManage ? (
         <NewSecretForm orgId={orgId} />
       ) : (
         activeMember && (

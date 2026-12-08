@@ -133,7 +133,12 @@ export function NotificationBell({
             </div>
           ) : query.isError && items.length === 0 ? (
             <div className="flex items-center justify-between gap-2 p-4 text-sm">
-              <span>{t("inbox.notifications.loadError")}</span>
+              <div className="flex flex-col gap-0.5">
+                <span>{t("inbox.notifications.loadError")}</span>
+                <span className="text-muted-foreground">
+                  {t("loadError.fix")}
+                </span>
+              </div>
               <Button
                 size="xs"
                 variant="outline"
