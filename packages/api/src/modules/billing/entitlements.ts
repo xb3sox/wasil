@@ -2,10 +2,13 @@ import {
   BillingPlan,
   findTopUpPackById,
   getActivePlan,
-  getPlanEntitlements,
   isSubscriptionActive,
+  resolveEntitlements,
 } from "@workspace/billing";
-import { getCustomersWithPurchasesByReferenceId } from "@workspace/billing/server";
+import {
+  getCustomersWithPurchasesByReferenceId,
+  getWorkspaceTrialEndsAt,
+} from "@workspace/billing/server";
 import {
   aliasedTable,
   and,
@@ -37,6 +40,12 @@ import { workspaceStorageBytes } from "./storage-usage";
 export const QUOTA_EXCEEDED_NOTICE =
   "Monthly message limit reached for your current plan. Please upgrade your workspace plan to continue.";
 
+export const CONVERSATION_QUOTA_NOTICE =
+  "Monthly conversation limit reached for your current plan. Please upgrade your workspace plan to continue.";
+
+export const TRIAL_ENDED_NOTICE =
+  "Your 14-day trial has ended and the Free plan limit is reached. Please upgrade your workspace plan to continue.";
+
 export interface WorkspaceQuotaUsage {
   agentsCount: number;
   /** AI credits used this UTC month (see `countMonthlyAgentCredits`). */
@@ -44,11 +53,17 @@ export interface WorkspaceQuotaUsage {
   storageBytesUsed: number;
 }
 
-export async function resolveWorkspaceEntitlements(workspaceId: string) {
-  const customers = await getCustomersWithPurchasesByReferenceId(workspaceId);
+export async function resolveWorkspaceEntitlements(
+  workspaceId: string,
+  now: Date = new Date(),
+) {
+  const [customers, trialEndsAt] = await Promise.all([
+    getCustomersWithPurchasesByReferenceId(workspaceId),
+    getWorkspaceTrialEndsAt(workspaceId),
+  ]);
   const plan = getActivePlan(customers);
-  const limits = getPlanEntitlements(plan);
-  return { plan, limits, customers };
+  const { limits, trial } = resolveEntitlements({ plan, trialEndsAt, now });
+  return { plan, limits, trial, customers };
 }
 
 /**
@@ -271,21 +286,76 @@ export async function getWorkspaceQuotaUsage(
   };
 }
 
+/**
+ * Conversations the AI answered this UTC month (model replies), and
+ * whether `conversationId` is one of them: the plan's conversation quota.
+ */
+export async function countMonthlyConversations(
+  workspaceId: string,
+  now: Date = new Date(),
+  conversationId?: string,
+): Promise<{ used: number; isCounted: boolean }> {
+  const monthStart = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+  );
+  const monthEnd = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+  );
+  const [row] = await db
+    .select({
+      used: sql<number>`COUNT(DISTINCT ${message.conversationId})::int`,
+      isCounted: conversationId
+        ? sql<boolean>`COALESCE(BOOL_OR(${message.conversationId} = ${conversationId}), false)`
+        : sql<boolean>`false`,
+    })
+    .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        eq(message.senderType, "agent"),
+        gte(message.createdAt, monthStart),
+        lt(message.createdAt, monthEnd),
+        // Model replies only (as Home counts them): static out-of-hours,
+        // handoff, order-status and quota notices are not AI answers.
+        sql`jsonb_typeof(${message.metadata}->'creditMultiplier') = 'number'`,
+      ),
+    );
+  return { used: row?.used ?? 0, isCounted: row?.isCounted ?? false };
+}
+
+/**
+ * Whether the workspace may answer a turn now. Two limits apply: the plan's
+ * monthly conversations (a conversation already answered this month may go
+ * on; purchased credits lift this cap) and the credit-weighted monthly
+ * message ceiling. After a trial ends the free limits apply and the merchant
+ * notice says the trial ended.
+ */
 export async function checkWorkspaceChatQuota(
   workspaceId: string,
   overrideMonthlyLimit?: number,
   now: Date = new Date(),
+  conversationId?: string,
 ) {
-  const [{ plan, limits }, usage, credits] = await Promise.all([
-    resolveWorkspaceEntitlements(workspaceId),
-    getWorkspaceQuotaUsage(workspaceId, now),
-    countActiveCredits(workspaceId, now),
-  ]);
+  const [{ plan, limits, trial }, usage, credits, conversations] =
+    await Promise.all([
+      resolveWorkspaceEntitlements(workspaceId, now),
+      getWorkspaceQuotaUsage(workspaceId, now),
+      countActiveCredits(workspaceId, now),
+      countMonthlyConversations(workspaceId, now, conversationId),
+    ]);
   const planLimit = overrideMonthlyLimit ?? limits.maxMonthlyMessages;
   // Purchased credits (#412) are spent only after the plan allowance: they
   // extend it while unexpired, so the turn is allowed below their sum.
   const limit = planLimit + credits;
-  const allowed = usage.monthlyMessagesUsed < limit;
+  const conversationLimit = limits.maxMonthlyConversations;
+  const isConversationAllowed =
+    credits > 0 ||
+    conversations.isCounted ||
+    conversations.used < conversationLimit;
+  const allowed = usage.monthlyMessagesUsed < limit && isConversationAllowed;
+  const hasTrialEnded =
+    trial !== null && !trial.isActive && plan === BillingPlan.FREE;
 
   return {
     allowed,
@@ -294,7 +364,14 @@ export async function checkWorkspaceChatQuota(
     limit,
     planLimit,
     credits,
-    notice: QUOTA_EXCEEDED_NOTICE,
+    conversationsUsed: conversations.used,
+    conversationLimit,
+    trialEndsAt: trial?.endsAt.toISOString() ?? null,
+    notice: hasTrialEnded
+      ? TRIAL_ENDED_NOTICE
+      : isConversationAllowed
+        ? QUOTA_EXCEEDED_NOTICE
+        : CONVERSATION_QUOTA_NOTICE,
   };
 }
 

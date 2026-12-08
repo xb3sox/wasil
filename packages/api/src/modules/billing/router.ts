@@ -28,6 +28,7 @@ import { extractRequestAuditMeta } from "../audit/service";
 import { recordBillingAudit } from "./audit";
 import { countActiveCredits, creditsRemaining } from "./credits";
 import {
+  countMonthlyConversations,
   getOpenRenewal,
   getWorkspaceQuotaUsage,
   resolveBillingStatus,
@@ -97,18 +98,25 @@ export const billingRouter = new Hono()
     enforceAccessToReference(["read"]),
     async (c) => {
       const workspaceId = c.req.valid("query").referenceId ?? c.var.user.id;
-      const [{ plan, limits, customers }, quotaUsage, activeCredits, renewal] =
-        await Promise.all([
-          resolveWorkspaceEntitlements(workspaceId),
-          getWorkspaceQuotaUsage(workspaceId),
-          countActiveCredits(workspaceId),
-          getOpenRenewal(workspaceId),
-        ]);
+      const [
+        { plan, limits, customers, trial },
+        quotaUsage,
+        activeCredits,
+        renewal,
+        conversations,
+      ] = await Promise.all([
+        resolveWorkspaceEntitlements(workspaceId),
+        getWorkspaceQuotaUsage(workspaceId),
+        countActiveCredits(workspaceId),
+        getOpenRenewal(workspaceId),
+        countMonthlyConversations(workspaceId),
+      ]);
       const billing = await resolveBillingStatus(customers, plan);
       // Purchased credits (#412) extend the monthly AI allowance as enforced;
       // the plan allowance is spent first (#413).
       const usage = {
         ...quotaUsage,
+        monthlyConversationsUsed: conversations.used,
         activeCredits,
         creditsRemaining: creditsRemaining({
           used: quotaUsage.monthlyMessagesUsed,
@@ -116,7 +124,18 @@ export const billingRouter = new Hono()
           credits: activeCredits,
         }),
       };
-      return c.json({ plan, limits, usage, billing, renewal });
+      // The 14-day trial (#71): ISO end and whether it still runs.
+      const trialStatus = trial
+        ? { endsAt: trial.endsAt.toISOString(), isActive: trial.isActive }
+        : null;
+      return c.json({
+        plan,
+        limits,
+        usage,
+        billing,
+        renewal,
+        trial: trialStatus,
+      });
     },
   )
   // Tax invoices: owner/admin only (billing `create`, which members lack),

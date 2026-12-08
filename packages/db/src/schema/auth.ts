@@ -141,6 +141,9 @@ export const organization = pgTable("organization", {
   timeZone: text("time_zone").notNull().default("Asia/Riyadh"),
   // Owners/admins must have TOTP enabled for org-scoped routes (issue #151).
   requireTwoFactor: boolean("require_two_factor").notNull().default(false),
+  // End of the free trial, set once when the workspace is created (#71).
+  // Not a Better Auth field, so no organization API can change it.
+  trialEndsAt: timestamp("trial_ends_at"),
 });
 
 export const member = pgTable(

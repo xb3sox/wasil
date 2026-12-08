@@ -2,11 +2,15 @@ import {
   isSubscriptionActive,
   BillingType,
   findVariantById,
+  getActivePlan,
+  resolveEntitlements,
+  trialEndsAtFrom,
 } from "@workspace/billing";
 import * as web from "@workspace/billing-web/server";
 import {
   getCustomersWithPurchasesByReferenceId,
   getOrganizationBillableSeatsCount,
+  getWorkspaceTrialEndsAt,
 } from "@workspace/billing/server";
 import { and, eq, sql } from "@workspace/db";
 import { member, organization, user } from "@workspace/db/schema";
@@ -14,6 +18,47 @@ import { db } from "@workspace/db/server";
 
 import { MemberRole } from "../types";
 import { isBlockedByTwoFactorPolicy } from "./utils";
+
+/**
+ * Starts the workspace's free trial (#71) from when it was created: one trial
+ * per user, so creating more workspaces does not stack trial spend.
+ */
+export const startWorkspaceTrial = async (
+  organizationId: string,
+  createdAt: Date,
+  userId: string,
+) => {
+  const [earlierTrial] = await db
+    .select({ id: organization.id })
+    .from(member)
+    .innerJoin(organization, eq(organization.id, member.organizationId))
+    .where(
+      and(
+        eq(member.userId, userId),
+        eq(member.role, MemberRole.OWNER),
+        sql`${organization.id} <> ${organizationId}`,
+        sql`${organization.trialEndsAt} IS NOT NULL`,
+      ),
+    )
+    .limit(1);
+  if (earlierTrial) return;
+  await db
+    .update(organization)
+    .set({ trialEndsAt: trialEndsAtFrom(createdAt) })
+    .where(eq(organization.id, organizationId));
+};
+
+/** Members the workspace's plan (or running trial) allows (#71). */
+export const getOrganizationMembershipLimit = async (
+  organizationId: string,
+) => {
+  const [customers, trialEndsAt] = await Promise.all([
+    getCustomersWithPurchasesByReferenceId(organizationId),
+    getWorkspaceTrialEndsAt(organizationId),
+  ]);
+  return resolveEntitlements({ plan: getActivePlan(customers), trialEndsAt })
+    .limits.maxMembers;
+};
 
 export const syncSubscriptionSeats = async (organizationId: string) => {
   const summary = await getCustomersWithPurchasesByReferenceId(organizationId);

@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   getPlanEntitlements,
   PLAN_ENTITLEMENTS,
+  resolveEntitlements,
+  TRIAL_DAYS,
+  TRIAL_PLAN,
+  trialEndsAtFrom,
 } from "../../config/entitlements";
 import { BillingPlan } from "../../types";
 
@@ -51,6 +55,62 @@ describe("Billing Plan Entitlements", () => {
     expect(enterprise.workspaceRequestsPerMinute).toBeGreaterThan(
       premium.workspaceRequestsPerMinute,
     );
+  });
+
+  it("matches the approved conversation quotas and member limits (#71)", () => {
+    expect(PLAN_ENTITLEMENTS[BillingPlan.FREE].maxMonthlyConversations).toBe(
+      50,
+    );
+    expect(PLAN_ENTITLEMENTS[BillingPlan.PREMIUM].maxMonthlyConversations).toBe(
+      500,
+    );
+    expect(
+      PLAN_ENTITLEMENTS[BillingPlan.ENTERPRISE].maxMonthlyConversations,
+    ).toBe(2_000);
+    expect(PLAN_ENTITLEMENTS[BillingPlan.PREMIUM].maxMembers).toBeGreaterThan(
+      PLAN_ENTITLEMENTS[BillingPlan.FREE].maxMembers,
+    );
+    expect(
+      PLAN_ENTITLEMENTS[BillingPlan.ENTERPRISE].maxMembers,
+    ).toBeGreaterThan(PLAN_ENTITLEMENTS[BillingPlan.PREMIUM].maxMembers);
+  });
+
+  it("gives a free workspace the trial plan's limits until its trial ends", () => {
+    const now = new Date("2026-12-08T12:00:00Z");
+    const ends = trialEndsAtFrom(now);
+    expect(ends.getTime() - now.getTime()).toBe(TRIAL_DAYS * 86_400_000);
+    expect(TRIAL_DAYS).toBe(14);
+
+    expect(
+      resolveEntitlements({ plan: BillingPlan.FREE, trialEndsAt: ends, now }),
+    ).toEqual({
+      limits: PLAN_ENTITLEMENTS[TRIAL_PLAN],
+      trial: { endsAt: ends, isActive: true },
+    });
+
+    const after = new Date(ends.getTime() + 1);
+    expect(
+      resolveEntitlements({
+        plan: BillingPlan.FREE,
+        trialEndsAt: ends,
+        now: after,
+      }),
+    ).toEqual({
+      limits: PLAN_ENTITLEMENTS[BillingPlan.FREE],
+      trial: { endsAt: ends, isActive: false },
+    });
+
+    // A paid plan wins over the trial; no trial means plain plan limits.
+    expect(
+      resolveEntitlements({
+        plan: BillingPlan.PREMIUM,
+        trialEndsAt: ends,
+        now,
+      }).limits,
+    ).toEqual(PLAN_ENTITLEMENTS[BillingPlan.PREMIUM]);
+    expect(
+      resolveEntitlements({ plan: BillingPlan.FREE, trialEndsAt: null, now }),
+    ).toEqual({ limits: PLAN_ENTITLEMENTS[BillingPlan.FREE], trial: null });
   });
 
   it("resolves known plans and defaults unknown or missing plans to free", () => {
