@@ -599,15 +599,17 @@ export async function getConversation(
     .limit(1);
   const [summary] = await attachLabels(workspaceId, rows);
   if (!summary) throw notFound();
-  const [state, records] = await Promise.all([
+  const [state, records, procedure] = await Promise.all([
     summary.channel === "whatsapp"
       ? getWhatsAppThreadState(db, workspaceId, conversationId)
       : null,
     conversationRecords(workspaceId, conversationId),
+    conversationProcedure(workspaceId, conversationId),
   ]);
   return {
     ...summary,
     ...records,
+    procedure,
     whatsapp: state
       ? {
           connectionId: state.connectionId,
@@ -616,6 +618,36 @@ export async function getConversation(
           optedOut: state.optedOut,
         }
       : null,
+  };
+}
+
+/**
+ * The procedure the AI follows in this conversation (issue #476): name, step
+ * and status as of the last AI reply, or null.
+ */
+async function conversationProcedure(
+  workspaceId: string,
+  conversationId: string,
+) {
+  const [row] = await db
+    .select({ metadata: conversation.metadata })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.id, conversationId),
+        eq(conversation.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  const procedure = row?.metadata?.procedure;
+  if (!procedure) return null;
+  return {
+    id: procedure.procedureId,
+    name: procedure.name,
+    step: procedure.step,
+    stepCount: procedure.stepCount,
+    status: procedure.status,
+    updatedAt: procedure.updatedAt,
   };
 }
 
