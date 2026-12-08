@@ -12,6 +12,7 @@ interface BehaviourPatch {
   suggestedPrompts?: string[];
   businessHours?: BusinessHoursPatch;
   promptVariables?: Record<string, string>;
+  followUpSuggestions?: boolean;
 }
 
 /**

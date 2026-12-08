@@ -93,6 +93,8 @@ export const agent = pgTable(
     promptVariables: jsonb().$type<Record<string, string>>(),
     preChatForm: jsonb().$type<AgentPreChatForm>(),
     visionEnabled: boolean().notNull().default(false),
+    /** Up to 3 suggested follow-up replies after each AI answer (#101). */
+    followUpSuggestions: boolean().notNull().default(false),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()

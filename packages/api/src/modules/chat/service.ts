@@ -85,6 +85,11 @@ import {
   parseDirectives,
 } from "./directives";
 import {
+  FOLLOW_UP_METADATA_KEY,
+  followUpSuggestionsFor,
+  wantsFollowUpSuggestions,
+} from "./follow-ups";
+import {
   createDefaultModelGateway,
   createStaticStreamResponse,
   isPricedModel,
@@ -1164,6 +1169,12 @@ async function runGroundedChatTurn(
     );
     return [];
   });
+  // Follow-up suggestions (issue #101): asked for in the same generation,
+  // only where the visitor sees chips and the agent's toggle is on.
+  const followUpsOn = wantsFollowUpSuggestions(
+    input.foundAgent.followUpSuggestions,
+    input.channel,
+  );
   const buildSystem = (chunks: VectorSearchResult[]) =>
     buildGroundedSystemPrompt({
       baseInstructions: interpolatedBaseInstructions,
@@ -1172,6 +1183,7 @@ async function runGroundedChatTurn(
       directives: { timeZone, now },
       replyStyle: activeVersion?.replyStyle,
       hasActionTools: actionTools.length > 0,
+      followUpSuggestions: followUpsOn,
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything
@@ -1990,6 +2002,13 @@ async function runGroundedChatTurn(
           const cited = isModelRefusal
             ? []
             : extractCitedIndices(visibleText, promptChunks.length);
+          const followUps = followUpSuggestionsFor({
+            enabled: followUpsOn,
+            channel: input.channel,
+            isRefusal: isModelRefusal,
+            visibleText,
+            parsed: directives,
+          });
 
           // A takeover/escalation/close that committed while this reply was
           // generating wins: the reply is discarded, never stored as an AI turn.
@@ -2008,6 +2027,9 @@ async function runGroundedChatTurn(
                   creditMultiplier: creditMultiplier(answeredModel),
                   estimatedCostUsd,
                   ...(actionCalls.length > 0 ? { toolCalls: actionCalls } : {}),
+                  ...(followUps.length > 0
+                    ? { [FOLLOW_UP_METADATA_KEY]: followUps }
+                    : {}),
                 },
                 // An empty reply (the model sent nothing) has nothing to deliver.
                 deliveryStatus: visibleText ? agentReplyDelivery : "sent",

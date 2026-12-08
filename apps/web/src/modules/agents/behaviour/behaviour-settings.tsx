@@ -13,12 +13,14 @@ import { organization } from "~/modules/organization/lib/api";
 
 import { agentBehaviourQuery, toBusinessHoursDraft } from "./behaviour";
 import { BusinessHoursEditor } from "./business-hours-editor";
+import { FollowUpsEditor } from "./follow-ups-editor";
 import { PromptVariablesEditor } from "./prompt-variables-editor";
 import { StarterPromptsEditor } from "./starter-prompts-editor";
 
 /**
- * Starter questions, business hours and prompt variables (issue #101). Each
- * card saves on its own; editors remount on fresh data so a save resets them.
+ * Starter questions, follow-up replies, business hours and prompt variables
+ * (issue #101). Each card saves on its own; editors remount on fresh data so
+ * a save resets them.
  */
 export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
   const { t } = useTranslation("dashboard");
@@ -54,6 +56,7 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
     timeZoneQuery.data?.timeZone ?? DEFAULT_TIME_ZONE,
   );
   const variables = agent.promptVariables ?? null;
+  const followUps = agent.followUpSuggestions ?? false;
 
   return (
     <div className="flex flex-col gap-6">
@@ -62,6 +65,13 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
         orgId={orgId}
         agentId={agentId}
         saved={prompts}
+        canEdit={canEdit}
+      />
+      <FollowUpsEditor
+        key={String(followUps)}
+        orgId={orgId}
+        agentId={agentId}
+        saved={followUps}
         canEdit={canEdit}
       />
       <BusinessHoursEditor
