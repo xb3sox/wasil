@@ -328,11 +328,25 @@ function readSheetRows(xml, sharedStrings, budget) {
 }
 
 /**
+ * What a string costs once posted: its UTF-8 size, but at least 2 bytes per
+ * UTF-16 code unit. The parent keeps a string as UTF-16 when the worker's copy
+ * was, which is any cell cut from sheet XML holding one non-Latin-1 character
+ * (any Arabic text), even an ASCII-only cell.
+ * @param {string} value
+ * @returns {number}
+ */
+function postedBytes(value) {
+  return Math.max(Buffer.byteLength(value, "utf8"), value.length * 2);
+}
+
+/**
  * Charges a sheet's rows to the output budget before they are posted: the
  * structured clone copies a shared string once per cell, so a few KB of XML
  * can expand to GBs in the parent. Data rows (header excluded) count against
  * the row cap; bytes are every cell, plus the header and sheet name again for
- * each data row, as the parent repeats them in every row's chunk.
+ * each data row, as the parent repeats them in every row's chunk (cut to the
+ * chunk size there). The parent's own copies (the text, each row's chunk) are
+ * bounded by this budget and that cut, not charged again here.
  * @param {string} name
  * @param {readonly string[][]} rows
  * @param {CellBudget} budget
@@ -347,13 +361,13 @@ function chargeOutput(name, rows, budget, limits) {
     budget.bytes += bytes;
     if (budget.bytes > limits.maxBytes) fail(TOO_LARGE);
   };
-  const nameBytes = Buffer.byteLength(name, "utf8");
+  const nameBytes = postedBytes(name);
   spend(nameBytes);
   let headerBytes = 0;
   for (const [index, row] of rows.entries()) {
     if (index > 0) spend(headerBytes + nameBytes);
     for (const cell of row) {
-      const bytes = Buffer.byteLength(cell, "utf8");
+      const bytes = postedBytes(cell);
       if (index === 0) headerBytes += bytes;
       spend(bytes);
     }
