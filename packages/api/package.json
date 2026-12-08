@@ -17,7 +17,8 @@
     "./webhook-outbox": "./src/modules/webhooks/outbox.ts",
     "./appointment-email-outbox": "./src/modules/appointments/notice-email.ts",
     "./billing-reconcile": "./src/modules/billing/reconcile.ts",
-    "./billing-provider": "./src/modules/billing/provider.ts"
+    "./billing-provider": "./src/modules/billing/provider.ts",
+    "./conversation-analysis": "./src/modules/analysis/service.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",

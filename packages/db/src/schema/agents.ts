@@ -62,6 +62,44 @@ export interface AgentPreChatForm {
   fields: Record<PreChatFieldKey, { enabled: boolean; required: boolean }>;
 }
 
+/** Value types an owner can give a custom analysis field (issue #477). */
+export const ANALYSIS_FIELD_TYPES = ["enum", "text", "number", "date"] as const;
+
+export type AnalysisFieldType = (typeof ANALYSIS_FIELD_TYPES)[number];
+
+/** One value the analysis job extracts per conversation, as the owner named it. */
+export interface AgentAnalysisField {
+  /** Stable id: the extracted value's key and what rules refer to. */
+  key: string;
+  name: string;
+  type: AnalysisFieldType;
+  /** The allowed values of an `enum` field. */
+  options?: string[];
+}
+
+/**
+ * Triage rule (issue #477): when the extracted `field` (sentiment, intent,
+ * topic, needs_follow_up or a custom field's key) equals `equals`, set the
+ * priority and add the labels.
+ */
+export interface AgentAnalysisRule {
+  field: string;
+  equals: string;
+  priority?: "urgent" | "high" | "normal" | "low";
+  labelIds?: string[];
+}
+
+/**
+ * Conversation analysis settings (issue #477). Null means no custom fields,
+ * no rules and no sentiment handoff.
+ */
+export interface AgentAnalysisSettings {
+  fields: AgentAnalysisField[];
+  rules: AgentAnalysisRule[];
+  /** Hand a conversation to a human once it turns negative (off by default). */
+  negativeSentimentHandoff: boolean;
+}
+
 export const agentStatusEnum = pgEnum("agent_status", [
   "draft",
   "active",
@@ -93,6 +131,7 @@ export const agent = pgTable(
     promptVariables: jsonb().$type<Record<string, string>>(),
     preChatForm: jsonb().$type<AgentPreChatForm>(),
     visionEnabled: boolean().notNull().default(false),
+    analysisSettings: jsonb().$type<AgentAnalysisSettings>(),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()

@@ -31,6 +31,7 @@ import {
   isBillingReconcileEnabled,
   reapStaleIngestionJobs,
   runBillingReconcileLoop,
+  runConversationAnalysisLoop,
   runWhatsAppOutboxTick,
   startWorkerLoop,
 } from "../index";
@@ -686,5 +687,42 @@ describe("billing reconciliation loop", () => {
     // 20ms base doubled to 40ms, then 80ms.
     expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(35);
     expect(starts[2]! - starts[1]!).toBeGreaterThanOrEqual(75);
+  });
+});
+
+function analysisPass(claimed: number) {
+  return {
+    claimed,
+    analyzed: claimed,
+    failed: 0,
+    deferred: 0,
+    handedOff: 0,
+  };
+}
+
+describe("conversation analysis loop (issue #477)", () => {
+  it("is off without a live model (tests run offline)", async () => {
+    expect(await runConversationAnalysisLoop({ maxIterations: 2 })).toBe(0);
+    expect(
+      await runConversationAnalysisLoop({
+        conversationAnalysis: null,
+        maxIterations: 2,
+      }),
+    ).toBe(0);
+  });
+
+  it("counts analysed conversations and keeps going after a failed pass", async () => {
+    let calls = 0;
+    const analyzed = await runConversationAnalysisLoop({
+      maxIterations: 3,
+      conversationAnalysisIntervalMs: 1,
+      conversationAnalysis: async () => {
+        calls += 1;
+        if (calls === 2) throw new Error("db down");
+        return analysisPass(calls === 1 ? 2 : 0);
+      },
+    });
+    expect(calls).toBe(3);
+    expect(analyzed).toBe(2);
   });
 });

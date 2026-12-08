@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { savedAnalysisSettingsSchema } from "../analysis/analysis";
 import { toApiError } from "../lib/api-error";
 
 /**
@@ -43,6 +44,7 @@ export const agentBehaviourSchema = z.object({
     suggestedPrompts: z.array(z.string()).nullish(),
     businessHours: savedBusinessHoursSchema.nullish(),
     promptVariables: z.record(z.string(), z.string()).nullish(),
+    analysisSettings: savedAnalysisSettingsSchema.nullish(),
   }),
   latestVersion: z.object({ systemPrompt: z.string() }).nullable(),
 });

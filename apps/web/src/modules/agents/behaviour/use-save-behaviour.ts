@@ -6,12 +6,14 @@ import { toast } from "@workspace/ui-web/toast";
 
 import { toApiError } from "../lib/api-error";
 
+import type { AnalysisSettingsPatch } from "../analysis/analysis";
 import type { BusinessHoursPatch } from "./behaviour";
 
 interface BehaviourPatch {
   suggestedPrompts?: string[];
   businessHours?: BusinessHoursPatch;
   promptVariables?: Record<string, string>;
+  analysisSettings?: AnalysisSettingsPatch;
 }
 
 /**

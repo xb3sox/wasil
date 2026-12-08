@@ -9,6 +9,7 @@ import { analyticsCsvFilename, toAnalyticsCsv } from "./export";
 import {
   getAgentStats,
   getWorkspaceOverview,
+  listAnalyzedConversations,
   listWorkspaceAgents,
   OVERVIEW_PERIODS,
 } from "./service";
@@ -70,13 +71,23 @@ export const overviewRouter = new Hono<{ Variables: { user: User } }>()
         new Date(),
         filter?.id,
       );
+      const conversations = await listAnalyzedConversations(
+        workspaceId,
+        report.period.from,
+        report.period.until,
+        filter?.id,
+      );
       const filename = analyticsCsvFilename(
         days,
         report.period.until,
         filter?.id ?? null,
       );
       return c.body(
-        toAnalyticsCsv({ ...report, agentName: filter?.name ?? null }),
+        toAnalyticsCsv({
+          ...report,
+          agentName: filter?.name ?? null,
+          conversations,
+        }),
         200,
         {
           "content-type": "text/csv; charset=utf-8",
