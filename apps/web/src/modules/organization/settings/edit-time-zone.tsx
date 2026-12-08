@@ -26,7 +26,7 @@ import {
   SettingsCardHeader,
   SettingsCardTitle,
 } from "~/modules/common/layout/dashboard/settings-card";
-import { timeZoneLabel } from "~/modules/common/records/format";
+import { timeZoneIds, timeZoneLabel } from "~/modules/common/records/format";
 import { organization } from "~/modules/organization/lib/api";
 
 import { usePermission } from "../hooks/use-permission";
@@ -49,7 +49,7 @@ export const EditTimeZone = ({
 
   const items = useMemo(
     () =>
-      zoneIds(current).map((zone) => ({
+      timeZoneIds(current).map((zone) => ({
         value: zone,
         label: timeZoneLabel(zone, i18n.language),
       })),
@@ -135,9 +135,3 @@ export const EditTimeZone = ({
     </SettingsCard>
   );
 };
-
-/** IANA zone ids this browser knows, always including the current one. */
-function zoneIds(current: string): string[] {
-  const zones = Intl.supportedValuesOf("timeZone");
-  return zones.includes(current) ? zones : [current, ...zones];
-}

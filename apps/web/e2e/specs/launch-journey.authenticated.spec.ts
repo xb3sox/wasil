@@ -339,11 +339,15 @@ for (const locale of ["ar", "en"] as const) {
         page.getByText(t("agents.deploy.domainAdded")),
       ).toBeVisible();
       await expect(page.getByText(hostName, { exact: true })).toBeVisible();
-      await expect(
-        page.getByText(t("agents.deploy.snippetTitle"), { exact: true }),
-      ).toBeVisible();
+      // The Website channel is picked by default; its HTML guide holds the
+      // embed code.
       const snippet = await page
-        .getByLabel(t("agents.deploy.snippetCodeLabel"))
+        .getByLabel(
+          t("agents.deploy.guideSnippetLabel", {
+            platform: t("agents.deploy.guides.html.name"),
+          }),
+          { exact: true },
+        )
         .innerText();
       expect(snippet).toContain(`data-agent-id="${agentId}"`);
       expect(snippet).toContain(`${appOrigin}/widget.js`);

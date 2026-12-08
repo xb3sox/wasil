@@ -9,6 +9,7 @@ import { auth } from "@workspace/auth/server";
 import { eq, inArray } from "@workspace/db";
 import {
   agent,
+  agentWidgetEmbed,
   appointmentRequest,
   auditEvent,
   channelConnection,
@@ -139,6 +140,8 @@ describe("Issue #89: workspace overview", () => {
       previewed: false,
       published: false,
       widgetSeenAt: null,
+      widgetOrigin: null,
+      firstConversationAt: null,
       whatsappConnected: false,
     });
     expect(body.series).toHaveLength(7);
@@ -552,5 +555,77 @@ describe("Issue #89: workspace overview", () => {
     expect(
       (await getWorkspaceOverview(workspaceId, 7, now)).setup.whatsappConnected,
     ).toBe(true);
+  }, 30_000);
+
+  it("tracks where the widget is installed and the first real conversation (#77)", async () => {
+    const workspaceId = await createOrg(owner, `overview-d-${RUN_ID}`);
+    const now = new Date("2030-06-15T12:00:00.000Z");
+    const [bot, other] = await db
+      .insert(agent)
+      .values([
+        {
+          workspaceId,
+          name: "Live",
+          slug: `ov-d-${RUN_ID}`,
+          currentReleaseId: "release-d",
+          status: "active",
+          createdAt: new Date("2030-06-01T00:00:00.000Z"),
+        },
+        {
+          workspaceId,
+          name: "Other",
+          slug: `ov-d2-${RUN_ID}`,
+          createdAt: new Date("2030-06-02T00:00:00.000Z"),
+        },
+      ])
+      .returning();
+    const setup = async () =>
+      (await getWorkspaceOverview(workspaceId, 7, now)).setup;
+    const talk = (
+      agentId: string,
+      channel: (typeof conversation.$inferInsert)["channel"],
+      createdAt: Date,
+    ) =>
+      db.insert(conversation).values({
+        workspaceId,
+        agentId,
+        visitorId: `v-${crypto.randomUUID().slice(0, 6)}`,
+        channel,
+        createdAt,
+      });
+
+    expect(await setup()).toMatchObject({
+      agent: { id: bot!.id },
+      widgetOrigin: null,
+      firstConversationAt: null,
+    });
+
+    // Tests in the playground and another agent's traffic do not count.
+    await talk(bot!.id, "playground", new Date("2030-06-03T00:00:00.000Z"));
+    await talk(other!.id, "widget", new Date("2030-06-04T00:00:00.000Z"));
+    await db
+      .insert(agentWidgetEmbed)
+      .values({ agentId: other!.id, origin: "https://other.example.sa" });
+    expect(await setup()).toMatchObject({
+      widgetOrigin: null,
+      firstConversationAt: null,
+      widgetSeenAt: null,
+    });
+
+    // The widget loaded on the business's site: installed, no visitor yet.
+    await db
+      .insert(agentWidgetEmbed)
+      .values({ agentId: bot!.id, origin: "https://shop.example.sa" });
+    expect(await setup()).toMatchObject({
+      widgetOrigin: "https://shop.example.sa",
+      firstConversationAt: null,
+    });
+
+    // The first real conversation is the earliest one on any real channel.
+    await talk(bot!.id, "whatsapp", new Date("2030-06-10T00:00:00.000Z"));
+    await talk(bot!.id, "hosted", new Date("2030-06-06T00:00:00.000Z"));
+    expect((await setup()).firstConversationAt).toEqual(
+      new Date("2030-06-06T00:00:00.000Z"),
+    );
   }, 30_000);
 });

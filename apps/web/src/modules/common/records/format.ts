@@ -36,6 +36,12 @@ export function formatDate(value: string | Date, locale: string): string {
   );
 }
 
+/** IANA zone ids this browser knows, always including the current one. */
+export function timeZoneIds(current: string): string[] {
+  const zones = Intl.supportedValuesOf("timeZone");
+  return zones.includes(current) ? zones : [current, ...zones];
+}
+
 /** "Arabia Standard Time (Asia/Riyadh)", localized; the id when unknown. */
 export function timeZoneLabel(
   timeZone: string,
