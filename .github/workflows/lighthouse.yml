@@ -94,7 +94,18 @@ jobs:
             "| Page | LCP (ms) | CLS | TBT (ms) | Runs |",
             "| :--- | ---: | ---: | ---: | ---: |",
             (group_by(.requestedUrl)[] |
-              "| \(.[0].requestedUrl | sub("^https?://[^/]+"; "")) | \(med(.audits["largest-contentful-paint"].numericValue) | round) | \(med(.audits["cumulative-layout-shift"].numericValue) * 1000 | round / 1000) | \(med(.audits["total-blocking-time"].numericValue) | round) | \(length) |")
+              "| \(.[0].requestedUrl | sub("^https?://[^/]+"; "")) | \(med(.audits["largest-contentful-paint"].numericValue) | round) | \(med(.audits["cumulative-layout-shift"].numericValue) * 1000 | round / 1000) | \(med(.audits["total-blocking-time"].numericValue) | round) | \(length) |"),
+            "",
+            "Largest layout shift per page:",
+            "",
+            (group_by(.requestedUrl)[] |
+              ([.[].audits["layout-shifts"].details.items[]?] | max_by(.score)) as $shift |
+              "- \(.[0].requestedUrl | sub("^https?://[^/]+"; "")): " +
+              if $shift == null then "none"
+              else ([$shift.subItems.items[]?.cause] | unique | join(", ")) as $causes |
+                "\($shift.score * 1000 | round / 1000) `\($shift.node.selector)`" +
+                if $causes == "" then "" else " (\($causes))" end
+              end)
           ' "${reports[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: 📎 Upload Lighthouse reports

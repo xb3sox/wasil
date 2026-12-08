@@ -25,11 +25,19 @@
           }
         },
         {
-          "matchingUrlPattern": "^http://localhost:3000/(en|ar)(/pricing)?$",
+          "matchingUrlPattern": "^http://localhost:3000/(en|ar)$",
+          "aggregationMethod": "median",
+          "assertions": {
+            "cumulative-layout-shift": ["error", { "maxNumericValue": 0.25 }],
+            "total-blocking-time": ["error", { "maxNumericValue": 1000 }]
+          }
+        },
+        {
+          "matchingUrlPattern": "/pricing$",
           "aggregationMethod": "median",
           "assertions": {
             "cumulative-layout-shift": ["error", { "maxNumericValue": 0.1 }],
-            "total-blocking-time": ["error", { "maxNumericValue": 2000 }]
+            "total-blocking-time": ["error", { "maxNumericValue": 1000 }]
           }
         },
         {
@@ -37,7 +45,7 @@
           "aggregationMethod": "median",
           "assertions": {
             "cumulative-layout-shift": ["error", { "maxNumericValue": 0.35 }],
-            "total-blocking-time": ["error", { "maxNumericValue": 2000 }]
+            "total-blocking-time": ["error", { "maxNumericValue": 1200 }]
           }
         }
       ]

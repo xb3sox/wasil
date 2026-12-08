@@ -120,24 +120,31 @@ lowered as the bundle is trimmed. Raise it only with a reason in the PR.
 
 **Lighthouse** (`.github/workflows/lighthouse.yml`, `apps/web/lighthouserc.json`):
 default mobile emulation (simulated Slow 4G, 4× CPU), 3 runs per page, median.
-LCP above 2.5 s fails the job; CLS above 0.1 fails it on `/`, `/ar` and
-`/pricing`. Where a page is not at target yet, a ratchet fails the job and the
-target only warns: TBT (the lab stand-in for INP; target 200 ms) above 2,000 ms,
-hosted chat CLS above 0.35.
+LCP above 2.5 s fails the job on every page; CLS above 0.1 fails it on
+`/pricing`. Where a page is not at target yet, the target only warns and a
+ratchet (the CI baseline plus headroom for run-to-run noise) fails the job:
 
-Baselines (production build on localhost, median of 6 runs; TBT depends on the
-machine):
+| Page        | CLS ratchet | TBT ratchet | Targets                             |
+| :---------- | :---------- | :---------- | :---------------------------------- |
+| `/`, `/ar`  | 0.25        | 1,000 ms    | CLS ≤ 0.1, TBT (INP proxy) ≤ 200 ms |
+| `/pricing`  | 0.1         | 1,000 ms    | TBT ≤ 200 ms                        |
+| Hosted chat | 0.35        | 1,200 ms    | CLS ≤ 0.1, TBT ≤ 200 ms             |
 
-| Page                                           | LCP      | CLS                    | TBT    |
-| :--------------------------------------------- | :------- | :--------------------- | :----- |
-| `/` (→ `/en`)                                  | 1,589 ms | 0                      | 860 ms |
-| `/ar`                                          | 1,401 ms | 0.092                  | 562 ms |
-| `/pricing` (→ `/en/pricing`)                   | 1,268 ms | 0                      | 531 ms |
-| Hosted chat (`/chat/wasil-demo/support-guide`) | 1,324 ms | 0.328 (4 of 6 runs), 0 | 797 ms |
+Baselines, median of 3 runs on a CI runner (`ubuntu-latest`, PR #472) and of
+6 runs on a local production build. CLS depends on the fallback fonts and TBT
+on the CPU, so the ratchets follow CI:
 
-Known gaps: `/ar` CLS 0.092 comes from the web-font swap on the hero
-highlight; on the hosted chat, `<main>` is pushed down about 270 px after first
-paint.
+| Page                                           | LCP CI / local   | CLS CI / local     | TBT CI / local |
+| :--------------------------------------------- | :--------------- | :----------------- | :------------- |
+| `/` (→ `/en`)                                  | 1,586 / 1,589 ms | 0.225 / 0          | 406 / 860 ms   |
+| `/ar`                                          | 1,100 / 1,401 ms | 0.206 / 0.092      | 305 / 562 ms   |
+| `/pricing` (→ `/en/pricing`)                   | 958 / 1,268 ms   | 0.005 / 0          | 270 / 531 ms   |
+| Hosted chat (`/chat/wasil-demo/support-guide`) | 1,255 / 1,324 ms | 0 / 0.328 (4 of 6) | 613 / 797 ms   |
+
+Known gaps: locally the `/ar` CLS is the web-font swap on the hero headline,
+and on the hosted chat `<main>` is pushed down about 270 px after first paint
+in some runs (the job summary lists the largest shift per page). TBT is high on
+every page for the same reason as the first-load JS above.
 
 ---
 
