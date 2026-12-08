@@ -9,10 +9,10 @@ This is the register that step 2 of the [security findings process](../runbooks/
 | Severity | Open | Closed or accepted |
 | -------- | ---- | ------------------ |
 | P0       | 0    | 2                  |
-| P1       | 2    | 14                 |
+| P1       | 1    | 16                 |
 | P2       | 3    | 10                 |
 
-- **Open P1:** #459 (inbound email webhook can be used as a mail relay) and #474 (CSV upload repeats the header per row in the parent's memory). Both are labelled `release-blocker` and `security`. #460 (XLSX) is closed by #469.
+- **Open P1:** #459 (inbound email webhook can be used as a mail relay), labelled `release-blocker` and `security`; fix in #470. #460 (XLSX) is closed by #469 and #474 (CSV) by #484.
 - **Not run yet:** the staging scan (Strix or equivalent). It needs staging (#134, blocked on the hosting decision #135). Add its findings here when it runs.
 - **Dependencies:** `pnpm audit:deps` on `db4004b` exits 0: 0 high or critical, 38 low or moderate. #490 (closes #461) clears the 16 on `hono`, `@hono/node-server` and `nodemailer`, leaving 22 low or moderate.
 
@@ -23,6 +23,7 @@ This is the register that step 2 of the [security findings process](../runbooks/
 3. **Codex code-review findings with security impact:** the 84 inline Codex comments on PRs #308 to #456. 16 carry a P1 badge. Six of them affect security (access control, data isolation, resource exhaustion, spend metering) and are listed below. The other ten are correctness or product issues (VAT, migrations, outbox, visual baselines, CI cost, renewals) and are not security findings.
 4. **Review verdicts on PRs:** the final Codex verdicts and owner-proxy reviews posted on PRs #146 to #447. Every item they left open with a security, privacy or abuse angle is listed below.
 5. **`pnpm audit:deps`** on `db4004b`.
+6. **Follow-ups found while fixing a finding:** #474, found while fixing #460 (PR #469). It is listed in section 3, under #460.
 
 Severity uses the runbook's scale: **P0** = exploitable now (auth bypass, cross-tenant data, payment tampering, secret exposure); **P1** = exploitable with preconditions, or a broken security control; **P2** = hardening, hygiene or abuse cost with no known exploit. The audit's own `P0`/`P1` labels were product priorities. Here each finding is rated by security impact, and the audit label is kept in brackets.
 
@@ -60,6 +61,7 @@ Availability findings from the same audit are tracked as reliability work, not a
 | PR   | Finding                                                                                                                                 | Sev | Issue | Status                                                                                                                                                                                                                   |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------- | --- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | #434 | XLSX worker posts the expanded rows unbounded: one large shared string referenced by many cells is copied once per cell into the parent | P1  | #460  | **Closed** by #469: the worker enforces the 5,000-row cap and a 50 MB output budget before `postMessage` (`tooManyRows` / `tooLarge`); a 1 MiB shared string now grows parent memory by about 23 MB. CSV follow-up: #474 |
+| #469 | CSV upload repeats the padded header in every row's chunk: a 1 MB CSV grew API memory by ~690 MB on `main` (found while fixing #460)    | P1  | #474  | Closed by #484: chunk content and markdown cut to 4,000 characters; before any chunk is built, refused over 2M slots or the 50 MiB budget (cells, header per row, chunk text)                                            |
 | #322 | XLSX gap filling allocates 16,384 slots per sparse row                                                                                  | P1  | #82   | Closed before merge: sparse rows, cell and slot budgets, 5,000-row cap                                                                                                                                                   |
 | #383 | Workspace 2FA policy not applied to Better Auth membership mutations                                                                    | P1  | #151  | Closed: `twoFactorPolicyBeforeHook` guards remove-member, update-member-role, invitations, teams and roles (`packages/auth/src/hooks/organization/two-factor.ts`)                                                        |
 | #383 | Workspace 2FA policy not applied to billing routes                                                                                      | P1  | #151  | Closed: `assertOrganizationTwoFactor` in `packages/api/src/modules/billing/router.ts`                                                                                                                                    |
