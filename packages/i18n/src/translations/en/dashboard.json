@@ -337,6 +337,68 @@
         }
       }
     },
+    "behaviour": {
+      "loadError": "Unable to load the behaviour settings.",
+      "readOnly": "Only members who can edit agents can change these settings.",
+      "saving": "Saving…",
+      "prompts": {
+        "title": "Starter questions",
+        "description": "Up to {{max}} questions customers can tap before their first message, in the widget, the hosted chat page and the Test tab. Saved changes apply right away.",
+        "label": "Question {{number}}",
+        "placeholder": "For example: What are your opening hours?",
+        "add": "Add question",
+        "remove": "Remove question {{number}}",
+        "empty": "No starter questions yet.",
+        "hint": "Short questions your knowledge can answer work best.",
+        "tooMany": "Use at most {{max}} questions.",
+        "tooLong": "Keep each question to {{length}} characters or fewer.",
+        "save": "Save questions",
+        "saved": "Starter questions saved"
+      },
+      "hours": {
+        "title": "Business hours",
+        "description": "Outside these hours the agent sends your offline reply instead of answering. Saved changes apply right away.",
+        "enable": "Use business hours",
+        "enableHint": "When off, the agent answers at any time.",
+        "timezone": "Time zone",
+        "daysLegend": "Opening hours",
+        "closed": "Closed",
+        "opensAt": "{{day}}: opens at",
+        "closesAt": "{{day}}: closes at",
+        "addSlot": "Add hours",
+        "addSlotFor": "Add hours on {{day}}",
+        "removeSlot": "Remove {{start}} to {{end}} on {{day}}",
+        "errors": {
+          "range": "Each closing time must be after its opening time.",
+          "noHours": "Open at least one day, or turn business hours off."
+        },
+        "offlineLabel": "Offline reply",
+        "offlineHint": "Sent when a customer writes outside these hours. Leave it empty to send a standard reply in English.",
+        "save": "Save business hours",
+        "saved": "Business hours saved"
+      },
+      "variables": {
+        "title": "Prompt variables",
+        "description": "Write a name in curly braces in the instructions, like {{example}}, and the agent fills in its value before each reply. Saved changes apply right away.",
+        "builtin": "is always filled in with your workspace name.",
+        "keyLabel": "Variable {{number}} name",
+        "valueLabel": "Variable {{number}} value",
+        "add": "Add variable",
+        "addMissing": "Add them",
+        "remove": "Remove variable {{number}}",
+        "empty": "No variables yet.",
+        "missing": "Your instructions use these variables without a value. Add and save a value for each before you publish:",
+        "inUse": "The published version still uses a variable you removed or emptied. Keep its value, or publish instructions without it first.",
+        "errors": {
+          "keyInvalid": "Use English letters, digits and underscores only, and do not start with a digit.",
+          "keyReserved": "This name is built in. Choose another name.",
+          "keyDuplicate": "This name is already used above.",
+          "valueMissing": "Enter a value."
+        },
+        "save": "Save variables",
+        "saved": "Prompt variables saved"
+      }
+    },
     "deploy": {
       "nav": "Deploy",
       "title": "Put the agent on your website",
