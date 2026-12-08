@@ -414,6 +414,7 @@ const CHANNEL_LABELS = {
   api: "inbox.channels.api",
   whatsapp: "inbox.channels.whatsapp",
   email: "inbox.channels.email",
+  chatwoot: "inbox.channels.chatwoot",
   playground: "inbox.channels.playground",
 } as const;
 

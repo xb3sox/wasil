@@ -216,6 +216,8 @@ export type ChannelsErrorKey =
   | "tokenTaken"
   | "addressTaken"
   | "invalidAddress"
+  | "chatwootTaken"
+  | "chatwootUrl"
   | "notFound"
   | "conflict"
   | "invalid"
@@ -240,6 +242,10 @@ export function channelsErrorKey(
       return "addressTaken";
     case "email.invalid_address":
       return "invalidAddress";
+    case "chatwoot_bot.account_taken":
+      return "chatwootTaken";
+    case "chatwoot_bot.invalid_url":
+      return "chatwootUrl";
   }
   switch (error.status) {
     case 403:
