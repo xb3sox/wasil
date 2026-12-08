@@ -9,6 +9,7 @@ import {
   SectionHeader,
   SectionTitle,
 } from "~/modules/marketing/layout/section";
+import { SupportWidget } from "~/modules/marketing/support/support-widget";
 
 export const generateMetadata = getMetadata({
   title: "marketing:contact.label",
@@ -27,6 +28,7 @@ export default async function ContactPage() {
       </SectionHeader>
 
       <ContactForm />
+      <SupportWidget />
     </Section>
   );
 }
