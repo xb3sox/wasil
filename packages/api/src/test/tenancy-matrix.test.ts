@@ -15,6 +15,11 @@
  * own agent plus B's nested ids). Each call must be refused or not found,
  * and B's rows must be unchanged afterwards.
  *
+ * `/api/ai` is org-scoped by the session's active organization, not the
+ * path: the same five actors call it with their session pointed at A.
+ * `/api/escalation` is not org-scoped (token- or signature-checked); its
+ * routes are listed with the reason, and a cookie must not stand in for it.
+ *
  * A route that is added without a row here fails the coverage check, so new
  * org-scoped routes must state their minimum role.
  */
@@ -26,18 +31,27 @@ import {
   agent,
   agentTool,
   allowedDomain,
+  apiKey,
   appointmentRequest,
   cannedResponse,
   channelConnection,
   conversation,
   conversationLabel,
   dataSource,
+  emailChannel,
+  ingestionJob,
   label,
   lead,
   message,
   messageFeedback,
   organization,
+  outboxEvent,
+  session,
+  unresolvedInquiry,
   user,
+  webhookEndpoint,
+  whatsappTemplate,
+  workspaceAbuseConfig,
   workspaceSecret,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -60,6 +74,8 @@ const PASSWORD = "TestPassword123!";
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const ORG_PREFIX = "/api/organizations/:id";
 const BILLING_PREFIX = "/api/billing";
+const AI_PREFIX = "/api/ai";
+const ESCALATION_PREFIX = "/api/escalation";
 const UNKNOWN_ID = "tenancy-matrix-unknown-id";
 
 const ACTORS = [
@@ -285,6 +301,25 @@ const BILLING_CASES: RouteCase[] = BILLING_ROUTES.map(
   ([route, minRole, allowed]) => ({ route, minRole, allowed }),
 );
 
+// `/api/ai` takes no org id: it acts on the session's active organization
+// and checks membership of it. 400 is the empty-message refusal, which comes
+// after every tenancy check and before any model call (no provider reached).
+const AI_ROUTES: Array<[string, MinRole, 400]> = [
+  ["POST /chat", "member", 400],
+];
+
+// `/api/escalation` routes are not org-scoped, so they have no matrix row:
+// a session cookie grants nothing there. Listed so a new route must be
+// classified (and given a matrix row if it is org-scoped).
+const ESCALATION_ROUTES: Record<string, string> = {
+  "GET /unsubscribe/:conversationId":
+    "public link from an escalation email; HMAC token per conversation",
+  "POST /unsubscribe/:conversationId":
+    "public link from an escalation email; HMAC token per conversation",
+  "POST /webhooks/chatwoot":
+    "Chatwoot webhook; HMAC signature, workspace taken from the mapping row",
+};
+
 const ROUTE_CASES: RouteCase[] = ROUTES.map(([route, minRole, allowed]) => ({
   route,
   minRole,
@@ -298,12 +333,17 @@ let workspaceId = "";
 // Real child rows owned by workspace B, keyed by route param name.
 const foreignIds: Record<string, string> = {};
 let ownAgentId = "";
+let otherWorkspace = "";
 
 // Valid bodies for the cross-tenant pass, so a mutating route reaches its
 // child lookup instead of stopping at body validation (422).
 const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /inbox/conversations/:conversationId/messages": () => ({
     content: "cross-tenant reply",
+  }),
+  "POST /inbox/conversations/:conversationId/template-messages": (ids) => ({
+    templateId: ids.templateId,
+    parameters: [],
   }),
   "POST /inbox/conversations/:conversationId/notes": () => ({
     content: "cross-tenant note",
@@ -320,6 +360,11 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "PATCH /inbox/canned-responses/:cannedResponseId": () => ({
     title: "Hijacked",
   }),
+  "PATCH /channels/email/inboxes/:inboxId": () => ({ replyMode: "auto" }),
+  "POST /channels/email/drafts/:messageId/approve": () => ({
+    content: "Hijacked draft",
+  }),
+  "PATCH /webhooks/:endpointId": () => ({ enabled: false }),
   "PATCH /leads/:leadId": () => ({ name: "Hijacked" }),
   "PUT /secrets/:secretId": () => ({ value: "hijacked-secret-value" }),
   "PATCH /secrets/:secretId": () => ({
@@ -328,7 +373,32 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "PATCH /whatsapp/connections/:connectionId": () => ({
     displayPhoneNumber: "+966500000000",
   }),
+  "POST /whatsapp/connections/:connectionId/templates": () => ({
+    name: "hijack_template",
+    languageCode: "en",
+    category: "utility",
+    bodyText: "Hijacked template",
+  }),
+  "PATCH /whatsapp/connections/:connectionId/templates/:templateId": () => ({
+    bodyText: "Hijacked template",
+  }),
   "POST /agents/:agentId/domains": () => ({ domain: "hijack.example.com" }),
+  "POST /agents/:agentId/inquiries/:inquiryId/resolve-qa": () => ({
+    answer: "Hijacked answer",
+  }),
+  "POST /agents/:agentId/sources/upload-url": () => ({
+    filename: "hijack.txt",
+    contentType: "text/plain",
+    sizeBytes: 16,
+  }),
+  // Unroutable host: if a cross-tenant crawl ever got through, it fails.
+  "POST /agents/:agentId/sources/crawl": () => ({
+    url: "https://tenancy-matrix.invalid/",
+  }),
+  "POST /agents/:agentId/sources/migrate-embeddings": () => ({
+    targetModel: "text-embedding-3-small",
+    targetDimensions: 1536,
+  }),
   "POST /agents/:agentId/sources/inline": () => ({
     name: "hijack.txt",
     content: "cross-tenant source",
@@ -336,8 +406,41 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "PATCH /agents/:agentId/sources/:sourceId/schedule": () => ({
     syncSchedule: null,
   }),
+  "POST /agents/:agentId/chat/stream": (ids) => ({
+    conversationId: ids.conversationId,
+    messages: [{ role: "user", content: "cross-tenant question" }],
+  }),
   "POST /agents/:agentId/chat/conversations/:conversationId/messages/:messageId/feedback":
     () => ({ rating: "down" }),
+  "POST /agents/:agentId/tools": () => ({
+    name: "hijack_tool",
+    displayName: "Hijack tool",
+    description: "Cross-tenant tool",
+    inputSchema: { properties: {} },
+    config: {
+      kind: "http_action",
+      method: "GET",
+      urlTemplate: "https://tenancy-matrix.invalid/",
+      allowedHosts: ["tenancy-matrix.invalid"],
+    },
+  }),
+  "POST /agents/:agentId/tools/mcp/register": () => ({
+    serverUrl: "https://tenancy-matrix.invalid/mcp",
+    allowedHosts: ["tenancy-matrix.invalid"],
+    allowedTools: ["hijack"],
+  }),
+};
+
+// Route-specific ids for the cross-tenant pass, where a param name is shared
+// by routes that address different rows (`:messageId` is a chat message on
+// inbox routes but an email draft here).
+const IDOR_PARAMS: Record<
+  string,
+  (ids: Record<string, string>) => Record<string, string>
+> = {
+  "POST /channels/email/drafts/:messageId/approve": (ids) => ({
+    messageId: ids.draftMessageId ?? "",
+  }),
 };
 
 // Every route with a child id (anything besides :id and :action).
@@ -356,6 +459,7 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
       "b",
       requireActor("otherOrgOwner").id,
     );
+    otherWorkspace = otherWorkspaceId;
     Object.assign(foreignIds, await seedChildren(otherWorkspaceId));
     ownAgentId = await insertAgent(workspaceId);
 
@@ -427,6 +531,95 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
     expect([...listed].filter((route) => !mounted.has(route))).toEqual([]);
   });
 
+  it("has a row for every /api/ai route", () => {
+    expect(mountedUnder(AI_PREFIX)).toEqual(
+      AI_ROUTES.map(([route]) => route).sort(),
+    );
+  });
+
+  it("classifies every /api/escalation route as not org-scoped", () => {
+    expect(mountedUnder(ESCALATION_PREFIX)).toEqual(
+      Object.keys(ESCALATION_ROUTES).sort(),
+    );
+  });
+
+  it.each(AI_ROUTES)(
+    "ai %s with the active organization set to A (min %s)",
+    async (route, minRole, allowed) => {
+      // Point every actor's session at A, as `set-active` would for a member
+      // (and as a stale or forged active org would for an outsider).
+      await db
+        .update(session)
+        .set({ activeOrganizationId: workspaceId })
+        .where(
+          inArray(
+            session.userId,
+            ACTORS.map((actor) => requireActor(actor).id),
+          ),
+        );
+      const statuses: Partial<Record<Actor, number>> = {};
+      const expected: Partial<Record<Actor, number>> = {};
+
+      for (const actor of ACTORS) {
+        statuses[actor] = await callAiAs(actor, route);
+        expected[actor] = isAllowed(actor, minRole) ? allowed : 403;
+      }
+
+      expect(statuses).toEqual(expected);
+    },
+    30_000,
+  );
+
+  it("does not let a session cookie stand in for an escalation token", async () => {
+    const before = await snapshotChildren();
+    const path = `${ORIGIN}${ESCALATION_PREFIX}/unsubscribe/${foreignIds.conversationId}`;
+    const statuses: number[] = [];
+    for (const method of ["GET", "POST"]) {
+      const res = await appRouter.request(path, {
+        method,
+        headers: { cookie: requireActor("owner").cookie, origin: ORIGIN },
+      });
+      statuses.push(res.status);
+    }
+    const webhook = await appRouter.request(
+      `${ORIGIN}${ESCALATION_PREFIX}/webhooks/chatwoot`,
+      {
+        method: "POST",
+        headers: {
+          cookie: requireActor("owner").cookie,
+          origin: ORIGIN,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({}),
+      },
+    );
+    statuses.push(webhook.status);
+
+    expect(statuses).toEqual([401, 401, 401]);
+    expect(await snapshotChildren()).toEqual(before);
+  });
+
+  it("PATCH /abuse-controls with {} leaves the workspace settings as they were", async () => {
+    // Generous limits, so the rest of the matrix is never throttled by them.
+    await db
+      .insert(workspaceAbuseConfig)
+      .values({
+        workspaceId,
+        monthlySpendCapUsd: "1000.0000",
+        ipRequestsPerMinute: 10_000,
+        sessionRequestsPerMinute: 1000,
+        workspaceRequestsPerMinute: 100_000,
+      })
+      .onConflictDoNothing();
+    const before = await abuseSettings(workspaceId);
+    expect(before).toHaveLength(1);
+
+    const status = await callAs("owner", "PATCH /abuse-controls");
+
+    expect(status).toBe(200);
+    expect(await abuseSettings(workspaceId)).toEqual(before);
+  });
+
   it.each(BILLING_CASES)(
     "billing $route with referenceId=A (min $minRole)",
     async ({ route, minRole, allowed }) => {
@@ -467,10 +660,13 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
     "%s refuses workspace B's child ids",
     async (route) => {
       const before = await snapshotChildren();
+      const ids = { ...foreignIds, ...IDOR_PARAMS[route]?.(foreignIds) };
       const hasNestedChild = /:agentId\/.*:(?!action\b)[A-Za-z]+/.test(route);
       const variants = hasNestedChild
-        ? [foreignIds, { ...foreignIds, agentId: ownAgentId }]
-        : [foreignIds];
+        ? [ids, { ...ids, agentId: ownAgentId }]
+        : [ids];
+      // A route given a valid body must get past validation to its lookup.
+      const refused = IDOR_BODIES[route] ? [403, 404] : [403, 404, 422];
       for (const actor of ["owner", "admin"] as const) {
         for (const params of variants) {
           const status = await callAs(
@@ -483,7 +679,7 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
           expect({ actor, agentFrom, status }).toEqual({
             actor,
             agentFrom,
-            status: expect.toBeOneOf([403, 404, 422]),
+            status: expect.toBeOneOf(refused),
           });
         }
       }
@@ -528,6 +724,49 @@ async function callAs(
     ...(hasBody ? { body: JSON.stringify(body) } : {}),
   });
   return res.status;
+}
+
+async function callAiAs(actor: Actor, route: string): Promise<number> {
+  const [method = "POST", path = ""] = route.split(" ");
+  const res = await appRouter.request(`${ORIGIN}${AI_PREFIX}${path}`, {
+    method,
+    headers: {
+      cookie: requireActor(actor).cookie,
+      origin: ORIGIN,
+      "content-type": "application/json",
+    },
+    // Whitespace only: refused after the tenancy checks, before any model.
+    body: JSON.stringify({
+      messages: [{ role: "user", parts: [{ type: "text", text: "   " }] }],
+    }),
+  });
+  return res.status;
+}
+
+/** `METHOD /path` of every route mounted below `prefix`, sorted. */
+function mountedUnder(prefix: string): string[] {
+  const mounted = new Set(
+    appRouter.routes
+      .filter(
+        (route) =>
+          route.method !== "ALL" && route.path.startsWith(`${prefix}/`),
+      )
+      .map((route) => `${route.method} ${route.path.slice(prefix.length)}`),
+  );
+  return [...mounted].sort();
+}
+
+async function abuseSettings(workspace: string): Promise<unknown[]> {
+  return db
+    .select({
+      monthlySpendCapUsd: workspaceAbuseConfig.monthlySpendCapUsd,
+      ipRequestsPerMinute: workspaceAbuseConfig.ipRequestsPerMinute,
+      sessionRequestsPerMinute: workspaceAbuseConfig.sessionRequestsPerMinute,
+      workspaceRequestsPerMinute:
+        workspaceAbuseConfig.workspaceRequestsPerMinute,
+    })
+    .from(workspaceAbuseConfig)
+    .where(eq(workspaceAbuseConfig.workspaceId, workspace));
 }
 
 async function callBillingAs(actor: Actor, route: string): Promise<number> {
@@ -633,6 +872,14 @@ async function seedChildren(
     leadId: generateId(),
     appointmentId: generateId(),
     domainId: generateId(),
+    endpointId: generateId(),
+    keyId: generateId(),
+    inboxId: generateId(),
+    draftConversationId: generateId(),
+    draftMessageId: generateId(),
+    inquiryId: generateId(),
+    jobId: generateId(),
+    templateId: generateId(),
   };
   await db.insert(conversation).values({
     id: ids.conversationId,
@@ -721,6 +968,78 @@ async function seedChildren(
     agentId,
     domain: "b.example.com",
   });
+  await db.insert(webhookEndpoint).values({
+    id: ids.endpointId,
+    workspaceId: workspace,
+    // Unroutable host: if a cross-tenant test send ever got through, it fails.
+    url: "https://tenancy-matrix.invalid/hook",
+    events: ["message.created"],
+    encryptedSecret: "not-a-real-ciphertext",
+  });
+  await db.insert(apiKey).values({
+    id: ids.keyId,
+    workspaceId: workspace,
+    name: "B key",
+    prefix: "wsl_b",
+    keyHash: `tenancy-matrix-${RUN_ID}-${ids.keyId}`,
+    scopes: ["messages:send"],
+  });
+  await db.insert(emailChannel).values({
+    id: ids.inboxId,
+    workspaceId: workspace,
+    agentId,
+    address: `support-${RUN_ID}@b.example.com`,
+    inboundTokenHash: `tenancy-matrix-${RUN_ID}-${ids.inboxId}`,
+  });
+  // An AI reply on B's email inbox, waiting for staff approval.
+  await db.insert(conversation).values({
+    id: ids.draftConversationId,
+    workspaceId: workspace,
+    agentId,
+    visitorId: `tenancy-matrix-email-${RUN_ID}`,
+    channel: "email",
+  });
+  await db.insert(message).values({
+    id: ids.draftMessageId,
+    conversationId: ids.draftConversationId,
+    senderType: "agent",
+    content: "Workspace B's draft",
+    deliveryStatus: "pending",
+    metadata: {
+      email: {
+        state: "draft",
+        channelId: ids.inboxId,
+        to: "customer@b.example.com",
+        subject: "Re: B question",
+        inReplyTo: null,
+        references: [],
+      },
+    },
+  });
+  await db.insert(unresolvedInquiry).values({
+    id: ids.inquiryId,
+    workspaceId: workspace,
+    agentId,
+    normalizedQuestion: `b question ${RUN_ID}`,
+    sampleQuestion: "B question?",
+  });
+  await db.insert(ingestionJob).values({
+    id: ids.jobId,
+    workspaceId: workspace,
+    sourceId: ids.sourceId,
+    type: "inline",
+    idempotencyKey: `tenancy-matrix-${RUN_ID}-${ids.jobId}`,
+    status: "completed",
+  });
+  await db.insert(whatsappTemplate).values({
+    id: ids.templateId,
+    workspaceId: workspace,
+    connectionId: ids.connectionId,
+    name: "b_template",
+    languageCode: "en",
+    category: "utility",
+    bodyText: "Workspace B's template",
+  });
   return ids;
 }
 
@@ -787,5 +1106,38 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(allowedDomain)
       .where(eq(allowedDomain.agentId, ids.agentId ?? "")),
+    db
+      .select()
+      .from(webhookEndpoint)
+      .where(eq(webhookEndpoint.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(outboxEvent)
+      .where(eq(outboxEvent.workspaceId, otherWorkspace)),
+    db.select().from(apiKey).where(eq(apiKey.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(emailChannel)
+      .where(eq(emailChannel.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(conversation)
+      .where(eq(conversation.id, ids.draftConversationId ?? "")),
+    db
+      .select()
+      .from(message)
+      .where(eq(message.conversationId, ids.draftConversationId ?? "")),
+    db
+      .select()
+      .from(unresolvedInquiry)
+      .where(eq(unresolvedInquiry.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(ingestionJob)
+      .where(eq(ingestionJob.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(whatsappTemplate)
+      .where(eq(whatsappTemplate.workspaceId, otherWorkspace)),
   ]);
 }
