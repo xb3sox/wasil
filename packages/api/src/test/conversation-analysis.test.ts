@@ -2,8 +2,9 @@
  * Issue #477: the worker's conversation analysis job end to end against
  * Postgres, with a fake model provider answering Arabic and English
  * fixtures (no paid API): claiming, metering, custom fields, triage rules,
- * the negative-sentiment handoff (per agent, off by default), retries, the
- * agent settings API, and the Analytics numbers and CSV export.
+ * the negative-sentiment handoff (per agent, off by default) and its notice
+ * to the customer, retries, the agent settings API, and the Analytics
+ * numbers and CSV export.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -19,11 +20,16 @@ import {
   message,
   organization,
   user,
+  whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import { analyzeDueConversations } from "../modules/analysis/service";
+import {
+  recordVisitorMessage,
+  transitionConversation,
+} from "../modules/escalation/handoff";
 import { getWorkspaceOverview } from "../modules/overview/service";
 import { fakeAnalysisModel } from "./fake-analysis-model";
 
@@ -120,11 +126,32 @@ const FIXTURES = {
     needsFollowUp: true,
   },
   invalid: { sentiment: "furious" },
+  /** For the English agent once it has a custom field (`plan`). */
+  waitingForTeam: {
+    sentiment: "neutral",
+    intent: "refund request",
+    topic: "refund",
+    needsFollowUp: true,
+    fields: { plan: null },
+  },
+  /** After a teammate's answer: nothing left to follow up. */
+  staffAnswered: {
+    sentiment: "neutral",
+    intent: "refund request",
+    topic: "refund",
+    needsFollowUp: false,
+    fields: { plan: null },
+  },
 } as const;
+
+/** The Arabic "a teammate will reply" notice (common.json). */
+const ARABIC_NOTICE = "سيرد عليك أحد أعضاء فريقنا";
 
 /** The fake provider picks the fixture from the transcript it is sent. */
 const prompts: string[] = [];
 const model = fakeAnalysisModel((prompt) => {
+  if (prompt.includes("refund was sent")) return FIXTURES.staffAnswered;
+  if (prompt.includes("Where is my money")) return FIXTURES.waitingForTeam;
   if (prompt.includes("طلبي")) return FIXTURES.arabicLate;
   if (prompt.includes("SIMULATE FAILURE")) return FIXTURES.invalid;
   if (prompt.includes("refund")) return FIXTURES.englishRefund;
@@ -189,6 +216,23 @@ const conversationOf = async (key: string) =>
   (
     await db.select().from(conversation).where(eq(conversation.id, conv[key]!))
   )[0];
+
+/** The AI messages the customer reads, oldest first. */
+const agentMessagesOf = (key: string) =>
+  db
+    .select({
+      id: message.id,
+      content: message.content,
+      deliveryStatus: message.deliveryStatus,
+    })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conv[key]!),
+        eq(message.senderType, "agent"),
+      ),
+    )
+    .orderBy(message.createdAt);
 
 const pass = () =>
   analyzeDueConversations({
@@ -345,11 +389,15 @@ describe("Issue #477: conversation analysis job", () => {
       handlingMode: "human",
       escalationReason: "frustration_detected",
     });
+    // The customer is told a teammate will reply, in the agent's language.
+    const notices = await agentMessagesOf("arabic");
+    expect(notices.at(-1)?.content).toContain(ARABIC_NOTICE);
     // Off by default: the English agent keeps answering an upset customer.
     expect(await conversationOf("englishUpset")).toMatchObject({
       status: "active",
       handlingMode: "ai",
     });
+    expect(await agentMessagesOf("englishUpset")).toEqual([]);
   });
 
   it("analyses again only after a new visitor message", async () => {
@@ -498,5 +546,147 @@ describe("Issue #477: conversation analysis job", () => {
     expect(arabicRow).toContain(
       `negative,طلب استرجاع,تأخير الشحن,yes,"{""المنتج"":""Abaya"",""رقم الطلب"":""12345""}"`,
     );
+  }, 30_000);
+  it("sends the handoff notice on WhatsApp through the outbox", async () => {
+    await newConversation(
+      "whatsapp",
+      arabicAgentId,
+      [{ senderType: "visitor", content: "طلبي رقم 12345 ما وصل!" }],
+      "whatsapp",
+    );
+    expect(await pass()).toMatchObject({ claimed: 1, handedOff: 1 });
+    const [notice] = await agentMessagesOf("whatsapp");
+    expect(notice).toMatchObject({ deliveryStatus: "pending" });
+    expect(notice?.content).toContain(ARABIC_NOTICE);
+    const jobs = await db
+      .select({ status: whatsappSendJob.status })
+      .from(whatsappSendJob)
+      .where(eq(whatsappSendJob.messageId, notice!.id));
+    expect(jobs).toEqual([{ status: "queued" }]);
+  }, 30_000);
+
+  it("re-reads a conversation needing a follow-up once a teammate replies", async () => {
+    await newConversation("staffReply", englishAgentId, [
+      { senderType: "visitor", content: "Where is my money? I asked for it" },
+    ]);
+    expect(await pass()).toMatchObject({ claimed: 1, analyzed: 1 });
+    expect((await analysisOf("staffReply"))?.needsFollowUp).toBe(true);
+    const listed = async () =>
+      (await getWorkspaceOverview(orgA, 7)).insights.followUp.items.map(
+        (item) => item.id,
+      );
+    expect(await listed()).toContain(conv.staffReply);
+
+    await db.insert(message).values({
+      conversationId: conv.staffReply!,
+      senderType: "human",
+      content: "Your refund was sent today.",
+    });
+    expect(await pass()).toMatchObject({ claimed: 1, analyzed: 1 });
+    expect((await analysisOf("staffReply"))?.needsFollowUp).toBe(false);
+    expect(await listed()).not.toContain(conv.staffReply);
+
+    // Nothing left to follow up: another staff message is not re-read.
+    await db.insert(message).values({
+      conversationId: conv.staffReply!,
+      senderType: "human",
+      content: "Anything else?",
+    });
+    expect((await pass()).claimed).toBe(0);
+  }, 30_000);
+
+  it("hands a reopened conversation off again, not one handed back to the AI", async () => {
+    await newConversation("reopened", arabicAgentId, [
+      { senderType: "visitor", content: "طلبي متأخر وما أحد يرد" },
+    ]);
+    expect(await pass()).toMatchObject({ claimed: 1, handedOff: 1 });
+    const visitorWrites = (content: string) =>
+      recordVisitorMessage({
+        workspaceId: orgA,
+        conversationId: conv.reopened!,
+        content,
+      });
+    const transition = (event: "resume_ai" | "close") =>
+      transitionConversation({
+        workspaceId: orgA,
+        conversationId: conv.reopened!,
+        event,
+        actor: { type: "system" },
+      });
+
+    // A teammate hands it back to the AI; the same mood is not escalated.
+    await transition("resume_ai");
+    await visitorWrites("طلبي للحين ما وصل");
+    expect(await pass()).toMatchObject({ claimed: 1, handedOff: 0 });
+    expect((await conversationOf("reopened"))?.status).toBe("active");
+
+    // Resolved, then the customer comes back upset: a new episode.
+    await transition("close");
+    await visitorWrites("طلبي الجديد بعد متأخر!");
+    expect((await conversationOf("reopened"))?.status).toBe("active");
+    expect(await pass()).toMatchObject({ claimed: 1, handedOff: 1 });
+    expect(await conversationOf("reopened")).toMatchObject({
+      status: "waiting",
+      handlingMode: "human",
+    });
+    expect(await agentMessagesOf("reopened")).toHaveLength(2);
+  }, 30_000);
+
+  it("drops a deleted label from the triage rules, so the settings still save", async () => {
+    const [vip] = await db
+      .insert(label)
+      .values({ workspaceId: orgA, name: "VIP" })
+      .returning();
+    const path = `/api/organizations/${orgA}/agents/${englishAgentId}`;
+    const patch = (analysisSettings: unknown) =>
+      request(owner, path, {
+        method: "PATCH",
+        body: JSON.stringify({ analysisSettings }),
+      });
+    const saved = async () =>
+      (
+        (await (await request(owner, path)).json()) as {
+          agent: { analysisSettings: AgentAnalysisSettings };
+        }
+      ).agent.analysisSettings;
+    expect(
+      (
+        await patch({
+          fields: [],
+          rules: [
+            {
+              field: "sentiment",
+              equals: "negative",
+              priority: "high",
+              labelIds: [vip!.id],
+            },
+            { field: "topic", equals: "refund", labelIds: [vip!.id] },
+          ],
+          negativeSentimentHandoff: true,
+        })
+      ).status,
+    ).toBe(200);
+
+    const deleted = await request(
+      owner,
+      `/api/organizations/${orgA}/inbox/labels/${vip!.id}`,
+      { method: "DELETE" },
+    );
+    expect(deleted.status).toBe(200);
+    const after = await saved();
+    expect(after.rules).toEqual([
+      { field: "sentiment", equals: "negative", priority: "high" },
+    ]);
+    // Any other change saves (here: the sentiment handoff turned off).
+    expect(
+      (await patch({ ...after, negativeSentimentHandoff: false })).status,
+    ).toBe(200);
+    expect((await saved()).negativeSentimentHandoff).toBe(false);
+    // Other agents' rules keep their own labels.
+    const [arabic] = await db
+      .select({ analysisSettings: agent.analysisSettings })
+      .from(agent)
+      .where(eq(agent.id, arabicAgentId));
+    expect(arabic?.analysisSettings).toEqual(SETTINGS(lateLabelId));
   }, 30_000);
 });

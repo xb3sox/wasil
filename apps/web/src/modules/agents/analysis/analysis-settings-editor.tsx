@@ -35,6 +35,7 @@ import {
   ANALYSIS_RULES_MAX,
   BUILTIN_RULE_FIELDS,
   buildAnalysisPatch,
+  existingLabelIds,
   newFieldKey,
   ruleValueChoices,
   toAnalysisDraft,
@@ -97,6 +98,11 @@ export function AnalysisSettingsEditor({
     enabled: !!orgId,
   });
   const labels = labelsQuery.data?.labels ?? [];
+  // Null until loaded: a rule's labels are kept until the list says which
+  // were deleted.
+  const knownLabelIds = labelsQuery.data
+    ? new Set(labels.map((item) => item.id))
+    : null;
   const mutation = useSaveBehaviour({
     orgId,
     agentId,
@@ -166,7 +172,7 @@ export function AnalysisSettingsEditor({
         onSubmit={(event) => {
           event.preventDefault();
           if (mutation.isPending) return;
-          const result = buildAnalysisPatch(saved, draft);
+          const result = buildAnalysisPatch(saved, draft, knownLabelIds);
           if (!result.ok) {
             setError(result);
             return;
@@ -529,8 +535,10 @@ export function AnalysisSettingsEditor({
                                     checked={checked}
                                     disabled={
                                       !checked &&
-                                      rule.labelIds.length >=
-                                        ANALYSIS_RULE_LABELS_MAX
+                                      existingLabelIds(
+                                        rule.labelIds,
+                                        knownLabelIds,
+                                      ).length >= ANALYSIS_RULE_LABELS_MAX
                                     }
                                     onCheckedChange={(next) =>
                                       setRule(index, {

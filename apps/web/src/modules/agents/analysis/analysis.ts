@@ -140,10 +140,26 @@ export function ruleValueChoices(
 
 const fold = (value: string) => value.trim().toLocaleLowerCase();
 
-/** Validates the draft; `patch: null` when nothing changed. */
+/**
+ * The ids of labels that still exist; all of them while the workspace's
+ * labels are not loaded (`known` null). A deleted label is not shown, so it
+ * is neither counted nor saved.
+ */
+export function existingLabelIds(
+  ids: readonly string[],
+  known: ReadonlySet<string> | null,
+): string[] {
+  return known ? ids.filter((id) => known.has(id)) : [...ids];
+}
+
+/**
+ * Validates the draft; `patch: null` when nothing changed. Labels not in
+ * `knownLabelIds` (deleted since) are dropped from the rules.
+ */
 export function buildAnalysisPatch(
   saved: SavedAnalysisSettings | null | undefined,
   draft: AnalysisDraft,
+  knownLabelIds: ReadonlySet<string> | null = null,
 ): AnalysisPatchResult {
   const names = new Set<string>();
   const fields: SavedAnalysisSettings["fields"] = [];
@@ -189,10 +205,9 @@ export function buildAnalysisPatch(
     ) {
       return { ok: false, error: "ruleValue", index };
     }
-    const labelIds = [...new Set(rule.labelIds)].slice(
-      0,
-      ANALYSIS_RULE_LABELS_MAX,
-    );
+    const labelIds = [
+      ...new Set(existingLabelIds(rule.labelIds, knownLabelIds)),
+    ].slice(0, ANALYSIS_RULE_LABELS_MAX);
     if (rule.priority === "none" && labelIds.length === 0) {
       return { ok: false, error: "ruleAction", index };
     }

@@ -1,13 +1,14 @@
 /**
  * Conversation analysis job (issue #477), run by the worker. Each pass
  * claims a few conversations that have a visitor message the last analysis
- * did not read and have been quiet for a moment, extracts sentiment,
- * intent, topic, follow-up need and the owner's custom fields with one
- * structured-output call (metered like every other AI call), stores them,
+ * did not read (or a staff reply, while it says a follow-up is needed) and
+ * have been quiet for a moment, extracts sentiment, intent, topic,
+ * follow-up need and the owner's custom fields with one structured-output
+ * call (metered like every other AI call), stores them,
  * applies the agent's triage rules and, when the agent has it turned on,
  * hands a conversation that turned negative to a human (the built-in
- * handoff, as the model's own escalate directive does), all in one
- * transaction under the conversation's row lock.
+ * handoff with its "a teammate will reply" notice, as the escalate API
+ * does), all in one transaction under the conversation's row lock.
  *
  * Several worker instances may run passes at once: conversations are
  * claimed with SKIP LOCKED and leased through `next_attempt_at`. A failed
@@ -19,6 +20,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   gte,
   inArray,
   isNull,
@@ -45,12 +47,20 @@ import { checkWorkspaceSpendCap } from "../abuse/service";
 import { aiConfig, isChatLive, resolveLanguageModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import { calculateModelCostUsd } from "../chat/model-gateway";
-import { transitionConversation } from "../escalation/handoff";
+import {
+  REOPEN_SYSTEM_MESSAGES,
+  transitionConversation,
+} from "../escalation/handoff";
+import {
+  storeEscalationNotice,
+  teammateWillReplyText,
+} from "../escalation/notice";
 import { extractConversationAnalysis } from "./extract";
 import { analysisRuleValues, triageFromRules } from "./rules";
 import { resolveAnalysisSettings } from "./settings";
 
 import type { AiConfig } from "../ai/provider";
+import type { AuditTx } from "../audit/service";
 import type { ExtractedAnalysis, TranscriptLine } from "./extract";
 import type { AnalysisRuleValues } from "./rules";
 import type { AgentBranding } from "@workspace/db/schema";
@@ -149,9 +159,14 @@ async function claimDueConversations(deps: AnalysisDependencies) {
             isNull(conversationAnalysis.nextAttemptAt),
             lte(conversationAnalysis.nextAttemptAt, dbClockUtc()),
           ),
+          // A visitor message the last analysis did not read, or a staff
+          // reply to a conversation it said needs a follow-up (the reply
+          // may be that follow-up).
           sql`exists (select 1 from ${message}
             where ${message.conversationId} = ${conversation.id}
-              and ${message.senderType} = 'visitor'
+              and (${message.senderType} = 'visitor'
+                or (${message.senderType} = 'human'
+                  and ${conversationAnalysis.needsFollowUp}))
               and ${message.createdAt} > coalesce(${conversationAnalysis.analyzedThrough}, '-infinity'::timestamp))`,
         ),
       )
@@ -211,8 +226,13 @@ async function loadTranscript(conversationId: string) {
     )
     .orderBy(desc(message.createdAt), desc(message.id))
     .limit(TRANSCRIPT_MESSAGES);
-  // What this analysis read: a later visitor message makes it due again.
-  const through = rows.find((row) => row.senderType === "visitor")?.createdAt;
+  // What this analysis read: a later visitor message (or staff reply, see
+  // the claim) makes it due again. Nothing to analyse without a visitor.
+  const through = rows.some((row) => row.senderType === "visitor")
+    ? rows.find(
+        (row) => row.senderType === "visitor" || row.senderType === "human",
+      )?.createdAt
+    : undefined;
   const transcript = [...rows]
     .reverse()
     .flatMap((row): TranscriptLine[] =>
@@ -268,11 +288,11 @@ async function recordUsage(input: {
 
 const timestampSql = (value: string) => sql`${value}::timestamp`;
 
-/** The newest visitor message, when the run did not get to read it. */
-const latestVisitorMessageSql = (conversationId: string) =>
+/** The newest visitor or staff message, when the run did not read it. */
+const latestDueMessageSql = (conversationId: string) =>
   sql`(select max(${message.createdAt}) from ${message}
     where ${message.conversationId} = ${conversationId}
-      and ${message.senderType} = 'visitor')`;
+      and ${message.senderType} in ('visitor', 'human'))`;
 
 /**
  * The claim ends without a result: back off, or give the revision up (it
@@ -293,7 +313,7 @@ async function releaseFailed(
             nextAttemptAt: null,
             analyzedThrough: through
               ? timestampSql(through)
-              : latestVisitorMessageSql(conversationId),
+              : latestDueMessageSql(conversationId),
           }
         : {
             nextAttemptAt: sql`${dbClockUtc()} + ${secondsSql(
@@ -318,6 +338,31 @@ function previousRuleValues(
 }
 
 /**
+ * Whether the conversation was reopened after the stored analysis read it
+ * (`analyzed_through`, compared in SQL at full timestamp precision).
+ */
+async function reopenedSinceAnalysis(tx: AuditTx, conversationId: string) {
+  const [reopen] = await tx
+    .select({ id: message.id })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        eq(message.senderType, "system"),
+        inArray(message.content, [...REOPEN_SYSTEM_MESSAGES]),
+        gt(
+          message.createdAt,
+          sql`(select ${conversationAnalysis.analyzedThrough}
+            from ${conversationAnalysis}
+            where ${conversationAnalysis.conversationId} = ${conversationId})`,
+        ),
+      ),
+    )
+    .limit(1);
+  return reopen !== undefined;
+}
+
+/**
  * Stores the result and applies the newly matching rules, under the
  * conversation's row lock. Returns what the handoff decision needs.
  */
@@ -328,10 +373,19 @@ async function storeAnalysis(input: {
   through: string;
   analysis: ExtractedAnalysis;
   settings: ReturnType<typeof resolveAnalysisSettings>;
+  /**
+   * What the customer reads when the conversation is handed off; null when
+   * this result does not hand off (handoff off, or not negative).
+   */
+  handoffNotice: string | null;
 }): Promise<{ handedOff: boolean } | null> {
   return db.transaction(async (tx) => {
     const [conv] = await tx
-      .select({ status: conversation.status, priority: conversation.priority })
+      .select({
+        status: conversation.status,
+        priority: conversation.priority,
+        channel: conversation.channel,
+      })
       .from(conversation)
       .where(
         and(
@@ -347,6 +401,13 @@ async function storeAnalysis(input: {
       .from(conversationAnalysis)
       .where(eq(conversationAnalysis.conversationId, input.conversationId))
       .limit(1);
+    // Already negative before: a conversation a teammate handed back to the
+    // AI is not escalated again for the same mood, unless it was reopened
+    // since (a new episode). Checked before the new analysis is stored.
+    const repeatsMood =
+      input.handoffNotice !== null &&
+      previous?.sentiment === "negative" &&
+      !(await reopenedSinceAnalysis(tx, input.conversationId));
 
     const { analysis } = input;
     await tx
@@ -426,14 +487,10 @@ async function storeAnalysis(input: {
       );
     }
 
-    // Only a conversation that turns negative while the AI answers it: one
-    // a teammate handed back to the AI is not escalated again for the same
-    // mood.
+    // Only a conversation that turns negative while the AI answers it.
+    const notice = input.handoffNotice;
     const handsOff =
-      input.settings.negativeSentimentHandoff &&
-      analysis.sentiment === "negative" &&
-      previous?.sentiment !== "negative" &&
-      conv.status === "active";
+      notice !== null && !repeatsMood && conv.status === "active";
     if (handsOff) {
       await transitionConversation(
         {
@@ -445,6 +502,13 @@ async function storeAnalysis(input: {
           onlyFrom: ["active"],
         },
         tx,
+      );
+      // The customer is told, as on the escalate API (WhatsApp: sent).
+      await storeEscalationNotice(
+        tx,
+        { id: input.conversationId, channel: conv.channel },
+        input.workspaceId,
+        notice,
       );
       await tx.insert(notification).values({
         workspaceId: input.workspaceId,
@@ -534,6 +598,12 @@ async function analyzeConversation(
     through,
     analysis: result.analysis,
     settings,
+    // In the agent's language (else the customer's), like its replies.
+    handoffNotice:
+      settings.negativeSentimentHandoff &&
+      result.analysis.sentiment === "negative"
+        ? await teammateWillReplyText(language)
+        : null,
   });
   return stored?.handedOff ? "handedOff" : "analyzed";
 }

@@ -59,6 +59,10 @@ import {
   withAiTurnGuard,
 } from "../escalation/handoff";
 import {
+  storeEscalationNotice,
+  teammateWillReplyText,
+} from "../escalation/notice";
+import {
   answerOrderStatus,
   ORDER_LOOKUP_METADATA_KEY,
 } from "../integrations/salla/order-reply";
@@ -236,11 +240,6 @@ export function createDefaultChatwootAdapter(availableAgents?: number) {
     accountId: env.CHATWOOT_ACCOUNT_ID,
     inboxId: env.CHATWOOT_INBOX_ID,
   });
-}
-
-async function teammateWillReplyText(locale?: string): Promise<string> {
-  const { t } = await getTranslation({ locale, ns: "common" });
-  return t("handoff.teammateWillReply");
 }
 
 /**
@@ -2112,32 +2111,6 @@ async function runGroundedChatTurn(
   response.headers.set("X-Visitor-Token", visitorToken);
   response.headers.set("X-Retrieved-Chunks", String(retrieval.chunks.length));
   return response;
-}
-
-/**
- * Stores the visitor-facing escalation notice. On WhatsApp it goes through
- * the outbox in the same transaction (one message, one send job: a retried
- * request re-uses neither), elsewhere the visitor reads it from the thread.
- */
-async function storeEscalationNotice(
-  tx: AuditTx,
-  conv: { id: string; channel: string },
-  workspaceId: string,
-  content: string,
-) {
-  const onWhatsApp = conv.channel === "whatsapp";
-  const [saved] = await tx
-    .insert(message)
-    .values({
-      conversationId: conv.id,
-      senderType: "agent",
-      content,
-      ...(onWhatsApp ? { deliveryStatus: "pending" as const } : {}),
-    })
-    .returning({ id: message.id });
-  if (onWhatsApp && saved) {
-    await sendWhatsAppMessage(tx, { workspaceId, messageId: saved.id });
-  }
 }
 
 /**

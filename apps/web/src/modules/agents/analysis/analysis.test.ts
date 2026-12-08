@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildAnalysisPatch,
+  existingLabelIds,
   newFieldKey,
   ruleValueChoices,
   splitOptions,
@@ -122,6 +123,54 @@ describe("conversation analysis settings (issue #477)", () => {
     expect(buildAnalysisPatch(SAVED, orphan)).toMatchObject({
       ok: false,
       error: "ruleField",
+      index: 1,
+    });
+  });
+
+  it("drops labels deleted since the rule was saved, so it still saves", () => {
+    const saved: SavedAnalysisSettings = {
+      ...SAVED,
+      rules: [
+        {
+          field: "sentiment",
+          equals: "negative",
+          priority: "urgent",
+          labelIds: ["lbl_gone", "lbl_vip"],
+        },
+        { field: "topic", equals: "refund", labelIds: ["lbl_gone"] },
+      ],
+    };
+    const known = new Set(["lbl_vip"]);
+    // Neither counted against the limit nor sent back.
+    expect(existingLabelIds(saved.rules[0]!.labelIds!, known)).toEqual([
+      "lbl_vip",
+    ]);
+    // Labels not loaded yet: nothing is dropped.
+    expect(existingLabelIds(["lbl_gone"], null)).toEqual(["lbl_gone"]);
+
+    const draft = toAnalysisDraft(saved);
+    draft.rules.pop();
+    draft.negativeSentimentHandoff = true;
+    expect(buildAnalysisPatch(saved, draft, known)).toEqual({
+      ok: true,
+      patch: {
+        ...saved,
+        rules: [
+          {
+            field: "sentiment",
+            equals: "negative",
+            priority: "urgent",
+            labelIds: ["lbl_vip"],
+          },
+        ],
+        negativeSentimentHandoff: true,
+      },
+    });
+
+    // A rule whose only label was deleted asks for a priority or a label.
+    expect(buildAnalysisPatch(saved, toAnalysisDraft(saved), known)).toEqual({
+      ok: false,
+      error: "ruleAction",
       index: 1,
     });
   });

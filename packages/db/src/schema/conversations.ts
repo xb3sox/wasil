@@ -305,8 +305,9 @@ export const messageSource = pgTable(
 
 /**
  * Sentiment, intent, topic and custom fields of one conversation (issue
- * #477), written by the worker's analysis job. `analyzedThrough` is the last
- * message the analysis read: a later visitor message makes it due again.
+ * #477), written by the worker's analysis job. `analyzedThrough` is the
+ * newest visitor or staff message the analysis read: a later visitor
+ * message (or staff reply, while a follow-up is needed) makes it due again.
  * `nextAttemptAt` is the claim lease of a run in flight, or the backoff
  * after a failed one; `attempts` counts failures of the current revision.
  */

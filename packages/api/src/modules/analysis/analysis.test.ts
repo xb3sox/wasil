@@ -13,7 +13,11 @@ import {
   extractConversationAnalysis,
 } from "./extract";
 import { analysisRuleValues, triageFromRules } from "./rules";
-import { analysisSettingsSchema, resolveAnalysisSettings } from "./settings";
+import {
+  analysisSettingsSchema,
+  resolveAnalysisSettings,
+  withoutRuleLabel,
+} from "./settings";
 
 import type { TranscriptLine } from "./extract";
 import type {
@@ -116,6 +120,37 @@ describe("analysis settings (issue #477)", () => {
     expect(rule({ field: "sentiment", equals: "negative", labelIds: [] })).toBe(
       false,
     );
+  });
+
+  it("drops a deleted label from the rules, and a rule left with no action", () => {
+    const settings = {
+      fields: [],
+      rules: [
+        {
+          field: "sentiment",
+          equals: "negative",
+          priority: "urgent" as const,
+          labelIds: ["lbl_gone"],
+        },
+        { field: "topic", equals: "refund", labelIds: ["lbl_gone", "lbl_vip"] },
+        { field: "topic", equals: "shipping", labelIds: ["lbl_gone"] },
+      ],
+      negativeSentimentHandoff: true,
+    };
+    expect(withoutRuleLabel(settings, "lbl_gone")).toEqual({
+      fields: [],
+      rules: [
+        { field: "sentiment", equals: "negative", priority: "urgent" },
+        { field: "topic", equals: "refund", labelIds: ["lbl_vip"] },
+      ],
+      negativeSentimentHandoff: true,
+    });
+    // Still valid settings, as PATCH /agents/:id accepts them.
+    expect(
+      analysisSettingsSchema.safeParse(withoutRuleLabel(settings, "lbl_gone"))
+        .success,
+    ).toBe(true);
+    expect(withoutRuleLabel(settings, "lbl_other")).toBeNull();
   });
 });
 

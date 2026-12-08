@@ -12,7 +12,10 @@ import {
   conversationPriorityEnum,
 } from "@workspace/db/schema";
 
-import type { AgentAnalysisSettings } from "@workspace/db/schema";
+import type {
+  AgentAnalysisRule,
+  AgentAnalysisSettings,
+} from "@workspace/db/schema";
 
 /** Values every analysis extracts; rules can match them too. */
 export const BUILTIN_ANALYSIS_FIELDS = [
@@ -171,4 +174,28 @@ export function resolveAnalysisSettings(
 /** Every label id the rules add (to check they are the workspace's). */
 export function ruleLabelIds(settings: AgentAnalysisSettings): string[] {
   return [...new Set(settings.rules.flatMap((rule) => rule.labelIds ?? []))];
+}
+
+/**
+ * The settings without `labelId` (a deleted label): rules stop adding it,
+ * and a rule left with nothing to do is dropped. Null when unchanged.
+ */
+export function withoutRuleLabel(
+  settings: AgentAnalysisSettings,
+  labelId: string,
+): AgentAnalysisSettings | null {
+  if (!ruleLabelIds(settings).includes(labelId)) return null;
+  const rules = settings.rules.flatMap((rule): AgentAnalysisRule[] => {
+    const labelIds = (rule.labelIds ?? []).filter((id) => id !== labelId);
+    if (!rule.priority && labelIds.length === 0) return [];
+    return [
+      {
+        field: rule.field,
+        equals: rule.equals,
+        ...(rule.priority ? { priority: rule.priority } : {}),
+        ...(labelIds.length > 0 ? { labelIds } : {}),
+      },
+    ];
+  });
+  return { ...settings, rules };
 }
