@@ -1,3 +1,5 @@
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { Worker } from "node:worker_threads";
 import { deflateRawSync } from "node:zlib";
 import {
@@ -96,6 +98,62 @@ function sheetXml(count: number): string {
       `<row r="${idx + 2}"><c r="A${idx + 2}"><v>${idx}</v></c></row>`,
   ).join("");
   return `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c></row>${rows}</sheetData></worksheet>`;
+}
+
+/** Row `row` with one cell that references shared string 0. */
+function everyRowShared(row: number): string {
+  return `<row r="${row}"><c r="A${row}" t="s"><v>0</v></c></row>`;
+}
+
+/** Shared string 0 in the header only; each data row holds its number. */
+function headerShared(row: number): string {
+  return row === 1
+    ? everyRowShared(1)
+    : `<row r="${row}"><c r="A${row}"><v>${row}</v></c></row>`;
+}
+
+/** An "Item" header; every data row references shared string 0. */
+function valuesShared(row: number): string {
+  return row === 1
+    ? `<row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c></row>`
+    : everyRowShared(row);
+}
+
+/**
+ * Sheet "A" of `rowCount` rows (header included) built by `rowXml`, with
+ * `text` as its only shared string: a few KB on disk however often the rows
+ * reference it.
+ */
+function sharedStringWorkbook(
+  text: string,
+  rowXml: (row: number) => string,
+  rowCount: number,
+): Buffer {
+  const rows = Array.from({ length: rowCount }, (_, idx) => rowXml(idx + 1));
+  return buildZip([
+    {
+      name: "xl/workbook.xml",
+      text: `<workbook><sheets><sheet name="A" r:id="rId1"/></sheets></workbook>`,
+    },
+    {
+      name: "xl/sharedStrings.xml",
+      text: `<sst><si><t>${text}</t></si></sst>`,
+      deflate: true,
+    },
+    {
+      name: "xl/worksheets/sheet1.xml",
+      text: `<worksheet>${rows.join("")}</worksheet>`,
+      deflate: true,
+    },
+  ]);
+}
+
+/** A full GC, so a heap reading counts what is kept, not garbage. */
+function collectGarbage(): void {
+  setFlagsFromString("--expose-gc");
+  const gc: unknown = runInNewContext("gc");
+  if (typeof gc !== "function") throw new Error("gc is not available");
+  Reflect.apply(gc, undefined, []);
 }
 
 /** Two sheets: shared strings, an inline string, a number, a gap column. */
@@ -455,6 +513,140 @@ describe("tabular sources are read one chunk per row", () => {
     await expect(parseXlsxInWorker(workbook)).rejects.toThrow(
       ParserDecompressionBombError,
     );
+  });
+
+  it.each([
+    ["every row", everyRowShared],
+    ["the header, which every row's chunk repeats", headerShared],
+  ])(
+    "refuses one large shared string in %s before the parent copies it",
+    async (_, rowXml) => {
+      // 1 MiB of text referenced from 300 rows: a few KB on disk, but each
+      // reference is a full copy once it leaves the worker (~300 MB+).
+      const workbook = sharedStringWorkbook(
+        "x".repeat(1024 * 1024),
+        rowXml,
+        300,
+      );
+      expect(workbook.byteLength).toBeLessThan(10_000);
+
+      const rssBefore = process.memoryUsage().rss;
+      const error = await parser
+        .parse({
+          workspaceId: "org_rows",
+          sourceId: "src_shared_string_bomb",
+          fileBuffer: workbook,
+          contentType: KNOWLEDGE_XLSX_CONTENT_TYPE,
+          filename: "bomb.xlsx",
+        })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ParserDecompressionBombError);
+      expect(process.memoryUsage().rss - rssBefore).toBeLessThan(
+        100 * 1024 * 1024,
+      );
+    },
+  );
+
+  it.each([
+    ["every data row", valuesShared],
+    ["the header", headerShared],
+  ])(
+    "refuses a 10 KB shared string in %s once it is counted as the parent keeps it (UTF-16)",
+    async (_, rowXml) => {
+      // `|` is 1 byte of UTF-8 but 2 in the parent (one Arabic letter makes
+      // the whole string UTF-16), and each `|` doubles in the markdown.
+      const workbook = sharedStringWorkbook(
+        `${"|".repeat(10_000)}ب`,
+        rowXml,
+        KNOWLEDGE_MAX_TABLE_ROWS,
+      );
+      expect(workbook.byteLength).toBeLessThan(50_000);
+      const error = await parser
+        .parse({
+          workspaceId: "org_rows",
+          sourceId: "src_utf16_bomb",
+          fileBuffer: workbook,
+          contentType: KNOWLEDGE_XLSX_CONTENT_TYPE,
+          filename: "bomb.xlsx",
+        })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ParserDecompressionBombError);
+    },
+  );
+
+  it("accepts a workbook just under the budget, and the parent keeps about the budget, not a multiple", async () => {
+    // ~50 MB as counted (2,500 rows × 10 KB × 2 bytes): accepted. The parent
+    // keeps the text (~50 MB) and each row's chunk and markdown, cut to 4,000
+    // characters (~40 MB): ~87 MB measured, against ~190 MB when every chunk
+    // kept its full row and escaped markdown.
+    const workbook = sharedStringWorkbook(
+      `${"|".repeat(10_000)}ب`,
+      valuesShared,
+      2_501,
+    );
+    collectGarbage();
+    const heapBefore = process.memoryUsage().heapUsed;
+    const parsed = await parser.parse({
+      workspaceId: "org_rows",
+      sourceId: "src_near_budget",
+      fileBuffer: workbook,
+      contentType: KNOWLEDGE_XLSX_CONTENT_TYPE,
+      filename: "near-budget.xlsx",
+    });
+    // The worker's message is let go on a later turn of the event loop.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    collectGarbage();
+    const kept = process.memoryUsage().heapUsed - heapBefore;
+
+    expect(parsed.chunks).toHaveLength(2_500);
+    for (const chunk of parsed.chunks) {
+      expect(chunk.content.length).toBeLessThanOrEqual(4000);
+      expect(chunk.tableMarkdown?.length).toBeLessThanOrEqual(4000);
+    }
+    expect(kept).toBeLessThan(120 * 1024 * 1024);
+  });
+
+  it("cuts each row's chunk and markdown to the chunk size, however long the header", async () => {
+    const header = "|".repeat(20_000);
+    const rows = Array.from({ length: 300 }, (_, idx) => `${idx},x`);
+    const parsed = await parser.parse({
+      workspaceId: "org_rows",
+      sourceId: "src_long_header",
+      fileBuffer: Buffer.from(`${header},B\n${rows.join("\n")}`, "utf8"),
+      contentType: "text/csv",
+      filename: "long.csv",
+    });
+    expect(parsed.chunks).toHaveLength(300);
+    expect(parsed.chunks[1]?.content).toBe(
+      `Row 2: ${header}: 1 | B: x`.slice(0, 4000),
+    );
+    expect(parsed.chunks[1]?.tableMarkdown).toBe(
+      `| ${header.replaceAll("|", "\\|")} | B |`.slice(0, 4000),
+    );
+    for (const chunk of parsed.chunks) {
+      expect(chunk.content).toHaveLength(4000);
+      expect(chunk.tableMarkdown).toHaveLength(4000);
+    }
+  });
+
+  it("refuses a workbook over the row cap in the worker, before its rows are copied out", async () => {
+    const workbook = (count: number) =>
+      buildZip([
+        {
+          name: "xl/workbook.xml",
+          text: `<workbook><sheets><sheet name="A" r:id="rId1"/></sheets></workbook>`,
+        },
+        {
+          name: "xl/worksheets/sheet1.xml",
+          text: sheetXml(count),
+          deflate: true,
+        },
+      ]);
+    await expect(
+      parseXlsxInWorker(workbook(KNOWLEDGE_MAX_TABLE_ROWS + 1)),
+    ).rejects.toThrow(ParserTableRowLimitError);
+    const [sheet] = await parseXlsxInWorker(workbook(KNOWLEDGE_MAX_TABLE_ROWS));
+    expect(sheet?.rows).toHaveLength(KNOWLEDGE_MAX_TABLE_ROWS + 1);
   });
 
   it.each([

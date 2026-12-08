@@ -840,7 +840,7 @@ const xlsxWorkerResultSchema = z.union([
       z.object({ name: z.string(), rows: z.array(z.array(z.string())) }),
     ),
   }),
-  z.object({ failure: z.enum(["invalid", "tooLarge"]) }),
+  z.object({ failure: z.enum(["invalid", "tooLarge", "tooManyRows"]) }),
 ]);
 
 export interface XlsxSheet {
@@ -851,7 +851,8 @@ export interface XlsxSheet {
 /**
  * Reads every sheet of a workbook (in order, non-empty rows only) in a worker
  * thread that is terminated on timeout or abort. The reader's own inflate,
- * cell and slot limits still apply inside the thread.
+ * cell and slot limits still apply inside the thread, and the row cap and
+ * output byte budget are enforced there before the rows are copied out.
  */
 export async function parseXlsxInWorker(
   buffer: Buffer,
@@ -863,6 +864,7 @@ export async function parseXlsxInWorker(
       // A copy: the Buffer may share a pooled ArrayBuffer.
       data: new Uint8Array(buffer),
       maxBytes: options.maxBytes ?? MAX_UNCOMPRESSED_TEXT_BYTES,
+      maxRows: KNOWLEDGE_MAX_TABLE_ROWS,
     },
     { label: "XLSX", timeoutMs: options.timeoutMs, signal: options.signal },
   );
@@ -873,6 +875,9 @@ export async function parseXlsxInWorker(
   if ("failure" in parsed.data) {
     if (parsed.data.failure === "tooLarge") {
       throw new ParserDecompressionBombError();
+    }
+    if (parsed.data.failure === "tooManyRows") {
+      throw new ParserTableRowLimitError(KNOWLEDGE_MAX_TABLE_ROWS);
     }
     throw new ParserUnsupportedFormatError("Invalid XLSX workbook");
   }
