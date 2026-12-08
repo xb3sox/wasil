@@ -4,16 +4,32 @@ import { describe, expect, it } from "vitest";
 
 import { config } from "../src/config";
 import {
+  assertLegacyRef,
   deepMerge,
   flatten,
   isTree,
+  LEGACY_TAG,
   LITERAL_TOKENS,
   toI18next,
 } from "./migrate-wasil-dicts";
 
 const TRANSLATIONS = join(__dirname, "../src/translations");
 
+const missing = (): string => {
+  throw new Error("fatal: Not a valid object name");
+};
+
 describe("migrate-wasil-dicts", () => {
+  it("tells how to fetch the legacy tag when its commit is missing", () => {
+    expect(() => assertLegacyRef(missing)).toThrow(
+      `git fetch origin tag ${LEGACY_TAG}`,
+    );
+  });
+
+  it("accepts a reachable legacy commit", () => {
+    expect(() => assertLegacyRef(() => "commit\n")).not.toThrow();
+  });
+
   it("lets later overlays win per key, like the legacy deepMerge", () => {
     const base = { inbox: { title: "المحادثات", empty: "فارغ" } };
     const overlay = {

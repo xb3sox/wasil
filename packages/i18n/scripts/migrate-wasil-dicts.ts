@@ -2,8 +2,9 @@
  * Migrates the legacy wasil dictionaries (19 flat TS dicts deep-merged by
  * `src/lib/i18n/index.tsx`) into i18next JSON namespaces (issue #52).
  *
- * Source: the legacy files in git history (`LEGACY_REF`), read with `git show`
- * so the repo keeps no copy of the old app.
+ * Source: the legacy files in git history (`LEGACY_REF`, reachable through
+ * tag `archive/legacy-v1`), read with `git show` so the repo keeps no copy of
+ * the old app. Fetch the tag first if your clone lacks it.
  *
  * Steps (docs/audit/02-port-map.md section F):
  * 1. Deep-merge the dicts in the legacy load order, so the `*fix` overlays win
@@ -35,6 +36,25 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** Last legacy commit that touched `src/lib/i18n/dicts`. */
 const LEGACY_REF = "7f99b9ea";
+/** Tag that keeps `LEGACY_REF` reachable; main's history does not hold it. */
+export const LEGACY_TAG = "archive/legacy-v1";
+
+/**
+ * Fails early, with the fetch command, when `LEGACY_REF` is not in the local
+ * clone (e.g. a clone without tags). `git` runs a git command, returns stdout.
+ */
+export const assertLegacyRef = (
+  git: (args: string[]) => string = (args) =>
+    execFileSync("git", args, { encoding: "utf8", stdio: "pipe" }),
+): void => {
+  try {
+    git(["cat-file", "-t", `${LEGACY_REF}^{commit}`]);
+  } catch {
+    throw new Error(
+      `Legacy commit ${LEGACY_REF} not found. Run: git fetch origin tag ${LEGACY_TAG} --no-tags`,
+    );
+  }
+};
 const LEGACY_DIR = "src/lib/i18n/dicts";
 const LOCALES = ["ar", "en"] as const;
 const TRANSLATIONS = join(
@@ -273,6 +293,7 @@ const readNamespace = (locale: string, namespace: string): Tree => {
 
 const main = async () => {
   const isCheck = process.argv.includes("--check");
+  assertLegacyRef();
   const dicts = await loadDicts();
   const owners = sectionNamespaces(dicts);
 

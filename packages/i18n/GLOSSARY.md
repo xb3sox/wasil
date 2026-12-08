@@ -7,9 +7,9 @@ One glossary for every user-facing noun, enforced across ALL 19 dict modules
 language.** Grammatical forms of the canonical term (possessives, bare,
 with/without article) are fine; synonyms are not.
 
-The drift guard: `scripts/i18n-check.ts` bans the confusable variants below
-(warn by default, fail under `--strict`) — a new dict value using a banned
-variant cannot land silently.
+The drift guard: `pnpm i18n:check` (`tooling/scripts/src/i18n-check.mjs`, run
+by `pnpm lint`) flags the confusable variants below as warnings in its output.
+It does not fail the build on them yet, so review those warnings on every PR.
 
 ## Canonical nouns
 
