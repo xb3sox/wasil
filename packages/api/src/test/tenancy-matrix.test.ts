@@ -35,6 +35,10 @@ import {
   appointmentRequest,
   cannedResponse,
   channelConnection,
+  contact,
+  contactField,
+  contactNote,
+  contactSegment,
   conversation,
   conversationLabel,
   dataSource,
@@ -185,6 +189,23 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /leads", "member", 200],
   ["GET /leads/:leadId", "member", 404],
   ["PATCH /leads/:leadId", "member", 422],
+  ["GET /contacts", "member", 200],
+  ["GET /contacts/export", "admin", 200],
+  ["POST /contacts/import", "admin", 422],
+  ["GET /contacts/fields", "member", 200],
+  ["POST /contacts/fields", "admin", 422],
+  ["PATCH /contacts/fields/:fieldId", "admin", 422],
+  ["DELETE /contacts/fields/:fieldId", "admin", 404],
+  ["GET /contacts/segments", "member", 200],
+  ["POST /contacts/segments", "member", 422],
+  ["PATCH /contacts/segments/:segmentId", "member", 422],
+  ["DELETE /contacts/segments/:segmentId", "member", 404],
+  ["GET /contacts/:contactId", "member", 404],
+  ["PATCH /contacts/:contactId", "member", 422],
+  ["GET /contacts/:contactId/duplicates", "member", 404],
+  ["POST /contacts/:contactId/merge", "admin", 422],
+  ["POST /contacts/:contactId/notes", "member", 422],
+  ["DELETE /contacts/:contactId/notes/:noteId", "member", 404],
   ["GET /appointments", "member", 200],
   ["GET /appointments/:appointmentId", "member", 404],
   ["POST /appointments/:appointmentId/:action", "member", 404],
@@ -366,6 +387,13 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   }),
   "PATCH /webhooks/:endpointId": () => ({ enabled: false }),
   "PATCH /leads/:leadId": () => ({ name: "Hijacked" }),
+  "PATCH /contacts/fields/:fieldId": () => ({ label: "Hijacked" }),
+  "PATCH /contacts/segments/:segmentId": () => ({ name: "Hijacked" }),
+  "PATCH /contacts/:contactId": () => ({ name: "Hijacked" }),
+  "POST /contacts/:contactId/merge": (ids) => ({
+    sourceContactId: ids.sourceContactId,
+  }),
+  "POST /contacts/:contactId/notes": () => ({ body: "cross-tenant note" }),
   "PUT /secrets/:secretId": () => ({ value: "hijacked-secret-value" }),
   "PATCH /secrets/:secretId": () => ({
     allowedHosts: ["hijack.example.com"],
@@ -880,6 +908,11 @@ async function seedChildren(
     inquiryId: generateId(),
     jobId: generateId(),
     templateId: generateId(),
+    contactId: generateId(),
+    sourceContactId: generateId(),
+    noteId: generateId(),
+    fieldId: generateId(),
+    segmentId: generateId(),
   };
   await db.insert(conversation).values({
     id: ids.conversationId,
@@ -1040,6 +1073,28 @@ async function seedChildren(
     category: "utility",
     bodyText: "Workspace B's template",
   });
+  await db.insert(contact).values([
+    { id: ids.contactId, workspaceId: workspace, name: "B contact" },
+    { id: ids.sourceContactId, workspaceId: workspace, name: "B duplicate" },
+  ]);
+  await db.insert(contactNote).values({
+    id: ids.noteId,
+    workspaceId: workspace,
+    contactId: ids.contactId,
+    body: "Workspace B's note",
+  });
+  await db.insert(contactField).values({
+    id: ids.fieldId,
+    workspaceId: workspace,
+    key: "b_field",
+    label: "B field",
+  });
+  await db.insert(contactSegment).values({
+    id: ids.segmentId,
+    workspaceId: workspace,
+    name: "B segment",
+    filter: {},
+  });
   return ids;
 }
 
@@ -1139,5 +1194,18 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(whatsappTemplate)
       .where(eq(whatsappTemplate.workspaceId, otherWorkspace)),
+    db.select().from(contact).where(eq(contact.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(contactNote)
+      .where(eq(contactNote.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(contactField)
+      .where(eq(contactField.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(contactSegment)
+      .where(eq(contactSegment.workspaceId, otherWorkspace)),
   ]);
 }

@@ -97,6 +97,15 @@ export const contact = pgTable(
     email: text(),
     visitorId: text(),
     channel: conversationChannelEnum(),
+    // The email came from a trusted source (the email channel's sender, a
+    // staff edit or an import), not a visitor's self-report. Only a trusted
+    // address identifies the contact across channels (issue #480).
+    emailTrusted: boolean().notNull().default(false),
+    // Values of the workspace's custom contact fields, keyed by field key.
+    customFields: jsonb()
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()
@@ -107,6 +116,12 @@ export const contact = pgTable(
     // find-or-create. NULL phones (widget contacts) stay distinct.
     uniqueIndex("contact_workspace_phone_idx").on(t.workspaceId, t.phone),
     index("contact_workspace_email_idx").on(t.workspaceId, t.email),
+    // One contact per trusted address: email channel, imports and staff
+    // edits all resolve the same person to the same row (issue #480).
+    uniqueIndex("contact_workspace_trusted_email_idx")
+      .on(t.workspaceId, t.email)
+      .where(sql`${t.emailTrusted}`),
+    index("contact_workspace_created_idx").on(t.workspaceId, t.createdAt),
     index("contact_workspace_visitor_idx").on(t.workspaceId, t.visitorId),
     // Target of conversation's (contact_id, workspace_id) tenant FK.
     unique("contact_id_workspace_unique").on(t.id, t.workspaceId),
