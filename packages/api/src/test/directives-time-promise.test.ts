@@ -48,6 +48,14 @@ const PROMISES = {
     "Your appointment has been booked for Sunday at 5pm, until then take care.",
     "Your appointment is booked for Sunday 5pm and the doctor is available then.",
     "We have booked you with Dr. Ali for tomorrow at 5pm.",
+    // PR #457 review: commitment and time on different lines (markdown).
+    "Your appointment is confirmed:\n- Date: Sunday\n- Time: 5pm",
+    "Your appointment is booked for\nSunday at 5pm.",
+    "✅ Booked!\nSunday, 5pm",
+    "Your appointment is confirmed.\n\n**Date:** Sunday\n**Time:** 5pm",
+    "Your appointment is confirmed! 🎉\n- Sunday at 5pm\n\nAnything else?",
+    "Your appointment is confirmed:\n- Sunday at 5pm\nAnything else?",
+    "Sunday at 5pm:\nBooked.",
   ],
   ar: [
     "تم حجز موعدك يوم الأحد الساعة ٤ العصر.",
@@ -66,6 +74,10 @@ const PROMISES = {
     "في انتظارك الليلة الساعة ٨.",
     "موعدك يوم الأحد الساعة ٥ مؤكد.",
     "حجزت لك بكرة الساعة ٥ إذا يناسبك.",
+    "تم تأكيد موعدك:\nالأحد الساعة ٥",
+    "تم حجز موعدك ✅\n- اليوم: الأحد\n- الساعة: ٥ م",
+    "موعدك مؤكد.\n\n**اليوم:** الأحد\n**الساعة:** ٥ العصر",
+    "حجزنا لك موعدك في\nيوم الأحد الساعة ٥.",
   ],
 } as const;
 
@@ -91,6 +103,9 @@ const SAFE = {
     "Dr. Ali works on Sunday at 5pm.",
     "Confirmed! What else can I help with?",
     "Your appointment may be booked for Sunday at 5pm by the team.",
+    "Our hours:\n- Sunday to Thursday: 9am to 5pm\n- Friday: closed\n\nWhat time suits you?",
+    "Your appointment request is received:\n- Service: cleaning\n- Time: tomorrow at 5pm\n\nThe team will confirm the time with you.",
+    "Thanks, Sara!\nWould you like Sunday at 5pm or Monday at 4pm?",
   ],
   ar: [
     "ساعات العمل من الأحد إلى الخميس من ٩ الصبح إلى ٥ العصر.",
@@ -107,6 +122,8 @@ const SAFE = {
     "تم استلام رسالتك، شكراً لك.",
     "متى يناسبك الموعد؟",
     "الموعد غير مؤكد حتى يتواصل معك الفريق يوم الأحد.",
+    "ساعات العمل:\n- من الأحد إلى الخميس: ٩ الصبح إلى ٥ العصر\n- الجمعة: مغلق",
+    "استلمنا طلب موعدك:\n- الخدمة: تنظيف\n- الوقت: بكرة الساعة ٥\n\nالفريق بيأكد لك الوقت.",
   ],
 } as const;
 
@@ -156,7 +173,7 @@ describe("Issue #208: time-promise rule, Arabic + English eval set", () => {
     }
   });
 
-  it("complete sentences end at . ! ? ؟ … before whitespace, or a newline", () => {
+  it("complete sentences end at . ! ? ؟ … before the next one, or a line break", () => {
     expect(completeSentencesLength("Hi. We open")).toBe(3);
     expect(completeSentencesLength("Hi.\nWe")).toBe(4);
     expect(completeSentencesLength("مرحبا؟ نعم")).toBe(6);
@@ -166,6 +183,27 @@ describe("Issue #208: time-promise rule, Arabic + English eval set", () => {
     expect(completeSentencesLength("See Dr. Ali")).toBe(0);
     expect(completeSentencesLength("Booked! Sunday")).toBe(0);
     expect(completeSentencesLength("Booked! Sunday at 5pm. Hi")).toBe(22);
+    // Same line: the end counts once the next sentence starts.
+    expect(completeSentencesLength("Hi. ")).toBe(0);
+    expect(completeSentencesLength("Hi! 🙂 We")).toBe(3);
+  });
+
+  it("a line break ends a sentence only on a complete line (PR #457 review)", () => {
+    expect(completeSentencesLength("Hi! 🙂\nWe")).toBe("Hi! 🙂\n".length);
+    // Mid-sentence: on into the next line; a blank line ends it.
+    expect(completeSentencesLength("It is booked for\nSunday")).toBe(0);
+    expect(completeSentencesLength("- Friday: closed\n\nWhat")).toBe(18);
+    // After ":" or a commitment without its time: on past blank lines too.
+    expect(completeSentencesLength("Our hours:\n\n- Sunday")).toBe(0);
+    expect(completeSentencesLength("Your booking is confirmed.\n\nSun")).toBe(
+      0,
+    );
+    expect(completeSentencesLength("✅ Booked!\nSunday")).toBe(0);
+    expect(completeSentencesLength("Booked:\n🎉\n\nSunday")).toBe(0);
+    expect(completeSentencesLength("Hi.\n---\nWe")).toBe("Hi.\n---\n".length);
+    expect(completeSentencesLength("Booked:\n- Sunday 5pm.\nHi")).toBe(
+      "Booked:\n- Sunday 5pm.\n".length,
+    );
   });
 });
 
@@ -239,6 +277,8 @@ describe("Issue #208: replies are checked before release", () => {
       ),
     ).toBe("APPT-ACK");
     expect(resolveReply("We open at 9am.", true)).toBeNull();
+    // PR #457 review: a promise over lines, as the final check sees it.
+    expect(resolveReply("✅ Booked!\nSunday, 5pm", false)).toBe("TIME-ACK");
   });
 
   it("unheld turn, no directive: the promise sentence never streams; the correction follows the released ones", async () => {
@@ -264,6 +304,25 @@ describe("Issue #208: replies are checked before release", () => {
     ]);
     expect(run.text).toBe("TIME-ACK");
     expect(run.stored).toBe("TIME-ACK");
+  });
+
+  it("unheld turn: a promise set out over lines never streams (PR #457 review)", async () => {
+    const run = await streamThrough([
+      ...textPart(
+        "a",
+        "Thanks Sara!\nYour appointment is confirmed:\n",
+        "- Date: Sunday\n",
+        "- Time: 5pm\n\nAnything else?",
+      ),
+      ...end,
+    ]);
+    expect(run.text).toBe("Thanks Sara!\n\nTIME-ACK");
+    expect(run.stored).toBe(run.text.trim());
+    const arabic = await streamThrough([
+      ...textPart("a", "تم تأكيد موعدك:\n", "الأحد الساعة ٥"),
+      ...end,
+    ]);
+    expect(arabic.text).toBe("TIME-ACK");
   });
 
   it("the last sentence (no trailing space) is checked at the end of the step", async () => {
@@ -481,29 +540,31 @@ describe("Issue #208: TTFT benchmark (fake model at 50 tokens/s, fake clock)", (
     expect(await gapReport(SAFE.ar, "none")).toEqual(none);
   });
 
+  // A list reply waits for its whole list (a sentence runs on over lines,
+  // PR #457 review): the max below is "...is received:\n- ...\n- ...\n\n".
   it("unheld turn (time-promise gate): waits for the first sentence", async () => {
     expect(await gapReport(SAFE.en, "gate")).toEqual({
       medianMs: 200,
       p90Ms: 300,
-      maxMs: 340,
+      maxMs: 400,
     });
     expect(await gapReport(SAFE.ar, "gate")).toEqual({
       medianMs: 140,
-      p90Ms: 220,
-      maxMs: 260,
+      p90Ms: 260,
+      maxMs: 340,
     });
   });
 
   it("held turn (booking intent): waits for the whole reply", async () => {
     expect(await gapReport(SAFE.en, "hold")).toEqual({
-      medianMs: 220,
+      medianMs: 240,
       p90Ms: 340,
-      maxMs: 380,
+      maxMs: 600,
     });
     expect(await gapReport(SAFE.ar, "hold")).toEqual({
       medianMs: 140,
-      p90Ms: 220,
-      maxMs: 260,
+      p90Ms: 260,
+      maxMs: 400,
     });
   });
 });
