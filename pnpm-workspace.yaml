@@ -57,6 +57,11 @@ overrides:
   "cross-spawn@>=7 <7.1.2": 7.1.2
   "ws@>=8 <8.23.0": 8.23.1
   "dompurify@<3.5.0": 3.5.1
+  # Major bumps under mdx-bundler 10 (issue #541, cms build only): it still pins
+  # remark-mdx-frontmatter ^4 (toml 3, no patched 3.x) and uuid ^9. v6 parses
+  # TOML with smol-toml; mdx-bundler only calls uuid.v4 and the plugin's `name`.
+  "mdx-bundler>remark-mdx-frontmatter": 6.0.0
+  "mdx-bundler>uuid": 11.1.1
 
 allowBuilds:
   "@sentry/cli": true
