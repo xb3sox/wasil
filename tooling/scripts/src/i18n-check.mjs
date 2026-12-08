@@ -3,7 +3,8 @@
 // - Fails when a namespace file or a key exists in one locale only.
 //   Plural keys (`<base>_<form>` with a `<base>_other` sibling) compare by base;
 //   each locale must carry its CLDR forms (en: one/other, ar: all six).
-// - Warns (never fails) when an Arabic value uses a banned variant of a glossary term.
+// - Warns (never fails) when an Arabic value uses a banned variant of a glossary term,
+//   unless that key and term are in ALLOWED (a stale ALLOWED entry warns too).
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,6 +32,26 @@ export const BANNED = [
   { pattern: ar("شرك[ةت]"), banned: "شركة", use: "النشاط التجاري" },
   { pattern: /بدون كود/u, banned: "بدون كود", use: "بدون برمجة" },
   { pattern: /الذكاء متوقف/u, banned: "الذكاء متوقف", use: "الرد الآلي متوقف" },
+];
+
+/**
+ * Glossary exceptions: a banned word that names a different concept in this
+ * one string. `file` is `ar/<namespace>.json`; `reason` is one line.
+ */
+export const ALLOWED = [
+  {
+    file: "ar/dashboard.json",
+    key: "leads.fields.company",
+    banned: "شركة",
+    reason: "A lead's employer (a third party), not the customer's business",
+  },
+  {
+    file: "ar/marketing.json",
+    key: "landing.footer.company.label",
+    banned: "شركة",
+    reason:
+      "Wasil's own registered company (CR, VAT), not the customer's business",
+  },
 ];
 
 /**
@@ -102,13 +123,21 @@ export function findBanned(text) {
   return BANNED.filter((rule) => rule.pattern.test(plain));
 }
 
+/** Identifies one allowlisted (file, key, banned term) exception. */
+const exception = (file, key, banned) => `${file} "${key}" ${banned}`;
+
 /**
  * Compares locales given as `{ [locale]: { [namespace]: tree } }`.
- * Returns `errors` (missing files/keys) and `warnings` (banned terms in ar).
+ * Returns `errors` (missing files/keys) and `warnings` (banned terms in ar,
+ * minus `allowlist` exceptions, plus stale exceptions).
  */
-export function check(trees) {
+export function check(trees, allowlist = ALLOWED) {
   const errors = [];
   const warnings = [];
+  const allowed = new Set(
+    allowlist.map((a) => exception(a.file, a.key, a.banned)),
+  );
+  const used = new Set();
   const [base, ...others] = Object.keys(trees);
   const namespaces = new Set(
     Object.values(trees).flatMap((t) => Object.keys(t)),
@@ -117,10 +146,14 @@ export function check(trees) {
   for (const ns of [...namespaces].sort()) {
     if (trees.ar?.[ns])
       for (const [key, value] of entries(trees.ar[ns]))
-        for (const rule of findBanned(value))
-          warnings.push(
-            `ar/${ns}.json "${key}": uses "${rule.banned}", glossary term is "${rule.use}"`,
-          );
+        for (const rule of findBanned(value)) {
+          const id = exception(`ar/${ns}.json`, key, rule.banned);
+          if (allowed.has(id)) used.add(id);
+          else
+            warnings.push(
+              `ar/${ns}.json "${key}": uses "${rule.banned}", glossary term is "${rule.use}"`,
+            );
+        }
 
     const missingIn = Object.keys(trees).filter((l) => !(ns in trees[l]));
     for (const locale of missingIn)
@@ -160,6 +193,15 @@ export function check(trees) {
           );
       }
     }
+  }
+  // Only entries for a checked ar file can be stale.
+  for (const a of allowlist) {
+    const id = exception(a.file, a.key, a.banned);
+    const ns = a.file.replace(/^ar\/|\.json$/g, "");
+    if (trees.ar?.[ns] && !used.has(id))
+      warnings.push(
+        `stale glossary allowlist entry (no longer matches): ${id}`,
+      );
   }
   return { errors, warnings };
 }
