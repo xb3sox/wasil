@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { ApiError, apiErrorFromChatError, classifyApiError } from "./api-error";
+import {
+  ApiError,
+  apiErrorFromChatError,
+  classifyApiError,
+  specificApiMessage,
+} from "./api-error";
 import {
   buildFlowSearch,
   canonicalSeedUrl,
@@ -344,5 +349,31 @@ describe("classifyApiError", () => {
     expect(classifyApiError(refused, { emailVerified: true })).toBe("spendCap");
     expect(apiErrorFromChatError(new Error("Failed to fetch"))).toBeNull();
     expect(apiErrorFromChatError(new Error('{"text":"hi"}'))).toBeNull();
+  });
+});
+
+describe("specificApiMessage", () => {
+  it("keeps the API's sentence only for a specific unmapped code", () => {
+    const twoFactor = new ApiError(
+      403,
+      "error.twoFactorRequired",
+      "Enable 2FA.",
+    );
+    expect(specificApiMessage(twoFactor, "server")).toBe("Enable 2FA.");
+    for (const code of ["common:error.general", "error.general", undefined]) {
+      expect(
+        specificApiMessage(new ApiError(500, code, "Oops."), "server"),
+      ).toBeNull();
+    }
+    expect(
+      specificApiMessage(
+        new ApiError(403, "error.forbidden", "No permission."),
+        "forbidden",
+      ),
+    ).toBeNull();
+    expect(
+      specificApiMessage(new ApiError(422, "x.y", ""), "server"),
+    ).toBeNull();
+    expect(specificApiMessage(new TypeError("fetch"), "network")).toBeNull();
   });
 });
