@@ -7,11 +7,15 @@ import { CURRENCY_AMOUNT } from "../helpers/currency";
 import { watchPageHealth } from "../helpers/page-health";
 
 const cases = [
-  { locale: "en", h1: "Plans and prices aren't final yet" },
-  { locale: "ar", h1: "الخطط والأسعار لم تُعتمد بعد" },
+  {
+    locale: "en",
+    h1: "Plans and prices aren't final yet",
+    cta: "Try it on your website",
+  },
+  { locale: "ar", h1: "الخطط والأسعار لم تُعتمد بعد", cta: "جرّبه على موقعك" },
 ] as const;
 
-for (const { locale, h1 } of cases) {
+for (const { locale, h1, cta } of cases) {
   test(`/${locale}/pricing announces no plans and shows no amounts`, async ({
     page,
   }) => {
@@ -20,9 +24,7 @@ for (const { locale, h1 } of cases) {
 
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(h1);
     await expect(
-      page.getByRole("main").getByRole("link", {
-        name: locale === "ar" ? "أنشئ وكيلك" : "Create your agent",
-      }),
+      page.getByRole("main").getByRole("link", { name: cta, exact: true }),
     ).toHaveAttribute("href", localized(pathsConfig.auth.register, locale));
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
       "content",

@@ -33,6 +33,7 @@ import {
 import { toast } from "@workspace/ui-web/toast";
 
 import { claims } from "~/config/claims";
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 import { usePermission } from "~/modules/organization/hooks/use-permission";
@@ -93,12 +94,11 @@ function ErrorRow({
 }) {
   const { t } = useTranslation("dashboard");
   return (
-    <div className="border-destructive/30 flex items-center justify-between gap-3 rounded-lg border p-3">
-      <p className="text-destructive text-sm">{message}</p>
-      <Button variant="outline" size="sm" onClick={onRetry}>
-        {t("agents.retry")}
-      </Button>
-    </div>
+    <LoadErrorRow
+      title={message}
+      retryLabel={t("agents.retry")}
+      onRetry={onRetry}
+    />
   );
 }
 

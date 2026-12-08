@@ -20,6 +20,7 @@ import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
 
 import { authClient } from "~/lib/auth/client";
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { useApiErrorText } from "../../hooks/use-api-error-text";
@@ -51,6 +52,7 @@ export function VaultSecrets({
   isLoading,
   isForbidden,
   loadError,
+  onRetry,
 }: {
   orgId: string;
   secrets: VaultSecret[];
@@ -59,6 +61,8 @@ export function VaultSecrets({
   isForbidden: boolean;
   /** Any other failure to list keys. */
   loadError: Error | null;
+  /** Asks for the keys again after `loadError`. */
+  onRetry: () => void;
 }) {
   const { t } = useTranslation("dashboard");
   const errorText = useApiErrorText();
@@ -92,10 +96,12 @@ export function VaultSecrets({
           {t("agents.actions.secrets.forbidden")}
         </p>
       ) : loadError ? (
-        <Alert variant="destructive">
-          <Icons.TriangleAlert />
-          <AlertDescription>{errorText(loadError)}</AlertDescription>
-        </Alert>
+        <LoadErrorRow
+          title={t("agents.actions.secrets.loadError")}
+          fix={errorText(loadError)}
+          retryLabel={t("agents.retry")}
+          onRetry={onRetry}
+        />
       ) : secrets.length > 0 ? (
         <ul className="flex flex-col gap-2">
           {secrets.map((secret) => (

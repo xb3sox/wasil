@@ -376,6 +376,7 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
             {t("agents.knowledgeLoadError")}
           </AlertTitle>
           <AlertDescription>
+            <p>{t("loadError.fix")}</p>
             <Button
               size="sm"
               variant="outline"
