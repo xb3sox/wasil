@@ -9,6 +9,23 @@ export const storagePathSchema = z
     { message: "Invalid path" },
   );
 
+/**
+ * A stored object's key, as listed or saved on a row (not a path a caller
+ * typed). S3 keys are literal, so ".." inside a name ("Q3..final.pdf") is
+ * fine; only a whole "." or ".." segment is refused, since a URL would
+ * resolve it to another key.
+ */
+export const storageKeySchema = z
+  .string()
+  .min(1)
+  .refine(
+    (key) =>
+      !key.startsWith("/") &&
+      !key.includes("\\") &&
+      !key.split("/").some((segment) => segment === "." || segment === ".."),
+    { message: "Invalid key" },
+  );
+
 export const getObjectUrlSchema = z.object({
   path: storagePathSchema,
 });

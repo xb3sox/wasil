@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, or, sql } from "@workspace/db";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "@workspace/db";
 import {
   appointmentRequest,
   auditEvent,
@@ -29,6 +29,7 @@ import {
 } from "./storage";
 
 import type { WorkspaceEraseRequest } from "@workspace/auth/server";
+import type { SQL } from "@workspace/db";
 
 /** The staff user behind an erase, for its audit event. */
 export interface PrivacyActor {
@@ -61,13 +62,27 @@ export interface EraseWorkspaceResult {
 }
 
 /**
- * Erases one contact of a workspace (issue #76): its conversations (with
- * their messages, attachments, feedback, labels and mappings, which cascade),
- * every lead and appointment linked to the contact or captured in one of its
- * conversations, the notifications about them, tool calls and outbound
- * webhook events of those conversations, unanswered questions whose stored
- * sample is the contact's own words, and the contact itself (its WhatsApp
- * opt-out cascades). Every query is scoped to `workspaceId`.
+ * Channels whose visitor id is one browser's own, made by Wasil's widget or
+ * hosted page. The API's defaults to one per API key, so it never links.
+ */
+const VISITOR_CHANNELS = ["widget", "hosted"] as const;
+
+/** What finds a contact's conversations. */
+interface ContactSubject {
+  id: string;
+  visitorId: string | null;
+  channel: (typeof conversation.$inferSelect)["channel"] | null;
+}
+
+/**
+ * Erases one contact of a workspace (issue #76): its conversations (see
+ * `contactConversations`; their messages, attachments, feedback, labels and
+ * mappings cascade), every lead and appointment linked to the contact or
+ * captured in one of its conversations, the notifications about them, tool
+ * calls and outbound webhook events of those conversations, unanswered
+ * questions whose stored sample is the contact's own words, and the contact
+ * itself (its WhatsApp opt-out cascades). Every query is scoped to
+ * `workspaceId`.
  *
  * Order: stored files first, outside any transaction, so a storage failure
  * (502) leaves every row for a retry. Then the rows and a PII-free audit
@@ -80,14 +95,24 @@ export async function eraseContact(input: {
   actor: PrivacyActor;
 }): Promise<EraseContactResult> {
   const { workspaceId, contactId, actor } = input;
+  const subjectColumns = {
+    id: contact.id,
+    visitorId: contact.visitorId,
+    channel: contact.channel,
+  };
   const [found] = await db
-    .select({ id: contact.id })
+    .select(subjectColumns)
     .from(contact)
     .where(and(eq(contact.workspaceId, workspaceId), eq(contact.id, contactId)))
     .limit(1);
   if (!found) return alreadyErasedContact(workspaceId, contactId);
 
-  const conversationIds = await contactConversationIds(workspaceId, contactId);
+  const conversationIds = (
+    await db
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(contactConversations(workspaceId, found))
+  ).map((row) => row.id);
   const prefixes = conversationIds.map((id) =>
     conversationStoragePrefix(workspaceId, id),
   );
@@ -112,7 +137,7 @@ export async function eraseContact(input: {
     // Row locks first: a concurrent capture for this contact waits, then
     // fails its foreign key, instead of landing after the erase.
     const [locked] = await tx
-      .select({ id: contact.id })
+      .select(subjectColumns)
       .from(contact)
       .where(
         and(eq(contact.workspaceId, workspaceId), eq(contact.id, contactId)),
@@ -120,15 +145,13 @@ export async function eraseContact(input: {
       .for("update");
     if (!locked) return null;
 
+    // A capture linking one of these chats meanwhile holds its row lock;
+    // after the wait the row is re-checked, so a chat it linked to a new
+    // contact is left to that contact.
     const conversations = await tx
       .select({ id: conversation.id })
       .from(conversation)
-      .where(
-        and(
-          eq(conversation.workspaceId, workspaceId),
-          eq(conversation.contactId, contactId),
-        ),
-      )
+      .where(contactConversations(workspaceId, locked))
       .for("update");
     const lockedConversationIds = conversations.map((row) => row.id);
 
@@ -382,20 +405,29 @@ export const eraseWorkspaceForOwner = async ({
   });
 };
 
-async function contactConversationIds(
+/**
+ * The contact's conversations: those linked to it and, for a contact
+ * captured on the widget or hosted page, that visitor's chats there that no
+ * contact claims (a chat before they left their details, or a later one).
+ * A chat linked to another contact is that contact's.
+ */
+function contactConversations(
   workspaceId: string,
-  contactId: string,
-): Promise<string[]> {
-  const rows = await db
-    .select({ id: conversation.id })
-    .from(conversation)
-    .where(
-      and(
-        eq(conversation.workspaceId, workspaceId),
-        eq(conversation.contactId, contactId),
-      ),
-    );
-  return rows.map((row) => row.id);
+  subject: ContactSubject,
+): SQL | undefined {
+  const channel = VISITOR_CHANNELS.find((value) => value === subject.channel);
+  const sameVisitor =
+    subject.visitorId && channel
+      ? and(
+          isNull(conversation.contactId),
+          eq(conversation.visitorId, subject.visitorId),
+          eq(conversation.channel, channel),
+        )
+      : undefined;
+  return and(
+    eq(conversation.workspaceId, workspaceId),
+    or(eq(conversation.contactId, subject.id), sameVisitor),
+  );
 }
 
 /** 200 `alreadyErased` when the audit log shows the erase, else 404. */

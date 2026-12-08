@@ -77,6 +77,7 @@ import {
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
+import { storageKeySchema, storagePathSchema } from "@workspace/storage/server";
 
 import { appRouter } from "../index";
 import {
@@ -106,7 +107,7 @@ vi.mock("@workspace/storage/server", async (importOriginal) => {
     },
     deleteObject: async ({ path }: { path: string }) => {
       if (bucket.failDeletes) throw new Error("storage unavailable");
-      bucket.objects.delete(actual.storagePathSchema.parse(path));
+      bucket.objects.delete(actual.storageKeySchema.parse(path));
     },
     getUploadUrl: async ({ path }: { path: string }) => ({
       url: `https://upload.invalid/${path}`,
@@ -326,6 +327,7 @@ const objectsUnder = (prefixes: string[]) =>
 
 interface BaseFixture {
   agentId: string;
+  contactId: string;
   conversationId: string;
   messageId: string;
   endpointId: string;
@@ -440,6 +442,22 @@ async function seedWorkspace(
   bucket.objects.add(`${workspaceId}/sources/${agentId}/src-guide.pdf`);
   // A stray upload with no row (a failed best-effort delete earlier).
   bucket.objects.add(`${workspaceId}/sources/${agentId}/stray.pdf`);
+  // Uploaded while filenames could keep "..": a literal key, not a traversal,
+  // so it must never block the erase.
+  const dottedPath = `${workspaceId}/sources/${agentId}/src-Q3_report..final.pdf`;
+  const [dotted] = await db
+    .insert(dataSource)
+    .values({
+      workspaceId,
+      agentId,
+      type: "file",
+      name: "Q3 report..final.pdf",
+      contentHash: `hash-dots-${tag}`,
+      storagePath: dottedPath,
+    })
+    .returning();
+  t(dataSource, dotted!.id);
+  bucket.objects.add(dottedPath);
 
   const [chunk] = await db
     .insert(documentChunk)
@@ -887,6 +905,7 @@ async function seedWorkspace(
 
   return {
     agentId,
+    contactId: baseContact!.id,
     conversationId,
     messageId,
     endpointId: endpoint!.id,
@@ -911,24 +930,28 @@ interface TargetFixture {
 
 /**
  * A contact of workspace A with rows in every table that can hold its data:
- * two conversations (messages, attachments, feedback, labels, mapping, a
- * WhatsApp send), leads and appointments linked by the contact or captured
- * in its conversations, notifications about them, a tool call, an outbound
- * webhook event, an unanswered question it asked last, and its opt-out.
+ * two linked conversations (messages, attachments, feedback, labels,
+ * mapping, a WhatsApp send) and an unlinked widget chat of the same visitor,
+ * leads and appointments linked by the contact or captured in its
+ * conversations, notifications about them, a tool call, an outbound webhook
+ * event, an unanswered question it asked last, and its opt-out.
  */
 async function seedTargetContact(
   workspaceId: string,
   fixture: BaseFixture,
   ownerId: string,
-  otherWorkspaceId: string,
+  other: { workspaceId: string; agentId: string },
 ): Promise<TargetFixture> {
   const t = (table: Table, id: string, key = "id") =>
     track(target, table, "a", id, key);
   const { agentId } = fixture;
+  const otherWorkspaceId = other.workspaceId;
+  const visitorId = `vis-target-${RUN_ID}`;
 
+  // Captured in the widget, so the contact keeps the widget's visitor id.
   const [person] = await db
     .insert(contact)
-    .values({ workspaceId, ...TARGET, visitorId: `vis-target-${RUN_ID}` })
+    .values({ workspaceId, ...TARGET, visitorId, channel: "widget" })
     .returning();
   const contactId = person!.id;
   t(contact, contactId);
@@ -937,18 +960,52 @@ async function seedTargetContact(
   for (const channel of ["whatsapp", "widget"] as const) {
     const [conv] = await db
       .insert(conversation)
-      .values({
-        workspaceId,
-        agentId,
-        visitorId: `vis-target-${RUN_ID}`,
-        channel,
-        contactId,
-      })
+      .values({ workspaceId, agentId, visitorId, channel, contactId })
       .returning();
     conversationIds.push(conv!.id);
     t(conversation, conv!.id);
   }
   const [conv1 = "", conv2 = ""] = conversationIds;
+
+  // The same visitor's earlier widget chat, before they left their details:
+  // never linked to the contact, but their own words.
+  const [earlier] = await db
+    .insert(conversation)
+    .values({ workspaceId, agentId, visitorId, channel: "widget" })
+    .returning();
+  conversationIds.push(earlier!.id);
+  t(conversation, earlier!.id);
+  const [earlierMessage] = await db
+    .insert(message)
+    .values({
+      conversationId: earlier!.id,
+      senderType: "visitor",
+      content: `I am ${TARGET.name}, ${TARGET.email}`,
+    })
+    .returning();
+  t(message, earlierMessage!.id);
+  const earlierPath = `workspaces/${workspaceId}/conversations/${earlier!.id}/attachments/earlier.png`;
+  bucket.objects.add(earlierPath);
+
+  // Not theirs, so never erased with them: the same visitor id on a chat
+  // linked to another contact, on the API (whose visitor id defaults to one
+  // per API key), and in workspace B.
+  for (const values of [
+    { workspaceId, agentId, channel: "widget", contactId: fixture.contactId },
+    { workspaceId, agentId, channel: "api", contactId: null },
+    { ...other, channel: "widget", contactId: null },
+  ] as const) {
+    const [row] = await db
+      .insert(conversation)
+      .values({ ...values, visitorId })
+      .returning();
+    track(
+      base,
+      conversation,
+      values.workspaceId === workspaceId ? "a" : "b",
+      row!.id,
+    );
+  }
 
   const [question] = await db
     .insert(message)
@@ -1178,7 +1235,7 @@ async function seedTargetContact(
   return {
     contactId,
     conversationIds,
-    objects: [objectPath, orphanPath],
+    objects: [objectPath, orphanPath, earlierPath],
   };
 }
 
@@ -1214,8 +1271,11 @@ beforeAll(async () => {
   });
 
   fixtureA = await seedWorkspace("a", workspaceA, owner.id);
-  await seedWorkspace("b", workspaceB, ownerB.id);
-  targetA = await seedTargetContact(workspaceA, fixtureA, owner.id, workspaceB);
+  const fixtureB = await seedWorkspace("b", workspaceB, ownerB.id);
+  targetA = await seedTargetContact(workspaceA, fixtureA, owner.id, {
+    workspaceId: workspaceB,
+    agentId: fixtureB.agentId,
+  });
   const [rowB] = await db
     .select({ id: contact.id })
     .from(contact)
@@ -1308,7 +1368,9 @@ describe("contact erase", () => {
     }
 
     expect(await snapshot(target, "a")).toEqual(seededCounts(target, "a"));
-    expect(objectsUnder(targetA.objects)).toEqual(targetA.objects);
+    expect(objectsUnder(targetA.objects).sort()).toEqual(
+      [...targetA.objects].sort(),
+    );
   });
 
   it("erases the contact's conversations, leads, appointments and files, and nothing else", async () => {
@@ -1330,14 +1392,14 @@ describe("contact erase", () => {
       contactId: targetA.contactId,
       alreadyErased: false,
       erased: {
-        conversations: 2,
+        conversations: 3,
         leads: 3,
         appointments: 2,
         notifications: 3,
         toolInvocations: 1,
         outboxEvents: 1,
         unresolvedInquiries: 1,
-        storedObjects: 2,
+        storedObjects: 3,
       },
     });
 
@@ -1376,7 +1438,7 @@ describe("contact erase", () => {
       actorId: admin.id,
       resourceType: "contact",
       resourceId: targetA.contactId,
-      diff: expect.objectContaining({ conversations: 2, leads: 3 }),
+      diff: expect.objectContaining({ conversations: 3, leads: 3 }),
     });
     const serialized = JSON.stringify(events[0]);
     for (const value of Object.values(TARGET)) {
@@ -1408,6 +1470,52 @@ describe("contact erase", () => {
         ),
       );
     expect(events).toHaveLength(1);
+  });
+});
+
+describe("stored object keys", () => {
+  it("deletes keys with '..' inside a name, never a '.' or '..' segment", () => {
+    for (const key of [
+      "ws/sources/agent/id-Q3_report..final.pdf",
+      "ws/sources/agent/id-..pdf",
+    ]) {
+      expect(storageKeySchema.safeParse(key).success).toBe(true);
+    }
+    for (const key of [
+      "",
+      "../secret.pdf",
+      "ws/../other/file.pdf",
+      "ws/./file.pdf",
+      "ws/sources/..",
+      "/ws/file.pdf",
+      "ws\\file.pdf",
+    ]) {
+      expect(storageKeySchema.safeParse(key).success).toBe(false);
+    }
+  });
+
+  it("never gives a new knowledge upload a key with '..'", async () => {
+    const res = await call(
+      owner,
+      "POST",
+      `/api/organizations/${workspaceA}/agents/${fixtureA.agentId}/sources/upload-url`,
+      {
+        filename: "Q3 report..final...pdf",
+        contentType: "application/pdf",
+        sizeBytes: 100,
+      },
+    );
+
+    expect(res.status).toBe(201);
+    const { storagePath } = (await res.json()) as { storagePath: string };
+    expect(storagePath).toMatch(
+      new RegExp(
+        `^${workspaceA}/sources/${fixtureA.agentId}/.+-Q3_report\\.final\\.pdf$`,
+      ),
+    );
+    expect(storagePathSchema.safeParse(storagePath).success).toBe(true);
+    // The browser uploads it; the workspace erase below deletes it.
+    bucket.objects.add(storagePath);
   });
 });
 
@@ -1494,7 +1602,7 @@ describe("workspace erase (Better Auth /organization/delete)", () => {
       actorId: owner.id,
       resourceType: "organization",
       resourceId: workspaceA,
-      diff: { via: "owner", storedObjects: 4 },
+      diff: { via: "owner", storedObjects: 6 },
     });
     expect((await verifyWorkspaceAuditChain(workspaceA)).valid).toBe(true);
   });

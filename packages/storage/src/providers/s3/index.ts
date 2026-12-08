@@ -6,7 +6,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl as getSignedUrlCommand } from "@aws-sdk/s3-request-presigner";
 
-import { listObjectsSchema, storagePathSchema } from "../../lib/schema";
+import { listObjectsSchema, storageKeySchema } from "../../lib/schema";
 import { env } from "./env";
 import { s3 } from "./sdk";
 
@@ -107,11 +107,13 @@ export const strategy = {
 
     return { paths };
   },
+  // Erase deletes listed keys and row paths, so a ".." inside a filename
+  // must not block it (storageKeySchema, not storagePathSchema).
   deleteObject: async ({ path }: GetObjectUrlInput) => {
     await s3().send(
       new DeleteObjectCommand({
         Bucket: env.S3_BUCKET,
-        Key: storagePathSchema.parse(path),
+        Key: storageKeySchema.parse(path),
       }),
     );
   },
