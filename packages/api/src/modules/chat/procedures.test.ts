@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { createProcedureTracker, resolveStoredProcedure } from "./procedures";
+import {
+  createProcedureTracker,
+  procedureCallWindow,
+  resolveStoredProcedure,
+} from "./procedures";
 
 import type {
   AgentProcedure,
@@ -42,11 +46,15 @@ function stored(
   };
 }
 
-function tracker(state: ConversationProcedureState | null = null) {
+function tracker(
+  state: ConversationProcedureState | null = null,
+  priorToolIds: string[] = [],
+) {
   return createProcedureTracker({
     procedures: [RETURNS, BOOKING],
     stored: state,
     tools: TOOLS,
+    priorToolIds,
     now: () => NOW,
   });
 }
@@ -74,6 +82,7 @@ describe("procedure selection", () => {
         stepCount: 3,
         status: "active",
         updatedAt: NOW.toISOString(),
+        stepSince: NOW.toISOString(),
       },
     });
   });
@@ -275,11 +284,80 @@ describe("step progression", () => {
     });
   });
 
+  it("finishes a tool step whose tool ran in an earlier turn", () => {
+    // Turn N called the tool but ended (or was discarded) before the step
+    // was reported: turn N+1 must not call it again.
+    const turn = tracker(stored({ step: 2 }), ["tool_lookup"]);
+    expect(turn.view().active?.currentToolCalled).toBe(true);
+    expect(turn.completeStep(2)).toMatchObject({ ok: true, step: 3 });
+    expect(turn.result().state).toMatchObject({
+      step: 3,
+      stepSince: NOW.toISOString(),
+    });
+  });
+
+  it("tells the model a step's tool already ran when the step comes up", () => {
+    const turn = tracker(stored(), ["tool_lookup"]);
+    expect(turn.view().active?.currentToolCalled).toBe(false);
+    expect(turn.completeStep(1)).toMatchObject({
+      ok: true,
+      step: 2,
+      toolName: "order_lookup",
+      toolCalled: true,
+    });
+    expect(turn.completeStep(2)).toMatchObject({ ok: true, step: 3 });
+  });
+
+  it("does not count earlier turns' calls for a new run", () => {
+    const turn = tracker(stored({ step: 3, status: "completed" }), [
+      "tool_lookup",
+    ]);
+    turn.start(RETURNS.id);
+    expect(turn.completeStep(1)).toMatchObject({ step: 2, toolCalled: false });
+    expect(turn.completeStep(2)).toEqual({
+      ok: false,
+      error: "procedure.tool_required",
+      step: 2,
+    });
+  });
+
   it("starts a completed procedure over when it matches again", () => {
     const turn = tracker(stored({ step: 3, status: "completed" }));
     expect(turn.start(RETURNS.id)).toMatchObject({
       status: "started",
       step: 1,
     });
+  });
+});
+
+describe("procedureCallWindow", () => {
+  it("looks up the active procedure's step tools since its step's turn", () => {
+    expect(
+      procedureCallWindow({
+        procedures: [RETURNS],
+        stored: stored({ stepSince: "2026-12-07T09:00:00.000Z" }),
+        tools: TOOLS,
+      }),
+    ).toEqual({
+      since: new Date("2026-12-07T09:00:00.000Z"),
+      toolIds: ["tool_lookup"],
+    });
+    // Older states without `stepSince` fall back to `updatedAt`.
+    expect(
+      procedureCallWindow({
+        procedures: [RETURNS],
+        stored: stored({ step: 2 }),
+        tools: TOOLS,
+      })?.since,
+    ).toEqual(new Date("2026-12-01T00:00:00.000Z"));
+  });
+
+  it("looks up nothing without an active step tool ahead", () => {
+    const window = (state: ConversationProcedureState | null, tools = TOOLS) =>
+      procedureCallWindow({ procedures: [RETURNS], stored: state, tools });
+    expect(window(null)).toBeNull();
+    expect(window(stored({ status: "completed" }))).toBeNull();
+    expect(window(stored({ step: 3 }))).toBeNull();
+    expect(window(stored(), [])).toBeNull();
   });
 });

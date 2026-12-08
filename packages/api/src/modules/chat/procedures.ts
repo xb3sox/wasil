@@ -13,7 +13,8 @@ import type { ToolSet } from "ai";
  * step. The model picks one by calling `StartProcedure` and reports each
  * finished step with `CompleteProcedureStep`; this module decides what those
  * calls may do (one procedure per turn, steps in order, a tool step only
- * after its tool ran) and what the conversation remembers. Pure: no db.
+ * after its tool ran, in this turn or an earlier one) and what the
+ * conversation remembers. Pure: no db.
  *
  * Tool names are PascalCase: agent tool names are lowercase-only, so they
  * can never collide with these.
@@ -45,6 +46,8 @@ export interface ProcedureView {
     name: string;
     step: number;
     steps: ProcedureStepView[];
+    /** The current step's tool already ran while the step was current. */
+    currentToolCalled: boolean;
   } | null;
 }
 
@@ -66,6 +69,8 @@ export type ProcedureResult =
       /** The step to do now (absent once completed). */
       instruction?: string;
       toolName?: string | null;
+      /** The step's tool already ran: report the step, do not call it again. */
+      toolCalled?: boolean;
     }
   | { ok: false; error: ProcedureError; step?: number };
 
@@ -96,27 +101,67 @@ export function resolveStoredProcedure(
 }
 
 /**
+ * The earlier calls a turn must know about (issue #476): the active stored
+ * procedure's step tools (current step on, offered this turn) called on
+ * the conversation since `since`, the start of the turn its current step
+ * became current. Null when there is nothing to look up.
+ */
+export function procedureCallWindow(input: {
+  procedures: readonly AgentProcedure[];
+  stored: ConversationProcedureState | null | undefined;
+  tools: readonly ProcedureToolRef[];
+}): { since: Date; toolIds: string[] } | null {
+  const current = resolveStoredProcedure(input.procedures, input.stored);
+  if (current?.status !== "active") return null;
+  const procedure = input.procedures.find((p) => p.id === current.procedureId);
+  const offered = new Set(input.tools.map((t) => t.id));
+  const toolIds = (procedure?.steps ?? [])
+    .slice(current.step - 1)
+    .flatMap((step) =>
+      step.toolId && offered.has(step.toolId) ? [step.toolId] : [],
+    );
+  const since = new Date(current.stepSince ?? current.updatedAt);
+  if (toolIds.length === 0 || Number.isNaN(since.getTime())) return null;
+  return { since, toolIds: [...new Set(toolIds)] };
+}
+
+/**
  * One chat turn's procedure state. `stored` is what the conversation
- * remembers; `tools` are the agent tools this turn offers.
+ * remembers; `tools` are the agent tools this turn offers; `priorToolIds`
+ * are the tools of `procedureCallWindow` that ran in earlier turns (a turn
+ * may end before the step is reported, or be discarded after the call).
  */
 export function createProcedureTracker(input: {
   procedures: readonly AgentProcedure[];
   stored: ConversationProcedureState | null | undefined;
   tools: readonly ProcedureToolRef[];
+  priorToolIds?: Iterable<string>;
   now?: () => Date;
 }) {
   const now = input.now ?? (() => new Date());
+  // Calls from this moment on belong to this turn (see `stepSince`).
+  const turnStartedAt = now().toISOString();
   const toolNames = new Map(input.tools.map((t) => [t.id, t.name]));
   const initial = resolveStoredProcedure(input.procedures, input.stored);
   let state = initial;
   // The procedure this turn worked on (started or advanced): at most one.
   let pickedId: string | null = null;
   const calledToolIds = new Set<string>();
+  // Earlier turns' calls count while this turn continues the stored
+  // procedure (like this turn's calls, for any of its steps).
+  const priorToolIds = new Set(
+    initial?.status === "active" ? (input.priorToolIds ?? []) : [],
+  );
+  const toolRan = (toolId: string) =>
+    calledToolIds.has(toolId) || priorToolIds.has(toolId);
 
   const find = (id: string) => input.procedures.find((p) => p.id === id);
   const toolNameOf = (toolId: string | null | undefined) =>
     toolId ? (toolNames.get(toolId) ?? null) : null;
   const activeState = () => (state?.status === "active" ? state : null);
+  /** The step's offered tool already ran (in reach of this turn). */
+  const stepToolCalled = (toolId: string | null | undefined) =>
+    !!toolId && !!toolNameOf(toolId) && toolRan(toolId);
 
   const report = (
     status: "started" | "already_active" | "next" | "completed",
@@ -135,12 +180,19 @@ export function createProcedureTracker(input: {
         : {
             instruction: step?.instruction,
             toolName: toolNameOf(step?.toolId),
+            toolCalled: stepToolCalled(step?.toolId),
           }),
     };
   };
 
+  // Every update moves the step (or the procedure): it became current in
+  // this turn.
   const update = (next: ConversationProcedureState) => {
-    state = { ...next, updatedAt: now().toISOString() };
+    state = {
+      ...next,
+      updatedAt: now().toISOString(),
+      stepSince: turnStartedAt,
+    };
     return state;
   };
 
@@ -165,6 +217,9 @@ export function createProcedureTracker(input: {
                   instruction: step.instruction,
                   toolName: toolNameOf(step.toolId),
                 })),
+                currentToolCalled: stepToolCalled(
+                  procedure.steps[active.step - 1]?.toolId,
+                ),
               }
             : null,
       };
@@ -185,6 +240,8 @@ export function createProcedureTracker(input: {
         return report("already_active", active);
       }
       pickedId = procedureId;
+      // A new run: earlier turns' calls were for the stored one.
+      priorToolIds.clear();
       return report(
         "started",
         update({
@@ -213,7 +270,7 @@ export function createProcedureTracker(input: {
         };
       }
       const toolId = procedure.steps[active.step - 1]?.toolId;
-      if (toolNameOf(toolId) && toolId && !calledToolIds.has(toolId)) {
+      if (toolNameOf(toolId) && !stepToolCalled(toolId)) {
         return {
           ok: false,
           error: "procedure.tool_required",
@@ -277,7 +334,7 @@ export function buildProcedureToolSet(tracker: ProcedureTracker): ToolSet {
     }),
     [PROCEDURE_STEP_TOOL]: tool({
       description:
-        "Report that you finished the current step of the active procedure. Steps go in order; a step that names a tool is finished only after you called that tool.",
+        "Report that you finished the current step of the active procedure. Steps go in order; a step that names a tool is finished only after that tool was called.",
       inputSchema: z.object({
         step: z.number().int().min(1).describe("The step number you finished"),
       }),
@@ -301,6 +358,9 @@ function toModelResult(result: ProcedureResult): string {
           currentStep: result.step,
           instruction: result.instruction,
           ...(result.toolName ? { tool: result.toolName } : {}),
+          ...(result.toolName && result.toolCalled
+            ? { toolAlreadyCalled: true }
+            : {}),
         },
   );
 }

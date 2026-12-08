@@ -69,4 +69,43 @@ describe("agent procedures (issue #476)", () => {
       "tool_lookup",
     ]);
   });
+
+  it("does not re-check a tool the same procedure already had", () => {
+    const [saved] = normalizeProcedures(
+      agentProceduresSchema.parse([{ ...RETURNS, id: "proc_returns" }]),
+    );
+    if (!saved) throw new Error("normalize failed");
+    const other = {
+      id: "proc_other",
+      name: "Other",
+      trigger: "Something else",
+      steps: [{ instruction: "Ask" }],
+    };
+    // tool_lookup was turned off after `saved` was stored: editing or
+    // deleting another procedure (or keeping `saved` as is) still saves.
+    expect(
+      findUnavailableProcedureTools([saved, other], new Set(), [saved]),
+    ).toEqual([]);
+    expect(
+      findUnavailableProcedureTools(
+        [saved, { ...other, name: "Renamed" }],
+        new Set(),
+        [saved, other],
+      ),
+    ).toEqual([]);
+    // A procedure newly naming it is refused, even if another one has it.
+    expect(
+      findUnavailableProcedureTools(
+        [
+          saved,
+          {
+            ...other,
+            steps: [{ instruction: "Look up", toolId: "tool_lookup" }],
+          },
+        ],
+        new Set(),
+        [saved, other],
+      ),
+    ).toEqual(["tool_lookup"]);
+  });
 });

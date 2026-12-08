@@ -63,14 +63,31 @@ export function normalizeProcedures(
   }));
 }
 
-/** Tool ids the procedures name that are not in `enabledToolIds`. */
+/**
+ * Tool ids the procedures newly name that are not in `enabledToolIds`. A
+ * tool the same procedure already named in `previous` (the latest saved
+ * version) is not checked again: turning an action off or deleting it never
+ * blocks editing or deleting the procedures (chat treats such a step as a
+ * plain one until it is fixed).
+ */
 export function findUnavailableProcedureTools(
   procedures: readonly AgentProcedure[],
   enabledToolIds: ReadonlySet<string>,
+  previous: readonly AgentProcedure[] = [],
 ): string[] {
+  const kept = new Map(
+    previous.map((procedure) => [
+      procedure.id,
+      new Set(procedure.steps.map((step) => step.toolId)),
+    ]),
+  );
   const missing = procedures.flatMap((procedure) =>
     procedure.steps.flatMap((step) =>
-      step.toolId && !enabledToolIds.has(step.toolId) ? [step.toolId] : [],
+      step.toolId &&
+      !enabledToolIds.has(step.toolId) &&
+      !kept.get(procedure.id)?.has(step.toolId)
+        ? [step.toolId]
+        : [],
     ),
   );
   return [...new Set(missing)];

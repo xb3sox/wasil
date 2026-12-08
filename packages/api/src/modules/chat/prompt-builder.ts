@@ -207,9 +207,11 @@ export function buildProcedureInstructions(view: ProcedureView): string {
                 : step.number === active.step
                   ? "[current] "
                   : "";
-            const toolHint = step.toolName
-              ? ` (use the tool ${step.toolName})`
-              : "";
+            const toolHint = !step.toolName
+              ? ""
+              : step.number === active.step && active.currentToolCalled
+                ? ` (the tool ${step.toolName} was already called for this step: do not call it again unless the customer now asks for something else; call ${PROCEDURE_STEP_TOOL} once the step is done)`
+                : ` (use the tool ${step.toolName})`;
             return `${step.number}. ${mark}${procedureText(step.instruction)}${toolHint}`;
           }),
         ]

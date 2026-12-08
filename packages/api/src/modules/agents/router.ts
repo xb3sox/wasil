@@ -1673,7 +1673,8 @@ async function latestAgentModelName(
 /**
  * Procedure steps may only name the agent's enabled tools (issue #476): the
  * chat turn offers no others, and every call still passes the tool's
- * approval gate.
+ * approval gate. Only newly named tools are checked against the latest
+ * version, so an action turned off since never blocks other edits.
  */
 async function assertProcedureToolsEnabled(
   workspaceId: string,
@@ -1682,6 +1683,12 @@ async function assertProcedureToolsEnabled(
 ): Promise<void> {
   const named = procedures.some((p) => p.steps.some((step) => step.toolId));
   if (!named) return;
+  const [latest] = await db
+    .select({ procedures: agentVersion.procedures })
+    .from(agentVersion)
+    .where(eq(agentVersion.agentId, agentId))
+    .orderBy(desc(agentVersion.versionNumber))
+    .limit(1);
   const enabled = await db
     .select({ id: agentTool.id })
     .from(agentTool)
@@ -1696,6 +1703,7 @@ async function assertProcedureToolsEnabled(
   const missing = findUnavailableProcedureTools(
     procedures,
     new Set(enabled.map((row) => row.id)),
+    latest?.procedures ?? [],
   );
   if (missing.length > 0) {
     throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {

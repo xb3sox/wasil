@@ -72,6 +72,7 @@ import {
   buildChatActionToolSet,
   CHAT_ACTION_MAX_STEPS,
   loadChatActionTools,
+  loadConversationToolCalls,
 } from "./action-tools";
 import { downloadAttachmentFromStorage } from "./attachments";
 import {
@@ -95,6 +96,7 @@ import {
   buildProcedureToolSet,
   createProcedureTracker,
   PROCEDURE_EXTRA_STEPS,
+  procedureCallWindow,
 } from "./procedures";
 import {
   estimatePromptTokens,
@@ -1179,10 +1181,31 @@ async function runGroundedChatTurn(
   // Procedures (issue #476): the model picks at most one per turn and
   // reports its steps through two tools; the tracker enforces the order.
   const procedures = activeVersion?.procedures ?? [];
+  // A step tool that already ran in an earlier turn (the step was not
+  // reported, or that reply was discarded) is never called twice.
+  const callWindow = procedureCallWindow({
+    procedures,
+    stored: storedProcedure,
+    tools: actionTools,
+  });
+  const priorToolIds = callWindow
+    ? await loadConversationToolCalls({
+        workspaceId: input.workspaceId,
+        conversationId: convId,
+        ...callWindow,
+      }).catch((error: unknown) => {
+        logger.error(
+          { error, workspaceId: input.workspaceId, conversationId: convId },
+          "Loading earlier procedure tool calls failed",
+        );
+        return [];
+      })
+    : [];
   const procedureTracker = createProcedureTracker({
     procedures,
     stored: storedProcedure,
     tools: actionTools,
+    priorToolIds,
   });
   const buildSystem = (chunks: VectorSearchResult[]) =>
     buildGroundedSystemPrompt({

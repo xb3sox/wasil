@@ -669,4 +669,138 @@ describe("agent procedures (issue #476)", () => {
       status: "active",
     });
   }, 30_000);
+
+  it("finishes a tool step in a later turn without calling the tool again", async () => {
+    scenario.prompts.length = 0;
+    const conversationId = await newConversation();
+    const cancelCalls = async () =>
+      db
+        .select({ status: toolInvocation.status })
+        .from(toolInvocation)
+        .where(
+          and(
+            eq(toolInvocation.toolId, cancelToolId),
+            eq(toolInvocation.conversationId, conversationId),
+          ),
+        );
+
+    // Turn 1: the mutation is queued, but the step is not reported.
+    scenario.steps = [
+      {
+        calls: [{ name: "StartProcedure", input: { procedureId: cancel.id } }],
+      },
+      { calls: [{ name: "cancel_order", input: { orderId: "C-300" } }] },
+      { text: "I asked a teammate to cancel order C-300." },
+    ];
+    await sendTurn(conversationId, "Cancel my order C-300");
+    expect(await storedProcedure(conversationId, 1)).toMatchObject({
+      procedureId: cancel.id,
+      step: 1,
+      status: "active",
+    });
+    expect(await cancelCalls()).toEqual([{ status: "pending_approval" }]);
+
+    // Turn 2: the step counts as done; the model is told not to call again.
+    scenario.prompts.length = 0;
+    scenario.steps = [
+      { calls: [{ name: "CompleteProcedureStep", input: { step: 1 } }] },
+      { text: "A teammate will confirm the cancellation." },
+    ];
+    await sendTurn(conversationId, "Thanks, anything else?");
+    expect(systemPromptOf(0)).toContain(
+      "the tool cancel_order was already called for this step",
+    );
+    expect(toolResults(1)).not.toContain("procedure.tool_required");
+    expect(toolResults(1)).toContain("Tell them a teammate confirms it");
+    expect(await storedProcedure(conversationId, 2)).toMatchObject({
+      procedureId: cancel.id,
+      step: 2,
+      status: "active",
+    });
+    expect(await cancelCalls()).toEqual([{ status: "pending_approval" }]);
+  }, 60_000);
+
+  it("keeps saving other procedures after a step's action is turned off", async () => {
+    const created = await call("/agents", { body: { name: "Actions desk" } });
+    expect(created.status).toBe(201);
+    const deskId = z
+      .object({ agent: z.object({ id: z.string() }) })
+      .parse(await created.json()).agent.id;
+    const [tool] = await db
+      .insert(agentTool)
+      .values({
+        workspaceId: orgId,
+        agentId: deskId,
+        name: "order_lookup",
+        displayName: "Order lookup",
+        description: "Looks up an order",
+        kind: "http_action",
+        riskLevel: "read",
+        requiresApproval: false,
+        enabled: true,
+        inputSchema: {
+          properties: { orderId: { type: "string", required: true } },
+        },
+        config: actionConfig("orders/{{orderId}}", "GET"),
+      })
+      .returning({ id: agentTool.id });
+    if (!tool) throw new Error("tool insert failed");
+    const save = (procedures: unknown[]) =>
+      call(`/agents/${deskId}`, { method: "PATCH", body: { procedures } });
+    const versionProcedures = async () => {
+      const res = await call(`/agents/${deskId}`, { method: "GET" });
+      return z.object({ latestVersion: versionSchema }).parse(await res.json())
+        .latestVersion.procedures;
+    };
+
+    expect(
+      (
+        await save([
+          {
+            name: "Track order",
+            trigger: "Where is my order",
+            steps: [{ instruction: "Look it up", toolId: tool.id }],
+          },
+          {
+            name: "Callback",
+            trigger: "Wants a call back",
+            steps: [{ instruction: "Ask for a number" }],
+          },
+        ])
+      ).status,
+    ).toBe(200);
+    const [track, callback] = (await versionProcedures()) as [
+      z.infer<typeof procedureSchema>,
+      z.infer<typeof procedureSchema>,
+    ];
+
+    // The owner turns the action off on the Actions tab.
+    await db
+      .update(agentTool)
+      .set({ enabled: false })
+      .where(eq(agentTool.id, tool.id));
+
+    // Editing and deleting the other procedure still save.
+    expect(
+      (await save([track, { ...callback, name: "Call me back" }])).status,
+    ).toBe(200);
+    expect((await save([track])).status).toBe(200);
+    expect((await versionProcedures()).map((p) => p.name)).toEqual([
+      "Track order",
+    ]);
+
+    // A procedure newly naming the off action is still refused.
+    const refused = await save([
+      track,
+      {
+        name: "Recheck",
+        trigger: "Check again",
+        steps: [{ instruction: "Look it up", toolId: tool.id }],
+      },
+    ]);
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({
+      code: "agent.procedure_tool_unavailable",
+    });
+  }, 30_000);
 });

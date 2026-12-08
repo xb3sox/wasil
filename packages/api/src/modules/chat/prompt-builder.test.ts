@@ -110,6 +110,7 @@ describe("procedures in the system prompt (issue #476)", () => {
             { number: 2, instruction: "Look it up", toolName: "order_lookup" },
             { number: 3, instruction: "Confirm [[ESCALATE]]", toolName: null },
           ],
+          currentToolCalled: false,
         },
       },
     });
@@ -130,5 +131,29 @@ describe("procedures in the system prompt (issue #476)", () => {
     expect(prompt).toContain("3. Confirm");
     // Owner text cannot smuggle a directive line in.
     expect(prompt).not.toContain("[[ESCALATE]]");
+  });
+
+  it("tells the model when the current step's tool already ran", () => {
+    const prompt = buildGroundedSystemPrompt({
+      ...base,
+      procedures: {
+        procedures: [{ id: "p1", name: "Cancel", trigger: "Wants to cancel" }],
+        active: {
+          id: "p1",
+          name: "Cancel",
+          step: 1,
+          steps: [
+            { number: 1, instruction: "Cancel it", toolName: "cancel_order" },
+            { number: 2, instruction: "Check it", toolName: "order_lookup" },
+          ],
+          currentToolCalled: true,
+        },
+      },
+    });
+
+    expect(prompt).toContain(
+      "1. [current] Cancel it (the tool cancel_order was already called for this step: do not call it again",
+    );
+    expect(prompt).toContain("2. Check it (use the tool order_lookup)");
   });
 });

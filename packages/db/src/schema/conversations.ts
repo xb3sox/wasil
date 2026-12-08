@@ -91,6 +91,12 @@ export interface ConversationProcedureState {
   stepCount: number;
   status: "active" | "completed";
   updatedAt: string;
+  /**
+   * When the turn in which `step` became current started (ISO): the step's
+   * tool called on the conversation since then counts as run, in later
+   * turns too, so it is never called twice. Absent: `updatedAt`.
+   */
+  stepSince?: string;
 }
 
 export interface ConversationMetadata {
