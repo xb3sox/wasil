@@ -62,6 +62,12 @@ const rendered = (locale: string, state: Claims) => {
   return renderable(locale, state).filter(([key]) => !replaced.has(key));
 };
 
+/** The "Social" section of `docs/BRAND.md`, which AI-drafted posts follow. */
+const brandSocialSection = () =>
+  readFileSync(new URL("../../../../docs/BRAND.md", import.meta.url), "utf8")
+    .split(/^## /m)
+    .find((section) => /^\d+\. Social\b/.test(section)) ?? "";
+
 const allOn = Object.fromEntries(FLAGS.map((flag) => [flag, true])) as Record<
   ClaimFlag,
   boolean
@@ -76,6 +82,11 @@ describe("claims registry", () => {
       pdplReviewed: false,
       hasCustomerProof: false,
     });
+  });
+
+  it("lists every claim in the social rules of BRAND.md", () => {
+    const social = brandSocialSection();
+    expect(FLAGS.filter((flag) => !social.includes(`\`${flag}\``))).toEqual([]);
   });
 
   it("picks the Live variant only when the claim holds", () => {
