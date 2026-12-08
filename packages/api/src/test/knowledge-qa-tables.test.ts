@@ -243,14 +243,16 @@ describe("tabular sources are read one chunk per row", () => {
   });
 
   it.each([
-    [2_500, "accepts"],
-    [2_700, "refuses"],
+    [1_400, "accepts"],
+    [1_500, "refuses"],
   ])(
-    "counts a CSV's header again for each of %i rows against the output budget (%s)",
+    "counts a CSV's header and each row's chunk text against the output budget for %i rows (%s)",
     async (count, outcome) => {
-      // A 10,000-character header, counted at 2 bytes a character as the
-      // XLSX worker counts it: ~50.0 MB for 2,500 rows and ~54.0 MB for
-      // 2,700, against the 50 MiB (52.4 MB) budget.
+      // A 10,000-character header, at 2 bytes a character: 20 KB again per
+      // row (as the XLSX worker counts it), plus the ~8,000 characters each
+      // row's chunk keeps (content and markdown, each cut to 4,000): ~36 KB a
+      // row, so ~50.5 MB for 1,400 rows and ~54.1 MB for 1,500, against the
+      // 50 MiB (52.4 MB) budget.
       const rows = Array.from({ length: count }, (_, idx) => `${idx}`);
       const result = await parser
         .parse({
@@ -288,6 +290,73 @@ describe("tabular sources are read one chunk per row", () => {
       })
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ParserDecompressionBombError);
+  });
+
+  it.each([
+    [
+      "a pipe header the markdown escapes to twice its length",
+      () =>
+        [
+          `ب${"|".repeat(5_200)}`,
+          ...Array.from({ length: 4_999 }, () => "1"),
+        ].join("\n"),
+    ],
+    [
+      "400 Arabic headers and one-character cells",
+      () => {
+        const header = Array.from(
+          { length: 400 },
+          (_, idx) => `عمود${String(idx).padStart(7, "0")}`,
+        ).join(",");
+        const row = Array.from({ length: 400 }, () => "1").join(",");
+        return [header, ...Array.from({ length: 4_999 }, () => row)].join("\n");
+      },
+    ],
+  ])(
+    "refuses a CSV whose rows' chunk text would pass the output budget: %s",
+    async (_shape, buildCsv) => {
+      // Both fit the budget when only the cells and the header per row are
+      // counted, yet each row's chunk keeps ~8,000 two-byte characters
+      // (content and markdown): ~80 MB for 4,999 rows (+151 MB and +166 MB
+      // of parent heap before the chunks were cut and counted, measured).
+      const error = await parser
+        .parse({
+          workspaceId: "org_rows",
+          sourceId: "src_csv_chunk_text",
+          fileBuffer: Buffer.from(buildCsv(), "utf8"),
+          contentType: "text/csv",
+          filename: "chunks.csv",
+        })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ParserDecompressionBombError);
+    },
+  );
+
+  it("cuts every table chunk's content and markdown to 4,000 characters, headers-only tables too", async () => {
+    // Escaped for markdown, this header is 10,001 characters.
+    const header = `ب${"|".repeat(5_000)}`;
+    const parse = (csv: string) =>
+      parser.parse({
+        workspaceId: "org_rows",
+        sourceId: "src_csv_cut",
+        fileBuffer: Buffer.from(csv, "utf8"),
+        contentType: "text/csv",
+        filename: "cut.csv",
+      });
+
+    const withRows = await parse(`${header},Price\nLatte,18\nMocha,21`);
+    const headersOnly = await parse(header);
+    const chunks = [...withRows.chunks, ...headersOnly.chunks];
+    expect(chunks).toHaveLength(3);
+    for (const chunk of chunks) {
+      expect(chunk.content.length).toBeLessThanOrEqual(4_000);
+      expect(chunk.tableMarkdown).toHaveLength(4_000);
+      expect(chunk.tableMarkdown?.startsWith("| ب\\|\\|")).toBe(true);
+    }
+    expect(withRows.chunks[1]?.content.startsWith("Row 2: ب||")).toBe(true);
+    expect(headersOnly.chunks[0]?.content.startsWith("Headers: ب||")).toBe(
+      true,
+    );
   });
 
   it("counts rows across every sheet of a workbook against the cap", async () => {
