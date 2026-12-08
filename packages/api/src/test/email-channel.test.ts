@@ -1,10 +1,11 @@
+import { Hono } from "hono";
 /**
  * Issue #108: email channel for the support inbox. Real HTTP through Hono
  * with Better Auth sessions; inbound parse webhook, reply threading and
  * draft-for-approval run against Postgres. The model gateway, retrieval and
  * the mail transport are mocked (no AI calls, no mail sent).
  */
-import { Hono } from "hono";
+import { createHmac } from "node:crypto";
 import {
   afterAll,
   beforeAll,
@@ -33,16 +34,25 @@ import {
   createEmailChannelRouter,
   createEmailInboundRouter,
 } from "../modules/channels/email/router";
+import { DEFAULT_AUTO_REPLY_CAPS } from "../modules/channels/email/service";
 import { onError } from "../utils/on-error";
 
+import type { AutoReplyCaps } from "../modules/channels/email/service";
 import type { StreamGenerationInput } from "../modules/core/contracts";
 
 const AI_TEXT = "We open at 9.";
 
-const spy = vi.hoisted(() => ({
-  modelCalls: [] as StreamGenerationInput[],
-  sent: [] as Array<Record<string, unknown>>,
-}));
+const { spy, INBOUND_SECRET } = vi.hoisted(() => {
+  process.env.EMAIL_INBOUND_SECRET =
+    "email-inbound-secret-for-tests-0123456789";
+  return {
+    INBOUND_SECRET: "email-inbound-secret-for-tests-0123456789",
+    spy: {
+      modelCalls: [] as StreamGenerationInput[],
+      sent: [] as Array<Record<string, unknown>>,
+    },
+  };
+});
 
 vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
   const actual =
@@ -118,6 +128,7 @@ const pendingTurns: Promise<void>[] = [];
 const send = async (email: Record<string, unknown>) => {
   spy.sent.push(email);
 };
+const caps: AutoReplyCaps = { ...DEFAULT_AUTO_REPLY_CAPS };
 const testApp = new Hono<{ Variables: { locale: string } }>()
   .basePath("/api")
   .route(
@@ -125,6 +136,7 @@ const testApp = new Hono<{ Variables: { locale: string } }>()
     createEmailInboundRouter({
       schedule: (task) => pendingTurns.push(task()),
       send,
+      caps,
     }),
   )
   .route(
@@ -209,13 +221,35 @@ const inboxesPath = (orgId: string) =>
 const approvePath = (orgId: string, messageId: string) =>
   `/api/organizations/${orgId}/channels/email/drafts/${messageId}/approve`;
 
-async function postInbound(token: string, body: Record<string, unknown>) {
+function signInbound(
+  raw: string,
+  timestamp = Math.floor(Date.now() / 1000),
+  secret = INBOUND_SECRET,
+): Record<string, string> {
+  const digest = createHmac("sha256", secret)
+    .update(`${timestamp}.${raw}`)
+    .digest("hex");
+  return {
+    "x-wasil-timestamp": String(timestamp),
+    "x-wasil-signature": `sha256=${digest}`,
+  };
+}
+
+/** Posts one inbound email, signed with the deployment secret by default. */
+async function postInbound(
+  token: string,
+  body: Record<string, unknown>,
+  auth: "signed" | "none" | Record<string, string> = "signed",
+) {
+  const raw = JSON.stringify(body);
+  const authHeaders =
+    auth === "signed" ? signInbound(raw) : auth === "none" ? {} : auth;
   const res = await testApp.request(
     `${ORIGIN}/api/channels/email/inbound/${token}`,
     {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      headers: { "content-type": "application/json", ...authHeaders },
+      body: raw,
     },
   );
   await flushTurns();
@@ -555,5 +589,149 @@ describe("Issue #108: email channel", () => {
     );
     expect(spy.sent).toHaveLength(1);
     expect(spy.modelCalls).toHaveLength(1);
+  });
+
+  it("issue #459: an unauthenticated post with a forged from stores and sends nothing", async () => {
+    // The inbox is in auto mode (previous test): only the URL token is known.
+    const victim = `victim-${RUN_ID}@example.org`;
+    const forged = (n: number) => ({
+      from: victim,
+      subject: "Your account",
+      text: "Click here",
+      messageId: `<forged-${n}-${RUN_ID}@mail.example.com>`,
+    });
+    const now = Math.floor(Date.now() / 1000);
+    const attempts: Array<Record<string, string> | "none"> = [
+      "none",
+      // Signed with a key the caller guessed.
+      signInbound(JSON.stringify(forged(1)), now, "not-the-deployment-secret"),
+      // A valid signature older than the replay window.
+      signInbound(JSON.stringify(forged(2)), now - 3600),
+      // A valid signature for another body.
+      signInbound(JSON.stringify(forged(99)), now),
+      { authorization: `Basic ${btoa("inbound:wrong-password")}` },
+    ];
+    for (const [i, auth] of attempts.entries()) {
+      const res = await postInbound(token, forged(i), auth);
+      expect(res.status).toBe(401);
+    }
+    // No oracle on the token either: an unknown token is refused the same way.
+    expect(
+      (await postInbound("unknown-token-0123456789", forged(9), "none")).status,
+    ).toBe(401);
+
+    const stored = await db
+      .select({ id: message.id })
+      .from(message)
+      .where(
+        inArray(
+          message.providerMessageId,
+          [0, 1, 2, 3, 4].map(
+            (i) => `email:${inboxId}:<forged-${i}-${RUN_ID}@mail.example.com>`,
+          ),
+        ),
+      );
+    expect(stored).toHaveLength(0);
+    expect(spy.sent).toHaveLength(0);
+    expect(spy.modelCalls).toHaveLength(0);
+  });
+
+  it("issue #459: accepts provider Basic auth with the deployment secret", async () => {
+    const res = await postInbound(
+      token,
+      {
+        from: `basic-${RUN_ID}@example.com`,
+        subject: "Hours",
+        text: "Open on Friday?",
+        messageId: `<basic-${RUN_ID}@mail.example.com>`,
+      },
+      { authorization: `Basic ${btoa(`inbound:${INBOUND_SECRET}`)}` },
+    );
+    expect(res.status).toBe(200);
+    expect(spy.sent).toHaveLength(1);
+
+    // SendGrid Inbound Parse posts multipart form fields.
+    const form = new FormData();
+    form.set("from", `form-${RUN_ID}@example.com`);
+    form.set("subject", "Hours");
+    form.set("text", "Open on Saturday?");
+    form.set(
+      "headers",
+      `Message-ID: <form-${RUN_ID}@mail.example.com>\nSubject: Hours`,
+    );
+    const formRes = await testApp.request(
+      `${ORIGIN}/api/channels/email/inbound/${token}`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Basic ${btoa(`inbound:${INBOUND_SECRET}`)}`,
+        },
+        body: form,
+      },
+    );
+    await flushTurns();
+    expect(await formRes.json()).toMatchObject({ stored: true });
+    expect(spy.sent).toHaveLength(2);
+    expect(spy.sent[1]).toMatchObject({ to: `form-${RUN_ID}@example.com` });
+  });
+
+  it("issue #459: auto replies over the inbox cap are refused and kept as drafts", async () => {
+    const [agentRow] = await db
+      .insert(agent)
+      .values({
+        workspaceId: orgA,
+        name: "Cap",
+        slug: "em-cap",
+        status: "active",
+      })
+      .returning();
+    const created = await json<{ inbox: { id: string }; inboundToken: string }>(
+      call(owner, "POST", inboxesPath(orgA), {
+        agentId: agentRow!.id,
+        address: `cap-${RUN_ID}@shop.example.com`,
+        replyMode: "auto",
+      }),
+      201,
+    );
+    Object.assign(caps, { inboxPerHour: 2 });
+    // One instant for the whole burst: no fixed window resets mid-test.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      const conversations: string[] = [];
+      for (const n of [1, 2, 3]) {
+        const res = await json<{ conversationId: string }>(
+          postInbound(created.inboundToken, {
+            from: `burst-${n}-${RUN_ID}@example.com`,
+            subject: "Hi",
+            text: "Are you open?",
+            messageId: `<burst-${n}-${RUN_ID}@mail.example.com>`,
+          }),
+          200,
+        );
+        conversations.push(res.conversationId);
+      }
+      expect(spy.sent).toHaveLength(2);
+      const held = (await messagesOf(conversations[2]!)).find(
+        (row) => row.senderType === "agent",
+      );
+      expect(held).toMatchObject({ deliveryStatus: "pending" });
+      expect(held?.metadata).toMatchObject({ email: { state: "draft" } });
+
+      // The workspace cap applies across every inbox of the workspace.
+      Object.assign(caps, { inboxPerHour: 100, workspacePerDay: 1 });
+      await json(
+        postInbound(created.inboundToken, {
+          from: `burst-4-${RUN_ID}@example.com`,
+          subject: "Hi",
+          text: "Are you open?",
+          messageId: `<burst-4-${RUN_ID}@mail.example.com>`,
+        }),
+        200,
+      );
+      expect(spy.sent).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      Object.assign(caps, DEFAULT_AUTO_REPLY_CAPS);
+    }
   });
 });

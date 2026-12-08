@@ -27,6 +27,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
+import { checkAndConsumeRateLimits } from "../../abuse/rate-limiter";
 import { executeGroundedChatTurn } from "../../chat/service";
 import { recordVisitorMessage } from "../../escalation/handoff";
 import { replySubject } from "./parse";
@@ -62,6 +63,68 @@ export interface EmailSender {
 }
 
 const defaultSender: EmailSender = (email) => sendRawEmail(email);
+
+/**
+ * Egress caps on `auto` replies (issue #459), per inbox and per workspace.
+ * A reply over a cap is not sent: it stays a draft for staff to approve.
+ */
+export interface AutoReplyCaps {
+  inboxPerHour: number;
+  inboxPerDay: number;
+  workspacePerHour: number;
+  workspacePerDay: number;
+}
+
+export const DEFAULT_AUTO_REPLY_CAPS: Readonly<AutoReplyCaps> = {
+  inboxPerHour: 30,
+  inboxPerDay: 200,
+  workspacePerHour: 60,
+  workspacePerDay: 500,
+};
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** Consumes one auto-reply from every cap; false when any is spent. */
+export async function consumeAutoReplyAllowance(
+  channel: Pick<EmailChannelRow, "id" | "workspaceId">,
+  caps: AutoReplyCaps = DEFAULT_AUTO_REPLY_CAPS,
+): Promise<boolean> {
+  const inbox = `email:auto:inbox:${channel.id}`;
+  const workspace = `email:auto:ws:${channel.workspaceId}`;
+  try {
+    const outcome = await checkAndConsumeRateLimits([
+      {
+        scope: "workspace",
+        key: `${inbox}:h`,
+        limit: caps.inboxPerHour,
+        windowMs: HOUR_MS,
+      },
+      {
+        scope: "workspace",
+        key: `${inbox}:d`,
+        limit: caps.inboxPerDay,
+        windowMs: DAY_MS,
+      },
+      {
+        scope: "workspace",
+        key: `${workspace}:h`,
+        limit: caps.workspacePerHour,
+        windowMs: HOUR_MS,
+      },
+      {
+        scope: "workspace",
+        key: `${workspace}:d`,
+        limit: caps.workspacePerDay,
+        windowMs: DAY_MS,
+      },
+    ]);
+    return outcome.allowed;
+  } catch {
+    // Store unavailable: fail closed, the reply waits as a draft.
+    return false;
+  }
+}
 
 export function hashInboundToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
@@ -285,6 +348,7 @@ export async function runEmailAiTurn(
   deps: {
     send?: EmailSender;
     waitUntil?: (task: Promise<unknown>) => void;
+    caps?: AutoReplyCaps;
   } = {},
 ): Promise<void> {
   if (stored.email.isAutoSubmitted || !stored.recorded.aiAnswers) return;
@@ -317,6 +381,13 @@ export async function runEmailAiTurn(
   const drafted = await draftPendingReplies(channel, stored);
   if (channel.replyMode !== "auto") return;
   for (const messageId of drafted) {
+    if (!(await consumeAutoReplyAllowance(channel, deps.caps))) {
+      logger.warn(
+        { channelId: channel.id, messageId },
+        "Email auto-reply cap reached; reply kept as a draft",
+      );
+      continue;
+    }
     await sendEmailReply(
       { workspaceId: channel.workspaceId, messageId },
       { send: deps.send },

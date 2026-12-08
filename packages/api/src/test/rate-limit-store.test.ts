@@ -331,6 +331,8 @@ describe("request body cap", () => {
       `/api/channels/email/inbound/unknown-token-${RUN_ID}`,
       "x".repeat(DEFAULT_BODY_LIMIT_BYTES + 1),
     );
-    expect(inboundEmail.status).toBe(404);
+    // Past the body limit; refused later for lack of the inbound secret.
+    // 401 or 503, never 404: no token lookup happens before auth (#459).
+    expect([401, 503]).toContain(inboundEmail.status);
   });
 });

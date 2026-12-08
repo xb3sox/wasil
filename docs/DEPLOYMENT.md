@@ -80,6 +80,14 @@ CHATWOOT_ACCOUNT_ID="1"
 CHATWOOT_WEBHOOK_SECRET="<secret>"
 ```
 
+### 2.5 Inbound email (issue #459)
+
+```env
+EMAIL_INBOUND_SECRET="<openssl rand -hex 32>"
+```
+
+Use a URL-safe value (hex), since Basic auth puts it in the webhook URL. Unset refuses every inbound email (503). Only the operator's mail provider or relay holds it; workspace admins only see the per-inbox URL token. A delivery must send either `x-wasil-timestamp: <unix seconds>` and `x-wasil-signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<raw body>">` (5-minute window), or HTTP Basic auth with the secret as password (providers that take credentials in the webhook URL). `auto` replies are capped per inbox (30/h, 200/day) and per workspace (60/h, 500/day); a reply over a cap stays a draft for staff.
+
 ---
 
 ## 3. Staging Deployment Procedure

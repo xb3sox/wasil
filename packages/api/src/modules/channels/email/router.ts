@@ -9,6 +9,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
 
+import { env } from "../../../env";
 import {
   enforceAuth,
   enforceMembership,
@@ -25,6 +26,7 @@ import {
 } from "../../abuse/rate-limiter";
 import { extractRequestAuditMeta, recordAuditEvent } from "../../audit/service";
 import { assertAgentInWorkspace } from "../../chat/service";
+import { isAuthenticInboundDelivery } from "./inbound-auth";
 import { parseInboundEmail, parseMailbox } from "./parse";
 import {
   findChannelByToken,
@@ -35,7 +37,7 @@ import {
   storeInboundEmail,
 } from "./service";
 
-import type { EmailChannelRow, EmailSender } from "./service";
+import type { AutoReplyCaps, EmailChannelRow, EmailSender } from "./service";
 import type { User } from "@workspace/auth";
 import type { Context, Next } from "hono";
 
@@ -76,6 +78,30 @@ function notFound(): HttpException {
   });
 }
 
+function unauthenticated(): HttpException {
+  return new HttpException(HttpStatusCode.UNAUTHORIZED, {
+    code: "email.inbound_unauthenticated",
+    message: "Inbound email delivery is not authenticated",
+  });
+}
+
+function parseJson(raw: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(raw));
+  } catch {
+    return null;
+  }
+}
+
+/** Text fields of a form body (attachments are not read). */
+function formFields(form: FormData): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const [name, value] of form.entries()) {
+    if (typeof value === "string") fields[name] = value;
+  }
+  return fields;
+}
+
 const INBOUND_TOKEN_IN_PATH = /(\/channels\/email\/inbound\/)[^/?#\s]+/g;
 
 /** Request-log redaction: the inbound token in the URL is a credential. */
@@ -85,11 +111,16 @@ export function redactInboundToken(line: string): string {
 
 /**
  * Public inbound parse webhook: `POST /inbound/:token` with a JSON or form
- * body (see `parse.ts`). The token in the URL identifies the inbox. The 200
- * ack goes out once the email is stored; the AI turn runs after it.
+ * body (see `parse.ts`). The delivery must prove the deployment secret
+ * (`inbound-auth.ts`); the token in the URL then identifies the inbox. The
+ * 200 ack goes out once the email is stored; the AI turn runs after it.
  */
 export function createEmailInboundRouter(
-  options: { schedule?: EmailBackgroundScheduler; send?: EmailSender } = {},
+  options: {
+    schedule?: EmailBackgroundScheduler;
+    send?: EmailSender;
+    caps?: AutoReplyCaps;
+  } = {},
 ) {
   return new Hono()
     .use(localize)
@@ -110,6 +141,33 @@ export function createEmailInboundRouter(
         }
       }
 
+      // Proof of the deployment secret comes before any lookup: the URL
+      // token alone is known to workspace admins (issue #459).
+      const secret = env.EMAIL_INBOUND_SECRET;
+      if (!secret) {
+        throw new HttpException(HttpStatusCode.SERVICE_UNAVAILABLE, {
+          code: "email.inbound_unconfigured",
+          message: "Inbound email is not configured",
+        });
+      }
+      const timestamp = c.req.header("x-wasil-timestamp");
+      const signature = c.req.header("x-wasil-signature");
+      const authorization = c.req.header("authorization");
+      // No credentials at all: refuse before buffering the (large) body.
+      if (!(timestamp && signature) && !authorization) throw unauthenticated();
+      const rawBody = new Uint8Array(await c.req.arrayBuffer());
+      if (
+        !isAuthenticInboundDelivery({
+          rawBody,
+          timestamp,
+          signature,
+          authorization,
+          secret,
+        })
+      ) {
+        throw unauthenticated();
+      }
+
       const token = c.req.param("token");
       if (!TOKEN_PATTERN.test(token)) throw notFound();
       const channel = await findChannelByToken(token);
@@ -124,9 +182,17 @@ export function createEmailInboundRouter(
       const isJson = (c.req.header("content-type") ?? "").includes(
         "application/json",
       );
+      // The bytes were read once for the signature; parse those same bytes.
       const body: unknown = isJson
-        ? await c.req.json().catch(() => null)
-        : await c.req.parseBody().catch(() => null);
+        ? parseJson(rawBody)
+        : await new Request("http://inbound.local", {
+            method: "POST",
+            headers: { "content-type": c.req.header("content-type") ?? "" },
+            body: rawBody,
+          })
+            .formData()
+            .then(formFields)
+            .catch(() => null);
       const email = parseInboundEmail(body, isJson ? "json" : "form");
       if (!email) {
         throw new HttpException(HttpStatusCode.BAD_REQUEST, {
@@ -148,6 +214,7 @@ export function createEmailInboundRouter(
         try {
           await runEmailAiTurn(channel, stored, {
             send: options.send,
+            caps: options.caps,
             waitUntil: (work) => {
               pending.push(work);
             },
