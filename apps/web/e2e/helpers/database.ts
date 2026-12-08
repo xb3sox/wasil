@@ -155,3 +155,49 @@ export const seedEmailDraft = async ({
         ${sql.json({ email })})`;
     return id;
   });
+
+/** Premium, monthly (`@workspace/billing` config): the plan gpt-4o needs. */
+const PREMIUM_MONTHLY_VARIANT = "price_1SnNneF6GIkBZmgVdX4GP7O8";
+
+/**
+ * An open billing-sandbox invoice for one month of Premium, recorded as
+ * checkout records one (a `payment_attempt` bound to `sbx_inv_<id>`).
+ * Checkout cannot open it itself yet: plans have no SAR price (top-up packs
+ * do), and the sandbox, like Moyasar, sells SAR only. Paying it on the
+ * sandbox page runs the real settlement. Returns the invoice id.
+ */
+export const seedPremiumSandboxInvoice = async (workspaceId: string) =>
+  withSql(async (sql) => {
+    const attemptId = `e2e-attempt-${Math.random().toString(36).slice(2, 10)}`;
+    const invoiceId = `sbx_inv_${attemptId}`;
+    await sql`
+      insert into payment_attempt (id, provider, reference_id, variant_id,
+        amount, currency, interval, provider_invoice_id)
+      values (${attemptId}, 'moyasar', ${workspaceId}, ${PREMIUM_MONTHLY_VARIANT},
+        1900, 'SAR', 'month', ${invoiceId})`;
+    return invoiceId;
+  });
+
+/**
+ * Ends the workspace's paid plan (its billing customer, with the periods and
+ * orders under it): a workspace with an active subscription cannot be
+ * deleted, and the customer row is not removed with the workspace.
+ */
+export const removeBillingCustomer = async (workspaceId: string) =>
+  withSql(async (sql) => {
+    await sql`delete from customer where reference_id = ${workspaceId}`;
+  });
+
+/** The model and credits each Playground reply recorded, oldest first. */
+export const playgroundReplyCredits = async (workspaceId: string) =>
+  withSql(async (sql) => {
+    const rows = await sql<{ model: string | null; credits: number | null }[]>`
+      select m.metadata->>'model' as model,
+        (m.metadata->>'creditMultiplier')::int as credits
+      from message m
+      join conversation c on c.id = m.conversation_id
+      where c.workspace_id = ${workspaceId} and c.channel = 'playground'
+        and m.sender_type = 'agent'
+      order by m.created_at, m.id`;
+    return rows.map(({ model, credits }) => ({ model, credits }));
+  });

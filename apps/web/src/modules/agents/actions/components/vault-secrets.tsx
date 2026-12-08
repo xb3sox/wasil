@@ -49,12 +49,19 @@ export function VaultSecrets({
   orgId,
   secrets,
   isLoading,
+  isForbidden,
+  loadError,
 }: {
   orgId: string;
   secrets: VaultSecret[];
   isLoading: boolean;
+  /** The member may not list keys (no `agent:tools`, or the API said 403). */
+  isForbidden: boolean;
+  /** Any other failure to list keys. */
+  loadError: Error | null;
 }) {
   const { t } = useTranslation("dashboard");
+  const errorText = useApiErrorText();
   const { activeMember } = useActiveOrganization();
   const canManage =
     !!activeMember &&
@@ -79,6 +86,16 @@ export function VaultSecrets({
 
       {isLoading ? (
         <Skeleton className="h-10 w-full" />
+      ) : isForbidden ? (
+        <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
+          <Icons.Lock aria-hidden className="size-3.5 shrink-0" />
+          {t("agents.actions.secrets.forbidden")}
+        </p>
+      ) : loadError ? (
+        <Alert variant="destructive">
+          <Icons.TriangleAlert />
+          <AlertDescription>{errorText(loadError)}</AlertDescription>
+        </Alert>
       ) : secrets.length > 0 ? (
         <ul className="flex flex-col gap-2">
           {secrets.map((secret) => (
@@ -96,7 +113,7 @@ export function VaultSecrets({
         </p>
       )}
 
-      {canManage ? (
+      {isForbidden ? null : canManage ? (
         <NewSecretForm orgId={orgId} />
       ) : (
         activeMember && (

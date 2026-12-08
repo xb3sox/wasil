@@ -350,6 +350,68 @@
         }
       }
     },
+    "behaviour": {
+      "loadError": "Unable to load the behaviour settings.",
+      "readOnly": "Only members who can edit agents can change these settings.",
+      "saving": "Saving…",
+      "prompts": {
+        "title": "Starter questions",
+        "description": "Up to {{max}} questions customers can tap before their first message, in the widget, the hosted chat page and the Test tab. Saved changes apply right away.",
+        "label": "Question {{number}}",
+        "placeholder": "For example: What are your opening hours?",
+        "add": "Add question",
+        "remove": "Remove question {{number}}",
+        "empty": "No starter questions yet.",
+        "hint": "Short questions your knowledge can answer work best.",
+        "tooMany": "Use at most {{max}} questions.",
+        "tooLong": "Keep each question to {{length}} characters or fewer.",
+        "save": "Save questions",
+        "saved": "Starter questions saved"
+      },
+      "hours": {
+        "title": "Business hours",
+        "description": "Outside these hours the agent sends your offline reply instead of answering. Saved changes apply right away.",
+        "enable": "Use business hours",
+        "enableHint": "When off, the agent answers at any time.",
+        "timezone": "Time zone",
+        "daysLegend": "Opening hours",
+        "closed": "Closed",
+        "opensAt": "{{day}}: opens at",
+        "closesAt": "{{day}}: closes at",
+        "addSlot": "Add hours",
+        "addSlotFor": "Add hours on {{day}}",
+        "removeSlot": "Remove {{start}} to {{end}} on {{day}}",
+        "errors": {
+          "range": "Each closing time must be after its opening time.",
+          "noHours": "Open at least one day, or turn business hours off."
+        },
+        "offlineLabel": "Offline reply",
+        "offlineHint": "Sent when a customer writes outside these hours. Leave it empty to send a standard reply in English.",
+        "save": "Save business hours",
+        "saved": "Business hours saved"
+      },
+      "variables": {
+        "title": "Prompt variables",
+        "description": "Write a name in curly braces in the instructions, like {{example}}, and the agent fills in its value before each reply. Saved changes apply right away.",
+        "builtin": "is always filled in with your workspace name.",
+        "keyLabel": "Variable {{number}} name",
+        "valueLabel": "Variable {{number}} value",
+        "add": "Add variable",
+        "addMissing": "Add them",
+        "remove": "Remove variable {{number}}",
+        "empty": "No variables yet.",
+        "missing": "Your instructions use these variables without a value. Add and save a value for each before you publish:",
+        "inUse": "The published version still uses a variable you removed or emptied. Keep its value, or publish instructions without it first.",
+        "errors": {
+          "keyInvalid": "Use English letters, digits and underscores only, and do not start with a digit.",
+          "keyReserved": "This name is built in. Choose another name.",
+          "keyDuplicate": "This name is already used above.",
+          "valueMissing": "Enter a value."
+        },
+        "save": "Save variables",
+        "saved": "Prompt variables saved"
+      }
+    },
     "deploy": {
       "nav": "Deploy",
       "title": "Put the agent on your website",
@@ -453,6 +515,32 @@
         "attached": "Number attached to this agent.",
         "moveNote": "A number answers through one agent: attaching it here moves it from its current agent.",
         "manage": "Manage channels"
+      },
+      "stepper": {
+        "label": "Go live in three steps",
+        "choose": "Choose a channel",
+        "copy": "Copy and install",
+        "verify": "Check it works",
+        "linkVerify": "Open the link and send a test message. Conversations appear in your inbox.",
+        "whatsappVerify": "Send a message to the connected number. Conversations appear in your inbox.",
+        "comingSoon": "Coming soon",
+        "whatsappSoon": "WhatsApp has not launched for customers yet. You can try it with a test number.",
+        "customize": "Customize",
+        "customizeDescription": "Allowed domains, look and pre-chat form.",
+        "channels": {
+          "website": {
+            "name": "Website widget",
+            "description": "A chat button on your website."
+          },
+          "link": {
+            "name": "Chat link",
+            "description": "A full-page chat you share by link."
+          },
+          "whatsapp": {
+            "name": "WhatsApp",
+            "description": "Answer customers in WhatsApp."
+          }
+        }
       }
     },
     "listTitle": "Agents",
@@ -775,7 +863,8 @@
         "retried": "Queued to be read again",
         "refreshFailed": "The last refresh failed. Your agent still answers from the previous version.",
         "delete": "Delete {{name}}",
-        "edit": "Edit {{name}}"
+        "edit": "Edit {{name}}",
+        "lastSync": "Last synced {{time}}"
       },
       "schedule": {
         "label": "Refresh",
@@ -814,6 +903,14 @@
         "storageQuota": "Your workspace storage is full for this plan. Delete files you no longer need, or upgrade the plan.",
         "spendCap": "Your workspace reached its monthly AI spend limit. It resets at the start of next month (UTC); try again then.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
+      },
+      "filter": {
+        "searchLabel": "Search sources",
+        "searchPlaceholder": "Search by name",
+        "typeLabel": "Source type",
+        "all": "All types",
+        "noMatch": "No sources match your search.",
+        "clear": "Clear filters"
       }
     },
     "actions": {
@@ -824,7 +921,12 @@
       "emptyTitle": "No actions yet",
       "emptyDescription": "Add an endpoint the agent can call, turn it on, then test it here.",
       "loadError": "Failed to load actions",
+      "readOnly": "Only workspace owners can add, change, test or delete actions.",
       "enabled": "Agent can use {{name}}",
+      "state": {
+        "on": "On",
+        "off": "Off"
+      },
       "cancel": "Cancel",
       "close": "Close",
       "risk": {
@@ -898,6 +1000,7 @@
         "title": "API keys",
         "description": "Encrypted in the workspace vault and shared by every agent's actions. Values are never shown again.",
         "empty": "No API keys yet.",
+        "forbidden": "You don't have permission to view API keys. Ask a workspace owner.",
         "nameLabel": "Key name",
         "nameError": "Use UPPER_SNAKE_CASE, 2-64 characters (e.g. CRM_API_KEY).",
         "valueLabel": "Value",
@@ -921,7 +1024,6 @@
         "title": "Recent calls",
         "description": "Every call is logged with its result and the conversation it came from.",
         "empty": "No calls yet.",
-        "deleted": "Deleted action",
         "conversation": "View conversation",
         "manual": "Test run",
         "approve": "Confirm",
@@ -960,7 +1062,22 @@
       "ignoreError": "The question was not ignored. Try again.",
       "open": "Review unanswered questions"
     },
-    "scrollToLatest": "Jump to the latest message"
+    "scrollToLatest": "Jump to the latest message",
+    "health": {
+      "title": "How your agent is doing",
+      "answers": "Answers given",
+      "answersHint": "Replies your agent sent to visitors.",
+      "unanswered": "Unanswered questions",
+      "unansweredHint": "Questions it could not answer yet.",
+      "freshness": "Knowledge",
+      "freshnessSynced": "Updated {{time}}",
+      "freshnessPending": "Still reading your sources",
+      "freshnessFailed": "Your sources could not be read. Check Knowledge.",
+      "freshnessEmpty": "No knowledge yet",
+      "error": "Unable to load these numbers.",
+      "advanced": "Advanced",
+      "advancedHint": "Model, instructions, response times and cost."
+    }
   },
   "inbox": {
     "title": "Inbox",

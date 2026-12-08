@@ -10,6 +10,18 @@ import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@workspace/ui-web/input-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui-web/select";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
@@ -23,10 +35,12 @@ import { useReasonText } from "../hooks/use-reason-text";
 import { useWebsiteReader } from "../hooks/use-website-reader";
 import { ApiError } from "../lib/api-error";
 import {
+  filterSources,
   isolate,
   nextPollDelay,
   parseAddParam,
   processingKey,
+  SOURCE_KINDS,
   SOURCE_TABS,
 } from "../lib/knowledge";
 import {
@@ -45,7 +59,11 @@ import {
   KnowledgeSourceList,
 } from "./knowledge-source-list";
 
-import type { SourceTab, SyncSchedule } from "../lib/knowledge";
+import type {
+  SourceKindFilter,
+  SourceTab,
+  SyncSchedule,
+} from "../lib/knowledge";
 import type { KnowledgeSource } from "../lib/knowledge-api";
 
 /** `GET /billing/entitlements`, only the part this page reads. */
@@ -203,6 +221,8 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
     },
   });
 
+  const [search, setSearch] = useState("");
+  const [kindFilter, setKindFilter] = useState<SourceKindFilter>("all");
   const [editing, setEditing] = useState<KnowledgeSource | null>(null);
   const [pendingDelete, setPendingDelete] = useState<KnowledgeSource | null>(
     null,
@@ -260,6 +280,10 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
   }
 
   const sources = sourcesQuery.data ?? [];
+  const visibleSources = filterSources(sources, {
+    query: search,
+    kind: kindFilter,
+  });
   const busyUploads = uploads.items.filter(isActive).length;
   const failedUploads = uploads.items.filter(
     (item) => item.stage === "failed",
@@ -376,19 +400,45 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
           </Button>
         </AgentEmptyState>
       ) : (
-        <KnowledgeSourceList
-          sources={sources}
-          now={sourcesQuery.dataUpdatedAt}
-          retryingIds={retrying}
-          canSchedule={canSchedule}
-          savingScheduleIds={savingSchedule}
-          onScheduleChange={(source, syncSchedule) =>
-            schedule.mutate({ source, syncSchedule })
-          }
-          onRetry={(source) => retry.mutate(source)}
-          onEdit={setEditing}
-          onDelete={setPendingDelete}
-        />
+        <div className="flex flex-col gap-3">
+          <SourceFilters
+            search={search}
+            kind={kindFilter}
+            onSearchChange={setSearch}
+            onKindChange={setKindFilter}
+          />
+          {visibleSources.length === 0 ? (
+            <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed p-4">
+              <p className="text-muted-foreground text-sm">
+                {t("agents.sources.filter.noMatch")}
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setSearch("");
+                  setKindFilter("all");
+                }}
+              >
+                {t("agents.sources.filter.clear")}
+              </Button>
+            </div>
+          ) : (
+            <KnowledgeSourceList
+              sources={visibleSources}
+              now={sourcesQuery.dataUpdatedAt}
+              retryingIds={retrying}
+              canSchedule={canSchedule}
+              savingScheduleIds={savingSchedule}
+              onScheduleChange={(source, syncSchedule) =>
+                schedule.mutate({ source, syncSchedule })
+              }
+              onRetry={(source) => retry.mutate(source)}
+              onEdit={setEditing}
+              onDelete={setPendingDelete}
+            />
+          )}
+        </div>
       )}
 
       <KnowledgeAddSheet
@@ -415,6 +465,66 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
         onConfirm={(source) => remove.mutate(source)}
         onClose={() => setPendingDelete(null)}
       />
+    </div>
+  );
+}
+
+/** Search by name and narrow by type; both stay on this page only. */
+function SourceFilters({
+  search,
+  kind,
+  onSearchChange,
+  onKindChange,
+}: {
+  search: string;
+  kind: SourceKindFilter;
+  onSearchChange: (value: string) => void;
+  onKindChange: (value: SourceKindFilter) => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  const items: { value: SourceKindFilter; label: string }[] = [
+    { value: "all", label: t("agents.sources.filter.all") },
+    ...SOURCE_KINDS.map((value) => ({
+      value,
+      label: t(`agents.sources.kind.${value}`),
+    })),
+  ];
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <InputGroup className="sm:max-w-xs">
+        <InputGroupAddon>
+          <Icons.Search aria-hidden />
+        </InputGroupAddon>
+        <InputGroupInput
+          type="search"
+          value={search}
+          aria-label={t("agents.sources.filter.searchLabel")}
+          placeholder={t("agents.sources.filter.searchPlaceholder")}
+          onChange={(event) => onSearchChange(event.target.value)}
+        />
+      </InputGroup>
+      <Select
+        items={items}
+        value={kind}
+        onValueChange={(next) => {
+          const match = items.find((item) => item.value === next);
+          if (match) onKindChange(match.value);
+        }}
+      >
+        <SelectTrigger
+          aria-label={t("agents.sources.filter.typeLabel")}
+          className="sm:w-44"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent align="start">
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }

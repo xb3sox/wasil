@@ -22,6 +22,7 @@ import { Switch } from "@workspace/ui-web/switch";
 import { toast } from "@workspace/ui-web/toast";
 
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
+import { usePermission } from "~/modules/organization/hooks/use-permission";
 
 import { useApiErrorText } from "../../hooks/use-api-error-text";
 import {
@@ -30,6 +31,7 @@ import {
   fetchActions,
   fetchSecrets,
   invocationsKey,
+  isForbiddenError,
   secretsKey,
   setActionEnabled,
 } from "../lib/actions-api";
@@ -43,7 +45,8 @@ import type { AgentAction } from "../lib/actions-api";
 /**
  * The agent's HTTP actions: endpoints it may call, each with typed inputs,
  * an optional vault secret, and a read/write risk level. Write actions always
- * wait for a person to confirm.
+ * wait for a person to confirm. Members without `agent:tools` (like the API)
+ * see everything read-only.
  */
 export function ActionsView({ agentId }: { agentId: string }) {
   const { t } = useTranslation("dashboard");
@@ -55,6 +58,8 @@ export function ActionsView({ agentId }: { agentId: string }) {
   const [isFormOpen, setFormOpen] = useState(false);
   const [testing, setTesting] = useState<AgentAction | null>(null);
   const [deleting, setDeleting] = useState<AgentAction | null>(null);
+  const permission = usePermission({ agent: ["tools"] });
+  const canManage = permission.allowed;
 
   const actionsQuery = useQuery({
     queryKey: actionsKey(orgId, agentId),
@@ -64,8 +69,12 @@ export function ActionsView({ agentId }: { agentId: string }) {
   const secretsQuery = useQuery({
     queryKey: secretsKey(orgId),
     queryFn: () => fetchSecrets(orgId),
-    enabled: !!orgId,
+    // The vault needs `agent:tools`; others would only get a 403.
+    enabled: !!orgId && canManage,
   });
+  const isSecretsForbidden =
+    (!permission.isLoading && !canManage) ||
+    isForbiddenError(secretsQuery.error);
 
   const refreshActions = () =>
     queryClient.invalidateQueries({ queryKey: actionsKey(orgId, agentId) });
@@ -122,11 +131,22 @@ export function ActionsView({ agentId }: { agentId: string }) {
           <p className="text-muted-foreground text-sm">
             {t("agents.actions.description")}
           </p>
+          {!permission.isLoading && !canManage && (
+            <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
+              <Icons.Lock aria-hidden className="size-3.5 shrink-0" />
+              {t("agents.actions.readOnly")}
+            </p>
+          )}
         </div>
-        <Button className="w-full sm:w-auto" onClick={() => setFormOpen(true)}>
-          <Icons.Plus />
-          {t("agents.actions.new")}
-        </Button>
+        {canManage && (
+          <Button
+            className="w-full sm:w-auto"
+            onClick={() => setFormOpen(true)}
+          >
+            <Icons.Plus />
+            {t("agents.actions.new")}
+          </Button>
+        )}
       </div>
 
       {actions.length === 0 ? (
@@ -169,37 +189,46 @@ export function ActionsView({ agentId }: { agentId: string }) {
                   {action.config.method} {action.config.urlTemplate}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <Switch
-                  checked={action.enabled}
-                  disabled={toggle.isPending}
-                  aria-label={t("agents.actions.enabled", {
-                    name: action.displayName,
-                  })}
-                  onCheckedChange={(enabled) =>
-                    toggle.mutate({ id: action.id, enabled })
-                  }
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!action.enabled}
-                  onClick={() => setTesting(action)}
+              {canManage ? (
+                <div className="flex shrink-0 items-center gap-2">
+                  <Switch
+                    checked={action.enabled}
+                    disabled={toggle.isPending}
+                    aria-label={t("agents.actions.enabled", {
+                      name: action.displayName,
+                    })}
+                    onCheckedChange={(enabled) =>
+                      toggle.mutate({ id: action.id, enabled })
+                    }
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!action.enabled}
+                    onClick={() => setTesting(action)}
+                  >
+                    <Icons.SendHorizontal />
+                    {t("agents.actions.test.open")}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("agents.actions.delete.label", {
+                      name: action.displayName,
+                    })}
+                    onClick={() => setDeleting(action)}
+                  >
+                    <Icons.Trash />
+                  </Button>
+                </div>
+              ) : (
+                <Badge
+                  className="shrink-0 self-start sm:self-center"
+                  variant={action.enabled ? "success" : "outline"}
                 >
-                  <Icons.SendHorizontal />
-                  {t("agents.actions.test.open")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("agents.actions.delete.label", {
-                    name: action.displayName,
-                  })}
-                  onClick={() => setDeleting(action)}
-                >
-                  <Icons.Trash />
-                </Button>
-              </div>
+                  {t(`agents.actions.state.${action.enabled ? "on" : "off"}`)}
+                </Badge>
+              )}
             </li>
           ))}
         </ul>
@@ -208,7 +237,12 @@ export function ActionsView({ agentId }: { agentId: string }) {
       <VaultSecrets
         orgId={orgId}
         secrets={secretsQuery.data ?? []}
-        isLoading={secretsQuery.isPending}
+        isLoading={
+          !isSecretsForbidden &&
+          (permission.isLoading || secretsQuery.isPending)
+        }
+        isForbidden={isSecretsForbidden}
+        loadError={isSecretsForbidden ? null : secretsQuery.error}
       />
 
       <ActionCalls
@@ -216,21 +250,26 @@ export function ActionsView({ agentId }: { agentId: string }) {
         orgSlug={orgSlug}
         agentId={agentId}
         actions={actions}
+        canDecide={canManage}
       />
 
-      <ActionFormDialog
-        orgId={orgId}
-        agentId={agentId}
-        secrets={secretsQuery.data ?? []}
-        open={isFormOpen}
-        onOpenChange={setFormOpen}
-      />
-      <ActionTestDialog
-        orgId={orgId}
-        agentId={agentId}
-        action={testing}
-        onClose={() => setTesting(null)}
-      />
+      {canManage && (
+        <>
+          <ActionFormDialog
+            orgId={orgId}
+            agentId={agentId}
+            secrets={secretsQuery.data ?? []}
+            open={isFormOpen}
+            onOpenChange={setFormOpen}
+          />
+          <ActionTestDialog
+            orgId={orgId}
+            agentId={agentId}
+            action={testing}
+            onClose={() => setTesting(null)}
+          />
+        </>
+      )}
       <Dialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
