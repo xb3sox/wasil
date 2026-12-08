@@ -96,6 +96,30 @@ describe("flow params", () => {
     };
     expect(read(buildFlowSearch(params).slice(1))).toEqual(params);
   });
+
+  it("resumes a skipped knowledge step after a reload, and from Home's link", () => {
+    // "Skip for now" moves on with no site; the reloaded URL keeps the step.
+    const skipped = buildFlowSearch({
+      step: "preview",
+      agentId: "agt_1",
+      language: "en",
+      site: null,
+    });
+    expect(skipped).toBe("?step=preview&agent=agt_1&lang=en");
+    expect(read(skipped.slice(1))).toEqual({
+      step: "preview",
+      agentId: "agt_1",
+      language: "en",
+      site: null,
+    });
+    // Home links back into the live step without a language: the UI's.
+    expect(read("step=live&agent=agt_1")).toEqual({
+      step: "live",
+      agentId: "agt_1",
+      language: "ar",
+      site: null,
+    });
+  });
 });
 
 describe("crawlReducer", () => {
