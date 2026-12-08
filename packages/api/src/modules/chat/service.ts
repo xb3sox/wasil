@@ -891,7 +891,22 @@ export function fitPublicPrompt<
   });
 }
 
-export async function executeGroundedChatTurn(input: {
+/**
+ * One chat turn. A generation claim it took (#399) ends with the turn, or
+ * with the model's stream once that started (its `onFinish` / `onIncomplete`).
+ */
+export async function executeGroundedChatTurn(
+  input: GroundedChatTurnInput,
+): Promise<Response> {
+  const lease: AiTurnLease = { claim: null, streaming: false };
+  try {
+    return await runGroundedChatTurn(input, lease);
+  } finally {
+    if (lease.claim && !lease.streaming) await releaseAiTurn(lease.claim);
+  }
+}
+
+interface GroundedChatTurnInput {
   foundAgent: AgentRow;
   workspaceId: string;
   visitorId: string;
@@ -923,7 +938,12 @@ export async function executeGroundedChatTurn(input: {
   ) => Promise<Buffer | undefined>;
   /** Called with the stored visitor message id once this turn is recorded. */
   onVisitorMessageStored?: (messageId: string) => void;
-}): Promise<Response> {
+}
+
+async function runGroundedChatTurn(
+  input: GroundedChatTurnInput,
+  lease: AiTurnLease,
+): Promise<Response> {
   const start = Date.now();
   const activeVersion = await resolveActiveVersion(input.foundAgent);
   const uniqueAttachmentIds = input.attachmentIds
@@ -1529,6 +1549,27 @@ export async function executeGroundedChatTurn(input: {
     return res;
   }
 
+  // One generation per visitor message (#399): while another request answers
+  // it, this one gets the stored reply or a 409, never a second model call.
+  // Claimed before the check below, so a turn that answered and released
+  // meanwhile is seen as answered.
+  const claim = await claimAiTurn(ingest.messageId);
+  if (!claim) {
+    const reply = await findStoredReply(convId, ingest.messageId);
+    if (reply === undefined) {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "chat.retry_in_flight",
+        message: "This message is already being answered",
+      });
+    }
+    const res = createStaticStreamResponse(reply);
+    res.headers.set("X-Conversation-Id", convId);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    return res;
+  }
+  lease.claim = claim;
+  const thenRelease = releasingClaim(claim);
+
   // Taken over since ingest: skip query rewrite, retrieval and the model.
   if (!(await isAiTurnCurrent(aiTurn))) {
     return lostTurn();
@@ -1828,41 +1869,48 @@ export async function executeGroundedChatTurn(input: {
       holdReplyUntilEnd: directiveIntent,
       // Disconnect, takeover or provider failure: nothing is stored or
       // acted on, but the tokens the provider processed are metered.
-      onIncomplete: async ({
-        status,
-        model: answeredModel,
-        timedOut,
-        promptTokens,
-        completionTokens,
-        durationMs,
-      }) => {
-        stopWatching();
-        const estimatedCostUsd = gateway.calculateCost(
-          answeredModel,
-          promptTokens,
-          completionTokens,
-        );
-        await db.insert(aiCostEvent).values({
-          workspaceId: input.workspaceId,
-          agentId: input.foundAgent.id,
-          model: answeredModel,
-          promptTokens,
-          completionTokens,
-          estimatedCostUsd: estimatedCostUsd.toFixed(6),
+      onIncomplete: thenRelease(
+        async ({
           status,
-        });
-        dispatchSpanNonBlocking(traceProvider, {
-          workspaceId: input.workspaceId,
-          traceId,
-          spanName: "model.generate",
-          agentId: input.foundAgent.id,
           model: answeredModel,
-          tokenCount: { prompt: promptTokens, completion: completionTokens },
-          input: { query: latestUserMessage.content },
-          output: { status, timedOut, estimatedCostUsd, estimatedUsage: true },
+          timedOut,
+          promptTokens,
+          completionTokens,
           durationMs,
-        });
-      },
+        }) => {
+          stopWatching();
+          const estimatedCostUsd = gateway.calculateCost(
+            answeredModel,
+            promptTokens,
+            completionTokens,
+          );
+          await db.insert(aiCostEvent).values({
+            workspaceId: input.workspaceId,
+            agentId: input.foundAgent.id,
+            model: answeredModel,
+            promptTokens,
+            completionTokens,
+            estimatedCostUsd: estimatedCostUsd.toFixed(6),
+            status,
+          });
+          dispatchSpanNonBlocking(traceProvider, {
+            workspaceId: input.workspaceId,
+            traceId,
+            spanName: "model.generate",
+            agentId: input.foundAgent.id,
+            model: answeredModel,
+            tokenCount: { prompt: promptTokens, completion: completionTokens },
+            input: { query: latestUserMessage.content },
+            output: {
+              status,
+              timedOut,
+              estimatedCostUsd,
+              estimatedUsage: true,
+            },
+            durationMs,
+          });
+        },
+      ),
       // WhatsApp has no stream to carry the timeout notice: send it.
       onTimeout: async () => {
         if (input.channel !== "whatsapp") return;
@@ -1879,180 +1927,185 @@ export async function executeGroundedChatTurn(input: {
           await queueChannelReply(tx, input, saved?.id);
         });
       },
-      onFinish: async ({
-        model: answeredModel,
-        text,
-        visibleText: streamedText,
-        promptTokens,
-        completionTokens,
-        durationMs,
-        ttftMs,
-        modelTtftMs,
-      }) => {
-        stopWatching();
-        // Spend and reply are independent: the tokens were consumed even if
-        // storing the reply fails, and a slow or failing spend write never
-        // holds up storing the reply (or the stream). waitUntil owns it.
-        const estimatedCostUsd = gateway.calculateCost(
-          answeredModel,
+      // The claim ends once the reply is stored (or discarded).
+      onFinish: thenRelease(
+        async ({
+          model: answeredModel,
+          text,
+          visibleText: streamedText,
           promptTokens,
           completionTokens,
-        );
-        const spendWrite = db
-          .insert(aiCostEvent)
-          .values({
-            workspaceId: input.workspaceId,
-            agentId: input.foundAgent.id,
-            model: answeredModel,
+          durationMs,
+          ttftMs,
+          modelTtftMs,
+        }) => {
+          stopWatching();
+          // Spend and reply are independent: the tokens were consumed even if
+          // storing the reply fails, and a slow or failing spend write never
+          // holds up storing the reply (or the stream). waitUntil owns it.
+          const estimatedCostUsd = gateway.calculateCost(
+            answeredModel,
             promptTokens,
             completionTokens,
-            estimatedCostUsd: estimatedCostUsd.toFixed(6),
-          })
-          .catch((error: unknown) => {
-            logger.error(
-              { error, workspaceId: input.workspaceId },
-              "Recording chat spend failed",
-            );
-          });
-        keepAlive(input.waitUntil, spendWrite);
-
-        // `text` is the raw model output. The stored message is exactly what
-        // the visitor was streamed (directives stripped; the acknowledgement
-        // for a directive-only reply included, issue #200); what the
-        // directives did goes to `message.metadata.directives`. Model
-        // history therefore never contains directive lines.
-        const directives = parseDirectives(text, { timeZone });
-        const visibleText = (
-          streamedText ??
-          resolveReply(text, false) ??
-          directives.visible
-        ).trim();
-        const normalizedText = visibleText;
-        const isModelRefusal = normalizedText === refusalPhrase.trim();
-        if (isModelRefusal) {
-          await recordUnresolvedInquiry({
-            workspaceId: input.workspaceId,
-            agentId: input.foundAgent.id,
-            conversationId: convId,
-            question: latestUserMessage.content,
-          });
-        }
-        const cited = isModelRefusal
-          ? []
-          : extractCitedIndices(visibleText, promptChunks.length);
-
-        // A takeover/escalation/close that committed while this reply was
-        // generating wins: the reply is discarded, never stored as an AI turn.
-        // Spend was already recorded above - the tokens were consumed.
-        await withAiTurnGuard(aiTurn, async (tx) => {
-          const [savedMsg] = await tx
-            .insert(message)
+          );
+          const spendWrite = db
+            .insert(aiCostEvent)
             .values({
-              conversationId: convId,
-              senderType: "agent",
-              // The model that answered and what the reply cost (issue
-              // #102): credits are its multiplier, cost the spend event's.
-              metadata: {
-                ...replyMetadata,
-                model: answeredModel,
-                creditMultiplier: creditMultiplier(answeredModel),
-                estimatedCostUsd,
-                ...(actionCalls.length > 0 ? { toolCalls: actionCalls } : {}),
-              },
-              // An empty reply (the model sent nothing) has nothing to deliver.
-              deliveryStatus: visibleText ? agentReplyDelivery : "sent",
-              content: visibleText,
-              isRefusal: isModelRefusal,
+              workspaceId: input.workspaceId,
+              agentId: input.foundAgent.id,
+              model: answeredModel,
               promptTokens,
               completionTokens,
-              latencyMs: durationMs,
+              estimatedCostUsd: estimatedCostUsd.toFixed(6),
             })
-            .returning({ id: message.id });
-          if (visibleText) await queueChannelReply(tx, input, savedMsg?.id);
+            .catch((error: unknown) => {
+              logger.error(
+                { error, workspaceId: input.workspaceId },
+                "Recording chat spend failed",
+              );
+            });
+          keepAlive(input.waitUntil, spendWrite);
 
-          // Side effects commit with the message (once per message).
-          if (savedMsg) {
-            await applyChatDirectives(tx, {
+          // `text` is the raw model output. The stored message is exactly what
+          // the visitor was streamed (directives stripped; the acknowledgement
+          // for a directive-only reply included, issue #200); what the
+          // directives did goes to `message.metadata.directives`. Model
+          // history therefore never contains directive lines.
+          const directives = parseDirectives(text, { timeZone });
+          const visibleText = (
+            streamedText ??
+            resolveReply(text, false) ??
+            directives.visible
+          ).trim();
+          const normalizedText = visibleText;
+          const isModelRefusal = normalizedText === refusalPhrase.trim();
+          if (isModelRefusal) {
+            await recordUnresolvedInquiry({
               workspaceId: input.workspaceId,
               agentId: input.foundAgent.id,
               conversationId: convId,
-              messageId: savedMsg.id,
-              channel: input.channel,
-              timeZone,
-              parsed: directives,
-              visitorText,
-              latestVisitorMessage: latestUserMessage.content,
-              knowledgeText,
-              now,
+              question: latestUserMessage.content,
             });
           }
+          const cited = isModelRefusal
+            ? []
+            : extractCitedIndices(visibleText, promptChunks.length);
 
-          if (savedMsg && cited.length > 0) {
-            const sourceRows = cited
-              .map((citationIdx) => {
-                const chunk = promptChunks[citationIdx - 1];
-                if (!chunk) return null;
-                return {
-                  messageId: savedMsg.id,
-                  chunkId: chunk.chunkId,
-                  quotedContent: chunk.content.slice(0, 1000),
-                  similarityScore: chunk.denseScore ?? chunk.score,
-                  citationIndex: citationIdx,
-                };
+          // A takeover/escalation/close that committed while this reply was
+          // generating wins: the reply is discarded, never stored as an AI turn.
+          // Spend was already recorded above - the tokens were consumed.
+          await withAiTurnGuard(aiTurn, async (tx) => {
+            const [savedMsg] = await tx
+              .insert(message)
+              .values({
+                conversationId: convId,
+                senderType: "agent",
+                // The model that answered and what the reply cost (issue
+                // #102): credits are its multiplier, cost the spend event's.
+                metadata: {
+                  ...replyMetadata,
+                  model: answeredModel,
+                  creditMultiplier: creditMultiplier(answeredModel),
+                  estimatedCostUsd,
+                  ...(actionCalls.length > 0 ? { toolCalls: actionCalls } : {}),
+                },
+                // An empty reply (the model sent nothing) has nothing to deliver.
+                deliveryStatus: visibleText ? agentReplyDelivery : "sent",
+                content: visibleText,
+                isRefusal: isModelRefusal,
+                promptTokens,
+                completionTokens,
+                latencyMs: durationMs,
               })
-              .filter((r): r is NonNullable<typeof r> => r !== null);
+              .returning({ id: message.id });
+            if (visibleText) await queueChannelReply(tx, input, savedMsg?.id);
 
-            if (sourceRows.length > 0) {
-              await tx.insert(messageSource).values(sourceRows);
+            // Side effects commit with the message (once per message).
+            if (savedMsg) {
+              await applyChatDirectives(tx, {
+                workspaceId: input.workspaceId,
+                agentId: input.foundAgent.id,
+                conversationId: convId,
+                messageId: savedMsg.id,
+                channel: input.channel,
+                timeZone,
+                parsed: directives,
+                visitorText,
+                latestVisitorMessage: latestUserMessage.content,
+                knowledgeText,
+                now,
+              });
             }
-          }
-        });
 
-        dispatchSpanNonBlocking(traceProvider, {
-          workspaceId: input.workspaceId,
-          traceId,
-          spanName: "model.generate",
-          agentId: input.foundAgent.id,
-          model: answeredModel,
-          tokenCount: { prompt: promptTokens, completion: completionTokens },
-          input: { query: latestUserMessage.content },
-          output: {
-            citedIndices: cited,
-            estimatedCostUsd,
-            // false: no price known, the cost event carries tokens at cost 0.
-            pricedModel: isPricedModel(answeredModel),
-            ttftMs,
-            // The model's own first token: the gap is the release check's
-            // cost (held turn or time-promise gate, issue #208).
-            modelTtftMs,
-          },
-          durationMs,
-        });
-        dispatchSpanNonBlocking(traceProvider, {
-          workspaceId: input.workspaceId,
-          traceId,
-          spanName: "chat.request",
-          agentId: input.foundAgent.id,
-          model: answeredModel,
-          tokenCount: { prompt: promptTokens, completion: completionTokens },
-          input: {
-            conversationId: convId,
-            query: latestUserMessage.content,
-          },
-          output: {
-            refused: isModelRefusal,
-            citedIndices: cited,
-            estimatedCostUsd,
-            ttftMs,
-          },
-          durationMs: Date.now() - start,
-        });
-      },
+            if (savedMsg && cited.length > 0) {
+              const sourceRows = cited
+                .map((citationIdx) => {
+                  const chunk = promptChunks[citationIdx - 1];
+                  if (!chunk) return null;
+                  return {
+                    messageId: savedMsg.id,
+                    chunkId: chunk.chunkId,
+                    quotedContent: chunk.content.slice(0, 1000),
+                    similarityScore: chunk.denseScore ?? chunk.score,
+                    citationIndex: citationIdx,
+                  };
+                })
+                .filter((r): r is NonNullable<typeof r> => r !== null);
+
+              if (sourceRows.length > 0) {
+                await tx.insert(messageSource).values(sourceRows);
+              }
+            }
+          });
+
+          dispatchSpanNonBlocking(traceProvider, {
+            workspaceId: input.workspaceId,
+            traceId,
+            spanName: "model.generate",
+            agentId: input.foundAgent.id,
+            model: answeredModel,
+            tokenCount: { prompt: promptTokens, completion: completionTokens },
+            input: { query: latestUserMessage.content },
+            output: {
+              citedIndices: cited,
+              estimatedCostUsd,
+              // false: no price known, the cost event carries tokens at cost 0.
+              pricedModel: isPricedModel(answeredModel),
+              ttftMs,
+              // The model's own first token: the gap is the release check's
+              // cost (held turn or time-promise gate, issue #208).
+              modelTtftMs,
+            },
+            durationMs,
+          });
+          dispatchSpanNonBlocking(traceProvider, {
+            workspaceId: input.workspaceId,
+            traceId,
+            spanName: "chat.request",
+            agentId: input.foundAgent.id,
+            model: answeredModel,
+            tokenCount: { prompt: promptTokens, completion: completionTokens },
+            input: {
+              conversationId: convId,
+              query: latestUserMessage.content,
+            },
+            output: {
+              refused: isModelRefusal,
+              citedIndices: cited,
+              estimatedCostUsd,
+              ttftMs,
+            },
+            durationMs: Date.now() - start,
+          });
+        },
+      ),
     })
     .catch((error: unknown) => {
       stopWatching();
       throw error;
     });
+  // The stream's end releases the claim from here on.
+  lease.streaming = true;
 
   const response = streamOutput.toUIMessageStreamResponse();
   response.headers.set("X-Conversation-Id", convId);
@@ -2173,9 +2226,93 @@ async function releaseChatwootForward(messageId: string): Promise<void> {
 }
 
 /**
+ * A generation claim older than this is from a request that died mid-turn:
+ * longer than a generation may stream (TURN_TOTAL_TIMEOUT_MS, 180s) plus the
+ * work before and after it.
+ */
+const AI_TURN_CLAIM_TTL_SECONDS = 300;
+
+/** A visitor message's generation claim (`aiTurnClaimedAt` in its metadata). */
+interface AiTurnClaim {
+  messageId: string;
+  claimedAt: string;
+}
+
+/** The claim a turn holds, and whether its model stream releases it. */
+interface AiTurnLease {
+  claim: AiTurnClaim | null;
+  streaming: boolean;
+}
+
+/**
+ * Claims a visitor message for one generation (#399). Null while another
+ * request holds an unexpired claim: two retries of one message (or a retry
+ * racing the original turn) never both call the model.
+ */
+async function claimAiTurn(messageId: string): Promise<AiTurnClaim | null> {
+  const [claimed] = await db
+    .update(message)
+    .set({
+      metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || jsonb_build_object('aiTurnClaimedAt', clock_timestamp())`,
+    })
+    .where(
+      and(
+        eq(message.id, messageId),
+        sql`(
+          (${message.metadata}->>'aiTurnClaimedAt') is null
+          or (${message.metadata}->>'aiTurnClaimedAt')::timestamptz
+            < now() - make_interval(secs => ${AI_TURN_CLAIM_TTL_SECONDS})
+        )`,
+      ),
+    )
+    .returning({
+      claimedAt: sql<string>`${message.metadata}->>'aiTurnClaimedAt'`,
+    });
+  return claimed ? { messageId, claimedAt: claimed.claimedAt } : null;
+}
+
+/**
+ * Ends a generation claim, unless another turn took it over after it expired.
+ * Never throws: a claim left behind expires on its own.
+ */
+async function releaseAiTurn(claim: AiTurnClaim): Promise<void> {
+  await db
+    .update(message)
+    .set({
+      metadata: sql`nullif(${message.metadata} - 'aiTurnClaimedAt', '{}'::jsonb)`,
+    })
+    .where(
+      and(
+        eq(message.id, claim.messageId),
+        sql`(${message.metadata}->>'aiTurnClaimedAt') = ${claim.claimedAt}`,
+      ),
+    )
+    .catch((error: unknown) => {
+      logger.error(
+        { error, messageId: claim.messageId },
+        "Releasing an AI turn claim failed",
+      );
+    });
+}
+
+/** Wraps stream callbacks so the claim ends once each ran, however it went. */
+function releasingClaim(claim: AiTurnClaim) {
+  return <A extends unknown[]>(callback: (...args: A) => Promise<void>) =>
+    async (...args: A): Promise<void> => {
+      try {
+        await callback(...args);
+      } finally {
+        await releaseAiTurn(claim);
+      }
+    };
+}
+
+/**
  * Retry of a public turn whose visitor message is already stored (the stream
  * broke before an answer): answers that message by id, never storing it
- * again. A reply already stored for it (`metadata.replyTo`) is returned as is.
+ * again. A reply already stored for it (`metadata.replyTo`) is returned as is;
+ * while another request still generates one, the retry gets a 409
+ * (`chat.retry_in_flight`, see `claimAiTurn`).
  */
 export async function executeVisitorMessageRetry(
   input: Omit<

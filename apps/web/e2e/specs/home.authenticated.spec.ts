@@ -35,14 +35,14 @@ test("a fresh workspace Home shows the setup steps, then tracks the agent", asyn
     await expect(
       setup.getByRole("heading", { name: "Get your agent live" }),
     ).toBeVisible();
-    await expect(setup).toContainText("0 of 4 done");
+    await expect(setup).toContainText("0 of 5 done");
 
     // Hidden by this member, it stays hidden after a reload and comes back.
     await setup
       .getByRole("button", { name: "Hide the setup checklist" })
       .click();
     const hidden = page.getByTestId("home-setup-hidden");
-    await expect(hidden).toContainText("0 of 4 done");
+    await expect(hidden).toContainText("0 of 5 done");
     await page.reload();
     await expect(setup).toHaveCount(0);
     await hidden.getByRole("button", { name: "Show setup steps" }).click();
@@ -67,7 +67,7 @@ test("a fresh workspace Home shows the setup steps, then tracks the agent", asyn
     expect(agent.status()).toBe(201);
 
     await page.reload();
-    await expect(setup).toContainText("1 of 4 done");
+    await expect(setup).toContainText("1 of 5 done");
     await expect(setup.locator('[data-step="create"]')).toHaveAttribute(
       "data-done",
       "true",
@@ -77,7 +77,7 @@ test("a fresh workspace Home shows the setup steps, then tracks the agent", asyn
       "needs-knowledge",
     );
     await expect(setup.locator('a[href$="/knowledge"]')).toHaveText(
-      "Add knowledge",
+      "Add a source",
     );
     await expect(page.getByText("Conversations started")).toBeVisible();
     await expect(
