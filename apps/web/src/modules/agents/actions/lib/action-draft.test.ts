@@ -59,6 +59,23 @@ describe("validateActionDraft", () => {
     ).toBe("url");
   });
 
+  // Mirrors the API's `validateHttpActionConfig` port tests (#411).
+  it("accepts an explicit port and allowlists the hostname only", () => {
+    const url = "https://api.example.com:8443/orders/{{orderId}}";
+    expect(validateActionDraft(draft({ url }))).toEqual({});
+    const { config } = buildActionPayload(draft({ url }), "x");
+    expect(config.urlTemplate).toBe(url);
+    expect(config.allowedHosts).toEqual(["api.example.com"]);
+  });
+
+  it.each([
+    "https://api.example.com:{{orderId}}/orders",
+    "https://api.example.com:99999/orders/{{orderId}}",
+    "https://[::1]:8443/orders/{{orderId}}",
+  ])("rejects a variable or invalid port: %s", (url) => {
+    expect(validateActionDraft(draft({ url })).url).toBe("url");
+  });
+
   it("flags URL placeholders that are not parameters", () => {
     expect(
       validateActionDraft(draft({ url: "https://a.com/{{missing}}" })).url,

@@ -809,7 +809,12 @@
       "emptyTitle": "No actions yet",
       "emptyDescription": "Add an endpoint the agent can call, turn it on, then test it here.",
       "loadError": "Failed to load actions",
+      "readOnly": "Only workspace owners can add, change, test or delete actions.",
       "enabled": "Agent can use {{name}}",
+      "state": {
+        "on": "On",
+        "off": "Off"
+      },
       "cancel": "Cancel",
       "close": "Close",
       "risk": {
@@ -883,6 +888,7 @@
         "title": "API keys",
         "description": "Encrypted in the workspace vault and shared by every agent's actions. Values are never shown again.",
         "empty": "No API keys yet.",
+        "forbidden": "You don't have permission to view API keys. Ask a workspace owner.",
         "nameLabel": "Key name",
         "nameError": "Use UPPER_SNAKE_CASE, 2-64 characters (e.g. CRM_API_KEY).",
         "valueLabel": "Value",
@@ -906,7 +912,6 @@
         "title": "Recent calls",
         "description": "Every call is logged with its result and the conversation it came from.",
         "empty": "No calls yet.",
-        "deleted": "Deleted action",
         "conversation": "View conversation",
         "manual": "Test run",
         "approve": "Confirm",
