@@ -1132,7 +1132,8 @@ export async function executeGroundedChatTurn(input: {
     orgRow?.timeZone,
   );
   const now = input.currentTime ?? new Date();
-  // The agent's enabled HTTP actions, offered to the model as tools (#364).
+  // The agent's enabled HTTP actions (#364) and MCP tools (#45), offered to
+  // the model as tools.
   // A failed load (issue #45) answers without tools rather than failing.
   const actionTools = await loadChatActionTools({
     workspaceId: input.workspaceId,
