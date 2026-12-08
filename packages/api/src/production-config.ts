@@ -10,6 +10,7 @@ import {
   parseModelPrices,
 } from "./modules/ai/pricing";
 import { requiredZatcaStubs } from "./modules/billing/zatca/readiness";
+import { sellerProfileFrom } from "./modules/billing/zatca/seller";
 
 import type { SelectableBillingProvider } from "@workspace/billing-web/provider";
 
@@ -323,17 +324,24 @@ export function validateProductionConfig(
   }
   // Live billing (#144): a live key takes real money, and every payment,
   // refund and void then needs its tax document. Refused while a ZATCA flow
-  // required for launch is still a stub (`zatca/readiness.ts`).
+  // required for launch is still a stub (`zatca/readiness.ts`), or while
+  // invoicing is off because the seller profile is incomplete
+  // (`zatca/seller.ts`): then no invoice or credit note is ever issued.
   const secretKey =
     billingProvider === "moyasar" ? "MOYASAR_SECRET_KEY" : "STRIPE_SECRET_KEY";
-  if (
-    zatcaStubs.length > 0 &&
-    /^(sk|rk)_live_/.test(value(source, secretKey) ?? "")
-  ) {
-    add(
-      secretKey,
-      `live keys are refused while required ZATCA flows are stubs (${zatcaStubs.join(", ")})`,
-    );
+  if (/^(sk|rk)_live_/.test(value(source, secretKey) ?? "")) {
+    if (zatcaStubs.length > 0) {
+      add(
+        secretKey,
+        `live keys are refused while required ZATCA flows are stubs (${zatcaStubs.join(", ")})`,
+      );
+    }
+    const seller = sellerProfileFrom(source);
+    if (!seller.enabled) {
+      const problem = `must be set and valid while ${secretKey} is live (without the seller profile no tax invoice or credit note is issued)`;
+      if (seller.problems.length === 0) add(secretKey, problem);
+      for (const name of seller.problems) add(name, problem);
+    }
   }
 
   // Test-only knobs that must never reach a real deployment.
