@@ -346,6 +346,7 @@ for (const locale of ["ar", "en"] as const) {
           t("agents.deploy.guideSnippetLabel", {
             platform: t("agents.deploy.guides.html.name"),
           }),
+          { exact: true },
         )
         .innerText();
       expect(snippet).toContain(`data-agent-id="${agentId}"`);
