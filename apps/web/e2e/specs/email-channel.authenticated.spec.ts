@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { createHmac } from "node:crypto";
 
-import { localized } from "../constants";
+import { E2E_EMAIL_INBOUND_SIGNING_SECRET, localized } from "../constants";
 import { seedEmailDraft } from "../helpers/database";
 import { watchPageHealth } from "../helpers/page-health";
 import { withWorkspace } from "../helpers/workspace";
@@ -48,19 +49,29 @@ test("owner creates an email inbox, sees its inbound URL once, and approves a dr
       list.getByRole("combobox", { name: `AI replies for ${support}` }),
     ).toHaveText(/Draft for approval/);
 
-    // A customer email arrives through that URL. Auto-submitted, so no AI turn
-    // races the seeded draft (E2E has no model provider).
+    // A customer email arrives through that URL, signed as the inbound
+    // provider signs it. Auto-submitted, so no AI turn races the seeded draft
+    // (E2E has no model provider).
     const origin = new URL(page.url()).origin;
+    const delivery = JSON.stringify({
+      from: `Customer <${customer}>`,
+      to: support,
+      subject: "Opening hours",
+      text: "When are you open on Friday?",
+      messageId: `<e2e-${runId}@example.com>`,
+      autoSubmitted: "auto-replied",
+    });
+    const signedAt = Math.floor(Date.now() / 1000);
+    const signature = createHmac("sha256", E2E_EMAIL_INBOUND_SIGNING_SECRET)
+      .update(`${signedAt}.${delivery}`)
+      .digest("hex");
     const inbound = await page.request.post(new URL(inboundUrl).pathname, {
-      data: {
-        from: `Customer <${customer}>`,
-        to: support,
-        subject: "Opening hours",
-        text: "When are you open on Friday?",
-        messageId: `<e2e-${runId}@example.com>`,
-        autoSubmitted: "auto-replied",
+      data: delivery,
+      headers: {
+        origin,
+        "content-type": "application/json",
+        "x-wasil-signature": `t=${signedAt},v1=${signature}`,
       },
-      headers: { origin },
     });
     expect(inbound.status(), await inbound.text()).toBe(200);
     const { conversationId } = (await inbound.json()) as {
