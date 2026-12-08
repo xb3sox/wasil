@@ -542,6 +542,15 @@ export function parseDirectives(
  * end a sentence. Arabic-Indic digits count as digits. Appointments are only requests that
  * staff confirm, so such a sentence never reaches the visitor: the stream
  * holds each sentence until it ends and checks it before release.
+ *
+ * Line breaks (PR #457 review): a promise may span lines ("Your appointment
+ * is confirmed:\n- Date: Sunday\n- Time: 5pm"). A line break ends a sentence
+ * only when the line is complete (". ! ? ؟ …", trailing emoji or markdown
+ * aside) and is not a commitment still waiting for its time. Otherwise the
+ * sentence runs on: past a line that ends mid-sentence (a blank line ends
+ * it), and past a ":" or a commitment ("Booked!", "Your appointment is
+ * confirmed.") into its details, blank lines included. Such a sentence
+ * promises a slot when any run of its lines meets the rule above.
  */
 
 // Word edges that also work for Arabic (`\b` only knows ASCII letters).
@@ -589,7 +598,8 @@ const COMMIT_RE = new RegExp(
     String.raw`\b(?:booked|confirmed|reserved|scheduled)(?: you)? (?:for|on|at)\b`,
     String.raw`\b(?:${SLOT_NOUN})\b[^.!?;]{0,40}?\b(?:is|has been|was|are|have been)(?: now| all| been)* (?:booked|confirmed|reserved|scheduled|set|locked in)\b`,
     String.raw`\bbooked you\b`,
-    String.raw`^\s*${BARE_COMMIT}\b`,
+    // At the start of any line, after emoji or markdown ("✅ Booked!").
+    String.raw`^[^\p{L}\p{N}]*${BARE_COMMIT}\b`,
     String.raw`\ball set for\b`,
     String.raw`\bsee you (?:on|at|tomorrow|today|tonight|this|next|then|${WEEKDAYS}|\d)`,
     String.raw`\bwe(?:'ll| will) (?:see|expect) you\b`,
@@ -602,7 +612,7 @@ const COMMIT_RE = new RegExp(
     `${WORD_START}[وف]?(?:نشوفك|نراك|بانتظارك|ننتظرك|نستناك|نستقبلك)${WORD_END}`,
     "في انتظارك",
   ].join("|"),
-  "iu",
+  "imu",
 );
 
 const TIME_RE = new RegExp(
@@ -621,29 +631,68 @@ const TIME_RE = new RegExp(
   "iu",
 );
 
-// A sentence ends at ". ! ? ؟ …" followed by whitespace, or at a newline,
-// except after an abbreviation ("Dr. Ali") or a bare "Booked!" (whose time
-// comes in the next sentence: "Booked! Sunday at 5pm.").
-const SENTENCE_END_RE = /[.!?؟…]+(?=\s)|\n/gu;
+// A sentence ends at ". ! ? ؟ …" when the next one starts on the same line
+// (a letter or digit after the space; emoji or markdown may come between),
+// or at a line break that closes it (see `lineRunsOn`). Never after an
+// abbreviation ("Dr. Ali") or a bare "Booked!" (whose time comes in the
+// next sentence: "Booked! Sunday at 5pm.").
+const SENTENCE_END_RE = /[.!?؟…]+(?=[^\S\n]+[^\p{L}\p{N}\n]*[\p{L}\p{N}])|\n/gu;
 const ABBREVIATION_RE = /(?<![\p{L}\p{M}])(?:dr|mr|mrs|ms|st|prof|jr|sr)\.$/iu;
 const BARE_COMMIT_RE = new RegExp(
-  String.raw`^\s*${BARE_COMMIT}\s*[.!]+$`,
+  String.raw`^[^\p{L}\p{N}]*${BARE_COMMIT}[^\p{L}\p{N}]*$`,
   "iu",
 );
+// What a line ends with once trailing emoji, markdown and spaces are gone.
+const LINE_TRAILER_RE = /[^\p{L}\p{M}\p{N}.!?؟…:：]+$/u;
+
+/**
+ * How a sentence goes on past the end of a line: "none" (the line closes
+ * it), "line" (it ends mid-sentence: on into the next line, unless that is
+ * blank) or "details" (after ":" or a commitment still waiting for its
+ * time: on into the next line that is not blank).
+ */
+type RunOn = "none" | "line" | "details";
+
+function lineRunsOn(sentence: string, line: string): RunOn {
+  const end = line.replace(LINE_TRAILER_RE, "");
+  if (/[:：]$/u.test(end)) return "details";
+  if (!/[.!?؟…]$/u.test(end) || ABBREVIATION_RE.test(end)) return "line";
+  const waitsForTime = [sentence, line].some(
+    (s) => classifySentence(s) === "commitment",
+  );
+  return waitsForTime ? "details" : "none";
+}
 
 /** End offsets of the complete sentences of `text`. */
 function sentenceEnds(text: string): number[] {
   const ends: number[] = [];
   let last = 0;
-  for (const m of text.matchAll(SENTENCE_END_RE)) {
-    const end = m.index + m[0].length;
-    const sentence = text.slice(last, end);
-    const isAbbreviation = m[0] !== "\n" && ABBREVIATION_RE.test(sentence);
-    if (isAbbreviation || BARE_COMMIT_RE.test(sentence.trimEnd())) {
-      continue;
-    }
+  let lineStart = 0;
+  let runOn: RunOn = "none";
+  const close = (end: number) => {
     ends.push(end);
     last = end;
+    runOn = "none";
+  };
+  for (const m of text.matchAll(SENTENCE_END_RE)) {
+    const end = m.index + m[0].length;
+    if (m[0] !== "\n") {
+      const sentence = text.slice(last, end);
+      if (ABBREVIATION_RE.test(sentence) || BARE_COMMIT_RE.test(sentence)) {
+        continue;
+      }
+      close(end);
+      continue;
+    }
+    const line = text.slice(Math.max(last, lineStart), m.index);
+    lineStart = end;
+    // A blank line, or one of only emoji or markdown ("---", "🎉").
+    if (!/[\p{L}\p{N}]/u.test(line)) {
+      if (runOn !== "details") close(end);
+      continue;
+    }
+    runOn = lineRunsOn(text.slice(last, m.index), line);
+    if (runOn === "none") close(end);
   }
   return ends;
 }
@@ -660,15 +709,30 @@ function sentences(text: string): string[] {
   return out.filter((s) => s.trim());
 }
 
-/** One sentence that states or promises a booked/confirmed time. */
-function isTimePromise(sentence: string): boolean {
+/**
+ * Rules 1-4 on one sentence: "promise" (all four), "commitment" (1-3, no
+ * time yet) or null.
+ */
+function classifySentence(sentence: string): "promise" | "commitment" | null {
   const s = toAsciiDigits(sentence)
     .replace(/[‘’]/g, "'")
     .trim();
-  if (QUESTION_END_RE.test(s) || HEDGE_RE.test(s)) return false;
+  if (QUESTION_END_RE.test(s) || HEDGE_RE.test(s)) return null;
   const commit = COMMIT_RE.exec(s);
-  if (!commit || !TIME_RE.test(s)) return false;
-  return !CONDITION_RE.test(s.slice(0, commit.index));
+  if (!commit || CONDITION_RE.test(s.slice(0, commit.index))) return null;
+  return TIME_RE.test(s) ? "promise" : "commitment";
+}
+
+/** One sentence that states or promises a booked/confirmed time. */
+function isTimePromise(sentence: string): boolean {
+  const lines = sentence.split("\n");
+  for (let from = 0; from < lines.length; from++) {
+    for (let to = from + 1; to <= lines.length; to++) {
+      const run = lines.slice(from, to).join("\n");
+      if (classifySentence(run) === "promise") return true;
+    }
+  }
+  return false;
 }
 
 /** Any sentence of `text` promises a booked/confirmed slot (rule above). */

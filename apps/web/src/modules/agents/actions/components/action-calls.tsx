@@ -30,19 +30,22 @@ const STATUS_VARIANT = {
 } as const satisfies Record<ActionInvocation["status"], string>;
 
 /**
- * The latest action calls, newest first, with the conversation each came
- * from. Pending write calls can be confirmed or rejected here.
+ * The latest HTTP action calls, newest first, with the conversation each
+ * came from. Members who manage tools can confirm or reject pending writes.
  */
 export function ActionCalls({
   orgId,
   orgSlug,
   agentId,
   actions,
+  canDecide,
 }: {
   orgId: string;
   orgSlug: string;
   agentId: string;
   actions: AgentAction[];
+  /** Has `agent:tools`; others see pending calls without the buttons. */
+  canDecide: boolean;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const queryClient = useQueryClient();
@@ -74,10 +77,8 @@ export function ActionCalls({
     timeStyle: "short",
   });
   const routes = pathsConfig.dashboard.organization(orgSlug).inbox;
-  // The log covers every tool on the agent (MCP too); show HTTP actions only.
-  const calls = (callsQuery.data ?? []).filter((call) =>
-    names.has(call.toolId),
-  );
+  // The API returns HTTP action calls only; deleting an action deletes its calls.
+  const calls = callsQuery.data ?? [];
 
   return (
     <section
@@ -108,8 +109,7 @@ export function ActionCalls({
               <div className="flex min-w-0 flex-col gap-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <bdi dir="auto" className="font-medium">
-                    {names.get(call.toolId)?.displayName ??
-                      t("agents.actions.calls.deleted")}
+                    {names.get(call.toolId)?.displayName}
                   </bdi>
                   <Badge variant={STATUS_VARIANT[call.status]}>
                     {t(`agents.actions.status.${call.status}`)}
@@ -130,7 +130,7 @@ export function ActionCalls({
                   )}
                 </p>
               </div>
-              {call.status === "pending_approval" && (
+              {canDecide && call.status === "pending_approval" && (
                 <div className="flex shrink-0 gap-2">
                   <Button
                     size="sm"

@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-import { toApiError } from "../../lib/api-error";
+import { ApiError, toApiError } from "../../lib/api-error";
 
 import type { ActionPayload } from "./action-draft";
 
@@ -86,6 +86,11 @@ const json = {
   headers: { "content-type": "application/json" },
 } as const;
 
+/** The API refused for lack of permission (or membership). */
+export function isForbiddenError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403;
+}
+
 async function send<T>(
   url: string,
   init: RequestInit,
@@ -169,9 +174,10 @@ export async function decideInvocation(
   );
 }
 
+/** HTTP action calls only, filtered by the API before its 100-row limit. */
 export async function fetchInvocations(orgId: string, agentId: string) {
   const data = await send(
-    `${toolsBase(orgId, agentId)}/invocations`,
+    `${toolsBase(orgId, agentId)}/invocations?kind=http_action`,
     { credentials: "include" },
     z.object({ invocations: z.array(invocationSchema) }),
   );

@@ -5,6 +5,7 @@ import { useState, useSyncExternalStore } from "react";
 import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
+import { cn } from "@workspace/ui";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Badge } from "@workspace/ui-web/badge";
 import { Button, buttonVariants } from "@workspace/ui-web/button";
@@ -15,9 +16,11 @@ import {
   CardHeader,
 } from "@workspace/ui-web/card";
 import { Checkbox } from "@workspace/ui-web/checkbox";
+import { FieldLabel } from "@workspace/ui-web/field";
 import { Icons } from "@workspace/ui-web/icons";
 import { Input } from "@workspace/ui-web/input";
 import { Label } from "@workspace/ui-web/label";
+import { RadioGroup, RadioGroupItem } from "@workspace/ui-web/radio-group";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Spinner } from "@workspace/ui-web/spinner";
 import { Switch } from "@workspace/ui-web/switch";
@@ -29,6 +32,8 @@ import {
 } from "@workspace/ui-web/tabs";
 import { toast } from "@workspace/ui-web/toast";
 
+import { claims } from "~/config/claims";
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 import { usePermission } from "~/modules/organization/hooks/use-permission";
@@ -38,6 +43,8 @@ import { agentDetailQuery } from "../lib/agent-detail";
 import {
   buildEmbedSnippet,
   buildHostedChatUrl,
+  DEPLOY_CHANNELS,
+  deployChannelFromHash,
   isValidDomain,
   normalizeDomainInput,
 } from "../lib/deploy";
@@ -58,8 +65,10 @@ import { embedDomain, widgetActivityQuery } from "../lib/widget-activity";
 import { CopyButton } from "./copy-button";
 import { DeployChannelsCard } from "./deploy-channels-card";
 
+import type { DeployChannel } from "../lib/deploy";
 import type { DomainErrorKey } from "../lib/domains-api";
 import type { PreChatKey, PreChatSetting } from "../lib/pre-chat";
+import type { ReactNode } from "react";
 
 const GUIDES = [
   "html",
@@ -85,12 +94,11 @@ function ErrorRow({
 }) {
   const { t } = useTranslation("dashboard");
   return (
-    <div className="border-destructive/30 flex items-center justify-between gap-3 rounded-lg border p-3">
-      <p className="text-destructive text-sm">{message}</p>
-      <Button variant="outline" size="sm" onClick={onRetry}>
-        {t("agents.retry")}
-      </Button>
-    </div>
+    <LoadErrorRow
+      title={message}
+      retryLabel={t("agents.retry")}
+      onRetry={onRetry}
+    />
   );
 }
 
@@ -106,7 +114,7 @@ export function CodeBlock({ code, label }: { code: string; label: string }) {
   );
 }
 
-function StatusCard({ orgId, agentId }: { orgId: string; agentId: string }) {
+function WidgetStatus({ orgId, agentId }: { orgId: string; agentId: string }) {
   const { t, i18n } = useTranslation("dashboard");
   const query = useQuery(widgetActivityQuery(orgId, agentId));
 
@@ -114,64 +122,59 @@ function StatusCard({ orgId, agentId }: { orgId: string; agentId: string }) {
   const embed = query.data?.embed ?? null;
 
   return (
-    <Card>
-      <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
-        <h3 className="font-semibold">{t("agents.deploy.statusTitle")}</h3>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
-        {query.isPending ? (
-          <Skeleton className="h-10 w-full" />
-        ) : query.isError ? (
-          <ErrorRow
-            message={t("agents.deploy.statusError")}
-            onRetry={() => void query.refetch()}
-          />
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <div>
-                {embed ? (
-                  <Badge variant="success">
-                    {t("agents.deploy.statusLive", {
-                      domain: embedDomain(embed.origin),
-                      time: formatRelativeTime(embed.lastSeenAt, i18n.language),
-                    })}
-                  </Badge>
-                ) : last ? (
-                  <Badge variant="success">
-                    {t("agents.deploy.statusDetected", {
-                      time: formatRelativeTime(last, i18n.language),
-                    })}
-                  </Badge>
-                ) : (
-                  <Badge variant="secondary">
-                    {t("agents.deploy.statusNotDetected")}
-                  </Badge>
-                )}
-              </div>
-              <p className="text-muted-foreground text-sm">
-                {embed
-                  ? t("agents.deploy.statusLiveHint")
-                  : last
-                    ? t("agents.deploy.statusDetectedHint")
-                    : t("agents.deploy.statusNotDetectedHint")}
-              </p>
+    <div className="flex flex-col gap-3">
+      {query.isPending ? (
+        <Skeleton className="h-10 w-full" />
+      ) : query.isError ? (
+        <ErrorRow
+          message={t("agents.deploy.statusError")}
+          onRetry={() => void query.refetch()}
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <div>
+              {embed ? (
+                <Badge variant="success">
+                  {t("agents.deploy.statusLive", {
+                    domain: embedDomain(embed.origin),
+                    time: formatRelativeTime(embed.lastSeenAt, i18n.language),
+                  })}
+                </Badge>
+              ) : last ? (
+                <Badge variant="success">
+                  {t("agents.deploy.statusDetected", {
+                    time: formatRelativeTime(last, i18n.language),
+                  })}
+                </Badge>
+              ) : (
+                <Badge variant="secondary">
+                  {t("agents.deploy.statusNotDetected")}
+                </Badge>
+              )}
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              {query.isFetching && <Spinner />}
-              {query.isFetching
-                ? t("agents.deploy.checking")
-                : t("agents.deploy.checkAgain")}
-            </Button>
+            <p className="text-muted-foreground text-sm">
+              {embed
+                ? t("agents.deploy.statusLiveHint")
+                : last
+                  ? t("agents.deploy.statusDetectedHint")
+                  : t("agents.deploy.statusNotDetectedHint")}
+            </p>
           </div>
-        )}
-      </CardContent>
-    </Card>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            {query.isFetching && <Spinner />}
+            {query.isFetching
+              ? t("agents.deploy.checking")
+              : t("agents.deploy.checkAgain")}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -565,62 +568,54 @@ function PreChatFormEditor({
   );
 }
 
-function GuidesCard({ snippet }: { snippet: string }) {
+/** The embed code with where to paste it, one tab per website builder. */
+function PlatformGuides({ snippet }: { snippet: string }) {
   const { t } = useTranslation("dashboard");
   return (
-    <Card>
-      <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
-        <h3 className="font-semibold">{t("agents.deploy.guidesTitle")}</h3>
-        <CardDescription>
-          {t("agents.deploy.guidesDescription")}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="px-4 pb-4 sm:px-5 sm:pb-5">
-        <Tabs defaultValue="html">
-          <div className="overflow-x-auto overflow-y-hidden">
-            <TabsList variant="line" className="w-max">
-              {GUIDES.map((id) => (
-                <TabsTrigger key={id} value={id}>
-                  {t(`agents.deploy.guides.${id}.name`)}
-                </TabsTrigger>
+    <div className="flex flex-col gap-2">
+      <p className="text-muted-foreground text-sm">
+        {t("agents.deploy.snippetDescription")}
+      </p>
+      <Tabs defaultValue="html">
+        <div className="overflow-x-auto overflow-y-hidden">
+          <TabsList variant="line" className="w-max">
+            {GUIDES.map((id) => (
+              <TabsTrigger key={id} value={id}>
+                {t(`agents.deploy.guides.${id}.name`)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+        {GUIDES.map((id) => (
+          <TabsContent key={id} value={id} className="flex flex-col gap-3 pt-2">
+            {GENERIC_NOTE_GUIDES.has(id) && (
+              <Badge variant="secondary" className="w-fit">
+                {t("agents.deploy.genericNote")}
+              </Badge>
+            )}
+            <ol className="flex list-decimal flex-col gap-2 ps-5 text-sm">
+              {STEPS.map((step) => (
+                <li key={step}>{t(`agents.deploy.guides.${id}.${step}`)}</li>
               ))}
-            </TabsList>
-          </div>
-          {GUIDES.map((id) => (
-            <TabsContent
-              key={id}
-              value={id}
-              className="flex flex-col gap-3 pt-2"
-            >
-              {GENERIC_NOTE_GUIDES.has(id) && (
-                <Badge variant="secondary" className="w-fit">
-                  {t("agents.deploy.genericNote")}
-                </Badge>
-              )}
-              <ol className="flex list-decimal flex-col gap-2 ps-5 text-sm">
-                {STEPS.map((step) => (
-                  <li key={step}>{t(`agents.deploy.guides.${id}.${step}`)}</li>
-                ))}
-              </ol>
-              <CodeBlock
-                code={snippet}
-                label={t("agents.deploy.guideSnippetLabel", {
+            </ol>
+            <CodeBlock
+              code={snippet}
+              label={t("agents.deploy.guideSnippetLabel", {
+                platform: t(`agents.deploy.guides.${id}.name`),
+              })}
+            />
+            <div>
+              <CopyButton
+                text={snippet}
+                label={t("agents.deploy.copyGuideSnippet", {
                   platform: t(`agents.deploy.guides.${id}.name`),
                 })}
               />
-              <div>
-                <CopyButton
-                  text={snippet}
-                  label={t("agents.deploy.copyGuideSnippet", {
-                    platform: t(`agents.deploy.guides.${id}.name`),
-                  })}
-                />
-              </div>
-            </TabsContent>
-          ))}
-        </Tabs>
-      </CardContent>
-    </Card>
+            </div>
+          </TabsContent>
+        ))}
+      </Tabs>
+    </div>
   );
 }
 
@@ -669,7 +664,7 @@ export function DeployView({ agentId }: { agentId: string }) {
   );
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-1">
         <h2 className="text-lg font-semibold">{t("agents.deploy.title")}</h2>
         <p className="text-muted-foreground text-sm">
@@ -687,47 +682,67 @@ export function DeployView({ agentId }: { agentId: string }) {
         </Alert>
       )}
 
-      <StatusCard orgId={orgId} agentId={agentId} />
+      <DeployStepper
+        orgId={orgId}
+        agentId={agentId}
+        snippet={snippet}
+        hostedUrl={hostedUrl}
+      />
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Card className="min-w-0">
-          <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
-            <h3 className="flex items-center gap-2 font-semibold">
-              <Icons.Globe2 aria-hidden className="text-primary size-4" />
-              {t("agents.deploy.snippetTitle")}
-            </h3>
-            <CardDescription>
-              {t("agents.deploy.snippetDescription")}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
-            <CodeBlock
-              code={snippet}
-              label={t("agents.deploy.snippetCodeLabel")}
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <CopyButton
-                text={snippet}
-                label={t("agents.deploy.copySnippet")}
-              />
-            </div>
-          </CardContent>
-        </Card>
+      <section className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-lg font-semibold">
+            {t("agents.deploy.stepper.customize")}
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            {t("agents.deploy.stepper.customizeDescription")}
+          </p>
+        </div>
+        <DomainsCard
+          orgId={orgId}
+          agentId={agentId}
+          canEdit={canEdit}
+          roleKnown={!permission.isLoading}
+        />
+        <AppearanceCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
+        <PreChatFormCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
+      </section>
+    </div>
+  );
+}
 
-        <Card className="min-w-0">
-          <CardHeader className="gap-1 space-y-0 p-4 sm:p-5">
-            <h3 className="flex items-center gap-2 font-semibold">
-              <Icons.MessageCircle
-                aria-hidden
-                className="text-primary size-4"
-              />
-              {t("agents.deploy.hostedTitle")}
-            </h3>
-            <CardDescription>
+/** Choose channel, then copy what it needs, then check it works. */
+function DeployStepper({
+  orgId,
+  agentId,
+  snippet,
+  hostedUrl,
+}: {
+  orgId: string;
+  agentId: string;
+  snippet: string;
+  hostedUrl: string;
+}) {
+  const { t } = useTranslation("dashboard");
+  // Rendered only on the client (the view waits for the origin), so the
+  // hash is safe to read for the first state.
+  const [channel, setChannel] = useState<DeployChannel>(() =>
+    deployChannelFromHash(window.location.hash),
+  );
+
+  return (
+    <ol aria-label={t("agents.deploy.stepper.label")} className="flex flex-col">
+      <DeployStep number={1} title={t("agents.deploy.stepper.choose")}>
+        <ChannelPicker value={channel} onChange={setChannel} />
+      </DeployStep>
+      <DeployStep number={2} title={t("agents.deploy.stepper.copy")}>
+        {channel === "website" ? (
+          <PlatformGuides snippet={snippet} />
+        ) : channel === "link" ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-muted-foreground text-sm">
               {t("agents.deploy.hostedDescription")}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
+            </p>
             <CodeBlock
               code={hostedUrl}
               label={t("agents.deploy.hostedLinkLabel")}
@@ -750,24 +765,128 @@ export function DeployView({ agentId }: { agentId: string }) {
                 {t("agents.deploy.openLink")}
               </a>
             </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <DeployChannelsCard agentId={agentId} />
-
-      <DomainsCard
-        orgId={orgId}
-        agentId={agentId}
-        canEdit={canEdit}
-        roleKnown={!permission.isLoading}
-      />
-
-      <AppearanceCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
-
-      <PreChatFormCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
-
-      <GuidesCard snippet={snippet} />
-    </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {!claims.whatsappLive && (
+              <p className="text-muted-foreground text-sm">
+                {t("agents.deploy.stepper.whatsappSoon")}
+              </p>
+            )}
+            <DeployChannelsCard agentId={agentId} />
+          </div>
+        )}
+      </DeployStep>
+      <DeployStep number={3} title={t("agents.deploy.stepper.verify")} last>
+        {channel === "website" ? (
+          <WidgetStatus orgId={orgId} agentId={agentId} />
+        ) : (
+          <p className="text-muted-foreground text-sm">
+            {channel === "link"
+              ? t("agents.deploy.stepper.linkVerify")
+              : t("agents.deploy.stepper.whatsappVerify")}
+          </p>
+        )}
+      </DeployStep>
+    </ol>
   );
 }
+
+function DeployStep({
+  number,
+  title,
+  last = false,
+  children,
+}: {
+  number: number;
+  title: string;
+  last?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <li className="relative flex gap-4">
+      <div className="flex flex-col items-center">
+        <span
+          aria-hidden="true"
+          className="bg-primary text-primary-foreground grid size-8 shrink-0 place-items-center rounded-full text-sm font-semibold tabular-nums"
+        >
+          {number}
+        </span>
+        {!last && <span aria-hidden="true" className="bg-border w-px flex-1" />}
+      </div>
+      <div
+        className={cn("flex min-w-0 flex-1 flex-col gap-3", !last && "pb-8")}
+      >
+        <h3 className="flex min-h-8 items-center font-semibold">{title}</h3>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+/** One list for every channel; WhatsApp says "coming soon" until it launches. */
+function ChannelPicker({
+  value,
+  onChange,
+}: {
+  value: DeployChannel;
+  onChange: (channel: DeployChannel) => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  return (
+    <RadioGroup
+      value={value}
+      aria-label={t("agents.deploy.stepper.choose")}
+      onValueChange={(next) => {
+        const match = DEPLOY_CHANNELS.find((channel) => channel === next);
+        if (match) onChange(match);
+      }}
+      className="grid gap-2 sm:grid-cols-3"
+    >
+      {DEPLOY_CHANNELS.map((channel) => {
+        const Icon = CHANNEL_ICONS[channel];
+        const nameId = `deploy-channel-${channel}-name`;
+        const descriptionId = `deploy-channel-${channel}-description`;
+        return (
+          <FieldLabel
+            key={channel}
+            className="has-data-checked:border-primary has-data-checked:bg-primary/5 flex w-full cursor-pointer flex-col items-stretch gap-1 rounded-lg border p-3"
+          >
+            <span className="flex items-start justify-between gap-2">
+              <Icon aria-hidden="true" className="text-primary size-5" />
+              <RadioGroupItem
+                value={channel}
+                aria-labelledby={nameId}
+                aria-describedby={descriptionId}
+              />
+            </span>
+            <span
+              id={nameId}
+              className="flex flex-wrap items-center gap-2 text-sm font-medium"
+            >
+              {t(`agents.deploy.stepper.channels.${channel}.name`)}
+              {channel === "whatsapp" && !claims.whatsappLive && (
+                <Badge variant="secondary">
+                  {t("agents.deploy.stepper.comingSoon")}
+                </Badge>
+              )}
+            </span>
+            <span
+              id={descriptionId}
+              className="text-muted-foreground text-xs font-normal"
+            >
+              {t(`agents.deploy.stepper.channels.${channel}.description`)}
+            </span>
+          </FieldLabel>
+        );
+      })}
+    </RadioGroup>
+  );
+}
+
+const CHANNEL_ICONS: Record<DeployChannel, (typeof Icons)[keyof typeof Icons]> =
+  {
+    website: Icons.Globe2,
+    link: Icons.Link2,
+    whatsapp: Icons.MessageCircle,
+  };

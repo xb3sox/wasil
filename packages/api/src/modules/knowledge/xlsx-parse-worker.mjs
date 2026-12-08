@@ -12,7 +12,8 @@ import { inflateRawSync } from "node:zlib";
 
 /**
  * @typedef {{ name: string, rows: string[][] }} XlsxSheet
- * @typedef {{ cells: number, slots: number }} CellBudget
+ * @typedef {{ cells: number, slots: number, rows: number, bytes: number }} CellBudget
+ * @typedef {{ maxBytes: number, maxRows: number }} OutputLimits
  * @typedef {{ method: number, compressedSize: number, localOffset: number }} ZipEntry
  * @typedef {{ tag: string, body: string }} XmlElement
  */
@@ -20,6 +21,7 @@ import { inflateRawSync } from "node:zlib";
 /** Failure codes posted back; parser.ts maps them to its domain errors. */
 const INVALID = "invalid";
 const TOO_LARGE = "tooLarge";
+const TOO_MANY_ROWS = "tooManyRows";
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
@@ -34,7 +36,7 @@ const MAX_SHEET_COLUMNS = 512;
 const MAX_TABLE_SLOTS = 2_000_000;
 
 /**
- * @param {typeof INVALID | typeof TOO_LARGE} code
+ * @param {typeof INVALID | typeof TOO_LARGE | typeof TOO_MANY_ROWS} code
  * @returns {never}
  */
 function fail(code) {
@@ -326,6 +328,53 @@ function readSheetRows(xml, sharedStrings, budget) {
 }
 
 /**
+ * What a string costs once posted: its UTF-8 size, but at least 2 bytes per
+ * UTF-16 code unit. The parent keeps a string as UTF-16 when the worker's copy
+ * was, which is any cell cut from sheet XML holding one non-Latin-1 character
+ * (any Arabic text), even an ASCII-only cell.
+ * @param {string} value
+ * @returns {number}
+ */
+function postedBytes(value) {
+  return Math.max(Buffer.byteLength(value, "utf8"), value.length * 2);
+}
+
+/**
+ * Charges a sheet's rows to the output budget before they are posted: the
+ * structured clone copies a shared string once per cell, so a few KB of XML
+ * can expand to GBs in the parent. Data rows (header excluded) count against
+ * the row cap; bytes are every cell, plus the header and sheet name again for
+ * each data row, as the parent repeats them in every row's chunk (cut to the
+ * chunk size there). The parent's own copies (the text, each row's chunk) are
+ * bounded by this budget and that cut, not charged again here.
+ * @param {string} name
+ * @param {readonly string[][]} rows
+ * @param {CellBudget} budget
+ * @param {OutputLimits} limits
+ */
+function chargeOutput(name, rows, budget, limits) {
+  budget.rows += Math.max(0, rows.length - 1);
+  if (budget.rows > limits.maxRows) fail(TOO_MANY_ROWS);
+
+  /** @param {number} bytes */
+  const spend = (bytes) => {
+    budget.bytes += bytes;
+    if (budget.bytes > limits.maxBytes) fail(TOO_LARGE);
+  };
+  const nameBytes = postedBytes(name);
+  spend(nameBytes);
+  let headerBytes = 0;
+  for (const [index, row] of rows.entries()) {
+    if (index > 0) spend(headerBytes + nameBytes);
+    for (const cell of row) {
+      const bytes = postedBytes(cell);
+      if (index === 0) headerBytes += bytes;
+      spend(bytes);
+    }
+  }
+}
+
+/**
  * @param {string} target
  * @returns {string}
  */
@@ -341,13 +390,14 @@ function resolveTarget(target) {
 }
 
 /**
- * Every sheet in workbook order, with its non-empty rows.
+ * Every sheet in workbook order, with its non-empty rows. `maxBytes` caps the
+ * inflated entries and, separately, the text posted back.
  * @param {Buffer} buffer
- * @param {number} maxBytes
+ * @param {OutputLimits} limits
  * @returns {XlsxSheet[]}
  */
-function readXlsxSheets(buffer, maxBytes) {
-  const read = createEntryReader(buffer, maxBytes);
+function readXlsxSheets(buffer, limits) {
+  const read = createEntryReader(buffer, limits.maxBytes);
   const workbook = read("xl/workbook.xml");
   if (!workbook) invalid();
 
@@ -362,7 +412,7 @@ function readXlsxSheets(buffer, maxBytes) {
 
   const sharedStrings = readSharedStrings(read("xl/sharedStrings.xml"));
   /** @type {CellBudget} */
-  const budget = { cells: 0, slots: 0 };
+  const budget = { cells: 0, slots: 0, rows: 0, bytes: 0 };
   /** @type {XlsxSheet[]} */
   const sheets = [];
   const sheetTags = Array.from(elements(workbook, "sheet", true));
@@ -373,22 +423,25 @@ function readXlsxSheets(buffer, maxBytes) {
       (relId && targets.get(relId)) ?? `xl/worksheets/sheet${index + 1}.xml`;
     const xml = read(path);
     if (!xml) continue;
-    sheets.push({ name, rows: readSheetRows(xml, sharedStrings, budget) });
+    const rows = readSheetRows(xml, sharedStrings, budget);
+    chargeOutput(name, rows, budget, limits);
+    sheets.push({ name, rows });
   }
   return sheets;
 }
 
-/** @type {{ data: Uint8Array, maxBytes: number }} */
-const { data, maxBytes } = workerData;
+/** @type {{ data: Uint8Array, maxBytes: number, maxRows: number }} */
+const { data, maxBytes, maxRows } = workerData;
 /** @type {{ sheets: XlsxSheet[] } | { failure: string }} */
 let result;
 try {
   const buffer = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-  result = { sheets: readXlsxSheets(buffer, maxBytes) };
+  result = { sheets: readXlsxSheets(buffer, { maxBytes, maxRows }) };
 } catch (error) {
   // Only the reader's own refusals are posted; anything else is a crash.
   if (!(error instanceof Error) || !("xlsxFailure" in error)) throw error;
   result = { failure: String(error.xlsxFailure) };
 }
-// No transfer list: the result is a plain structured-clone copy.
+// No transfer list: the result is a plain structured-clone copy, which
+// chargeOutput has already bounded.
 parentPort?.postMessage(result, []);
