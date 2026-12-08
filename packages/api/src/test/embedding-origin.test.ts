@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { eq, inArray } from "@workspace/db";
 import {
@@ -9,6 +9,7 @@ import {
   organization,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { logger } from "@workspace/shared/logger";
 import { generateId } from "@workspace/shared/utils";
 
 import {
@@ -17,6 +18,7 @@ import {
   OFFLINE_EMBEDDING_MODEL,
   resolveAiConfig,
 } from "../modules/ai/provider";
+import { runArabicDialectBenchmark } from "../modules/evaluations/benchmark-runner";
 import { migrateAgentEmbeddings } from "../modules/knowledge/embedding-migration";
 import { processSourceIngestion } from "../modules/knowledge/indexer";
 import {
@@ -121,6 +123,46 @@ describe("embedding origin", () => {
         expected,
       ),
     ).toThrow(refused);
+  });
+
+  it("keeps the provider and host out of the refusal and logs them on the server", () => {
+    // The refusal reaches anonymous widget visitors through onError.
+    const query = {
+      embeddingModel: "local-1536",
+      embeddingProvider: "openai",
+      embeddingEndpoint: "10.0.0.12:11434",
+    };
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    let message = "";
+    try {
+      assertSourcesQueryable(
+        [
+          { ...query, ...FOREIGN_ORIGIN },
+          { ...query, embeddingProvider: null, embeddingEndpoint: null },
+        ],
+        query,
+        { workspaceId: "org_leak", agentId: "agt_leak" },
+      );
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toBe(
+      "Knowledge was embedded with local-1536 (another origin), local-1536 (unknown origin), but queries are embedded with local-1536; re-index or migrate the agent's sources",
+    );
+    expect(message).not.toMatch(/10\.0\.0\.12|11434|gpu-box|openai/);
+    expect(warn).toHaveBeenCalledWith(
+      {
+        workspaceId: "org_leak",
+        agentId: "agt_leak",
+        sources: [
+          "local-1536 via openai at gpu-box.internal:8000",
+          "local-1536 (unknown endpoint)",
+        ],
+        query: "local-1536 via openai at 10.0.0.12:11434",
+      },
+      expect.any(String),
+    );
+    warn.mockRestore();
   });
 });
 
@@ -318,4 +360,12 @@ describe("stored embedding origin (database)", () => {
       ...configuredEmbeddingOrigin(),
     });
   });
+
+  it("the Arabic dialect benchmark stamps the configured origin, so retrieval answers", async () => {
+    // eval:ar seeds a ready source itself; without an origin every question
+    // is refused with 409 (the golden set is covered in phase-3-slice-1).
+    const report = await runArabicDialectBenchmark();
+    expect(report.cases.length).toBeGreaterThan(0);
+    expect(report.generationMode).toBe("deterministic");
+  }, 120_000);
 });

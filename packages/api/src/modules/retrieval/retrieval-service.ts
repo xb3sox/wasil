@@ -49,7 +49,7 @@ export interface EmbeddingProvenance extends EmbeddingOrigin {
   embeddingModel: string | null;
 }
 
-/** "model via provider at host", for a refusal message. */
+/** "model via provider at host": server logs only, it names the endpoint. */
 function describeProvenance(provenance: EmbeddingProvenance): string {
   const model = provenance.embeddingModel ?? "an unknown model";
   if (!provenance.embeddingProvider) return `${model} (unknown endpoint)`;
@@ -58,35 +58,61 @@ function describeProvenance(provenance: EmbeddingProvenance): string {
     : `${model} via ${provenance.embeddingProvider}`;
 }
 
+function isSameOrigin(a: EmbeddingOrigin, b: EmbeddingOrigin): boolean {
+  return (
+    a.embeddingProvider === b.embeddingProvider &&
+    a.embeddingEndpoint === b.embeddingEndpoint
+  );
+}
+
+/**
+ * The model, and whether its origin differs, for the refusal message. Never
+ * the provider or host: the message reaches widget visitors (onError).
+ */
+function describeForCaller(
+  source: EmbeddingProvenance,
+  query: EmbeddingProvenance,
+): string {
+  const model = source.embeddingModel ?? "an unknown model";
+  if (!source.embeddingProvider) return `${model} (unknown origin)`;
+  return isSameOrigin(source, query) ? model : `${model} (another origin)`;
+}
+
 /**
  * Refuses a query unless every ready source holds vectors from the query's
  * embedding space: vectors from another space (offline vs live, another
  * model, or the same model name from another endpoint) would be compared
  * with the query vector and rank wrong. Each source matching the provider
  * on its own is not enough; they must all match the one model and origin
- * the query is embedded with. An unknown origin never matches.
+ * the query is embedded with. An unknown origin never matches. The
+ * endpoints are logged, not returned.
  */
 export function assertSourcesQueryable(
   sources: ReadonlyArray<EmbeddingProvenance>,
   query: EmbeddingProvenance,
+  logContext: { workspaceId?: string; agentId?: string } = {},
 ): void {
-  const foreign = [
-    ...new Set(
-      sources
-        .filter(
-          (src) =>
-            !src.embeddingProvider ||
-            src.embeddingModel !== query.embeddingModel ||
-            src.embeddingProvider !== query.embeddingProvider ||
-            src.embeddingEndpoint !== query.embeddingEndpoint,
-        )
-        .map(describeProvenance),
-    ),
-  ];
+  const foreign = sources.filter(
+    (src) =>
+      !src.embeddingProvider ||
+      src.embeddingModel !== query.embeddingModel ||
+      !isSameOrigin(src, query),
+  );
   if (foreign.length === 0) return;
+  logger.warn(
+    {
+      ...logContext,
+      sources: [...new Set(foreign.map(describeProvenance))],
+      query: describeProvenance(query),
+    },
+    "Refused retrieval: knowledge is from another embedding space",
+  );
+  const stored = [
+    ...new Set(foreign.map((src) => describeForCaller(src, query))),
+  ];
   throw new HttpException(HttpStatusCode.CONFLICT, {
     code: "knowledge.embedding_provenance_mismatch",
-    message: `Knowledge was embedded with ${foreign.join(", ")}, but queries are embedded with ${describeProvenance(query)}; re-index or migrate the agent's sources`,
+    message: `Knowledge was embedded with ${stored.join(", ")}, but queries are embedded with ${query.embeddingModel ?? "an unknown model"}; re-index or migrate the agent's sources`,
   });
 }
 
@@ -173,10 +199,14 @@ export async function retrieveWorkspaceChunks(
     // query is embedded with; refuse until the others are re-indexed or
     // migrated.
     if (!resolvedModel) {
-      assertSourcesQueryable(sourcesWithVectors, {
-        embeddingModel: resolveQueryEmbeddingModel(candidate),
-        ...configuredEmbeddingOrigin(),
-      });
+      assertSourcesQueryable(
+        sourcesWithVectors,
+        {
+          embeddingModel: resolveQueryEmbeddingModel(candidate),
+          ...configuredEmbeddingOrigin(),
+        },
+        { workspaceId, agentId: input.agentId },
+      );
     }
 
     // Same rule as ingestion (resolveSourceEmbeddingModel). Offline, no

@@ -15,9 +15,9 @@ Issue #199, ADR-012. Stored vectors are only comparable with query vectors from 
 
 Ingestion writes all four whenever it stores vectors. Vectors are reused (unchanged text, or a duplicate's chunks) and queried only when all four match the configured provider (`configuredEmbeddingOrigin()` in `packages/api/src/modules/ai/provider.ts`). Retrieval otherwise refuses with 409 `knowledge.embedding_provenance_mismatch`, naming what the knowledge was embedded with and what queries use.
 
-### Origins after upgrading to migration 0059
+### Origins after upgrading to migration 0058
 
-Migration `0059_embedding_origin` backfills what the model name proves: `deterministic-test-1536` is `offline`; OpenAI's model names (`text-embedding-3-small`, `-3-large`, `ada-002`) get `openai` at `api.openai.com`. Any other name (for example an Ollama model) came from an endpoint nobody recorded and stays null, so its agent's knowledge is refused until re-embedded.
+Migration `0058_embedding_origin` backfills what the model name proves: `deterministic-test-1536` is `offline`; OpenAI's model names (`text-embedding-3-small`, `-3-large`, `ada-002`) get `openai` at `api.openai.com`. Any other name (for example an Ollama model) came from an endpoint nobody recorded and stays null, so its agent's knowledge is refused until re-embedded.
 
 To re-embed one agent under the configured provider (also the fix after changing `AI_BASE_URL`): `POST /api/organizations/:id/agents/:agentId/sources/migrate-embeddings` with `{"targetModel": "<AI_EMBEDDING_MODEL>", "targetDimensions": <current size>}`. The worker re-embeds every chunk (spend recorded, spend cap checked per batch) and stamps the new origin. Re-reading a single source does the same for that source.
 
