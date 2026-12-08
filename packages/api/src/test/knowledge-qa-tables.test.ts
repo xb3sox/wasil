@@ -312,6 +312,80 @@ describe("tabular sources are read one chunk per row", () => {
   });
 
   it.each([
+    [
+      "every row",
+      (row: number) =>
+        `<row r="${row}"><c r="A${row}" t="s"><v>0</v></c></row>`,
+    ],
+    [
+      "the header, which every row's chunk repeats",
+      (row: number) =>
+        row === 1
+          ? `<row r="1"><c r="A1" t="s"><v>0</v></c></row>`
+          : `<row r="${row}"><c r="A${row}"><v>${row}</v></c></row>`,
+    ],
+  ])(
+    "refuses one large shared string in %s before the parent copies it",
+    async (_, rowXml) => {
+      // 1 MiB of text referenced from 300 rows: a few KB on disk, but each
+      // reference is a full copy once it leaves the worker (~300 MB+).
+      const rows = Array.from({ length: 300 }, (_, idx) => rowXml(idx + 1));
+      const workbook = buildZip([
+        {
+          name: "xl/workbook.xml",
+          text: `<workbook><sheets><sheet name="A" r:id="rId1"/></sheets></workbook>`,
+        },
+        {
+          name: "xl/sharedStrings.xml",
+          text: `<sst><si><t>${"x".repeat(1024 * 1024)}</t></si></sst>`,
+          deflate: true,
+        },
+        {
+          name: "xl/worksheets/sheet1.xml",
+          text: `<worksheet>${rows.join("")}</worksheet>`,
+          deflate: true,
+        },
+      ]);
+      expect(workbook.byteLength).toBeLessThan(10_000);
+
+      const rssBefore = process.memoryUsage().rss;
+      const error = await parser
+        .parse({
+          workspaceId: "org_rows",
+          sourceId: "src_shared_string_bomb",
+          fileBuffer: workbook,
+          contentType: KNOWLEDGE_XLSX_CONTENT_TYPE,
+          filename: "bomb.xlsx",
+        })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ParserDecompressionBombError);
+      expect(process.memoryUsage().rss - rssBefore).toBeLessThan(
+        100 * 1024 * 1024,
+      );
+    },
+  );
+
+  it("refuses a workbook over the row cap in the worker, before its rows are copied out", async () => {
+    const workbook = (count: number) =>
+      buildZip([
+        {
+          name: "xl/workbook.xml",
+          text: `<workbook><sheets><sheet name="A" r:id="rId1"/></sheets></workbook>`,
+        },
+        {
+          name: "xl/worksheets/sheet1.xml",
+          text: sheetXml(count),
+          deflate: true,
+        },
+      ]);
+    await expect(
+      parseXlsxInWorker(workbook(KNOWLEDGE_MAX_TABLE_ROWS + 1)),
+    ).rejects.toThrow(ParserTableRowLimitError);
+    const [sheet] = await parseXlsxInWorker(workbook(KNOWLEDGE_MAX_TABLE_ROWS));
+    expect(sheet?.rows).toHaveLength(KNOWLEDGE_MAX_TABLE_ROWS + 1);
+  });
+
+  it.each([
     ["an unclosed <row>", `<worksheet>${"<row>".repeat(200_000)}</worksheet>`],
     [
       "an unclosed <c>",
