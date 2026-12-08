@@ -190,6 +190,16 @@ function SourceRow({
         timeStyle: "short",
       }).format(new Date(source.createdAt)),
     }),
+    // A website is read again on its schedule; its last reading is what the
+    // agent answers from. updatedAt moves on any edit, so it is not used.
+    kind === "url" && status === "ready" && source.lastSyncedAt
+      ? t("agents.sources.list.lastSync", {
+          time: new Intl.DateTimeFormat(i18n.language, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }).format(new Date(source.lastSyncedAt)),
+        })
+      : null,
     // A due or overdue run (e.g. skipped for the spend cap) is never shown
     // with a time in the past.
     refresh?.kind === "at"
