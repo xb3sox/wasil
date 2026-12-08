@@ -10,6 +10,7 @@
  */
 import {
   and,
+  asc,
   desc,
   eq,
   gte,
@@ -21,6 +22,7 @@ import {
 } from "@workspace/db";
 import {
   agent,
+  agentWidgetEmbed,
   appointmentRequest,
   auditEvent,
   channelConnection,
@@ -124,11 +126,20 @@ async function getSetup(workspaceId: string) {
       previewed: false,
       published: false,
       widgetSeenAt: null,
+      widgetOrigin: null,
+      firstConversationAt: null,
       whatsappConnected: false,
     };
   }
 
-  const [[knowledge], [preview], widgetSeenAt, [whatsapp]] = await Promise.all([
+  const [
+    [knowledge],
+    [preview],
+    widgetSeenAt,
+    [whatsapp],
+    [embed],
+    [firstConversation],
+  ] = await Promise.all([
     db
       .select({
         ready: sql<number>`(count(*) filter (where ${dataSource.status} = 'ready'))::int`,
@@ -170,6 +181,25 @@ async function getSetup(workspaceId: string) {
         ),
       )
       .limit(1),
+    // The widget loaded on an allowed site ("installed"); one row per agent.
+    db
+      .select({ origin: agentWidgetEmbed.origin })
+      .from(agentWidgetEmbed)
+      .where(eq(agentWidgetEmbed.agentId, focus.id))
+      .limit(1),
+    // The first real conversation, on any channel but the playground.
+    db
+      .select({ createdAt: conversation.createdAt })
+      .from(conversation)
+      .where(
+        and(
+          eq(conversation.workspaceId, workspaceId),
+          eq(conversation.agentId, focus.id),
+          ne(conversation.channel, "playground"),
+        ),
+      )
+      .orderBy(asc(conversation.createdAt))
+      .limit(1),
   ]);
   return {
     agentCount: agents.length,
@@ -181,6 +211,8 @@ async function getSetup(workspaceId: string) {
     previewed: Boolean(preview),
     published: focus.published,
     widgetSeenAt,
+    widgetOrigin: embed?.origin ?? null,
+    firstConversationAt: firstConversation?.createdAt ?? null,
     whatsappConnected: Boolean(whatsapp),
   };
 }
