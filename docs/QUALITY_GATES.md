@@ -27,7 +27,7 @@ Every PR runs these gates in `.github/workflows/tests.yml`; a PR merges only whe
 | 2. Lint            | `pnpm lint` (`turbo build --filter=./packages/* && oxlint`), `pnpm lint:rtl` | Zero errors; no physical-direction classes                                        | In CI                                                               |
 | 3. Typecheck       | `pnpm typecheck` (`turbo run typecheck`)                                     | Zero TypeScript errors in every package                                           | In CI                                                               |
 | 4. Tests           | `pnpm test` (`turbo run test`, Vitest, real pgvector + S3 services)          | All unit and integration tests pass                                               | In CI                                                               |
-| 5. Build           | `pnpm turbo build --filter=web`                                              | Web app builds; widget bundle is current and ≤ 20 KB gzip                         | In CI                                                               |
+| 5. Build           | `pnpm turbo build --filter=web`                                              | Web app builds; widget current; client JS within `perf-budgets.json` (§3.6)       | In CI                                                               |
 | E2E                | Playwright (`.github/workflows/e2e-web.yml`)                                 | Browser journeys pass                                                             | In CI                                                               |
 | Coverage threshold | —                                                                            | —                                                                                 | Planned: none configured (#49)                                      |
 
@@ -98,7 +98,46 @@ Run inside the E2E route matrix (`apps/web/e2e/routes.ts`,
 | Visual regression   | ~12 key screens, `maxDiffPixelRatio` ≤ 0.002, dynamic data masked; baselines change only by an owner-approved PR | Planned (#357)      |
 | Token drift         | no new off-token colours, radii or font sizes per route                                                          | Planned (#357)      |
 | 320 px / 200 % zoom | reflow with no clipping                                                                                          | Planned (#357)      |
-| Performance         | LCP ≤ 2.5 s, CLS ≤ 0.1, INP ≤ 200 ms (mobile)                                                                    | Planned (#97)       |
+| Performance         | LCP ≤ 2.5 s, CLS ≤ 0.1, INP ≤ 200 ms (mobile)                                                                    | Partial (#97), §3.6 |
+
+### 3.6 Performance budgets (#97)
+
+**Client JS** (`pnpm --filter web build && pnpm --filter web perf:budget`, gzip,
+after the build in `tests.yml`): limits in `apps/web/perf-budgets.json`.
+
+| Budget                        | Limit  | Measured 2026-12-08 | Note                                 |
+| :---------------------------- | :----- | :------------------ | :----------------------------------- |
+| Shared root JS                | 190 KB | 174.8 KB            | Target                               |
+| Root `[locale]` layout JS     | 215 KB | 211.1 KB            | Ratchet                              |
+| Marketing home, route JS      | 120 KB | 103.4 KB            | Per-route increment                  |
+| Marketing home, first load    | 495 KB | 489.3 KB            | Ratchet; target 120 KB not met (#97) |
+| Marketing pricing, route JS   | 120 KB | 97.4 KB             | Per-route increment                  |
+| Marketing pricing, first load | 490 KB | 483.3 KB            | Ratchet; target 120 KB not met (#97) |
+| Widget (`public/widget.js`)   | 20 KB  | 13.1 KB             | Target                               |
+
+A ratchet is the measured value plus about 1 %: it stops growth, and is
+lowered as the bundle is trimmed. Raise it only with a reason in the PR.
+
+**Lighthouse** (`.github/workflows/lighthouse.yml`, `apps/web/lighthouserc.json`):
+default mobile emulation (simulated Slow 4G, 4× CPU), 3 runs per page, median.
+LCP above 2.5 s fails the job; CLS above 0.1 fails it on `/`, `/ar` and
+`/pricing`. Where a page is not at target yet, a ratchet fails the job and the
+target only warns: TBT (the lab stand-in for INP; target 200 ms) above 2,000 ms,
+hosted chat CLS above 0.35.
+
+Baselines (production build on localhost, median of 6 runs; TBT depends on the
+machine):
+
+| Page                                           | LCP      | CLS                    | TBT    |
+| :--------------------------------------------- | :------- | :--------------------- | :----- |
+| `/` (→ `/en`)                                  | 1,589 ms | 0                      | 860 ms |
+| `/ar`                                          | 1,401 ms | 0.092                  | 562 ms |
+| `/pricing` (→ `/en/pricing`)                   | 1,268 ms | 0                      | 531 ms |
+| Hosted chat (`/chat/wasil-demo/support-guide`) | 1,324 ms | 0.328 (4 of 6 runs), 0 | 797 ms |
+
+Known gaps: `/ar` CLS 0.092 comes from the web-font swap on the hero
+highlight; on the hosted chat, `<main>` is pushed down about 270 px after first
+paint.
 
 ---
 
