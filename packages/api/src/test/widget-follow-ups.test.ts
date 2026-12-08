@@ -291,8 +291,13 @@ describe("follow-up suggestions (issue #101)", () => {
   });
 
   it("toggle off: no instruction, nothing stored, stored ones hidden", async () => {
+    await setToggle(true);
     const earlier = await newConversation(`vis_fu_early${RUN_ID}`);
     await sendTurn(earlier);
+    const served = await readMessages(earlier);
+    expect(
+      served.find((m) => m.senderType === "agent")?.suggestions.length,
+    ).toBeGreaterThan(0);
     await setToggle(false);
 
     const conv = await newConversation(`vis_fu_off${RUN_ID}`);
