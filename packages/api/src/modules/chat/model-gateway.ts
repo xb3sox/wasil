@@ -837,8 +837,14 @@ export function createVercelModelGateway(
             },
           },
         ),
-        onChunk: () => {
-          if (firstChunkMs === undefined) {
+        // ai v7 calls this for every part ("start" first, before any model
+        // text): only text the visitor reads counts (issue #208).
+        onChunk: ({ chunk }) => {
+          if (
+            chunk.type === "text-delta" &&
+            chunk.text !== "" &&
+            firstChunkMs === undefined
+          ) {
             firstChunkMs = Math.max(1, Date.now() - start);
           }
         },

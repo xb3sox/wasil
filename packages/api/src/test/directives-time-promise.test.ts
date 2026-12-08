@@ -1,9 +1,11 @@
 /**
  * Issue #208: prose that promises a booked/confirmed time never reaches the
  * visitor, with or without an [[APPT]] directive. Pure: the rule on an
- * Arabic + English eval set, the reply resolver, and the stream gate.
+ * Arabic + English eval set, the reply resolver, the stream gate, and its
+ * time-to-first-token cost on a fake model and a fake clock.
  */
-import { describe, expect, it } from "vitest";
+import { MockLanguageModelV4 } from "ai/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getTranslation } from "@workspace/i18n/server";
 
@@ -14,6 +16,7 @@ import {
 } from "../modules/chat/directives";
 import {
   createDirectiveStreamTransform,
+  createVercelModelGateway,
   estimateTokens,
 } from "../modules/chat/model-gateway";
 
@@ -333,5 +336,174 @@ describe("Issue #208: replies are checked before release", () => {
       .sort((a, b) => a - b);
     const median = delays[Math.floor(delays.length / 2)]!;
     expect(median).toBeLessThan(20);
+  });
+});
+
+/*
+ * TTFT benchmark: a fake model streams each safe eval-set reply at a fixed
+ * rate, after a fixed prompt time, through the live gateway on a fake
+ * clock: no provider, no paid API, the same ms every run. The gateway's own
+ * `ttftMs` (visitor's first text) minus `modelTtftMs` (model's first text)
+ * is the release check's cost, as on the model.generate span. It scales
+ * with the rate: gap = tokens held * 1000 / TOKENS_PER_SECOND.
+ */
+const TOKENS_PER_SECOND = 50;
+const TOKEN_MS = 1000 / TOKENS_PER_SECOND;
+const PROMPT_MS = 400;
+const MODEL_USAGE = {
+  inputTokens: {
+    total: 10,
+    noCache: 10,
+    cacheRead: undefined,
+    cacheWrite: undefined,
+  },
+  outputTokens: { total: 5, text: 5, reasoning: undefined },
+};
+
+/** 4-character tokens: estimateTokens' rate. */
+const toTokens = (reply: string) => reply.match(/[\s\S]{1,4}/gu) ?? [];
+
+/** Streams `reply` one token every TOKEN_MS, the first at PROMPT_MS. */
+function fixedRateModel(reply: string) {
+  const tokens = toTokens(reply);
+  const at = (i: number) => PROMPT_MS + i * TOKEN_MS;
+  return new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: new ReadableStream({
+        start(controller) {
+          tokens.forEach((delta, i) => {
+            setTimeout(() => {
+              if (i === 0) controller.enqueue({ type: "text-start", id: "t" });
+              controller.enqueue({ type: "text-delta", id: "t", delta });
+            }, at(i));
+          });
+          setTimeout(
+            () => {
+              controller.enqueue({ type: "text-end", id: "t" });
+              controller.enqueue({
+                type: "finish",
+                finishReason: { unified: "stop", raw: undefined },
+                usage: MODEL_USAGE,
+              });
+              controller.close();
+            },
+            at(tokens.length - 1),
+          );
+        },
+      }),
+    }),
+  });
+}
+
+type ReleaseCheck = "none" | "gate" | "hold";
+
+/**
+ * Tokens the visitor waits for after the model's first: none, up to the end
+ * of the first sentence (the gate), or the whole reply (a held turn).
+ */
+function tokensHeld(reply: string, check: ReleaseCheck): number {
+  const tokens = toTokens(reply);
+  if (check === "none") return 0;
+  let text = "";
+  const sentenceEnd = tokens.findIndex(
+    (token) => completeSentencesLength((text += token)) > 0,
+  );
+  return check === "gate" && sentenceEnd !== -1
+    ? sentenceEnd
+    : tokens.length - 1;
+}
+
+/** One turn through the gateway: the visitor's text and the TTFT gap in ms. */
+async function benchmarkTurn(reply: string, check: ReleaseCheck) {
+  const gateway = createVercelModelGateway(() => fixedRateModel(reply));
+  const run: { gapMs?: number; text: string; done: boolean } = {
+    text: "",
+    done: false,
+  };
+  const output = await gateway.streamText({
+    workspaceId: "org_ttft_benchmark",
+    agentId: "agent_1",
+    model: "gpt-4o-mini",
+    temperature: 0.2,
+    maxTokens: 300,
+    systemInstructions: "Be brief.",
+    messages: [{ role: "user", content: "Hi" }],
+    ...(check === "none"
+      ? {}
+      : { resolveReply, holdReplyUntilEnd: check === "hold" }),
+    onFinish: async ({ ttftMs, modelTtftMs }) => {
+      expect(modelTtftMs).toBe(PROMPT_MS);
+      run.gapMs = ttftMs - PROMPT_MS;
+    },
+  });
+  const reading = (async () => {
+    for await (const chunk of output.textStream) run.text += chunk;
+    run.done = true;
+  })();
+  for (let tick = 0; !(run.done && run.gapMs !== undefined); tick++) {
+    if (tick > 1000) throw new Error("benchmark turn never finished");
+    await vi.advanceTimersByTimeAsync(TOKEN_MS);
+  }
+  await reading;
+  return { text: run.text, gapMs: run.gapMs };
+}
+
+/** Median / p90 / max TTFT gap (ms) over one language's safe replies. */
+async function gapReport(replies: readonly string[], check: ReleaseCheck) {
+  const gaps: number[] = [];
+  for (const reply of replies) {
+    const { text, gapMs } = await benchmarkTurn(reply, check);
+    // Safe replies reach the visitor unchanged, after exactly the tokens
+    // the check holds.
+    expect(text).toBe(reply);
+    expect({ reply, gapMs }).toEqual({
+      reply,
+      gapMs: tokensHeld(reply, check) * TOKEN_MS,
+    });
+    gaps.push(gapMs ?? Number.NaN);
+  }
+  gaps.sort((a, b) => a - b);
+  const at = (p: number) => gaps[Math.floor((gaps.length - 1) * p)];
+  return { medianMs: at(0.5), p90Ms: at(0.9), maxMs: at(1) };
+}
+
+describe("Issue #208: TTFT benchmark (fake model at 50 tokens/s, fake clock)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("no release check: the visitor's first text is the model's (gap 0 ms)", async () => {
+    const none = { medianMs: 0, p90Ms: 0, maxMs: 0 };
+    expect(await gapReport(SAFE.en, "none")).toEqual(none);
+    expect(await gapReport(SAFE.ar, "none")).toEqual(none);
+  });
+
+  it("unheld turn (time-promise gate): waits for the first sentence", async () => {
+    expect(await gapReport(SAFE.en, "gate")).toEqual({
+      medianMs: 200,
+      p90Ms: 300,
+      maxMs: 340,
+    });
+    expect(await gapReport(SAFE.ar, "gate")).toEqual({
+      medianMs: 140,
+      p90Ms: 220,
+      maxMs: 260,
+    });
+  });
+
+  it("held turn (booking intent): waits for the whole reply", async () => {
+    expect(await gapReport(SAFE.en, "hold")).toEqual({
+      medianMs: 220,
+      p90Ms: 340,
+      maxMs: 380,
+    });
+    expect(await gapReport(SAFE.ar, "hold")).toEqual({
+      medianMs: 140,
+      p90Ms: 220,
+      maxMs: 260,
+    });
   });
 });
