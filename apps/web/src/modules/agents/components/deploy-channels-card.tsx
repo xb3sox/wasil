@@ -30,6 +30,7 @@ import {
   connectionsToAttach,
 } from "~/modules/channels/lib/state";
 import { useChannelsErrorText } from "~/modules/channels/lib/use-channels-error";
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { TurboLink as Link } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
@@ -90,9 +91,11 @@ export function DeployChannelsCard({ agentId }: { agentId: string }) {
       ) : query.isPending ? (
         <Skeleton className="h-12 w-full" />
       ) : query.isError ? (
-        <p className="text-destructive text-sm">
-          {t("channels.whatsapp.loadError")}
-        </p>
+        <LoadErrorRow
+          title={t("channels.whatsapp.loadError")}
+          retryLabel={t("agents.retry")}
+          onRetry={() => void query.refetch()}
+        />
       ) : (
         <>
           {routed.length === 0 ? (
