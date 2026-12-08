@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import * as z from "zod";
 
-import { and, desc, eq, sql } from "@workspace/db";
+import { and, asc, desc, eq, getTableColumns, sql } from "@workspace/db";
 import {
   agent,
   AGENT_REPLY_STYLES,
@@ -74,6 +74,7 @@ import {
 } from "../chat/service";
 import { ingestInlineKnowledgeSource } from "../knowledge/indexer";
 import { knowledgeRouter } from "../knowledge/router";
+import { decodeCreatedCursor, encodeCreatedCursor } from "../leads/service";
 import { getLastWidgetConversationAt } from "../overview/service";
 import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
 import { toolsRouter } from "../tools/router";
@@ -87,7 +88,22 @@ import {
   loadAgentLanguageCatalog,
   resolveLanguageSwitch,
 } from "./defaults";
+import {
+  AGENT_PAGE_LIMIT,
+  AGENT_RELEASE_HISTORY_LIMIT,
+  MAX_ALLOWED_DOMAINS_PER_AGENT,
+} from "./limits";
 import { AGENT_SLUG_PATTERN, insertAgentWithSlug } from "./slug";
+
+const listAgentsQuerySchema = z.object({
+  cursor: z.string().min(1).max(512).optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(AGENT_PAGE_LIMIT)
+    .default(AGENT_PAGE_LIMIT),
+});
 
 const agentSlugSchema = z
   .string()
@@ -293,15 +309,37 @@ export const agentsRouter = new Hono()
       enforceMembership({
         organizationId: c.req.param("id") ?? "",
       })(c, next),
+    validate("query", listAgentsQuerySchema),
     async (c) => {
       const workspaceId = c.req.param("id") ?? "";
-      const agents = await db
-        .select()
+      const { cursor: rawCursor, limit } = c.req.valid("query");
+      const cursor = rawCursor ? decodeCreatedCursor(rawCursor) : undefined;
+      const rows = await db
+        .select({
+          ...getTableColumns(agent),
+          cursorAt: sql<string>`${agent.createdAt}::text`,
+        })
         .from(agent)
-        .where(eq(agent.workspaceId, workspaceId))
-        .orderBy(desc(agent.createdAt));
+        .where(
+          and(
+            eq(agent.workspaceId, workspaceId),
+            cursor
+              ? sql`(${agent.createdAt}, ${agent.id}) < (${cursor.at}::timestamp, ${cursor.id})`
+              : undefined,
+          ),
+        )
+        .orderBy(desc(agent.createdAt), desc(agent.id))
+        .limit(limit + 1);
 
-      return c.json({ agents });
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return c.json({
+        agents: page.map(({ cursorAt: _cursorAt, ...row }) => row),
+        nextCursor:
+          rows.length > limit && last
+            ? encodeCreatedCursor({ at: last.cursorAt, id: last.id })
+            : null,
+      });
     },
   )
   // The model picker (issue #102): the curated models the plan may pick.
@@ -658,30 +696,49 @@ export const agentsRouter = new Hono()
         });
       }
 
-      const versions = await db
-        .select()
-        .from(agentVersion)
-        .where(eq(agentVersion.agentId, found.id))
-        .orderBy(desc(agentVersion.versionNumber));
+      // Only two versions are needed, each read by itself, and the release
+      // history is its newest page (issue #44): nothing here grows unbounded.
+      const [[latest], [released], releases] = await Promise.all([
+        db
+          .select()
+          .from(agentVersion)
+          .where(eq(agentVersion.agentId, found.id))
+          .orderBy(desc(agentVersion.versionNumber))
+          .limit(1),
+        // The version chat answers with (as `resolveActiveVersion`): the
+        // current release's, else the latest. Edits stay drafts until
+        // released.
+        found.currentReleaseId
+          ? db
+              .select({ modelName: agentVersion.modelName })
+              .from(agentRelease)
+              .innerJoin(
+                agentVersion,
+                eq(agentVersion.id, agentRelease.versionId),
+              )
+              .where(
+                and(
+                  eq(agentRelease.id, found.currentReleaseId),
+                  eq(agentRelease.agentId, found.id),
+                  eq(agentVersion.agentId, found.id),
+                ),
+              )
+              .limit(1)
+          : [],
+        db
+          .select()
+          .from(agentRelease)
+          .where(eq(agentRelease.agentId, found.id))
+          .orderBy(desc(agentRelease.publishedAt), desc(agentRelease.id))
+          .limit(AGENT_RELEASE_HISTORY_LIMIT),
+      ]);
 
-      const releases = await db
-        .select()
-        .from(agentRelease)
-        .where(eq(agentRelease.agentId, found.id))
-        .orderBy(desc(agentRelease.publishedAt));
-
-      const latestVersion = versions[0] ?? null;
-      // The version chat answers with (as `resolveActiveVersion`): the
-      // current release's, else the latest. Edits stay drafts until released.
-      const releasedVersionId = releases.find(
-        (r) => r.id === found.currentReleaseId,
-      )?.versionId;
-      const activeVersion =
-        versions.find((v) => v.id === releasedVersionId) ?? latestVersion;
+      const latestVersion = latest ?? null;
       return c.json({
         agent: found,
         latestVersion,
-        activeModelName: activeVersion?.modelName ?? null,
+        activeModelName:
+          released?.modelName ?? latestVersion?.modelName ?? null,
         releases,
         language:
           found.branding?.language ??
@@ -1146,7 +1203,9 @@ export const agentsRouter = new Hono()
       const domains = await db
         .select()
         .from(allowedDomain)
-        .where(eq(allowedDomain.agentId, found.id));
+        .where(eq(allowedDomain.agentId, found.id))
+        .orderBy(asc(allowedDomain.createdAt), asc(allowedDomain.id))
+        .limit(MAX_ALLOWED_DOMAINS_PER_AGENT);
 
       return c.json({ domains });
     },
@@ -1206,6 +1265,19 @@ export const agentsRouter = new Hono()
         throw new HttpException(HttpStatusCode.CONFLICT, {
           code: "agent.domain_conflict",
           message: "Domain is already in the allowlist",
+        });
+      }
+
+      // A soft bound (two concurrent adds may both pass): it keeps the
+      // allowlist, and every read of it, small.
+      const [{ domainCount } = { domainCount: 0 }] = await db
+        .select({ domainCount: sql<number>`count(*)::int` })
+        .from(allowedDomain)
+        .where(eq(allowedDomain.agentId, found.id));
+      if (domainCount >= MAX_ALLOWED_DOMAINS_PER_AGENT) {
+        throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+          code: "agent.domain_limit_reached",
+          message: `Maximum ${MAX_ALLOWED_DOMAINS_PER_AGENT} allowed domains per agent`,
         });
       }
 

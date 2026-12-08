@@ -407,6 +407,13 @@
       "when": 1796606375789,
       "tag": "0057_renewal_downgrade_notice",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796741258880,
+      "tag": "0058_message_conversation_cursor_idx",
+      "breakpoints": true
     }
   ]
 }

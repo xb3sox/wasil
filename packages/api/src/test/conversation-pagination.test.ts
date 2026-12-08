@@ -1,10 +1,12 @@
 /**
  * Issue #44: cursor conversation reads page in SQL by a (created_at, id)
- * cursor with a LIMIT (reads without a cursor keep the full history), and embedding upserts write one UPDATE … FROM (VALUES …).
+ * cursor with a LIMIT (reads without a cursor keep the full history), served
+ * by the message(conversation_id, created_at, id) index, and embedding
+ * upserts write one UPDATE … FROM (VALUES …).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { inArray } from "@workspace/db";
+import { and, asc, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   conversation,
@@ -19,6 +21,7 @@ import { generateId } from "@workspace/shared/utils";
 import {
   CONVERSATION_PAGE_LIMIT,
   getEnrichedConversationMessages,
+  VISITOR_VISIBLE_SENDER_TYPES,
 } from "../modules/chat/service";
 import { createPgVectorStore } from "../modules/knowledge/vector-store";
 
@@ -184,6 +187,56 @@ describe("Issue #44: full history without a cursor", () => {
     expect(page[0]!.id).toBe(rows[1]!.id);
   });
 });
+
+describe("Issue #44: message(conversation_id, created_at, id) index", () => {
+  it("serves a cursor page in order from the index, cursor included", async () => {
+    const plan = await db.transaction(async (tx) => {
+      // Test tables are tiny, so a sequential or bitmap scan can win on
+      // cost; turn them off to see which index orders the page.
+      await tx.execute(sql`set local enable_seqscan = off`);
+      await tx.execute(sql`set local enable_bitmapscan = off`);
+      // The same read as a cursor page of getEnrichedConversationMessages.
+      const page = tx
+        .select()
+        .from(message)
+        .where(
+          and(
+            eq(message.conversationId, "i44-explain"),
+            inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+            sql`(${message.createdAt}, ${message.id}) > (select c.created_at, c.id from message c where c.id = ${"i44-explain-cursor"})`,
+          ),
+        )
+        .orderBy(asc(message.createdAt), asc(message.id))
+        .limit(CONVERSATION_PAGE_LIMIT);
+      return tx.execute<{ "QUERY PLAN": unknown }>(
+        sql`explain (format json) ${page}`,
+      );
+    });
+
+    const nodes = planNodes(plan[0]?.["QUERY PLAN"]);
+    const scan = nodes.find(
+      (node) => node["Index Name"] === "message_conversation_created_id_idx",
+    );
+    expect(scan?.["Node Type"]).toBe("Index Scan");
+    expect(String(scan?.["Index Cond"])).toMatch(
+      /conversation_id = .*ROW\(created_at, id\) >/,
+    );
+    expect(nodes.some((node) => node["Node Type"] === "Sort")).toBe(false);
+  });
+});
+
+/** Every node of an `EXPLAIN (FORMAT JSON)` plan, depth first. */
+function planNodes(explained: unknown): Record<string, unknown>[] {
+  const [root] = explained as [{ Plan: Record<string, unknown> }];
+  const nodes: Record<string, unknown>[] = [];
+  const visit = (node: Record<string, unknown>) => {
+    nodes.push(node);
+    const children = (node.Plans ?? []) as Record<string, unknown>[];
+    children.forEach(visit);
+  };
+  visit(root.Plan);
+  return nodes;
+}
 
 describe("Issue #44: batched embedding upsert", () => {
   const sourceA = `i44-src-a-${RUN_ID}`;
