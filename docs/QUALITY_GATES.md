@@ -122,29 +122,34 @@ lowered as the bundle is trimmed. Raise it only with a reason in the PR.
 default mobile emulation (simulated Slow 4G, 4× CPU), 3 runs per page, median.
 LCP above 2.5 s fails the job on every page; CLS above 0.1 fails it on
 `/pricing`. Where a page is not at target yet, the target only warns and a
-ratchet (the CI baseline plus headroom for run-to-run noise) fails the job:
+ratchet fails the job:
 
-| Page        | CLS ratchet | TBT ratchet | Targets                             |
-| :---------- | :---------- | :---------- | :---------------------------------- |
-| `/`, `/ar`  | 0.25        | 1,000 ms    | CLS ≤ 0.1, TBT (INP proxy) ≤ 200 ms |
-| `/pricing`  | 0.1         | 1,000 ms    | TBT ≤ 200 ms                        |
-| Hosted chat | 0.35        | 1,200 ms    | CLS ≤ 0.1, TBT ≤ 200 ms             |
+| Page        | Fails above                 | Warns above (target) |
+| :---------- | :-------------------------- | :------------------- |
+| `/`, `/ar`  | CLS 0.25, TBT 2,000 ms      | CLS 0.1, TBT 200 ms  |
+| `/pricing`  | CLS 0.1, TBT 2,000 ms       | TBT 200 ms           |
+| Hosted chat | TBT 2,000 ms (CLS: no gate) | CLS 0.1, TBT 200 ms  |
 
-Baselines, median of 3 runs on a CI runner (`ubuntu-latest`, PR #472) and of
+TBT is the lab stand-in for INP. On CI it moves up to 2× between runs, so its
+ratchet only catches large regressions; the client JS budgets above are the
+fine-grained guard. The hosted chat CLS is 0 in some runs and 0.33 to 0.56 in
+others, so it warns until the shift is fixed.
+
+Baselines (median of 3 runs) from two CI runs on `ubuntu-latest` (PR #472) and
 6 runs on a local production build. CLS depends on the fallback fonts and TBT
 on the CPU, so the ratchets follow CI:
 
-| Page                                           | LCP CI / local   | CLS CI / local     | TBT CI / local |
-| :--------------------------------------------- | :--------------- | :----------------- | :------------- |
-| `/` (→ `/en`)                                  | 1,586 / 1,589 ms | 0.225 / 0          | 406 / 860 ms   |
-| `/ar`                                          | 1,100 / 1,401 ms | 0.206 / 0.092      | 305 / 562 ms   |
-| `/pricing` (→ `/en/pricing`)                   | 958 / 1,268 ms   | 0.005 / 0          | 270 / 531 ms   |
-| Hosted chat (`/chat/wasil-demo/support-guide`) | 1,255 / 1,324 ms | 0 / 0.328 (4 of 6) | 613 / 797 ms   |
+| Page                                           | LCP CI          | CLS CI   | TBT CI      | Local LCP / CLS / TBT     |
+| :--------------------------------------------- | :-------------- | :------- | :---------- | :------------------------ |
+| `/` (→ `/en`)                                  | 1,586, 1,281 ms | 0.225    | 406, 774 ms | 1,589 ms / 0 / 860 ms     |
+| `/ar`                                          | 1,100, 1,432 ms | 0.206    | 305, 395 ms | 1,401 ms / 0.092 / 562 ms |
+| `/pricing` (→ `/en/pricing`)                   | 958, 1,301 ms   | 0.005    | 270, 507 ms | 1,268 ms / 0 / 531 ms     |
+| Hosted chat (`/chat/wasil-demo/support-guide`) | 1,255, 1,409 ms | 0, 0.556 | 613, 833 ms | 1,324 ms / 0.328 / 797 ms |
 
-Known gaps: locally the `/ar` CLS is the web-font swap on the hero headline,
-and on the hosted chat `<main>` is pushed down about 270 px after first paint
-in some runs (the job summary lists the largest shift per page). TBT is high on
-every page for the same reason as the first-load JS above.
+Known gaps: on `/` and `/ar` the largest shift is the hero figure when the web
+fonts load (CI; locally the hero headline on `/ar`). On the hosted chat,
+`<main>` is pushed down after first paint in some runs. The job summary lists
+the largest shift per page.
 
 ---
 

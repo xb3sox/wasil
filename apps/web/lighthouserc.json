@@ -29,7 +29,7 @@
           "aggregationMethod": "median",
           "assertions": {
             "cumulative-layout-shift": ["error", { "maxNumericValue": 0.25 }],
-            "total-blocking-time": ["error", { "maxNumericValue": 1000 }]
+            "total-blocking-time": ["error", { "maxNumericValue": 2000 }]
           }
         },
         {
@@ -37,15 +37,14 @@
           "aggregationMethod": "median",
           "assertions": {
             "cumulative-layout-shift": ["error", { "maxNumericValue": 0.1 }],
-            "total-blocking-time": ["error", { "maxNumericValue": 1000 }]
+            "total-blocking-time": ["error", { "maxNumericValue": 2000 }]
           }
         },
         {
           "matchingUrlPattern": "/chat/",
           "aggregationMethod": "median",
           "assertions": {
-            "cumulative-layout-shift": ["error", { "maxNumericValue": 0.35 }],
-            "total-blocking-time": ["error", { "maxNumericValue": 1200 }]
+            "total-blocking-time": ["error", { "maxNumericValue": 2000 }]
           }
         }
       ]
