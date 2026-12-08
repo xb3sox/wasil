@@ -20,6 +20,11 @@ export const INBOX_VIEWS = [
 ] as const;
 export type InboxView = (typeof INBOX_VIEWS)[number];
 
+/** The server caps view counts at 100 (the Closed view); show that as "99+". */
+export function viewCountLabel(count: number): string {
+  return count > 99 ? "99+" : String(count);
+}
+
 export type HandlingState = "ai" | "waiting" | "human" | "external" | "closed";
 
 export function handlingStateOf(status: ConversationStatus): HandlingState {
@@ -53,6 +58,52 @@ export function actionsFor(status: ConversationStatus): ConversationActions {
       status === "waiting" ||
       status === "human_handling",
     reopen: status === "closed",
+  };
+}
+
+export type ThreadAction =
+  | "takeover"
+  | "resume-ai"
+  | "resolve"
+  | "reopen"
+  | "assign-me";
+
+export interface ThreadActionLayout {
+  /** The one filled action (highest priority that applies). */
+  primary: ThreadAction | null;
+  /** Up to two more actions shown inline. */
+  visible: ThreadAction[];
+  /** Everything else, folded into the overflow menu. */
+  overflow: ThreadAction[];
+}
+
+const MAX_VISIBLE_SECONDARY = 2;
+
+/**
+ * The thread header's action rhythm (#288): only the actions that apply,
+ * in priority order; one primary, at most two more inline, the rest in a
+ * menu.
+ */
+export function threadActionLayout(
+  actions: ConversationActions,
+  assignedToMe: boolean,
+): ThreadActionLayout {
+  const applicable = (
+    [
+      ["takeover", actions.takeover],
+      ["resume-ai", actions.resumeAi],
+      ["resolve", actions.resolve],
+      ["reopen", actions.reopen],
+      ["assign-me", !assignedToMe],
+    ] as const
+  )
+    .filter(([, applies]) => applies)
+    .map(([action]) => action);
+  const [primary = null, ...rest] = applicable;
+  return {
+    primary,
+    visible: rest.slice(0, MAX_VISIBLE_SECONDARY),
+    overflow: rest.slice(MAX_VISIBLE_SECONDARY),
   };
 }
 

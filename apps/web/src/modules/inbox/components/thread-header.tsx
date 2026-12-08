@@ -1,18 +1,27 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 import { Button, buttonVariants } from "@workspace/ui-web/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@workspace/ui-web/dropdown-menu";
 import { Icons } from "@workspace/ui-web/icons";
 
 import { TurboLink as Link } from "~/modules/common/turbo-link";
 
-import { actionsFor, contactLabel } from "../lib/state";
+import { actionsFor, contactLabel, threadActionLayout } from "../lib/state";
 import { CONTACT_PANEL_ID } from "./contact-panel";
 import { ChannelIcon, HandlingBadge } from "./conversation-meta";
 import { ThreadLabels } from "./thread-labels";
 
 import type { HandoffAction } from "../lib/api";
+import type { ThreadAction } from "../lib/state";
 import type { ConversationSummary } from "../lib/types";
 
 /** `focusableWhenDisabled` keeps focus on a button that just became inert, but
@@ -58,6 +67,60 @@ export function ThreadHeader({
         name: conversation.assignee.name ?? conversation.assignee.email,
       })
     : t("inbox.unassigned");
+
+  const layout = threadActionLayout(actions, assignedToMe);
+  const primaryRef = useRef<HTMLButtonElement>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
+  // After an action, the focused button may be removed once the new state
+  // lands (Resolve -> Reopen). Send focus to the new primary instead of
+  // letting it drop to <body>. Runs after every render: the removal can land
+  // in any later render, not only when `busy` flips.
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (busy || !restoreFocus.current) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) {
+      // Focus moved somewhere else on purpose: stop tracking.
+      if (!groupRef.current?.contains(active)) restoreFocus.current = false;
+      return;
+    }
+    restoreFocus.current = false;
+    primaryRef.current?.focus();
+  });
+  const runAction = (run: () => void) => {
+    restoreFocus.current = true;
+    run();
+  };
+  const actionItems: Record<
+    ThreadAction,
+    { label: string; icon: React.ReactNode; run: () => void }
+  > = {
+    takeover: {
+      label: t("inbox.actions.takeover"),
+      icon: <Icons.Headset aria-hidden />,
+      run: () => runAction(() => onAction("takeover")),
+    },
+    "resume-ai": {
+      label: t("inbox.actions.resumeAi"),
+      icon: <Icons.Bot aria-hidden />,
+      run: () => runAction(() => onAction("resume-ai")),
+    },
+    resolve: {
+      label: t("inbox.actions.resolve"),
+      icon: <Icons.CircleCheck aria-hidden />,
+      run: () => runAction(() => onAction("resolve")),
+    },
+    reopen: {
+      label: t("inbox.actions.reopen"),
+      icon: <Icons.Undo2 aria-hidden />,
+      run: () => runAction(() => onAction("reopen")),
+    },
+    "assign-me": {
+      label: t("inbox.actions.assignMe"),
+      icon: <Icons.UserCheck aria-hidden />,
+      run: () => runAction(onAssignMe),
+    },
+  };
 
   return (
     <header className="flex flex-col gap-3 border-b p-3">
@@ -116,86 +179,82 @@ export function ThreadHeader({
         conversation={conversation}
         canManage={canManage}
       />
-      {/* Phones show only the actions this conversation's state allows, and
-          wrap instead of scrolling sideways; wider screens keep every action
-          visible (disabled when it does not apply). A button that stops
-          applying while focused stays until focus leaves it, so focus is
-          never dropped. */}
-      <div
-        role="group"
-        aria-label={t("inbox.actionsLabel")}
-        className="flex flex-wrap gap-2"
-      >
-        <Button
-          size="sm"
-          focusableWhenDisabled
-          className={cn(
-            disabledStyle,
-            !actions.takeover && "max-sm:not-focus:hidden",
-          )}
-          disabled={busy || !actions.takeover}
-          onClick={() => onAction("takeover")}
+      {/* Thread actions (#288): one primary and at most two more inline
+          (only those that apply), the rest in an overflow menu. Below `sm`
+          only the primary stays inline so the row never wraps at 390. */}
+      {layout.primary ? (
+        <div
+          ref={groupRef}
+          role="group"
+          aria-label={t("inbox.actionsLabel")}
+          className="flex items-center gap-2"
         >
-          <Icons.Headset aria-hidden />
-          {t("inbox.actions.takeover")}
-        </Button>
-        <Button
-          size="sm"
-          focusableWhenDisabled
-          className={cn(
-            disabledStyle,
-            !actions.resumeAi && "max-sm:not-focus:hidden",
-          )}
-          variant="outline"
-          disabled={busy || !actions.resumeAi}
-          onClick={() => onAction("resume-ai")}
-        >
-          <Icons.Bot aria-hidden />
-          {t("inbox.actions.resumeAi")}
-        </Button>
-        <Button
-          size="sm"
-          focusableWhenDisabled
-          className={cn(
-            disabledStyle,
-            !actions.resolve && "max-sm:not-focus:hidden",
-          )}
-          variant="outline"
-          disabled={busy || !actions.resolve}
-          onClick={() => onAction("resolve")}
-        >
-          <Icons.CircleCheck aria-hidden />
-          {t("inbox.actions.resolve")}
-        </Button>
-        <Button
-          size="sm"
-          focusableWhenDisabled
-          className={cn(
-            disabledStyle,
-            !actions.reopen && "max-sm:not-focus:hidden",
-          )}
-          variant="outline"
-          disabled={busy || !actions.reopen}
-          onClick={() => onAction("reopen")}
-        >
-          <Icons.Undo2 aria-hidden />
-          {t("inbox.actions.reopen")}
-        </Button>
-        <Button
-          size="sm"
-          focusableWhenDisabled
-          className={cn(
-            disabledStyle,
-            assignedToMe && "max-sm:not-focus:hidden",
-          )}
-          variant="ghost"
-          disabled={busy || assignedToMe}
-          onClick={onAssignMe}
-        >
-          <Icons.UserCheck aria-hidden />
-          {t("inbox.actions.assignMe")}
-        </Button>
-      </div>
+          <Button
+            ref={primaryRef}
+            size="sm"
+            focusableWhenDisabled
+            className={disabledStyle}
+            disabled={busy}
+            onClick={actionItems[layout.primary].run}
+          >
+            {actionItems[layout.primary].icon}
+            {actionItems[layout.primary].label}
+          </Button>
+          {layout.visible.map((key) => (
+            <Button
+              key={key}
+              size="sm"
+              variant="outline"
+              focusableWhenDisabled
+              className={cn(disabledStyle, "max-sm:hidden")}
+              disabled={busy}
+              onClick={actionItems[key].run}
+            >
+              {actionItems[key].icon}
+              {actionItems[key].label}
+            </Button>
+          ))}
+          {layout.visible.length + layout.overflow.length > 0 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={t("inbox.actions.more")}
+                    className={cn(layout.overflow.length === 0 && "sm:hidden")}
+                  >
+                    <Icons.Ellipsis aria-hidden className="size-4" />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="start" className="w-44">
+                {layout.visible.map((key) => (
+                  <DropdownMenuItem
+                    key={key}
+                    className="sm:hidden"
+                    disabled={busy}
+                    onClick={actionItems[key].run}
+                  >
+                    {actionItems[key].icon}
+                    {actionItems[key].label}
+                  </DropdownMenuItem>
+                ))}
+                {layout.overflow.map((key) => (
+                  <DropdownMenuItem
+                    key={key}
+                    disabled={busy}
+                    onClick={actionItems[key].run}
+                  >
+                    {actionItems[key].icon}
+                    {actionItems[key].label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </div>
+      ) : null}
       {conversation.status === "escalated" ? (
         <p className="text-muted-foreground text-xs">
           {t("inbox.externalHint")}

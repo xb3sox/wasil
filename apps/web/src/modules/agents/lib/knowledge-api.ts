@@ -17,6 +17,8 @@ export const sourceSchema = z.object({
   totalTokens: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** When the source was last read successfully; null until its first reading. */
+  lastSyncedAt: z.string().nullable().optional(),
   metadata: z.record(z.string(), z.unknown()).nullable(),
   lastError: z.string().nullable().optional(),
   /** The latest run (a ready source keeps "ready" while a refresh runs or after it fails). */

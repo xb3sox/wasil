@@ -70,6 +70,8 @@ export type TestArgsResult =
 
 const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
 const PARAM_KEY = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
+/** A hostname with an optional numeric port; no variables or credentials. */
+const STATIC_AUTHORITY = /^[^{}@\s:[\]]+(?::\d{1,5})?$/;
 
 export function emptyActionDraft(): ActionDraft {
   return {
@@ -221,12 +223,13 @@ function urlPlaceholders(url: string): string[] {
 
 /**
  * The fixed https host the action may call, or null (variables, http, junk,
- * or a `#fragment`, which would swallow GET query params).
+ * or a `#fragment`, which would swallow GET query params). An explicit
+ * numeric `:port` is fine: like the API, the allowlist holds the hostname.
  */
 function staticHost(url: string): string | null {
   if (url.includes("#")) return null;
   const authority = /^https:\/\/([^/?#]+)/i.exec(url.trim())?.[1];
-  if (!authority || /[{}@\s:]/.test(authority)) return null;
+  if (!authority || !STATIC_AUTHORITY.test(authority)) return null;
   try {
     return new URL(`https://${authority}`).hostname.toLowerCase();
   } catch {

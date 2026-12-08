@@ -192,6 +192,8 @@ const invocationStatusQuerySchema = z.object({
       "blocked",
     ])
     .optional(),
+  /** Only calls of this tool kind, filtered before the row limit (#411). */
+  kind: z.enum(["mcp", "http_action"]).optional(),
 });
 
 function validateToolConfig(
@@ -849,7 +851,7 @@ export const toolsRouter = new Hono()
     async (c) => {
       const workspaceId = c.req.param("id") ?? "";
       const agentId = c.req.param("agentId") ?? "";
-      const { status } = c.req.valid("query");
+      const { status, kind } = c.req.valid("query");
 
       await assertAgentInWorkspace(workspaceId, agentId);
 
@@ -859,6 +861,23 @@ export const toolsRouter = new Hono()
       ];
       if (status) {
         conditions.push(eq(toolInvocation.status, status));
+      }
+      if (kind) {
+        conditions.push(
+          inArray(
+            toolInvocation.toolId,
+            db
+              .select({ id: agentTool.id })
+              .from(agentTool)
+              .where(
+                and(
+                  eq(agentTool.workspaceId, workspaceId),
+                  eq(agentTool.agentId, agentId),
+                  eq(agentTool.kind, kind),
+                ),
+              ),
+          ),
+        );
       }
 
       const invocations = await db

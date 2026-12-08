@@ -440,6 +440,32 @@
         "attached": "Number attached to this agent.",
         "moveNote": "A number answers through one agent: attaching it here moves it from its current agent.",
         "manage": "Manage channels"
+      },
+      "stepper": {
+        "label": "Go live in three steps",
+        "choose": "Choose a channel",
+        "copy": "Copy and install",
+        "verify": "Check it works",
+        "linkVerify": "Open the link and send a test message. Conversations appear in your inbox.",
+        "whatsappVerify": "Send a message to the connected number. Conversations appear in your inbox.",
+        "comingSoon": "Coming soon",
+        "whatsappSoon": "WhatsApp has not launched for customers yet. You can try it with a test number.",
+        "customize": "Customize",
+        "customizeDescription": "Allowed domains, look and pre-chat form.",
+        "channels": {
+          "website": {
+            "name": "Website widget",
+            "description": "A chat button on your website."
+          },
+          "link": {
+            "name": "Chat link",
+            "description": "A full-page chat you share by link."
+          },
+          "whatsapp": {
+            "name": "WhatsApp",
+            "description": "Answer customers in WhatsApp."
+          }
+        }
       }
     },
     "listTitle": "Agents",
@@ -762,7 +788,8 @@
         "retried": "Queued to be read again",
         "refreshFailed": "The last refresh failed. Your agent still answers from the previous version.",
         "delete": "Delete {{name}}",
-        "edit": "Edit {{name}}"
+        "edit": "Edit {{name}}",
+        "lastSync": "Last synced {{time}}"
       },
       "schedule": {
         "label": "Refresh",
@@ -801,6 +828,14 @@
         "storageQuota": "Your workspace storage is full for this plan.",
         "spendCap": "Your workspace reached its monthly AI spend limit.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
+      },
+      "filter": {
+        "searchLabel": "Search sources",
+        "searchPlaceholder": "Search by name",
+        "typeLabel": "Source type",
+        "all": "All types",
+        "noMatch": "No sources match your search.",
+        "clear": "Clear filters"
       }
     },
     "actions": {
@@ -811,7 +846,12 @@
       "emptyTitle": "No actions yet",
       "emptyDescription": "Add an endpoint the agent can call, turn it on, then test it here.",
       "loadError": "Failed to load actions",
+      "readOnly": "Only workspace owners can add, change, test or delete actions.",
       "enabled": "Agent can use {{name}}",
+      "state": {
+        "on": "On",
+        "off": "Off"
+      },
       "cancel": "Cancel",
       "close": "Close",
       "risk": {
@@ -885,6 +925,7 @@
         "title": "API keys",
         "description": "Encrypted in the workspace vault and shared by every agent's actions. Values are never shown again.",
         "empty": "No API keys yet.",
+        "forbidden": "You don't have permission to view API keys. Ask a workspace owner.",
         "nameLabel": "Key name",
         "nameError": "Use UPPER_SNAKE_CASE, 2-64 characters (e.g. CRM_API_KEY).",
         "valueLabel": "Value",
@@ -908,7 +949,6 @@
         "title": "Recent calls",
         "description": "Every call is logged with its result and the conversation it came from.",
         "empty": "No calls yet.",
-        "deleted": "Deleted action",
         "conversation": "View conversation",
         "manual": "Test run",
         "approve": "Confirm",
@@ -947,7 +987,22 @@
       "ignoreError": "The question was not ignored. Try again.",
       "open": "Review unanswered questions"
     },
-    "scrollToLatest": "Jump to the latest message"
+    "scrollToLatest": "Jump to the latest message",
+    "health": {
+      "title": "How your agent is doing",
+      "answers": "Answers given",
+      "answersHint": "Replies your agent sent to visitors.",
+      "unanswered": "Unanswered questions",
+      "unansweredHint": "Questions it could not answer yet.",
+      "freshness": "Knowledge",
+      "freshnessSynced": "Updated {{time}}",
+      "freshnessPending": "Still reading your sources",
+      "freshnessFailed": "Your sources could not be read. Check Knowledge.",
+      "freshnessEmpty": "No knowledge yet",
+      "error": "Unable to load these numbers.",
+      "advanced": "Advanced",
+      "advancedHint": "Model, instructions, response times and cost."
+    }
   },
   "inbox": {
     "title": "Inbox",
@@ -961,6 +1016,13 @@
       "unassigned": "Unassigned",
       "waiting": "Waiting for human",
       "closed": "Closed"
+    },
+    "viewCounts": {
+      "open": "All open ({{count}})",
+      "mine": "Mine ({{count}})",
+      "unassigned": "Unassigned ({{count}})",
+      "waiting": "Waiting for human ({{count}})",
+      "closed": "Closed ({{count}})"
     },
     "listLabel": "Conversations",
     "listError": "Unable to load conversations",
@@ -1014,7 +1076,8 @@
       "resumeAi": "Resume AI",
       "resolve": "Resolve",
       "reopen": "Reopen",
-      "assignMe": "Assign to me"
+      "assignMe": "Assign to me",
+      "more": "More actions"
     },
     "actionDone": {
       "takeover": "You took over the conversation",
@@ -1176,7 +1239,8 @@
         "chart-4": "Colour 4",
         "chart-5": "Colour 5"
       },
-      "emptyFiltered": "No conversations in this view have this label."
+      "emptyFiltered": "No conversations in this view have this label.",
+      "more": "+{{count}} more labels"
     },
     "canned": {
       "open": "Canned replies",
@@ -1275,6 +1339,12 @@
         "description": "When a conversation asks for a teammate. Only in this browser.",
         "body": "Open the inbox to take over the conversation."
       }
+    },
+    "sources": {
+      "heading": "Sources",
+      "sourceLabel": "Source {{index}}: {{name}}",
+      "page": "p. {{page}}",
+      "quoted": "Quoted passage"
     }
   },
   "records": {
