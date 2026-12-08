@@ -2,7 +2,9 @@
   "user": {
     "home": {
       "title": "Dashboard",
-      "description": "Overview of your personal account's activity across all your projects."
+      "description": "Overview of your personal account's activity across all your projects.",
+      "heading": "Your workspaces",
+      "pickerDescription": "Open a workspace, or create a new one."
     }
   },
   "organization": {
@@ -844,7 +846,12 @@
       "emptyTitle": "No actions yet",
       "emptyDescription": "Add an endpoint the agent can call, turn it on, then test it here.",
       "loadError": "Failed to load actions",
+      "readOnly": "Only workspace owners can add, change, test or delete actions.",
       "enabled": "Agent can use {{name}}",
+      "state": {
+        "on": "On",
+        "off": "Off"
+      },
       "cancel": "Cancel",
       "close": "Close",
       "risk": {
@@ -918,6 +925,7 @@
         "title": "API keys",
         "description": "Encrypted in the workspace vault and shared by every agent's actions. Values are never shown again.",
         "empty": "No API keys yet.",
+        "forbidden": "You don't have permission to view API keys. Ask a workspace owner.",
         "nameLabel": "Key name",
         "nameError": "Use UPPER_SNAKE_CASE, 2-64 characters (e.g. CRM_API_KEY).",
         "valueLabel": "Value",
@@ -941,7 +949,6 @@
         "title": "Recent calls",
         "description": "Every call is logged with its result and the conversation it came from.",
         "empty": "No calls yet.",
-        "deleted": "Deleted action",
         "conversation": "View conversation",
         "manual": "Test run",
         "approve": "Confirm",
@@ -1010,6 +1017,13 @@
       "waiting": "Waiting for human",
       "closed": "Closed"
     },
+    "viewCounts": {
+      "open": "All open ({{count}})",
+      "mine": "Mine ({{count}})",
+      "unassigned": "Unassigned ({{count}})",
+      "waiting": "Waiting for human ({{count}})",
+      "closed": "Closed ({{count}})"
+    },
     "listLabel": "Conversations",
     "listError": "Unable to load conversations",
     "retry": "Retry",
@@ -1062,7 +1076,8 @@
       "resumeAi": "Resume AI",
       "resolve": "Resolve",
       "reopen": "Reopen",
-      "assignMe": "Assign to me"
+      "assignMe": "Assign to me",
+      "more": "More actions"
     },
     "actionDone": {
       "takeover": "You took over the conversation",
@@ -1224,7 +1239,8 @@
         "chart-4": "Colour 4",
         "chart-5": "Colour 5"
       },
-      "emptyFiltered": "No conversations in this view have this label."
+      "emptyFiltered": "No conversations in this view have this label.",
+      "more": "+{{count}} more labels"
     },
     "canned": {
       "open": "Canned replies",
@@ -1323,6 +1339,12 @@
         "description": "When a conversation asks for a teammate. Only in this browser.",
         "body": "Open the inbox to take over the conversation."
       }
+    },
+    "sources": {
+      "heading": "Sources",
+      "sourceLabel": "Source {{index}}: {{name}}",
+      "page": "p. {{page}}",
+      "quoted": "Quoted passage"
     }
   },
   "records": {
@@ -1494,6 +1516,9 @@
         "description": "It will be marked as cancelled."
       },
       "timeLabel": "Date and time",
+      "dateLabel": "Date",
+      "datePlaceholder": "Pick a date",
+      "timeOnlyLabel": "Time",
       "timeZone": "Time zone: {{zone}}",
       "current": "Current time: {{time}}",
       "notice": {

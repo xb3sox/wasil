@@ -1,18 +1,19 @@
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 import { Avatar, AvatarFallback } from "@workspace/ui-web/avatar";
-import { Badge } from "@workspace/ui-web/badge";
 
 import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { formatRelativeTime } from "../lib/format";
+import { labelDotClass } from "../lib/labels";
 import { contactLabel } from "../lib/state";
 import { ChannelIcon, HandlingBadge } from "./conversation-meta";
-import { LabelChip } from "./label-chip";
 
 import type { ConversationSummary } from "../lib/types";
 
-const MAX_ROW_LABELS = 2;
+/** Label dots per row (#288): a dot carries the colour, the name rides in
+ * the title and the screen-reader text, so colour is never the only signal. */
+const MAX_ROW_DOTS = 3;
 
 export function ConversationRow({
   conversation,
@@ -27,6 +28,8 @@ export function ConversationRow({
   const name = contactLabel(conversation, t("inbox.guest"));
   const unread = conversation.unreadCount;
   const preview = conversation.lastMessage?.content ?? t("inbox.noMessages");
+  const labels = conversation.labels;
+  const overflow = Math.max(0, labels.length - MAX_ROW_DOTS);
 
   return (
     <li>
@@ -36,14 +39,15 @@ export function ConversationRow({
         data-conversation-name={name}
         aria-current={selected ? "page" : undefined}
         className={cn(
-          "hover:bg-accent/60 focus-visible:outline-ring flex min-h-16 gap-3 border-b px-3 py-3 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2",
+          "hover:bg-accent/60 focus-visible:outline-ring flex h-[4.5rem] items-center gap-3 border-b px-3 py-2 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2",
           selected && "bg-accent",
         )}
       >
-        <Avatar>
+        <Avatar className="size-9">
           <AvatarFallback>{Array.from(name)[0]?.toUpperCase()}</AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {/* Line 1: name and time. */}
           <div className="flex items-baseline gap-2">
             <span
               dir="auto"
@@ -56,11 +60,12 @@ export function ConversationRow({
             </span>
             <time
               dateTime={conversation.lastMessageAt}
-              className="text-muted-foreground shrink-0 text-xs"
+              className="text-muted-foreground text-2xs shrink-0"
             >
               {formatRelativeTime(conversation.lastMessageAt, i18n.language)}
             </time>
           </div>
+          {/* Line 2: one-line preview. */}
           <p
             dir="auto"
             className={cn(
@@ -70,35 +75,52 @@ export function ConversationRow({
           >
             {preview}
           </p>
-          <div className="flex items-center gap-2">
+          {/* Line 3: channel, one status badge, label dots, unread count. */}
+          <div className="flex min-w-0 items-center gap-2">
             <ChannelIcon channel={conversation.channel} />
             <HandlingBadge status={conversation.status} />
-            {unread > 0 ? (
-              <Badge
-                className="ms-auto"
-                aria-label={t("inbox.unread", { unread })}
+            {labels.length > 0 ? (
+              <ul
+                aria-label={t("inbox.labels.heading")}
+                className="flex min-w-0 items-center gap-1"
               >
-                {unread}
-              </Badge>
+                {labels.slice(0, MAX_ROW_DOTS).map((label) => (
+                  <li
+                    key={label.id}
+                    title={label.name}
+                    className="flex items-center"
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        labelDotClass(label.color),
+                      )}
+                    />
+                    <span className="sr-only">{label.name}</span>
+                  </li>
+                ))}
+                {overflow > 0 ? (
+                  <li className="text-muted-foreground text-2xs tabular-nums">
+                    +{overflow}
+                    <span className="sr-only">
+                      {t("inbox.labels.more", { count: overflow })}
+                    </span>
+                  </li>
+                ) : null}
+              </ul>
+            ) : null}
+            {unread > 0 ? (
+              <span
+                className={cn(
+                  "bg-primary text-primary-foreground text-2xs ms-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-semibold tabular-nums",
+                )}
+              >
+                <span aria-hidden>{unread}</span>
+                <span className="sr-only">{t("inbox.unread", { unread })}</span>
+              </span>
             ) : null}
           </div>
-          {conversation.labels.length > 0 ? (
-            <ul
-              aria-label={t("inbox.labels.heading")}
-              className="flex flex-wrap items-center gap-1"
-            >
-              {conversation.labels.slice(0, MAX_ROW_LABELS).map((label) => (
-                <li key={label.id} className="flex min-w-0">
-                  <LabelChip name={label.name} color={label.color} />
-                </li>
-              ))}
-              {conversation.labels.length > MAX_ROW_LABELS ? (
-                <li className="text-muted-foreground text-xs">
-                  +{conversation.labels.length - MAX_ROW_LABELS}
-                </li>
-              ) : null}
-            </ul>
-          ) : null}
         </div>
       </Link>
     </li>

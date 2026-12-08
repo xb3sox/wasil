@@ -289,6 +289,8 @@ reference page.
 - **Filters:** a search field plus a chip row that scrolls sideways with a
   fade hint. Dates use `DateRangePicker` (`@workspace/ui-web/date-range-picker`,
   a Calendar in a Popover, localized, Latin digits), never a native
-  `mm/dd/yyyy` input. Filter state lives in the URL (`nuqs`).
+  `mm/dd/yyyy` input. A single date (e.g. rescheduling an appointment) uses
+  `DatePicker` from the same entry, next to a `type="time"` field when a time
+  is needed. Filter state lives in the URL (`nuqs`).
 - **Numbers:** Latin digits and `tabular-nums` in both locales. Show "No data
   yet" rather than a zero that only means nothing was recorded.
