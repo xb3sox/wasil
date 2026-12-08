@@ -34,6 +34,8 @@ const PARSE_TIMEOUT_MS = 60_000;
 const PARSER_WORKER_MAX_HEAP_MB = 256;
 const JSON_RECORDS_PER_CHUNK = 10;
 const MAX_STRUCTURED_CHUNK_CHARS = 4000;
+/** Cells read per CSV, blank ones included (as the XLSX reader's MAX_CELLS). */
+const MAX_CSV_CELLS = 1_000_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -75,12 +77,35 @@ function decodeUtf8WithLimit(buffer: Buffer): string {
   return text;
 }
 
+/**
+ * Splits CSV text into non-empty rows. Stops as soon as the rows pass the row
+ * cap (header included) or the cells read pass MAX_CSV_CELLS, so a file of
+ * blank lines or commas is refused before its arrays fill memory.
+ */
 function parseCsvRows(rawText: string): string[][] {
   const cleanText = rawText.replace(/^\uFEFF/, "");
   const rows: string[][] = [];
   let currentRow: string[] = [];
   let currentField = "";
   let inQuotes = false;
+  let cells = 0;
+
+  const pushField = () => {
+    cells += 1;
+    if (cells > MAX_CSV_CELLS) throw new ParserDecompressionBombError();
+    currentRow.push(currentField.trim());
+    currentField = "";
+  };
+  const pushRow = () => {
+    pushField();
+    if (currentRow.some((cell) => cell.length > 0)) {
+      rows.push(currentRow);
+      if (rows.length > KNOWLEDGE_MAX_TABLE_ROWS + 1) {
+        throw new ParserTableRowLimitError(KNOWLEDGE_MAX_TABLE_ROWS);
+      }
+    }
+    currentRow = [];
+  };
 
   for (let i = 0; i < cleanText.length; i++) {
     const ch = cleanText[i] ?? "";
@@ -101,33 +126,18 @@ function parseCsvRows(rawText: string): string[][] {
     if (ch === '"') {
       inQuotes = true;
     } else if (ch === ",") {
-      currentRow.push(currentField.trim());
-      currentField = "";
+      pushField();
     } else if (ch === "\r" && next === "\n") {
-      currentRow.push(currentField.trim());
-      if (currentRow.some((cell) => cell.length > 0)) {
-        rows.push(currentRow);
-      }
-      currentRow = [];
-      currentField = "";
+      pushRow();
       i++;
     } else if (ch === "\n" || ch === "\r") {
-      currentRow.push(currentField.trim());
-      if (currentRow.some((cell) => cell.length > 0)) {
-        rows.push(currentRow);
-      }
-      currentRow = [];
-      currentField = "";
+      pushRow();
     } else {
       currentField += ch;
     }
   }
 
-  currentRow.push(currentField.trim());
-  if (currentRow.some((cell) => cell.length > 0)) {
-    rows.push(currentRow);
-  }
-
+  pushRow();
   return rows;
 }
 
@@ -230,6 +240,44 @@ function assertTableRowLimit(tables: readonly (readonly string[][])[]) {
   );
   if (dataRows > KNOWLEDGE_MAX_TABLE_ROWS) {
     throw new ParserTableRowLimitError(KNOWLEDGE_MAX_TABLE_ROWS);
+  }
+}
+
+/** Separators a row's chunk adds per column (`: `, ` | `, ` | `), in bytes. */
+const TABLE_COLUMN_OVERHEAD_BYTES = 16;
+
+/**
+ * Refuses a table whose chunks would expand past `maxBytes` before they are
+ * built: every cell once, plus the (padded) header twice per data row, as each
+ * row's content and markdown repeat it. A 1 MiB header over a few hundred rows
+ * is a 1 MB file but GBs of chunks. `twoByte`: the source holds a character
+ * past Latin-1, so V8 may keep the joined chunk strings as UTF-16 (2 bytes per
+ * character, even for ASCII headers); otherwise 1 byte per character.
+ */
+function assertTableOutputBudget(
+  rows: readonly (readonly string[])[],
+  twoByte: boolean,
+  maxBytes: number = MAX_UNCOMPRESSED_TEXT_BYTES,
+) {
+  const stringBytes = (value: string) => value.length * (twoByte ? 2 : 1);
+  const baseHeaders = rows[0] ?? [];
+  const maxCols = rows.reduce(
+    (max, r) => Math.max(max, r.length),
+    baseHeaders.length,
+  );
+  let headerBytes = 0;
+  for (let idx = 0; idx < maxCols; idx++) {
+    const header = baseHeaders[idx] || `Column_${idx + 1}`;
+    headerBytes +=
+      stringBytes(header) +
+      stringBytes(escapeMarkdownTableCell(header)) +
+      TABLE_COLUMN_OVERHEAD_BYTES;
+  }
+  let total = 0;
+  for (const [index, row] of rows.entries()) {
+    if (index > 0) total += headerBytes;
+    for (const cell of row) total += stringBytes(cell);
+    if (total > maxBytes) throw new ParserDecompressionBombError();
   }
 }
 
@@ -773,6 +821,7 @@ export function createUnpdfDocumentParser(
         const text = decodeUtf8WithLimit(buffer);
         const rows = parseCsvRows(text);
         assertTableRowLimit([rows]);
+        assertTableOutputBudget(rows, /[Ā-￿]/.test(text));
         const chunks = parseTableChunks(rows, parsed.filename);
         return {
           text,
