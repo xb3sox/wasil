@@ -62,3 +62,26 @@ The compose project is now `wasil`, so containers and volumes are named `wasil-*
 - A port is already allocated: set another one in `.env`, re-run `pnpm services:start`, and update the matching URL.
 - Env not loaded in a script: prefix it with `pnpm with-env`.
 - Re-create the bucket or re-apply its CORS policy: `docker compose run --rm s3-init`.
+
+## Updating from TurboStarter
+
+Wasil is built on [TurboStarter Core](https://github.com/turbostarter/core) and shares its git history. That repo is private: you need a TurboStarter licence with GitHub access to it. Bring upstream changes in with `git merge`, never `git rebase`. A merge keeps the shared history, so the next update only brings the new upstream commits. A rebase rewrites Wasil's history, and every later update conflicts again.
+
+```bash
+# Once per clone
+git remote add upstream https://github.com/turbostarter/core.git
+git remote set-url --push upstream no-push   # never push to upstream
+
+# Each update
+git fetch origin && git fetch upstream
+git switch -c chore/upstream-<version> origin/main
+git merge upstream/main                      # resolve conflicts, then commit
+pnpm install
+pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm audit:deps
+git merge-base --is-ancestor upstream/main HEAD && echo "upstream merged"
+git push -u origin chore/upstream-<version>
+```
+
+- Conflicts: keep Wasil's version of anything rebranded or rebuilt (brand strings, i18n, marketing, auth, billing, API modules) and take upstream's fixes and dependency bumps. Do not re-add what Wasil removed (mobile app, `es` locale).
+- Some upstream fixes were ported by hand before a merge, for example `idle_timeout` in `packages/db/src/server.ts` (`DB_IDLE_TIMEOUT_S`). Keep Wasil's version when they conflict.
+- Open the PR into `main` with the `human` label. It must land as a merge commit: a squash merge drops upstream from the history, and the next update starts from the old base again. This repo only allows squash merges, so the owner enables "Allow merge commits" for this PR (or pushes the merge commit to `main`).
