@@ -36,8 +36,10 @@ deployment-wide mail identity, so a forged post made Wasil a mail relay
 
 - Workspace admins can no longer point their own provider account at the URL:
   the deployment operator runs the inbound provider (or a signing relay) and
-  routes each inbox to its URL. The dashboard copy that suggests bringing
-  your own provider needs an owner decision.
+  routes each inbox to its URL. The dashboard says so: the one-time URL view
+  tells the admin to send it to the team that runs the service, and the inbox
+  list (`inboundConfigured` on `GET .../inboxes`) warns when no inbound key is
+  set, so refused deliveries are not silent.
 - A real email with a spoofed `From` still arrives signed (any MTA accepts
   it). The caps bound that backscatter; requiring a provider SPF/DKIM pass
   before an auto reply is a possible follow-up.

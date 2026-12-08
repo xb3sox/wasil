@@ -76,6 +76,14 @@ function scheduleWithContext(c: Context, task: () => Promise<void>): boolean {
   return true;
 }
 
+/** The deployment's inbound provider keys (EMAIL_INBOUND_*). */
+function deploymentInboundAuth(): InboundAuthConfig {
+  return {
+    signingSecret: env.EMAIL_INBOUND_SIGNING_SECRET,
+    sendgridPublicKey: env.EMAIL_INBOUND_SENDGRID_PUBLIC_KEY,
+  };
+}
+
 function notFound(): HttpException {
   return new HttpException(HttpStatusCode.NOT_FOUND, {
     code: "error.not_found",
@@ -157,10 +165,7 @@ export function createEmailInboundRouter(
         });
       }
 
-      const inboundAuth = options.inboundAuth ?? {
-        signingSecret: env.EMAIL_INBOUND_SIGNING_SECRET,
-        sendgridPublicKey: env.EMAIL_INBOUND_SENDGRID_PUBLIC_KEY,
-      };
+      const inboundAuth = options.inboundAuth ?? deploymentInboundAuth();
       if (!isInboundAuthConfigured(inboundAuth)) {
         throw new HttpException(HttpStatusCode.SERVICE_UNAVAILABLE, {
           code: "email.inbound_unconfigured",
@@ -287,7 +292,13 @@ function rethrowConflict(error: unknown): never {
  * Staff API: `/api/organizations/:id/channels/email`. Admins manage inboxes;
  * members approve drafts.
  */
-export function createEmailChannelRouter(options: { send?: EmailSender } = {}) {
+export function createEmailChannelRouter(
+  options: {
+    send?: EmailSender;
+    /** Defaults to the deployment's EMAIL_INBOUND_* keys. */
+    inboundAuth?: InboundAuthConfig;
+  } = {},
+) {
   return new Hono<{ Variables: { user: User } }>()
     .use(enforceAuth, enforceVerifiedUserOnWrites)
     .get("/inboxes", memberAtLeast(MemberRole.ADMIN), async (c) => {
@@ -296,7 +307,14 @@ export function createEmailChannelRouter(options: { send?: EmailSender } = {}) {
         .from(emailChannel)
         .where(eq(emailChannel.workspaceId, c.req.param("id") ?? ""))
         .orderBy(desc(emailChannel.createdAt));
-      return c.json({ inboxes: rows.map(serializeInbox) });
+      return c.json({
+        inboxes: rows.map(serializeInbox),
+        // False: the inbound webhook refuses every delivery (503), so the
+        // dashboard warns instead of letting customer email bounce unseen.
+        inboundConfigured: isInboundAuthConfigured(
+          options.inboundAuth ?? deploymentInboundAuth(),
+        ),
+      });
     })
     .post(
       "/inboxes",

@@ -32,7 +32,9 @@ test("owner creates an email inbox, sees its inbound URL once, and approves a dr
 
     // The inbound webhook URL (it embeds the token) is shown once.
     await expect(
-      page.getByRole("heading", { name: "Forward inbound email to this URL" }),
+      page.getByRole("heading", {
+        name: "Connect this inbox to inbound email",
+      }),
     ).toBeFocused();
     const urlBlock = page.locator("code", {
       hasText: "/api/channels/email/inbound/",

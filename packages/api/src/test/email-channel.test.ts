@@ -176,9 +176,15 @@ async function signIn(label: string): Promise<Actor> {
   return { id: signUp.user.id, cookie };
 }
 
-function call(actor: Actor, method: string, path: string, body?: unknown) {
+function call(
+  actor: Actor,
+  method: string,
+  path: string,
+  body?: unknown,
+  app: Pick<Hono, "request"> = testApp,
+) {
   return Promise.resolve(
-    testApp.request(`${ORIGIN}${path}`, {
+    app.request(`${ORIGIN}${path}`, {
       method,
       headers: {
         cookie: actor.cookie,
@@ -613,6 +619,12 @@ describe("Issue #459: authenticated inbound email and auto-reply egress caps", (
   const day = Math.floor(Date.now() / 86_400_000) * 86_400_000 + 86_400_000;
   let egressNow = day + 12.5 * 3_600_000;
   const sendgrid = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const inboundAuth = {
+    signingSecret: INBOUND_SECRET,
+    sendgridPublicKey: sendgrid.publicKey
+      .export({ type: "spki", format: "der" })
+      .toString("base64"),
+  };
   const cappedApp = new Hono<{ Variables: { locale: string } }>()
     .basePath("/api")
     .route(
@@ -620,12 +632,7 @@ describe("Issue #459: authenticated inbound email and auto-reply egress caps", (
       createEmailInboundRouter({
         schedule: (task) => pendingTurns.push(task()),
         send,
-        inboundAuth: {
-          signingSecret: INBOUND_SECRET,
-          sendgridPublicKey: sendgrid.publicKey
-            .export({ type: "spki", format: "der" })
-            .toString("base64"),
-        },
+        inboundAuth,
         egress: {
           caps: {
             inboxPerHour: 2,
@@ -639,7 +646,7 @@ describe("Issue #459: authenticated inbound email and auto-reply egress caps", (
     )
     .route(
       "/organizations/:id/channels/email",
-      createEmailChannelRouter({ send }),
+      createEmailChannelRouter({ send, inboundAuth }),
     )
     .onError(onError);
   const unconfiguredApp = new Hono<{ Variables: { locale: string } }>()
@@ -651,6 +658,10 @@ describe("Issue #459: authenticated inbound email and auto-reply egress caps", (
         send,
         inboundAuth: {},
       }),
+    )
+    .route(
+      "/organizations/:id/channels/email",
+      createEmailChannelRouter({ send, inboundAuth: {} }),
     )
     .onError(onError);
 
@@ -804,6 +815,24 @@ describe("Issue #459: authenticated inbound email and auto-reply egress caps", (
       .innerJoin(conversation, eq(conversation.id, message.conversationId))
       .where(eq(conversation.workspaceId, orgC));
     expect(stored).toHaveLength(0);
+  });
+
+  it("tells admins whether this deployment can receive inbound email", async () => {
+    // No inbound provider key: deliveries are refused, so the dashboard warns.
+    const unconfigured = await json<{ inboundConfigured: boolean }>(
+      call(admin, "GET", inboxesPath(orgC), undefined, unconfiguredApp),
+      200,
+    );
+    expect(unconfigured.inboundConfigured).toBe(false);
+    const configured = await json<{ inboundConfigured: boolean }>(
+      call(admin, "GET", inboxesPath(orgC), undefined, cappedApp),
+      200,
+    );
+    expect(configured.inboundConfigured).toBe(true);
+    // Only whether a key is set, never the key itself.
+    const text = JSON.stringify(configured);
+    expect(text).not.toContain(INBOUND_SECRET);
+    expect(text).not.toContain(inboundAuth.sendgridPublicKey);
   });
 
   it("accepts a SendGrid Inbound Parse delivery signed by the provider", async () => {
