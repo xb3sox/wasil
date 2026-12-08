@@ -2,11 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { isBlockedByTwoFactorPolicy, MemberRole } from "@workspace/auth";
+import { isBlockedByTwoFactorPolicy } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Field, FieldLabel } from "@workspace/ui-web/field";
 import { Icons } from "@workspace/ui-web/icons";
+import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Switch } from "@workspace/ui-web/switch";
 import { toast } from "@workspace/ui-web/toast";
 
@@ -23,7 +24,7 @@ import {
 import { TurboLink } from "~/modules/common/turbo-link";
 import { organization } from "~/modules/organization/lib/api";
 
-import { useActiveOrganization } from "../hooks/use-active-organization";
+import { usePermission } from "../hooks/use-permission";
 
 /** Workspace "require 2FA for owners and admins" policy (issue #151). */
 export const EditTwoFactorPolicy = ({
@@ -32,7 +33,7 @@ export const EditTwoFactorPolicy = ({
   organizationId: string;
 }) => {
   const { t } = useTranslation(["common", "organization"]);
-  const { activeMember } = useActiveOrganization();
+  const permission = usePermission({ organization: ["update"] });
   const { data: session } = authClient.useSession();
   const queryClient = useQueryClient();
   const query = organization.queries.twoFactorPolicy(organizationId);
@@ -58,17 +59,16 @@ export const EditTwoFactorPolicy = ({
 
   if (!data) return null;
 
-  const role = activeMember?.role ?? MemberRole.MEMBER;
-  const hasUpdatePermission = authClient.organization.checkRolePermission({
-    permissions: { organization: ["update"] },
-    role,
-  });
+  const { role } = permission;
+  const hasUpdatePermission = permission.allowed;
   const hasTwoFactor = session?.user.twoFactorEnabled ?? false;
-  const isBlocked = isBlockedByTwoFactorPolicy({
-    required: data.requireTwoFactor,
-    role,
-    twoFactorEnabled: hasTwoFactor,
-  });
+  const isBlocked =
+    !!role &&
+    isBlockedByTwoFactorPolicy({
+      required: data.requireTwoFactor,
+      role,
+      twoFactorEnabled: hasTwoFactor,
+    });
   // Turning it on needs your own 2FA first (the server refuses otherwise).
   const canEnable = hasTwoFactor || data.requireTwoFactor;
   const isDisabled =
@@ -76,7 +76,7 @@ export const EditTwoFactorPolicy = ({
   const securityPath = pathsConfig.dashboard.user.settings.security;
 
   return (
-    <SettingsCard disabled={!hasUpdatePermission}>
+    <SettingsCard disabled={!permission.isLoading && !hasUpdatePermission}>
       <SettingsCardHeader>
         <SettingsCardTitle>{t("twoFactorPolicy.edit.title")}</SettingsCardTitle>
         <SettingsCardDescription>
@@ -117,9 +117,13 @@ export const EditTwoFactorPolicy = ({
         </Field>
       </SettingsCardContent>
       <SettingsCardFooter>
-        {hasUpdatePermission
-          ? t("twoFactorPolicy.edit.info")
-          : t("twoFactorPolicy.edit.missingPermission")}
+        {permission.isLoading ? (
+          <Skeleton className="h-5 w-full" />
+        ) : hasUpdatePermission ? (
+          t("twoFactorPolicy.edit.info")
+        ) : (
+          t("twoFactorPolicy.edit.missingPermission")
+        )}
       </SettingsCardFooter>
     </SettingsCard>
   );

@@ -491,13 +491,17 @@ export async function runWorker(
  * also needs the Moyasar key: the preset validates its keys on import, and a
  * development worker without keys (SKIP_ENV_VALIDATION) must not call Moyasar
  * unauthenticated. Production always has the key (the startup guard requires
- * the selected provider's keys).
+ * the selected provider's keys). The local/e2e billing sandbox
+ * (`BILLING_PROVIDER=sandbox`) needs no key and never calls Moyasar.
  */
 export function isBillingReconcileEnabled(
   provider: string = SELECTED_BILLING_PROVIDER,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): boolean {
-  return provider === "moyasar" && !!env.MOYASAR_SECRET_KEY?.trim();
+  return (
+    provider === "moyasar" &&
+    (env.BILLING_PROVIDER === "sandbox" || !!env.MOYASAR_SECRET_KEY?.trim())
+  );
 }
 
 async function loadBillingReconcile(): Promise<
