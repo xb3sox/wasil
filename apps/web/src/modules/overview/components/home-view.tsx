@@ -8,6 +8,7 @@ import { Progress } from "@workspace/ui-web/progress";
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
 import { getTranslation } from "~/lib/i18n";
+import { embedDomain } from "~/modules/agents/lib/widget-activity";
 import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { isolate } from "~/modules/common/records/format";
 import { TurboLink } from "~/modules/common/turbo-link";
@@ -20,7 +21,7 @@ import {
   OVERVIEW_PERIODS,
   summarizeSeries,
 } from "../lib/format";
-import { setupComplete, setupSteps } from "../lib/setup";
+import { setupComplete, setupProgress, setupSteps } from "../lib/setup";
 import { isSetupHidden, setupHiddenCookie } from "../lib/setup-visibility";
 import { ConversationsChart } from "./conversations-chart-lazy";
 import {
@@ -74,6 +75,7 @@ export async function HomeView({
   }
 
   const steps = setupSteps(overview.setup);
+  const progress = setupProgress(steps);
   const hasAgent = overview.setup.agentCount > 0;
   const setupCookie = setupHiddenCookie(
     session?.user.id ?? "anonymous",
@@ -104,8 +106,8 @@ export async function HomeView({
           cookieName={setupCookie}
           title={t("home.setup.title")}
           progress={t("home.setup.progress", {
-            done: formatCount(steps.filter((step) => step.done).length, locale),
-            total: formatCount(steps.length, locale),
+            done: formatCount(progress.done, locale),
+            total: formatCount(progress.total, locale),
           })}
           showLabel={t("home.setup.show")}
         >
@@ -155,9 +157,11 @@ function SetupCard({
   paths: Paths;
   locale: string;
 }) {
-  const done = steps.filter((step) => step.done).length;
+  const progress = setupProgress(steps);
   const agent = setup.agent;
   const name = isolate(agent?.name ?? "");
+  const since = (value: string | null) =>
+    value ? formatRelativeTime(value, locale) : "";
 
   const copy = (
     step: SetupStep,
@@ -220,11 +224,13 @@ function SetupCard({
           title: t("home.setup.live.title"),
           body:
             step.state === "done"
-              ? setup.widgetSeenAt
+              ? setup.widgetOrigin
                 ? t("home.setup.live.done", {
-                    when: formatRelativeTime(setup.widgetSeenAt, locale),
+                    host: isolate(embedDomain(setup.widgetOrigin)),
                   })
-                : t("home.setup.live.doneWhatsApp")
+                : t("home.setup.live.doneVisitor", {
+                    when: since(setup.widgetSeenAt),
+                  })
               : step.state === "waiting"
                 ? t("home.setup.live.waiting")
                 : t("home.setup.live.todo"),
@@ -234,10 +240,6 @@ function SetupCard({
                   {
                     href: paths.agents.deploy(agent.id),
                     label: t("home.setup.live.embedAction"),
-                  },
-                  {
-                    href: paths.agents.channels(agent.id),
-                    label: t("home.setup.live.whatsappAction"),
                   },
                 ]
               : step.state === "todo" && agent
@@ -249,11 +251,43 @@ function SetupCard({
                   ]
                 : [],
         };
+      case "conversation":
+        return {
+          title: t("home.setup.conversation.title"),
+          body:
+            step.state === "done"
+              ? t("home.setup.conversation.done", {
+                  when: since(setup.firstConversationAt),
+                })
+              : step.state === "waiting"
+                ? t("home.setup.conversation.waiting")
+                : t("home.setup.conversation.todo"),
+          actions: [],
+        };
+      case "whatsapp":
+        return {
+          title: t("home.setup.whatsapp.title"),
+          body:
+            step.state === "done"
+              ? t("home.setup.whatsapp.done")
+              : step.state === "waiting"
+                ? t("home.setup.whatsapp.waiting")
+                : t("home.setup.whatsapp.todo"),
+          actions:
+            step.state === "todo" && agent
+              ? [
+                  {
+                    href: paths.agents.channels(agent.id),
+                    label: t("home.setup.whatsapp.action"),
+                  },
+                ]
+              : [],
+        };
     }
   };
 
-  // The first unfinished step gets the primary button.
-  const next = steps.find((step) => !step.done)?.id;
+  // The first unfinished required step gets the primary button.
+  const next = steps.find((step) => !step.done && !step.optional)?.id;
 
   return (
     <Card data-testid="home-setup">
@@ -263,8 +297,8 @@ function SetupCard({
           <div className="flex items-center gap-2">
             <p className="text-muted-foreground text-sm tabular-nums">
               {t("home.setup.progress", {
-                done: formatCount(done, locale),
-                total: formatCount(steps.length, locale),
+                done: formatCount(progress.done, locale),
+                total: formatCount(progress.total, locale),
               })}
             </p>
             <SetupHideButton
@@ -294,11 +328,15 @@ function SetupCard({
                   className={
                     step.done
                       ? "bg-primary text-primary-foreground flex size-7 flex-none items-center justify-center rounded-full"
-                      : "text-muted-foreground flex size-7 flex-none items-center justify-center rounded-full border text-sm font-medium tabular-nums"
+                      : step.optional
+                        ? "text-muted-foreground flex size-7 flex-none items-center justify-center rounded-full border border-dashed"
+                        : "text-muted-foreground flex size-7 flex-none items-center justify-center rounded-full border text-sm font-medium tabular-nums"
                   }
                 >
                   {step.done ? (
                     <Icons.Check className="size-4" />
+                  ) : step.optional ? (
+                    <Icons.Plus className="size-4" />
                   ) : (
                     formatCount(index + 1, locale)
                   )}
@@ -306,6 +344,12 @@ function SetupCard({
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <h3 className="text-sm font-medium">
                     {title}
+                    {step.optional && (
+                      <span className="text-muted-foreground font-normal">
+                        {" "}
+                        · {t("home.setup.optional")}
+                      </span>
+                    )}
                     <span className="sr-only">
                       {" "}
                       (

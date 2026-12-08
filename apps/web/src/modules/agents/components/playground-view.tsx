@@ -1,6 +1,7 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
+import { useQuery } from "@tanstack/react-query";
 import { DefaultChatTransport } from "ai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as z from "zod";
@@ -44,6 +45,7 @@ import { Switch } from "@workspace/ui-web/switch";
 
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
+import { agentBehaviourQuery } from "../behaviour/behaviour";
 import { useApiErrorText } from "../hooks/use-api-error-text";
 import { apiErrorFromChatError } from "../lib/api-error";
 import { correctionDraft } from "../lib/playground";
@@ -79,12 +81,15 @@ type CitationSource = z.infer<typeof messageSourceSchema>;
 
 export function PlaygroundView({
   agentId,
-  suggestions = [],
+  suggestions: suggestionsProp,
   withPanel = false,
   className,
 }: {
   agentId: string;
-  /** Starter questions shown while the conversation is empty. */
+  /**
+   * Starter questions shown while the conversation is empty. The Test tab
+   * leaves it out and shows the agent's saved ones (issue #101).
+   */
   suggestions?: string[];
   /**
    * The agent's Test tab: sources and quick settings beside the chat (a
@@ -107,6 +112,12 @@ export function PlaygroundView({
   const { activeOrganization } = useActiveOrganization();
   const orgId = activeOrganization?.id ?? "";
   const storageKey = `wasil:playground:${orgId}:${agentId}`;
+  const behaviourQuery = useQuery({
+    ...agentBehaviourQuery(orgId, agentId),
+    enabled: withPanel && !suggestionsProp && !!orgId,
+  });
+  const suggestions =
+    suggestionsProp ?? behaviourQuery.data?.agent.suggestedPrompts ?? [];
 
   const [input, setInput] = useState("");
   const [strictGrounding, setStrictGrounding] = useState(false);

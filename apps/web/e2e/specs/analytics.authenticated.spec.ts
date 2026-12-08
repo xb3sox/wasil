@@ -76,7 +76,7 @@ test("Analytics guides an empty workspace, then shows real numbers with deltas",
     await expect(main).toContainText("مقارنة بالأيام الـ7 السابقة");
     await expect(
       main.getByTestId("analytics-channels").locator('[data-channel="widget"]'),
-    ).toContainText("دردشة الموقع");
+    ).toContainText("محادثة الموقع");
     const ticks = main.locator(
       ".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value",
     );
