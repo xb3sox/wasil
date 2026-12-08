@@ -35,6 +35,7 @@ const {
 } = await import("../modules/billing/entitlements");
 const { runBillingReconciliation } =
   await import("../modules/billing/reconcile");
+const { creditsRemaining } = await import("../modules/billing/credits");
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -130,6 +131,22 @@ const webhook = (paymentId: string, type = "payment_paid") =>
       data: { id: paymentId, status: "paid", amount: 1, currency: "SAR" },
     }),
   });
+
+const entitlementsOf = async (actor: Actor, referenceId: string) => {
+  const res = await appRouter.request(
+    `${ORIGIN}/api/billing/entitlements?referenceId=${referenceId}`,
+    { headers: { cookie: actor.cookie, origin: ORIGIN } },
+  );
+  expect(res.status).toBe(200);
+  return (await res.json()) as {
+    limits: { maxMonthlyMessages: number };
+    usage: {
+      monthlyMessagesUsed: number;
+      activeCredits: number;
+      creditsRemaining: number;
+    };
+  };
+};
 
 const creditsOf = (workspaceId: string) =>
   db
@@ -256,5 +273,52 @@ describe("Issue #412: top-up packs", () => {
     const attempt = await buyPack(owner, referenceId);
     await webhook(sim.pay(attempt.providerInvoiceId!).id);
     expect((await checkWorkspaceChatQuota(referenceId)).plan).toBe("free");
+  });
+});
+
+describe("Issue #413: usage API", () => {
+  it("credits are spent only after the plan allowance", () => {
+    expect(creditsRemaining({ used: 0, planLimit: 100, credits: 50 })).toBe(50);
+    expect(creditsRemaining({ used: 100, planLimit: 100, credits: 50 })).toBe(
+      50,
+    );
+    expect(creditsRemaining({ used: 120, planLimit: 100, credits: 50 })).toBe(
+      30,
+    );
+    expect(creditsRemaining({ used: 400, planLimit: 100, credits: 50 })).toBe(
+      0,
+    );
+    expect(creditsRemaining({ used: 400, planLimit: 100, credits: 0 })).toBe(0);
+  });
+
+  it("entitlements report messages used, limit and credits remaining", async () => {
+    const referenceId = await createOrg(owner, "usage");
+    const before = await entitlementsOf(owner, referenceId);
+    expect(before.usage).toMatchObject({
+      monthlyMessagesUsed: 0,
+      activeCredits: 0,
+      creditsRemaining: 0,
+    });
+
+    const attempt = await buyPack(owner, referenceId);
+    await webhook(sim.pay(attempt.providerInvoiceId!).id);
+    const after = await entitlementsOf(owner, referenceId);
+    expect(after.usage).toMatchObject({
+      activeCredits: PACK!.credits,
+      creditsRemaining: PACK!.credits,
+    });
+    expect(after.limits.maxMonthlyMessages).toBe(
+      before.limits.maxMonthlyMessages,
+    );
+  });
+
+  it("another user cannot read a workspace's usage", async () => {
+    const referenceId = await createOrg(owner, "usage-tenant");
+    const stranger = await signIn("stranger");
+    const res = await appRouter.request(
+      `${ORIGIN}/api/billing/entitlements?referenceId=${referenceId}`,
+      { headers: { cookie: stranger.cookie, origin: ORIGIN } },
+    );
+    expect(res.status).toBe(403);
   });
 });

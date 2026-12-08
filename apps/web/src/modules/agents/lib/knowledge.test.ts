@@ -17,13 +17,16 @@ import {
   findDuplicateWebsite,
   formatBytes,
   KNOWLEDGE_FILE_ACCEPT,
+  isSchedulableSource,
   nextPollDelay,
+  nextRefresh,
   parseAddParam,
   processingKey,
   sourceKind,
   sourceStatus,
   summarizeKnowledge,
   STALE_PROCESSING_MS,
+  toSyncSchedule,
 } from "./knowledge";
 
 const NOW = Date.parse("2026-01-01T12:00:00Z");
@@ -372,5 +375,34 @@ describe("lastRefreshFailure", () => {
       }),
     ).toBeNull();
     expect(lastRefreshFailure({ latestJob: null })).toBeNull();
+  });
+});
+
+describe("refresh schedule", () => {
+  it("reads unknown or missing schedules as manual", () => {
+    expect(toSyncSchedule("daily")).toBe("daily");
+    expect(toSyncSchedule(null)).toBe("manual");
+    expect(toSyncSchedule("monthly")).toBe("manual");
+  });
+
+  it("schedules only crawled websites", () => {
+    const site = { type: "url", metadata: { seedUrl: "https://a.sa" } };
+    expect(isSchedulableSource(site)).toBe(true);
+    expect(isSchedulableSource({ ...site, storagePath: "k/a.pdf" })).toBe(
+      false,
+    );
+    expect(isSchedulableSource({ type: "text", metadata: null })).toBe(false);
+  });
+
+  it("never shows a past next refresh", () => {
+    expect(nextRefresh(null, NOW)).toBeNull();
+    expect(nextRefresh(new Date(NOW + 60_000).toISOString(), NOW)).toEqual({
+      kind: "at",
+      time: new Date(NOW + 60_000),
+    });
+    expect(nextRefresh(iso(60_000), NOW)).toEqual({ kind: "pending" });
+    expect(nextRefresh(new Date(NOW).toISOString(), NOW)).toEqual({
+      kind: "pending",
+    });
   });
 });

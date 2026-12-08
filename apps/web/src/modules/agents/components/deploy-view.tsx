@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useSyncExternalStore } from "react";
 import * as z from "zod";
 
-import { MemberRole } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Badge } from "@workspace/ui-web/badge";
@@ -30,9 +29,9 @@ import {
 } from "@workspace/ui-web/tabs";
 import { toast } from "@workspace/ui-web/toast";
 
-import { authClient } from "~/lib/auth/client";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
+import { usePermission } from "~/modules/organization/hooks/use-permission";
 
 import { AppearanceCard } from "../appearance/appearance-card";
 import { agentDetailQuery } from "../lib/agent-detail";
@@ -627,7 +626,7 @@ function GuidesCard({ snippet }: { snippet: string }) {
 
 export function DeployView({ agentId }: { agentId: string }) {
   const { t, i18n } = useTranslation("dashboard");
-  const { activeOrganization, activeMember } = useActiveOrganization();
+  const { activeOrganization } = useActiveOrganization();
   const orgId = activeOrganization?.id ?? "";
   const orgSlug = activeOrganization?.slug ?? "";
   const origin = useSyncExternalStore(
@@ -638,10 +637,8 @@ export function DeployView({ agentId }: { agentId: string }) {
 
   const agentQuery = useQuery(agentDetailQuery(orgId, agentId));
 
-  const canEdit = authClient.organization.checkRolePermission({
-    permissions: { agent: ["update"] },
-    role: activeMember?.role ?? MemberRole.MEMBER,
-  });
+  const permission = usePermission({ agent: ["update"] });
+  const canEdit = permission.allowed;
 
   if (agentQuery.isError) {
     return (
@@ -652,7 +649,8 @@ export function DeployView({ agentId }: { agentId: string }) {
     );
   }
 
-  if (agentQuery.isPending || !origin) {
+  // Wait for the role too: cards must not flash read-only for owners.
+  if (agentQuery.isPending || !origin || permission.isLoading) {
     return (
       <div className="flex flex-col gap-4">
         <Skeleton className="h-24 w-full" />
@@ -762,7 +760,7 @@ export function DeployView({ agentId }: { agentId: string }) {
         orgId={orgId}
         agentId={agentId}
         canEdit={canEdit}
-        roleKnown={!!activeMember}
+        roleKnown={!permission.isLoading}
       />
 
       <AppearanceCard orgId={orgId} agentId={agentId} canEdit={canEdit} />

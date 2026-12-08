@@ -17,7 +17,16 @@ export {
 export { reconcileMoyasarPayments, RECONCILE_DEFAULTS } from "./reconcile";
 export type { ReconcileOptions, ReconcileResult } from "./reconcile";
 export { renewMoyasarSubscriptions, RENEWAL_DEFAULTS } from "./renewal";
+export {
+  isBillingSandbox,
+  SANDBOX_INVOICE_PATH,
+  SANDBOX_OUTCOMES,
+} from "./sandbox";
+export type { SandboxOutcome } from "./sandbox";
+export { getSandboxInvoice, paySandboxInvoice } from "./sandbox-pay";
+export type { SandboxInvoiceView } from "./sandbox-pay";
 export type {
+  RenewalDowngradeNotice,
   RenewalOptions,
   RenewalPriceChange,
   RenewalResult,

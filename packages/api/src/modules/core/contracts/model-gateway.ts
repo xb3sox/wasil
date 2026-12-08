@@ -2,6 +2,8 @@ import * as z from "zod";
 
 import { workspaceIdSchema } from "./errors";
 
+import type { ToolSet } from "ai";
+
 export const modelMessageSchema = z.object({
   role: z.enum(["system", "user", "assistant"]),
   content: z.string(),
@@ -46,6 +48,13 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
   resolveReply?: (rawModelText: string, streamed: boolean) => string | null;
   /** Hold the whole visible reply until the step ends (one chunk). */
   holdReplyUntilEnd?: boolean;
+  /**
+   * Tools the model may call (issue #364: the agent's HTTP actions). Their
+   * calls and results never reach the visitor's stream.
+   */
+  tools?: ToolSet;
+  /** Steps allowed with `tools`: tool rounds plus the final answer. */
+  maxSteps?: number;
   onFinish?: (metrics: {
     /** The model that answered: `model`, or `fallbackModel` after a failure. */
     model: string;

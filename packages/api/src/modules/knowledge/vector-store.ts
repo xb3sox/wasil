@@ -94,11 +94,18 @@ export function createPgVectorStore(
             )})`
           : sql``;
 
+      // Vectors from another embedding model live in another space: never
+      // rank them against this query vector, in either leg.
+      const modelFilter = parsed.embeddingModel
+        ? sql`AND ds.embedding_model = ${parsed.embeddingModel}`
+        : sql``;
+
       const tenantFilter = sql`
             dc.workspace_id = ${parsed.workspaceId}
             AND dc.agent_id = ${parsed.agentId}
             AND ds.status = 'ready'
-            ${sourceFilter}`;
+            ${sourceFilter}
+            ${modelFilter}`;
 
       // kb_search_query() (migration 0033) normalises the question exactly
       // like the stored dc.fts vector and ORs its content words.

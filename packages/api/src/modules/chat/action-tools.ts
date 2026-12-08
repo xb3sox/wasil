@@ -1,0 +1,213 @@
+import { tool } from "ai";
+
+import { and, eq } from "@workspace/db";
+import { agentTool } from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
+import { HttpException } from "@workspace/shared/utils";
+
+import { invokeAgentTool } from "../tools/executor";
+import { buildRuntimeArgsSchema } from "../tools/schema-builder";
+import { neutralizeDirectiveTokens } from "./directives";
+
+import type { SafeHttpDeps } from "../core/safe-http";
+import type { SelectAgentTool } from "@workspace/db/schema";
+import type { ToolSet } from "ai";
+
+/**
+ * Issue #364: a chat turn may call the agent's enabled HTTP actions as
+ * tools. Steps = tool rounds + the final answer.
+ */
+export const CHAT_ACTION_MAX_STEPS = 4;
+
+/**
+ * Most action calls one chat turn may make: a step can call several tools
+ * at once, so the step bound alone does not bound the calls. Calls beyond
+ * it are denied without running.
+ */
+export const CHAT_ACTION_MAX_CALLS = 5;
+
+/** Longest tool result (serialized) the model reads back. */
+const MAX_RESULT_CHARS = 4000;
+
+export type ChatActionTool = Pick<
+  SelectAgentTool,
+  "id" | "name" | "description" | "inputSchema"
+>;
+
+/** One call, as logged on the reply (`message.metadata.toolCalls`). */
+export interface ChatActionCall {
+  toolId: string;
+  name: string;
+  status: "executed" | "failed" | "pending_approval" | "denied";
+  /** The `tool_invocation` row (null when nothing was recorded). */
+  invocationId: string | null;
+  httpStatus?: number;
+  error?: string;
+}
+
+type InvokeAgentTool = typeof invokeAgentTool;
+
+/**
+ * The agent's enabled HTTP actions: the only tools a chat turn gets. A row
+ * whose stored input schema cannot be built is skipped and logged (issue
+ * #45): one malformed action never breaks the agent's turns.
+ */
+export async function loadChatActionTools(input: {
+  workspaceId: string;
+  agentId: string;
+}): Promise<ChatActionTool[]> {
+  const rows = await db
+    .select({
+      id: agentTool.id,
+      name: agentTool.name,
+      description: agentTool.description,
+      inputSchema: agentTool.inputSchema,
+    })
+    .from(agentTool)
+    .where(
+      and(
+        eq(agentTool.workspaceId, input.workspaceId),
+        eq(agentTool.agentId, input.agentId),
+        eq(agentTool.enabled, true),
+        eq(agentTool.kind, "http_action"),
+      ),
+    );
+  return rows.filter((row) => {
+    try {
+      buildRuntimeArgsSchema(row.inputSchema);
+      return true;
+    } catch (error) {
+      logger.warn(
+        { error, toolId: row.id, workspaceId: input.workspaceId },
+        "Chat action skipped: invalid input schema",
+      );
+      return false;
+    }
+  });
+}
+
+/**
+ * AI SDK tools for a chat turn. Each call goes through `invokeAgentTool`
+ * (enabled re-check, argument validation, approval gate, sandbox, audit),
+ * which records a `tool_invocation` row on the conversation; `onCall`
+ * gets the outcome for the reply's metadata. Failures and denials are
+ * returned to the model as results, never thrown into the stream.
+ */
+export function buildChatActionToolSet(input: {
+  tools: ChatActionTool[];
+  workspaceId: string;
+  agentId: string;
+  conversationId: string;
+  onCall: (call: ChatActionCall) => void;
+  invoke?: InvokeAgentTool;
+  deps?: { safeHttpDeps?: SafeHttpDeps };
+}): ToolSet {
+  const invoke = input.invoke ?? invokeAgentTool;
+  const toolSet: ToolSet = {};
+  // One tool set per turn: this counts the turn's calls, parallel ones too.
+  let callCount = 0;
+  for (const action of input.tools) {
+    toolSet[action.name] = tool({
+      description: action.description,
+      inputSchema: buildRuntimeArgsSchema(action.inputSchema),
+      execute: async (args: Record<string, unknown>) => {
+        callCount += 1;
+        if (callCount > CHAT_ACTION_MAX_CALLS) {
+          const call: ChatActionCall = {
+            toolId: action.id,
+            name: action.name,
+            status: "denied",
+            invocationId: null,
+            error: "tool.call_limit",
+          };
+          input.onCall(call);
+          return toModelResult(call, undefined);
+        }
+        const { body, ...call } = await runChatAction(
+          invoke,
+          input,
+          action,
+          args,
+        );
+        input.onCall(call);
+        return toModelResult(call, body);
+      },
+    });
+  }
+  return toolSet;
+}
+
+async function runChatAction(
+  invoke: InvokeAgentTool,
+  input: {
+    workspaceId: string;
+    agentId: string;
+    conversationId: string;
+    deps?: { safeHttpDeps?: SafeHttpDeps };
+  },
+  action: ChatActionTool,
+  args: Record<string, unknown>,
+): Promise<ChatActionCall & { body?: unknown }> {
+  const base = { toolId: action.id, name: action.name };
+  // A failed or blocked call is recorded before the executor throws.
+  let recordedId: string | null = null;
+  try {
+    const outcome = await invoke(
+      {
+        workspaceId: input.workspaceId,
+        agentId: input.agentId,
+        toolId: action.id,
+        args,
+        conversationId: input.conversationId,
+      },
+      {
+        ...input.deps,
+        onRecorded: (id) => {
+          recordedId = id;
+        },
+      },
+    );
+    const invocationId = outcome.invocation?.id ?? null;
+    if (!outcome.executed) {
+      return { ...base, status: "pending_approval", invocationId };
+    }
+    const result = outcome.result ?? {};
+    return {
+      ...base,
+      status: "executed",
+      invocationId,
+      httpStatus:
+        typeof result.httpStatus === "number" ? result.httpStatus : undefined,
+      body: result.body,
+    };
+  } catch (error) {
+    const isHttp = error instanceof HttpException;
+    const denied =
+      isHttp &&
+      (error.status === HttpStatusCode.FORBIDDEN ||
+        error.status === HttpStatusCode.NOT_FOUND);
+    return {
+      ...base,
+      status: denied ? "denied" : "failed",
+      invocationId: recordedId,
+      error: isHttp ? error.code : "tool.execution_failed",
+    };
+  }
+}
+
+/** What the model reads back: bounded, directive tokens neutralized. */
+function toModelResult(call: ChatActionCall, body: unknown): string {
+  const payload =
+    call.status === "executed"
+      ? { status: call.status, httpStatus: call.httpStatus, body }
+      : call.status === "pending_approval"
+        ? {
+            status: call.status,
+            note: "A teammate must approve this action before it runs.",
+          }
+        : { status: call.status, error: call.error };
+  const text = JSON.stringify(payload) ?? "";
+  return neutralizeDirectiveTokens(text.slice(0, MAX_RESULT_CHARS));
+}

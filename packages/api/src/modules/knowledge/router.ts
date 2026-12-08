@@ -38,7 +38,7 @@ import { assertEmbeddingMigrationTarget } from "./embedding-migration";
 import { publicFailureReason } from "./failure-reason";
 import { agentEmbeddingModel, isCrawlSource } from "./indexer";
 import { parseQaChunkContent } from "./parser";
-import { nextSyncAt } from "./schedule";
+import { insertActiveSourceJob, nextSyncAt } from "./schedule";
 
 import type { InlineJobPayload } from "./indexer";
 import type { SelectDataSource } from "@workspace/db/schema";
@@ -225,22 +225,28 @@ async function queueSourceIngestion(
     });
   }
 
-  const [job] = await tx
-    .insert(ingestionJob)
-    .values({
-      workspaceId: input.workspaceId,
-      sourceId: source.id,
-      type: input.inline ? "inline" : isCrawlSource(source) ? "crawl" : "file",
-      payload: input.inline ? { ...input.inline } : null,
-      // The content it reads: the text's hash, or the source's current one.
-      idempotencyKey: `${source.id}:${
-        input.inline ? sha256(input.inline.content) : source.contentHash
-      }`,
-      status: "queued",
-      attempts: 0,
-    })
-    .returning({ id: ingestionJob.id });
-  if (!job) throw new Error("Ingestion job was not created");
+  const job = await insertActiveSourceJob(tx, {
+    workspaceId: input.workspaceId,
+    sourceId: source.id,
+    type: input.inline ? "inline" : isCrawlSource(source) ? "crawl" : "file",
+    payload: input.inline ? { ...input.inline } : null,
+    // The content it reads: the text's hash, or the source's current one.
+    idempotencyKey: `${source.id}:${
+      input.inline ? sha256(input.inline.content) : source.contentHash
+    }`,
+  });
+  if (!job) {
+    // A run committed since the check above; the one-active-job index kept
+    // this insert out, so the source is already queued.
+    const queuedId = await activeJobId(source.id);
+    if (queuedId && input.joinActive) {
+      return { jobId: queuedId, sourceId: source.id, joined: true };
+    }
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "knowledge.already_indexing",
+      message: "Source already has an active ingestion job",
+    });
+  }
 
   await tx
     .update(dataSource)

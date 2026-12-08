@@ -74,3 +74,41 @@ test("workspace billing settings show top-up packs but no template plans", async
     await deleteOrganization(page, slug);
   }
 });
+
+// The suite runs with BILLING_PROVIDER=sandbox (playwright.config.ts): Buy
+// opens the in-app sandbox invoice instead of Moyasar, against the same
+// production build.
+test("a top-up checkout runs end to end through the billing sandbox", async ({
+  page,
+}) => {
+  const dashboard = new DashboardPage(page);
+
+  await dashboard.goto();
+  await dashboard.waitForReady();
+  const slug = await dashboard.createOrganization(
+    `E2E Sandbox ${Date.now().toString(36)}`,
+  );
+
+  try {
+    const { billing } = pathsConfig.dashboard.organization(slug).settings;
+    await page.goto(localized(billing));
+    const billingUrl = page.url();
+
+    await page
+      .getByTestId("billing-topups")
+      .getByRole("button", { name: "Buy 1,000 AI credits" })
+      .click();
+
+    await page.waitForURL(/\/api\/billing\/sandbox\/invoices\/sbx_inv_/);
+    await expect(page.getByTestId("sandbox-invoice-status")).toHaveText(
+      "initiated",
+    );
+    await expect(page.getByText("49.00 SAR")).toBeVisible();
+
+    await page.getByRole("button", { name: "Pay", exact: true }).click();
+    await page.waitForURL(billingUrl);
+    await expect(page.getByTestId("billing-topups")).toBeVisible();
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+});

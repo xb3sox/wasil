@@ -26,7 +26,7 @@ import {
 } from "../../middleware";
 import { extractRequestAuditMeta } from "../audit/service";
 import { recordBillingAudit } from "./audit";
-import { countActiveCredits } from "./credits";
+import { countActiveCredits, creditsRemaining } from "./credits";
 import {
   getOpenRenewal,
   getWorkspaceQuotaUsage,
@@ -34,6 +34,7 @@ import {
   resolveWorkspaceEntitlements,
 } from "./entitlements";
 import { onPaymentEvent } from "./payment-events";
+import { billingSandboxRouter } from "./sandbox";
 import { getTaxInvoice, listTaxInvoices } from "./zatca/invoice";
 
 const enforceAccessToReference = (permissions: Permissions["billing"]) =>
@@ -104,8 +105,17 @@ export const billingRouter = new Hono()
           getOpenRenewal(workspaceId),
         ]);
       const billing = await resolveBillingStatus(customers, plan);
-      // Purchased credits (#412) extend the monthly AI allowance as enforced.
-      const usage = { ...quotaUsage, activeCredits };
+      // Purchased credits (#412) extend the monthly AI allowance as enforced;
+      // the plan allowance is spent first (#413).
+      const usage = {
+        ...quotaUsage,
+        activeCredits,
+        creditsRemaining: creditsRemaining({
+          used: quotaUsage.monthlyMessagesUsed,
+          planLimit: limits.maxMonthlyMessages,
+          credits: activeCredits,
+        }),
+      };
       return c.json({ plan, limits, usage, billing, renewal });
     },
   )
@@ -209,4 +219,6 @@ export const billingRouter = new Hono()
   )
   .post(`/webhook/${web.provider}`, (c) =>
     web.webhookHandler(c.req.raw, { onPaymentEvent }),
-  );
+  )
+  // Local/e2e billing sandbox pay page; 404 unless BILLING_PROVIDER=sandbox.
+  .route("/sandbox", billingSandboxRouter);

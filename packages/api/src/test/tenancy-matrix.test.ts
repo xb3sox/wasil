@@ -264,7 +264,7 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ],
   ["PATCH /agents/:agentId/tools/:toolId", "owner", 404],
   ["DELETE /agents/:agentId/tools/:toolId", "owner", 404],
-  ["POST /agents/:agentId/tools/:toolId/invoke", "member", 404],
+  ["POST /agents/:agentId/tools/:toolId/invoke", "owner", 404],
 ];
 
 // Billing is org-scoped by `referenceId` (query or body), not the path:
@@ -412,7 +412,9 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
           (route) =>
             route.method !== "ALL" &&
             route.path.startsWith(`${BILLING_PREFIX}/`) &&
-            !route.path.startsWith(`${BILLING_PREFIX}/webhook/`),
+            !route.path.startsWith(`${BILLING_PREFIX}/webhook/`) &&
+            // Local/e2e sandbox pay page: not org-scoped, 404 outside it.
+            !route.path.startsWith(`${BILLING_PREFIX}/sandbox/`),
         )
         .map(
           (route) =>

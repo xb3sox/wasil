@@ -1,11 +1,21 @@
+import { Worker } from "node:worker_threads";
 import { deflateRawSync } from "node:zlib";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { inArray } from "@workspace/db";
 import {
   agent,
   dataSource,
   documentChunk,
+  ingestionJob,
   organization,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -19,15 +29,19 @@ import { generateId } from "@workspace/shared/utils";
 import {
   ParserDecompressionBombError,
   ParserTableRowLimitError,
+  ParserTimeoutError,
   ParserUnsupportedFormatError,
 } from "../modules/core/contracts";
 import { publicFailureReason } from "../modules/knowledge/failure-reason";
+import { claimAndProcessNextJob } from "../modules/knowledge/indexer";
 import {
   createUnpdfDocumentParser,
   parseQaChunkContent,
+  parseXlsxInWorker,
 } from "../modules/knowledge/parser";
 import { createPgVectorStore } from "../modules/knowledge/vector-store";
-import { readXlsxSheets } from "../modules/knowledge/xlsx";
+
+import type { IndexerDependencies } from "../modules/knowledge/indexer";
 
 /** A ZIP with the given entries (stored, or deflated when asked). */
 function buildZip(
@@ -241,7 +255,7 @@ describe("tabular sources are read one chunk per row", () => {
     );
   });
 
-  it("stops inflating once a workbook expands past the limit", () => {
+  it("stops inflating once a workbook expands past the limit", async () => {
     const bomb = buildZip([
       {
         name: "xl/workbook.xml",
@@ -253,12 +267,12 @@ describe("tabular sources are read one chunk per row", () => {
         deflate: true,
       },
     ]);
-    expect(() => readXlsxSheets(bomb, 10_000)).toThrow(
+    await expect(parseXlsxInWorker(bomb, { maxBytes: 10_000 })).rejects.toThrow(
       ParserDecompressionBombError,
     );
   });
 
-  it("keeps rows as wide as the columns in use, not the cell reference", () => {
+  it("keeps rows as wide as the columns in use, not the cell reference", async () => {
     const rows = Array.from(
       { length: 5_000 },
       (_, idx) => `<row r="${idx + 1}"><c r="XFD${idx + 1}"><v>1</v></c></row>`,
@@ -274,12 +288,12 @@ describe("tabular sources are read one chunk per row", () => {
         deflate: true,
       },
     ]);
-    const [sheet] = readXlsxSheets(workbook, 50_000_000);
+    const [sheet] = await parseXlsxInWorker(workbook);
     expect(sheet?.rows).toHaveLength(5_000);
     expect(sheet?.rows.every((row) => row.length === 1)).toBe(true);
   });
 
-  it("refuses a workbook with more cells than it will read", () => {
+  it("refuses a workbook with more cells than it will read", async () => {
     const cells = "<c><v>1</v></c>".repeat(1_000);
     const workbook = buildZip([
       {
@@ -292,7 +306,7 @@ describe("tabular sources are read one chunk per row", () => {
         deflate: true,
       },
     ]);
-    expect(() => readXlsxSheets(workbook, 50_000_000)).toThrow(
+    await expect(parseXlsxInWorker(workbook)).rejects.toThrow(
       ParserDecompressionBombError,
     );
   });
@@ -308,22 +322,25 @@ describe("tabular sources are read one chunk per row", () => {
       `<worksheet><row><c>${"<v>".repeat(200_000)}</c></row></worksheet>`,
     ],
     ["an open tag with no end", `<worksheet>${"<row ".repeat(200_000)}`],
-  ])("refuses a sheet with %s quickly, without rescanning", (_, sheet) => {
-    const workbook = buildZip([
-      {
-        name: "xl/workbook.xml",
-        text: `<workbook><sheets><sheet name="A" r:id="rId1"/></sheets></workbook>`,
-      },
-      { name: "xl/worksheets/sheet1.xml", text: sheet, deflate: true },
-    ]);
-    const started = performance.now();
-    expect(() => readXlsxSheets(workbook, 50_000_000)).toThrow(
-      ParserUnsupportedFormatError,
-    );
-    expect(performance.now() - started).toBeLessThan(1_000);
-  });
+  ])(
+    "refuses a sheet with %s quickly, without rescanning",
+    async (_, sheet) => {
+      const workbook = buildZip([
+        {
+          name: "xl/workbook.xml",
+          text: `<workbook><sheets><sheet name="A" r:id="rId1"/></sheets></workbook>`,
+        },
+        { name: "xl/worksheets/sheet1.xml", text: sheet, deflate: true },
+      ]);
+      const started = performance.now();
+      await expect(parseXlsxInWorker(workbook)).rejects.toThrow(
+        ParserUnsupportedFormatError,
+      );
+      expect(performance.now() - started).toBeLessThan(1_000);
+    },
+  );
 
-  it("refuses a workbook whose sheet list never closes a tag, quickly", () => {
+  it("refuses a workbook whose sheet list never closes a tag, quickly", async () => {
     const workbook = buildZip([
       {
         name: "xl/workbook.xml",
@@ -337,7 +354,7 @@ describe("tabular sources are read one chunk per row", () => {
       },
     ]);
     const started = performance.now();
-    expect(() => readXlsxSheets(workbook, 50_000_000)).toThrow(
+    await expect(parseXlsxInWorker(workbook)).rejects.toThrow(
       ParserUnsupportedFormatError,
     );
     expect(performance.now() - started).toBeLessThan(1_000);
@@ -520,3 +537,133 @@ describe("hybrid search ranks a Q&A answer above free text on a tie", () => {
     expect(results[1]?.denseScore).toBeGreaterThan(results[0]?.denseScore ?? 1);
   });
 });
+
+describe("XLSX parsing runs in a thread with a hard time limit", () => {
+  const runId = generateId();
+  const orgId = `org_xlsxto_${runId}`;
+  const agentId = `agt_xlsxto_${runId}`;
+
+  beforeAll(async () => {
+    await db.insert(organization).values({
+      id: orgId,
+      name: `XLSX timeout ${runId}`,
+      slug: `xlsx-to-${runId.toLowerCase()}`,
+      createdAt: new Date(),
+    });
+    createdOrgIds.push(orgId);
+    await db.insert(agent).values({
+      id: agentId,
+      workspaceId: orgId,
+      name: "xlsx",
+      slug: "xlsx",
+      status: "draft",
+    });
+  }, 30_000);
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await db
+      .delete(organization)
+      .where(inArray(organization.id, createdOrgIds));
+  });
+
+  async function queueXlsx(name: string) {
+    const sourceId = generateId();
+    await db.insert(dataSource).values({
+      id: sourceId,
+      workspaceId: orgId,
+      agentId,
+      type: "file",
+      name,
+      status: "pending",
+      storagePath: `${orgId}/knowledge/${name}`,
+      contentHash: `xlsx_${sourceId}`,
+      metadata: { contentType: KNOWLEDGE_XLSX_CONTENT_TYPE, sizeBytes: 1 },
+    });
+    const [job] = await db
+      .insert(ingestionJob)
+      .values({ workspaceId: orgId, sourceId, idempotencyKey: sourceId })
+      .returning({ id: ingestionJob.id });
+    return { sourceId, jobId: job?.id ?? "" };
+  }
+
+  it("kills a parse past its budget, fails the job with a readable reason, then serves the next job", async () => {
+    const files = new Map([
+      ["slow.xlsx", slowWorkbook()],
+      ["menu.xlsx", buildWorkbook()],
+    ]);
+    const real = createUnpdfDocumentParser({ parseTimeoutMs: 300 });
+    const deps: IndexerDependencies = {
+      parser: {
+        supportsContentType: () => true,
+        // The real parser on the real file, as the worker would fetch it.
+        parse: (input) =>
+          real.parse({
+            ...input,
+            storageUrl: undefined,
+            fileBuffer: files.get(input.filename),
+          }),
+      },
+      embedder: {
+        getDimensions: () => DIMS,
+        generateEmbeddings: ({ texts }) =>
+          Promise.resolve({
+            embeddings: texts.map((_, idx) => ({
+              embedding: unitVector(idx + 1),
+              tokenCount: 1,
+            })),
+            model: "test-embedding",
+            totalTokens: texts.length,
+          }),
+      },
+    };
+
+    const slow = await queueXlsx("slow.xlsx");
+    const terminate = vi.spyOn(Worker.prototype, "terminate");
+    const startedAt = Date.now();
+    const failed = await claimAndProcessNextJob(deps, { workspaceId: orgId });
+    expect(failed?.sourceId).toBe(slow.sourceId);
+    expect(failed?.status).toBe("failed");
+    expect(failed?.errorMessage).toBe(new ParserTimeoutError().message);
+    expect(publicFailureReason(failed?.errorMessage)).toBe(
+      "Document parsing timed out",
+    );
+    // Stopped at the budget, not after the seconds a full read takes.
+    expect(Date.now() - startedAt).toBeLessThan(1_500);
+    // The thread was killed, and it did stop.
+    expect(terminate).toHaveBeenCalledTimes(1);
+    await expect(terminate.mock.results[0]?.value).resolves.toBeTypeOf(
+      "number",
+    );
+
+    const menu = await queueXlsx("menu.xlsx");
+    const served = await claimAndProcessNextJob(deps, { workspaceId: orgId });
+    expect(served?.sourceId).toBe(menu.sourceId);
+    expect(served?.status).toBe("ready");
+    expect(served?.totalChunks).toBeGreaterThan(0);
+
+    await db
+      .update(ingestionJob)
+      .set({ status: "failed" })
+      .where(inArray(ingestionJob.id, [slow.jobId, menu.jobId]));
+  }, 30_000);
+});
+
+/** About 1M cells, under every reader limit: seconds of work, not ms. */
+function slowWorkbook(): Buffer {
+  const row = `<row>${'<c t="inlineStr"><is><t>&amp;&#x41;&lt;</t></is></c>'.repeat(500)}</row>`;
+  return buildZip([
+    {
+      name: "xl/workbook.xml",
+      text: `<workbook><sheets><sheet name="A"/></sheets></workbook>`,
+    },
+    {
+      name: "xl/worksheets/sheet1.xml",
+      text: `<worksheet>${row.repeat(1_990)}</worksheet>`,
+      deflate: true,
+    },
+  ]);
+}
