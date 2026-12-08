@@ -133,6 +133,9 @@
       "retry": "Try again"
     }
   },
+  "loadError": {
+    "fix": "Your data is safe. Check your connection, then try again."
+  },
   "analytics": {
     "heading": "Analytics",
     "description": "How customers reach your assistant and how it copes, from your workspace's real data.",

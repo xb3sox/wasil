@@ -103,6 +103,7 @@ export function AgentsView() {
         <AgentEmptyState
           icon={<Icons.TriangleAlert />}
           title={t("agents.loadError")}
+          description={t("loadError.fix")}
         >
           <Button variant="outline" onClick={() => void agentsQuery.refetch()}>
             {t("agents.retry")}

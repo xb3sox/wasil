@@ -60,6 +60,7 @@ function ContactDetails({
     return (
       <Notice
         title={t("inbox.contact.loadError")}
+        description={t("loadError.fix")}
         action={
           <Button variant="outline" onClick={() => void query.refetch()}>
             {t("inbox.retry")}

@@ -11,6 +11,7 @@ import type { ActionInvocation, AgentAction } from "../lib/actions-api";
 
 const state = vi.hoisted(() => ({
   role: "member",
+  actionsError: null as Error | null,
   secretsError: null as Error | null,
   secretsEnabled: [] as boolean[],
 }));
@@ -98,7 +99,16 @@ vi.mock("@tanstack/react-query", () => ({
     enabled?: boolean;
   }) => {
     const settled = { isPending: false, isError: false, error: null };
-    if (queryKey[0] === "agent-actions") return { ...settled, data: [ACTION] };
+    if (queryKey[0] === "agent-actions") {
+      return state.actionsError
+        ? {
+            isPending: false,
+            isError: true,
+            error: state.actionsError,
+            refetch: () => undefined,
+          }
+        : { ...settled, data: [ACTION] };
+    }
     if (queryKey[0] === "agent-action-calls") {
       return { ...settled, data: [CALL] };
     }
@@ -124,6 +134,7 @@ const render = (role: string) => {
 };
 
 beforeEach(() => {
+  state.actionsError = null;
   state.secretsError = null;
   state.secretsEnabled = [];
 });
@@ -179,5 +190,15 @@ describe("ActionsView permissions", () => {
     expect(text).toContain("error:boom");
     expect(text).not.toContain("agents.actions.secrets.empty");
     expect(text).not.toContain("agents.actions.secrets.forbidden");
+  });
+
+  it("says why the actions did not load and offers a retry (#128)", () => {
+    state.actionsError = new ApiError(500, undefined, "boom");
+    const { text, controls, host } = render(MemberRole.OWNER);
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("agents.actions.loadError");
+    expect(alert?.textContent).toContain("error:boom");
+    expect(controls).toEqual(["agents.retry"]);
+    expect(text).not.toContain("Check order");
   });
 });

@@ -238,6 +238,7 @@ function Appointments({
         <AgentEmptyState
           icon={<Icons.TriangleAlert />}
           title={t("appointments.listError")}
+          description={t("loadError.fix")}
         >
           <Button variant="outline" onClick={() => void query.refetch()}>
             {t("records.retry")}

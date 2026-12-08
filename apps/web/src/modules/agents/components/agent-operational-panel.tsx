@@ -11,6 +11,7 @@ import { Input } from "@workspace/ui-web/input";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import { toast } from "@workspace/ui-web/toast";
 
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 const analyticsResponseSchema = z.object({
@@ -80,18 +81,11 @@ export function AgentTechnicalMetrics({ agentId }: { agentId: string }) {
       {analyticsQuery.isPending ? (
         <Skeleton className="h-20 w-full" />
       ) : analyticsQuery.isError ? (
-        <div className="border-destructive/30 flex items-center justify-between gap-3 rounded-lg border p-3">
-          <p className="text-destructive text-sm">
-            {t("agents.analyticsError")}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => analyticsQuery.refetch()}
-          >
-            {t("agents.retry")}
-          </Button>
-        </div>
+        <LoadErrorRow
+          title={t("agents.analyticsError")}
+          retryLabel={t("agents.retry")}
+          onRetry={() => void analyticsQuery.refetch()}
+        />
       ) : metrics ? (
         <dl className="bg-border grid grid-cols-2 gap-px overflow-hidden rounded-lg border sm:grid-cols-4">
           <div className="bg-card p-3">
@@ -215,18 +209,11 @@ export function AgentUnansweredInquiries({ agentId }: { agentId: string }) {
       {inquiriesQuery.isPending ? (
         <Skeleton className="h-16 w-full" />
       ) : inquiriesQuery.isError ? (
-        <div className="border-destructive/30 flex items-center justify-between gap-3 rounded-lg border p-3">
-          <p className="text-destructive text-sm">
-            {t("agents.inquiriesError")}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => inquiriesQuery.refetch()}
-          >
-            {t("agents.retry")}
-          </Button>
-        </div>
+        <LoadErrorRow
+          title={t("agents.inquiriesError")}
+          retryLabel={t("agents.retry")}
+          onRetry={() => void inquiriesQuery.refetch()}
+        />
       ) : openInquiries.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           {t("agents.inquiriesEmpty")}
