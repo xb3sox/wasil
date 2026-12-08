@@ -23,9 +23,9 @@ For launch purposes this runbook supersedes the Qdrant parts of `docs/BACKUP_AND
 
 | #   | Item                                  | Owner | Pass criterion                                                                                                                                                                                                                                                         | Status             | Evidence |
 | --- | ------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | -------- |
-| G1  | Hosting, region, domain chosen        | Owner | #135 closed: host + region in `DECISIONS.md` (created by #135), DNS access, secrets in the host's secret manager                                                                                                                                                       | blocked-on-owner   |          |
+| G1  | Hosting, region, domain chosen        | Owner | #135 closed: host + region in `DECISIONS.md` (created by #135), DNS access, secrets in the host's secret manager; its Postgres offers **pgvector 0.8.0 or later** (#463)                                                                                               | blocked-on-owner   |          |
 | G2  | Staging + deploy pipeline             | Eng   | #134 closed (web Dockerfile, deploy runbook, health checks after deploy) and staging reachable over https on the host from G1                                                                                                                                          | blocked-on-owner   |          |
-| G3  | Production-config guard passes        | Eng   | Web build, web start and worker start all succeed with `NODE_ENV=production` and the real secrets (guard: `packages/api/src/production-config.ts`); log shows no `Invalid production configuration` line                                                               | blocked-on-staging |          |
+| G3  | Production-config guard passes        | Eng   | Web build, web start and worker start succeed with `NODE_ENV=production` and the real secrets (guard: `packages/api/src/production-config.ts`); no `Invalid production configuration` line; the worker start's **pgvector 0.8.0** minimum check passes (#463)          | blocked-on-staging |          |
 | G4  | Migrations applied                    | Eng   | `db:status` against the target database prints `(none)` under `Pending migrations:` ([recipe](#migrations)); the script exits 0 either way, so read the output                                                                                                         | blocked-on-staging |          |
 | G5  | Postgres backup + timed restore drill | Eng   | Backup cadence evidenced (schedule or PITR setting) meets the RPO; a timed restore into an empty pgvector database finishes inside the RTO and the [restore checks](#postgres-backup-and-restore-drill) pass                                                           | blocked-on-staging |          |
 | G6  | S3 bucket backup + restore drill      | Eng   | Bucket versioning (or a scheduled copy) is on; one deleted test object is restored byte-identical and its knowledge source opens again ([recipe](#s3-bucket-backup-and-restore))                                                                                       | blocked-on-staging |          |
@@ -62,10 +62,10 @@ On a deploy host, `DATABASE_URL` comes from the host's secret store; locally, `p
 # DATABASE_URL must point at the target database (print the host, never the password)
 pnpm --filter @workspace/db db:check
 pnpm --filter @workspace/db db:migrate
-pnpm --filter @workspace/db db:status   # under "Pending migrations:" expect "(none)"
+pnpm --filter @workspace/db db:status   # under "Pending migrations:" expect "(none)"; then "pgvector: <version> (minimum 0.8.0)"
 ```
 
-`db:status` exits 0 even when migrations are pending, so the evidence is its printed output, not its exit code.
+`db:status` exits 0 even when migrations are pending, so the evidence is its printed output, not its exit code. It exits 1 when the `vector` extension is missing or older than **pgvector 0.8.0** (`extversion` in `pg_extension`, `packages/db/src/pgvector.ts`), and the message says how to fix it: upgrade pgvector on the server, then run `ALTER EXTENSION vector UPDATE;` in the database.
 
 Migrations are forward-only (drizzle has no down migrations). Apply them **before** starting the new web and worker images. Most are additive, but not all: earlier ones dropped or renamed columns (for example `0009_natural_mastermind.sql`, `0014_wonderful_the_order.sql`). Before each release, read the new migration files and confirm the previous image still works on the new schema; if it does not, a code rollback also needs a database restore (see [Rollback plan](#rollback-plan)).
 
@@ -267,4 +267,4 @@ Blocked until the host (#135) exists. The images and deploy steps are in [`deplo
 - `docs/BACKUP_AND_RESTORE.md` and `docs/DEPLOYMENT.md` still describe Qdrant.
 - `db:status` exits 0 even with pending migrations, so it cannot gate a deploy script by itself.
 - No severity labels yet; the `security` label exists (proposal in [Security findings process](#security-findings-process)).
-- On a Postgres with pgvector older than 0.8.0 every knowledge-backed chat turn fails, and nothing checks the version at deploy or start (#463). The compose image (`pgvector/pgvector:pg18`) is recent enough; a host-installed Postgres may not be.
+- On a Postgres with pgvector older than 0.8.0 every knowledge-backed chat turn fails (#463). `db:status` and the worker start stop on it, but the web start does not check, so run `db:status` on every deploy. The compose image (`pgvector/pgvector:pg18`) is recent enough; a host-installed Postgres may not be.

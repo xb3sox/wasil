@@ -8,6 +8,7 @@
     "./server": "./src/server.ts",
     "./schema": "./src/schema/index.ts",
     "./rate-limit": "./src/rate-limit.ts",
+    "./pgvector": "./src/pgvector.ts",
     "./env": "./src/env.ts"
   },
   "scripts": {
