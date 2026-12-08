@@ -7,6 +7,10 @@ import { SELECTED_BILLING_PROVIDER } from "@workspace/billing-web/provider";
 
 import { preset as api } from "../env";
 import {
+  requiredZatcaStubs,
+  ZATCA_FLOWS,
+} from "../modules/billing/zatca/readiness";
+import {
   assertProductionConfig,
   CI_FIXTURE_SECRETS,
   formatProductionConfigError,
@@ -476,6 +480,75 @@ describe("validateProductionConfig", () => {
       expect(
         names({ ...GOOD, ...ci, ...LOCAL, ALLOW_LOCAL_PRODUCTION: "true" }),
       ).toEqual([]);
+    });
+  });
+
+  describe("live billing and ZATCA flows (#144)", () => {
+    const stubbed = ["credit_note"];
+    const stripe = {
+      STRIPE_SECRET_KEY: "sk_live_stripe_fake",
+      STRIPE_WEBHOOK_SECRET: "whsec_fake",
+    };
+
+    it("refuses a live key while a required ZATCA flow is a stub", () => {
+      expect(validateProductionConfig(GOOD, "web", "moyasar", stubbed)).toEqual(
+        [
+          {
+            name: "MOYASAR_SECRET_KEY",
+            problem: expect.stringContaining("credit_note"),
+          },
+        ],
+      );
+      for (const key of ["sk_live_stripe_fake", "rk_live_stripe_fake"]) {
+        expect(
+          validateProductionConfig(
+            { ...GOOD, ...stripe, STRIPE_SECRET_KEY: key },
+            "server",
+            "stripe",
+            stubbed,
+          ).map((i) => i.name),
+        ).toEqual(["STRIPE_SECRET_KEY"]);
+      }
+    });
+
+    it("allows test keys while a flow is a stub", () => {
+      expect(
+        validateProductionConfig(
+          withValue({ MOYASAR_SECRET_KEY: "sk_test_fake" }),
+          "web",
+          "moyasar",
+          stubbed,
+        ),
+      ).toEqual([]);
+    });
+
+    it("allows a live key once no required flow is a stub", () => {
+      expect(validateProductionConfig(GOOD, "web", "moyasar", [])).toEqual([]);
+      // The default is this build's registry.
+      expect(validateProductionConfig(GOOD, "web")).toEqual([]);
+    });
+
+    it("lists the required flows that are stubs", () => {
+      expect(
+        requiredZatcaStubs([
+          { id: "a", required: true, built: false },
+          { id: "b", required: true, built: true },
+          { id: "c", required: false, built: false },
+        ]),
+      ).toEqual(["a"]);
+      // This build: invoices and credit notes are built; phase 2 (Fatoora)
+      // is post-launch by the owner's decision, so not required.
+      expect(requiredZatcaStubs()).toEqual([]);
+      const byId = Object.fromEntries(ZATCA_FLOWS.map((f) => [f.id, f]));
+      expect(byId.simplified_invoice).toMatchObject({
+        required: true,
+        built: true,
+      });
+      expect(byId.credit_note).toMatchObject({ required: true, built: true });
+      expect(byId.fatoora_reporting).toMatchObject({
+        required: false,
+        built: false,
+      });
     });
   });
 

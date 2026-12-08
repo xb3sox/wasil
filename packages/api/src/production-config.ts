@@ -9,6 +9,7 @@ import {
   DEFAULT_CHAT_MODEL,
   parseModelPrices,
 } from "./modules/ai/pricing";
+import { requiredZatcaStubs } from "./modules/billing/zatca/readiness";
 
 import type { SelectableBillingProvider } from "@workspace/billing-web/provider";
 
@@ -106,6 +107,7 @@ export function validateProductionConfig(
   source: EnvSource,
   scope: ConfigScope = "server",
   billingProvider: SelectableBillingProvider = SELECTED_BILLING_PROVIDER,
+  zatcaStubs: readonly string[] = requiredZatcaStubs(),
 ): ProductionConfigIssue[] {
   const issues: ProductionConfigIssue[] = [];
   const add = (name: string, problem: string) => {
@@ -318,6 +320,20 @@ export function validateProductionConfig(
   } else {
     need("STRIPE_SECRET_KEY");
     need("STRIPE_WEBHOOK_SECRET");
+  }
+  // Live billing (#144): a live key takes real money, and every payment,
+  // refund and void then needs its tax document. Refused while a ZATCA flow
+  // required for launch is still a stub (`zatca/readiness.ts`).
+  const secretKey =
+    billingProvider === "moyasar" ? "MOYASAR_SECRET_KEY" : "STRIPE_SECRET_KEY";
+  if (
+    zatcaStubs.length > 0 &&
+    /^(sk|rk)_live_/.test(value(source, secretKey) ?? "")
+  ) {
+    add(
+      secretKey,
+      `live keys are refused while required ZATCA flows are stubs (${zatcaStubs.join(", ")})`,
+    );
   }
 
   // Test-only knobs that must never reach a real deployment.
