@@ -43,6 +43,7 @@ import {
   createRetryTarget,
   createWriteClock,
   isAgentAllowedInFrame,
+  isCountryBlockedError,
   sameMessageIds,
   toHostedHistory,
 } from "../lib/hosted-chat";
@@ -497,6 +498,8 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     ["assistant", "user"].includes(m.role),
   );
   const isLoading = ["submitted", "streaming"].includes(status);
+  // Refused by the agent's country rule: retrying cannot help.
+  const isCountryBlocked = isCountryBlockedError(error);
 
   const isOverLimit = input.trim().length > MAX_MESSAGE_CHARS;
 
@@ -716,10 +719,20 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           role="alert"
           className="border-destructive/50 bg-destructive/10 text-destructive flex items-center justify-between rounded-lg border px-4 py-2 text-sm"
         >
-          <span>{error.message}</span>
-          <Button variant="outline" size="sm" onClick={() => void regenerate()}>
-            {t("agents.retry")}
-          </Button>
+          <span>
+            {isCountryBlocked
+              ? t("agents.hostedCountryBlocked")
+              : error.message}
+          </span>
+          {!isCountryBlocked && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void regenerate()}
+            >
+              {t("agents.retry")}
+            </Button>
+          )}
         </div>
       )}
 

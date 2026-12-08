@@ -36,6 +36,7 @@ import {
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
+import { agentCountryAccessSchema } from "../abuse/country";
 import { extractClientIpFromContext } from "../abuse/rate-limiter";
 import {
   assertWorkspaceSpendCap,
@@ -230,6 +231,8 @@ const updateAgentSchema = z.object({
   promptVariables: promptVariablesRecordSchema.optional(),
   visionEnabled: z.boolean().optional(),
   preChatForm: agentPreChatFormSchema.optional(),
+  /** Widget access by visitor country (issue #515). */
+  countryAccess: agentCountryAccessSchema.optional(),
   /**
    * Switches the agent's language: instructions, refusal phrase and suggested
    * questions not given in the same request reset to that language's defaults.
@@ -836,6 +839,10 @@ export const agentsRouter = new Hono()
               body.preChatForm !== undefined
                 ? body.preChatForm
                 : base.preChatForm,
+            countryAccess:
+              body.countryAccess !== undefined
+                ? body.countryAccess
+                : base.countryAccess,
           })
           .where(eq(agent.id, found.id))
           .returning();

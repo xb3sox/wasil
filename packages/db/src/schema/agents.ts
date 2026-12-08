@@ -62,6 +62,21 @@ export interface AgentPreChatForm {
   fields: Record<PreChatFieldKey, { enabled: boolean; required: boolean }>;
 }
 
+/**
+ * Widget access by visitor country (issue #515): `allow` serves only the
+ * listed countries, `block` refuses them, `off` keeps the list unused. Codes
+ * are ISO 3166-1 alpha-2, upper case. Null means off.
+ */
+export const AGENT_COUNTRY_ACCESS_MODES = ["off", "allow", "block"] as const;
+
+export type AgentCountryAccessMode =
+  (typeof AGENT_COUNTRY_ACCESS_MODES)[number];
+
+export interface AgentCountryAccess {
+  mode: AgentCountryAccessMode;
+  countries: string[];
+}
+
 export const agentStatusEnum = pgEnum("agent_status", [
   "draft",
   "active",
@@ -92,6 +107,7 @@ export const agent = pgTable(
     businessHours: jsonb().$type<AgentBusinessHours>(),
     promptVariables: jsonb().$type<Record<string, string>>(),
     preChatForm: jsonb().$type<AgentPreChatForm>(),
+    countryAccess: jsonb().$type<AgentCountryAccess>(),
     visionEnabled: boolean().notNull().default(false),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
