@@ -84,4 +84,19 @@ git push -u origin chore/upstream-<version>
 
 - Conflicts: keep Wasil's version of anything rebranded or rebuilt (brand strings, i18n, marketing, auth, billing, API modules) and take upstream's fixes and dependency bumps. Do not re-add what Wasil removed (mobile app, `es` locale).
 - Some upstream fixes were ported by hand before a merge, for example `idle_timeout` in `packages/db/src/server.ts` (`DB_IDLE_TIMEOUT_S`). Keep Wasil's version when they conflict.
-- Open the PR into `main` with the `human` label. It must land as a merge commit: a squash merge drops upstream from the history, and the next update starts from the old base again. This repo only allows squash merges, so the owner enables "Allow merge commits" for this PR (or pushes the merge commit to `main`).
+- Open the PR into `main` with the `human` label, and never auto-merge it. It must land as a merge commit: a squash merge drops upstream from the history, and the next update starts from the old base again.
+
+### Landing the upstream PR
+
+`main` normally blocks merge commits: the repo allows only squash merges, and `main`'s branch protection has "Require linear history" on, applies it to admins, and requires a PR. Pushing the merge commit straight to `main` is blocked too, so the owner lands it through the PR:
+
+1. Settings → General → Pull Requests: turn on "Allow merge commits".
+2. Settings → Branches → the `main` rule (or the ruleset, if `main` moves to one): turn off "Require linear history".
+3. Merge the PR with "Create a merge commit". Not "Squash and merge".
+4. Turn "Require linear history" back on and "Allow merge commits" back off.
+5. Check that upstream is now in `main`'s history. Run it in the clone you merged from, and do not fetch `upstream` first, so `upstream/main` is still the commit you merged. If this fails, the PR was squashed: the next update starts from the old base again.
+
+```bash
+git fetch origin
+git merge-base --is-ancestor upstream/main origin/main && echo "upstream is in main"
+```
