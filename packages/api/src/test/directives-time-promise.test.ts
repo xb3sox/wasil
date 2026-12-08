@@ -285,6 +285,29 @@ describe("Issue #208: replies are checked before release", () => {
     expect(run.text).toBe("TIME-ACK");
   });
 
+  it("issue #45: steps split by tool calls stay separate paragraphs", async () => {
+    const toolStep = [
+      ...textPart("a", "Let me check that."),
+      { type: "finish-step", finishReason: "tool-calls", usage: USAGE },
+    ];
+    const reply = textPart("b", "Your order ships Monday.");
+    const expected = "Let me check that.\n\nYour order ships Monday.";
+    const streamed = await streamThrough([...toolStep, ...reply, ...end]);
+    expect(streamed.text).toBe(expected);
+    expect(streamed.stored).toBe(expected);
+    const held = await streamThrough([...toolStep, ...reply, ...end], true);
+    expect(held.text).toBe(expected);
+    // A blank first step adds no leading blank line.
+    const blank = await streamThrough([
+      ...textPart("a", " "),
+      { type: "finish-step", finishReason: "tool-calls", usage: USAGE },
+      ...reply,
+      ...end,
+    ]);
+    expect(blank.text.trim()).toBe("Your order ships Monday.");
+    expect(blank.text.startsWith("\n")).toBe(false);
+  });
+
   it("an aborted stream releases only complete, checked text", async () => {
     const run = await streamThrough([
       { type: "text-start", id: "a" },

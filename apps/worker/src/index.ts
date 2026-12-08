@@ -4,7 +4,10 @@ import { join } from "node:path";
 
 import { sweepNoticeEmails } from "@workspace/api/appointment-email-outbox";
 import { SELECTED_BILLING_PROVIDER } from "@workspace/api/billing-provider";
-import { enqueueDueSourceResyncs } from "@workspace/api/knowledge-schedule";
+import {
+  enqueueDueSourceResyncs,
+  insertActiveSourceJob,
+} from "@workspace/api/knowledge-schedule";
 import { dispatchDueWebhookEvents } from "@workspace/api/webhook-outbox";
 import {
   processNextWhatsAppSendJob,
@@ -199,22 +202,24 @@ export async function reapStaleIngestionJobs(
 export function createPostgresJobQueue(): IJobQueue {
   return {
     async enqueue(input: EnqueueIngestionJobInput): Promise<{ jobId: string }> {
-      const [row] = await db
-        .insert(ingestionJob)
-        .values({
-          workspaceId: input.workspaceId,
-          sourceId: input.sourceId,
-          idempotencyKey: input.idempotencyKey,
-          status: "queued",
-          attempts: 0,
-        })
-        .returning({ id: ingestionJob.id });
+      const row = await insertActiveSourceJob(db, input);
+      if (row) return { jobId: row.id };
 
-      if (!row) {
+      // Already queued or running: answer with that run.
+      const [active] = await db
+        .select({ id: ingestionJob.id })
+        .from(ingestionJob)
+        .where(
+          and(
+            eq(ingestionJob.sourceId, input.sourceId),
+            inArray(ingestionJob.status, ["queued", "processing"]),
+          ),
+        )
+        .limit(1);
+      if (!active) {
         throw new Error("Failed to enqueue ingestion job");
       }
-
-      return { jobId: row.id };
+      return { jobId: active.id };
     },
 
     async claimAndProcessNext(
@@ -486,13 +491,17 @@ export async function runWorker(
  * also needs the Moyasar key: the preset validates its keys on import, and a
  * development worker without keys (SKIP_ENV_VALIDATION) must not call Moyasar
  * unauthenticated. Production always has the key (the startup guard requires
- * the selected provider's keys).
+ * the selected provider's keys). The local/e2e billing sandbox
+ * (`BILLING_PROVIDER=sandbox`) needs no key and never calls Moyasar.
  */
 export function isBillingReconcileEnabled(
   provider: string = SELECTED_BILLING_PROVIDER,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): boolean {
-  return provider === "moyasar" && !!env.MOYASAR_SECRET_KEY?.trim();
+  return (
+    provider === "moyasar" &&
+    (env.BILLING_PROVIDER === "sandbox" || !!env.MOYASAR_SECRET_KEY?.trim())
+  );
 }
 
 async function loadBillingReconcile(): Promise<

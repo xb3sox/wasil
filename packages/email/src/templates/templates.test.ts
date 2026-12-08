@@ -27,6 +27,12 @@ const lifecycle = {
     amount: "SAR 99.00",
     renewsOn: "5 January 2027",
   },
+  [EmailTemplate.RENEWAL_OVERDUE]: {
+    url: URL,
+    amount: "99.00 SAR",
+    downgradesOn: "12 January 2027",
+  },
+  [EmailTemplate.PLAN_DOWNGRADED]: { url: URL },
   [EmailTemplate.EXPORT_READY]: { url: URL, expiresOn: "12 December 2026" },
   [EmailTemplate.SECURITY_ALERT]: {
     url: URL,

@@ -40,6 +40,11 @@ const serverEnv = {
   SECRETS_ENCRYPTION_KEY: "ci-e2e-only-not-a-real-secret-key-0123456789",
   AI_CHAT_PROVIDER: "offline",
   AI_EMBEDDING_PROVIDER: "offline",
+  // The in-app billing sandbox, not Moyasar: checkout runs end to end with
+  // no network call. Allowed in this production build only because it is a
+  // local run (ALLOW_LOCAL_PRODUCTION + localhost URL; billing-web
+  // `moyasar/sandbox-guard.ts`).
+  BILLING_PROVIDER: "sandbox",
   MOYASAR_SECRET_KEY: "sk_test_ci_not_a_real_key",
   MOYASAR_WEBHOOK_SECRET: "ci_only_not_a_real_moyasar_webhook_secret",
 };

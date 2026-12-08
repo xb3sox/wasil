@@ -292,6 +292,7 @@ describe("classifyApiError", () => {
     ["billing.storage_quota_exceeded", "storageQuota"],
     ["abuse.spend_cap_exceeded", "spendCap"],
     ["agent.model_not_in_plan", "modelNotInPlan"],
+    ["billing.scheduled_resync_required", "scheduleNotInPlan"],
     ["something.else", "server"],
   ])("maps %s", (code, kind) => {
     expect(

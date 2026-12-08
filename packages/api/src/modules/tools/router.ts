@@ -1081,9 +1081,12 @@ export const toolsRouter = new Hono()
   )
   .post(
     "/:toolId/invoke",
+    // Issue #45: running a tool (and so spending its secrets) needs the
+    // same `agent:tools` permission as managing it.
     (c, next) =>
-      enforceMembership({
-        organizationId: c.req.param("id") ?? "",
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
       })(c, next),
     validate("json", invokeToolSchema),
     async (c) => {

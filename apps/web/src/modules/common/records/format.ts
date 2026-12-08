@@ -90,6 +90,21 @@ export function toZonedInputValue(value: string | Date, timeZone: string) {
   return `${pad(w.year, 4)}-${pad(w.month)}-${pad(w.day)}T${pad(w.hour)}:${pad(w.minute)}`;
 }
 
+/**
+ * Splits a `YYYY-MM-DDTHH:mm` wall time into the values of a date picker
+ * (`YYYY-MM-DD`) and a time input (`HH:mm`), so no native `mm/dd/yyyy`
+ * field is needed (#287).
+ */
+export function splitInputValue(value: string): { date: string; time: string } {
+  const [date = "", time = ""] = value.split("T");
+  return { date, time };
+}
+
+/** Joins a picked date and time back into a wall time; empty until both are set. */
+export function joinInputValue(date: string, time: string): string {
+  return date && time ? `${date}T${time}` : "";
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const INPUT_VALUE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 

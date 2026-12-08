@@ -45,6 +45,8 @@ const LifecycleEmailTemplate = {
   PAYMENT_FAILED: "payment-failed",
   PAYMENT_RECEIPT: "payment-receipt",
   PRICE_CHANGE: "price-change",
+  RENEWAL_OVERDUE: "renewal-overdue",
+  PLAN_DOWNGRADED: "plan-downgraded",
   EXPORT_READY: "export-ready",
   SECURITY_ALERT: "security-alert",
 } as const;
@@ -81,6 +83,14 @@ interface LifecycleEmailVariables {
     amount: string;
     renewsOn: string;
   };
+  /** An unpaid renewal, before the workspace is downgraded (issue #378). */
+  [LifecycleEmailTemplate.RENEWAL_OVERDUE]: {
+    url: string;
+    amount: string;
+    downgradesOn: string;
+  };
+  /** The unpaid renewal's workspace was downgraded to Free (issue #378). */
+  [LifecycleEmailTemplate.PLAN_DOWNGRADED]: { url: string };
   [LifecycleEmailTemplate.EXPORT_READY]: { url: string; expiresOn: string };
   [LifecycleEmailTemplate.SECURITY_ALERT]: {
     url: string;
