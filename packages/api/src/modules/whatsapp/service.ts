@@ -38,6 +38,7 @@ import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
 } from "../tools/secrets-vault";
+import { enqueueConversationCreated } from "../webhooks/outbox";
 import { applyOptKeyword, classifyOptKeyword } from "./opt-out";
 import { applyWhatsAppStatus } from "./outbox";
 import { whatsappSecretAad } from "./provider";
@@ -509,6 +510,12 @@ async function findOrCreateConversation(
       })
       .returning({ id: conversation.id });
     if (!created) throw new Error("WhatsApp conversation could not be created");
+    await enqueueConversationCreated(tx, {
+      workspaceId: conn.workspaceId,
+      conversationId: created.id,
+      agentId: conn.agentId,
+      channel: "whatsapp",
+    });
     return created.id;
   });
 }

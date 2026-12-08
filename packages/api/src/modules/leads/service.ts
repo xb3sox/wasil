@@ -18,6 +18,8 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
+import { leadCreatedEventData } from "../webhooks/events";
+import { enqueueWebhookEvent } from "../webhooks/outbox";
 
 import type { AuditTx } from "../audit/service";
 import type { LeadDirective } from "../chat/directives";
@@ -340,7 +342,7 @@ export async function upsertConversationLead(
           ? { capturedBy: "directive", messageId: input.capture.messageId }
           : { capturedBy: input.capture.by },
     })
-    .returning({ id: lead.id });
+    .returning();
   if (!inserted) throw new Error("Lead could not be stored");
 
   await tx
@@ -377,6 +379,11 @@ export async function upsertConversationLead(
     },
     tx,
   );
+  await enqueueWebhookEvent(tx, {
+    workspaceId: input.workspaceId,
+    type: "lead.created",
+    data: { ...leadCreatedEventData(inserted) },
+  });
   return { leadId: inserted.id, created: true };
 }
 

@@ -44,6 +44,8 @@ import {
   submitMessageFeedback,
   verifyVisitorToken,
 } from "../chat/service";
+import { leadCreatedEventData } from "../webhooks/events";
+import { enqueueWebhookEvent } from "../webhooks/outbox";
 import { matchesAllowedDomain } from "./allowed-origin";
 import {
   checkPreChatSubmission,
@@ -851,6 +853,11 @@ export const widgetRouter = new Hono()
             },
             tx,
           );
+          await enqueueWebhookEvent(tx, {
+            workspaceId: found.workspaceId,
+            type: "lead.created",
+            data: { ...leadCreatedEventData(inserted) },
+          });
         }
 
         return { savedLead: inserted, isUpdate: false };

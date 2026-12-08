@@ -29,9 +29,26 @@ import type {
   SelectWebhookEndpoint,
 } from "@workspace/db/schema";
 
+/** Business events integrators (Zapier, Make, n8n) subscribe to. */
+export const SUBSCRIBABLE_WEBHOOK_EVENT_TYPES = [
+  "message.created",
+  "conversation.created",
+  "conversation.handed_off",
+  "conversation.resolved",
+  "lead.created",
+] as const;
+export type SubscribableWebhookEventType =
+  (typeof SUBSCRIBABLE_WEBHOOK_EVENT_TYPES)[number];
+
 /** Event types an endpoint can subscribe to. */
-export const WEBHOOK_EVENT_TYPES = ["message.created", "webhook.test"] as const;
+export const WEBHOOK_EVENT_TYPES = [
+  ...SUBSCRIBABLE_WEBHOOK_EVENT_TYPES,
+  "webhook.test",
+] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
+
+/** Endpoints per workspace, whether added in settings or over the API. */
+export const MAX_WEBHOOK_ENDPOINTS_PER_WORKSPACE = 10;
 
 /** After this many failed attempts an event is dead-lettered. */
 export const MAX_WEBHOOK_ATTEMPTS = 8;
@@ -235,6 +252,39 @@ export async function enqueueWebhookEvent(
     })),
   );
   return { eventId, enqueued: endpoints.length };
+}
+
+/**
+ * Channels whose new conversations are not announced: playground chats are
+ * staff tests, and API conversations come from the integrator itself (a
+ * "new conversation → send message" automation would otherwise loop).
+ */
+const SILENT_CONVERSATION_CHANNELS: ReadonlySet<string> = new Set([
+  "playground",
+  "api",
+]);
+
+/** Queues `conversation.created` in the caller's transaction. */
+export async function enqueueConversationCreated(
+  executor: Executor,
+  input: {
+    workspaceId: string;
+    conversationId: string;
+    agentId: string;
+    channel: string;
+  },
+): Promise<{ enqueued: number }> {
+  if (SILENT_CONVERSATION_CHANNELS.has(input.channel)) return { enqueued: 0 };
+  const { enqueued } = await enqueueWebhookEvent(executor, {
+    workspaceId: input.workspaceId,
+    type: "conversation.created",
+    data: {
+      conversationId: input.conversationId,
+      agentId: input.agentId,
+      channel: input.channel,
+    },
+  });
+  return { enqueued };
 }
 
 /**

@@ -29,6 +29,7 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 
 import { executeGroundedChatTurn } from "../../chat/service";
 import { recordVisitorMessage } from "../../escalation/handoff";
+import { enqueueConversationCreated } from "../../webhooks/outbox";
 import { replySubject } from "./parse";
 
 import type { InboundEmail } from "./parse";
@@ -197,21 +198,29 @@ export async function storeInboundEmail(
   const contactId = await findOrCreateContact(channel.workspaceId, email);
   let conversationId = await findThreadConversation(channel, email, contactId);
   if (!conversationId) {
-    const [created] = await db
-      .insert(conversation)
-      .values({
+    conversationId = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(conversation)
+        .values({
+          workspaceId: channel.workspaceId,
+          agentId: channel.agentId,
+          contactId,
+          visitorId: `em:${channel.id}:${contactId}`,
+          channel: "email",
+          status: "active",
+          handlingMode: "ai",
+          title: email.subject || null,
+        })
+        .returning({ id: conversation.id });
+      if (!created) throw new Error("Email conversation could not be created");
+      await enqueueConversationCreated(tx, {
         workspaceId: channel.workspaceId,
+        conversationId: created.id,
         agentId: channel.agentId,
-        contactId,
-        visitorId: `em:${channel.id}:${contactId}`,
         channel: "email",
-        status: "active",
-        handlingMode: "ai",
-        title: email.subject || null,
-      })
-      .returning({ id: conversation.id });
-    if (!created) throw new Error("Email conversation could not be created");
-    conversationId = created.id;
+      });
+      return created.id;
+    });
   }
 
   try {
