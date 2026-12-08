@@ -233,7 +233,10 @@ function AppointmentDetails({
   if (query.isError) {
     return (
       <div className="flex items-center gap-2 text-sm">
-        <span>{t("appointments.detailsError")}</span>
+        <div className="flex flex-col gap-0.5">
+          <span>{t("appointments.detailsError")}</span>
+          <span className="text-muted-foreground">{t("loadError.fix")}</span>
+        </div>
         <Button
           size="sm"
           variant="outline"

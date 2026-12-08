@@ -1018,6 +1018,7 @@ function KnowledgeSummaryStatus({
   knowledgeHref: string;
 }) {
   const { t, i18n } = useTranslation("dashboard");
+  const errorText = useApiErrorText();
   const number = new Intl.NumberFormat(i18n.language);
 
   if (sources.isPending) {
@@ -1032,6 +1033,8 @@ function KnowledgeSummaryStatus({
   if (sources.isError) {
     icon = <Icons.TriangleAlert className="text-destructive size-4" />;
     title = t("agents.create.knowledge.summary.loadError");
+    // What went wrong and what to do; the button retries.
+    body = errorText(sources.error);
     action = (
       <Button
         size="sm"

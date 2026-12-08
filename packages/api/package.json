@@ -45,7 +45,7 @@
     "@workspace/storage": "workspace:*",
     "ai": "7.0.57",
     "envin": "catalog:",
-    "hono": "4.13.7",
+    "hono": "4.13.23",
     "hono-status-monitor": "1.0.8",
     "unpdf": "2.2.1",
     "zod": "catalog:"

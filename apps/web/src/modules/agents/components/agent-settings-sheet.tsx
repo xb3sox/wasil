@@ -153,6 +153,11 @@ export function AgentSettingsSheet({
       await queryClient.invalidateQueries({
         queryKey: ["agent", orgId, agent.agent.id],
       });
+      // A language switch can reset the starter questions, and the Behaviour
+      // tab reads the instructions for their variables.
+      await queryClient.invalidateQueries({
+        queryKey: ["agent-behaviour", orgId, agent.agent.id],
+      });
       await queryClient.invalidateQueries({ queryKey: ["agents", orgId] });
       if (body.language) onLanguageSaved(nextLanguage);
       toast.add({ title: t("agents.create.settings.saved"), type: "success" });

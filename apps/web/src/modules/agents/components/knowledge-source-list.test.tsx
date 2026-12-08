@@ -40,6 +40,7 @@ const website = (
   totalTokens: 100,
   createdAt: "2026-12-01T12:00:00Z",
   updatedAt: "2026-12-01T12:00:00Z",
+  lastSyncedAt: "2026-12-01T12:00:00Z",
   metadata: { seedUrl: "https://example.com", pagesCount: 3 },
   storagePath: null,
   syncSchedule: "daily",
@@ -128,6 +129,22 @@ describe("KnowledgeSourceList schedule", () => {
     expect(host.textContent).not.toContain(
       "agents.sources.schedule.upgradeHint",
     );
+  });
+
+  it("shows a ready website's page count and last sync", async () => {
+    await render(website(), true);
+    expect(host.textContent).toContain("agents.sources.list.pages");
+    expect(host.textContent).toContain("agents.sources.list.lastSync:");
+  });
+
+  it("shows no last sync for a website never read successfully", async () => {
+    await render(website({ lastSyncedAt: null }), true);
+    expect(host.textContent).not.toContain("agents.sources.list.lastSync");
+  });
+
+  it("shows no last sync for a website still being read", async () => {
+    await render(website({ status: "indexing" }), true);
+    expect(host.textContent).not.toContain("agents.sources.list.lastSync");
   });
 
   it("offers no schedule for sources that are never read again", async () => {
