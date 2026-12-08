@@ -21,6 +21,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",
+    "embeddings:dimension": "tsx src/modules/knowledge/dimension-migration-cli.ts",
     "eval:ar": "tsx src/modules/evaluations/run-arabic-eval-cli.ts",
     "eval:ragas": "tsx src/modules/evaluations/run-benchmark-cli.ts",
     "test": "vitest run",
