@@ -4,9 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 
 import { useTranslation } from "@workspace/i18n";
 import { DEFAULT_TIME_ZONE } from "@workspace/shared/constants";
-import { Button } from "@workspace/ui-web/button";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 import { usePermission } from "~/modules/organization/hooks/use-permission";
 import { organization } from "~/modules/organization/lib/api";
@@ -35,18 +35,11 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
 
   if (query.isError) {
     return (
-      <div className="border-destructive/30 flex items-center justify-between gap-3 rounded-lg border p-3">
-        <p className="text-destructive text-sm">
-          {t("agents.behaviour.loadError")}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void query.refetch()}
-        >
-          {t("agents.retry")}
-        </Button>
-      </div>
+      <LoadErrorRow
+        title={t("agents.behaviour.loadError")}
+        retryLabel={t("agents.retry")}
+        onRetry={() => void query.refetch()}
+      />
     );
   }
   // Wait for the role too, so editors never flash the read-only note.

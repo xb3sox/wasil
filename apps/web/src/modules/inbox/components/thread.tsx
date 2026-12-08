@@ -200,7 +200,9 @@ export function Thread({
             notFound ? t("inbox.thread.notFoundTitle") : t("inbox.thread.error")
           }
           description={
-            notFound ? t("inbox.thread.notFoundDescription") : undefined
+            notFound
+              ? t("inbox.thread.notFoundDescription")
+              : t("loadError.fix")
           }
           action={
             notFound ? (
@@ -277,6 +279,7 @@ export function Thread({
         {messagesQuery.isError ? (
           <Notice
             title={t("inbox.thread.error")}
+            description={t("loadError.fix")}
             action={
               <Button
                 variant="outline"

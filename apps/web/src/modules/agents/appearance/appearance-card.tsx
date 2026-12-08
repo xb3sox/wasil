@@ -22,6 +22,8 @@ import { Spinner } from "@workspace/ui-web/spinner";
 import { Switch } from "@workspace/ui-web/switch";
 import { toast } from "@workspace/ui-web/toast";
 
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
+
 import { textOn } from "../../../../widget/src/color";
 import {
   badgeEntitlementSchema,
@@ -85,18 +87,11 @@ export function AppearanceCard({
   if (query.isPending) return <Skeleton className="h-64 w-full" />;
   if (query.isError) {
     return (
-      <div className="border-destructive/30 flex items-center justify-between gap-3 rounded-lg border p-3">
-        <p className="text-destructive text-sm">
-          {t("agents.appearance.loadError")}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void query.refetch()}
-        >
-          {t("agents.retry")}
-        </Button>
-      </div>
+      <LoadErrorRow
+        title={t("agents.appearance.loadError")}
+        retryLabel={t("agents.retry")}
+        onRetry={() => void query.refetch()}
+      />
     );
   }
   return (

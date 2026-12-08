@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
-import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Badge } from "@workspace/ui-web/badge";
 import { Button } from "@workspace/ui-web/button";
 import {
@@ -21,6 +20,7 @@ import { Spinner } from "@workspace/ui-web/spinner";
 import { Switch } from "@workspace/ui-web/switch";
 import { toast } from "@workspace/ui-web/toast";
 
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 import { usePermission } from "~/modules/organization/hooks/use-permission";
 
@@ -113,11 +113,12 @@ export function ActionsView({ agentId }: { agentId: string }) {
 
   if (actionsQuery.isError) {
     return (
-      <Alert variant="destructive">
-        <Icons.TriangleAlert />
-        <AlertTitle>{t("agents.actions.loadError")}</AlertTitle>
-        <AlertDescription>{errorText(actionsQuery.error)}</AlertDescription>
-      </Alert>
+      <LoadErrorRow
+        title={t("agents.actions.loadError")}
+        fix={errorText(actionsQuery.error)}
+        retryLabel={t("agents.retry")}
+        onRetry={() => void actionsQuery.refetch()}
+      />
     );
   }
 
@@ -243,6 +244,7 @@ export function ActionsView({ agentId }: { agentId: string }) {
         }
         isForbidden={isSecretsForbidden}
         loadError={isSecretsForbidden ? null : secretsQuery.error}
+        onRetry={() => void secretsQuery.refetch()}
       />
 
       <ActionCalls
