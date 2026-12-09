@@ -286,6 +286,8 @@ const updateAgentSchema = z.object({
   visionEnabled: z.boolean().optional(),
   /** Suggested follow-up replies after each AI answer (issue #101). */
   followUpSuggestions: z.boolean().optional(),
+  /** One clarifying question for an unclear message (issue #622). */
+  clarifyingQuestions: z.boolean().optional(),
   preChatForm: agentPreChatFormSchema.optional(),
   /** Widget access by visitor country (issue #515). */
   countryAccess: agentCountryAccessSchema.optional(),
@@ -971,6 +973,10 @@ export const agentsRouter = new Hono()
               body.followUpSuggestions !== undefined
                 ? body.followUpSuggestions
                 : base.followUpSuggestions,
+            clarifyingQuestions:
+              body.clarifyingQuestions !== undefined
+                ? body.clarifyingQuestions
+                : base.clarifyingQuestions,
             preChatForm:
               body.preChatForm !== undefined
                 ? body.preChatForm
