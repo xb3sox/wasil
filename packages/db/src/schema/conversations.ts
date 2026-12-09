@@ -251,6 +251,14 @@ export const message = pgTable(
   },
   (t) => [
     index("message_conversation_idx").on(t.conversationId),
+    // Conversation reads (issue #44): `conversation_id = ? ORDER BY
+    // created_at, id` with a `(created_at, id)` cursor and LIMIT walk this
+    // index in order instead of sorting the whole conversation.
+    index("message_conversation_created_id_idx").on(
+      t.conversationId,
+      t.createdAt,
+      t.id,
+    ),
     index("message_created_at_idx").on(t.createdAt),
     uniqueIndex("message_provider_message_id_idx").on(t.providerMessageId),
     // Outbox sweeper: finds undelivered messages without scanning history.

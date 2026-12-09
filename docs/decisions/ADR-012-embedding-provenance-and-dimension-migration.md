@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-05). Step 1 shipped in #340; steps 2 and 3 are built in the PR for #199 (migration `0058_embedding_origin`, owner review). Operator steps: [`docs/runbooks/embedding-dimension-migration.md`](../runbooks/embedding-dimension-migration.md).
+Proposed (2026-12-05). Step 1 shipped in #340; steps 2 and 3 are built in the PR for #199 (migration `0060_embedding_origin`, owner review). Operator steps: [`docs/runbooks/embedding-dimension-migration.md`](../runbooks/embedding-dimension-migration.md).
 
 ## Context
 

@@ -133,6 +133,9 @@
       "retry": "Try again"
     }
   },
+  "loadError": {
+    "fix": "Your data is safe. Check your connection, then try again."
+  },
   "analytics": {
     "heading": "Analytics",
     "description": "How customers reach your assistant and how it copes, from your workspace's real data.",
@@ -187,6 +190,7 @@
     "hostedChatChannel": "Hosted chat",
     "noChannelData": "No channel data yet",
     "activityUnavailable": "Activity unavailable",
+    "statsError": "Failed to load agent activity",
     "knowledgeReadiness": "Knowledge sources ready",
     "overviewKnowledgePending": "No sources are ready yet.",
     "overview": "Overview",
@@ -454,6 +458,7 @@
       "domainRemoved": "Domain removed",
       "domainInvalid": "Enter a valid domain, such as www.example.com or *.example.com.",
       "domainExists": "This domain is already in the list.",
+      "domainLimit": "This agent has reached its domain limit. Remove a domain to add another.",
       "domainForbidden": "You do not have permission to change allowed domains.",
       "domainError": "Unable to update the domain list. Please try again.",
       "domainsReadOnly": "Only members who can edit agents can change this list.",
@@ -1000,6 +1005,7 @@
         "title": "API keys",
         "description": "Encrypted in the workspace vault and shared by every agent's actions. Values are never shown again.",
         "empty": "No API keys yet.",
+        "loadError": "Failed to load API keys",
         "forbidden": "You don't have permission to view API keys. Ask a workspace owner.",
         "nameLabel": "Key name",
         "nameError": "Use UPPER_SNAKE_CASE, 2-64 characters (e.g. CRM_API_KEY).",
@@ -1711,15 +1717,18 @@
       },
       "create": "Create inbox",
       "created": "Email inbox created",
-      "doneTitle": "Forward inbound email to this URL",
-      "doneBody": "Point your email provider's inbound parse webhook (for example SendGrid Inbound Parse) at this URL. Emails it receives appear in the inbox.",
+      "doneTitle": "Connect this inbox to inbound email",
+      "doneBody": "Send this URL to the team that runs your Wasil service. They route email for your support address to it through Wasil's inbound email provider. Deliveries from anywhere else, including your own email provider account, are refused.",
       "inboundUrl": "Inbound webhook URL",
       "copyInboundUrl": "Copy inbound webhook URL",
       "onceTitle": "Shown only once",
       "onceBody": "The URL contains a secret token. Copy it now: it cannot be shown again. To get a new one, create the inbox again.",
       "finish": "Done",
       "modeFor": "AI replies for {{address}}",
-      "modeSaved": "Reply mode updated"
+      "modeSaved": "Reply mode updated",
+      "unconfiguredTitle": "Inbound email is not set up yet",
+      "unconfiguredBody": "This Wasil service cannot receive email yet, so emails sent to your inboxes are refused and not saved. Ask the team that runs your Wasil service to set up inbound email.",
+      "routingHint": "Email reaches these inboxes only when Wasil's inbound email provider routes it here. A webhook from your own email provider account is refused."
     },
     "fields": {
       "agent": "Agent that answers",

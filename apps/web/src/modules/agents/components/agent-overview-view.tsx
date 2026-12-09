@@ -15,6 +15,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { isolate } from "~/modules/common/records/format";
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
@@ -54,6 +55,7 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
       <AgentEmptyState
         icon={<Icons.TriangleAlert />}
         title={t("agents.loadError")}
+        description={t("loadError.fix")}
       >
         <Button variant="outline" onClick={() => void query.refetch()}>
           {t("agents.retry")}
@@ -249,6 +251,16 @@ function AgentHealth({
           )}
         </HealthItem>
       </dl>
+      {analyticsQuery.isError || sourcesQuery.isError ? (
+        <LoadErrorRow
+          title={t("agents.health.error")}
+          retryLabel={t("agents.retry")}
+          onRetry={() => {
+            if (analyticsQuery.isError) void analyticsQuery.refetch();
+            if (sourcesQuery.isError) void sourcesQuery.refetch();
+          }}
+        />
+      ) : null}
     </section>
   );
 }

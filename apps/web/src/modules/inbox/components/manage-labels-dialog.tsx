@@ -18,6 +18,8 @@ import { Input } from "@workspace/ui-web/input";
 import { Label } from "@workspace/ui-web/label";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
+
 import { inbox } from "../lib/api";
 import { LABEL_COLORS, labelDotClass } from "../lib/labels";
 import { useErrorMessage, useInboxMutations } from "../lib/use-inbox-mutations";
@@ -74,9 +76,11 @@ export function ManageLabelsDialog({
         {query.isPending ? (
           <Skeleton className="h-9 w-full" />
         ) : query.isError ? (
-          <p role="alert" className="text-destructive text-sm">
-            {t("inbox.labels.loadError")}
-          </p>
+          <LoadErrorRow
+            title={t("inbox.labels.loadError")}
+            retryLabel={t("inbox.retry")}
+            onRetry={() => void query.refetch()}
+          />
         ) : (
           <ul className="flex flex-col divide-y">
             {labels.map((label) => (
