@@ -55,6 +55,8 @@ export function ResolutionSection({
 }) {
   const { totals } = report;
   const channel = report.filter.channel;
+  // Finished and past the return window: what the rate is over.
+  const settled = totals.finished - totals.pending;
   const excludedTotal = EXCLUSIONS.reduce(
     (sum, key) => sum + totals.excluded[key],
     0,
@@ -104,15 +106,25 @@ export function ResolutionSection({
                 className="font-heading text-3xl font-semibold tabular-nums"
                 data-testid="analytics-resolution-rate"
               >
-                {formatShare(totals.aiResolved, totals.finished, locale) ??
+                {formatShare(totals.aiResolved, settled, locale) ??
                   t("home.metrics.noData")}
               </p>
               <p className="text-muted-foreground text-sm">
                 {t("analytics.resolution.rateNote", {
                   resolved: formatCount(totals.aiResolved, locale),
-                  finished: formatCount(totals.finished, locale),
+                  settled: formatCount(settled, locale),
                 })}
               </p>
+              {totals.pending > 0 && (
+                <p
+                  className="text-muted-foreground text-sm"
+                  data-testid="analytics-resolution-pending"
+                >
+                  {t("analytics.resolution.pending", {
+                    n: formatCount(totals.pending, locale),
+                  })}
+                </p>
+              )}
               <h4 className="mt-2 text-sm font-medium">
                 {t("analytics.resolution.excluded.title")}
               </h4>
@@ -198,7 +210,13 @@ function RateTable({
   t: T;
   locale: string;
   caption: string;
-  rows: { key: string; label: string; finished: number; aiResolved: number }[];
+  rows: {
+    key: string;
+    label: string;
+    finished: number;
+    pending: number;
+    aiResolved: number;
+  }[];
 }) {
   return (
     <Table>
@@ -226,7 +244,11 @@ function RateTable({
               {formatCount(row.finished, locale)}
             </TableCell>
             <TableCell className="text-end tabular-nums">
-              {formatShare(row.aiResolved, row.finished, locale) ?? "–"}
+              {formatShare(
+                row.aiResolved,
+                row.finished - row.pending,
+                locale,
+              ) ?? "–"}
             </TableCell>
           </TableRow>
         ))}

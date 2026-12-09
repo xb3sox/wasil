@@ -254,7 +254,8 @@
       "description": "Conversations your assistant resolved on its own: no teammate took part, the customer was not unhappy and did not come back about the same issue within 7 days.",
       "empty": "No analysed conversation has finished in this period yet. Each conversation is analysed about a minute after it goes quiet.",
       "rate": "Resolved by AI",
-      "rateNote": "{{resolved}} of {{finished}} finished conversations. Conversations still going on are not counted.",
+      "rateNote": "{{resolved}} of {{settled}} finished conversations whose 7-day return window is over. Conversations still going on are not counted.",
+      "pending": "{{n}} more finished in the last 7 days: pending until 7 days pass without the customer coming back with the same issue.",
       "channel": "Channel",
       "allChannels": "All channels",
       "outcomes": {

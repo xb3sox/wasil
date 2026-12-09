@@ -98,7 +98,9 @@ export function buildAnalysisOutputSchema(fields: AgentAnalysisField[]) {
     intent: z.string(),
     topic: z.string(),
     needsFollowUp: z.boolean(),
-    outcome: z.enum(CONVERSATION_OUTCOMES),
+    // A missing or unknown outcome must not lose the rest of the analysis:
+    // `ongoing` (claims nothing), which `deriveConversationOutcome` settles.
+    outcome: z.enum(CONVERSATION_OUTCOMES).catch("ongoing"),
   };
   if (fields.length === 0) return z.object(base);
   return z.object({

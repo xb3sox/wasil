@@ -1,5 +1,5 @@
 {
-  "id": "e20a2725-4655-4619-85e0-04c429bfb99a",
+  "id": "595f71e7-fa92-4d3a-8129-4f5caff1c8c2",
   "prevId": "ceb47ada-a212-4fa2-bcd8-afdb4e59cd24",
   "version": "7",
   "dialect": "postgresql",
@@ -7496,6 +7496,27 @@
           "method": "btree",
           "with": {}
         },
+        "conversation_workspace_created_idx": {
+          "name": "conversation_workspace_created_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "conversation_workspace_last_msg_idx": {
           "name": "conversation_workspace_last_msg_idx",
           "columns": [
@@ -8837,6 +8858,21 @@
             },
             {
               "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "message_feedback_conversation_idx": {
+          "name": "message_feedback_conversation_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

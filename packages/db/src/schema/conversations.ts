@@ -377,6 +377,8 @@ export const conversation = pgTable(
       t.teamId,
       t.lastMessageAt,
     ),
+    // Issue #607: the conversations that started in an Analytics period.
+    index("conversation_workspace_created_idx").on(t.workspaceId, t.createdAt),
     // Retention sweep (issue #76): a workspace's oldest threads first.
     index("conversation_workspace_last_msg_idx").on(
       t.workspaceId,
@@ -656,6 +658,8 @@ export const messageFeedback = pgTable(
   (t) => [
     uniqueIndex("message_feedback_message_idx").on(t.messageId),
     index("message_feedback_workspace_agent_idx").on(t.workspaceId, t.agentId),
+    // Issue #607: a conversation's thumbs-down replies (resolution rate).
+    index("message_feedback_conversation_idx").on(t.conversationId),
   ],
 );
 

@@ -9,16 +9,19 @@
  *   unresolved or still going on);
  * - no person took part: no handoff and no staff reply, even one after the
  *   analysis ran;
- * - the customer was not unhappy: the analysed sentiment is not negative
- *   and the conversation was not rated thumbs down;
+ * - the customer was not unhappy: the analysed sentiment is not negative,
+ *   the conversation was not rated thumbs down and no reply in it was;
  * - the customer did not come back with the same issue: no later
  *   conversation of the same contact (else the same visitor) within
  *   `CAME_BACK_DAYS` of this one's last message has the same analysed topic
  *   or intent.
  *
- * The rate is over the analysed conversations that finished (every outcome
- * but `ongoing`). Playground conversations never count; every query is
- * scoped by the workspace id from the route.
+ * That last check is only complete once the window is over, so a finished
+ * conversation quiet for less than `CAME_BACK_DAYS` is `pending`: counted
+ * neither as resolved nor against the rate. The rate is AI resolutions over
+ * the settled finished conversations (every outcome but `ongoing`).
+ * Playground conversations never count; every query is scoped by the
+ * workspace id from the route.
  */
 import { and, eq, gte, isNotNull, lt, ne, sql } from "@workspace/db";
 import {
@@ -26,6 +29,7 @@ import {
   conversation,
   conversationAnalysis,
   conversationChannelEnum,
+  messageFeedback,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
@@ -51,8 +55,12 @@ type Channel = (typeof conversationChannelEnum.enumValues)[number];
 interface Counts {
   analyzed: number;
   finished: number;
+  /** Finished, but still in the return window. */
+  pending: number;
   aiResolved: number;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A later conversation of the same customer about the same issue. */
 function cameBackSql() {
@@ -77,9 +85,15 @@ function cameBackSql() {
 
 /** Adds a row's counts to its group's. */
 function addCounts<K>(map: Map<K, Counts>, key: K, counts: Counts) {
-  const current = map.get(key) ?? { analyzed: 0, finished: 0, aiResolved: 0 };
+  const current = map.get(key) ?? {
+    analyzed: 0,
+    finished: 0,
+    pending: 0,
+    aiResolved: 0,
+  };
   current.analyzed += counts.analyzed;
   current.finished += counts.finished;
+  current.pending += counts.pending;
   current.aiResolved += counts.aiResolved;
   map.set(key, current);
 }
@@ -87,8 +101,11 @@ function addCounts<K>(map: Map<K, Counts>, key: K, counts: Counts) {
 const countWhere = (condition: SQL) =>
   sql<number>`(count(*) filter (where ${condition}))::int`;
 
-const rate = (counts: Counts) =>
-  counts.finished > 0 ? counts.aiResolved / counts.finished : null;
+/** Over the settled finished conversations; null while there are none. */
+const rate = (counts: Counts) => {
+  const settled = counts.finished - counts.pending;
+  return settled > 0 ? counts.aiResolved / settled : null;
+};
 
 export async function getResolutionReport(
   workspaceId: string,
@@ -97,29 +114,39 @@ export async function getResolutionReport(
   now: Date = new Date(),
 ) {
   const { from, until } = periodWindow(days, now);
-  const isResolved = sql`${conversationAnalysis.outcome} = 'resolved'`;
-  const humanTookPart = humanTookPartSql(conversation.id);
+  // Quiet since before this: the return window is over.
+  const settledBefore = new Date(now.getTime() - CAME_BACK_DAYS * DAY_MS);
+  // Stored times are UTC wall times (`timestamp`).
+  const settled = sql`${conversation.lastMessageAt}
+    < (${settledBefore.toISOString()}::timestamptz at time zone 'UTC')`;
+  // The checks a resolution needs: settled and resolved.
+  const checked = sql`${conversationAnalysis.outcome} = 'resolved' and ${settled}`;
   // `is true`: an unrated conversation (null) is not unhappy.
   const unhappy = sql`(${conversationAnalysis.sentiment} = 'negative'
-    or ${conversation.csatRating} = 'down') is true`;
-  const cameBack = cameBackSql();
+    or ${conversation.csatRating} = 'down'
+    or exists (select 1 from ${messageFeedback}
+      where ${messageFeedback.conversationId} = ${conversation.id}
+        and ${messageFeedback.workspaceId} = ${conversation.workspaceId}
+        and ${messageFeedback.rating} = 'down')) is true`;
 
-  const [rows, agents] = await Promise.all([
+  // Each conversation's checks, computed once; only a settled resolved
+  // conversation needs them.
+  const scored = db.$with("scored").as(
     db
       .select({
         agentId: conversation.agentId,
         channel: conversation.channel,
         outcome: conversationAnalysis.outcome,
-        conversations: sql<number>`count(*)::int`,
-        // Resolved, but not by the AI alone, each counted under its first
-        // reason in this order.
-        humanTookPart: countWhere(sql`${isResolved} and ${humanTookPart}`),
-        unhappy: countWhere(
-          sql`${isResolved} and not ${humanTookPart} and ${unhappy}`,
+        settled: sql<boolean>`${settled}`.as("settled"),
+        checked: sql<boolean>`${checked}`.as("checked"),
+        humanTookPart: sql<boolean>`case when ${checked}
+          then ${humanTookPartSql(conversation.id)} else false end`.as(
+          "human_took_part",
         ),
-        cameBack: countWhere(
-          sql`${isResolved} and not ${humanTookPart} and not ${unhappy} and ${cameBack}`,
-        ),
+        unhappy: sql<boolean>`case when ${checked}
+          then ${unhappy} else false end`.as("unhappy"),
+        cameBack: sql<boolean>`case when ${checked}
+          then ${cameBackSql()} else false end`.as("came_back"),
       })
       .from(conversationAnalysis)
       .innerJoin(
@@ -140,12 +167,33 @@ export async function getResolutionReport(
           lt(conversation.createdAt, until),
           isNotNull(conversationAnalysis.outcome),
         ),
-      )
-      .groupBy(
-        conversation.agentId,
-        conversation.channel,
-        conversationAnalysis.outcome,
       ),
+  );
+  const notByPerson = sql`not ${scored.humanTookPart}`;
+  const content = sql`${notByPerson} and not ${scored.unhappy}`;
+
+  const [rows, agents] = await Promise.all([
+    db
+      .with(scored)
+      .select({
+        agentId: scored.agentId,
+        channel: scored.channel,
+        outcome: scored.outcome,
+        conversations: sql<number>`count(*)::int`,
+        pending: countWhere(
+          sql`${scored.outcome} <> 'ongoing' and not ${scored.settled}`,
+        ),
+        // Resolved, but not by the AI alone, each counted under its first
+        // reason in this order.
+        humanTookPart: countWhere(sql`${scored.humanTookPart}`),
+        unhappy: countWhere(sql`${notByPerson} and ${scored.unhappy}`),
+        cameBack: countWhere(sql`${content} and ${scored.cameBack}`),
+        aiResolved: countWhere(
+          sql`${scored.checked} and ${content} and not ${scored.cameBack}`,
+        ),
+      })
+      .from(scored)
+      .groupBy(scored.agentId, scored.channel, scored.outcome),
     listWorkspaceAgents(workspaceId),
   ]);
 
@@ -153,16 +201,21 @@ export async function getResolutionReport(
     CONVERSATION_OUTCOMES.map((outcome) => [outcome, 0]),
   ) as Record<ConversationOutcome, number>;
   const excluded = { humanTookPart: 0, unhappy: 0, cameBack: 0 };
-  const totals: Counts = { analyzed: 0, finished: 0, aiResolved: 0 };
+  const totals: Counts = {
+    analyzed: 0,
+    finished: 0,
+    pending: 0,
+    aiResolved: 0,
+  };
   const byChannel = new Map<Channel, Counts>();
   const byAgent = new Map<string, Counts>();
   for (const row of rows) {
     if (!row.outcome) continue;
-    const notByAi = row.humanTookPart + row.unhappy + row.cameBack;
     const counts: Counts = {
       analyzed: row.conversations,
       finished: row.outcome === "ongoing" ? 0 : row.conversations,
-      aiResolved: row.outcome === "resolved" ? row.conversations - notByAi : 0,
+      pending: row.pending,
+      aiResolved: row.aiResolved,
     };
     outcomes[row.outcome] += row.conversations;
     excluded.humanTookPart += row.humanTookPart;
@@ -172,6 +225,7 @@ export async function getResolutionReport(
     addCounts(byAgent, row.agentId, counts);
     totals.analyzed += counts.analyzed;
     totals.finished += counts.finished;
+    totals.pending += counts.pending;
     totals.aiResolved += counts.aiResolved;
   }
 

@@ -6,8 +6,13 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { fakeAnalysisModel } from "../../test/fake-analysis-model";
 import { fakeOutcomeModel } from "../../test/fake-outcome-model";
-import { buildAnalysisOutputSchema, buildAnalysisPrompt } from "./extract";
+import {
+  buildAnalysisOutputSchema,
+  buildAnalysisPrompt,
+  extractConversationAnalysis,
+} from "./extract";
 import { deriveConversationOutcome } from "./outcome";
 import {
   caseSignals,
@@ -126,9 +131,7 @@ describe("outcome extraction (issue #607)", () => {
       topic: "y",
       needsFollowUp: false,
     };
-    expect(schema.safeParse({ ...base, outcome: "booked" }).success).toBe(true);
-    expect(schema.safeParse({ ...base, outcome: "happy" }).success).toBe(false);
-    expect(schema.safeParse(base).success).toBe(false);
+    expect(schema.parse({ ...base, outcome: "booked" }).outcome).toBe("booked");
     const { system } = buildAnalysisPrompt({
       language: "ar",
       fields: [],
@@ -143,6 +146,37 @@ describe("outcome extraction (issue #607)", () => {
       "ongoing",
     ]) {
       expect(system).toContain(`${outcome} (`);
+    }
+  });
+
+  it("a missing or garbled outcome falls back to ongoing, not a failed extraction", async () => {
+    const base = {
+      sentiment: "neutral",
+      intent: "opening hours",
+      topic: "hours",
+      needsFollowUp: false,
+    };
+    for (const answer of [base, { ...base, outcome: "happy" }]) {
+      const result = await extractConversationAnalysis({
+        model: fakeAnalysisModel(answer),
+        language: "en",
+        fields: [],
+        transcript: [
+          { role: "visitor", content: "When do you open?" },
+          { role: "agent", content: "I don't know.", refused: true },
+        ],
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      expect(result.analysis.outcome).toBe("ongoing");
+      // The rules still settle it: the last reply was a refusal.
+      expect(
+        deriveConversationOutcome({
+          model: result.analysis.outcome,
+          needsFollowUp: false,
+          signals: { ...NONE, lastReplyRefused: true },
+        }),
+      ).toBe("unresolved");
     }
   });
 

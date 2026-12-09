@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { auth } from "@workspace/auth/server";
-import { eq, inArray } from "@workspace/db";
+import { desc, eq, inArray } from "@workspace/db";
 import {
   agent,
   appointmentRequest,
@@ -16,6 +16,7 @@ import {
   conversationAnalysis,
   lead,
   message,
+  messageFeedback,
   organization,
   user,
 } from "@workspace/db/schema";
@@ -173,6 +174,7 @@ async function analysed(
     outcome: input.outcome,
     analyzedAt: new Date(),
   });
+  return id;
 }
 
 const outcomeOf = async (key: string) =>
@@ -290,17 +292,49 @@ describe("Issue #607: conversation outcome and strict AI resolution rate", () =>
     expect(await outcomeOf("arabic")).toBe("resolved");
   });
 
-  it("counts only resolutions without a person, an unhappy customer or a return", async () => {
+  it("counts only settled resolutions without a person, an unhappy customer or a return", async () => {
     const agentId = englishAgentId;
+    // Quiet for longer than the return window: settled.
+    const settled = (days: number) => new Date(Date.now() - days * DAY_MS);
+    await analysed("settledResolved", {
+      agentId,
+      outcome: "resolved",
+      createdAt: settled(10),
+    });
     await analysed("unhappy", {
       agentId,
       outcome: "resolved",
       sentiment: "negative",
+      createdAt: settled(10),
     });
     await analysed("csatDown", {
       agentId,
       outcome: "resolved",
       csatRating: "down",
+      createdAt: settled(10),
+    });
+    // A thumbs-down on one AI reply (not the conversation rating).
+    const replyDown = await analysed("replyDown", {
+      agentId,
+      outcome: "resolved",
+      createdAt: settled(10),
+      lines: [
+        { senderType: "visitor", content: "Hours?" },
+        { senderType: "agent", content: "9 to 5." },
+      ],
+    });
+    const [reply] = await db
+      .select({ id: message.id })
+      .from(message)
+      .where(eq(message.conversationId, replyDown))
+      .orderBy(desc(message.createdAt))
+      .limit(1);
+    await db.insert(messageFeedback).values({
+      workspaceId: orgA,
+      agentId,
+      conversationId: replyDown,
+      messageId: reply!.id,
+      rating: "down",
     });
     // The same visitor came back the next day about the same topic.
     await analysed("cameBackFirst", {
@@ -308,19 +342,20 @@ describe("Issue #607: conversation outcome and strict AI resolution rate", () =>
       outcome: "resolved",
       topic: "refund",
       visitorId: `v-repeat-${RUN_ID}`,
-      createdAt: new Date(Date.now() - 2 * DAY_MS),
+      createdAt: settled(12),
     });
     await analysed("cameBackLater", {
       agentId,
       outcome: "unresolved",
       topic: "refund",
       visitorId: `v-repeat-${RUN_ID}`,
-      createdAt: new Date(Date.now() - DAY_MS),
+      createdAt: settled(11),
     });
     // A teammate replied after the analysis said resolved.
     await analysed("lateStaff", {
       agentId,
       outcome: "resolved",
+      createdAt: settled(10),
       lines: [{ senderType: "human", content: "Hi!", senderRef: owner.id }],
     });
     // Never counted: the playground, and another workspace.
@@ -328,53 +363,71 @@ describe("Issue #607: conversation outcome and strict AI resolution rate", () =>
       agentId,
       outcome: "resolved",
       channel: "playground",
+      createdAt: settled(10),
     });
     await analysed("foreign", {
       workspaceId: orgB,
       agentId: foreignAgentId,
       outcome: "resolved",
+      createdAt: settled(10),
     });
 
-    const report = await getResolutionReport(orgA, 7);
+    // The first test's 7 finished conversations are recent: their return
+    // window is still open, so they are pending, not resolved yet.
+    const report = await getResolutionReport(orgA, 30);
     expect(report.totals).toMatchObject({
-      analyzed: 13,
-      finished: 12,
-      aiResolved: 2,
+      analyzed: 15,
+      finished: 14,
+      pending: 7,
+      aiResolved: 1,
       outcomes: {
-        resolved: 6,
+        resolved: 8,
         lead: 1,
         booked: 1,
         escalated: 1,
         unresolved: 3,
         ongoing: 1,
       },
-      excluded: { humanTookPart: 1, unhappy: 2, cameBack: 1 },
+      excluded: { humanTookPart: 1, unhappy: 3, cameBack: 1 },
     });
-    expect(report.totals.rate).toBeCloseTo(2 / 12);
+    expect(report.totals.rate).toBeCloseTo(1 / 7);
     expect(report.byChannel).toEqual([
       {
         channel: "widget",
-        analyzed: 12,
-        finished: 11,
+        analyzed: 14,
+        finished: 13,
+        pending: 6,
         aiResolved: 1,
-        rate: 1 / 11,
+        rate: 1 / 7,
       },
-      { channel: "whatsapp", analyzed: 1, finished: 1, aiResolved: 1, rate: 1 },
+      {
+        channel: "whatsapp",
+        analyzed: 1,
+        finished: 1,
+        pending: 1,
+        aiResolved: 0,
+        rate: null,
+      },
     ]);
     expect(
-      report.byAgent.map((row) => [row.name, row.aiResolved, row.finished]),
+      report.byAgent.map((row) => [row.name, row.aiResolved, row.pending]),
     ).toEqual([
-      ["Store", 1, 11],
-      ["متجر", 1, 1],
+      ["Store", 1, 6],
+      ["متجر", 0, 1],
     ]);
 
-    const other = await getResolutionReport(orgB, 7);
+    // The 7-day view: everything in it is still in its return window.
+    const week = await getResolutionReport(orgA, 7);
+    expect(week.totals).toMatchObject({ aiResolved: 0, rate: null });
+    expect(week.totals.pending).toBe(week.totals.finished);
+
+    const other = await getResolutionReport(orgB, 30);
     expect(other.totals).toMatchObject({ analyzed: 1, aiResolved: 1 });
   });
 
   it("filters by agent and channel over the API, members only", async () => {
     const base = `/api/organizations/${orgA}/overview/resolution`;
-    const byChannel = await get(owner, `${base}?days=7&channel=whatsapp`);
+    const byChannel = await get(owner, `${base}?days=30&channel=whatsapp`);
     expect(byChannel.status).toBe(200);
     const channelReport = (await byChannel.json()) as Awaited<
       ReturnType<typeof getResolutionReport>
@@ -385,18 +438,19 @@ describe("Issue #607: conversation outcome and strict AI resolution rate", () =>
     });
     expect(channelReport.totals).toMatchObject({
       finished: 1,
-      aiResolved: 1,
-      rate: 1,
+      pending: 1,
+      aiResolved: 0,
+      rate: null,
     });
 
     const byAgent = await get(
       owner,
-      `${base}?days=7&agentId=${englishAgentId}`,
+      `${base}?days=30&agentId=${englishAgentId}`,
     );
     const agentReport = (await byAgent.json()) as Awaited<
       ReturnType<typeof getResolutionReport>
     >;
-    expect(agentReport.totals).toMatchObject({ finished: 11, aiResolved: 1 });
+    expect(agentReport.totals).toMatchObject({ finished: 13, aiResolved: 1 });
     expect(agentReport.byAgent.map((row) => row.agentId)).toEqual([
       englishAgentId,
     ]);

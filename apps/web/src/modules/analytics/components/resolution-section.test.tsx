@@ -34,8 +34,9 @@ const report = (
     { id: "a2", name: "متجر" },
   ],
   totals: {
-    analyzed: 13,
-    finished: 12,
+    analyzed: 15,
+    finished: 14,
+    pending: 2,
     aiResolved: 3,
     rate: 0.25,
     outcomes: {
@@ -54,10 +55,18 @@ const report = (
       channel: "widget",
       analyzed: 12,
       finished: 11,
+      pending: 0,
       aiResolved: 2,
       rate: 2 / 11,
     },
-    { channel: "whatsapp", analyzed: 1, finished: 1, aiResolved: 1, rate: 1 },
+    {
+      channel: "whatsapp",
+      analyzed: 1,
+      finished: 1,
+      pending: 0,
+      aiResolved: 1,
+      rate: 1,
+    },
   ],
   byAgent: [
     {
@@ -65,6 +74,7 @@ const report = (
       name: "Store",
       analyzed: 12,
       finished: 11,
+      pending: 0,
       aiResolved: 2,
       rate: 2 / 11,
     },
@@ -73,6 +83,7 @@ const report = (
       name: "متجر",
       analyzed: 1,
       finished: 1,
+      pending: 0,
       aiResolved: 1,
       rate: 1,
     },
@@ -97,7 +108,11 @@ describe("ResolutionSection (issue #607)", () => {
     expect(html).toMatch(/data-testid="analytics-resolution-rate">25\D*%/);
     expect(html).toContain("analytics.resolution.rateNote");
     expect(html).toContain(
-      "{&quot;resolved&quot;:&quot;3&quot;,&quot;finished&quot;:&quot;12&quot;}",
+      "{&quot;resolved&quot;:&quot;3&quot;,&quot;settled&quot;:&quot;12&quot;}",
+    );
+    // Finished in the last 7 days: not counted yet, said so.
+    expect(html).toContain(
+      "analytics.resolution.pending {&quot;n&quot;:&quot;2&quot;}",
     );
     for (const outcome of [
       "resolved",
@@ -133,7 +148,13 @@ describe("ResolutionSection (issue #607)", () => {
 
   it("explains an empty period instead of a 0% rate", () => {
     const html = render(
-      report({ analyzed: 0, finished: 0, aiResolved: 0, rate: null }),
+      report({
+        analyzed: 0,
+        finished: 0,
+        pending: 0,
+        aiResolved: 0,
+        rate: null,
+      }),
     );
     expect(html).toContain("analytics.resolution.empty");
     expect(html).not.toContain("analytics-resolution-rate");
