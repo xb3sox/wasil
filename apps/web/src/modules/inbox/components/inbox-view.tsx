@@ -13,6 +13,7 @@ import { useActiveOrganization } from "~/modules/organization/hooks/use-active-o
 
 import { canManageInbox } from "../lib/labels";
 import { contactPanelCookieString } from "../lib/panel-state";
+import { PresenceProvider } from "../lib/use-presence";
 import { ContactPanel, ContactSheet } from "./contact-panel";
 import { ConversationList } from "./conversation-list";
 import { Notice } from "./notice";
@@ -42,11 +43,28 @@ export function InboxView({
 }) {
   return (
     <AnnouncerProvider>
-      <InboxShell
-        defaultPanelOpen={defaultPanelOpen}
-        panelCookieName={panelCookieName}
-      />
+      <WorkspacePresence>
+        <InboxShell
+          defaultPanelOpen={defaultPanelOpen}
+          panelCookieName={panelCookieName}
+        />
+      </WorkspacePresence>
     </AnnouncerProvider>
+  );
+}
+
+/** Who else is where in the active workspace's inbox, live (issue #517). */
+function WorkspacePresence({ children }: { children: React.ReactNode }) {
+  const { activeOrganization } = useActiveOrganization();
+  const session = authClient.useSession();
+  if (!activeOrganization) return children;
+  return (
+    <PresenceProvider
+      organizationId={activeOrganization.id}
+      currentUserId={session.data?.user.id}
+    >
+      {children}
+    </PresenceProvider>
   );
 }
 
@@ -145,6 +163,7 @@ function InboxShell({
           organizationId={activeOrganization.id}
           organizationSlug={activeOrganization.slug}
           selectedId={selectedId}
+          currentUserId={session.data?.user.id}
           canManage={canManage}
           onOpenHelp={() => setHelpOpen(true)}
         />

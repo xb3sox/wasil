@@ -38,6 +38,11 @@ docker build -f apps/web/Dockerfile -t wasil-web:$ENV_NAME-$SHA \
   --build-arg AI_CHAT_PROVIDER --build-arg AI_EMBEDDING_PROVIDER \
   --build-arg AI_CHAT_MODEL --build-arg AI_MODEL_PRICES \
   --build-arg NEXT_PUBLIC_POSTHOG_KEY --build-arg NEXT_PUBLIC_POSTHOG_HOST \
+  --build-arg ZATCA_SELLER_NAME_AR --build-arg ZATCA_SELLER_NAME_EN \
+  --build-arg ZATCA_SELLER_VAT_NUMBER --build-arg ZATCA_SELLER_CR_NUMBER \
+  --build-arg ZATCA_SELLER_ADDRESS_LINE_1 --build-arg ZATCA_SELLER_ADDRESS_LINE_2 \
+  --build-arg ZATCA_SELLER_CITY --build-arg ZATCA_SELLER_POSTAL_CODE \
+  --build-arg ZATCA_INVOICE_PREFIX \
   --secret id=DATABASE_URL,env=DATABASE_URL \
   --secret id=BETTER_AUTH_SECRET,env=BETTER_AUTH_SECRET \
   --secret id=SECRETS_ENCRYPTION_KEY,env=SECRETS_ENCRYPTION_KEY \
@@ -81,7 +86,7 @@ Generated from the presets the code reads (`packages/*/src/**/env.ts`, `apps/web
 | `MOYASAR_SECRET_KEY`, `MOYASAR_WEBHOOK_SECRET`                                                                                                                                  | x   | x   | x   | S    | yes           | Moyasar is the selected provider (#261); `sk_test_` on staging                                                                           |
 | `MOYASAR_PUBLISHABLE_KEY`                                                                                                                                                       | x   | x   |     |      | no            | `pk_test_` / `pk_live_`                                                                                                                  |
 | `MOYASAR_LOG_WEBHOOK_VERIFICATION_CODE`                                                                                                                                         |     | x   |     |      | no            | only while verifying the webhook (G22), then remove                                                                                      |
-| `ZATCA_SELLER_*`, `ZATCA_INVOICE_PREFIX`                                                                                                                                        |     | x   | x   |      | no            | invoicing stays off until the profile is complete (`docs/OPERATIONS.md` section 3)                                                       |
+| `ZATCA_SELLER_*`, `ZATCA_INVOICE_PREFIX`                                                                                                                                        | x   | x   | x   |      | if live key   | with a live key (`sk_live_`) the guard needs the profile; else invoicing stays off until complete (`docs/OPERATIONS.md` section 3)       |
 | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`                                                                                                                           | x   | x   |     |      | no            | error tracking (G8); a new key needs a new image                                                                                         |
 | `NEXT_PUBLIC_DEFAULT_LOCALE`, `NEXT_PUBLIC_THEME_MODE`, `NEXT_PUBLIC_THEME_COLOR`, `NEXT_PUBLIC_AUTH_*`, `NEXT_PUBLIC_GOOGLE_ONE_TAP_CLIENT_ID`, `NEXT_PUBLIC_C15T_BACKEND_URL` | x   | x   |     |      | no            | build-time defaults in `apps/web/env.config.ts`                                                                                          |
 | `PRODUCT_NAME`, `DEFAULT_LOCALE`                                                                                                                                                | x   | x   | x   |      | no            | defaults `Wasil`, `ar` (build args with the same defaults)                                                                               |
@@ -134,6 +139,7 @@ docker run -d --name wasil-worker --restart unless-stopped --stop-timeout 45 \
 ```
 
 - The web container listens on port 3000 inside; put the TLS proxy (Caddy, Traefik, the platform's router) in front and set `TRUSTED_PROXY_PROVIDER` to match it.
+- Per-agent widget country rules read the visitor country only from that proxy: `cloudflare` (`cf-ipcountry`, IP geolocation on) or `vercel` (`x-vercel-ip-country`). With `none` or `forwarded` the country is unknown, so rules are not applied (allowed and logged).
 - The worker has no port. Give it a stop grace period above its 30 s drain (`--stop-timeout 45`, compose `stop_grace_period: 45s`).
 - Run one worker per environment (job claims use `FOR UPDATE SKIP LOCKED`, so a second one is safe but not needed).
 - **Replacing a running release** (single host, short gap): `docker stop --time 45 wasil-worker && docker rm wasil-worker`, `docker stop wasil-web && docker rm wasil-web`, then the two `docker run` commands above with the new SHA. Without a gap: start the new web as `wasil-web-<sha>` on another host port (`-p 127.0.0.1:3001:3000`), wait until it is `healthy`, then run a database-backed check against it before any traffic moves (`curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H 'origin: <URL>' -d '{"email":"no-such-user@example.com","password":"not-a-real-password"}' http://127.0.0.1:3001/api/auth/sign-in/email` must print `401`, which means the database answered); switch the proxy upstream to it, and remove the old web container only after the public checks in step 4 pass; the worker is always stopped before the new one starts. Write down the live web container name and host port (and the previous SHA) in the deploy record: the checks below and a rollback use them (`wasil-web` and `3000` in the commands here are the stop-and-replace defaults).

@@ -185,8 +185,11 @@ function ManageLabelRow({
   );
 }
 
-function LabelForm({
+/** Name and colour of a label, or of a custom status (issue #518). */
+export function LabelForm({
   initial,
+  nameLabel,
+  namePlaceholder,
   submitLabel,
   pending,
   error,
@@ -195,6 +198,8 @@ function LabelForm({
   onSubmit,
 }: {
   initial?: LabelRow;
+  nameLabel?: string;
+  namePlaceholder?: string;
   submitLabel: string;
   pending: boolean;
   error: string | null;
@@ -225,13 +230,13 @@ function LabelForm({
       }}
     >
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={nameId}>{t("inbox.labels.name")}</Label>
+        <Label htmlFor={nameId}>{nameLabel ?? t("inbox.labels.name")}</Label>
         <Input
           id={nameId}
           dir="auto"
           value={name}
           maxLength={50}
-          placeholder={t("inbox.labels.namePlaceholder")}
+          placeholder={namePlaceholder ?? t("inbox.labels.namePlaceholder")}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           onChange={(e) => {

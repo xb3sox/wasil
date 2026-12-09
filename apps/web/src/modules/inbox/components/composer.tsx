@@ -21,8 +21,17 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/ui-web/dropdown-menu";
 import { Icons } from "@workspace/ui-web/icons";
+import { Input } from "@workspace/ui-web/input";
+import { Label } from "@workspace/ui-web/label";
 import { Textarea } from "@workspace/ui-web/textarea";
 import { toast } from "@workspace/ui-web/toast";
+
+import {
+  buildTelegramExtras,
+  EMPTY_TELEGRAM_EXTRAS,
+  MAX_TELEGRAM_IMAGE_URL_CHARS,
+  validateTelegramExtras,
+} from "~/modules/channels/lib/telegram";
 
 import { inbox } from "../lib/api";
 import {
@@ -32,10 +41,16 @@ import {
 } from "../lib/canned";
 import { composerModeFor, replyAccessFor } from "../lib/state";
 import { CannedPicker, cannedOptionId } from "./canned-picker";
+import { CollisionNotice } from "./collision-notice";
 import { ManageCannedDialog } from "./manage-canned-dialog";
 
 import type { CannedReply, SlashToken } from "../lib/canned";
 import type { ConversationStatus, WhatsAppThreadInfo } from "../lib/state";
+import type {
+  TelegramExtras,
+  TelegramExtrasDraft,
+  TelegramExtrasErrors,
+} from "~/modules/channels/lib/telegram";
 
 const MAX_LENGTH = 4000;
 
@@ -43,6 +58,8 @@ const BLOCKED_KEY = {
   blocked_ai: "blockedAi",
   blocked_closed: "blockedClosed",
   blocked_external: "blockedExternal",
+  blocked_child: "blockedChild",
+  blocked_chatwoot: "blockedChatwoot",
 } as const;
 
 /** What the keyboard shortcuts (`r`, `n`) can ask of the composer. */
@@ -56,39 +73,76 @@ export function Composer({
   organizationId,
   canManage,
   status,
+  childTicket = false,
+  channel,
   whatsapp,
+  telegram = false,
   isSending,
+  canTranslate = false,
   onSend,
   templateComposer,
   handleRef,
+  onTyping,
+  collision = false,
+  onReviewCollision,
 }: {
   organizationId: string;
   /** Admins and owners may manage canned replies from the picker. */
   canManage: boolean;
   status: ConversationStatus;
+  /** A child ticket (issue #518) takes internal notes only. */
+  childTicket?: boolean;
+  /** The thread's channel: Chatwoot threads are answered in Chatwoot. */
+  channel?: string;
   whatsapp?: WhatsAppThreadInfo | null;
+  /** Telegram threads can add an image link and buttons to a reply. */
+  telegram?: boolean;
   isSending: boolean;
+  /** Auto-translate is on for this member (issue #516): offer it on replies. */
+  canTranslate?: boolean;
   /** Resolves when the message is stored, so the draft is only then cleared. */
-  onSend: (input: { content: string; internal: boolean }) => Promise<unknown>;
+  onSend: (input: {
+    content: string;
+    internal: boolean;
+    translate: boolean;
+    extras?: TelegramExtras;
+    acceptCollision?: boolean;
+  }) => Promise<unknown>;
   /** Shown instead of the reply box when the WhatsApp window has closed. */
   templateComposer?: React.ReactNode;
   handleRef?: React.Ref<ComposerHandle>;
+  /** Each keystroke in a reply, for the typing indicator (issue #517). */
+  onTyping?: () => void;
+  /** Someone else replied since the thread opened: the reply waits. */
+  collision?: boolean;
+  onReviewCollision?: () => void;
 }) {
   const { t } = useTranslation("dashboard");
   // Separate drafts: a private note must never carry over into a public reply.
   const [drafts, setDrafts] = useState({ reply: "", note: "" });
   const [note, setNote] = useState(false);
+  // On by default once translation runs for this member; notes never are.
+  const [translateReply, setTranslateReply] = useState(true);
+  const translate = canTranslate && translateReply && !note;
   const mode = note ? "note" : "reply";
   const draft = drafts[mode];
   const hintId = useId();
   const listId = useId();
+  const extrasId = useId();
+  const [extrasOpen, setExtrasOpen] = useState(false);
+  const [extras, setExtras] = useState<TelegramExtrasDraft>(
+    EMPTY_TELEGRAM_EXTRAS,
+  );
+  const [extrasErrors, setExtrasErrors] = useState<TelegramExtrasErrors>({});
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const access = replyAccessFor(status);
+  const access = replyAccessFor(status, { channel, childTicket });
   const blocked =
     access === "blocked_ai" ||
     access === "blocked_closed" ||
-    access === "blocked_external";
+    access === "blocked_external" ||
+    access === "blocked_child" ||
+    access === "blocked_chatwoot";
   const disabled = !note && blocked;
   // Outside the WhatsApp 24h window only an approved template can be sent.
   const templateOnly =
@@ -206,14 +260,42 @@ export function Composer({
       ? `${t(`inbox.composer.${BLOCKED_KEY[access]}`)} ${t("inbox.composer.blockedNoteOnly")}`
       : access === "takeover"
         ? t("inbox.composer.takeoverHint")
-        : null;
+        : translate
+          ? t("inbox.translation.replyHint")
+          : null;
 
-  const submit = async () => {
+  const withExtras = telegram && !note && extrasOpen;
+  const submit = async ({ acceptCollision = false } = {}) => {
     if (!canSend) return;
+    let sentExtras: TelegramExtras | undefined;
+    if (withExtras) {
+      const found = validateTelegramExtras(extras, content);
+      setExtrasErrors(found);
+      const first = (["imageUrl", "buttons"] as const).find((f) => found[f]);
+      if (first) {
+        document.getElementById(`${extrasId}-${first}`)?.focus();
+        return;
+      }
+      if (found.caption) {
+        textareaRef.current?.focus();
+        return;
+      }
+      sentExtras = buildTelegramExtras(extras);
+    }
     try {
-      await onSend({ content, internal: note });
+      await onSend({
+        content,
+        internal: note,
+        translate,
+        ...(sentExtras ? { extras: sentExtras } : {}),
+        ...(acceptCollision ? { acceptCollision } : {}),
+      });
       // Clear only what was sent; the field is read-only while sending.
       setDrafts((d) => (d[mode] === draft ? { ...d, [mode]: "" } : d));
+      if (sentExtras) {
+        setExtras(EMPTY_TELEGRAM_EXTRAS);
+        setExtrasOpen(false);
+      }
     } catch {
       // The draft stays so nothing typed is lost; the error toast explains.
     }
@@ -311,6 +393,13 @@ export function Composer({
           </>
         ) : (
           <>
+            {collision && !note ? (
+              <CollisionNotice
+                busy={isSending}
+                onSendAnyway={() => void submit({ acceptCollision: true })}
+                onReview={() => onReviewCollision?.()}
+              />
+            ) : null}
             {pickerOpen && token ? (
               <CannedPicker
                 listId={listId}
@@ -338,9 +427,10 @@ export function Composer({
               ref={textareaRef}
               dir="auto"
               value={draft}
-              onChange={(e) =>
-                setDraft(e.target.value, e.target.selectionStart)
-              }
+              onChange={(e) => {
+                setDraft(e.target.value, e.target.selectionStart);
+                if (!note) onTyping?.();
+              }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               readOnly={isSending}
               onKeyDown={onKeyDown}
@@ -367,6 +457,18 @@ export function Composer({
                 note && "border-warning/60 border-dashed",
               )}
             />
+            {withExtras ? (
+              <TelegramExtrasFields
+                id={extrasId}
+                value={extras}
+                errors={extrasErrors}
+                disabled={isSending}
+                onChange={(next) => {
+                  setExtras(next);
+                  setExtrasErrors({});
+                }}
+              />
+            ) : null}
             {hint ? (
               <p
                 id={hintId}
@@ -398,6 +500,42 @@ export function Composer({
                   <Icons.Slash aria-hidden />
                 </Button>
               )}
+              {canTranslate && !note ? (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={disabled || isSending}
+                  aria-pressed={translateReply}
+                  aria-label={t("inbox.translation.translateReply")}
+                  title={t("inbox.translation.translateReply")}
+                  onClick={() => setTranslateReply((on) => !on)}
+                >
+                  <Icons.Languages
+                    aria-hidden
+                    className={cn("size-4", translateReply && "text-primary")}
+                  />
+                </Button>
+              ) : null}
+              {telegram && !note ? (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={disabled || isSending}
+                  aria-pressed={extrasOpen}
+                  aria-expanded={extrasOpen}
+                  aria-controls={extrasOpen ? extrasId : undefined}
+                  aria-label={t("inbox.telegram.extrasToggle")}
+                  title={t("inbox.telegram.extrasToggle")}
+                  onClick={() => {
+                    setExtrasOpen((open) => !open);
+                    setExtrasErrors({});
+                  }}
+                >
+                  <Icons.ImageIcon aria-hidden />
+                </Button>
+              ) : null}
               <span className="min-w-0 flex-1" aria-hidden />
               {/* Overflow at 390 (#288): the admin actions that fold into one
                   menu below `sm`, so the action row itself never wraps. Wider
@@ -445,5 +583,100 @@ export function Composer({
         />
       ) : null}
     </>
+  );
+}
+
+/** Image link and button labels for a Telegram reply (one label per line). */
+function TelegramExtrasFields({
+  id,
+  value,
+  errors,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  value: TelegramExtrasDraft;
+  errors: TelegramExtrasErrors;
+  disabled: boolean;
+  onChange: (next: TelegramExtrasDraft) => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  const imageId = `${id}-imageUrl`;
+  const buttonsId = `${id}-buttons`;
+  const imageError = errors.imageUrl
+    ? t("inbox.telegram.errors.imageUrl")
+    : null;
+  const buttonsError = errors.buttons
+    ? t(`inbox.telegram.errors.${errors.buttons}`)
+    : null;
+
+  return (
+    <fieldset
+      id={id}
+      className="grid gap-3 rounded-md border p-3 sm:grid-cols-2"
+      disabled={disabled}
+    >
+      <legend className="sr-only">{t("inbox.telegram.extrasToggle")}</legend>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={imageId}>{t("inbox.telegram.imageUrl")}</Label>
+        <Input
+          id={imageId}
+          type="url"
+          dir="ltr"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          className="text-start"
+          placeholder="https://"
+          maxLength={MAX_TELEGRAM_IMAGE_URL_CHARS}
+          value={value.imageUrl}
+          aria-invalid={imageError ? true : undefined}
+          aria-describedby={`${imageId}-hint${imageError ? ` ${imageId}-error` : ""}`}
+          onChange={(e) => onChange({ ...value, imageUrl: e.target.value })}
+        />
+        <p id={`${imageId}-hint`} className="text-muted-foreground text-xs">
+          {t("inbox.telegram.imageUrlHint")}
+        </p>
+        {imageError ? (
+          <p
+            id={`${imageId}-error`}
+            role="alert"
+            className="text-destructive text-xs"
+          >
+            {imageError}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={buttonsId}>{t("inbox.telegram.buttons")}</Label>
+        <Textarea
+          id={buttonsId}
+          dir="auto"
+          rows={3}
+          value={value.buttons}
+          className="min-h-16"
+          aria-invalid={buttonsError ? true : undefined}
+          aria-describedby={`${buttonsId}-hint${buttonsError ? ` ${buttonsId}-error` : ""}`}
+          onChange={(e) => onChange({ ...value, buttons: e.target.value })}
+        />
+        <p id={`${buttonsId}-hint`} className="text-muted-foreground text-xs">
+          {t("inbox.telegram.buttonsHint")}
+        </p>
+        {buttonsError ? (
+          <p
+            id={`${buttonsId}-error`}
+            role="alert"
+            className="text-destructive text-xs"
+          >
+            {buttonsError}
+          </p>
+        ) : null}
+      </div>
+      {errors.caption ? (
+        <p role="alert" className="text-destructive text-xs sm:col-span-2">
+          {t("inbox.telegram.errors.caption")}
+        </p>
+      ) : null}
+    </fieldset>
   );
 }

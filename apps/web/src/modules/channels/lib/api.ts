@@ -4,7 +4,9 @@ import { api } from "~/lib/api/client";
 import { unwrap } from "~/modules/common/records/errors";
 
 import type { EmailReplyMode } from "./email";
+import type { HelpdeskConnectBody } from "./helpdesk";
 import type { CreateConnectionBody } from "./state";
+import type { WhatsAppEvent } from "@workspace/shared/constants";
 import type { InferResponseType } from "hono/client";
 
 const KEY = "channels";
@@ -24,6 +26,21 @@ export type StuckSend = InferResponseType<
   200
 >["sends"][number];
 
+type EventSendsRoute =
+  (typeof api.organizations)[":id"]["whatsapp"]["event-sends"];
+export type EventSend = InferResponseType<
+  EventSendsRoute["$get"],
+  200
+>["sends"][number];
+
+type EventTemplatesRoute = ReturnType<
+  typeof whatsapp
+>[":connectionId"]["event-templates"];
+export type EventTemplate = InferResponseType<
+  EventTemplatesRoute["$get"],
+  200
+>["eventTemplates"][number];
+
 const emailInboxes = () => api.organizations[":id"].channels.email.inboxes;
 
 type EmailInboxesRoute =
@@ -32,6 +49,49 @@ export type EmailInbox = InferResponseType<
   EmailInboxesRoute["$get"],
   200
 >["inboxes"][number];
+
+const telegramBots = () => api.organizations[":id"].channels.telegram.bots;
+
+type TelegramBotsRoute =
+  (typeof api.organizations)[":id"]["channels"]["telegram"]["bots"];
+export type TelegramBot = InferResponseType<
+  TelegramBotsRoute["$get"],
+  200
+>["bots"][number];
+
+const chatwootBots = () => api.organizations[":id"].channels.chatwoot.bots;
+
+type ChatwootBotsRoute =
+  (typeof api.organizations)[":id"]["channels"]["chatwoot"]["bots"];
+export type ChatwootBot = InferResponseType<
+  ChatwootBotsRoute["$get"],
+  200
+>["bots"][number];
+
+export interface ChatwootBotBody {
+  agentId: string;
+  baseUrl: string;
+  chatwootAccountId: string;
+  accessToken: string;
+  webhookSecret?: string;
+}
+
+export interface ChatwootBotPatch {
+  agentId?: string;
+  status?: "connected" | "disabled";
+  accessToken?: string;
+  /** `null` removes the saved secret (Chatwoot before 4.13 does not sign). */
+  webhookSecret?: string | null;
+  /** The response then carries the new webhook token, once. */
+  regenerateWebhookToken?: true;
+}
+
+const helpdesk = () => api.organizations[":id"].channels.helpdesk;
+
+type HelpdeskRoute = (typeof api.organizations)[":id"]["channels"]["helpdesk"];
+export type HelpdeskConnection = NonNullable<
+  InferResponseType<HelpdeskRoute["$get"], 200>["connection"]
+>;
 
 export interface EmailInboxPatch {
   agentId?: string;
@@ -59,6 +119,45 @@ const queries = {
       queryKey: [KEY, organizationId, "email-inboxes"],
       queryFn: () =>
         unwrap(emailInboxes().$get({ param: { id: organizationId } })),
+    }),
+  telegramBots: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "telegram-bots"],
+      queryFn: () =>
+        unwrap(telegramBots().$get({ param: { id: organizationId } })),
+    }),
+  chatwootBots: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "chatwoot-bots"],
+      queryFn: () =>
+        unwrap(chatwootBots().$get({ param: { id: organizationId } })),
+    }),
+  eventTemplates: (organizationId: string, connectionId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "event-templates", connectionId],
+      queryFn: () =>
+        unwrap(
+          whatsapp()[":connectionId"]["event-templates"].$get({
+            param: { id: organizationId, connectionId },
+          }),
+        ),
+    }),
+  eventSends: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "event-sends"],
+      // New orders and bookings keep arriving; paused when hidden.
+      refetchInterval: 60_000,
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].whatsapp["event-sends"].$get({
+            param: { id: organizationId },
+          }),
+        ),
+    }),
+  helpdesk: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "helpdesk"],
+      queryFn: () => unwrap(helpdesk().$get({ param: { id: organizationId } })),
     }),
   stuckSends: (organizationId: string) =>
     queryOptions({
@@ -148,6 +247,137 @@ const mutations = {
           json: patch,
         }),
       ),
+  }),
+  // The bot token travels once, in these variables: never kept around.
+  connectTelegramBot: mutationOptions({
+    mutationKey: [KEY, "connect-telegram-bot"],
+    gcTime: 0,
+    mutationFn: ({
+      organizationId,
+      body,
+    }: {
+      organizationId: string;
+      body: { agentId: string; botToken: string };
+    }) =>
+      unwrap(
+        telegramBots().$post({ param: { id: organizationId }, json: body }),
+      ),
+  }),
+  disconnectTelegramBot: mutationOptions({
+    mutationKey: [KEY, "disconnect-telegram-bot"],
+    mutationFn: ({
+      organizationId,
+      channelId,
+    }: {
+      organizationId: string;
+      channelId: string;
+    }) =>
+      unwrap(
+        telegramBots()[":channelId"].$delete({
+          param: { id: organizationId, channelId },
+        }),
+      ),
+  }),
+  // The bot token and secret go up once; the webhook token comes back once.
+  createChatwootBot: mutationOptions({
+    mutationKey: [KEY, "create-chatwoot-bot"],
+    gcTime: 0,
+    mutationFn: ({
+      organizationId,
+      body,
+    }: {
+      organizationId: string;
+      body: ChatwootBotBody;
+    }) =>
+      unwrap(
+        chatwootBots().$post({ param: { id: organizationId }, json: body }),
+      ),
+  }),
+  updateChatwootBot: mutationOptions({
+    mutationKey: [KEY, "update-chatwoot-bot"],
+    gcTime: 0,
+    mutationFn: ({
+      organizationId,
+      botId,
+      patch,
+    }: {
+      organizationId: string;
+      botId: string;
+      patch: ChatwootBotPatch;
+    }) =>
+      unwrap(
+        chatwootBots()[":botId"].$patch({
+          param: { id: organizationId, botId },
+          json: patch,
+        }),
+      ),
+  }),
+  saveEventTemplate: mutationOptions({
+    mutationKey: [KEY, "save-event-template"],
+    mutationFn: ({
+      organizationId,
+      connectionId,
+      event,
+      body,
+    }: {
+      organizationId: string;
+      connectionId: string;
+      event: WhatsAppEvent;
+      body: { templateId: string; variables: string[]; enabled: boolean };
+    }) =>
+      unwrap(
+        whatsapp()[":connectionId"]["event-templates"][":event"].$put({
+          param: { id: organizationId, connectionId, event },
+          json: body,
+        }),
+      ),
+  }),
+  removeEventTemplate: mutationOptions({
+    mutationKey: [KEY, "remove-event-template"],
+    mutationFn: ({
+      organizationId,
+      connectionId,
+      event,
+    }: {
+      organizationId: string;
+      connectionId: string;
+      event: WhatsAppEvent;
+    }) =>
+      unwrap(
+        whatsapp()[":connectionId"]["event-templates"][":event"].$delete({
+          param: { id: organizationId, connectionId, event },
+        }),
+      ),
+  }),
+  connectHelpdesk: mutationOptions({
+    mutationKey: [KEY, "connect-helpdesk"],
+    gcTime: 0,
+    mutationFn: ({
+      organizationId,
+      body,
+    }: {
+      organizationId: string;
+      body: HelpdeskConnectBody;
+    }) =>
+      unwrap(helpdesk().$put({ param: { id: organizationId }, json: body })),
+  }),
+  setHelpdeskEnabled: mutationOptions({
+    mutationKey: [KEY, "set-helpdesk-enabled"],
+    mutationFn: ({
+      organizationId,
+      enabled,
+    }: {
+      organizationId: string;
+      enabled: boolean;
+    }) =>
+      unwrap(
+        helpdesk().$patch({ param: { id: organizationId }, json: { enabled } }),
+      ),
+  }),
+  disconnectHelpdesk: mutationOptions({
+    mutationKey: [KEY, "disconnect-helpdesk"],
+    mutationFn: ({ organizationId }: { organizationId: string }) =>
+      unwrap(helpdesk().$delete({ param: { id: organizationId } })),
   }),
   simulate: mutationOptions({
     mutationKey: [KEY, "simulate"],

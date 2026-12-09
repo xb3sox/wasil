@@ -51,6 +51,14 @@ export function isServiceWindowOpen(
   return closesAt !== null && now.getTime() < closesAt.getTime();
 }
 
+/**
+ * Thread key: one WhatsApp thread per (connection, contact), so two business
+ * numbers of one workspace never share history or handoff state.
+ */
+export function whatsappThreadKey(connectionId: string, contactId: string) {
+  return `wa:${connectionId}:${contactId}`;
+}
+
 export function parseWhatsAppThreadKey(
   visitorId: string,
 ): { connectionId: string; contactId: string } | null {

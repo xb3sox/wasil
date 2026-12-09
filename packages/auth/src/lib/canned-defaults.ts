@@ -2,15 +2,17 @@ import { cannedResponse } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { getTranslation } from "@workspace/i18n/server";
 
-import type { AgentLanguage } from "../agents/defaults";
+import type { Locale } from "@workspace/i18n";
 
 /**
  * Starter saved replies for a new workspace (issue #64). The text lives in the
  * `dashboard` translations (`inbox.canned.defaults.*`) so both languages are
  * reviewed and parity-checked in one place. Arabic is the product default.
+ * Lives in `@workspace/auth` so the `afterCreateOrganization` hook can seed a
+ * new workspace (`@workspace/api` depends on auth, not the other way round).
  */
 export async function getDefaultCannedResponses(
-  language: AgentLanguage = "ar",
+  language: Locale = "ar",
 ): Promise<{ title: string; body: string }[]> {
   const { t } = await getTranslation({ locale: language, ns: "dashboard" });
   return [
@@ -40,7 +42,7 @@ export async function getDefaultCannedResponses(
  */
 export async function seedDefaultCannedResponses(
   workspaceId: string,
-  language: AgentLanguage = "ar",
+  language: Locale = "ar",
 ) {
   const defaults = await getDefaultCannedResponses(language);
   return db

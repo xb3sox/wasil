@@ -48,6 +48,7 @@ import {
   fetchSources,
   requestProcessing,
   sourcesKey,
+  setSourcePublished,
   updateSourceSchedule,
 } from "../lib/knowledge-api";
 import { isActive } from "../lib/upload-queue";
@@ -214,6 +215,37 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
         queryKey: sourcesKey(orgId, agentId),
       });
       setSavingSchedule((ids) => {
+        const next = new Set(ids);
+        next.delete(source.id);
+        return next;
+      });
+    },
+  });
+
+  const [publishing, setPublishing] = useState<ReadonlySet<string>>(new Set());
+  const publish = useMutation({
+    mutationFn: ({
+      source,
+      published,
+    }: {
+      source: KnowledgeSource;
+      published: boolean;
+    }) => setSourcePublished(orgId, agentId, source.id, published),
+    onMutate: ({ source }) =>
+      setPublishing((ids) => new Set(ids).add(source.id)),
+    onSuccess: (_data, { published }) =>
+      toast.add({
+        title: published
+          ? t("agents.sources.publish.publishedToast")
+          : t("agents.sources.publish.unpublishedToast"),
+        type: "success",
+      }),
+    onError: (error) => toast.add({ title: errorText(error), type: "error" }),
+    onSettled: async (_data, _error, { source }) => {
+      await queryClient.invalidateQueries({
+        queryKey: sourcesKey(orgId, agentId),
+      });
+      setPublishing((ids) => {
         const next = new Set(ids);
         next.delete(source.id);
         return next;
@@ -433,6 +465,10 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
               savingScheduleIds={savingSchedule}
               onScheduleChange={(source, syncSchedule) =>
                 schedule.mutate({ source, syncSchedule })
+              }
+              publishingIds={publishing}
+              onPublishChange={(source, published) =>
+                publish.mutate({ source, published })
               }
               onRetry={(source) => retry.mutate(source)}
               onEdit={setEditing}

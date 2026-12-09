@@ -63,6 +63,7 @@ import {
 } from "../lib/pre-chat";
 import { embedDomain, widgetActivityQuery } from "../lib/widget-activity";
 import { CopyButton } from "./copy-button";
+import { CountryAccessCard } from "./country-access-card";
 import { DeployChannelsCard } from "./deploy-channels-card";
 
 import type { DeployChannel } from "../lib/deploy";
@@ -706,6 +707,7 @@ export function DeployView({ agentId }: { agentId: string }) {
         />
         <AppearanceCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
         <PreChatFormCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
+        <CountryAccessCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
       </section>
     </div>
   );

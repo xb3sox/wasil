@@ -18,6 +18,7 @@ import {
   HttpStatusCode,
   SLOT_HOLDING_APPOINTMENT_STATUSES,
 } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import { HttpException, resolveTimeZone } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
@@ -26,6 +27,7 @@ import {
   encodeCreatedCursor,
   notFound,
 } from "../leads/service";
+import { sendAppointmentBookedTemplate } from "./booked-template";
 import { notifyCustomerOfAppointment } from "./customer-notice";
 
 import type { AuditTx } from "../audit/service";
@@ -56,7 +58,8 @@ const SYSTEM_MESSAGES: Record<AppointmentAction, string> = {
 
 /**
  * Stores the request for an assistant message's `[[APPT]]` directive. The
- * unique source message id makes a replay a no-op (null).
+ * unique source message id makes a replay a no-op (null). On WhatsApp, the
+ * template the owner mapped to "appointment booked" goes out (#532).
  */
 export async function createAppointmentFromDirective(
   tx: AuditTx,
@@ -112,6 +115,28 @@ export async function createAppointmentFromDirective(
     },
     tx,
   );
+  // In a savepoint: a failing automatic message never loses the request.
+  await tx
+    .transaction((savepoint) =>
+      sendAppointmentBookedTemplate(savepoint, {
+        workspaceId: input.workspaceId,
+        appointmentId: inserted.id,
+        conversationId: input.conversationId,
+        service: appt.service ?? null,
+        requestedAt: appt.requestedAt,
+        requestedTimeText: appt.requestedTimeText ?? null,
+        timezone: input.timeZone,
+      }),
+    )
+    .catch((error: unknown) => {
+      logger.warn(
+        {
+          errorName: error instanceof Error ? error.name : "Error",
+          appointmentRequestId: inserted.id,
+        },
+        "Appointment booked template not sent",
+      );
+    });
   return inserted.id;
 }
 

@@ -1,8 +1,10 @@
 import { Hono } from "hono";
+import { domainToUnicode } from "node:url";
 import * as z from "zod";
 
 import { and, desc, eq, inArray } from "@workspace/db";
 import {
+  agent,
   agentTool,
   conversation,
   toolInvocation,
@@ -19,6 +21,7 @@ import {
   validate,
 } from "../../middleware";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
+import { getWebLookupQuota } from "../billing/entitlements";
 import { assertAgentInWorkspace } from "../chat/service";
 import {
   approveAndExecuteToolInvocation,
@@ -44,6 +47,11 @@ import {
   encryptWorkspaceSecret,
   isIntegrationSecretName,
 } from "./secrets-vault";
+import {
+  createDefaultWebSearchProvider,
+  normalizeWebSearchDomains,
+  WEB_SEARCH_MAX_DOMAINS,
+} from "./web-search";
 
 import type {
   AgentToolConfig,
@@ -53,6 +61,45 @@ import type { Context, Next } from "hono";
 
 const SECRET_NAME_REGEX = /^[A-Z][A-Z0-9_]{1,63}$/;
 const TOOL_NAME_REGEX = /^[a-z0-9][a-z0-9_-]{1,63}$/;
+
+const webSearchSettingsSchema = z.object({
+  enabled: z.boolean(),
+  /** Hosts (subdomains included); empty: any public site. */
+  domains: z
+    .array(z.string().trim().min(1).max(253))
+    .max(WEB_SEARCH_MAX_DOMAINS),
+});
+
+/**
+ * The agent's web search settings, whether the server has a backend, and
+ * the month's usage. Sites are stored as ASCII (punycode) and shown in their
+ * own script (an Arabic domain reads in Arabic); either form can be saved.
+ */
+async function readWebSearchSettings(workspaceId: string, agentId: string) {
+  const [[row], quota] = await Promise.all([
+    db
+      .select({
+        enabled: agent.webSearchEnabled,
+        domains: agent.webSearchDomains,
+      })
+      .from(agent)
+      .where(and(eq(agent.id, agentId), eq(agent.workspaceId, workspaceId)))
+      .limit(1),
+    getWebLookupQuota(workspaceId),
+  ]);
+  if (!row) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Agent not found",
+    });
+  }
+  return {
+    enabled: row.enabled,
+    domains: row.domains.map((domain) => domainToUnicode(domain) || domain),
+    available: createDefaultWebSearchProvider() !== null,
+    quota: { used: quota.used, limit: quota.limit },
+  };
+}
 
 const createSecretSchema = z.object({
   name: z
@@ -627,6 +674,70 @@ export const toolsRouter = new Hono()
         .orderBy(desc(agentTool.createdAt));
 
       return c.json({ tools });
+    },
+  )
+  // Web search (issue #509): a built-in tool, so it lives with the actions.
+  .get(
+    "/web-search",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      await assertAgentInWorkspace(workspaceId, agentId);
+      return c.json(await readWebSearchSettings(workspaceId, agentId));
+    },
+  )
+  .put(
+    "/web-search",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
+      })(c, next),
+    validate("json", webSearchSettingsSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const body = c.req.valid("json");
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const normalized = normalizeWebSearchDomains(body.domains);
+      if (!normalized.ok) {
+        throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+          code: "web.invalid_domain",
+          message: `Not a public domain name: ${normalized.invalid}`,
+        });
+      }
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(agent)
+          .set({
+            webSearchEnabled: body.enabled,
+            webSearchDomains: normalized.domains,
+          })
+          .where(
+            and(eq(agent.id, agentId), eq(agent.workspaceId, workspaceId)),
+          );
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: c.var.user.id,
+            action: "agent.web_search_updated",
+            resourceType: "agent",
+            resourceId: agentId,
+            ...extractRequestAuditMeta(c),
+            diff: { enabled: body.enabled, domains: normalized.domains },
+          },
+          tx,
+        );
+      });
+
+      return c.json(await readWebSearchSettings(workspaceId, agentId));
     },
   )
   .post(

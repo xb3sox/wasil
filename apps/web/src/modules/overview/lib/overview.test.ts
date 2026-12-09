@@ -6,7 +6,9 @@ import {
   formatCostPerReply,
   formatCount,
   formatDay,
+  formatDuration,
   formatShare,
+  formatTimeZone,
   parsePeriod,
   summarizeSeries,
 } from "./format";
@@ -92,6 +94,30 @@ describe("overview formatting", () => {
   it("formats UTC day keys without shifting to the local zone", () => {
     expect(formatDay("2030-06-09", "en")).toBe("Jun 9");
     expect(formatDay("2030-06-09", "en", "long")).toBe("Jun 9, 2030");
+  });
+
+  it("formats a duration in its largest whole unit (issue #519)", () => {
+    expect(formatDuration(null, "en")).toBeNull();
+    expect(formatDuration(0, "en")).toBe("0 sec");
+    expect(formatDuration(45, "en")).toBe("45 sec");
+    expect(formatDuration(300, "en")).toBe("5 min");
+    expect(formatDuration(5400, "en")).toBe("1.5 hr");
+    expect(formatDuration(50_400, "en")).toBe("14 hr");
+    expect(formatDuration(129_600, "en")).toBe("1.5 days");
+    expect(formatDuration(300, "ar")).toBe(
+      new Intl.NumberFormat("ar", {
+        style: "unit",
+        unit: "minute",
+        unitDisplay: "short",
+        maximumFractionDigits: 0,
+      }).format(5),
+    );
+  });
+
+  it("names a time zone in the UI language, the id when unknown", () => {
+    expect(formatTimeZone("Asia/Riyadh", "en")).toBe("Arabian Standard Time");
+    expect(formatTimeZone("Asia/Riyadh", "ar")).not.toMatch(/[A-Za-z]/);
+    expect(formatTimeZone("Not/AZone", "en")).toBe("Not/AZone");
   });
 
   it("summarises a series: total and the first busiest day", () => {

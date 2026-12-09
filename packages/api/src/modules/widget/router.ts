@@ -18,6 +18,7 @@ import { HttpException } from "@workspace/shared/utils";
 import { env } from "../../env";
 import { localize, validate } from "../../middleware";
 import { onError } from "../../utils/on-error";
+import { assertCountryAllowed } from "../abuse/country";
 import { extractClientIpFromContext } from "../abuse/rate-limiter";
 import {
   enforceWorkspaceIpRateLimit,
@@ -31,6 +32,7 @@ import {
   parseIncomingAttachmentPayload,
   uploadConversationAttachment,
 } from "../chat/attachments";
+import { withFlowStarters } from "../chat/flows";
 import {
   createVisitorToken,
   evaluateBusinessHours,
@@ -41,6 +43,7 @@ import {
   executeVisitorMessageRetry,
   messageFeedbackInputSchema,
   publicIncomingMessageSchema,
+  resolveActiveVersion,
   submitMessageFeedback,
   verifyVisitorToken,
 } from "../chat/service";
@@ -337,6 +340,19 @@ function reissueVisitorTokenHeader(
   );
 }
 
+/** The agent's country rule (issue #515), before any limit, store or model work. */
+function assertWidgetCountryAllowed(
+  found: typeof agent.$inferSelect,
+  headers: Headers,
+) {
+  assertCountryAllowed({
+    access: found.countryAccess,
+    headers,
+    workspaceId: found.workspaceId,
+    agentId: found.id,
+  });
+}
+
 async function guardAuthenticatedWidgetAction(input: {
   agentId: string;
   conversationId: string;
@@ -345,6 +361,7 @@ async function guardAuthenticatedWidgetAction(input: {
   refererHeader?: string;
   visitorToken?: string;
   clientIp: string | null;
+  headers: Headers;
 }) {
   const found = await getActiveAgentOrThrow(input.agentId);
 
@@ -354,6 +371,7 @@ async function guardAuthenticatedWidgetAction(input: {
     input.originHeader,
     input.refererHeader,
   );
+  assertWidgetCountryAllowed(found, input.headers);
 
   const ipHeaders = await enforceWorkspaceIpRateLimit({
     workspaceId: found.workspaceId,
@@ -379,11 +397,14 @@ async function guardAuthenticatedWidgetAction(input: {
 }
 
 async function serializePublicAgent(found: typeof agent.$inferSelect) {
-  const allowHidePoweredBy = await resolveAllowHidePoweredBy(
-    async () =>
-      (await resolveWorkspaceEntitlements(found.workspaceId)).limits
-        .allowHidePoweredBy,
-  );
+  const [allowHidePoweredBy, activeVersion] = await Promise.all([
+    resolveAllowHidePoweredBy(
+      async () =>
+        (await resolveWorkspaceEntitlements(found.workspaceId)).limits
+          .allowHidePoweredBy,
+    ),
+    resolveActiveVersion(found),
+  ]);
   return {
     id: found.id,
     name: found.name,
@@ -394,7 +415,11 @@ async function serializePublicAgent(found: typeof agent.$inferSelect) {
     // is the Wasil indigo token). The badge follows the plan, not just the
     // saved value.
     branding: publicBranding(found.branding, allowHidePoweredBy),
-    suggestedPrompts: found.suggestedPrompts ?? [],
+    // Flow starter buttons (issue #494) lead: a tap starts that flow.
+    suggestedPrompts: withFlowStarters(
+      found.suggestedPrompts ?? [],
+      activeVersion?.flows ?? [],
+    ),
     // Only the enabled fields (null when the form is off).
     preChatForm: publicPreChatForm(found.preChatForm),
     businessHoursStatus: evaluateBusinessHours(found.businessHours),
@@ -548,7 +573,11 @@ export const widgetRouter = new Hono()
 
     // Allowlisted fields only: no staff ids, token counts or raw metadata.
     return c.json(
-      serializePublicConversationRead({ conversation: conv, messages }),
+      serializePublicConversationRead({
+        conversation: conv,
+        messages,
+        followUpSuggestions: found.followUpSuggestions,
+      }),
     );
   })
   .post(
@@ -565,6 +594,7 @@ export const widgetRouter = new Hono()
         c.req.header("origin"),
         c.req.header("referer"),
       );
+      assertWidgetCountryAllowed(found, c.req.raw.headers);
 
       const clientIp = extractClientIpFromContext(c);
       let visitorToken = c.req.header("x-visitor-token");
@@ -678,6 +708,7 @@ export const widgetRouter = new Hono()
         refererHeader: c.req.header("referer"),
         visitorToken: c.req.header("x-visitor-token") ?? undefined,
         clientIp: extractClientIpFromContext(c),
+        headers: c.req.raw.headers,
       });
 
     const payload = await parseIncomingAttachmentPayload(c);
@@ -716,6 +747,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       let availableAgentsOverride: number | undefined;
@@ -758,6 +790,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       if (conv.status === "closed") {
@@ -887,6 +920,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       // Only a resolved conversation is rated. One statement, so a visitor
@@ -933,6 +967,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       const saved = await submitMessageFeedback({

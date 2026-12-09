@@ -1,4 +1,4 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   pgTable,
   text,
@@ -6,6 +6,8 @@ import {
   boolean,
   integer,
   index,
+  check,
+  unique,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -44,6 +46,7 @@ export const session = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     impersonatedBy: text("impersonated_by"),
     activeOrganizationId: text("active_organization_id"),
+    activeTeamId: text("active_team_id"),
   },
   (table) => [index("session_userId_idx").on(table.userId)],
 );
@@ -130,18 +133,35 @@ export const twoFactor = pgTable(
   ],
 );
 
-export const organization = pgTable("organization", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  slug: text("slug").notNull().unique(),
-  logo: text("logo"),
-  createdAt: timestamp("created_at").notNull(),
-  metadata: text("metadata"),
-  // Workspace IANA zone: the fallback for appointment times (issue #213).
-  timeZone: text("time_zone").notNull().default("Asia/Riyadh"),
-  // Owners/admins must have TOTP enabled for org-scoped routes (issue #151).
-  requireTwoFactor: boolean("require_two_factor").notNull().default(false),
-});
+export const organization = pgTable(
+  "organization",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    logo: text("logo"),
+    createdAt: timestamp("created_at").notNull(),
+    metadata: text("metadata"),
+    // Workspace IANA zone: the fallback for appointment times (issue #213).
+    timeZone: text("time_zone").notNull().default("Asia/Riyadh"),
+    // Owners/admins must have TOTP enabled for org-scoped routes (issue #151).
+    requireTwoFactor: boolean("require_two_factor").notNull().default(false),
+    // Days a conversation is kept after its last activity (issue #76); null
+    // keeps it while the workspace is active. Enforced by the worker sweep.
+    conversationRetentionDays: integer("conversation_retention_days"),
+    // Inbox auto-translate (issue #516): off until an admin turns it on,
+    // since every translation is a billed model call.
+    inboxTranslationEnabled: boolean("inbox_translation_enabled")
+      .notNull()
+      .default(false),
+  },
+  (t) => [
+    check(
+      "organization_conversation_retention_days_check",
+      sql`${t.conversationRetentionDays} is null or ${t.conversationRetentionDays} in (90, 180, 365)`,
+    ),
+  ],
+);
 
 export const member = pgTable(
   "member",
@@ -155,10 +175,21 @@ export const member = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     role: text("role").default("member").notNull(),
     createdAt: timestamp("created_at").notNull(),
+    // Inbox routing (issue #478): the member's own availability toggle, and
+    // the most open conversations auto-assignment gives them (null: no cap).
+    inboxOnline: boolean("inbox_online").default(false).notNull(),
+    maxOpenConversations: integer("max_open_conversations"),
+    // The language this member reads and writes the inbox in (issue #516):
+    // an ISO 639-1 code; null leaves their inbox untranslated.
+    inboxLanguage: text("inbox_language"),
   },
   (table) => [
     index("member_organizationId_idx").on(table.organizationId),
     index("member_userId_idx").on(table.userId),
+    check(
+      "member_max_open_conversations_check",
+      sql`${table.maxOpenConversations} >= 0`,
+    ),
   ],
 );
 
@@ -177,10 +208,55 @@ export const invitation = pgTable(
     inviterId: text("inviter_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    teamId: text("team_id"),
   },
   (table) => [
     index("invitation_organizationId_idx").on(table.organizationId),
     index("invitation_email_idx").on(table.email),
+  ],
+);
+
+/** Better Auth organization teams (issue #478): inbox routing groups. */
+export const team = pgTable(
+  "team",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    memberCount: integer("member_count").default(0).notNull(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").$onUpdate(
+      () => /* @__PURE__ */ new Date(),
+    ),
+  },
+  (table) => [
+    index("team_organizationId_idx").on(table.organizationId),
+    // Target of tenant-qualified FKs (conversation, agent default team).
+    unique("team_id_organization_unique").on(table.id, table.organizationId),
+  ],
+);
+
+export const teamMember = pgTable(
+  "team_member",
+  {
+    id: text("id").primaryKey(),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    membershipKey: text("membership_key").unique(),
+    createdAt: timestamp("created_at"),
+    // Round-robin cursor: auto-assignment picks the member assigned longest
+    // ago in this team (never assigned first).
+    lastAssignedAt: timestamp("last_assigned_at"),
+  },
+  (table) => [
+    index("teamMember_teamId_idx").on(table.teamId),
+    index("teamMember_userId_idx").on(table.userId),
   ],
 );
 
@@ -191,6 +267,7 @@ export const userRelations = relations(user, ({ many }) => ({
   twoFactors: many(twoFactor),
   members: many(member),
   invitations: many(invitation),
+  teamMembers: many(teamMember),
 }));
 
 export const sessionRelations = relations(session, ({ one }) => ({
@@ -224,6 +301,7 @@ export const twoFactorRelations = relations(twoFactor, ({ one }) => ({
 export const organizationRelations = relations(organization, ({ many }) => ({
   members: many(member),
   invitations: many(invitation),
+  teams: many(team),
 }));
 
 export const memberRelations = relations(member, ({ one }) => ({
@@ -244,6 +322,25 @@ export const invitationRelations = relations(invitation, ({ one }) => ({
   }),
   user: one(user, {
     fields: [invitation.inviterId],
+    references: [user.id],
+  }),
+}));
+
+export const teamRelations = relations(team, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [team.organizationId],
+    references: [organization.id],
+  }),
+  teamMembers: many(teamMember),
+}));
+
+export const teamMemberRelations = relations(teamMember, ({ one }) => ({
+  team: one(team, {
+    fields: [teamMember.teamId],
+    references: [team.id],
+  }),
+  user: one(user, {
+    fields: [teamMember.userId],
     references: [user.id],
   }),
 }));

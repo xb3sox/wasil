@@ -3,6 +3,7 @@ import {
   organization,
   paymentAttempt,
   paymentEvent,
+  taxCreditNoteCounter,
   taxInvoice,
   taxInvoiceCounter,
   taxInvoiceLine,
@@ -47,24 +48,27 @@ export const qrTimestamp = (date: Date) =>
  * invoice), so concurrent issuers queue and numbers never repeat. A rollback
  * of the caller's transaction rolls the increment back too: no gaps.
  * The clock is read after the lock, so a later number never carries an
- * earlier issue time.
+ * earlier issue time. Credit notes pass their own counter: a separate series.
  */
 export const allocateInvoiceNumber = async (
   tx: BillingTx,
   sellerVatNumber: string,
+  counter:
+    | typeof taxInvoiceCounter
+    | typeof taxCreditNoteCounter = taxInvoiceCounter,
 ) => {
   const [row] = await tx
-    .insert(taxInvoiceCounter)
+    .insert(counter)
     .values({ sellerVatNumber, lastNumber: 1 })
     .onConflictDoUpdate({
-      target: taxInvoiceCounter.sellerVatNumber,
+      target: counter.sellerVatNumber,
       set: {
-        lastNumber: sql`${taxInvoiceCounter.lastNumber} + 1`,
+        lastNumber: sql`${counter.lastNumber} + 1`,
         updatedAt: sql`now()`,
       },
     })
     .returning({
-      sequence: taxInvoiceCounter.lastNumber,
+      sequence: counter.lastNumber,
       lockedAt: sql<string | Date>`clock_timestamp()`,
     });
   if (!row) throw new Error("invoice counter allocation failed");

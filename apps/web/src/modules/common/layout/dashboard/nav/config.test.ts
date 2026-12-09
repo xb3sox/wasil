@@ -48,13 +48,13 @@ describe("getVisibleNav", () => {
     expect(getVisibleNav("owner").length).toBeLessThanOrEqual(7);
   });
 
-  it("groups Leads and Appointments under Customers, and settings pages under Settings", () => {
+  it("groups Contacts, Leads and Appointments under Customers, and settings pages under Settings", () => {
     const owner = getVisibleNav("owner");
     expect(
       ids(owner.find((e) => e.id === "customers")?.children ?? []),
-    ).toEqual(["leads", "appointments"]);
+    ).toEqual(["contacts", "leads", "appointments"]);
     expect(ids(owner.find((e) => e.id === "settings")?.children ?? [])).toEqual(
-      ["general", "members", "channels", "integrations", "billing"],
+      ["general", "members", "channels", "integrations", "billing", "privacy"],
     );
   });
 
@@ -104,6 +104,7 @@ describe("getSettingsNav", () => {
       "general",
       "members",
       "billing",
+      "privacy",
     ]);
   });
 
@@ -117,6 +118,7 @@ describe("getSettingsNav", () => {
         "channels",
         "integrations",
         "billing",
+        "privacy",
       ]);
       for (const section of sections) {
         expect(section.href(paths).startsWith(paths.settings.index)).toBe(true);
@@ -154,6 +156,8 @@ describe("canAccessNav", () => {
   it("lets every role open the member pages, and no role open unknown ids", () => {
     expect(canAccessNav("inbox", "member")).toBe(true);
     expect(canAccessNav("billing", "member")).toBe(true);
+    // Data & privacy: any member reads the retention window (issue #76).
+    expect(canAccessNav("privacy", "member")).toBe(true);
     expect(canAccessNav("nope" as never, "owner")).toBe(false);
   });
 });
