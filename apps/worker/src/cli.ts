@@ -1,5 +1,6 @@
 import "@workspace/api/startup-guard";
 import { setOtelServiceName } from "@workspace/api/lib/otel";
+import { checkPgvectorVersion } from "@workspace/db/pgvector";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
@@ -27,6 +28,17 @@ async function main() {
     fatal = true;
     controller.abort();
   });
+
+  // Fail fast on a database whose pgvector is too old for retrieval (#463).
+  const pgvector = await checkPgvectorVersion(db);
+  if (pgvector.problem) {
+    logger.error(
+      { pgvectorVersion: pgvector.version, minimum: pgvector.minimum },
+      pgvector.problem,
+    );
+    await db.$client.end({ timeout: 5 });
+    process.exit(1);
+  }
 
   logger.info("Starting Wasil background ingestion worker");
   const exitCode = await runWorker({
