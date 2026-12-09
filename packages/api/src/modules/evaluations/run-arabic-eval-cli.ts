@@ -6,6 +6,7 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 
+import { goldenRunFromReport, goldenSetFailures } from "../ai/golden-gate";
 import {
   buildExternalAnswersTemplate,
   externalAnswersSchema,
@@ -23,6 +24,8 @@ import type { ArabicBenchmarkReport } from "./golden-arabic";
  *   eval:ar                                   Wasil pipeline (needs Postgres)
  *   eval:ar -- --answers-template <file>      write an empty answers file
  *   eval:ar -- --answers <file>               score answers from another product
+ *   eval:ar -- --model <id>                   pipeline with that catalog model
+ *                                             (issue #534: the golden-set gate)
  *
  * Options: --dataset <file>, --report-out <file> (default
  * reports/arabic-dialect-report.md). Paths are relative to the repo root.
@@ -33,6 +36,7 @@ interface CliOptions {
   datasetPath?: string;
   answersPath?: string;
   templatePath?: string;
+  model?: string;
   system: string;
 }
 
@@ -50,6 +54,7 @@ function parseCliArgs(argv: string[]): CliOptions {
     else if (arg === "--answers") options.answersPath = value;
     else if (arg === "--answers-template") options.templatePath = value;
     else if (arg === "--system") options.system = value;
+    else if (arg === "--model") options.model = value;
     else continue;
     i += 1;
   }
@@ -100,7 +105,10 @@ async function main(): Promise<void> {
   } else {
     // Loaded lazily: only the pipeline run needs the database.
     const { runArabicDialectBenchmark } = await import("./benchmark-runner");
-    report = await runArabicDialectBenchmark({ datasetPath });
+    report = await runArabicDialectBenchmark({
+      datasetPath,
+      model: options.model,
+    });
   }
 
   const markdown = formatArabicScoreTable(report);
@@ -108,6 +116,30 @@ async function main(): Promise<void> {
   const stepSummaryPath = process.env.GITHUB_STEP_SUMMARY?.trim();
   if (stepSummaryPath) appendFileSync(stepSummaryPath, `${markdown}\n`, "utf8");
   process.stdout.write(markdown);
+  if (options.model && !options.answersPath) {
+    process.stdout.write(goldenGateVerdict(options.model, report));
+  }
+}
+
+/**
+ * Issue #534: whether the run lets the model join the catalog, and the
+ * record to paste on its entry in modules/ai/model-catalog.ts.
+ */
+function goldenGateVerdict(
+  model: string,
+  report: ArabicBenchmarkReport,
+): string {
+  const run = goldenRunFromReport(report);
+  const failures = goldenSetFailures(model, run);
+  if (failures.length > 0) {
+    return `\nGolden-set gate for ${model}: FAIL (${failures.join("; ")})\n`;
+  }
+  return [
+    "",
+    `Golden-set gate for ${model}: PASS. Add to its entry in packages/api/src/modules/ai/model-catalog.ts:`,
+    `goldenRun: ${JSON.stringify(run, null, 2)},`,
+    "",
+  ].join("\n");
 }
 
 main()

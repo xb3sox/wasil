@@ -52,6 +52,25 @@ Chatbase is not called from code or CI; a person collects its answers.
 6. Compare with the Wasil table from the same day. Record the date, Chatbase
    model and any overrides next to published numbers.
 
+### Gate for new chat models (#534)
+
+A model from Anthropic, Google or a self-hosted OpenAI-compatible server
+(`compat:`, e.g. Jais or ALLaM on vLLM) is offered in the agent model picker
+only after a recorded passing run of this set. The catalog lists candidates
+in `packages/api/src/modules/ai/model-catalog.ts`; the gate is
+`packages/api/src/modules/ai/golden-gate.ts`.
+
+1. Set `OPENAI_API_KEY` (live chat) and the model's provider: `ANTHROPIC_API_KEY`,
+   `GOOGLE_GENERATIVE_AI_API_KEY`, or `AI_COMPAT_BASE_URL` (plus a
+   `compat:` price in `AI_MODEL_PRICES`).
+2. Run it with that model and no fallback:
+   `pnpm with-env pnpm --filter @workspace/api eval:ar -- --model <catalog id>`
+3. A pass needs a live run of that provider on the current dataset version
+   with overall grounding at least 85%, refusal at least 90% and language
+   match at least 95%. On a pass the CLI prints a `goldenRun` record: paste
+   it on the model's catalog entry. A new dataset version invalidates every
+   recorded run.
+
 ## golden-set-ar-v1: how it was built
 
 Hand-written for #43. Three invented Saudi businesses share one knowledge

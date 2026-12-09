@@ -13,6 +13,7 @@ import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 import { generateId } from "@workspace/shared/utils";
 
+import { goldenRunGenerationMode } from "../ai/golden-gate";
 import {
   aiConfig,
   configuredEmbeddingOrigin,
@@ -780,12 +781,19 @@ export function formatRagasMarkdownReport(
 /**
  * Runs the Saudi dialect set (golden-arabic.ts) through the production
  * retrieval, refusal and generation path in an ephemeral workspace, then
- * scores grounding, refusal and language match. Needs Postgres.
+ * scores grounding, refusal and language match. Needs Postgres. `model`
+ * (a provider-qualified id, issue #534) answers instead of the platform
+ * model, with no fallback, so the scores are that model's alone.
  */
 export async function runArabicDialectBenchmark(
-  options: { datasetPath?: string; scoreThreshold?: number } = {},
+  options: {
+    datasetPath?: string;
+    scoreThreshold?: number;
+    model?: string;
+  } = {},
 ): Promise<ArabicBenchmarkReport> {
   const { dataset, chunks } = loadArabicDialectSet(options.datasetPath);
+  const model = options.model ?? aiConfig.chatModel;
   const scoreThreshold = options.scoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD;
   const runId = generateId();
   const orgId = `org_eval_${runId}`;
@@ -879,7 +887,7 @@ export async function runArabicDialectBenchmark(
       const stream = await gateway.streamText({
         workspaceId: orgId,
         agentId,
-        model: aiConfig.chatModel,
+        model,
         temperature: 0.2,
         maxTokens: 300,
         systemInstructions: buildGroundedSystemPrompt({
@@ -915,8 +923,8 @@ export async function runArabicDialectBenchmark(
     }
 
     return scoreArabicDialectRun({
-      system: "wasil",
-      generationMode: isChatLive() ? "live-openai" : "deterministic",
+      system: options.model ? `wasil (${options.model})` : "wasil",
+      generationMode: goldenRunGenerationMode(model, isChatLive()),
       dataset,
       chunks,
       responses,

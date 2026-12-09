@@ -1101,7 +1101,13 @@
           "answering": "Answering now: {{model}}",
           "replaced": "The saved model {{saved}} isn't on your plan, so your plan's default model {{model}} answers instead.",
           "afterPublish": "After you publish, {{model}} answers.",
-          "loadError": "We couldn't load the models. Reopen settings to try again."
+          "loadError": "We couldn't load the models. Reopen settings to try again.",
+          "provider": {
+            "openai": "OpenAI",
+            "anthropic": "Anthropic",
+            "google": "Google",
+            "compat": "Self-hosted"
+          }
         },
         "saved": "Agent updated",
         "saving": "Saving...",
