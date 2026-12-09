@@ -46,6 +46,7 @@ import {
   redactSecretValuesDeep,
 } from "../modules/tools/secrets-vault";
 import { verifyIssuedVisitorToken } from "../modules/widget/visitor-token";
+import { createFakeMcpServer } from "./fake-mcp-server";
 import { drainIngestionJobs } from "./knowledge-worker";
 
 import type { SafeHttpRequestDispatchInput } from "../modules/core/safe-http";
@@ -1080,8 +1081,8 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
     expect(rejectedStatus).toBe("rejected");
 
     // 6. Pending invocation #2, requested by the agent in a chat turn (no
-    // requesting user): Owner approves and sandbox executes JSON-RPC 2.0
-    // with redacted output
+    // requesting user): Owner approves and the sandbox calls the tool in an
+    // MCP session (SDK client, issue #45) with redacted output
     const pending2 = await invokeAgentTool({
       workspaceId: orgAId,
       agentId: agentAId,
@@ -1091,7 +1092,15 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
     expect(pending2.status).toBe("pending_approval");
     const inv2Id = pending2.invocation?.id ?? "";
 
-    const capturedMcpReqs: SafeHttpRequestDispatchInput[] = [];
+    const mcpServer = createFakeMcpServer({
+      onCallTool: (name, args) => ({
+        content: [{ type: "text", text: `${name} ${String(args.ticketId)}` }],
+        structuredContent: {
+          ok: true,
+          echoedTokenLeak: `Bearer ${mcpSecretPlaintext}`,
+        },
+      }),
+    });
     const approvedOutcome = await approveAndExecuteToolInvocation(
       {
         workspaceId: orgAId,
@@ -1100,35 +1109,21 @@ describe("Phase 2 Slice 3B: Visitor Attachments, Controlled MCP Tools, HTTP Acti
         approverUserId: ownerAId,
         reason: "Verified receipt photo",
       },
-      {
-        safeHttpDeps: {
-          resolveDns: async () => [{ address: "93.184.216.34", family: 4 }],
-          requestImpl: async (req) => {
-            capturedMcpReqs.push(req);
-            return {
-              status: 200,
-              headers: { "content-type": "application/json" },
-              bodyBuffer: Buffer.from(
-                JSON.stringify({
-                  jsonrpc: "2.0",
-                  result: {
-                    ok: true,
-                    echoedTokenLeak: `Bearer ${mcpSecretPlaintext}`,
-                  },
-                }),
-                "utf8",
-              ),
-            };
-          },
-        },
-      },
+      { safeHttpDeps: mcpServer.safeHttpDeps },
     );
 
     expect(approvedOutcome.invocation?.status).toBe("executed");
-    const capturedMcpReq = capturedMcpReqs[0];
-    expect(capturedMcpReq).toBeDefined();
-    expect(capturedMcpReq?.headers.authorization).toBe(
-      `Bearer ${mcpSecretPlaintext}`,
+    expect(mcpServer.requests.map((r) => r.rpcMethod)).toEqual([
+      "initialize",
+      "notifications/initialized",
+      "tools/call",
+      null,
+    ]);
+    for (const request of mcpServer.requests) {
+      expect(request.authorization).toBe(`Bearer ${mcpSecretPlaintext}`);
+    }
+    expect(JSON.stringify(approvedOutcome.result)).toContain(
+      "tickets.mutate TCK-300",
     );
     expect(JSON.stringify(approvedOutcome.result)).not.toContain(
       mcpSecretPlaintext,

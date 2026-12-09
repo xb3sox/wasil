@@ -65,8 +65,11 @@ import {
   paymentEvent,
   quotaNotice,
   subscription,
+  taxCreditNote,
   taxInvoice,
   taxInvoiceLine,
+  team,
+  teamMember,
   toolInvocation,
   unresolvedInquiry,
   user,
@@ -130,6 +133,10 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   organization: ERASED,
   member: ERASED,
   invitation: ERASED,
+  // Staff routing groups (issue #478), no contact data: cascade from the
+  // workspace, and their members from the team.
+  team: ERASED,
+  team_member: ERASED,
   agent: ERASED,
   agent_version: ERASED,
   agent_release: ERASED,
@@ -189,6 +196,7 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   message_credit: RETAINED,
   tax_invoice: RETAINED,
   tax_invoice_line: RETAINED,
+  tax_credit_note: RETAINED,
 };
 
 /** Not workspace-scoped: accounts and platform-wide state. */
@@ -201,6 +209,7 @@ const GLOBAL_TABLES = [
   "two_factor",
   "rate_limit_bucket",
   "tax_invoice_counter",
+  "tax_credit_note_counter",
 ];
 
 type Ws = "a" | "b";
@@ -372,6 +381,20 @@ async function seedWorkspace(
     inviterId: ownerId,
   });
   t(invitation, invitationId);
+
+  const teamId = generateId();
+  await db.insert(team).values({
+    id: teamId,
+    name: `Support ${tag}`,
+    organizationId: workspaceId,
+    createdAt: new Date(),
+  });
+  t(team, teamId);
+  const teamMemberId = generateId();
+  await db
+    .insert(teamMember)
+    .values({ id: teamMemberId, teamId, userId: ownerId });
+  t(teamMember, teamMemberId);
 
   const [agentRow] = await db
     .insert(agent)
@@ -936,6 +959,37 @@ async function seedWorkspace(
   });
   t(taxInvoice, invoiceId);
   t(taxInvoiceLine, lineId);
+  // A credit note for that invoice (append-only, like the invoice).
+  const [creditNote] = await db
+    .insert(taxCreditNote)
+    .values({
+      referenceId: workspaceId,
+      invoiceId,
+      invoiceNumber: `INV-${tag}`,
+      sellerVatNumber: `3${RUN_ID}${tag}`,
+      sequenceNumber: 1,
+      creditNoteNumber: `INV-CN-${tag}`,
+      reason: "refund",
+      seller: {
+        legalNameAr: "واصل",
+        legalNameEn: "Wasil",
+        vatNumber: `3${RUN_ID}${tag}`,
+        crNumber: null,
+        addressLines: [],
+      },
+      buyerName: "Buyer",
+      issuedAt: new Date(),
+      subtotal: 100,
+      vatAmount: 15,
+      total: 115,
+      vatRateBasisPoints: 1500,
+      qrBase64: "AA==",
+      sourcePaymentEventId: payment!.id,
+      provider: "moyasar",
+      providerPaymentId: `pay-${tag}`,
+    })
+    .returning();
+  t(taxCreditNote, creditNote!.id);
 
   return {
     agentId,
