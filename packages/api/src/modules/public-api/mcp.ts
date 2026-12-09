@@ -84,11 +84,8 @@ export const mcpRouter = new Hono()
           message: "Send one JSON-RPC message per request",
         });
       }
-      // A tool outside the key's scopes is not registered: audit the refusal.
-      const denied = deniedToolName(rpc, key.scopes);
-      if (denied) {
-        await recordToolAudit(caller, denied, null, "forbidden");
-      }
+      // The SDK refuses these before the tool callback runs: audit them here.
+      await auditRejectedCall(caller, rpc);
     }
 
     const handler = createMcpHandler(() => buildMcpServer(caller), {
@@ -262,7 +259,7 @@ async function recordToolAudit(
   caller: McpCaller,
   tool: McpToolName,
   agentId: string | null,
-  outcome: "ok" | "error" | "forbidden",
+  outcome: "ok" | "error" | "forbidden" | "invalid",
   errorCode: string | null = null,
 ): Promise<void> {
   try {
@@ -295,8 +292,35 @@ function parseRpc(body: string): unknown {
 const isMcpToolName = (name: unknown): name is McpToolName =>
   typeof name === "string" && Object.hasOwn(MCP_TOOL_SCOPES, name);
 
-/** The known tool a `tools/call` asks for that the key may not use. */
-function deniedToolName(rpc: unknown, scopes: string[]): McpToolName | null {
+/** Same schemas the tools register, so the SDK rejects exactly these. */
+const MCP_TOOL_INPUTS: Record<McpToolName, z.ZodType> = {
+  list_agents: listAgentsInput,
+  add_knowledge_source: addKnowledgeInput,
+  get_conversation_stats: statsInput,
+};
+
+/**
+ * Audits a known `tools/call` the SDK refuses before the tool callback:
+ * outside the key's scopes (not registered) or with invalid arguments.
+ */
+async function auditRejectedCall(
+  caller: McpCaller,
+  rpc: unknown,
+): Promise<void> {
+  const call = toolCall(rpc);
+  if (!call) return;
+  const { name, args } = call;
+  if (!caller.key.scopes.includes(MCP_TOOL_SCOPES[name])) {
+    await recordToolAudit(caller, name, null, "forbidden");
+    return;
+  }
+  if (!MCP_TOOL_INPUTS[name].safeParse(args ?? {}).success) {
+    await recordToolAudit(caller, name, null, "invalid", "invalid_params");
+  }
+}
+
+/** The known tool and raw arguments of a `tools/call`, if it is one. */
+function toolCall(rpc: unknown): { name: McpToolName; args: unknown } | null {
   if (typeof rpc !== "object" || rpc === null) return null;
   if (!("method" in rpc) || rpc.method !== "tools/call") return null;
   if (!("params" in rpc) || typeof rpc.params !== "object" || !rpc.params) {
@@ -304,5 +328,6 @@ function deniedToolName(rpc: unknown, scopes: string[]): McpToolName | null {
   }
   const name = "name" in rpc.params ? rpc.params.name : undefined;
   if (!isMcpToolName(name)) return null;
-  return scopes.includes(MCP_TOOL_SCOPES[name]) ? null : name;
+  const args = "arguments" in rpc.params ? rpc.params.arguments : undefined;
+  return { name, args };
 }

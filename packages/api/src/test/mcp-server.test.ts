@@ -260,6 +260,34 @@ describe("MCP server (issue #591)", () => {
     ).toBe(true);
   });
 
+  it("audits a tool call rejected by input validation once", async () => {
+    const key = await createKey(["knowledge:write"]);
+    const reply = await callTool(key, "add_knowledge_source", {
+      agentId: agentA,
+      name: "No content",
+    });
+    expect(reply.error ?? reply.result?.isError).toBeTruthy();
+
+    const [row] = await db
+      .select({ id: apiKey.id })
+      .from(apiKey)
+      .where(eq(apiKey.keyHash, hashApiKey(key)));
+    const events = await db
+      .select()
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.action, "mcp.tool_called"),
+          eq(auditEvent.resourceId, row!.id),
+        ),
+      );
+    expect(events).toHaveLength(1);
+    expect(events[0]!.diff).toMatchObject({
+      tool: "add_knowledge_source",
+      outcome: "invalid",
+    });
+  });
+
   it("refuses JSON-RPC batches (one call per rate-limited request)", async () => {
     const key = await createKey(["agents:read"]);
     const call = { jsonrpc: "2.0", method: "tools/list", params: {} };
