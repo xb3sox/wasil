@@ -523,8 +523,15 @@
     {
       "idx": 74,
       "version": "7",
-      "when": 1796805657795,
-      "tag": "0074_inbox_automation",
+      "when": 1796805509491,
+      "tag": "0074_telegram_channel",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796814883914,
+      "tag": "0075_inbox_automation",
       "breakpoints": true
     }
   ]

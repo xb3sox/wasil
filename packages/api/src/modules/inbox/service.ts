@@ -39,6 +39,10 @@ import { HttpException } from "@workspace/shared/utils";
 import { withoutRuleLabel } from "../analysis/settings";
 import { recordAuditEvent } from "../audit/service";
 import {
+  deliverPendingTelegramReplies,
+  resetTelegramDelivery,
+} from "../channels/telegram/outbound";
+import {
   enrichConversationMessages,
   VISITOR_VISIBLE_SENDER_TYPES,
 } from "../chat/service";
@@ -63,11 +67,13 @@ import {
 } from "./guards";
 
 import type { AuditTx } from "../audit/service";
+import type { TelegramReplyExtras } from "../channels/telegram/outbound";
 import type { HandoffEvent } from "../escalation/handoff";
 import type { WhatsAppPolicyCode } from "../whatsapp/outbox";
 import type { ReplyCollisionCheck } from "./collision";
 
 type ConversationRow = typeof conversation.$inferSelect;
+type MessageRow = typeof message.$inferSelect;
 
 /** Who acts, plus request metadata for the audit trail. */
 export interface InboxActor {
@@ -1363,20 +1369,31 @@ async function ensureStaffMayReply(
   }
 }
 
+export interface StaffReplyInput extends TelegramReplyExtras {
+  content: string;
+}
+
 /**
  * Stores a staff reply. Allowed only while a human handles the conversation;
  * a `waiting` conversation is taken over by the replying staff member first
  * (same transaction). Anything else is a 409: the AI owns it, it is resolved,
- * an external provider owns the handoff, or Chatwoot answers it. Someone
- * else's reply after the message the sender had seen is a 409 too until
- * they confirm (issue #517).
+ * an external provider owns the handoff, or Chatwoot answers it. An image
+ * link and buttons are Telegram extras (409 elsewhere), kept in
+ * `metadata.telegram` for the push. Someone else's reply after the message
+ * the sender had seen is a 409 too until they confirm (issue #517).
  */
 export async function sendStaffReply(
   actor: InboxActor,
   conversationId: string,
-  content: string,
+  input: StaffReplyInput,
   collision: ReplyCollisionCheck = {},
 ) {
+  const { content, imageUrl, buttons } = input;
+  const extras: TelegramReplyExtras = {
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(buttons && buttons.length > 0 ? { buttons } : {}),
+  };
+  const hasExtras = Object.keys(extras).length > 0;
   return db.transaction(async (tx) => {
     const row = await assertConversation(
       tx,
@@ -1384,6 +1401,12 @@ export async function sendStaffReply(
       conversationId,
       { lock: "no key update" },
     );
+    if (hasExtras && row.channel !== "telegram") {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "message.telegram_only",
+        message: "Images and buttons can only be sent on Telegram",
+      });
+    }
     await assertNoReplyCollision(
       tx,
       { conversationId, userId: actor.userId },
@@ -1411,6 +1434,7 @@ export async function sendStaffReply(
         deliveryStatus: STORED_READ_CHANNELS.has(row.channel)
           ? "sent"
           : "pending",
+        ...(hasExtras ? { metadata: { telegram: extras } } : {}),
         createdAt: sql`clock_timestamp()`,
       })
       .returning();
@@ -1445,11 +1469,35 @@ export async function sendStaffReply(
 }
 
 /**
- * Re-queues a failed WhatsApp send (agent or staff message) through the same
- * send entry point. Only `failed` outbound messages of a WhatsApp
- * conversation in the actor's workspace qualify; audited. A send whose
- * outcome Meta never confirmed (`delivery_unconfirmed`) may have reached the
- * customer, so it is re-sent only when the caller accepts that duplicate risk.
+ * Pushes a just-stored or re-queued reply when its conversation is a
+ * Telegram thread (after the transaction: the send is a network call), and
+ * returns the message as it now stands. Other channels: returned as is.
+ */
+export async function pushChannelReply(
+  actor: InboxActor,
+  saved: MessageRow,
+): Promise<MessageRow> {
+  if (saved.deliveryStatus !== "pending") return saved;
+  const pushed = await deliverPendingTelegramReplies({
+    workspaceId: actor.workspaceId,
+    conversationId: saved.conversationId,
+  });
+  if (!pushed) return saved;
+  const [fresh] = await db
+    .select()
+    .from(message)
+    .where(eq(message.id, saved.id))
+    .limit(1);
+  return fresh ?? saved;
+}
+
+/**
+ * Re-queues a failed WhatsApp or Telegram send (agent or staff message):
+ * WhatsApp through its send entry point, Telegram by `pushChannelReply`
+ * once committed. Only `failed` outbound messages of such a conversation in
+ * the actor's workspace qualify; audited. A send whose outcome the provider
+ * never confirmed (`delivery_unconfirmed`) may have reached the customer, so
+ * it is re-sent only when the caller accepts that duplicate risk.
  */
 export async function retryMessageSend(
   actor: InboxActor,
@@ -1496,13 +1544,13 @@ export async function retryMessageSend(
       .for("update");
     if (!msg) throw notFound("Message");
     if (
-      row.channel !== "whatsapp" ||
+      (row.channel !== "whatsapp" && row.channel !== "telegram") ||
       (msg.senderType !== "agent" && msg.senderType !== "human") ||
       msg.deliveryStatus !== "failed"
     ) {
       throw new HttpException(HttpStatusCode.CONFLICT, {
         code: "message.not_retryable",
-        message: "Only failed WhatsApp replies can be re-sent",
+        message: "Only failed WhatsApp or Telegram replies can be re-sent",
       });
     }
     if (
@@ -1512,7 +1560,7 @@ export async function retryMessageSend(
       throw new HttpException(HttpStatusCode.CONFLICT, {
         code: "message.delivery_unconfirmed",
         message:
-          "WhatsApp never confirmed this message; it may already have been delivered. Retry with acceptDuplicateRisk to send it again.",
+          "The provider never confirmed this message; it may already have been delivered. Retry with acceptDuplicateRisk to send it again.",
       });
     }
 
@@ -1521,17 +1569,22 @@ export async function retryMessageSend(
       .set({
         deliveryStatus: "pending",
         providerMessageId: null,
-        metadata: sql`${message.metadata} - 'deliveryError'`,
+        metadata:
+          row.channel === "telegram"
+            ? resetTelegramDelivery()
+            : sql`${message.metadata} - 'deliveryError'`,
       })
       .where(eq(message.id, messageId))
       .returning();
     if (!updated) throw notFound("Message");
-    const queued = await sendWhatsAppMessage(tx, {
-      workspaceId: actor.workspaceId,
-      messageId,
-    });
-    // Rolls back: the message keeps its earlier failure.
-    if (!queued.queued) throw policyConflict(queued.code);
+    if (row.channel === "whatsapp") {
+      const queued = await sendWhatsAppMessage(tx, {
+        workspaceId: actor.workspaceId,
+        messageId,
+      });
+      // Rolls back: the message keeps its earlier failure.
+      if (!queued.queued) throw policyConflict(queued.code);
+    }
     await audit(
       actor,
       "conversation.retry_send",
