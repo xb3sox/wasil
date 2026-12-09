@@ -18,8 +18,9 @@ Inbox automation rules run on three events: conversation created, visitor messag
 
 - Triggers enqueue only while the workspace has an enabled rule for that event (one indexed lookup), so workspaces without rules pay nearly nothing.
 - Conversation events coalesce per transaction (unique `conversation_id, tx_id, rule_chain`): a change touching several fields runs the rules once.
-- The worker claims events with `SKIP LOCKED` and a lease, runs each enabled rule in its own transaction holding the conversation row, and writes `automation_rule_run` (unique `rule_id, event_id`) in that same transaction: a retried event never runs a rule twice.
-- Loop guard: before a rule's actions the transaction sets `wasil.automation_chain` (transaction-local) to the event's chain plus the rule. The trigger copies it into the new event's `rule_chain`; a rule never runs on an event whose chain names it, and chains stop at 5 rules.
+- Every event has a root: the staff, visitor or system change that started it (the event itself unless rule actions caused it; `root_event_id`).
+- The worker claims events with `SKIP LOCKED` and a lease, runs each enabled rule in its own transaction holding the conversation row, and writes `automation_rule_run` (unique `rule_id, root_event_id`) in that same transaction: a rule acts at most once per root change. A retried event never runs a rule twice, and neither do the events other rules' actions cause (one staff change sends one canned reply, whatever the rule order or which worker takes which event first).
+- Loop guard: before a rule's actions the transaction sets `wasil.automation_chain` and `wasil.automation_root` (transaction-local) to the event's chain plus the rule, and the event's root. The trigger copies them into the new event's `rule_chain` and `root_event_id`; a rule never runs on an event whose chain names it, and chains stop at 5 rules.
 - Conditions are a Zod-typed list stored per rule (no rules engine dependency). Actions reuse the inbox guards, the handoff state machine, team routing (#478), canned responses and the WhatsApp outbox (24-hour window).
 - Finished events are deleted; runs and events that failed for good are pruned after 30 days.
 

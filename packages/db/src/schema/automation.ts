@@ -36,8 +36,10 @@ import type * as z from "zod";
  * every channel and code path feeds the same queue. A trigger writes an
  * `automation_event` only while the workspace has an enabled rule for that
  * event. The worker sets `wasil.automation_chain` (the rules whose actions
- * are running) before a rule's actions, and the trigger copies it into
- * `rule_chain`: the loop guard never runs a rule on an event it caused.
+ * are running) and `wasil.automation_root` (the change that started them)
+ * before a rule's actions, and the trigger copies them into `rule_chain` and
+ * `root_event_id`: a rule runs at most once per original change, so neither
+ * its own changes nor other rules' changes run it again.
  */
 
 export const automationEventTypeEnum = pgEnum("automation_event_type", [
@@ -140,6 +142,10 @@ export const automationEvent = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    // The staff, visitor or system change whose rules caused this event
+    // (null: this event is that change). Not a foreign key: finished events
+    // are deleted.
+    rootEventId: text(),
     // The writing transaction: one conversation event per transaction (a
     // macro or a takeover changing several fields runs the rules once).
     txId: bigint({ mode: "number" })
@@ -171,7 +177,10 @@ export const automationEvent = pgTable(
   ],
 );
 
-/** One rule run on one event: the unique pair makes a retried event a no-op. */
+/**
+ * One rule run on one event. Unique per rule and root change: a retried
+ * event, or an event other rules' actions caused, never runs a rule again.
+ */
 export const automationRuleRun = pgTable(
   "automation_rule_run",
   {
@@ -181,6 +190,8 @@ export const automationRuleRun = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     ruleId: text().notNull(),
     eventId: text().notNull(),
+    // The event's root change (the event itself when it has none).
+    rootEventId: text().notNull(),
     conversationId: text().notNull(),
     event: automationEventTypeEnum().notNull(),
     status: automationRunStatusEnum().notNull(),
@@ -198,7 +209,10 @@ export const automationRuleRun = pgTable(
       columns: [t.conversationId, t.workspaceId],
       foreignColumns: [conversation.id, conversation.workspaceId],
     }).onDelete("cascade"),
-    uniqueIndex("automation_rule_run_rule_event_idx").on(t.ruleId, t.eventId),
+    uniqueIndex("automation_rule_run_rule_root_idx").on(
+      t.ruleId,
+      t.rootEventId,
+    ),
     index("automation_rule_run_rule_created_idx").on(t.ruleId, t.createdAt),
     index("automation_rule_run_workspace_idx").on(t.workspaceId),
     // Run-log retention (the worker prunes old runs).

@@ -1,5 +1,5 @@
 {
-  "id": "beeff521-9c44-4ad0-a9d9-4358f1ed5c5f",
+  "id": "e0a3bd62-e546-400b-a929-8ca9603631d2",
   "prevId": "1c7896ab-715d-4aea-8c75-61a6c1495a57",
   "version": "7",
   "dialect": "postgresql",
@@ -2128,6 +2128,12 @@
           "notNull": true,
           "default": "'{}'::text[]"
         },
+        "root_event_id": {
+          "name": "root_event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "tx_id": {
           "name": "tx_id",
           "type": "bigint",
@@ -2497,6 +2503,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "root_event_id": {
+          "name": "root_event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "conversation_id": {
           "name": "conversation_id",
           "type": "text",
@@ -2532,8 +2544,8 @@
         }
       },
       "indexes": {
-        "automation_rule_run_rule_event_idx": {
-          "name": "automation_rule_run_rule_event_idx",
+        "automation_rule_run_rule_root_idx": {
+          "name": "automation_rule_run_rule_root_idx",
           "columns": [
             {
               "expression": "rule_id",
@@ -2542,7 +2554,7 @@
               "nulls": "last"
             },
             {
-              "expression": "event_id",
+              "expression": "root_event_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

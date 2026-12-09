@@ -3,13 +3,17 @@
  * claims a small batch of queued events (SKIP LOCKED, leased, so several
  * workers share the queue) and runs the workspace's enabled rules for each.
  *
- * - Idempotent per event: a rule's run row (unique rule + event) is written
- *   in the same transaction as its actions, so an event retried after a
- *   crash never runs a rule twice.
+ * - Once per change: every event has a root, the staff, visitor or system
+ *   change that started it (itself, unless rule actions caused it). A rule's
+ *   run row (unique rule + root) is written in the same transaction as its
+ *   actions, so a rule acts at most once per root change: not again when the
+ *   event is retried after a crash, nor on the events its own or other
+ *   rules' actions cause (no second canned reply for one change).
  * - Loop guard: before a rule's actions the transaction sets
- *   `wasil.automation_chain` to the event's chain plus the rule; events its
- *   actions cause carry that chain, and a rule never runs on an event whose
- *   chain names it. Chains are also capped in length.
+ *   `wasil.automation_chain` to the event's chain plus the rule, and
+ *   `wasil.automation_root` to the event's root; events its actions cause
+ *   carry both, and a rule never runs on an event whose chain names it.
+ *   Chains are also capped in length.
  * - A finished event is deleted; the run log keeps what each rule did.
  */
 import { and, asc, eq, gte, inArray, lt, lte, sql } from "@workspace/db";
@@ -194,16 +198,18 @@ async function loadFacts(
 /**
  * Runs one rule on one event in its own transaction. False when the rule is
  * gone or disabled, the conversation is gone, the conditions do not hold, or
- * the rule already ran on this event.
+ * the rule already ran for this event's root change.
  */
 async function runRule(
   ruleId: string,
   event: SelectAutomationEvent,
 ): Promise<boolean> {
+  const rootEventId = event.rootEventId ?? event.id;
   return db.transaction(async (tx) => {
-    // Events this rule's actions cause name it (and the chain so far).
+    // Events this rule's actions cause name it (and the chain so far) and
+    // the root change.
     await tx.execute(
-      sql`select set_config('wasil.automation_chain', ${[...event.ruleChain, ruleId].join(",")}, true)`,
+      sql`select set_config('wasil.automation_chain', ${[...event.ruleChain, ruleId].join(",")}, true), set_config('wasil.automation_root', ${rootEventId}, true)`,
     );
     // The conversation row first, like every inbox writer (then the audit
     // lock), so rule actions and staff actions serialise without deadlock.
@@ -252,11 +258,14 @@ async function runRule(
         workspaceId: event.workspaceId,
         ruleId,
         eventId: event.id,
+        rootEventId,
         conversationId: event.conversationId,
         event: event.event,
         status: "succeeded",
         results: [],
       })
+      // Already ran for this root change (a retry, or an event rules
+      // caused): do not act on the same change twice.
       .onConflictDoNothing()
       .returning({ id: automationRuleRun.id });
     if (!run) return false;

@@ -743,14 +743,105 @@ describe("Issue #479: inbox automation rules and macros", () => {
       .set({ priority: "low" })
       .where(eq(conversation.id, row.id));
     await drain();
-    // The staff change runs up (-> high), then down (-> low). down's change
-    // runs up again (chain [down]); up's change then names both rules, so
-    // nothing runs on it and the chain ends.
-    expect(await runsOf(up.id)).toHaveLength(2);
+    // The staff change runs up (-> high), then down (-> low). Each rule acts
+    // once per staff change: the changes they cause run neither again.
+    expect(await runsOf(up.id)).toHaveLength(1);
     expect(await runsOf(down.id)).toHaveLength(1);
-    expect((await read(row.id)).priority).toBe("high");
+    expect((await read(row.id)).priority).toBe("low");
     expect(await queued(row.id)).toEqual([]);
     expect(MAX_RULE_CHAIN).toBeGreaterThan(1);
+  });
+
+  it("loop guard: a rule acts once per change, not again on other rules' changes", async () => {
+    const urgent = { type: "set_priority", priority: "urgent" } as const;
+    const reply = {
+      type: "send_canned_reply",
+      cannedResponseId: thanks,
+    } as const;
+    // Rule order must not matter: the state rule first, then last.
+    for (const actions of [
+      [urgent, reply],
+      [reply, urgent],
+    ]) {
+      const rules: Rule[] = [];
+      for (const action of actions) {
+        rules.push(
+          await createRule(owner, {
+            event: "conversation_updated",
+            conditions:
+              action.type === "send_canned_reply"
+                ? [{ type: "channel", channels: ["whatsapp"] }]
+                : [],
+            actions: [action],
+          }),
+        );
+      }
+      const row = await seedConversation(orgA, {
+        channel: "whatsapp",
+        visitorId: `wa:conn-${RUN_ID}:once-${actions[0]!.type}`,
+      });
+      // The customer wrote: the 24-hour window is open.
+      await db.insert(message).values({
+        conversationId: row.id,
+        senderType: "visitor",
+        content: "hi",
+      });
+      // Staff adds a label: one change, so one reply.
+      await db
+        .insert(conversationLabel)
+        .values({ conversationId: row.id, labelId: vip, workspaceId: orgA });
+      await drain();
+      expect((await read(row.id)).priority).toBe("urgent");
+      const replies = await db
+        .select({ id: message.id })
+        .from(message)
+        .where(
+          and(
+            eq(message.conversationId, row.id),
+            eq(message.senderType, "agent"),
+          ),
+        );
+      expect(replies).toHaveLength(1);
+      for (const rule of rules) expect(await runsOf(rule.id)).toHaveLength(1);
+      expect(await queued(row.id)).toEqual([]);
+      await db.delete(automationRule).where(
+        inArray(
+          automationRule.id,
+          rules.map((r) => r.id),
+        ),
+      );
+    }
+  });
+
+  it("loop guard: once per change holds when a caused event runs before its root", async () => {
+    const urgent = await createRule(owner, {
+      event: "conversation_updated",
+      actions: [{ type: "set_priority", priority: "urgent" }],
+    });
+    const tag = await createRule(owner, {
+      event: "conversation_updated",
+      actions: [{ type: "add_label", labelId: billing }],
+    });
+    const row = await seedConversation(orgA);
+    await db
+      .update(conversation)
+      .set({ priority: "low" })
+      .where(eq(conversation.id, row.id));
+    const [root] = (await queued(row.id)) as SelectAutomationEvent[];
+    // Another worker takes a change urgent caused before root finishes.
+    const caused = {
+      ...root!,
+      id: crypto.randomUUID(),
+      rootEventId: root!.id,
+      ruleChain: [urgent.id],
+    };
+    expect(await processAutomationEvent(caused)).toBe(1);
+    // Only urgent runs on root: tag already acted on this change.
+    expect(await processAutomationEvent(root!)).toBe(1);
+    await drain();
+    expect(await runsOf(urgent.id)).toHaveLength(1);
+    expect(await runsOf(tag.id)).toHaveLength(1);
+    expect(await queued(row.id)).toEqual([]);
   });
 
   it("is idempotent per event: a retried event never runs a rule twice", async () => {
@@ -1056,6 +1147,7 @@ describe("Issue #479: inbox automation rules and macros", () => {
           workspaceId: orgA,
           ruleId: rule.id,
           eventId: `old-${RUN_ID}`,
+          rootEventId: `old-${RUN_ID}`,
           conversationId: row.id,
           event: "conversation_created",
           status: "succeeded",
@@ -1066,6 +1158,7 @@ describe("Issue #479: inbox automation rules and macros", () => {
           workspaceId: orgA,
           ruleId: rule.id,
           eventId: `new-${RUN_ID}`,
+          rootEventId: `new-${RUN_ID}`,
           conversationId: row.id,
           event: "conversation_created",
           status: "succeeded",
