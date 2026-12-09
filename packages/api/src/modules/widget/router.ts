@@ -18,6 +18,7 @@ import { HttpException } from "@workspace/shared/utils";
 import { env } from "../../env";
 import { localize, validate } from "../../middleware";
 import { onError } from "../../utils/on-error";
+import { assertCountryAllowed } from "../abuse/country";
 import { extractClientIpFromContext } from "../abuse/rate-limiter";
 import {
   enforceWorkspaceIpRateLimit,
@@ -337,6 +338,19 @@ function reissueVisitorTokenHeader(
   );
 }
 
+/** The agent's country rule (issue #515), before any limit, store or model work. */
+function assertWidgetCountryAllowed(
+  found: typeof agent.$inferSelect,
+  headers: Headers,
+) {
+  assertCountryAllowed({
+    access: found.countryAccess,
+    headers,
+    workspaceId: found.workspaceId,
+    agentId: found.id,
+  });
+}
+
 async function guardAuthenticatedWidgetAction(input: {
   agentId: string;
   conversationId: string;
@@ -345,6 +359,7 @@ async function guardAuthenticatedWidgetAction(input: {
   refererHeader?: string;
   visitorToken?: string;
   clientIp: string | null;
+  headers: Headers;
 }) {
   const found = await getActiveAgentOrThrow(input.agentId);
 
@@ -354,6 +369,7 @@ async function guardAuthenticatedWidgetAction(input: {
     input.originHeader,
     input.refererHeader,
   );
+  assertWidgetCountryAllowed(found, input.headers);
 
   const ipHeaders = await enforceWorkspaceIpRateLimit({
     workspaceId: found.workspaceId,
@@ -569,6 +585,7 @@ export const widgetRouter = new Hono()
         c.req.header("origin"),
         c.req.header("referer"),
       );
+      assertWidgetCountryAllowed(found, c.req.raw.headers);
 
       const clientIp = extractClientIpFromContext(c);
       let visitorToken = c.req.header("x-visitor-token");
@@ -682,6 +699,7 @@ export const widgetRouter = new Hono()
         refererHeader: c.req.header("referer"),
         visitorToken: c.req.header("x-visitor-token") ?? undefined,
         clientIp: extractClientIpFromContext(c),
+        headers: c.req.raw.headers,
       });
 
     const payload = await parseIncomingAttachmentPayload(c);
@@ -720,6 +738,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       let availableAgentsOverride: number | undefined;
@@ -762,6 +781,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       if (conv.status === "closed") {
@@ -891,6 +911,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       // Only a resolved conversation is rated. One statement, so a visitor
@@ -937,6 +958,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       const saved = await submitMessageFeedback({

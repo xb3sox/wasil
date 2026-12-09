@@ -1333,7 +1333,7 @@ export async function removeConversationLabel(
  * replies are stored `pending` (WhatsApp queues a send job; email has no
  * sender yet).
  */
-const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
+export const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
   "widget",
   "hosted",
   "playground",

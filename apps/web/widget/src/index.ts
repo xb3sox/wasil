@@ -11,6 +11,7 @@ import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
 import { checkPre, preErrorOf, preFieldsOf } from "./prechat";
+import { isCountryBlocked } from "./region";
 import {
   clearSession,
   getStore,
@@ -76,7 +77,7 @@ interface Msg {
   suggestions?: string[];
 }
 
-type ErrorKind = "network" | "rate" | "unavailable" | "generic";
+type ErrorKind = "network" | "rate" | "unavailable" | "region" | "generic";
 
 /** A history read that takes longer is abandoned, so the sync queue moves on. */
 const HISTORY_READ_TIMEOUT_MS = 10_000;
@@ -1150,6 +1151,13 @@ function boot() {
             showPreErrors(refused.errors);
             return;
           }
+        }
+        if (
+          res.status === 403 &&
+          isCountryBlocked(await res.json().catch(() => null))
+        ) {
+          fail("region", false);
+          return;
         }
         if (!res.ok || !res.body) {
           fail(
