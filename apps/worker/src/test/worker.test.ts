@@ -37,6 +37,8 @@ import {
   runBillingReconcileLoop,
   runCampaignLoop,
   runConversationAnalysisLoop,
+  runWeeklyReportLoop,
+  runTelegramOutboxLoop,
   runWhatsAppOutboxTick,
   startWorkerLoop,
 } from "../index";
@@ -178,6 +180,8 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       billingReconcile: null,
       sourceScheduleDeps: null,
       retentionDeps: null,
+      weeklyReportDeps: null,
+      telegramOutbox: null,
       slaSweepDeps: null,
     });
     expect(loopResult.processedCount).toBe(1);
@@ -839,5 +843,51 @@ describe("conversation analysis loop (issue #477)", () => {
     });
     expect(calls).toBe(3);
     expect(analyzed).toBe(2);
+  });
+});
+
+describe("weekly report loop (issue #512)", () => {
+  it("is off when turned off, and sends nothing without email", async () => {
+    expect(
+      await runWeeklyReportLoop({ weeklyReportDeps: null, maxIterations: 2 }),
+    ).toBe(0);
+    const sent: string[] = [];
+    expect(
+      await runWeeklyReportLoop({
+        workspaceId: `wrk_weekly_${generateId()}`,
+        maxIterations: 2,
+        weeklyReportIntervalMs: 1,
+        weeklyReportDeps: {
+          isConfigured: () => false,
+          send: async (email) => {
+            sent.push(email.to);
+          },
+        },
+      }),
+    ).toBe(0);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("Telegram outbox loop (issue #568)", () => {
+  it("is turned off with null", async () => {
+    expect(
+      await runTelegramOutboxLoop({ telegramOutbox: null, maxIterations: 2 }),
+    ).toBe(0);
+  });
+
+  it("counts swept conversations and keeps going after a failed pass", async () => {
+    let calls = 0;
+    const swept = await runTelegramOutboxLoop({
+      maxIterations: 3,
+      telegramOutboxIntervalMs: 1,
+      telegramOutbox: async () => {
+        calls += 1;
+        if (calls === 2) throw new Error("db down");
+        return { conversations: calls === 1 ? 2 : 0 };
+      },
+    });
+    expect(calls).toBe(3);
+    expect(swept).toBe(2);
   });
 });
