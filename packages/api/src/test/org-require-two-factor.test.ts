@@ -7,7 +7,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { auth } from "@workspace/auth/server";
 import { and, eq, inArray } from "@workspace/db";
-import { auditEvent, member, organization, user } from "@workspace/db/schema";
+import {
+  auditEvent,
+  invitation,
+  member,
+  organization,
+  team,
+  user,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
@@ -218,6 +225,151 @@ describe("Issue #151: require 2FA for owners and admins", () => {
       .from(member)
       .where(eq(member.id, plainMemberId));
     expect(target?.role).toBe("member");
+  });
+
+  it("enforced: Better Auth team writes are blocked too (issue #478)", async () => {
+    const teamId = generateId();
+    await db.insert(team).values({
+      id: teamId,
+      name: "Support",
+      organizationId: orgId,
+      createdAt: new Date(),
+    });
+    for (const [path, body] of [
+      [
+        "/api/auth/organization/create-team",
+        { organizationId: orgId, name: "Sales" },
+      ],
+      // `update-team` names its workspace inside `data`, not at the top.
+      [
+        "/api/auth/organization/update-team",
+        { teamId, data: { organizationId: orgId, name: "Renamed" } },
+      ],
+      [
+        "/api/auth/organization/add-team-member",
+        { organizationId: orgId, teamId, userId: plainMember.id },
+      ],
+      ["/api/auth/organization/remove-team", { organizationId: orgId, teamId }],
+    ] as const) {
+      const res = await call(admin, "POST", path, body);
+      expect({ path, status: res.status }).toEqual({ path, status: 403 });
+    }
+    const teams = await db
+      .select({ name: team.name })
+      .from(team)
+      .where(eq(team.organizationId, orgId));
+    expect(teams).toEqual([{ name: "Support" }]);
+  });
+
+  it("enforced: an organizationId Better Auth ignores cannot steer the check (issue #478)", async () => {
+    // The before-hook sees the raw body; Better Auth strips unknown keys and
+    // falls back to the active workspace, so a junk id must not move the check.
+    await json(
+      call(admin, "POST", "/api/auth/organization/set-active", {
+        organizationId: orgId,
+      }),
+      200,
+    );
+    const bogus = `bogus-${RUN_ID}`;
+    const [support] = await db
+      .select({ id: team.id })
+      .from(team)
+      .where(eq(team.organizationId, orgId));
+    const teamId = support?.id ?? "";
+    const invitationId = generateId();
+    await db.insert(invitation).values({
+      id: invitationId,
+      organizationId: orgId,
+      email: `i151-invitee-${RUN_ID}@example.com`,
+      role: "member",
+      expiresAt: new Date(Date.now() + 86_400_000),
+      inviterId: owner.id,
+    });
+
+    for (const [path, body] of [
+      [
+        "/api/auth/organization/remove-member",
+        { memberIdOrEmail: plainMemberId, data: { organizationId: bogus } },
+      ],
+      [
+        "/api/auth/organization/update-member-role",
+        {
+          memberId: plainMemberId,
+          role: "admin",
+          data: { organizationId: bogus },
+        },
+      ],
+      [
+        "/api/auth/organization/create-team",
+        { name: "Sales", data: { organizationId: bogus } },
+      ],
+      // `update-team` reads only `data.organizationId`, never the top level.
+      [
+        "/api/auth/organization/update-team",
+        {
+          teamId,
+          organizationId: bogus,
+          data: { organizationId: orgId, name: "Renamed" },
+        },
+      ],
+      [
+        "/api/auth/organization/update-team",
+        { teamId, organizationId: bogus, data: { name: "Renamed" } },
+      ],
+      // `cancel-invitation` acts on the invitation's workspace only.
+      [
+        "/api/auth/organization/cancel-invitation",
+        { invitationId, organizationId: bogus },
+      ],
+      // These POST endpoints never read the query string.
+      [
+        `/api/auth/organization/remove-member?organizationId=${bogus}`,
+        { memberIdOrEmail: plainMemberId },
+      ],
+    ] as const) {
+      const res = await call(admin, "POST", path, body);
+      const text = await res.text();
+      expect({ path, status: res.status, text }).toMatchObject({
+        path,
+        status: 403,
+        text: expect.stringContaining("TWO_FACTOR_REQUIRED"),
+      });
+    }
+
+    const [target] = await db
+      .select({ role: member.role })
+      .from(member)
+      .where(eq(member.id, plainMemberId));
+    expect(target?.role).toBe("member");
+    const teams = await db
+      .select({ name: team.name })
+      .from(team)
+      .where(eq(team.organizationId, orgId));
+    expect(teams).toEqual([{ name: "Support" }]);
+    const [invite] = await db
+      .select({ status: invitation.status })
+      .from(invitation)
+      .where(eq(invitation.id, invitationId));
+    expect(invite?.status).toBe("pending");
+  });
+
+  it("enforced: an owner with 2FA still updates a team", async () => {
+    const [support] = await db
+      .select({ id: team.id })
+      .from(team)
+      .where(eq(team.organizationId, orgId));
+    await json(
+      call(owner, "POST", "/api/auth/organization/update-team", {
+        teamId: support?.id,
+        data: { organizationId: orgId, name: "Support desk" },
+      }),
+      200,
+    );
+    const teams = await db
+      .select({ name: team.name })
+      .from(team)
+      .where(eq(team.organizationId, orgId));
+    expect(teams).toEqual([{ name: "Support desk" }]);
   });
 
   it("enforced: workspace billing routes are blocked too", async () => {
