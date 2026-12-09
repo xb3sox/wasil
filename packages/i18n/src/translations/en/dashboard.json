@@ -1631,6 +1631,37 @@
       "label": "Procedure",
       "active": "{{name}}: step {{step}} of {{count}}",
       "completed": "{{name}}: completed"
+    },
+    "presence": {
+      "label": "Teammates in this conversation",
+      "viewing": "Viewing now: {{names}}",
+      "typing": "Typing a reply: {{names}}"
+    },
+    "collision": {
+      "title": "Someone else replied after you opened this conversation",
+      "description": "Read their reply first so the customer does not get two answers.",
+      "sendAnyway": "Send anyway",
+      "review": "Review the reply"
+    },
+    "bulk": {
+      "select": "Select",
+      "selectLabel": "Select conversations",
+      "selectAll": "Select all shown",
+      "selectOne": "Select the conversation with {{name}}",
+      "selected": "Selected: {{count}}",
+      "barLabel": "Actions for the selected conversations",
+      "assign": "Assign",
+      "assignMe": "Assign to me",
+      "unassign": "Unassign",
+      "team": "Team",
+      "label": "Label",
+      "addLabel": "Add label",
+      "removeLabel": "Remove label",
+      "resolve": "Resolve",
+      "reopen": "Reopen",
+      "result": "Updated: {{done}}. Skipped: {{skipped}}.",
+      "resultAll": "Updated: {{done}}.",
+      "tooMany": "Select up to {{max}} conversations at a time."
     }
   },
   "records": {
