@@ -28,6 +28,8 @@ import {
 } from "../lib/collision";
 import { dayKey, formatDayLabel } from "../lib/format";
 import { actionsFor, deliveryThreadOf, isReplyCollision } from "../lib/state";
+import { isTranslating } from "../lib/translation";
+import { useAutoTranslate } from "../lib/use-auto-translate";
 import { useConversationActions } from "../lib/use-conversation-actions";
 import { usePresenceAnnouncer } from "../lib/use-presence";
 import { Composer } from "./composer";
@@ -123,6 +125,17 @@ export function Thread({
 
   const conversation = conversationQuery.data?.conversation;
 
+  // Auto-translate (issue #516): customer messages arrive in the reader's
+  // language; replies can go out in the customer's.
+  const translationQuery = useQuery(inbox.queries.translation(organizationId));
+  const translating = isTranslating(translationQuery.data);
+  useAutoTranslate({
+    organizationId,
+    conversationId,
+    messages,
+    language: translating ? (translationQuery.data?.language ?? null) : null,
+  });
+
   // Issue #517: teammates see this user here, and every reply, template and
   // email draft approval is checked against what this user had seen: the
   // thread as first fetched after it opened (never pages cached from an
@@ -185,6 +198,8 @@ export function Thread({
   }: {
     content: string;
     internal: boolean;
+    /** Send in the customer's language (issue #516); still checked. */
+    translate: boolean;
     /** Telegram only: an image link and buttons sent with the reply. */
     extras?: TelegramExtras;
     acceptCollision?: boolean;
@@ -521,6 +536,7 @@ export function Thread({
         whatsapp={conversation.whatsapp}
         telegram={conversation.channel === "telegram"}
         isSending={send.isPending}
+        canTranslate={translating}
         templateComposer={
           conversation.whatsapp ? (
             <TemplateComposer

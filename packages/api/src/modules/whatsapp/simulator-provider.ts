@@ -21,6 +21,8 @@ export interface SimulatedWhatsAppSend {
   /** The text, or the template's name for a template send. */
   text: string;
   template?: { name: string; languageCode: string; parameters: string[] };
+  /** The interactive message's choices (issue #494). */
+  buttons?: Array<{ id: string; label: string }>;
   callbackData: string;
   providerMessageId: string;
   at: Date;
@@ -44,6 +46,9 @@ export function createSimulatorProvider(): WhatsAppSimulator {
     text: string,
     template?: SimulatedWhatsAppSend["template"],
   ): Promise<WhatsAppSendResult> => {
+    const buttons = input.buttons?.length
+      ? input.buttons.map(({ id, label }) => ({ id, label }))
+      : undefined;
     const failure = failures.shift();
     if (failure) return Promise.resolve(failure);
     const providerMessageId = `wamid.sim.${generateId()}`;
@@ -52,6 +57,7 @@ export function createSimulatorProvider(): WhatsAppSimulator {
       to: input.to,
       text,
       ...(template ? { template } : {}),
+      ...(buttons ? { buttons } : {}),
       callbackData: input.callbackData,
       providerMessageId,
       at: new Date(),

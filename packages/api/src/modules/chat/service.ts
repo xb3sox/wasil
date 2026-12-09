@@ -102,6 +102,7 @@ import {
   neutralizeDirectiveTokens,
   parseDirectives,
 } from "./directives";
+import { executeFlowTurn } from "./flow-turn";
 import {
   FOLLOW_UP_METADATA_KEY,
   followUpSuggestionsFor,
@@ -153,6 +154,7 @@ import type { WebLookupCall, WebTurnSources } from "./web-tools";
 import type { SQL } from "@workspace/db";
 import type {
   AgentBusinessHours,
+  ConversationFlowState,
   ConversationProcedureState,
 } from "@workspace/db/schema";
 
@@ -458,7 +460,7 @@ function dispatchSpanNonBlocking(
   void traceProvider.recordSpan(span).catch(() => undefined);
 }
 
-async function resolveActiveVersion(foundAgent: AgentRow) {
+export async function resolveActiveVersion(foundAgent: AgentRow) {
   if (foundAgent.currentReleaseId) {
     const [rel] = await db
       .select()
@@ -1160,6 +1162,8 @@ async function runGroundedChatTurn(
   let matchedAttachments: Array<typeof messageAttachment.$inferSelect> = [];
   // The procedure this conversation follows (issue #476), if any.
   let storedProcedure: ConversationProcedureState | null = null;
+  // The flow this conversation runs (issue #494), if any.
+  let storedFlow: ConversationFlowState | null = null;
 
   if (input.conversationId) {
     const [existingConv] = await db
@@ -1261,6 +1265,7 @@ async function runGroundedChatTurn(
     convId = existingConv.id;
     effectiveVisitorId = existingConv.visitorId;
     storedProcedure = existingConv.metadata?.procedure ?? null;
+    storedFlow = existingConv.metadata?.flow ?? null;
     // A closed conversation reopens in AI mode on this message (a merged
     // one waits for staff, #518).
     aiExpected = recorded
@@ -1802,6 +1807,31 @@ async function runGroundedChatTurn(
   // Taken over since ingest: skip query rewrite, retrieval and the model.
   if (!(await isAiTurnCurrent(aiTurn))) {
     return lostTurn();
+  }
+
+  // Flows (issue #494): a scripted reply, before any model call. A flow that
+  // hands back (or none that runs) falls through to the AI.
+  const flowDecision = await executeFlowTurn({
+    aiTurn,
+    agentId: input.foundAgent.id,
+    channel: input.channel,
+    flows: activeVersion?.flows ?? [],
+    stored: storedFlow,
+    text: latestUserMessage.content,
+    tools: actionTools,
+    replyMetadata,
+    deliveryStatus: agentReplyDelivery,
+    startedAt: start,
+    queueReply: (tx, messageId) => queueChannelReply(tx, input, messageId),
+    handoffNotice: () => teammateWillReplyText(input.locale),
+  });
+  if (flowDecision.kind === "lost") return lostTurn();
+  if (flowDecision.kind === "reply") {
+    const res = createStaticStreamResponse(flowDecision.text);
+    res.headers.set("X-Conversation-Id", convId);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    if (flowDecision.escalated) res.headers.set("X-Escalated", "true");
+    return res;
   }
 
   // Order status from the connected store (#99): answered by the server,

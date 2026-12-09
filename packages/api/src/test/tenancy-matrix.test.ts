@@ -187,6 +187,11 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PUT /inbox/availability", "member", 422],
   ["PATCH /inbox/staff/:userId", "admin", 422],
   ["PUT /inbox/agents/:agentId/default-team", "admin", 422],
+  // Auto-translate (issue #516): settings, and translating a thread.
+  ["GET /inbox/translation", "member", 200],
+  ["PUT /inbox/translation", "admin", 422],
+  ["PUT /inbox/translation/language", "member", 422],
+  ["POST /inbox/conversations/:conversationId/translations", "member", 422],
   ["POST /inbox/conversations/bulk", "member", 422],
   ["GET /inbox/presence", "member", 200],
   ["POST /inbox/presence", "member", 422],
@@ -293,6 +298,8 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PATCH /agents/:agentId", "admin", 404],
   ["POST /agents/:agentId/releases", "owner", 404],
   ["DELETE /agents/:agentId", "owner", 404],
+  ["GET /agents/:agentId/versions", "member", 404],
+  ["POST /agents/:agentId/versions/:versionId/restore", "admin", 404],
   ["GET /agents/:agentId/domains", "member", 404],
   ["GET /agents/:agentId/widget-activity", "member", 404],
   ["POST /agents/:agentId/domains", "admin", 422],
@@ -549,6 +556,9 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /inbox/conversations/:conversationId/team": () => ({ teamId: null }),
   "PATCH /inbox/staff/:userId": () => ({ maxOpenConversations: 1 }),
   "PUT /inbox/agents/:agentId/default-team": () => ({ teamId: null }),
+  "POST /inbox/conversations/:conversationId/translations": (ids) => ({
+    messageIds: [ids.messageId],
+  }),
   "POST /agents/:agentId/tools/mcp/register": () => ({
     serverUrl: "https://tenancy-matrix.invalid/mcp",
     allowedHosts: ["tenancy-matrix.invalid"],
@@ -1044,7 +1054,15 @@ async function seedChildren(
     noteId: generateId(),
     fieldId: generateId(),
     segmentId: generateId(),
+    versionId: generateId(),
   };
+  await db.insert(agentVersion).values({
+    id: ids.versionId,
+    agentId,
+    versionNumber: 1,
+    systemPrompt: "Workspace B's prompt",
+    refusalPhrase: "B refusal",
+  });
   await db.insert(contact).values({
     id: ids.contactId,
     workspaceId: workspace,
@@ -1257,15 +1275,6 @@ async function seedChildren(
       },
     },
   });
-  const [version] = await db
-    .insert(agentVersion)
-    .values({
-      agentId,
-      versionNumber: 1,
-      systemPrompt: "Workspace B's agent",
-      refusalPhrase: "I don't know.",
-    })
-    .returning({ id: agentVersion.id });
   await db.insert(agentEvalScenario).values({
     id: ids.scenarioId,
     workspaceId: workspace,
@@ -1280,7 +1289,8 @@ async function seedChildren(
     id: ids.runId,
     workspaceId: workspace,
     agentId,
-    versionId: version?.id ?? "",
+    // The agent version seeded above (flows, issue #494).
+    versionId: ids.versionId,
     status: "passed",
     simulator: "fake",
   });
@@ -1328,6 +1338,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(agent)
       .where(eq(agent.id, ids.agentId ?? "")),
+    db
+      .select()
+      .from(agentVersion)
+      .where(eq(agentVersion.agentId, ids.agentId ?? "")),
     db
       .select()
       .from(contact)

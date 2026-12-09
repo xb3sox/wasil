@@ -7,7 +7,9 @@ import {
   FOLLOW_UP_METADATA_KEY,
   readFollowUpSuggestions,
 } from "../chat/follow-ups";
+import { quickRepliesOf } from "../chat/quick-replies";
 
+import type { QuickReply } from "../chat/quick-replies";
 import type { getEnrichedConversationMessages } from "../chat/service";
 
 type EnrichedMessage = Awaited<
@@ -34,6 +36,8 @@ export interface PublicMessage {
   /** The visitor message this reply answers, when known. */
   replyTo: string | null;
   sources: PublicMessageSource[];
+  /** A flow reply's quick replies (issue #494): tap one to send its label. */
+  buttons: QuickReply[];
   /**
    * Up to 3 follow-up replies the visitor can tap after an AI answer (#101);
    * empty on other messages and while the agent's toggle is off.
@@ -59,6 +63,7 @@ export function serializePublicMessage(
     createdAt: m.createdAt,
     replyTo:
       typeof m.metadata?.replyTo === "string" ? m.metadata.replyTo : null,
+    buttons: quickRepliesOf(m.metadata),
     sources: m.sources.map((s) => ({
       id: s.id,
       citationIndex: s.citationIndex,

@@ -9,6 +9,7 @@ import { api } from "~/lib/api/client";
 import { NOTIFICATION_PAGE } from "./notifications";
 
 import type { InboxView } from "./state";
+import type { TranslationLanguage } from "./types";
 import type { InferRequestType } from "hono/client";
 import type { TelegramExtras } from "~/modules/channels/lib/telegram";
 
@@ -199,6 +200,18 @@ const queries = {
       queryFn: () =>
         unwrap(
           api.organizations[":id"].inbox["custom-statuses"].$get({
+            param: { id: organizationId },
+          }),
+        ),
+      staleTime: 60_000,
+    }),
+  /** This member's auto-translate state (issue #516). */
+  translation: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "translation"],
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].inbox.translation.$get({
             param: { id: organizationId },
           }),
         ),
@@ -419,6 +432,7 @@ const mutations = {
       conversationId,
       content,
       internal,
+      translate = false,
       extras,
       ...collision
     }: {
@@ -426,6 +440,8 @@ const mutations = {
       conversationId: string;
       content: string;
       internal: boolean;
+      /** Send the reply in the customer's language (issue #516). */
+      translate?: boolean;
       /** Telegram only: an image link and buttons sent with the reply. */
       extras?: TelegramExtras;
     } & CollisionCheck) => {
@@ -437,7 +453,12 @@ const mutations = {
         : unwrap(
             route.messages.$post({
               param,
-              json: { content, ...extras, ...collision },
+              json: {
+                content,
+                ...extras,
+                ...collision,
+                ...(translate ? { translate } : {}),
+              },
             }),
           );
     },
@@ -458,6 +479,64 @@ const mutations = {
         api.organizations[":id"].inbox.conversations.bulk.$post({
           param: { id: organizationId },
           json: { conversationIds, action },
+        }),
+      ),
+  }),
+};
+
+const translationMutations = {
+  /** Customer messages in the reader's language; failed ids come back. */
+  translate: mutationOptions({
+    mutationKey: [KEY, "translate"],
+    mutationFn: ({
+      organizationId,
+      conversationId,
+      messageIds,
+    }: {
+      organizationId: string;
+      conversationId: string;
+      messageIds: string[];
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.conversations[
+          ":conversationId"
+        ].translations.$post({
+          param: conversationParam(organizationId, conversationId),
+          json: { messageIds },
+        }),
+      ),
+  }),
+  /** Admin: the workspace auto-translate switch. */
+  setTranslationEnabled: mutationOptions({
+    mutationKey: [KEY, "translation-enabled"],
+    mutationFn: ({
+      organizationId,
+      enabled,
+    }: {
+      organizationId: string;
+      enabled: boolean;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.translation.$put({
+          param: { id: organizationId },
+          json: { enabled },
+        }),
+      ),
+  }),
+  /** The member's own inbox language; null turns translation off for them. */
+  setTranslationLanguage: mutationOptions({
+    mutationKey: [KEY, "translation-language"],
+    mutationFn: ({
+      organizationId,
+      language,
+    }: {
+      organizationId: string;
+      language: TranslationLanguage | null;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.translation.language.$put({
+          param: { id: organizationId },
+          json: { language },
         }),
       ),
   }),
@@ -877,6 +956,7 @@ export const inbox = {
     ...deliveryMutations,
     ...manageMutations,
     ...ticketMutations,
+    ...translationMutations,
   },
   key: (organizationId: string) => [KEY, organizationId],
 };

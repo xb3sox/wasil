@@ -78,6 +78,7 @@ export function Composer({
   whatsapp,
   telegram = false,
   isSending,
+  canTranslate = false,
   onSend,
   templateComposer,
   handleRef,
@@ -97,10 +98,13 @@ export function Composer({
   /** Telegram threads can add an image link and buttons to a reply. */
   telegram?: boolean;
   isSending: boolean;
+  /** Auto-translate is on for this member (issue #516): offer it on replies. */
+  canTranslate?: boolean;
   /** Resolves when the message is stored, so the draft is only then cleared. */
   onSend: (input: {
     content: string;
     internal: boolean;
+    translate: boolean;
     extras?: TelegramExtras;
     acceptCollision?: boolean;
   }) => Promise<unknown>;
@@ -117,6 +121,9 @@ export function Composer({
   // Separate drafts: a private note must never carry over into a public reply.
   const [drafts, setDrafts] = useState({ reply: "", note: "" });
   const [note, setNote] = useState(false);
+  // On by default once translation runs for this member; notes never are.
+  const [translateReply, setTranslateReply] = useState(true);
+  const translate = canTranslate && translateReply && !note;
   const mode = note ? "note" : "reply";
   const draft = drafts[mode];
   const hintId = useId();
@@ -253,7 +260,9 @@ export function Composer({
       ? `${t(`inbox.composer.${BLOCKED_KEY[access]}`)} ${t("inbox.composer.blockedNoteOnly")}`
       : access === "takeover"
         ? t("inbox.composer.takeoverHint")
-        : null;
+        : translate
+          ? t("inbox.translation.replyHint")
+          : null;
 
   const withExtras = telegram && !note && extrasOpen;
   const submit = async ({ acceptCollision = false } = {}) => {
@@ -277,6 +286,7 @@ export function Composer({
       await onSend({
         content,
         internal: note,
+        translate,
         ...(sentExtras ? { extras: sentExtras } : {}),
         ...(acceptCollision ? { acceptCollision } : {}),
       });
@@ -490,6 +500,23 @@ export function Composer({
                   <Icons.Slash aria-hidden />
                 </Button>
               )}
+              {canTranslate && !note ? (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={disabled || isSending}
+                  aria-pressed={translateReply}
+                  aria-label={t("inbox.translation.translateReply")}
+                  title={t("inbox.translation.translateReply")}
+                  onClick={() => setTranslateReply((on) => !on)}
+                >
+                  <Icons.Languages
+                    aria-hidden
+                    className={cn("size-4", translateReply && "text-primary")}
+                  />
+                </Button>
+              ) : null}
               {telegram && !note ? (
                 <Button
                   type="button"

@@ -15,6 +15,7 @@ export const AGENT_VERSION_CONFIG_FIELDS = [
   "refusalPhrase",
   "replyStyle",
   "procedures",
+  "flows",
 ] as const;
 
 export interface AgentConfigFieldDiff {
