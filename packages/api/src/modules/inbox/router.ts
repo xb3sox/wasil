@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
 import * as z from "zod";
 
 import { MemberRole } from "@workspace/auth";
@@ -17,6 +18,13 @@ import {
 } from "../../middleware";
 import { extractRequestAuditMeta } from "../audit/service";
 import { templateParameterSchema } from "../whatsapp/templates";
+import { applyBulkAction, BULK_MAX_CONVERSATIONS } from "./bulk";
+import { replyCollisionShape } from "./collision";
+import {
+  announcePresence,
+  PRESENCE_STATES,
+  subscribePresence,
+} from "./presence";
 import {
   addConversationLabel,
   addInternalNote,
@@ -89,10 +97,44 @@ const messageBodySchema = z.object({
   content: z.string().trim().min(1).max(4000),
 });
 
-/** `translate`: send it in the customer's language (issue #516). */
+/**
+ * Issue #517: what the sender had seen, for the reply collision check.
+ * `translate`: send it in the customer's language (issue #516).
+ */
 const replyBodySchema = messageBodySchema.extend({
+  ...replyCollisionShape,
   translate: z.boolean().optional(),
 });
+
+const presenceBodySchema = z.object({
+  conversationId: id,
+  state: z.enum(PRESENCE_STATES),
+});
+
+const bulkBodySchema = z.object({
+  conversationIds: z.array(id).min(1).max(BULK_MAX_CONVERSATIONS),
+  action: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("assign"), userId: id.nullable() }),
+    z.object({ type: z.literal("team"), teamId: id.nullable() }),
+    z.object({
+      type: z.enum(["label_add", "label_remove"]),
+      labelId: id,
+    }),
+    z.object({ type: z.enum(["resolve", "reopen"]) }),
+  ]),
+});
+
+/** Keeps proxies from closing an idle presence stream. */
+const PRESENCE_PING_MS = 20_000;
+/**
+ * A presence stream ends after this long and the browser reconnects, so the
+ * session and membership are checked again (EventSource retries by itself).
+ */
+const PRESENCE_STREAM_MAX_MS = 5 * 60_000;
+const STREAM_HEADERS = [
+  ["cache-control", "no-cache, no-transform"],
+  ["x-accel-buffering", "no"],
+] as const;
 
 const translateBodySchema = z.object({
   messageIds: z.array(id).min(1).max(MAX_TRANSLATION_BATCH),
@@ -111,6 +153,8 @@ const retryBodySchema = z.object({
 const templateMessageSchema = z.object({
   templateId: id,
   parameters: z.array(templateParameterSchema).max(50).default([]),
+  // A template is a reply too: same collision check (issue #517).
+  ...replyCollisionShape,
 });
 
 const assignBodySchema = z.object({ userId: id.nullable() });
@@ -261,14 +305,14 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
     member(),
     validate("json", replyBodySchema),
     async (c) => {
-      const { content, translate } = c.req.valid("json");
+      const { content, ...options } = c.req.valid("json");
       return c.json(
         {
           message: await sendStaffReply(
             actorOf(c),
             c.req.param("conversationId"),
             content,
-            { translate },
+            options,
           ),
         },
         201,
@@ -306,17 +350,20 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
     `${conversationPath}/template-messages`,
     member(),
     validate("json", templateMessageSchema),
-    async (c) =>
-      c.json(
+    async (c) => {
+      const { templateId, parameters, ...collision } = c.req.valid("json");
+      return c.json(
         {
           message: await sendTemplateMessage(
             actorOf(c),
             c.req.param("conversationId"),
-            c.req.valid("json"),
+            { templateId, parameters },
+            collision,
           ),
         },
         201,
-      ),
+      );
+    },
   )
   .post(
     `${conversationPath}/notes`,
@@ -429,6 +476,80 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
     validate("json", languageBodySchema),
     async (c) =>
       c.json(await setStaffLanguage(actorOf(c), c.req.valid("json").language)),
+  )
+  .post(
+    "/conversations/bulk",
+    member(),
+    validate("json", bulkBodySchema),
+    async (c) => {
+      const { conversationIds, action } = c.req.valid("json");
+      return c.json(await applyBulkAction(actorOf(c), conversationIds, action));
+    },
+  )
+  // Presence (issue #517): who views or types where, live over SSE.
+  .get("/presence", member(), (c) => {
+    const res = streamSSE(c, async (stream) => {
+      let end: ReturnType<typeof setTimeout> | undefined;
+      let ping: ReturnType<typeof setInterval> | undefined;
+      let subscription:
+        | Awaited<ReturnType<typeof subscribePresence>>
+        | undefined;
+      try {
+        // Ends when the browser leaves or the stream reaches its lifetime.
+        const finished = new Promise<void>((resolve) => {
+          stream.onAbort(resolve);
+          c.req.raw.signal.addEventListener("abort", () => resolve());
+          end = setTimeout(resolve, PRESENCE_STREAM_MAX_MS);
+        });
+        subscription = await subscribePresence(
+          c.req.param("id") ?? "",
+          (event) =>
+            void stream.writeSSE({
+              event: "presence",
+              data: JSON.stringify(event),
+            }),
+        );
+        ping = setInterval(
+          () => void stream.write(": ping\n\n"),
+          PRESENCE_PING_MS,
+        );
+        await stream.writeSSE({
+          event: "snapshot",
+          data: JSON.stringify({ entries: subscription.snapshot }),
+          retry: 3_000,
+        });
+        await finished;
+      } finally {
+        clearInterval(ping);
+        clearTimeout(end);
+        await subscription?.close();
+      }
+    });
+    // No compression or proxy buffering may hold events back. Set on both:
+    // Hono merges headers set through `c` into the returned response.
+    for (const [name, value] of STREAM_HEADERS) {
+      c.header(name, value);
+      res.headers.set(name, value);
+    }
+    return res;
+  })
+  .post(
+    "/presence",
+    member(),
+    validate("json", presenceBodySchema),
+    async (c) => {
+      const { conversationId, state } = c.req.valid("json");
+      await announcePresence(
+        {
+          workspaceId: c.req.param("id") ?? "",
+          userId: c.var.user.id,
+          name: c.var.user.name,
+        },
+        conversationId,
+        state,
+      );
+      return c.json({ success: true });
+    },
   )
   .get("/teams", member(), async (c) =>
     c.json(await getInboxTeams(c.req.param("id") ?? "")),

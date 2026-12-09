@@ -23,6 +23,7 @@ import { escalationRouter } from "./modules/escalation/webhook";
 import { sallaPublicRouter } from "./modules/integrations/salla/router";
 import { shopifyCallbackRouter } from "./modules/integrations/shopify/router";
 import { shopifyWebhookRouter } from "./modules/integrations/shopify/webhooks";
+import { helpCenterRouter } from "./modules/knowledge/help-center-router";
 import { organizationRouter } from "./modules/organization/router";
 import { eraseWorkspaceForOwner } from "./modules/privacy/service";
 import { publicV1Router } from "./modules/public-api/v1";
@@ -114,6 +115,7 @@ const appRouter = new Hono()
   .route("/billing", billingRouter)
   .route("/channels/email", emailInboundRouter)
   .route("/escalation", escalationRouter)
+  .route("/help", helpCenterRouter)
   .route("/integrations/salla", sallaPublicRouter)
   .route("/integrations/shopify/webhooks", shopifyWebhookRouter)
   .route("/integrations/shopify", shopifyCallbackRouter)

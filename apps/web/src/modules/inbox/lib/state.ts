@@ -186,6 +186,14 @@ const TRANSLATION_ERROR_KEYS: Record<string, InboxErrorKey> = {
   "billing.message_quota_exceeded": "errorQuota",
 };
 
+/**
+ * Someone else replied after this user opened the thread (issue #517): the
+ * composer asks before sending, so it is never a toast.
+ */
+export function isReplyCollision(error: { code?: string }): boolean {
+  return error.code === "inbox.reply_collision";
+}
+
 /** Maps an API failure to a translation key in the `inbox.*` namespace. */
 export function errorKeyFor(error: {
   status?: number;

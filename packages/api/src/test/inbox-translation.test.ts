@@ -741,6 +741,43 @@ describe("Issue #516: two-way auto-translate", () => {
     expect(await costEvents(orgA)).toHaveLength(before);
   });
 
+  it("checks a translated reply for a reply collision (issue #517) before calling the model", async () => {
+    const thread = await seedThread(orgA, [
+      { senderType: "visitor", content: "هل يمكنني تغيير العنوان؟" },
+    ]);
+    // A teammate answered after the message the sender had seen.
+    await db.insert(message).values({
+      conversationId: thread.conversationId,
+      senderType: "human",
+      senderRef: owner.id,
+      content: "Yes, send us the new address.",
+      createdAt: new Date(Date.UTC(2030, 0, 1, 1, 0)),
+    });
+    const path = `${inbox(orgA)}/conversations/${thread.conversationId}/messages`;
+    const reply = {
+      content: "Sure, which address?",
+      translate: true,
+      seenThroughMessageId: thread.messageIds[0],
+    };
+    fake.calls.length = 0;
+    const before = (await costEvents(orgA)).length;
+
+    const refused = await json<{ code: string }>(
+      call(staff, "POST", path, reply),
+      409,
+    );
+    expect(refused.code).toBe("inbox.reply_collision");
+    expect(fake.calls).toHaveLength(0);
+    expect(await costEvents(orgA)).toHaveLength(before);
+
+    // "Send anyway": the reply goes out in the customer's language.
+    const { message: sent } = await json<{ message: { content: string } }>(
+      call(staff, "POST", path, { ...reply, acceptCollision: true }),
+      201,
+    );
+    expect(sent.content).toBe("[ar] SURE, WHICH ADDRESS?");
+  });
+
   it("needs a staff language, and refuses a reply when the customer's language is unknown", async () => {
     await json(setLanguage(owner, orgA, null), 200);
     const thread = await seedThread(orgA, [

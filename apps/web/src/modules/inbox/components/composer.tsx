@@ -32,6 +32,7 @@ import {
 } from "../lib/canned";
 import { composerModeFor, replyAccessFor } from "../lib/state";
 import { CannedPicker, cannedOptionId } from "./canned-picker";
+import { CollisionNotice } from "./collision-notice";
 import { ManageCannedDialog } from "./manage-canned-dialog";
 
 import type { CannedReply, SlashToken } from "../lib/canned";
@@ -62,6 +63,9 @@ export function Composer({
   onSend,
   templateComposer,
   handleRef,
+  onTyping,
+  collision = false,
+  onReviewCollision,
 }: {
   organizationId: string;
   /** Admins and owners may manage canned replies from the picker. */
@@ -76,10 +80,16 @@ export function Composer({
     content: string;
     internal: boolean;
     translate: boolean;
+    acceptCollision?: boolean;
   }) => Promise<unknown>;
   /** Shown instead of the reply box when the WhatsApp window has closed. */
   templateComposer?: React.ReactNode;
   handleRef?: React.Ref<ComposerHandle>;
+  /** Each keystroke in a reply, for the typing indicator (issue #517). */
+  onTyping?: () => void;
+  /** Someone else replied since the thread opened: the reply waits. */
+  collision?: boolean;
+  onReviewCollision?: () => void;
 }) {
   const { t } = useTranslation("dashboard");
   // Separate drafts: a private note must never carry over into a public reply.
@@ -220,10 +230,15 @@ export function Composer({
           ? t("inbox.translation.replyHint")
           : null;
 
-  const submit = async () => {
+  const submit = async ({ acceptCollision = false } = {}) => {
     if (!canSend) return;
     try {
-      await onSend({ content, internal: note, translate });
+      await onSend({
+        content,
+        internal: note,
+        translate,
+        ...(acceptCollision ? { acceptCollision } : {}),
+      });
       // Clear only what was sent; the field is read-only while sending.
       setDrafts((d) => (d[mode] === draft ? { ...d, [mode]: "" } : d));
     } catch {
@@ -323,6 +338,13 @@ export function Composer({
           </>
         ) : (
           <>
+            {collision && !note ? (
+              <CollisionNotice
+                busy={isSending}
+                onSendAnyway={() => void submit({ acceptCollision: true })}
+                onReview={() => onReviewCollision?.()}
+              />
+            ) : null}
             {pickerOpen && token ? (
               <CannedPicker
                 listId={listId}
@@ -350,9 +372,10 @@ export function Composer({
               ref={textareaRef}
               dir="auto"
               value={draft}
-              onChange={(e) =>
-                setDraft(e.target.value, e.target.selectionStart)
-              }
+              onChange={(e) => {
+                setDraft(e.target.value, e.target.selectionStart);
+                if (!note) onTyping?.();
+              }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               readOnly={isSending}
               onKeyDown={onKeyDown}
