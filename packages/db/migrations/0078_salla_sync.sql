@@ -19,6 +19,7 @@ CREATE TABLE "salla_store_event" (
 	"updated_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+ALTER TABLE "ingestion_job" ADD COLUMN "follow_up_requested" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "salla_store_event" ADD CONSTRAINT "salla_store_event_workspace_id_organization_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "salla_store_event_workspace_resource_idx" ON "salla_store_event" USING btree ("workspace_id","type","resource_id");--> statement-breakpoint
 CREATE INDEX "salla_store_event_workspace_occurred_idx" ON "salla_store_event" USING btree ("workspace_id","occurred_at");--> statement-breakpoint

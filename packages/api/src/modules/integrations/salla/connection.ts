@@ -138,28 +138,60 @@ export interface SallaMerchantOwner {
 /**
  * The workspace connected to the store (one at most, by the unique marker
  * index), with when it connected. `share` locks the marker row: a removal
- * in flight is waited for, and then there is no owner.
+ * in flight is waited for, and then there is no owner. A reconnect deletes
+ * the marker and creates it again; the locking read skips the deleted row,
+ * and its snapshot predates the new one, so it reads once more.
  */
 export async function findSallaMerchantOwners(
-  tx: AuditTx,
+  executor: typeof db | AuditTx,
   merchantId: string,
   options: { share?: boolean } = {},
 ): Promise<SallaMerchantOwner[]> {
-  const query = tx
-    .select({
-      workspaceId: workspaceSecret.workspaceId,
-      connectedAt: workspaceSecret.createdAt,
-    })
-    .from(workspaceSecret)
-    .where(
-      and(
-        eq(workspaceSecret.name, sallaMerchantMarker(merchantId)),
-        // The unique index's predicate, so the lookup can use that index.
-        like(workspaceSecret.name, `${sallaMerchantMarker("")}%`),
-      ),
-    )
-    .orderBy(workspaceSecret.workspaceId);
-  return options.share ? query.for("share") : query;
+  const read = () => {
+    const query = executor
+      .select({
+        workspaceId: workspaceSecret.workspaceId,
+        connectedAt: workspaceSecret.createdAt,
+      })
+      .from(workspaceSecret)
+      .where(
+        and(
+          eq(workspaceSecret.name, sallaMerchantMarker(merchantId)),
+          // The unique index's predicate, so the lookup can use that index.
+          like(workspaceSecret.name, `${sallaMerchantMarker("")}%`),
+        ),
+      )
+      .orderBy(workspaceSecret.workspaceId);
+    return options.share ? query.for("share") : query;
+  };
+  const owners = await read();
+  return owners.length === 0 && options.share ? read() : owners;
+}
+
+/**
+ * The store's owners once their token locks (and `alsoLock`'s) are held,
+ * taken in one order. Read again under those locks: a workspace that moved
+ * to another store meanwhile (under its own token lock) no longer holds
+ * this one, and is left alone. Runs under the store's lock
+ * (lockSallaMerchant), so no workspace takes the store meanwhile.
+ */
+export async function lockSallaMerchantOwners(
+  tx: AuditTx,
+  merchantId: string,
+  alsoLock?: string,
+): Promise<SallaMerchantOwner[]> {
+  const locked = new Set(
+    (await findSallaMerchantOwners(tx, merchantId)).map(
+      (owner) => owner.workspaceId,
+    ),
+  );
+  if (alsoLock) locked.add(alsoLock);
+  for (const id of [...locked].sort()) {
+    await lockWorkspaceTokens(tx, id);
+  }
+  return (await findSallaMerchantOwners(tx, merchantId)).filter((owner) =>
+    locked.has(owner.workspaceId),
+  );
 }
 
 /**
@@ -392,12 +424,9 @@ export async function takeOverSallaMerchant(
   workspaceId: string,
   merchantId: string,
 ): Promise<void> {
-  const others = (await findSallaMerchantOwners(tx, merchantId))
+  const others = (await lockSallaMerchantOwners(tx, merchantId, workspaceId))
     .map((owner) => owner.workspaceId)
     .filter((id) => id !== workspaceId);
-  for (const id of [workspaceId, ...others].sort()) {
-    await lockWorkspaceTokens(tx, id);
-  }
   for (const other of others) {
     const removed = await removeSallaConnection(tx, other);
     await recordAuditEvent(

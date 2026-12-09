@@ -19,7 +19,10 @@ import {
   insertActiveSourceJob,
 } from "../../knowledge/schedule";
 import { isSallaConnected, sallaSourceCondition } from "./connection";
-import { SALLA_SOURCE_INTEGRATION } from "./service";
+import {
+  SALLA_PRODUCT_RESYNC_DELAY_MS,
+  SALLA_SOURCE_INTEGRATION,
+} from "./service";
 
 import type { AuditTx } from "../../audit/service";
 
@@ -227,19 +230,36 @@ export function isSallaProductEventName(event: string): boolean {
 }
 
 /**
- * A product change waits this long before the store is read again, so a
- * burst of changes (a bulk edit) is read once.
+ * Whether a product change may queue re-reads of the workspace's synced
+ * stores: on every plan (a hidden product must not stay in the agent's
+ * answers), within the spend cap and storage, as a manual sync. Checked on
+ * the pool before the webhook's transaction opens: these checks take
+ * connections of their own, and a burst of deliveries each holding one
+ * while waiting for another would exhaust the pool.
  */
-export const SALLA_PRODUCT_RESYNC_DELAY_MS = 2 * 60 * 1000;
+export async function canQueueSallaProductResync(
+  workspaceId: string,
+): Promise<boolean> {
+  const [source] = await db
+    .select({ id: dataSource.id })
+    .from(dataSource)
+    .where(sallaSourceCondition(workspaceId))
+    .limit(1);
+  if (!source) return false;
+  const { limits } = await resolveWorkspaceEntitlements(workspaceId);
+  return hasRoomForSourceRun(workspaceId, limits);
+}
 
 /**
  * After Salla reports a product change (hidden, deleted or edited): queues
  * a re-read of the workspace's synced stores, so the agent stops offering
- * what the store no longer sells. A source with a run already queued or
- * running is left as is; that run reads the change. On every plan (a
- * hidden product must not stay in the agent's answers), within the spend
- * cap and storage, as a manual sync. Runs in the webhook's transaction,
- * which holds the store's marker. Returns how many runs it queued.
+ * what the store no longer sells. A source with a run still queued is left
+ * as is: that run reads the change. A run already reading the store may
+ * have read it before the change, so it gets a follow-up run, queued once
+ * it ended (`followUpRequested`, see the indexer). Runs in the webhook's
+ * transaction, which holds the store's marker, once
+ * `canQueueSallaProductResync` allowed it. Returns how many runs it queued
+ * or asked for.
  */
 export async function queueSallaProductResync(
   tx: AuditTx,
@@ -253,29 +273,48 @@ export async function queueSallaProductResync(
     })
     .from(dataSource)
     .where(sallaSourceCondition(workspaceId));
-  const active = sources.length
-    ? await tx
-        .select({ sourceId: ingestionJob.sourceId })
-        .from(ingestionJob)
-        .where(
-          and(
-            inArray(
-              ingestionJob.sourceId,
-              sources.map((source) => source.id),
-            ),
-            inArray(ingestionJob.status, ["queued", "processing"]),
-          ),
-        )
-    : [];
-  const busy = new Set(active.map((job) => job.sourceId));
-  const idle = sources.filter((source) => !busy.has(source.id));
-  if (idle.length === 0) return 0;
-  const { limits } = await resolveWorkspaceEntitlements(workspaceId);
-  if (!(await hasRoomForSourceRun(workspaceId, limits))) return 0;
+  if (sources.length === 0) return 0;
+  const sourceIds = sources.map((source) => source.id);
+
+  // Running reads first, locked in one order. One that ended meanwhile no
+  // longer matches, and its source counts as idle below.
+  const running = await tx
+    .select({ id: ingestionJob.id, sourceId: ingestionJob.sourceId })
+    .from(ingestionJob)
+    .where(
+      and(
+        inArray(ingestionJob.sourceId, sourceIds),
+        eq(ingestionJob.status, "processing"),
+      ),
+    )
+    .orderBy(ingestionJob.id)
+    .for("update");
+  if (running.length > 0) {
+    await tx
+      .update(ingestionJob)
+      .set({ followUpRequested: true })
+      .where(
+        inArray(
+          ingestionJob.id,
+          running.map((job) => job.id),
+        ),
+      );
+  }
+  const waiting = await tx
+    .select({ sourceId: ingestionJob.sourceId })
+    .from(ingestionJob)
+    .where(
+      and(
+        inArray(ingestionJob.sourceId, sourceIds),
+        eq(ingestionJob.status, "queued"),
+      ),
+    );
+  const busy = new Set([...running, ...waiting].map((job) => job.sourceId));
 
   const nextAttemptAt = new Date(Date.now() + SALLA_PRODUCT_RESYNC_DELAY_MS);
-  let queued = 0;
-  for (const source of idle) {
+  let queued = running.length;
+  for (const source of sources) {
+    if (busy.has(source.id)) continue;
     const job = await insertActiveSourceJob(tx, {
       workspaceId,
       sourceId: source.id,

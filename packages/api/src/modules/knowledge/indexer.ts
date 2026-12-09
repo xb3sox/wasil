@@ -42,7 +42,10 @@ import {
   isMeteredEmbedding,
 } from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
-import { SALLA_SOURCE_INTEGRATION } from "../integrations/salla/service";
+import {
+  SALLA_PRODUCT_RESYNC_DELAY_MS,
+  SALLA_SOURCE_INTEGRATION,
+} from "../integrations/salla/service";
 import { crawlWebsite } from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
 
@@ -1300,6 +1303,8 @@ export async function claimAndProcessNextJob(
         startedAt: now,
         heartbeatAt: now,
         nextAttemptAt: null,
+        // This attempt reads the source afresh, changes included.
+        followUpRequested: false,
       })
       .where(eq(ingestionJob.id, job.id));
 
@@ -1439,7 +1444,93 @@ export async function claimAndProcessNextJob(
   } finally {
     clearTimeout(deadlineTimer);
     clearInterval(heartbeat);
+    await queueRequestedFollowUp(claimed.id).catch((error: unknown) => {
+      logger.error(
+        {
+          jobId: claimed.id,
+          errorName: error instanceof Error ? error.name : "Error",
+        },
+        "Queueing a follow-up ingestion run failed",
+      );
+    });
   }
+}
+
+/**
+ * The source changed while this run read it (`followUpRequested`, set by a
+ * Salla product webhook): once the run ended, a new one reads it again a
+ * little later, as the webhook queues one for an idle source. A run handed
+ * back for a retry reads the change itself; its claim clears the request.
+ */
+async function queueRequestedFollowUp(jobId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    // Job, then source: the order every run locks them in.
+    const [job] = await tx
+      .select({
+        workspaceId: ingestionJob.workspaceId,
+        sourceId: ingestionJob.sourceId,
+        type: ingestionJob.type,
+      })
+      .from(ingestionJob)
+      .where(
+        and(
+          eq(ingestionJob.id, jobId),
+          eq(ingestionJob.followUpRequested, true),
+          inArray(ingestionJob.status, ["completed", "failed"]),
+        ),
+      )
+      .for("update");
+    if (!job?.sourceId) return;
+    await tx
+      .update(ingestionJob)
+      .set({ followUpRequested: false })
+      .where(eq(ingestionJob.id, jobId));
+    const [source] = await tx
+      .select({
+        status: dataSource.status,
+        contentHash: dataSource.contentHash,
+      })
+      .from(dataSource)
+      .where(eq(dataSource.id, job.sourceId))
+      .for("update");
+    if (!source) return;
+    const [followUp] = await tx
+      .insert(ingestionJob)
+      .values({
+        workspaceId: job.workspaceId,
+        sourceId: job.sourceId,
+        type: job.type,
+        idempotencyKey: `${job.sourceId}:${source.contentHash}`,
+        status: "queued",
+        attempts: 0,
+        nextAttemptAt: new Date(Date.now() + SALLA_PRODUCT_RESYNC_DELAY_MS),
+      })
+      .onConflictDoNothing({
+        target: ingestionJob.sourceId,
+        where: sql`status in ('queued', 'processing')`,
+      })
+      .returning({ id: ingestionJob.id });
+    // Another run was queued meanwhile: it reads the change.
+    if (!followUp) return;
+    // A ready source keeps serving its chunks until the new run replaces them.
+    if (source.status !== "ready") {
+      await tx
+        .update(dataSource)
+        .set({ status: "pending" })
+        .where(eq(dataSource.id, job.sourceId));
+    }
+    await recordAuditEvent(
+      {
+        workspaceId: job.workspaceId,
+        actorType: "system",
+        action: "knowledge.job_enqueued",
+        resourceType: "data_source",
+        resourceId: job.sourceId,
+        diff: { jobId: followUp.id, trigger: "salla_product" },
+      },
+      tx,
+    );
+  });
 }
 
 /** Runs one claimed job by its type. */

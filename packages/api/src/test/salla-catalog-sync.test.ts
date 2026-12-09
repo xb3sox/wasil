@@ -41,6 +41,8 @@ const { WEBHOOK_SECRET, salla, premium } = vi.hoisted(() => {
       rejectRefresh: false,
       /** What the next OAuth install connects: its token and merchant. */
       install: { accessToken: "", merchantId: "" },
+      /** Runs after a products page was read, before it is answered. */
+      onProductsRead: undefined as (() => Promise<void>) | undefined,
     },
     premium: new Set<string>(),
   };
@@ -159,7 +161,7 @@ vi.mock("../modules/core/safe-http", async (importOriginal) => {
         return answer(200, { status: 200, success: true, data: store.info });
       }
       if (url.pathname === "/admin/v2/products") {
-        return answer(200, {
+        const page = answer(200, {
           status: 200,
           success: true,
           data: store.products,
@@ -172,6 +174,8 @@ vi.mock("../modules/core/safe-http", async (importOriginal) => {
             links: [],
           },
         });
+        await salla.onProductsRead?.();
+        return page;
       }
       return answer(404, {});
     },
@@ -194,7 +198,7 @@ const { appRouter } = await import("../index");
 const { encryptWorkspaceSecret } =
   await import("../modules/tools/secrets-vault");
 const service = await import("../modules/integrations/salla/service");
-const { removeSallaConnection } =
+const { lockWorkspaceTokens, removeSallaConnection } =
   await import("../modules/integrations/salla/connection");
 const { enqueueDueSourceResyncs, nextSyncAt } =
   await import("../modules/knowledge/schedule");
@@ -319,6 +323,36 @@ function gate(): { opened: Promise<void>; open: () => void } {
   return { opened, open: () => settle.resolve?.() };
 }
 
+/**
+ * The workspace moves from one store to another (as a connect does, under
+ * its token lock) in a transaction held open until `release`.
+ */
+async function holdStoreMove(workspaceId: string, from: string, to: string) {
+  const moved = gate();
+  const release = gate();
+  const done = db.transaction(async (tx) => {
+    await lockWorkspaceTokens(tx, workspaceId);
+    await tx
+      .delete(workspaceSecret)
+      .where(
+        and(
+          eq(workspaceSecret.workspaceId, workspaceId),
+          eq(workspaceSecret.name, service.sallaMerchantMarker(from)),
+        ),
+      );
+    const name = service.sallaMerchantMarker(to);
+    await tx.insert(workspaceSecret).values({
+      workspaceId,
+      name,
+      encryptedValue: encryptWorkspaceSecret(workspaceId, name, to),
+    });
+    moved.open();
+    await release.opened;
+  });
+  await moved.opened;
+  return { release: release.open, done };
+}
+
 const activeJobsOf = (sourceId: string) =>
   db
     .select()
@@ -327,6 +361,17 @@ const activeJobsOf = (sourceId: string) =>
       and(
         eq(ingestionJob.sourceId, sourceId),
         inArray(ingestionJob.status, ["queued", "processing"]),
+      ),
+    );
+
+const disconnectAuditsOf = (workspaceId: string) =>
+  db
+    .select({ id: auditEvent.id })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.workspaceId, workspaceId),
+        eq(auditEvent.action, "integration.salla_disconnected"),
       ),
     );
 
@@ -650,6 +695,80 @@ describe("Salla catalog sync", () => {
     }
   });
 
+  it("reads a product change made during a running sync in a follow-up run", async () => {
+    const store = STORES["access-a"]!;
+    const original = store.products;
+    // While the sync reads the products, the tulip vase is hidden and Salla
+    // says so: that run already has the old page.
+    salla.onProductsRead = async () => {
+      salla.onProductsRead = undefined;
+      store.products = original.map((product) =>
+        typeof product === "object" &&
+        product !== null &&
+        "id" in product &&
+        product.id === 2
+          ? { ...product, status: "hidden" }
+          : product,
+      );
+      const res = await postWebhook(
+        productEvent("product.status.updated", MERCHANT_A),
+      );
+      expect(res.status).toBe(200);
+    };
+    try {
+      const res = await call(ownerA, `${base(wsA.orgId)}/sync`, {
+        body: { agentId: wsA.agentId },
+      });
+      expect(res.status).toBe(202);
+      expect(await drainIngestionJobs(wsA.orgId)).toMatchObject([
+        { sourceId: sourceA, status: "ready" },
+      ]);
+      expect(await chunkTextOf(sourceA)).toContain("Tulip vase");
+
+      // A follow-up run is queued once that run ended, a little later.
+      const [followUp] = await activeJobsOf(sourceA);
+      expect(followUp).toMatchObject({ status: "queued" });
+      expect(followUp!.nextAttemptAt!.getTime()).toBeGreaterThan(Date.now());
+      await db
+        .update(ingestionJob)
+        .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+        .where(eq(ingestionJob.id, followUp!.id));
+      expect(await drainIngestionJobs(wsA.orgId)).toMatchObject([
+        { sourceId: sourceA, status: "ready" },
+      ]);
+      const text = await chunkTextOf(sourceA);
+      expect(text).not.toContain("Tulip vase");
+      expect(text).toContain("Rose box");
+      expect(await activeJobsOf(sourceA)).toEqual([]);
+    } finally {
+      salla.onProductsRead = undefined;
+      store.products = original;
+    }
+  });
+
+  it("answers a burst of product webhooks without exhausting the database pool", async () => {
+    // More deliveries at once than the pool has connections.
+    const burst = Array.from({ length: 25 }, async () =>
+      postWebhook(productEvent("product.updated", MERCHANT_A)),
+    );
+    const answered = await Promise.race([
+      Promise.all(burst),
+      sleep(15_000, null),
+    ]);
+    expect(answered).not.toBeNull();
+    for (const res of answered ?? []) expect(res.status).toBe(200);
+
+    const active = await activeJobsOf(sourceA);
+    expect(active).toHaveLength(1);
+    await db
+      .update(ingestionJob)
+      .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+      .where(eq(ingestionJob.id, active[0]!.id));
+    expect(await drainIngestionJobs(wsA.orgId)).toMatchObject([
+      { sourceId: sourceA, status: "ready" },
+    ]);
+  }, 30_000);
+
   it("fails without retries when Salla no longer accepts the token", async () => {
     salla.failWith = 401;
     try {
@@ -832,6 +951,43 @@ describe("Salla store webhooks", () => {
 
     expect((await delivery).status).toBe(200);
     expect(await eventsOf(ws.orgId)).toEqual([]);
+  });
+
+  it("keeps an order that arrives while its workspace reconnects the store", async () => {
+    const merchant = `21${Date.now()}`;
+    const ws = await createWorkspace(ownerA, "rc");
+    await seedConnection(ws.orgId, merchant, "access-a");
+    // A reconnect replaces the marker row in its transaction.
+    const replaced = gate();
+    const release = gate();
+    const reconnect = db.transaction(async (tx) => {
+      const name = service.sallaMerchantMarker(merchant);
+      await tx
+        .delete(workspaceSecret)
+        .where(
+          and(
+            eq(workspaceSecret.workspaceId, ws.orgId),
+            eq(workspaceSecret.name, name),
+          ),
+        );
+      await tx.insert(workspaceSecret).values({
+        workspaceId: ws.orgId,
+        name,
+        encryptedValue: encryptWorkspaceSecret(ws.orgId, name, merchant),
+      });
+      replaced.open();
+      await release.opened;
+    });
+    await replaced.opened;
+    const delivery = postWebhook(orderCreated(merchant, 922));
+    await sleep(300);
+    release.open();
+    await reconnect;
+
+    expect((await delivery).status).toBe(200);
+    expect((await eventsOf(ws.orgId)).map((row) => row.resourceId)).toEqual([
+      "922",
+    ]);
   });
 
   it("lists each workspace's own events only", async () => {
@@ -1067,5 +1223,52 @@ describe("reconnecting Salla", () => {
         (error: unknown) => error,
       );
     expect(refused).toMatchObject({ cause: { code: "23505" } });
+  });
+
+  it("leaves a workspace that moved to another store meanwhile when its old store is taken", async () => {
+    const oldStore = `31${Date.now()}`;
+    const newStore = `32${Date.now()}`;
+    const mover = await createWorkspace(ownerA, "mv");
+    const taker = await createWorkspace(ownerB, "tk");
+    await seedConnection(mover.orgId, oldStore, "access-a");
+
+    const move = await holdStoreMove(mover.orgId, oldStore, newStore);
+    salla.install = { accessToken: "access-b", merchantId: oldStore };
+    const connecting = connect(ownerB, taker.orgId);
+    await sleep(300);
+    move.release();
+    await move.done;
+    expect((await connecting).status).toBe(302);
+
+    // The mover keeps its new store; only the taker holds the old one.
+    const names = await secretNamesOf(mover.orgId);
+    expect(names).toContain(service.sallaMerchantMarker(newStore));
+    expect(names).toContain(service.SALLA_ACCESS_TOKEN_SECRET);
+    expect(await disconnectAuditsOf(mover.orgId)).toEqual([]);
+    expect(await secretNamesOf(taker.orgId)).toContain(
+      service.sallaMerchantMarker(oldStore),
+    );
+  });
+
+  it("leaves a workspace that moved to another store meanwhile when its old store is uninstalled", async () => {
+    const oldStore = `33${Date.now()}`;
+    const newStore = `34${Date.now()}`;
+    const mover = await createWorkspace(ownerA, "mu");
+    await seedConnection(mover.orgId, oldStore, "access-a");
+
+    const move = await holdStoreMove(mover.orgId, oldStore, newStore);
+    const uninstall = postWebhook({
+      event: "app.uninstalled",
+      merchant: Number(oldStore),
+      created_at: new Date().toISOString(),
+    });
+    await sleep(300);
+    move.release();
+    await move.done;
+    expect((await uninstall).status).toBe(200);
+
+    const names = await secretNamesOf(mover.orgId);
+    expect(names).toContain(service.sallaMerchantMarker(newStore));
+    expect(names).toContain(service.SALLA_ACCESS_TOKEN_SECRET);
   });
 });

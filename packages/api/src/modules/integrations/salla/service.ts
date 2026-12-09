@@ -46,6 +46,12 @@ export const sallaMerchantMarker = (merchantId: string) =>
  */
 export const SALLA_SOURCE_INTEGRATION = "salla";
 
+/**
+ * A product change waits this long before the store is read again, so a
+ * burst of changes (a bulk edit) is read once.
+ */
+export const SALLA_PRODUCT_RESYNC_DELAY_MS = 2 * 60 * 1000;
+
 /** Refresh when the access token has less than this left. */
 export const SALLA_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 const STATE_TTL_MS = 10 * 60 * 1000;

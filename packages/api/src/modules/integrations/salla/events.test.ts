@@ -131,6 +131,10 @@ describe("parseSallaStoreEvent", () => {
         NOW,
       )?.total;
     expect(withTotal(999_999_999_999.99)).toBe(999_999_999_999.99);
+    expect(withTotal(-999_999_999_999.99)).toBe(-999_999_999_999.99);
+    // These round to 1e12 in the column.
+    expect(withTotal(999_999_999_999.995)).toBeNull();
+    expect(withTotal(-999_999_999_999.996)).toBeNull();
     expect(withTotal(1e12)).toBeNull();
     expect(withTotal(-1e15)).toBeNull();
   });

@@ -10774,6 +10774,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "follow_up_requested": {
+          "name": "follow_up_requested",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "completed_at": {
           "name": "completed_at",
           "type": "timestamp",

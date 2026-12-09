@@ -1,5 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import {
+  boolean,
   customType,
   index,
   integer,
@@ -196,6 +197,11 @@ export const ingestionJob = pgTable(
     heartbeatAt: timestamp(),
     /** A retried job is not claimed before this (exponential backoff). */
     nextAttemptAt: timestamp(),
+    /**
+     * The source changed while this run read it (a Salla product webhook):
+     * a new run is queued once this one ended. Cleared on every claim.
+     */
+    followUpRequested: boolean().notNull().default(false),
     completedAt: timestamp(),
     createdAt: timestamp().notNull().defaultNow(),
   },

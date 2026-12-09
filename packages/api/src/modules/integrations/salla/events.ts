@@ -121,8 +121,20 @@ function cap(value: string | null | undefined, max = MAX_TEXT): string | null {
 
 /** Most items one order or cart is counted with (the column is an integer). */
 const MAX_ITEM_COUNT = 1_000_000;
-/** `total` is numeric(14, 2): its absolute value stays below 10^12. */
-const MAX_TOTAL = 1e12;
+/** `total` is numeric(14, 2): its absolute value in cents stays below 10^14. */
+const MAX_TOTAL_CENTS = 1e14;
+
+/**
+ * The amount rounded to cents, as the column stores it (half away from
+ * zero), or null when the column cannot hold it: 999999999999.995 rounds
+ * to 10^12.
+ */
+function storableTotal(amount: number | null): number | null {
+  if (amount === null || !Number.isFinite(amount)) return null;
+  const cents = Math.round(Math.abs(amount) * 100);
+  if (cents >= MAX_TOTAL_CENTS) return null;
+  return (Math.sign(amount) * cents) / 100;
+}
 
 /** Whole items: quantities sold by weight (1.5 kg) round, the sum is capped. */
 function countItems(items: { quantity?: number | null }[]): number {
@@ -247,12 +259,7 @@ export function parseSallaStoreEvent(
     reference: type === "order_created" ? (data.reference_id ?? null) : null,
     status: type === "order_created" ? cap(data.status?.slug, 64) : null,
     // A total the column cannot hold is dropped, never a failed write.
-    total:
-      total.amount !== null &&
-      Number.isFinite(total.amount) &&
-      Math.abs(total.amount) < MAX_TOTAL
-        ? total.amount
-        : null,
+    total: storableTotal(total.amount),
     currency: cap(total.currency ?? data.currency, 8),
     itemCount: items ? countItems(items) : null,
     customerName: cap(name),

@@ -22,6 +22,7 @@ import {
   isConnectedToOtherStore,
   isSallaConfigured,
   lockSallaMerchant,
+  lockSallaMerchantOwners,
   removeSallaConnection,
   sallaConnectedAt,
   storeTokens,
@@ -47,6 +48,7 @@ import {
   verifySallaWebhookSignature,
 } from "./service";
 import {
+  canQueueSallaProductResync,
   isSallaProductEventName,
   listSallaSources,
   queueSallaCatalogSync,
@@ -257,17 +259,29 @@ export const sallaPublicRouter = new Hono()
 
       if (isProductEvent) {
         // A product hidden, deleted or changed: the synced catalog is read
-        // again shortly (once per burst of changes).
-        const queued = await db.transaction(async (tx) => {
-          const owners = await findSallaMerchantOwners(tx, merchantId, {
-            share: true,
-          });
-          let count = 0;
-          for (const owner of owners) {
-            count += await queueSallaProductResync(tx, owner.workspaceId);
+        // again shortly (once per burst of changes). Plan, spend and storage
+        // are checked first, on the pool, never inside the transaction.
+        const allowed = new Set<string>();
+        for (const owner of await findSallaMerchantOwners(db, merchantId)) {
+          if (await canQueueSallaProductResync(owner.workspaceId)) {
+            allowed.add(owner.workspaceId);
           }
-          return count;
-        });
+        }
+        const queued =
+          allowed.size === 0
+            ? 0
+            : await db.transaction(async (tx) => {
+                const owners = await findSallaMerchantOwners(tx, merchantId, {
+                  share: true,
+                });
+                let count = 0;
+                for (const owner of owners) {
+                  // One that connected the store since has nothing synced.
+                  if (!allowed.has(owner.workspaceId)) continue;
+                  count += await queueSallaProductResync(tx, owner.workspaceId);
+                }
+                return count;
+              });
         logger.info({ event, queued }, "Salla product webhook handled");
         return c.json({ ok: true });
       }
@@ -276,7 +290,9 @@ export const sallaPublicRouter = new Hono()
       await db.transaction(async (tx) => {
         // Under the store's lock, as a connect: never half of one.
         await lockSallaMerchant(tx, merchantId);
-        const owners = await findSallaMerchantOwners(tx, merchantId);
+        // Read under the owners' token locks: one that moved to another
+        // store meanwhile keeps that connection.
+        const owners = await lockSallaMerchantOwners(tx, merchantId);
         for (const { workspaceId, connectedAt } of owners) {
           // The marker is re-created on every (re)connect, so an uninstall
           // that happened before it is a late or replayed delivery for an
