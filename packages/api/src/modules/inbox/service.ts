@@ -36,6 +36,7 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
+import { withoutRuleLabel } from "../analysis/settings";
 import { recordAuditEvent } from "../audit/service";
 import {
   enrichConversationMessages,
@@ -1745,8 +1746,41 @@ export function deleteLabel(actor: InboxActor, labelId: string) {
       )
       .returning({ id: label.id, name: label.name });
     if (!deleted) throw notFound("Label");
+    await removeRuleLabel(tx, actor.workspaceId, labelId);
     await audit(actor, "label.delete", labelId, { name: deleted.name }, tx);
   });
+}
+
+/**
+ * Issue #477: the agents' triage rules stop adding a deleted label (a rule
+ * left with nothing to do goes), so their analysis settings, which accept
+ * only existing labels, still save.
+ */
+async function removeRuleLabel(
+  tx: AuditTx,
+  workspaceId: string,
+  labelId: string,
+) {
+  const agents = await tx
+    .select({ id: agent.id, analysisSettings: agent.analysisSettings })
+    .from(agent)
+    .where(
+      and(
+        eq(agent.workspaceId, workspaceId),
+        sql`jsonb_path_exists(${agent.analysisSettings}, '$.rules[*].labelIds[*] ? (@ == $id)', jsonb_build_object('id', ${labelId}::text))`,
+      ),
+    )
+    .for("update");
+  for (const row of agents) {
+    const next = row.analysisSettings
+      ? withoutRuleLabel(row.analysisSettings, labelId)
+      : null;
+    if (!next) continue;
+    await tx
+      .update(agent)
+      .set({ analysisSettings: next })
+      .where(and(eq(agent.id, row.id), eq(agent.workspaceId, workspaceId)));
+  }
 }
 
 // ---------------------------------------------------------------------------
