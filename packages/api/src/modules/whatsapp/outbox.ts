@@ -50,12 +50,14 @@ import { logger } from "@workspace/shared/logger";
 import { generateId } from "@workspace/shared/utils";
 
 import { env } from "../../env";
+import { quickRepliesOf } from "../chat/quick-replies";
 import { decryptWorkspaceSecret } from "../tools/secrets-vault";
 import { META_OUTSIDE_WINDOW_CODE } from "./graph-provider";
 import { selectWhatsAppProvider, whatsappSecretAad } from "./provider";
 import { getWhatsAppThreadState } from "./window";
 
 import type { AuditTx } from "../audit/service";
+import type { QuickReply } from "../chat/quick-replies";
 import type {
   WhatsAppProvider,
   WhatsAppSendFailure,
@@ -406,6 +408,8 @@ interface ClaimedSend {
   to: string;
   text: string;
   template: WhatsAppTemplatePayload | null;
+  /** A flow reply's quick replies (issue #494). */
+  buttons: QuickReply[];
 }
 
 type ClaimResult =
@@ -638,6 +642,7 @@ async function claimJob(
       to: recipient.phone,
       text: msg.content,
       template,
+      buttons: quickRepliesOf(msg.metadata),
     },
   };
 }
@@ -813,7 +818,11 @@ async function dispatch(send: ClaimedSend): Promise<WhatsAppSendResult> {
           languageCode: send.template.languageCode,
           parameters: send.template.parameters,
         })
-      : await send.provider.sendText({ ...target, text: send.text });
+      : await send.provider.sendText({
+          ...target,
+          text: send.text,
+          ...(send.buttons.length > 0 ? { buttons: send.buttons } : {}),
+        });
   } catch {
     // A provider bug: the request may have left, so treat it as ambiguous.
     return {
