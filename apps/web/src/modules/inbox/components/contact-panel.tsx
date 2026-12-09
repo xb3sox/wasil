@@ -1,11 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
 import { Avatar, AvatarFallback } from "@workspace/ui-web/avatar";
-import { Button } from "@workspace/ui-web/button";
+import { Button, buttonVariants } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 import {
   Sheet,
@@ -16,12 +17,15 @@ import {
 } from "@workspace/ui-web/sheet";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
+import { pathsConfig } from "~/config/paths";
 import { CopyValue } from "~/modules/common/records/copy-value";
+import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { inbox } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { contactLabel } from "../lib/state";
 import { ContactLeadStatus } from "./contact-lead-status";
+import { ConversationTeam } from "./conversation-team";
 import { ExportDialog } from "./export-dialog";
 import { Notice } from "./notice";
 
@@ -37,6 +41,9 @@ function ContactDetails({
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const [exportOpen, setExportOpen] = useState(false);
+  const { organization: organizationSlug } = useParams<{
+    organization: string;
+  }>();
   const query = useQuery(
     inbox.queries.conversation(organizationId, conversationId),
   );
@@ -163,6 +170,13 @@ function ContactDetails({
             t("inbox.unassigned")
           )}
         </Field>
+        <Field label={t("inbox.teams.field")}>
+          <ConversationTeam
+            organizationId={organizationId}
+            conversationId={conversationId}
+            team={conversation.team}
+          />
+        </Field>
         <Field label={t("inbox.contact.started")}>
           <time dateTime={conversation.createdAt}>
             {formatDateTime(conversation.createdAt, i18n.language)}
@@ -175,6 +189,17 @@ function ContactDetails({
         </Field>
       </dl>
 
+      {contact?.id ? (
+        <Link
+          href={pathsConfig.dashboard
+            .organization(organizationSlug)
+            .contacts.contact(contact.id)}
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          <Icons.UserRound aria-hidden />
+          {t("contacts.detail.open")}
+        </Link>
+      ) : null}
       <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}>
         <Icons.Download aria-hidden />
         {t("inbox.export.open")}

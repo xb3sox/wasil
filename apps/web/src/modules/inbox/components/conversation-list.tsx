@@ -21,6 +21,7 @@ import { FilterChip } from "~/modules/common/layout/dashboard/filter-bar";
 
 import { inbox } from "../lib/api";
 import { INBOX_VIEWS, viewCountLabel } from "../lib/state";
+import { AvailabilityToggle } from "./availability-toggle";
 import { ConversationRow } from "./conversation-row";
 import { LabelChip } from "./label-chip";
 import { ManageLabelsDialog } from "./manage-labels-dialog";
@@ -53,17 +54,20 @@ function onListKeyDown(event: React.KeyboardEvent<HTMLUListElement>) {
 }
 
 const ALL_LABELS = "all";
+const ALL_TEAMS = "all";
 
 export function ConversationList({
   organizationId,
   organizationSlug,
   selectedId,
+  currentUserId,
   canManage,
   onOpenHelp,
 }: {
   organizationId: string;
   organizationSlug: string;
   selectedId: string | undefined;
+  currentUserId: string | undefined;
   canManage: boolean;
   onOpenHelp: () => void;
 }) {
@@ -73,6 +77,7 @@ export function ConversationList({
   const typed = searchInput.trim();
   const search = useDebouncedValue(typed, SEARCH_DEBOUNCE_MS);
   const [labelId, setLabelId] = useState(ALL_LABELS);
+  const [teamId, setTeamId] = useState(ALL_TEAMS);
   const [manageOpen, setManageOpen] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -87,6 +92,14 @@ export function ConversationList({
     labelId !== ALL_LABELS && labels.some((label) => label.id === labelId)
       ? labelId
       : undefined;
+  // Teams (issue #478): a removed team must not keep filtering either.
+  const teamsQuery = useQuery(inbox.queries.teams(organizationId));
+  const teams = teamsQuery.data?.teams ?? [];
+  const activeTeamId =
+    teamId !== ALL_TEAMS && teams.some((team) => team.id === teamId)
+      ? teamId
+      : undefined;
+  const isFiltered = Boolean(activeLabelId || activeTeamId);
 
   const query = useInfiniteQuery(
     inbox.queries.conversations({
@@ -94,6 +107,7 @@ export function ConversationList({
       view,
       search,
       labelId: activeLabelId,
+      teamId: activeTeamId,
     }),
   );
 
@@ -124,6 +138,7 @@ export function ConversationList({
       onClick={() => {
         setSearchInput("");
         setLabelId(ALL_LABELS);
+        setTeamId(ALL_TEAMS);
       }}
     >
       {t("records.clearFilters")}
@@ -188,6 +203,38 @@ export function ConversationList({
             );
           })}
         </div>
+        {teams.length > 0 ? (
+          <Select
+            items={[
+              { value: ALL_TEAMS, label: t("inbox.teams.filterAll") },
+              ...teams.map((team) => ({ value: team.id, label: team.name })),
+            ]}
+            value={activeTeamId ?? ALL_TEAMS}
+            onValueChange={(next) => setTeamId(next ?? ALL_TEAMS)}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-full"
+              aria-label={t("inbox.teams.filterLabel")}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start">
+              <SelectItem value={ALL_TEAMS}>
+                {t("inbox.teams.filterAll")}
+              </SelectItem>
+              {teams.map((team) => (
+                <SelectItem key={team.id} value={team.id}>
+                  <span dir="auto">{team.name}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+        <AvailabilityToggle
+          organizationId={organizationId}
+          currentUserId={currentUserId}
+        />
         {labels.length > 0 || canManage ? (
           <div className="flex items-center gap-2">
             {labels.length > 0 ? (
@@ -264,9 +311,11 @@ export function ConversationList({
               description={
                 activeLabelId
                   ? t("inbox.labels.emptyFiltered")
-                  : t(`inbox.empty.${view}`)
+                  : activeTeamId
+                    ? t("inbox.teams.emptyFiltered")
+                    : t(`inbox.empty.${view}`)
               }
-              action={activeLabelId ? clearFiltersButton : undefined}
+              action={isFiltered ? clearFiltersButton : undefined}
             />
           )
         ) : (

@@ -6,6 +6,7 @@ import {
   agent,
   AGENT_REPLY_STYLES,
   agentRelease,
+  agentTool,
   agentVersion,
   agentWidgetEmbed,
   aiCostEvent,
@@ -83,6 +84,7 @@ import { toolsRouter } from "../tools/router";
 import { isOriginAllowlisted } from "../widget/allowed-origin";
 import { agentPreChatFormSchema } from "../widget/pre-chat";
 import { mergeBranding } from "./branding";
+import { diffAgentConfigs } from "./config-diff";
 import {
   agentLanguageSchema,
   detectAgentLanguage,
@@ -95,6 +97,11 @@ import {
   AGENT_RELEASE_HISTORY_LIMIT,
   MAX_ALLOWED_DOMAINS_PER_AGENT,
 } from "./limits";
+import {
+  agentProceduresSchema,
+  findUnavailableProcedureTools,
+  normalizeProcedures,
+} from "./procedures";
 import { AGENT_SLUG_PATTERN, insertAgentWithSlug } from "./slug";
 
 const listAgentsQuerySchema = z.object({
@@ -239,6 +246,11 @@ const updateAgentSchema = z.object({
   refusalPhrase: z.string().trim().min(1).max(500).optional(),
   /** How Arabic replies are written (issue #101); saved on a new version. */
   replyStyle: z.enum(AGENT_REPLY_STYLES).optional(),
+  /**
+   * Procedures (issue #476): the whole list, saved on a new version (so
+   * publishing makes them live). Step tools must be enabled agent tools.
+   */
+  procedures: agentProceduresSchema.optional(),
   branding: agentBrandingSchema.optional(),
   suggestedPrompts: z
     .array(z.string().trim().min(1).max(160))
@@ -788,6 +800,12 @@ export const agentsRouter = new Hono()
       if (input.branding?.showPoweredBy === false) {
         await assertWorkspaceCanHidePoweredBy(workspaceId);
       }
+      const procedures = input.procedures
+        ? normalizeProcedures(input.procedures)
+        : undefined;
+      if (procedures) {
+        await assertProcedureToolsEnabled(workspaceId, found.id, procedures);
+      }
       const languageCatalog = input.language
         ? await loadAgentLanguageCatalog(LEGACY_DEFAULTS)
         : null;
@@ -905,7 +923,8 @@ export const agentsRouter = new Hono()
           body.modelName !== undefined ||
           body.temperature !== undefined ||
           body.refusalPhrase !== undefined ||
-          body.replyStyle !== undefined
+          body.replyStyle !== undefined ||
+          procedures !== undefined
         ) {
           const [latest] = await tx
             .select()
@@ -931,6 +950,8 @@ export const agentsRouter = new Hono()
                 latest?.refusalPhrase ??
                 DEFAULT_REFUSAL_PHRASE,
               replyStyle: body.replyStyle ?? latest?.replyStyle ?? "mirror",
+              // Carried forward by every other edit, replaced by this one.
+              procedures: procedures ?? latest?.procedures ?? [],
               createdBy: userId,
             })
             .returning();
@@ -1034,6 +1055,10 @@ export const agentsRouter = new Hono()
         refusalPhraseChanged: prevVersion
           ? prevVersion.refusalPhrase !== latestVersion.refusalPhrase
           : false,
+        proceduresChanged: prevVersion
+          ? diffAgentConfigs(prevVersion, latestVersion, ["procedures"])
+              .length > 0
+          : latestVersion.procedures.length > 0,
       };
 
       const samples = body.evaluationSamples ?? [];
@@ -1731,4 +1756,47 @@ async function latestAgentModelName(
     .orderBy(desc(agentVersion.versionNumber))
     .limit(1);
   return latest?.modelName;
+}
+
+/**
+ * Procedure steps may only name the agent's enabled tools (issue #476): the
+ * chat turn offers no others, and every call still passes the tool's
+ * approval gate. Only newly named tools are checked against the latest
+ * version, so an action turned off since never blocks other edits.
+ */
+async function assertProcedureToolsEnabled(
+  workspaceId: string,
+  agentId: string,
+  procedures: Parameters<typeof findUnavailableProcedureTools>[0],
+): Promise<void> {
+  const named = procedures.some((p) => p.steps.some((step) => step.toolId));
+  if (!named) return;
+  const [latest] = await db
+    .select({ procedures: agentVersion.procedures })
+    .from(agentVersion)
+    .where(eq(agentVersion.agentId, agentId))
+    .orderBy(desc(agentVersion.versionNumber))
+    .limit(1);
+  const enabled = await db
+    .select({ id: agentTool.id })
+    .from(agentTool)
+    .where(
+      and(
+        eq(agentTool.workspaceId, workspaceId),
+        eq(agentTool.agentId, agentId),
+        eq(agentTool.enabled, true),
+        eq(agentTool.kind, "http_action"),
+      ),
+    );
+  const missing = findUnavailableProcedureTools(
+    procedures,
+    new Set(enabled.map((row) => row.id)),
+    latest?.procedures ?? [],
+  );
+  if (missing.length > 0) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "agent.procedure_tool_unavailable",
+      message: `Procedure steps name tools that are not enabled on this agent: ${missing.join(", ")}`,
+    });
+  }
 }

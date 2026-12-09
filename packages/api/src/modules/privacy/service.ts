@@ -3,6 +3,7 @@ import {
   appointmentRequest,
   auditEvent,
   contact,
+  contactSegment,
   conversation,
   dataSource,
   lead,
@@ -46,6 +47,7 @@ export interface ContactEraseCounts {
   toolInvocations: number;
   outboxEvents: number;
   unresolvedInquiries: number;
+  segments: number;
   storedObjects: number;
 }
 
@@ -80,8 +82,9 @@ interface ContactSubject {
  * mappings cascade), every lead and appointment linked to the contact or
  * captured in one of its conversations, the notifications about them, tool
  * calls and outbound webhook events of those conversations, unanswered
- * questions whose stored sample is the contact's own words, and the contact
- * itself (its WhatsApp opt-out cascades). Every query is scoped to
+ * questions whose stored sample is the contact's own words, saved segments
+ * that name the contact (see `segmentNames`), and the contact itself (its
+ * WhatsApp opt-out and notes cascade). Every query is scoped to
  * `workspaceId`.
  *
  * Order: stored files first, outside any transaction, so a storage failure
@@ -99,6 +102,9 @@ export async function eraseContact(input: {
     id: contact.id,
     visitorId: contact.visitorId,
     channel: contact.channel,
+    name: contact.name,
+    phone: contact.phone,
+    email: contact.email,
   };
   const [found] = await db
     .select(subjectColumns)
@@ -231,6 +237,23 @@ export async function eraseContact(input: {
         ),
       )
       .returning({ id: unresolvedInquiry.id });
+    // Too short to name anyone (a profile name like "."): never matched, so
+    // it cannot sweep every segment.
+    const identifiers = [locked.name, locked.phone, locked.email]
+      .map((value) => value?.trim().toLowerCase() ?? "")
+      .filter((value) => value.length >= 3);
+    const segments =
+      identifiers.length > 0
+        ? await tx
+            .delete(contactSegment)
+            .where(
+              and(
+                eq(contactSegment.workspaceId, workspaceId),
+                segmentNames(identifiers),
+              ),
+            )
+            .returning({ id: contactSegment.id })
+        : [];
 
     await tx
       .delete(lead)
@@ -265,6 +288,7 @@ export async function eraseContact(input: {
       toolInvocations: toolInvocations.length,
       outboxEvents: outboxEvents.length,
       unresolvedInquiries: unresolvedInquiries.length,
+      segments: segments.length,
       storedObjects,
     };
     // Ids and counts only: never the contact's name, phone or email.
@@ -428,6 +452,21 @@ function contactConversations(
     eq(conversation.workspaceId, workspaceId),
     or(eq(conversation.contactId, subject.id), sameVisitor),
   );
+}
+
+/**
+ * A saved segment (issue #480) names a person when its search term or one of
+ * its condition values holds their name, phone or email (`identifiers`,
+ * lower-cased): staff typed it, so it is that person's data.
+ */
+function segmentNames(identifiers: string[]): SQL {
+  const terms = sql`select ${contactSegment.filter} ->> 'q' as term union all select condition ->> 'value' from jsonb_array_elements(coalesce(${contactSegment.filter} -> 'fields', '[]'::jsonb)) as condition`;
+  return sql`exists (select 1 from (${terms}) as terms where ${sql.join(
+    identifiers.map(
+      (value) => sql`position(${value} in lower(terms.term)) > 0`,
+    ),
+    sql` or `,
+  )})`;
 }
 
 /** 200 `alreadyErased` when the audit log shows the erase, else 404. */
