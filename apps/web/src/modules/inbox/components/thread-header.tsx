@@ -64,7 +64,7 @@ export function ThreadHeader({
   procedure?: ConversationProcedure | null;
 }) {
   const { t } = useTranslation("dashboard");
-  const actions = actionsFor(conversation.status);
+  const actions = actionsFor(conversation.status, conversation.channel);
   const name = contactLabel(conversation, t("inbox.guest"));
   const assignedToMe =
     !!currentUserId && conversation.assignee?.id === currentUserId;
@@ -264,7 +264,11 @@ export function ThreadHeader({
           ) : null}
         </div>
       ) : null}
-      {conversation.status === "escalated" ? (
+      {conversation.channel === "chatwoot" ? (
+        <p className="text-muted-foreground text-xs">
+          {t("inbox.chatwootHint")}
+        </p>
+      ) : conversation.status === "escalated" ? (
         <p className="text-muted-foreground text-xs">
           {t("inbox.externalHint")}
         </p>

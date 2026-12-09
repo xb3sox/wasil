@@ -941,7 +941,14 @@ interface GroundedChatTurnInput {
   visitorId: string;
   visitorToken?: string;
   requireVisitorToken?: boolean;
-  channel: "playground" | "widget" | "hosted" | "api" | "whatsapp" | "email";
+  channel:
+    | "playground"
+    | "widget"
+    | "hosted"
+    | "api"
+    | "whatsapp"
+    | "email"
+    | "chatwoot";
   conversationId?: string;
   /**
    * Channel webhooks (WhatsApp) store the visitor message themselves, with
@@ -1041,9 +1048,12 @@ async function runGroundedChatTurn(
 
   const recorded = input.recordedVisitorMessage;
   // Replies on provider channels are queued for the channel sender (email
-  // replies wait as drafts or are sent by the email channel, see #108).
+  // replies wait as drafts or are sent by the email channel, see #108;
+  // the Chatwoot bot bridge posts them after the turn, see #525).
   const agentReplyDelivery =
-    input.channel === "whatsapp" || input.channel === "email"
+    input.channel === "whatsapp" ||
+    input.channel === "email" ||
+    input.channel === "chatwoot"
       ? "pending"
       : "sent";
 
@@ -1503,9 +1513,9 @@ async function runGroundedChatTurn(
         agentLanguage: input.foundAgent.branding?.language,
         requestLocale: input.locale,
       });
-      if (input.channel === "whatsapp") {
-        // A WhatsApp customer never sees the streamed response: the notice
-        // is stored and sent through the outbox like any agent reply, at
+      if (input.channel === "whatsapp" || input.channel === "chatwoot") {
+        // A WhatsApp / Chatwoot customer never sees the streamed response:
+        // the notice is stored and sent like any agent reply, at
         // most once per conversation per UTC month (the row lock in
         // withAiTurnGuard serialises concurrent turns).
         const stored = await withAiTurnGuard(aiTurn, async (tx) => {
@@ -2071,9 +2081,11 @@ async function runGroundedChatTurn(
           });
         },
       ),
-      // WhatsApp has no stream to carry the timeout notice: send it.
+      // WhatsApp / Chatwoot have no stream to carry the timeout notice.
       onTimeout: async () => {
-        if (input.channel !== "whatsapp") return;
+        if (input.channel !== "whatsapp" && input.channel !== "chatwoot") {
+          return;
+        }
         await withAiTurnGuard(aiTurn, async (tx) => {
           const [saved] = await tx
             .insert(message)

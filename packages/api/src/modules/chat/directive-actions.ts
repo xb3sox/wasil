@@ -395,7 +395,9 @@ export async function applyChatDirectives(
       {
         workspaceId: input.workspaceId,
         conversationId: input.conversationId,
-        event: "escalate",
+        // Chatwoot conversations are handed to the Chatwoot agents (#525):
+        // the bridge opens the conversation there after the turn.
+        event: conv.channel === "chatwoot" ? "external_escalate" : "escalate",
         actor: { type: "system" },
         reason,
       },
