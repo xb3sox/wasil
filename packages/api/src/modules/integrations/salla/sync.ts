@@ -14,9 +14,14 @@ import {
   resolveWorkspaceEntitlements,
 } from "../../billing/entitlements";
 import { agentEmbeddingModel } from "../../knowledge/indexer";
-import { insertActiveSourceJob } from "../../knowledge/schedule";
+import {
+  hasRoomForSourceRun,
+  insertActiveSourceJob,
+} from "../../knowledge/schedule";
 import { isSallaConnected, sallaSourceCondition } from "./connection";
 import { SALLA_SOURCE_INTEGRATION } from "./service";
+
+import type { AuditTx } from "../../audit/service";
 
 /**
  * The store catalog as an agent's knowledge source (issue #99). One source
@@ -208,6 +213,99 @@ export async function queueSallaCatalogSync(input: {
     );
     return { jobId: job.id, sourceId: source.id, status: "queued" };
   });
+}
+
+/** Product changes that can hide, remove or change what the agent offers. */
+const PRODUCT_EVENTS = new Set([
+  "product.updated",
+  "product.status.updated",
+  "product.deleted",
+]);
+
+export function isSallaProductEventName(event: string): boolean {
+  return PRODUCT_EVENTS.has(event);
+}
+
+/**
+ * A product change waits this long before the store is read again, so a
+ * burst of changes (a bulk edit) is read once.
+ */
+export const SALLA_PRODUCT_RESYNC_DELAY_MS = 2 * 60 * 1000;
+
+/**
+ * After Salla reports a product change (hidden, deleted or edited): queues
+ * a re-read of the workspace's synced stores, so the agent stops offering
+ * what the store no longer sells. A source with a run already queued or
+ * running is left as is; that run reads the change. On every plan (a
+ * hidden product must not stay in the agent's answers), within the spend
+ * cap and storage, as a manual sync. Runs in the webhook's transaction,
+ * which holds the store's marker. Returns how many runs it queued.
+ */
+export async function queueSallaProductResync(
+  tx: AuditTx,
+  workspaceId: string,
+): Promise<number> {
+  const sources = await tx
+    .select({
+      id: dataSource.id,
+      status: dataSource.status,
+      contentHash: dataSource.contentHash,
+    })
+    .from(dataSource)
+    .where(sallaSourceCondition(workspaceId));
+  const active = sources.length
+    ? await tx
+        .select({ sourceId: ingestionJob.sourceId })
+        .from(ingestionJob)
+        .where(
+          and(
+            inArray(
+              ingestionJob.sourceId,
+              sources.map((source) => source.id),
+            ),
+            inArray(ingestionJob.status, ["queued", "processing"]),
+          ),
+        )
+    : [];
+  const busy = new Set(active.map((job) => job.sourceId));
+  const idle = sources.filter((source) => !busy.has(source.id));
+  if (idle.length === 0) return 0;
+  const { limits } = await resolveWorkspaceEntitlements(workspaceId);
+  if (!(await hasRoomForSourceRun(workspaceId, limits))) return 0;
+
+  const nextAttemptAt = new Date(Date.now() + SALLA_PRODUCT_RESYNC_DELAY_MS);
+  let queued = 0;
+  for (const source of idle) {
+    const job = await insertActiveSourceJob(tx, {
+      workspaceId,
+      sourceId: source.id,
+      type: "crawl",
+      idempotencyKey: `${source.id}:${source.contentHash}`,
+      nextAttemptAt,
+    });
+    // A run was queued since the check above: it reads the change.
+    if (!job) continue;
+    // A ready source keeps serving its chunks until the new run replaces them.
+    if (source.status !== "ready") {
+      await tx
+        .update(dataSource)
+        .set({ status: "pending" })
+        .where(eq(dataSource.id, source.id));
+    }
+    await recordAuditEvent(
+      {
+        workspaceId,
+        actorType: "webhook",
+        action: "knowledge.job_enqueued",
+        resourceType: "data_source",
+        resourceId: source.id,
+        diff: { jobId: job.id, trigger: "salla_product" },
+      },
+      tx,
+    );
+    queued += 1;
+  }
+  return queued;
 }
 
 /** The workspace's synced stores, one per agent, for the dashboard card. */

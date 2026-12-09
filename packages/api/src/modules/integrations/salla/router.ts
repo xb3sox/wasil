@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import * as z from "zod";
 
 import { eq } from "@workspace/db";
-import { organization, workspaceSecret } from "@workspace/db/schema";
+import { organization } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
@@ -16,14 +16,16 @@ import {
 } from "../../../middleware";
 import { extractRequestAuditMeta, recordAuditEvent } from "../../audit/service";
 import {
+  findSallaMerchantOwners,
   getSallaAccessToken,
   getSallaConfig,
   isConnectedToOtherStore,
   isSallaConfigured,
-  lockWorkspaceTokens,
+  lockSallaMerchant,
   removeSallaConnection,
   sallaConnectedAt,
   storeTokens,
+  takeOverSallaMerchant,
   upsertSecret,
   deleteSallaSecrets,
 } from "./connection";
@@ -44,7 +46,12 @@ import {
   verifySallaState,
   verifySallaWebhookSignature,
 } from "./service";
-import { listSallaSources, queueSallaCatalogSync } from "./sync";
+import {
+  isSallaProductEventName,
+  listSallaSources,
+  queueSallaCatalogSync,
+  queueSallaProductResync,
+} from "./sync";
 
 const CALLBACK_PATH = "/api/integrations/salla/callback";
 
@@ -126,7 +133,11 @@ export const sallaPublicRouter = new Hono()
       const merchantId = await fetchSallaMerchantId(tokens.accessToken);
 
       await db.transaction(async (tx) => {
-        await lockWorkspaceTokens(tx, state.workspaceId);
+        // One workspace per store, the one connecting it now: any other
+        // loses it first, under the store's lock, so two connects of one
+        // store never both keep it. This also takes our token lock.
+        await lockSallaMerchant(tx, merchantId);
+        await takeOverSallaMerchant(tx, state.workspaceId, merchantId);
         // A reconnect to another store must not leave the old marker, nor
         // the old store's products and customers, behind.
         const replaced = (await isConnectedToOtherStore(
@@ -212,66 +223,118 @@ export const sallaPublicRouter = new Hono()
       });
     }
 
-    const isStoreEvent = isSallaStoreEventName(parsed.data.event);
+    const { event } = parsed.data;
+    const isStoreEvent = isSallaStoreEventName(event);
+    const isProductEvent = isSallaProductEventName(event);
     // Other events are acknowledged so Salla does not retry them.
-    if (!isStoreEvent && parsed.data.event !== "app.uninstalled") {
+    if (!isStoreEvent && !isProductEvent && event !== "app.uninstalled") {
       return c.json({ ok: true });
     }
 
     const merchantId = String(parsed.data.merchant);
-    const owners = await db
-      .select({
-        workspaceId: workspaceSecret.workspaceId,
-        connectedAt: workspaceSecret.createdAt,
-      })
-      .from(workspaceSecret)
-      .where(eq(workspaceSecret.name, sallaMerchantMarker(merchantId)));
-
-    // New orders and abandoned carts: kept for every workspace connected to
-    // the store, one row per order or cart (a retry updates it).
-    if (isStoreEvent) {
-      const record = parseSallaStoreEvent(payload);
-      if (record) {
-        await storeSallaStoreEvent(
-          owners.map((owner) => owner.workspaceId),
-          record,
-        );
+    try {
+      if (isStoreEvent) {
+        // New orders and abandoned carts: kept for the workspace connected
+        // to the store, one row per order or cart (a retry updates it).
+        const record = parseSallaStoreEvent(payload);
+        const workspaces = await db.transaction(async (tx) => {
+          // The marker stays share-locked until the row is written: a
+          // removal in flight is waited for, and then there is no owner.
+          const owners = await findSallaMerchantOwners(tx, merchantId, {
+            share: true,
+          });
+          if (!record) return 0;
+          await storeSallaStoreEvent(
+            tx,
+            owners.map((owner) => owner.workspaceId),
+            record,
+          );
+          return owners.length;
+        });
+        logger.info({ event, workspaces }, "Salla store webhook handled");
+        return c.json({ ok: true });
       }
-      logger.info(
-        {
-          event: parsed.data.event,
-          workspaces: record ? owners.length : 0,
-        },
-        "Salla store webhook handled",
-      );
-      return c.json({ ok: true });
-    }
 
-    const eventAt = parseSallaEventTime(parsed.data.created_at);
-    for (const { workspaceId, connectedAt } of owners) {
-      // The marker is re-created on every (re)connect, so an uninstall that
-      // happened before it is a late or replayed delivery for an old install.
-      if (eventAt !== null && eventAt <= connectedAt.getTime()) {
-        continue;
+      if (isProductEvent) {
+        // A product hidden, deleted or changed: the synced catalog is read
+        // again shortly (once per burst of changes).
+        const queued = await db.transaction(async (tx) => {
+          const owners = await findSallaMerchantOwners(tx, merchantId, {
+            share: true,
+          });
+          let count = 0;
+          for (const owner of owners) {
+            count += await queueSallaProductResync(tx, owner.workspaceId);
+          }
+          return count;
+        });
+        logger.info({ event, queued }, "Salla product webhook handled");
+        return c.json({ ok: true });
       }
+
+      const eventAt = parseSallaEventTime(parsed.data.created_at);
       await db.transaction(async (tx) => {
-        // Tokens, the synced catalog and the stored store events.
-        const removed = await removeSallaConnection(tx, workspaceId);
-        await recordAuditEvent(
-          {
-            workspaceId,
-            actorType: "webhook",
-            action: "integration.salla_uninstalled",
-            resourceType: "integration",
-            resourceId: merchantId,
-            diff: { merchantId, ...removed },
-          },
-          tx,
-        );
+        // Under the store's lock, as a connect: never half of one.
+        await lockSallaMerchant(tx, merchantId);
+        const owners = await findSallaMerchantOwners(tx, merchantId);
+        for (const { workspaceId, connectedAt } of owners) {
+          // The marker is re-created on every (re)connect, so an uninstall
+          // that happened before it is a late or replayed delivery for an
+          // old install.
+          if (eventAt !== null && eventAt <= connectedAt.getTime()) {
+            continue;
+          }
+          // Tokens, the synced catalog and the stored store events.
+          const removed = await removeSallaConnection(tx, workspaceId);
+          await recordAuditEvent(
+            {
+              workspaceId,
+              actorType: "webhook",
+              action: "integration.salla_uninstalled",
+              resourceType: "integration",
+              resourceId: merchantId,
+              diff: { merchantId, ...removed },
+            },
+            tx,
+          );
+        }
       });
+      return c.json({ ok: true });
+    } catch (error) {
+      throw webhookFailure(error);
     }
-    return c.json({ ok: true });
   });
+
+/**
+ * A failed delivery as a bare 500 (Salla retries it). Only the error's name
+ * and code are logged: a failed query's message carries its parameters,
+ * which can hold a customer's name, phone or email.
+ */
+function webhookFailure(error: unknown): HttpException {
+  if (error instanceof HttpException) return error;
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code = [error, cause]
+    .map((value) =>
+      typeof value === "object" &&
+      value !== null &&
+      "code" in value &&
+      typeof value.code === "string"
+        ? value.code
+        : null,
+    )
+    .find((value) => value !== null);
+  logger.error(
+    {
+      errorName: error instanceof Error ? error.name : typeof error,
+      code: code ?? null,
+    },
+    "Salla webhook failed",
+  );
+  return new HttpException(HttpStatusCode.INTERNAL_SERVER_ERROR, {
+    code: "salla.webhook_failed",
+    message: "Salla webhook could not be handled",
+  });
+}
 
 const syncSchema = z.object({ agentId: z.string().trim().min(1).max(128) });
 

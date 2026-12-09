@@ -1,9 +1,11 @@
 import * as z from "zod";
 
-import { and, desc, eq, like, or, sql } from "@workspace/db";
+import { and, desc, eq, or, sql } from "@workspace/db";
 import { sallaStoreEvent } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { toAsciiDigits } from "@workspace/shared/visitor-details";
 
+import type { AuditTx } from "../../audit/service";
 import type { SQL } from "@workspace/db";
 
 /**
@@ -117,12 +119,10 @@ function cap(value: string | null | undefined, max = MAX_TEXT): string | null {
   return trimmed ? trimmed.slice(0, max) : null;
 }
 
-/**
- * A phone as digits with its country code, so the same number written
- * `+966 55…`, `0096655…` or `55…` with code `+966` reads the same.
- */
 /** Most items one order or cart is counted with (the column is an integer). */
 const MAX_ITEM_COUNT = 1_000_000;
+/** `total` is numeric(14, 2): its absolute value stays below 10^12. */
+const MAX_TOTAL = 1e12;
 
 /** Whole items: quantities sold by weight (1.5 kg) round, the sum is capped. */
 function countItems(items: { quantity?: number | null }[]): number {
@@ -133,22 +133,71 @@ function countItems(items: { quantity?: number | null }[]): number {
   return Math.min(MAX_ITEM_COUNT, Math.round(total));
 }
 
-export function sallaPhoneDigits(
-  mobile: string | number | null | undefined,
-  mobileCode: string | null | undefined,
+/** A number without a country code is read as Saudi (Salla's home). */
+const DEFAULT_COUNTRY_CODE = "966";
+/**
+ * Calling codes of the region's stores and customers, to tell where an
+ * international number's national part (and its trunk 0) begins.
+ */
+const COUNTRY_CODES = [
+  "966",
+  "971",
+  "965",
+  "974",
+  "973",
+  "968",
+  "962",
+  "964",
+  "961",
+  "963",
+  "967",
+  "970",
+  "212",
+  "213",
+  "216",
+  "218",
+  "249",
+  "20",
+];
+/** Fewest national digits a number written with its code has. */
+const MIN_NATIONAL_DIGITS = 8;
+const MAX_PHONE_DIGITS = 20;
+
+/**
+ * One phone number written one way: its country code, then the national
+ * number without its trunk 0. `+9660551234567`, `00966 55 123 4567`,
+ * `0551234567` and `551234567` (Saudi by default) all read
+ * `966551234567`. `countryCode` is Salla's `mobile_code` for a local
+ * number. Store events keep this form and a contact erase compares it for
+ * equality, so two numbers never match by their ending alone.
+ */
+export function canonicalPhone(
+  raw: string | number | null | undefined,
+  countryCode?: string | null,
 ): string | null {
-  const raw = String(mobile ?? "").trim();
-  let digits = raw.replace(/\D/g, "");
+  const written = toAsciiDigits(String(raw ?? "")).trim();
+  let digits = written.replace(/\D/g, "");
   if (!digits) return null;
-  if (digits.startsWith("00")) {
-    digits = digits.slice(2);
-  } else if (!raw.startsWith("+")) {
-    const code = (mobileCode ?? "").replace(/\D/g, "");
-    if (code && !digits.startsWith(code)) {
-      digits = `${code}${digits.replace(/^0+/, "")}`;
-    }
+  const code = (countryCode ?? "").replace(/\D/g, "") || DEFAULT_COUNTRY_CODE;
+  const isInternational = written.startsWith("+") || digits.startsWith("00");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+
+  const writtenCode = isInternational
+    ? [code, ...COUNTRY_CODES].find((known) => digits.startsWith(known))
+    : // A local number never starts with its own country code.
+      digits.startsWith(code) &&
+        digits.length >= code.length + MIN_NATIONAL_DIGITS
+      ? code
+      : undefined;
+  if (isInternational && !writtenCode) {
+    // Another region's number: kept as written.
+    return digits.slice(0, MAX_PHONE_DIGITS) || null;
   }
-  return digits.slice(0, 20) || null;
+  const national = (
+    writtenCode ? digits.slice(writtenCode.length) : digits
+  ).replace(/^0+/, "");
+  if (!national) return null;
+  return `${writtenCode ?? code}${national}`.slice(0, MAX_PHONE_DIGITS);
 }
 
 function httpsUrl(value: string | null | undefined): string | null {
@@ -197,14 +246,17 @@ export function parseSallaStoreEvent(
     resourceId: data.id,
     reference: type === "order_created" ? (data.reference_id ?? null) : null,
     status: type === "order_created" ? cap(data.status?.slug, 64) : null,
+    // A total the column cannot hold is dropped, never a failed write.
     total:
-      total.amount !== null && Number.isFinite(total.amount)
+      total.amount !== null &&
+      Number.isFinite(total.amount) &&
+      Math.abs(total.amount) < MAX_TOTAL
         ? total.amount
         : null,
     currency: cap(total.currency ?? data.currency, 8),
     itemCount: items ? countItems(items) : null,
     customerName: cap(name),
-    customerPhone: sallaPhoneDigits(customer?.mobile, customer?.mobile_code),
+    customerPhone: canonicalPhone(customer?.mobile, customer?.mobile_code),
     customerEmail: email?.includes("@") ? email : null,
     checkoutUrl: type === "cart_abandoned" ? httpsUrl(data.checkout_url) : null,
     occurredAt: Number.isNaN(eventTime) ? now : new Date(eventTime),
@@ -215,15 +267,18 @@ export function parseSallaStoreEvent(
  * Keeps one event for each workspace connected to its store. A repeated
  * delivery (Salla retries, or a cart updated again) updates the same row,
  * and only with a newer or equal event time, so a late retry never
- * overwrites a newer cart.
+ * overwrites a newer cart. Runs in the transaction that found the
+ * workspaces (holding their store marker), so a store removed meanwhile
+ * keeps nothing.
  */
 export async function storeSallaStoreEvent(
+  tx: AuditTx,
   workspaceIds: readonly string[],
   record: SallaStoreEventRecord,
 ): Promise<void> {
   if (workspaceIds.length === 0) return;
   const { type, resourceId, merchantId, ...summary } = record;
-  await db
+  await tx
     .insert(sallaStoreEvent)
     .values(
       workspaceIds.map((workspaceId) => ({
@@ -279,32 +334,19 @@ export async function listSallaStoreEvents(
     .limit(options.limit ?? SALLA_EVENTS_PAGE_SIZE);
 }
 
-/** Shortest national number two phones are matched on by their ending. */
-const MIN_NATIONAL_DIGITS = 8;
-
 /**
  * The store events that name a contact: the same email, or the same phone
- * written with or without its country code ("+966 55…", "055…", "96655…"
- * all match: one number's national part ends the other). Used by the
+ * (both in canonicalPhone's form, compared for equality). Used by the
  * contact erase; null when the contact has neither.
  */
 export function sallaEventsOfContact(contact: {
   phone: string | null;
   email: string | null;
 }): SQL | null {
-  const digits = sallaPhoneDigits(contact.phone, null);
-  const national = digits?.replace(/^0+/, "") ?? "";
+  const phone = canonicalPhone(contact.phone);
   const email = contact.email?.trim().toLowerCase() || null;
-  const stored = sql`ltrim(${sallaStoreEvent.customerPhone}, '0')`;
   const matches = [
-    digits ? eq(sallaStoreEvent.customerPhone, digits) : undefined,
-    // Digits only: no LIKE wildcards can come in.
-    national.length >= MIN_NATIONAL_DIGITS
-      ? like(sallaStoreEvent.customerPhone, `%${national}`)
-      : undefined,
-    digits
-      ? sql`(length(${stored}) >= ${MIN_NATIONAL_DIGITS} and ${digits} like ('%' || ${stored}))`
-      : undefined,
+    phone ? eq(sallaStoreEvent.customerPhone, phone) : undefined,
     email ? eq(sallaStoreEvent.customerEmail, email) : undefined,
   ].filter((condition): condition is SQL => condition !== undefined);
   return matches.length > 0 ? (or(...matches) ?? null) : null;

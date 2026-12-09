@@ -100,6 +100,8 @@ export interface ActiveSourceJobValues {
   idempotencyKey: string;
   type?: (typeof ingestionJob.$inferInsert)["type"];
   payload?: Record<string, unknown> | null;
+  /** Not claimed before this (a debounced run). */
+  nextAttemptAt?: Date | null;
 }
 
 /**
@@ -135,6 +137,17 @@ export async function isWorkspaceAllowedToResync(
 ): Promise<boolean> {
   const { limits } = await resolveWorkspaceEntitlements(workspaceId);
   if (!limits.allowScheduledResync) return false;
+  return hasRoomForSourceRun(workspaceId, limits);
+}
+
+/**
+ * What any run nobody started by hand needs: the spend cap (only while
+ * embeddings are billed) and storage below the plan's.
+ */
+export async function hasRoomForSourceRun(
+  workspaceId: string,
+  limits: { maxStorageBytes: number },
+): Promise<boolean> {
   if (isEmbeddingLive()) {
     const spend = await checkWorkspaceSpendCap(workspaceId);
     if (!spend.allowed) return false;

@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { auth } from "@workspace/auth/server";
@@ -15,6 +16,7 @@ import {
   workspaceSecret,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { logger } from "@workspace/shared/logger";
 
 import type { SafeHttpDeps } from "../modules/core/safe-http";
 
@@ -33,6 +35,10 @@ const { WEBHOOK_SECRET, salla, premium } = vi.hoisted(() => {
       requests: [] as { url: string; authorization: string }[],
       /** Every request answers this status instead of the store. */
       failWith: 0,
+      /** How many of the next store requests answer 401 (a revoked token). */
+      failNext: 0,
+      /** The token endpoint refuses refreshes (`invalid_grant`). */
+      rejectRefresh: false,
       /** What the next OAuth install connects: its token and merchant. */
       install: { accessToken: "", merchantId: "" },
     },
@@ -97,7 +103,7 @@ vi.mock("../modules/core/safe-http", async (importOriginal) => {
   return {
     ...actual,
     safeHttpRequest: async (
-      input: { url: string; headers?: Record<string, string> },
+      input: { url: string; headers?: Record<string, string>; body?: string },
       _deps?: SafeHttpDeps,
     ) => {
       const url = new URL(input.url);
@@ -113,6 +119,22 @@ vi.mock("../modules/core/safe-http", async (importOriginal) => {
       });
       if (url.host === "accounts.salla.sa") {
         if (url.pathname === "/oauth2/token") {
+          const form = new URLSearchParams(input.body ?? "");
+          if (form.get("grant_type") === "refresh_token") {
+            if (salla.rejectRefresh) {
+              return answer(400, { error: "invalid_grant" });
+            }
+            // A new pair for the same store.
+            const token = (form.get("refresh_token") ?? "").replace(
+              /^refresh-/,
+              "",
+            );
+            return answer(200, {
+              access_token: token,
+              refresh_token: `refresh-${token}`,
+              expires_in: 14 * 24 * 3600,
+            });
+          }
           return answer(200, {
             access_token: salla.install.accessToken,
             refresh_token: `refresh-${salla.install.accessToken}`,
@@ -128,6 +150,10 @@ vi.mock("../modules/core/safe-http", async (importOriginal) => {
       }
       if (url.host !== "api.salla.dev") return answer(404, {});
       if (salla.failWith) return answer(salla.failWith, { success: false });
+      if (salla.failNext > 0) {
+        salla.failNext -= 1;
+        return answer(401, { success: false });
+      }
       if (!store) return answer(401, { success: false });
       if (url.pathname === "/admin/v2/store/info") {
         return answer(200, { status: 200, success: true, data: store.info });
@@ -168,6 +194,8 @@ const { appRouter } = await import("../index");
 const { encryptWorkspaceSecret } =
   await import("../modules/tools/secrets-vault");
 const service = await import("../modules/integrations/salla/service");
+const { removeSallaConnection } =
+  await import("../modules/integrations/salla/connection");
 const { enqueueDueSourceResyncs, nextSyncAt } =
   await import("../modules/knowledge/schedule");
 const { publicFailureReason } =
@@ -262,6 +290,56 @@ async function seedConnection(
   );
 }
 
+async function setSecret(workspaceId: string, name: string, value: string) {
+  await db
+    .update(workspaceSecret)
+    .set({ encryptedValue: encryptWorkspaceSecret(workspaceId, name, value) })
+    .where(
+      and(
+        eq(workspaceSecret.workspaceId, workspaceId),
+        eq(workspaceSecret.name, name),
+      ),
+    );
+}
+
+const secretNamesOf = async (workspaceId: string) =>
+  (
+    await db
+      .select({ name: workspaceSecret.name })
+      .from(workspaceSecret)
+      .where(eq(workspaceSecret.workspaceId, workspaceId))
+  ).map((row) => row.name);
+
+/** A promise and the function that settles it, to order two transactions. */
+function gate(): { opened: Promise<void>; open: () => void } {
+  const settle: { resolve?: () => void } = {};
+  const opened = new Promise<void>((resolve) => {
+    settle.resolve = resolve;
+  });
+  return { opened, open: () => settle.resolve?.() };
+}
+
+const activeJobsOf = (sourceId: string) =>
+  db
+    .select()
+    .from(ingestionJob)
+    .where(
+      and(
+        eq(ingestionJob.sourceId, sourceId),
+        inArray(ingestionJob.status, ["queued", "processing"]),
+      ),
+    );
+
+const chunkTextOf = async (sourceId: string) =>
+  (
+    await db
+      .select({ content: documentChunk.content })
+      .from(documentChunk)
+      .where(eq(documentChunk.sourceId, sourceId))
+  )
+    .map((row) => row.content)
+    .join("\n");
+
 const postWebhook = (body: unknown, signature?: string) => {
   const raw = JSON.stringify(body);
   return appRouter.request(`${ORIGIN}/api/integrations/salla/webhook`, {
@@ -312,6 +390,13 @@ const cartAbandoned = (
     customer: { name: "Omar", mobile: "+966501112222", email: null },
     items: [{ quantity: 1 }],
   },
+});
+
+const productEvent = (event: string, merchant: string) => ({
+  event,
+  merchant: Number(merchant),
+  created_at: new Date().toISOString(),
+  data: { id: 1, name: "Rose box" },
 });
 
 const eventsOf = (workspaceId: string) =>
@@ -474,6 +559,97 @@ describe("Salla catalog sync", () => {
     ]);
   });
 
+  it("refreshes a token Salla rejects mid-sync once, and finishes the read", async () => {
+    salla.failNext = 1;
+    salla.requests.length = 0;
+    const res = await call(ownerA, `${base(wsA.orgId)}/sync`, {
+      body: { agentId: wsA.agentId },
+    });
+    expect(res.status).toBe(202);
+    expect(await drainIngestionJobs(wsA.orgId)).toMatchObject([
+      { sourceId: sourceA, status: "ready" },
+    ]);
+    expect(
+      salla.requests.filter((request) => request.url.endsWith("/oauth2/token")),
+    ).toHaveLength(1);
+    const status = await (await call(ownerA, base(wsA.orgId))).json();
+    expect(status).toMatchObject({ connected: true });
+  });
+
+  it("fails as disconnected, without retries, when Salla refuses the refresh", async () => {
+    const expiresAt = service.SALLA_TOKEN_EXPIRES_AT_SECRET;
+    await setSecret(wsA.orgId, expiresAt, String(Date.now() - 1000));
+    salla.rejectRefresh = true;
+    try {
+      const res = await call(ownerA, `${base(wsA.orgId)}/sync`, {
+        body: { agentId: wsA.agentId },
+      });
+      const { jobId } = (await res.json()) as { jobId: string };
+      await drainIngestionJobs(wsA.orgId);
+
+      const [job] = await db
+        .select()
+        .from(ingestionJob)
+        .where(eq(ingestionJob.id, jobId));
+      expect(job).toMatchObject({ status: "failed", attempts: 1 });
+      expect(publicFailureReason(job?.errorMessage)).toBe(
+        "Salla store is not connected",
+      );
+    } finally {
+      salla.rejectRefresh = false;
+      await setSecret(wsA.orgId, expiresAt, String(Date.now() + 7 * DAY_MS));
+    }
+  });
+
+  it("re-reads the store soon after Salla reports product changes, once per burst", async () => {
+    const store = STORES["access-a"]!;
+    const original = store.products;
+    // The rose box was hidden in the store.
+    store.products = original.map((product) =>
+      typeof product === "object" &&
+      product !== null &&
+      "id" in product &&
+      product.id === 1
+        ? { ...product, status: "hidden" }
+        : product,
+    );
+    try {
+      for (const event of [
+        "product.status.updated",
+        "product.updated",
+        "product.deleted",
+      ]) {
+        expect(
+          (await postWebhook(productEvent(event, MERCHANT_A))).status,
+        ).toBe(200);
+      }
+      // One run for the burst, a little later.
+      const active = await activeJobsOf(sourceA);
+      expect(active).toHaveLength(1);
+      expect(active[0]!.nextAttemptAt!.getTime()).toBeGreaterThan(Date.now());
+      expect(await drainIngestionJobs(wsA.orgId)).toEqual([]);
+
+      await db
+        .update(ingestionJob)
+        .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+        .where(eq(ingestionJob.id, active[0]!.id));
+      expect(await drainIngestionJobs(wsA.orgId)).toMatchObject([
+        { sourceId: sourceA, status: "ready" },
+      ]);
+      const text = await chunkTextOf(sourceA);
+      expect(text).not.toContain("Rose box");
+      expect(text).toContain("Tulip vase");
+
+      // Another store's product changes queue nothing here.
+      expect(
+        (await postWebhook(productEvent("product.updated", MERCHANT_B))).status,
+      ).toBe(200);
+      expect(await activeJobsOf(sourceA)).toEqual([]);
+    } finally {
+      store.products = original;
+    }
+  });
+
   it("fails without retries when Salla no longer accepts the token", async () => {
     salla.failWith = 401;
     try {
@@ -601,6 +777,63 @@ describe("Salla store webhooks", () => {
     expect(stray).toEqual([]);
   });
 
+  it("answers a failed write with a bare error, never the customer's details", async () => {
+    const logged = vi.spyOn(logger, "error");
+    const failure = Object.assign(
+      new Error(
+        'Failed query: insert into "salla_store_event" params: Sara Ali,966555555555,sara@example.com',
+      ),
+      {
+        name: "DrizzleQueryError",
+        cause: Object.assign(new Error("deadlock detected"), {
+          code: "40P01",
+        }),
+      },
+    );
+    const transaction = vi
+      .spyOn(db, "transaction")
+      .mockRejectedValueOnce(failure);
+    try {
+      const res = await postWebhook(orderCreated(MERCHANT_A, 503));
+      expect(res.status).toBe(500);
+      const body = await res.text();
+      expect(JSON.parse(body)).toMatchObject({ code: "salla.webhook_failed" });
+      expect(logged).toHaveBeenCalledWith(
+        { errorName: "DrizzleQueryError", code: "40P01" },
+        "Salla webhook failed",
+      );
+      const seen = `${body}${JSON.stringify(logged.mock.calls)}`;
+      expect(seen).not.toMatch(/966555555555|Sara|sara@example/);
+    } finally {
+      transaction.mockRestore();
+      logged.mockRestore();
+    }
+    expect(
+      (await eventsOf(wsA.orgId)).filter((row) => row.resourceId === "503"),
+    ).toEqual([]);
+  });
+
+  it("stores nothing for an order that arrives while the store is removed", async () => {
+    const merchant = `2${Date.now()}`;
+    const ws = await createWorkspace(ownerA, "r");
+    await seedConnection(ws.orgId, merchant, "access-a");
+    const removed = gate();
+    const release = gate();
+    const removal = db.transaction(async (tx) => {
+      await removeSallaConnection(tx, ws.orgId);
+      removed.open();
+      await release.opened;
+    });
+    await removed.opened;
+    const delivery = postWebhook(orderCreated(merchant, 921));
+    await sleep(300);
+    release.open();
+    await removal;
+
+    expect((await delivery).status).toBe(200);
+    expect(await eventsOf(ws.orgId)).toEqual([]);
+  });
+
   it("lists each workspace's own events only", async () => {
     await postWebhook(orderCreated(MERCHANT_B, 601, 511111111));
 
@@ -667,6 +900,42 @@ describe("Salla uninstall and disconnect", () => {
     expect(await eventsOf(wsB.orgId)).toEqual([]);
     const status = await (await call(ownerB, base(wsB.orgId))).json();
     expect(status).toMatchObject({ connected: false, sources: [] });
+  });
+
+  it("disconnect waits for a running sync's write instead of deadlocking with it", async () => {
+    const ws = await createWorkspace(ownerA, "d");
+    await seedConnection(ws.orgId, `1${Date.now()}`, "access-a");
+    const queued = (await (
+      await call(ownerA, `${base(ws.orgId)}/sync`, {
+        body: { agentId: ws.agentId },
+      })
+    ).json()) as { jobId: string; sourceId: string };
+
+    // A worker's result transaction: the job row first, then the source.
+    const locked = gate();
+    const proceed = gate();
+    const worker = db.transaction(async (tx) => {
+      await tx
+        .select({ id: ingestionJob.id })
+        .from(ingestionJob)
+        .where(eq(ingestionJob.id, queued.jobId))
+        .for("update");
+      locked.open();
+      await proceed.opened;
+      await tx
+        .update(dataSource)
+        .set({ status: "indexing" })
+        .where(eq(dataSource.id, queued.sourceId));
+    });
+    await locked.opened;
+    const disconnect = call(ownerA, base(ws.orgId), { method: "DELETE" });
+    await sleep(300);
+    proceed.open();
+
+    await expect(worker).resolves.toBeUndefined();
+    expect((await disconnect).status).toBe(200);
+    expect(await sallaSourcesOf(ws.orgId)).toEqual([]);
+    expect(await secretNamesOf(ws.orgId)).toEqual([]);
   });
 });
 
@@ -737,5 +1006,66 @@ describe("reconnecting Salla", () => {
       merchantId: newMerchant,
       replaced: { sources: 1, events: 1 },
     });
+  });
+
+  it("moves a store to the workspace that connects it last, and clears the other", async () => {
+    const merchant = `4${Date.now()}`;
+    const from = await createWorkspace(ownerA, "x");
+    const to = await createWorkspace(ownerB, "y");
+    await seedConnection(from.orgId, merchant, "access-a");
+    const sync = await call(ownerA, `${base(from.orgId)}/sync`, {
+      body: { agentId: from.agentId },
+    });
+    expect(sync.status).toBe(202);
+    await drainIngestionJobs(from.orgId);
+    expect((await postWebhook(orderCreated(merchant, 911))).status).toBe(200);
+    expect(await eventsOf(from.orgId)).toHaveLength(1);
+
+    salla.install = { accessToken: "access-a", merchantId: merchant };
+    expect((await connect(ownerB, to.orgId)).status).toBe(302);
+
+    // The store's tokens, catalog and customers left the old workspace.
+    expect(await secretNamesOf(from.orgId)).toEqual([]);
+    expect(await sallaSourcesOf(from.orgId)).toEqual([]);
+    expect(await eventsOf(from.orgId)).toEqual([]);
+    const [moved] = await db
+      .select()
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, from.orgId),
+          eq(auditEvent.action, "integration.salla_disconnected"),
+        ),
+      );
+    expect(moved).toMatchObject({
+      actorType: "system",
+      actorId: null,
+      diff: { reason: "connected_elsewhere", sources: 1, events: 1 },
+    });
+    // Nothing about the workspace it moved to, nor who moved it.
+    expect(JSON.stringify(moved)).not.toContain(to.orgId);
+    expect(JSON.stringify(moved)).not.toContain(ownerB.id);
+
+    // Webhooks reach the new workspace only.
+    expect((await postWebhook(orderCreated(merchant, 912))).status).toBe(200);
+    expect(await eventsOf(from.orgId)).toEqual([]);
+    expect((await eventsOf(to.orgId)).map((row) => row.resourceId)).toEqual([
+      "912",
+    ]);
+
+    // The database itself refuses one store in two workspaces.
+    const name = service.sallaMerchantMarker(merchant);
+    const refused = await db
+      .insert(workspaceSecret)
+      .values({
+        workspaceId: from.orgId,
+        name,
+        encryptedValue: encryptWorkspaceSecret(from.orgId, name, merchant),
+      })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(refused).toMatchObject({ cause: { code: "23505" } });
   });
 });

@@ -1,5 +1,5 @@
 {
-  "id": "15cb0bdf-de4f-41f4-b57d-c69a400d8564",
+  "id": "77aa2118-8a45-4ccf-b674-a5326e9d93f9",
   "prevId": "9a8697be-01bc-4668-a26e-6138aba00afb",
   "version": "7",
   "dialect": "postgresql",
@@ -11899,6 +11899,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "workspace_secret_salla_merchant_idx": {
+          "name": "workspace_secret_salla_merchant_idx",
+          "columns": [
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"workspace_secret\".\"name\" like 'integration:salla:merchant:%'",
           "concurrently": false,
           "method": "btree",
           "with": {}

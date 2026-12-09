@@ -21,4 +21,23 @@ CREATE TABLE "salla_store_event" (
 --> statement-breakpoint
 ALTER TABLE "salla_store_event" ADD CONSTRAINT "salla_store_event_workspace_id_organization_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "salla_store_event_workspace_resource_idx" ON "salla_store_event" USING btree ("workspace_id","type","resource_id");--> statement-breakpoint
-CREATE INDEX "salla_store_event_workspace_occurred_idx" ON "salla_store_event" USING btree ("workspace_id","occurred_at");
+CREATE INDEX "salla_store_event_workspace_occurred_idx" ON "salla_store_event" USING btree ("workspace_id","occurred_at");--> statement-breakpoint
+-- Hand-written (issue #99): a Salla store is connected to one workspace at
+-- most, the one that connected it last. Before the index below is built, a
+-- store connected in several workspaces stays with the newest connection;
+-- the others lose their Salla connection (tokens and markers), as a new
+-- connect elsewhere now does. Synced sources and store events are new in
+-- this migration, so none can exist yet.
+WITH "stale" AS (
+	SELECT "workspace_id" FROM (
+		SELECT "workspace_id", row_number() OVER (
+			PARTITION BY "name"
+			ORDER BY "created_at" DESC, "workspace_id" DESC
+		) AS "rank"
+		FROM "workspace_secret"
+		WHERE "name" LIKE 'integration:salla:merchant:%'
+	) AS "holder"
+	WHERE "holder"."rank" > 1
+)
+DELETE FROM "workspace_secret" WHERE "name" LIKE 'integration:salla:%' AND "workspace_id" IN (SELECT "workspace_id" FROM "stale");--> statement-breakpoint
+CREATE UNIQUE INDEX "workspace_secret_salla_merchant_idx" ON "workspace_secret" USING btree ("name") WHERE "workspace_secret"."name" like 'integration:salla:merchant:%';

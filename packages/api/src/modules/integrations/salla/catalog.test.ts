@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpException } from "@workspace/shared/utils";
 
@@ -16,12 +16,22 @@ import type {
 
 const token = vi.hoisted(() => ({
   get: vi.fn<(workspaceId: string) => Promise<string>>(),
+  refresh:
+    vi.fn<(workspaceId: string, rejectedToken: string) => Promise<string>>(),
 }));
 
-vi.mock("./connection", () => ({ getSallaAccessToken: token.get }));
+vi.mock("./connection", () => ({
+  getSallaAccessToken: token.get,
+  refreshSallaAccessToken: token.refresh,
+}));
 
 /** A fake Salla API: answers by path, records every request. */
-function mockSalla(handler: (url: URL) => { status: number; body: unknown }): {
+function mockSalla(
+  handler: (
+    url: URL,
+    input: SafeHttpRequestDispatchInput,
+  ) => { status: number; body: unknown },
+): {
   deps: { safeHttpDeps: SafeHttpDeps };
   calls: URL[];
 } {
@@ -34,7 +44,7 @@ function mockSalla(handler: (url: URL) => { status: number; body: unknown }): {
         requestImpl: async (input: SafeHttpRequestDispatchInput) => {
           const url = new URL(input.url);
           calls.push(url);
-          const { status, body } = handler(url);
+          const { status, body } = handler(url, input);
           return {
             status,
             headers: { "content-type": "application/json" },
@@ -243,6 +253,22 @@ describe("fetchSallaCatalog", () => {
 });
 
 describe("readSallaCatalogSource", () => {
+  beforeEach(() => {
+    token.get.mockReset();
+    token.refresh.mockReset();
+  });
+
+  /** A store that answers only the given token. */
+  const storeFor = (accepted: string) =>
+    mockSalla((url, input) => {
+      if (input.headers.authorization !== `Bearer ${accepted}`) {
+        return { status: 401, body: { success: false } };
+      }
+      return url.pathname.endsWith("/store/info")
+        ? { status: 200, body: STORE }
+        : { status: 200, body: { data: [], pagination: { links: [] } } };
+    });
+
   it("calls a workspace with no Salla tokens disconnected", async () => {
     token.get.mockRejectedValueOnce(
       new HttpException(404, { code: "salla.not_connected" }),
@@ -258,6 +284,51 @@ describe("readSallaCatalogSource", () => {
 
     await expect(readSallaCatalogSource("ws-1")).rejects.toThrow(
       SALLA_CATALOG_FAILURE.unreadable,
+    );
+  });
+
+  it("calls a refresh Salla refused (invalid_grant) disconnected", async () => {
+    token.get.mockRejectedValueOnce(
+      new HttpException(502, { code: "salla.token_rejected" }),
+    );
+
+    await expect(readSallaCatalogSource("ws-1")).rejects.toThrow(
+      SALLA_CATALOG_FAILURE.disconnected,
+    );
+  });
+
+  it("refreshes a token Salla rejects during the read, and reads once more", async () => {
+    token.get.mockResolvedValueOnce("revoked-token");
+    token.refresh.mockResolvedValueOnce("fresh-token");
+    const salla = storeFor("fresh-token");
+
+    const source = await readSallaCatalogSource("ws-1", salla.deps);
+
+    expect(source.metadata).toMatchObject({ productsCount: 0 });
+    expect(token.refresh).toHaveBeenCalledTimes(1);
+    expect(token.refresh).toHaveBeenCalledWith("ws-1", "revoked-token");
+  });
+
+  it("calls the store disconnected when the refreshed token is rejected too", async () => {
+    token.get.mockResolvedValueOnce("revoked-token");
+    token.refresh.mockResolvedValueOnce("also-revoked");
+    const salla = storeFor("never");
+
+    await expect(readSallaCatalogSource("ws-1", salla.deps)).rejects.toThrow(
+      SALLA_CATALOG_FAILURE.disconnected,
+    );
+    expect(token.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls the store disconnected when Salla refuses that refresh", async () => {
+    token.get.mockResolvedValueOnce("revoked-token");
+    token.refresh.mockRejectedValueOnce(
+      new HttpException(502, { code: "salla.token_rejected" }),
+    );
+    const salla = storeFor("never");
+
+    await expect(readSallaCatalogSource("ws-1", salla.deps)).rejects.toThrow(
+      SALLA_CATALOG_FAILURE.disconnected,
     );
   });
 });

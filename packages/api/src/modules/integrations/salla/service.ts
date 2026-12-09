@@ -292,6 +292,15 @@ async function requestTokens(
     },
     deps.safeHttpDeps,
   );
+  // 400 or 401: Salla refused the grant (`invalid_grant`: the refresh token
+  // was spent or revoked, or the app was removed). Asking again never helps;
+  // the store has to be connected again.
+  if (response.status === 400 || response.status === 401) {
+    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+      code: "salla.token_rejected",
+      message: `Salla refused the token request with HTTP ${response.status}`,
+    });
+  }
   const parsed = parseJson(response.bodyBuffer, tokenResponseSchema);
   if (response.status !== 200 || !parsed) {
     throw new HttpException(HttpStatusCode.BAD_GATEWAY, {

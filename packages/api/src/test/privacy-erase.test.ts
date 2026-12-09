@@ -1660,7 +1660,8 @@ async function seedTargetContact(
     .returning();
   t(whatsappEventSend, eventSend!.id);
 
-  // Matched by the contact's phone (digits) or email, in its workspace only.
+  // Matched by the contact's phone (stored canonical: country code and
+  // national number) or email, in its workspace only.
   const targetDigits = TARGET.phone.replace(/\D/g, "");
   const storeEvents = await db
     .insert(sallaStoreEvent)
@@ -1683,18 +1684,22 @@ async function seedTargetContact(
         customerEmail: TARGET.email,
         checkoutUrl: "https://shop.example.com/cart",
       },
-      {
-        // Salla sent the mobile without its country code.
-        workspaceId,
-        type: "order_created",
-        merchantId: `merchant-target-${RUN_ID}`,
-        occurredAt: new Date(),
-        resourceId: `order-target-local-${RUN_ID}`,
-        customerPhone: `0${targetDigits.slice(3)}`,
-      },
     ])
     .returning();
   for (const row of storeEvents) t(sallaStoreEvent, row.id);
+  // Another country's number with the same national digits is someone else.
+  const [sameEnding] = await db
+    .insert(sallaStoreEvent)
+    .values({
+      workspaceId,
+      type: "order_created",
+      merchantId: `merchant-target-${RUN_ID}`,
+      occurredAt: new Date(),
+      resourceId: `order-other-country-${RUN_ID}`,
+      customerPhone: `66${targetDigits.slice(3)}`,
+    })
+    .returning();
+  track(base, sallaStoreEvent, "a", sameEnding!.id);
   const [storeEventB] = await db
     .insert(sallaStoreEvent)
     .values({
@@ -1877,7 +1882,7 @@ describe("contact erase", () => {
         outboxEvents: 1,
         unresolvedInquiries: 1,
         segments: 2,
-        storeEvents: 3,
+        storeEvents: 2,
         storedObjects: 3,
       },
     });

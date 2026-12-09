@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseSallaStoreEvent, sallaPhoneDigits } from "./events";
+import { canonicalPhone, parseSallaStoreEvent } from "./events";
 
 const NOW = new Date("2026-12-01T10:00:00.000Z");
 
@@ -118,6 +118,23 @@ describe("parseSallaStoreEvent", () => {
     expect(order?.itemCount).toBe(2);
   });
 
+  it("drops a total the column cannot hold (numeric 14,2)", () => {
+    const withTotal = (amount: number) =>
+      parseSallaStoreEvent(
+        {
+          ...ORDER_CREATED,
+          data: {
+            ...ORDER_CREATED.data,
+            amounts: { total: { amount, currency: "SAR" } },
+          },
+        },
+        NOW,
+      )?.total;
+    expect(withTotal(999_999_999_999.99)).toBe(999_999_999_999.99);
+    expect(withTotal(1e12)).toBeNull();
+    expect(withTotal(-1e15)).toBeNull();
+  });
+
   it("keeps only an https checkout link", () => {
     const cart = parseSallaStoreEvent(
       {
@@ -148,12 +165,40 @@ describe("parseSallaStoreEvent", () => {
   });
 });
 
-describe("sallaPhoneDigits", () => {
-  it("joins the country code and drops formatting and a 00 prefix", () => {
-    expect(sallaPhoneDigits(555555555, "+966")).toBe("966555555555");
-    expect(sallaPhoneDigits("+966555555555", "+966")).toBe("966555555555");
-    expect(sallaPhoneDigits("00966 55 555 5555", null)).toBe("966555555555");
-    expect(sallaPhoneDigits("", "+966")).toBeNull();
-    expect(sallaPhoneDigits(null, "+966")).toBeNull();
+describe("canonicalPhone", () => {
+  it("writes one number one way: country code, then the national number without its trunk 0", () => {
+    for (const written of [
+      "+9660551234567",
+      "0551234567",
+      "+966551234567",
+      "00966 55 123 4567",
+      "966551234567",
+      "9660551234567",
+      "551234567",
+      "٠٥٥١٢٣٤٥٦٧",
+    ]) {
+      expect(canonicalPhone(written)).toBe("966551234567");
+    }
+  });
+
+  it("joins Salla's mobile code to a local mobile", () => {
+    expect(canonicalPhone(555555555, "+966")).toBe("966555555555");
+    expect(canonicalPhone("+966555555555", "+966")).toBe("966555555555");
+    expect(canonicalPhone("0501234567", "+971")).toBe("971501234567");
+    expect(canonicalPhone("+971 050 123 4567", "+966")).toBe("971501234567");
+  });
+
+  it("keeps numbers of different countries apart, even with the same ending", () => {
+    expect(canonicalPhone("+66500000076")).toBe("66500000076");
+    expect(canonicalPhone("+966500000076")).toBe("966500000076");
+    expect(canonicalPhone("+971551234567")).not.toBe(
+      canonicalPhone("0551234567"),
+    );
+  });
+
+  it("is null without digits", () => {
+    expect(canonicalPhone("", "+966")).toBeNull();
+    expect(canonicalPhone(null, "+966")).toBeNull();
+    expect(canonicalPhone("+", null)).toBeNull();
   });
 });

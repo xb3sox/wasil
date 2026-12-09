@@ -4,7 +4,7 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { htmlToText } from "../../channels/email/parse";
 import { safeHttpRequest } from "../../core/safe-http";
-import { getSallaAccessToken } from "./connection";
+import { getSallaAccessToken, refreshSallaAccessToken } from "./connection";
 import { parseJson, SALLA_API_BASE, SALLA_API_HOST } from "./service";
 
 import type { SafeHttpDeps } from "../../core/safe-http";
@@ -350,6 +350,37 @@ export function renderSallaCatalog(catalog: SallaCatalog): string {
     .concat("\n");
 }
 
+const isDisconnectedError = (error: unknown) =>
+  error instanceof Error &&
+  error.message === SALLA_CATALOG_FAILURE.disconnected;
+
+/** Vault rows that say the store must be connected again. */
+const DISCONNECTED_TOKEN_CODES = new Set([
+  "salla.not_connected",
+  "salla.token_rejected",
+]);
+
+/**
+ * A token for the read. Missing tokens, or a refresh Salla refused
+ * (`invalid_grant`), mean the store is gone; a refresh that failed for
+ * another reason (network, Salla down) is retried like an unreadable store.
+ */
+async function sallaToken(get: () => Promise<string>): Promise<string> {
+  try {
+    return await get();
+  } catch (error) {
+    const isDisconnected =
+      error instanceof HttpException &&
+      DISCONNECTED_TOKEN_CODES.has(error.code ?? "");
+    throw new Error(
+      isDisconnected
+        ? SALLA_CATALOG_FAILURE.disconnected
+        : SALLA_CATALOG_FAILURE.unreadable,
+      { cause: error },
+    );
+  }
+}
+
 /**
  * Reads a workspace's store for its synced knowledge source: the document
  * to index and the metadata the dashboard shows.
@@ -358,22 +389,19 @@ export async function readSallaCatalogSource(
   workspaceId: string,
   deps: SallaCatalogDeps = {},
 ): Promise<{ buffer: Buffer; metadata: Record<string, unknown> }> {
-  let accessToken: string;
+  const accessToken = await sallaToken(() => getSallaAccessToken(workspaceId));
+  let catalog: SallaCatalog;
   try {
-    accessToken = await getSallaAccessToken(workspaceId);
+    catalog = await fetchSallaCatalog(accessToken, deps);
   } catch (error) {
-    // Only missing tokens mean the store is gone; a refresh that failed
-    // (network, Salla down) is retried like any unreadable store.
-    const isDisconnected =
-      error instanceof HttpException && error.code === "salla.not_connected";
-    throw new Error(
-      isDisconnected
-        ? SALLA_CATALOG_FAILURE.disconnected
-        : SALLA_CATALOG_FAILURE.unreadable,
-      { cause: error },
+    if (!isDisconnectedError(error)) throw error;
+    // Rejected before its expiry (revoked, or rotated elsewhere): refresh
+    // and read once more; a second rejection means the store is gone.
+    const refreshed = await sallaToken(() =>
+      refreshSallaAccessToken(workspaceId, accessToken),
     );
+    catalog = await fetchSallaCatalog(refreshed, deps);
   }
-  const catalog = await fetchSallaCatalog(accessToken, deps);
   const buffer = Buffer.from(renderSallaCatalog(catalog), "utf8");
   return {
     buffer,

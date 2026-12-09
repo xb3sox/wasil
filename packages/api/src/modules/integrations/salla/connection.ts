@@ -1,6 +1,7 @@
 import { and, eq, inArray, like, sql } from "@workspace/db";
 import {
   dataSource,
+  ingestionJob,
   sallaStoreEvent,
   workspaceSecret,
 } from "@workspace/db/schema";
@@ -9,6 +10,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { env } from "../../../env";
+import { recordAuditEvent } from "../../audit/service";
 import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
@@ -119,6 +121,48 @@ export async function lockWorkspaceTokens(tx: AuditTx, workspaceId: string) {
 }
 
 /**
+ * Serialises connects and uninstalls of one Salla store across workspaces.
+ * Taken before any workspace's token lock, never after one.
+ */
+export async function lockSallaMerchant(tx: AuditTx, merchantId: string) {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`salla-merchant:${merchantId}`}))`,
+  );
+}
+
+export interface SallaMerchantOwner {
+  workspaceId: string;
+  connectedAt: Date;
+}
+
+/**
+ * The workspace connected to the store (one at most, by the unique marker
+ * index), with when it connected. `share` locks the marker row: a removal
+ * in flight is waited for, and then there is no owner.
+ */
+export async function findSallaMerchantOwners(
+  tx: AuditTx,
+  merchantId: string,
+  options: { share?: boolean } = {},
+): Promise<SallaMerchantOwner[]> {
+  const query = tx
+    .select({
+      workspaceId: workspaceSecret.workspaceId,
+      connectedAt: workspaceSecret.createdAt,
+    })
+    .from(workspaceSecret)
+    .where(
+      and(
+        eq(workspaceSecret.name, sallaMerchantMarker(merchantId)),
+        // The unique index's predicate, so the lookup can use that index.
+        like(workspaceSecret.name, `${sallaMerchantMarker("")}%`),
+      ),
+    )
+    .orderBy(workspaceSecret.workspaceId);
+  return options.share ? query.for("share") : query;
+}
+
+/**
  * A valid access token for the workspace, refreshed under a per-workspace
  * lock when it expires within the margin. The new pair is committed in the
  * same transaction, so no two requests ever spend the same refresh token.
@@ -215,6 +259,31 @@ export async function getSallaAccessToken(
   });
 }
 
+/**
+ * A new access token after Salla rejected `rejectedToken` before its expiry
+ * (revoked, or rotated by another request). Under the same lock as
+ * getSallaAccessToken: a token another request stored meanwhile is used as
+ * is, so the single-use refresh token is spent once.
+ */
+export async function refreshSallaAccessToken(
+  workspaceId: string,
+  rejectedToken: string,
+): Promise<string> {
+  return db.transaction(async (tx) => {
+    await lockWorkspaceTokens(tx, workspaceId);
+    const locked = await readTokens(tx, workspaceId);
+    if (locked.accessToken !== rejectedToken) {
+      return locked.accessToken;
+    }
+    const tokens = await refreshSallaTokens({
+      refreshToken: locked.refreshToken,
+      ...getSallaClientCredentials(),
+    });
+    await storeTokens(tx, workspaceId, tokens);
+    return tokens.accessToken;
+  });
+}
+
 export async function deleteSallaSecrets(tx: AuditTx, workspaceId: string) {
   await tx.delete(workspaceSecret).where(
     and(
@@ -265,6 +334,12 @@ export interface RemovedSallaData {
  * sources synced from the store (chunks and jobs cascade) and the stored
  * store events. Synced sources have no stored files. Runs inside the
  * caller's transaction, under the token lock.
+ *
+ * The vault rows go first: a webhook holding the store's marker is waited
+ * for, and one that comes after finds no workspace. Then the sources' jobs
+ * are locked before the sources, the order a sync's writes take them in,
+ * so a sync writing its result is waited for instead of deadlocking (its
+ * later writes find no job and are dropped).
  */
 export async function removeSallaConnection(
   tx: AuditTx,
@@ -272,6 +347,27 @@ export async function removeSallaConnection(
 ): Promise<RemovedSallaData> {
   await lockWorkspaceTokens(tx, workspaceId);
   await deleteSallaSecrets(tx, workspaceId);
+  const synced = tx
+    .select({ id: dataSource.id })
+    .from(dataSource)
+    .where(sallaSourceCondition(workspaceId));
+  await tx
+    .select({ id: ingestionJob.id })
+    .from(ingestionJob)
+    .where(
+      and(
+        eq(ingestionJob.workspaceId, workspaceId),
+        inArray(ingestionJob.sourceId, synced),
+      ),
+    )
+    .orderBy(ingestionJob.id)
+    .for("update");
+  await tx
+    .select({ id: dataSource.id })
+    .from(dataSource)
+    .where(sallaSourceCondition(workspaceId))
+    .orderBy(dataSource.id)
+    .for("update");
   const sources = await tx
     .delete(dataSource)
     .where(sallaSourceCondition(workspaceId))
@@ -281,4 +377,39 @@ export async function removeSallaConnection(
     .where(eq(sallaStoreEvent.workspaceId, workspaceId))
     .returning({ id: sallaStoreEvent.id });
   return { sources: sources.length, events: events.length };
+}
+
+/**
+ * Before `workspaceId` connects the store: a store is connected to one
+ * workspace, the one that connected it last, so any other workspace holding
+ * it loses the connection, its synced catalog and its store events. Each
+ * gets an audit event that names neither the new workspace nor who
+ * connected it. Runs under the store's lock (lockSallaMerchant), and leaves
+ * the token locks of every workspace involved held, taken in one order.
+ */
+export async function takeOverSallaMerchant(
+  tx: AuditTx,
+  workspaceId: string,
+  merchantId: string,
+): Promise<void> {
+  const others = (await findSallaMerchantOwners(tx, merchantId))
+    .map((owner) => owner.workspaceId)
+    .filter((id) => id !== workspaceId);
+  for (const id of [workspaceId, ...others].sort()) {
+    await lockWorkspaceTokens(tx, id);
+  }
+  for (const other of others) {
+    const removed = await removeSallaConnection(tx, other);
+    await recordAuditEvent(
+      {
+        workspaceId: other,
+        actorType: "system",
+        action: "integration.salla_disconnected",
+        resourceType: "integration",
+        resourceId: other,
+        diff: { reason: "connected_elsewhere", ...removed },
+      },
+      tx,
+    );
+  }
 }
