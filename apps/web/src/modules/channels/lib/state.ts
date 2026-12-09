@@ -221,6 +221,9 @@ export type ChannelsErrorKey =
   | "telegramWebhookFailed"
   | "telegramUnreachable"
   | "telegramNotConfigured"
+  | "helpdeskAccount"
+  | "helpdeskCredentials"
+  | "helpdeskUnreachable"
   | "notFound"
   | "conflict"
   | "invalid"
@@ -255,6 +258,12 @@ export function channelsErrorKey(
       return "telegramUnreachable";
     case "telegram.not_configured":
       return "telegramNotConfigured";
+    case "helpdesk.invalid_account":
+      return "helpdeskAccount";
+    case "helpdesk.invalid_credentials":
+      return "helpdeskCredentials";
+    case "helpdesk.unreachable":
+      return "helpdeskUnreachable";
   }
   switch (error.status) {
     case 403:

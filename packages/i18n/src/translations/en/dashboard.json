@@ -198,6 +198,44 @@
         "title": "Needs follow-up",
         "empty": "No customer is waiting for a follow-up."
       }
+    },
+    "tabs": {
+      "label": "Analytics sections",
+      "overview": "Overview",
+      "team": "Team performance"
+    },
+    "team": {
+      "title": "Team performance",
+      "description": "How each team member and team looks after customers: conversations handled, response and resolution times, and ratings.",
+      "range": "Date range",
+      "rangeDefault": "Last 30 days",
+      "rangeReset": "Show the last 30 days",
+      "apply": "Apply",
+      "rangeNote": "{{from}} to {{to}}, in your workspace time zone ({{timeZone}}).",
+      "staff": {
+        "title": "Team members",
+        "name": "Team member"
+      },
+      "teams": {
+        "title": "Teams",
+        "name": "Team",
+        "empty": "No teams yet. Teams you create for inbox routing appear here."
+      },
+      "columns": {
+        "conversations": "Conversations handled",
+        "firstResponse": "Avg. first response",
+        "resolution": "Avg. resolution time",
+        "csat": "Satisfaction"
+      },
+      "median": "Median {{value}}",
+      "ratings": "Ratings: {{count}}",
+      "none": "No data",
+      "definitions": "First response runs from the handoff to a person until the first reply from your team. Resolution time runs from the start or reopening of a conversation until it is resolved. Ratings count for the assigned team member, and each team counts the conversations in its queue. Playground tests are not counted.",
+      "error": {
+        "title": "Team performance did not load",
+        "description": "Your data is safe. Check your connection, then try again.",
+        "retry": "Try again"
+      }
     }
   },
   "agents": {
@@ -270,6 +308,7 @@
     "refusalPhraseLabel": "Refusal Phrase",
     "hostedNotFoundTitle": "Agent not found",
     "hostedNotFoundDescription": "This hosted support chat is unavailable or not published yet.",
+    "hostedCountryBlocked": "Chat is not available in your region.",
     "talkToHuman": "Talk to a human",
     "escalating": "Connecting...",
     "poweredByWasil": "Powered by Wasil",
@@ -374,6 +413,25 @@
           "invalid": "Enter a valid phone number, like 0501234567 or +966501234567."
         }
       }
+    },
+    "countryAccess": {
+      "title": "Country access",
+      "description": "Choose which countries can chat with this agent on your site and the hosted page.",
+      "modeLegend": "Who can chat",
+      "modes": {
+        "off": "Everyone",
+        "allow": "Only these countries",
+        "block": "Everyone except these countries"
+      },
+      "countriesLabel": "Countries",
+      "countriesHint": "Two-letter country codes, separated by commas.",
+      "invalid": "Not a two-letter country code: {{codes}}",
+      "empty": "Add at least one country, or choose Everyone.",
+      "unknownHint": "If a visitor's country can't be detected, they can still chat. Refused visitors see a short message, and no AI credits are used.",
+      "save": "Save country access",
+      "saving": "Saving…",
+      "saved": "Country access saved",
+      "saveError": "Couldn't save country access. Try again."
     },
     "behaviour": {
       "loadError": "Unable to load the behaviour settings.",
@@ -1057,6 +1115,14 @@
         "all": "All types",
         "noMatch": "No sources match your search.",
         "clear": "Clear filters"
+      },
+      "publish": {
+        "publish": "Publish to help center",
+        "unpublish": "Remove from help center",
+        "published": "In help center",
+        "view": "View page",
+        "publishedToast": "Published to your help center",
+        "unpublishedToast": "Removed from your help center"
       }
     },
     "actions": {
@@ -1450,7 +1516,25 @@
       "optedOutDescription": "This customer asked not to receive WhatsApp messages from your business. Templates will not be sent to them.",
       "actions": "Actions",
       "leadStatus": "Lead status",
-      "loadError": "Unable to load contact details"
+      "loadError": "Unable to load contact details",
+      "erase": {
+        "open": "Erase contact",
+        "title": "Erase this contact?",
+        "description": "This permanently deletes the contact and all of their conversations, with messages and attachments, plus the leads and appointment requests linked to them and any WhatsApp opt-out they made. The audit log keeps a record of the erase without personal data.\n\nUse it to answer the customer's deletion request. It cannot be undone.",
+        "confirm": "Erase contact",
+        "done": "Contact erased",
+        "doneCounts": "Conversations: {{conversations}} · Leads: {{leads}} · Appointment requests: {{appointments}}",
+        "alreadyErased": "This contact had already been erased.",
+        "errors": {
+          "forbidden": "Only workspace owners and admins with a verified email can erase a contact.",
+          "twoFactorRequired": "This workspace requires two-factor authentication. Turn it on for your account, then try again.",
+          "rateLimited": "Too many requests. Wait a moment and try again.",
+          "notFound": "This contact no longer exists.",
+          "confirmationMismatch": "The confirmation did not match. Nothing was erased.",
+          "storageFailed": "Some stored files could not be deleted, so the contact was kept. Try again in a few minutes.",
+          "generic": "Something went wrong. Please try again."
+        }
+      }
     },
     "labels": {
       "heading": "Labels",
@@ -1615,6 +1699,37 @@
       "label": "Procedure",
       "active": "{{name}}: step {{step}} of {{count}}",
       "completed": "{{name}}: completed"
+    },
+    "presence": {
+      "label": "Teammates in this conversation",
+      "viewing": "Viewing now: {{names}}",
+      "typing": "Typing a reply: {{names}}"
+    },
+    "collision": {
+      "title": "Someone else replied after you opened this conversation",
+      "description": "Read their reply first so the customer does not get two answers.",
+      "sendAnyway": "Send anyway",
+      "review": "Review the reply"
+    },
+    "bulk": {
+      "select": "Select",
+      "selectLabel": "Select conversations",
+      "selectAll": "Select all shown",
+      "selectOne": "Select the conversation with {{name}}",
+      "selected": "Selected: {{count}}",
+      "barLabel": "Actions for the selected conversations",
+      "assign": "Assign",
+      "assignMe": "Assign to me",
+      "unassign": "Unassign",
+      "team": "Team",
+      "label": "Label",
+      "addLabel": "Add label",
+      "removeLabel": "Remove label",
+      "resolve": "Resolve",
+      "reopen": "Reopen",
+      "result": "Updated: {{done}}. Skipped: {{skipped}}.",
+      "resultAll": "Updated: {{done}}.",
+      "tooMany": "Select up to {{max}} conversations at a time."
     }
   },
   "records": {
@@ -2174,6 +2289,124 @@
       "unconfiguredBody": "Telegram only delivers messages to a public https address. Ask the team that runs your Wasil service to set one up.",
       "routingHint": "Each bot is answered by the agent you chose. A bot can be connected to one workspace only."
     },
+    "helpdesk": {
+      "title": "Helpdesk handoff",
+      "description": "Hand conversations your agent cannot finish to Zendesk, HubSpot or Freshdesk. Each handoff opens a ticket with the full transcript and the customer's contact.",
+      "restrictedBody": "Only owners and admins can see and manage the helpdesk connection. Ask an admin to set one up.",
+      "loadError": "Unable to load the helpdesk connection.",
+      "providers": {
+        "zendesk": "Zendesk",
+        "hubspot": "HubSpot",
+        "freshdesk": "Freshdesk"
+      },
+      "account": "Account:",
+      "connectTitle": "Connect a helpdesk",
+      "updateTitle": "Update the helpdesk connection",
+      "replaceHint": "Enter the API token again to save. Choosing another helpdesk or account replaces this connection: its webhook URL changes, open tickets stop syncing and their conversations go back to the AI.",
+      "fields": {
+        "provider": "Helpdesk",
+        "accountId": {
+          "zendesk": "Zendesk subdomain",
+          "hubspot": "HubSpot Hub ID",
+          "freshdesk": "Freshdesk subdomain"
+        },
+        "email": "Zendesk agent email",
+        "apiToken": {
+          "zendesk": "API token",
+          "hubspot": "Private app access token",
+          "freshdesk": "API key"
+        },
+        "webhookSecret": {
+          "zendesk": "Webhook signing secret (optional)",
+          "hubspot": "App client secret (optional)",
+          "freshdesk": "Shared webhook secret (optional)"
+        }
+      },
+      "hints": {
+        "accountId": {
+          "zendesk": "The part before .zendesk.com, like acme. Pasting your Zendesk address works too.",
+          "hubspot": "Numbers only. In HubSpot, open the account menu: the Hub ID is under your account name.",
+          "freshdesk": "The part before .freshdesk.com, like acme. Pasting your Freshdesk address works too."
+        },
+        "email": "The Zendesk agent the API token belongs to. Tickets are opened as this agent.",
+        "apiToken": {
+          "zendesk": "From Zendesk Admin Center: Apps and integrations, APIs. Stored encrypted and never shown again.",
+          "hubspot": "From a HubSpot private app that can read and write tickets, contacts and files. Stored encrypted and never shown again.",
+          "freshdesk": "From Freshdesk: Profile settings, View API key. Stored encrypted and never shown again."
+        },
+        "webhookSecret": {
+          "zendesk": "Shown on your Zendesk webhook once you create it. Without it, agent replies do not sync back. Stored encrypted.",
+          "hubspot": "The client secret of the HubSpot app that sends ticket webhooks. Without it, a closed ticket does not hand the conversation back to the AI. Stored encrypted.",
+          "freshdesk": "At least {{min}} characters, chosen by you. Your Freshdesk rules send it in the {{header}} header. Without it, replies do not sync back. Stored encrypted."
+        }
+      },
+      "errors": {
+        "accountId": {
+          "required": {
+            "zendesk": "Enter your Zendesk subdomain.",
+            "hubspot": "Enter your HubSpot Hub ID.",
+            "freshdesk": "Enter your Freshdesk subdomain."
+          },
+          "invalid": {
+            "zendesk": "Enter only the subdomain, like acme.",
+            "hubspot": "The Hub ID has numbers only.",
+            "freshdesk": "Enter only the subdomain, like acme."
+          }
+        },
+        "email": {
+          "required": "Enter the Zendesk agent's email.",
+          "invalid": "Enter a valid email address."
+        },
+        "apiToken": "Enter the full token or key.",
+        "webhookSecret": "Use at least {{min}} characters."
+      },
+      "connect": "Connect helpdesk",
+      "save": "Save",
+      "saved": "Helpdesk connection saved",
+      "update": "Update credentials",
+      "enable": "Turn on",
+      "disable": "Turn off",
+      "enabledToast": "Handoffs go to the helpdesk again",
+      "disabledToast": "Helpdesk handoff turned off",
+      "disabledBody": "Turned off: handoffs stay in the Wasil inbox, conversations still with the helpdesk went back to the AI and the helpdesk's webhooks are refused.",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect {{provider}}?",
+      "disconnectBody": "The saved credentials and the links to open tickets are deleted, and conversations still with the helpdesk go back to the AI. Tickets stay in the helpdesk, but their replies no longer reach these conversations. Handoffs go to the Wasil inbox.",
+      "disconnectedToast": "Helpdesk disconnected",
+      "unreadableTitle": "The saved credentials cannot be read",
+      "unreadableBody": "Handoffs go to the Wasil inbox until you update the credentials.",
+      "syncTitle": "Sync replies back",
+      "webhookUrl": "Webhook URL",
+      "copyWebhookUrl": "Copy webhook URL",
+      "noSecretTitle": "Replies do not sync back yet",
+      "noSecretBody": {
+        "zendesk": "Set up the webhook below, then save its signing secret with Update credentials.",
+        "hubspot": "Set up the webhook below, then save the app's client secret with Update credentials.",
+        "freshdesk": "Set up the rules below, then save the shared secret with Update credentials."
+      },
+      "setup": {
+        "zendesk": {
+          "webhook": "In Zendesk Admin Center, open Apps and integrations, Webhooks, and create a webhook that sends to the URL above.",
+          "events": "Subscribe it to the Zendesk events Comment added and Ticket status changed.",
+          "secret": "Reveal the webhook's signing secret and save it here with Update credentials."
+        },
+        "hubspot": {
+          "webhook": "In your HubSpot app's webhook settings, set the target URL to the URL above.",
+          "events": "Subscribe to ticket property changes of the pipeline stage. Closing the ticket hands the conversation back to the AI.",
+          "secret": "Save the app's client secret here. HubSpot sends no webhook for agent replies, so replies stay in HubSpot."
+        },
+        "freshdesk": {
+          "reply": "In Freshdesk Admin, Automations, Ticket updates, create a rule that runs when an agent replies, with the action Trigger webhook: request type {{method}}, encoding {{format}}, the URL above and the reply rule body below.",
+          "status": "Create a second rule that runs when the status changes, with the status rule body below.",
+          "secret": "In both rules, add the header {{header}} with your shared webhook secret as its value."
+        }
+      },
+      "ruleBody": {
+        "reply": "Reply rule body",
+        "status": "Status rule body"
+      },
+      "copyRuleBody": "Copy {{label}}"
+    },
     "fields": {
       "agent": "Agent that answers",
       "agentPlaceholder": "Choose an agent",
@@ -2346,6 +2579,9 @@
       "telegramWebhookFailed": "Telegram refused the delivery address. Check that this Wasil service has a public https address.",
       "telegramUnreachable": "Could not reach Telegram. Try again in a minute.",
       "telegramNotConfigured": "This Wasil service has no public address for Telegram yet.",
+      "helpdeskAccount": "Enter your helpdesk subdomain, or your HubSpot Hub ID.",
+      "helpdeskCredentials": "The helpdesk refused these credentials. Check the account, email and token.",
+      "helpdeskUnreachable": "Could not reach the helpdesk to check these credentials. Try again in a moment.",
       "notFound": "That agent or connection no longer exists.",
       "conflict": "That conflicts with an existing connection.",
       "invalid": "Some values are not valid. Check the fields and try again.",

@@ -9,6 +9,7 @@ import { api } from "~/lib/api/client";
 import { NOTIFICATION_PAGE } from "./notifications";
 
 import type { InboxView } from "./state";
+import type { InferRequestType } from "hono/client";
 import type { TelegramExtras } from "~/modules/channels/lib/telegram";
 
 const KEY = "inbox";
@@ -233,6 +234,17 @@ const queries = {
 
 export type HandoffAction = "takeover" | "resume-ai" | "resolve" | "reopen";
 
+/**
+ * What the sender had seen (issue #517), on every reply, template and email
+ * draft approval. Built by `collisionFields`; absent fields are not checked.
+ */
+export interface CollisionCheck {
+  seenThroughMessageId?: string;
+  pendingDraftIds?: string[];
+  /** Send although someone else replied since. */
+  acceptCollision?: boolean;
+}
+
 const mutations = {
   action: mutationOptions({
     mutationKey: [KEY, "action"],
@@ -380,6 +392,7 @@ const mutations = {
       content,
       internal,
       extras,
+      ...collision
     }: {
       organizationId: string;
       conversationId: string;
@@ -387,16 +400,72 @@ const mutations = {
       internal: boolean;
       /** Telegram only: an image link and buttons sent with the reply. */
       extras?: TelegramExtras;
-    }) => {
+    } & CollisionCheck) => {
       const route =
         api.organizations[":id"].inbox.conversations[":conversationId"];
       const param = conversationParam(organizationId, conversationId);
       return internal
         ? unwrap(route.notes.$post({ param, json: { content } }))
-        : unwrap(route.messages.$post({ param, json: { content, ...extras } }));
+        : unwrap(
+            route.messages.$post({
+              param,
+              json: { content, ...extras, ...collision },
+            }),
+          );
     },
   }),
+  /** One action on many conversations (issue #517). */
+  bulk: mutationOptions({
+    mutationKey: [KEY, "bulk"],
+    mutationFn: ({
+      organizationId,
+      conversationIds,
+      action,
+    }: {
+      organizationId: string;
+      conversationIds: string[];
+      action: BulkAction;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.conversations.bulk.$post({
+          param: { id: organizationId },
+          json: { conversationIds, action },
+        }),
+      ),
+  }),
 };
+
+export type BulkAction = InferRequestType<
+  (typeof api.organizations)[":id"]["inbox"]["conversations"]["bulk"]["$post"]
+>["json"]["action"];
+
+/** The workspace's live presence stream (Server-Sent Events, issue #517). */
+export function presenceStreamUrl(organizationId: string): string {
+  return api.organizations[":id"].inbox.presence
+    .$url({ param: { id: organizationId } })
+    .toString();
+}
+
+/**
+ * Tells teammates where this user is. Best effort: a lost announcement is
+ * repaired by the next heartbeat. `keepalive` lets the last one ("left")
+ * outlive the page.
+ */
+export async function announcePresence(
+  organizationId: string,
+  conversationId: string,
+  state: "viewing" | "typing" | "left",
+  { keepalive = false }: { keepalive?: boolean } = {},
+): Promise<void> {
+  try {
+    await api.organizations[":id"].inbox.presence.$post(
+      { param: { id: organizationId }, json: { conversationId, state } },
+      keepalive ? { init: { keepalive: true } } : undefined,
+    );
+  } catch {
+    // Offline or navigating away: nothing to tell the user.
+  }
+}
 
 const deliveryMutations = {
   retry: mutationOptions({
@@ -428,17 +497,21 @@ const deliveryMutations = {
       organizationId,
       messageId,
       content,
+      ...collision
     }: {
       organizationId: string;
       messageId: string;
       content?: string;
-    }) =>
+    } & CollisionCheck) =>
       unwrap(
         api.organizations[":id"].channels.email.drafts[
           ":messageId"
         ].approve.$post({
           param: { id: organizationId, messageId },
-          json: content === undefined ? {} : { content },
+          json: {
+            ...(content === undefined ? {} : { content }),
+            ...collision,
+          },
         }),
       ),
   }),
@@ -449,18 +522,19 @@ const deliveryMutations = {
       conversationId,
       templateId,
       parameters,
+      ...collision
     }: {
       organizationId: string;
       conversationId: string;
       templateId: string;
       parameters: string[];
-    }) =>
+    } & CollisionCheck) =>
       unwrap(
         api.organizations[":id"].inbox.conversations[":conversationId"][
           "template-messages"
         ].$post({
           param: conversationParam(organizationId, conversationId),
-          json: { templateId, parameters },
+          json: { templateId, parameters, ...collision },
         }),
       ),
   }),
