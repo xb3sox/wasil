@@ -6,6 +6,7 @@ import { toast } from "@workspace/ui-web/toast";
 
 import { toApiError } from "../lib/api-error";
 
+import type { AnalysisSettingsPatch } from "../analysis/analysis";
 import type { BusinessHoursPatch } from "./behaviour";
 import type { ProcedurePayload } from "./procedures";
 
@@ -16,6 +17,7 @@ interface BehaviourPatch {
   followUpSuggestions?: boolean;
   /** The whole list; saved on a new version (issue #476). */
   procedures?: ProcedurePayload[];
+  analysisSettings?: AnalysisSettingsPatch;
 }
 
 /**
