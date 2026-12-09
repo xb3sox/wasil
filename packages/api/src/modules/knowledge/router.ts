@@ -2,7 +2,16 @@ import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import * as z from "zod";
 
-import { and, asc, desc, eq, inArray, or, sql } from "@workspace/db";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  or,
+  sql,
+} from "@workspace/db";
 import { dataSource, documentChunk, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import {
@@ -36,6 +45,11 @@ import { assertAgentInWorkspace } from "../chat/service";
 import { canonicalizeUrl, resolveCrawlSeed } from "./crawler";
 import { assertEmbeddingMigrationTarget } from "./embedding-migration";
 import { publicFailureReason } from "./failure-reason";
+import {
+  isPublishableSource,
+  publishSourceInputSchema,
+  setSourcePublished,
+} from "./help-center";
 import { agentEmbeddingModel, isCrawlSource } from "./indexer";
 import { parseQaChunkContent } from "./parser";
 import { insertActiveSourceJob, nextSyncAt } from "./schedule";
@@ -114,6 +128,39 @@ function sanitizeFilename(filename: string): string {
 }
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * A source as the dashboard reads it: every column but the kept article
+ * text (up to the inline limit per source), plus whether it is kept.
+ */
+function listedSourceColumns() {
+  const { articleBody, ...columns } = getTableColumns(dataSource);
+  return {
+    ...columns,
+    hasArticleBody: sql<boolean>`${articleBody} is not null`,
+  };
+}
+
+/**
+ * New text for a pasted article replaces its kept copy (#520), with the
+ * run that re-indexes it. Other source types keep none.
+ */
+async function keepArticleBody(
+  tx: Transaction,
+  source: { workspaceId: string; sourceId: string },
+  content: string,
+): Promise<void> {
+  await tx
+    .update(dataSource)
+    .set({ articleBody: content })
+    .where(
+      and(
+        eq(dataSource.id, source.sourceId),
+        eq(dataSource.workspaceId, source.workspaceId),
+        eq(dataSource.type, "text"),
+      ),
+    );
+}
 
 /**
  * A ready source whose latest run failed, and that nothing has changed since
@@ -404,7 +451,7 @@ export const knowledgeRouter = new Hono()
         .orderBy(ingestionJob.sourceId, desc(ingestionJob.createdAt));
 
       const sources = await db
-        .select()
+        .select(listedSourceColumns())
         .from(dataSource)
         .where(
           and(
@@ -428,6 +475,8 @@ export const knowledgeRouter = new Hono()
           return {
             ...source,
             lastError: lastErrors.get(source.id) ?? null,
+            // Can be shown in the workspace help center (#520).
+            publishable: isPublishableSource(source),
             latestJob: job
               ? {
                   status: job.status,
@@ -483,7 +532,7 @@ export const knowledgeRouter = new Hono()
         .limit(1);
 
       const [source] = await db
-        .select()
+        .select(listedSourceColumns())
         .from(dataSource)
         .where(
           and(
@@ -523,7 +572,11 @@ export const knowledgeRouter = new Hono()
 
       const lastErrors = await lastFailureReasons(workspaceId, [source]);
       return c.json({
-        source: { ...source, lastError: lastErrors.get(source.id) ?? null },
+        source: {
+          ...source,
+          lastError: lastErrors.get(source.id) ?? null,
+          publishable: isPublishableSource(source),
+        },
         job: job
           ? {
               id: job.id,
@@ -763,6 +816,8 @@ export const knowledgeRouter = new Hono()
               `${workspaceId}:${sourceId}:${sha256(body.content)}`,
             ),
             syncSchedule: body.syncSchedule,
+            // A pasted article is kept as written for the help center.
+            articleBody: body.type === "text" ? body.content : null,
             // Counted against storage while the job waits.
             metadata: {
               contentType: body.contentType,
@@ -783,6 +838,13 @@ export const knowledgeRouter = new Hono()
             contentType: body.contentType,
           },
         });
+        if (body.sourceId && body.type === "text") {
+          await keepArticleBody(
+            tx,
+            { workspaceId, sourceId: result.sourceId },
+            body.content,
+          );
+        }
         await recordAuditEvent(
           {
             workspaceId,
@@ -1208,6 +1270,32 @@ export const knowledgeRouter = new Hono()
       return c.json({ source: updated });
     },
   )
+  .patch(
+    "/:sourceId/publish",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { knowledge: ["sync"] },
+      })(c, next),
+    validate("json", publishSourceInputSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+      const source = await setSourcePublished({
+        workspaceId,
+        agentId,
+        sourceId: c.req.param("sourceId") ?? "",
+        userId: c.var.user.id,
+        published: body.published,
+        slug: body.slug,
+        auditMeta: extractRequestAuditMeta(c),
+      });
+      return c.json({ source });
+    },
+  )
   .post(
     "/:sourceId/resync",
     (c, next) =>
@@ -1288,6 +1376,11 @@ export const knowledgeRouter = new Hono()
               totalTokens: 0,
               contentHash: `purged:${Date.now()}`,
               lastSyncedAt: new Date(),
+              // Purged content leaves the help center too (#520): the kept
+              // article text goes and the item is hidden. Its address stays
+              // reserved, so publishing new content restores the link.
+              articleBody: null,
+              publishedAt: null,
             })
             .where(eq(dataSource.id, source.id));
 
@@ -1300,6 +1393,7 @@ export const knowledgeRouter = new Hono()
               resourceType: "data_source",
               resourceId: source.id,
               ...extractRequestAuditMeta(c),
+              ...(source.publishedAt ? { diff: { unpublished: true } } : {}),
             },
             tx,
           );
@@ -1377,6 +1471,11 @@ export const knowledgeRouter = new Hono()
               contentType: resolvedContentType,
             },
           });
+          await keepArticleBody(
+            tx,
+            { workspaceId, sourceId: source.id },
+            content,
+          );
           await recordAuditEvent(
             {
               workspaceId,

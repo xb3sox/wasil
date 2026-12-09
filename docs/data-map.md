@@ -69,8 +69,31 @@ measured against.
 - Not swept yet: contacts, leads, notifications, usage events. A versioned
   bucket keeps old object versions after a delete; keep versioning off or
   add a lifecycle rule for `workspaces/*/conversations/`.
-- Not built here: workspace erase and contact erase (separate PR), privacy
-  page and DPA text (waits on legal review), the settings screen.
+
+### Erase
+
+- Contact erase — `POST /api/organizations/:id/privacy/contacts/:contactId/erase`
+  (owners and admins, verified email, body `{ confirm: contactId }`):
+  stored attachment files first, then in one transaction the contact's
+  conversations (messages, attachments, feedback, labels and mappings
+  cascade), the leads and appointment requests linked to the contact or its
+  conversations, their notifications, tool calls and outbound webhook
+  events, unanswered questions quoting the contact, and the contact (its
+  WhatsApp opt-out cascades). Audited as `contact.erased` (counts only).
+- Workspace erase — Better Auth `/organization/delete` (owners): every
+  stored object under the workspace's prefixes, then `workspace.erased` and
+  the organization row (every workspace-scoped table cascades). Audit,
+  billing and tax records are kept.
+
+### Settings screen and legal text
+
+- Settings → Data & privacy (`/dashboard/:slug/settings/privacy`): export
+  download and retention window (owner only; a shorter window asks for
+  confirmation and says what is deleted); any member sees the current
+  window. Contact erase sits in the inbox contact panel (owners and admins,
+  typed confirmation). Workspace erase stays on the Workspace settings page.
+- Privacy policy and DPA drafts (ar + en) name the export, contact erase
+  and the 90 / 180 / 365-day windows; they stay drafts pending legal review.
 
 Legend — **Export**: `✅` in `/api/data/export` payload · `cascade` deleted with
 the org but not exported (non-PII or secret) · `—` not applicable.

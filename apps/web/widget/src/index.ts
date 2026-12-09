@@ -11,6 +11,7 @@ import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
 import { checkPre, preErrorOf, preFieldsOf } from "./prechat";
+import { isCountryBlocked } from "./region";
 import {
   clearSession,
   getStore,
@@ -19,6 +20,7 @@ import {
   SESSION_TTL_MS,
   writeSession,
 } from "./session";
+import { sourceRefs } from "./sources";
 import { createSseParser } from "./sse";
 import { findAnswer, storedRetry } from "./turn";
 
@@ -26,6 +28,7 @@ import type { Handling } from "./handoff";
 import type { Lang, Strings } from "./i18n";
 import type { PreError, PreKey, PreValues } from "./prechat";
 import type { StoredSession } from "./session";
+import type { SourceRef } from "./sources";
 
 declare const __WIDGET_CSS__: string;
 
@@ -64,7 +67,7 @@ interface Msg {
   id?: string;
   role: Role;
   text: string;
-  sources?: string[];
+  sources?: SourceRef[];
   el?: HTMLElement;
   /** For a local user turn: the id the server stored it under. */
   storedId?: string;
@@ -74,7 +77,7 @@ interface Msg {
   suggestions?: string[];
 }
 
-type ErrorKind = "network" | "rate" | "unavailable" | "generic";
+type ErrorKind = "network" | "rate" | "unavailable" | "region" | "generic";
 
 /** A history read that takes longer is abandoned, so the sync queue moves on. */
 const HISTORY_READ_TIMEOUT_MS = 10_000;
@@ -693,14 +696,25 @@ function boot() {
         if (msg.role === "human") el.appendChild(h("span", "who", {}, t.team));
         el.appendChild(renderMarkdown(document, msg.text));
         if (msg.sources?.length) {
-          el.appendChild(
-            h(
-              "span",
-              "src",
-              { dir: "auto" },
-              `${t.sources} ${msg.sources.join(" · ")}`,
-            ),
-          );
+          const src = h("span", "src", { dir: "auto" }, `${t.sources} `);
+          msg.sources.forEach((source, index) => {
+            if (index > 0) src.append(" · ");
+            src.append(
+              source.url
+                ? h(
+                    "a",
+                    "",
+                    {
+                      href: source.url,
+                      target: "_blank",
+                      rel: "noopener noreferrer",
+                    },
+                    source.name,
+                  )
+                : source.name,
+            );
+          });
+          el.appendChild(src);
         }
       }
       scrollDown();
@@ -893,15 +907,7 @@ function boot() {
               : m.senderType === "human"
                 ? "human"
                 : "assistant";
-          const sources = Array.isArray(m.sources)
-            ? [
-                ...new Set(
-                  (m.sources as { sourceName?: unknown }[])
-                    .map((s) => s.sourceName)
-                    .filter((s): s is string => typeof s === "string" && !!s),
-                ),
-              ]
-            : [];
+          const sources = sourceRefs(m.sources, `${host}/${lang}`);
           const replyTo = typeof m.replyTo === "string" ? m.replyTo : null;
           added.push(
             add({
@@ -1145,6 +1151,13 @@ function boot() {
             showPreErrors(refused.errors);
             return;
           }
+        }
+        if (
+          res.status === 403 &&
+          isCountryBlocked(await res.json().catch(() => null))
+        ) {
+          fail("region", false);
+          return;
         }
         if (!res.ok || !res.body) {
           fail(
