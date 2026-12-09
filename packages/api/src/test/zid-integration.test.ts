@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { auth } from "@workspace/auth/server";
-import { and, desc, eq, inArray } from "@workspace/db";
+import { and, desc, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   auditEvent,
@@ -40,6 +40,10 @@ const { WEBHOOK_SECRET, zid } = vi.hoisted(() => {
       install: "",
       /** Manager tokens Zid revoked (the app was uninstalled). */
       revoked: new Set<string>(),
+      /** Zid answers 503 to every API call (an outage). */
+      down: false,
+      /** Runs when a revoked token reads the profile (before it answers). */
+      onRevokedProfile: null as (() => Promise<void>) | null,
     },
   };
 });
@@ -135,7 +139,14 @@ vi.mock("../modules/core/safe-http", async (importOriginal) => {
         });
       }
       if (url.host !== "api.zid.sa") return answer(404, {});
+      if (zid.down) return answer(503, {});
       const manager = headers["x-manager-token"] ?? "";
+      if (
+        zid.revoked.has(manager) &&
+        url.pathname === "/v1/managers/account/profile"
+      ) {
+        await zid.onRevokedProfile?.();
+      }
       const store = STORES[manager];
       if (
         !store ||
@@ -608,6 +619,47 @@ describe("Zid webhooks", () => {
   it("keeps a connection whose tokens still work (a late uninstall retry)", async () => {
     const res = await uninstall(3001);
     expect(res.status).toBe(200);
+    expect(await zidSourcesOf(wsA.orgId)).toHaveLength(1);
+    expect(await secretNamesOf(wsA.orgId)).toContain(
+      service.zidStoreMarker("3001"),
+    );
+  });
+
+  it("keeps the connection and fails the delivery while Zid is down", async () => {
+    zid.down = true;
+    try {
+      const res = await uninstall(3001);
+      // A server error: Zid retries the delivery later.
+      expect(res.status).toBeGreaterThanOrEqual(500);
+    } finally {
+      zid.down = false;
+    }
+    expect(await zidSourcesOf(wsA.orgId)).toHaveLength(1);
+    expect(await secretNamesOf(wsA.orgId)).toContain(
+      service.zidStoreMarker("3001"),
+    );
+  });
+
+  it("keeps a reconnect made while the uninstall was being checked", async () => {
+    zid.revoked.add("manager-a");
+    // The owner connects the store again while the old tokens are checked.
+    zid.onRevokedProfile = async () => {
+      await db
+        .update(workspaceSecret)
+        .set({ createdAt: sql`now() + interval '1 second'` })
+        .where(
+          and(
+            eq(workspaceSecret.workspaceId, wsA.orgId),
+            eq(workspaceSecret.name, service.zidStoreMarker("3001")),
+          ),
+        );
+    };
+    try {
+      expect((await uninstall(3001)).status).toBe(200);
+    } finally {
+      zid.onRevokedProfile = null;
+      zid.revoked.delete("manager-a");
+    }
     expect(await zidSourcesOf(wsA.orgId)).toHaveLength(1);
     expect(await secretNamesOf(wsA.orgId)).toContain(
       service.zidStoreMarker("3001"),

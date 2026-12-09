@@ -292,10 +292,12 @@ export const zidPublicRouter = new Hono()
       // whose tokens still read the store is newer than this delivery (a
       // late retry after a reinstall) and is kept. Checked on the pool,
       // before any lock.
-      const uninstalled = new Set<string>();
+      // Keyed by when the connection was made: a reconnect while this
+      // check runs is a new connection, kept below.
+      const uninstalled = new Map<string, number>();
       for (const owner of await findZidStoreOwners(db, storeId)) {
         if (!(await isStillInstalled(owner.workspaceId, storeId))) {
-          uninstalled.add(owner.workspaceId);
+          uninstalled.set(owner.workspaceId, owner.connectedAt.getTime());
         }
       }
       if (uninstalled.size === 0) return c.json({ ok: true });
@@ -305,8 +307,8 @@ export const zidPublicRouter = new Hono()
         // Read under the owners' token locks: one that moved to another
         // store meanwhile keeps that connection.
         const owners = await lockZidStoreOwners(tx, storeId);
-        for (const { workspaceId } of owners) {
-          if (!uninstalled.has(workspaceId)) continue;
+        for (const { workspaceId, connectedAt } of owners) {
+          if (uninstalled.get(workspaceId) !== connectedAt.getTime()) continue;
           // Tokens and the synced catalog.
           const removed = await removeZidConnection(tx, workspaceId);
           await recordAuditEvent(
@@ -328,7 +330,11 @@ export const zidPublicRouter = new Hono()
     }
   });
 
-/** Whether the workspace's stored tokens still read the store. */
+/**
+ * Whether the workspace's stored tokens still read the store. Only Zid
+ * rejecting the tokens means uninstalled: any other failure (an outage, a
+ * timeout) throws, so the delivery fails and Zid retries it later.
+ */
 async function isStillInstalled(
   workspaceId: string,
   storeId: string,
@@ -338,8 +344,11 @@ async function isStillInstalled(
   try {
     const profile = await fetchZidStoreProfile(credentials);
     return profile.id === storeId;
-  } catch {
-    return false;
+  } catch (error) {
+    if (error instanceof HttpException && error.code === "zid.unauthorized") {
+      return false;
+    }
+    throw error;
   }
 }
 
