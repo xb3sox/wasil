@@ -24,8 +24,13 @@ import { and, asc, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   auditEvent,
+  automationEvent,
+  automationRule,
+  automationRuleRun,
+  cannedResponse,
   contact,
   conversation,
+  inboxMacro,
   message,
   metaChannel,
   metaOAuthSelection,
@@ -57,6 +62,10 @@ import {
   sweepMetaOutbox,
 } from "../modules/channels/meta/outbound";
 import { createMetaWebhookRouter } from "../modules/channels/meta/router";
+import {
+  processAutomationEvent,
+  processDueAutomationEvents,
+} from "../modules/inbox/automation-worker";
 import { decryptWorkspaceSecret } from "../modules/tools/secrets-vault";
 import { computeMetaSignature } from "../modules/whatsapp/service";
 import { onError } from "../utils/on-error";
@@ -1769,6 +1778,115 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
   });
 
   describe("inbox and handoff", () => {
+    it("delivers a macro's and a rule's canned reply to the DM once (issue #612)", async () => {
+      const senderId = metaId("612");
+      await postSigned(
+        recordedDm("webhook-messenger-text", { accountId: pageA.id, senderId }),
+      );
+      const conv = (await metaThread(orgA, "messenger", senderId))!
+        .conversation;
+      await json(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/takeover`),
+        200,
+      );
+      const [canned] = await db
+        .insert(cannedResponse)
+        .values({
+          workspaceId: orgA,
+          title: `Ack ${senderId}`,
+          body: `On it (${senderId}).`,
+        })
+        .returning();
+      const actions = [
+        { type: "send_canned_reply" as const, cannedResponseId: canned!.id },
+      ];
+      const [macro] = await db
+        .insert(inboxMacro)
+        .values({ workspaceId: orgA, name: `Ack ${senderId}`, actions })
+        .returning();
+      const sentText = () =>
+        requestsOf("send").filter(
+          (r) =>
+            (r.body as { message?: { text?: string } }).message?.text ===
+              canned!.body &&
+            (r.body as { recipient?: { id?: string } }).recipient?.id ===
+              senderId,
+        );
+
+      // Staff run the macro: the reply goes out once the run commits.
+      const run = await json<{ status: string }>(
+        call(
+          memberA,
+          "POST",
+          `/api/organizations/${orgA}/automation/macros/${macro!.id}/run`,
+          { conversationId: conv.id },
+        ),
+        200,
+      );
+      expect(run.status).toBe("succeeded");
+      expect(sentText()).toHaveLength(1);
+
+      // A rule the worker runs on the customer's next message does too.
+      await db
+        .delete(automationEvent)
+        .where(eq(automationEvent.workspaceId, orgA));
+      const [rule] = await db
+        .insert(automationRule)
+        .values({
+          workspaceId: orgA,
+          name: `Ack rule ${senderId}`,
+          event: "message_received",
+          actions,
+        })
+        .returning();
+      try {
+        await postSigned(
+          recordedDm("webhook-messenger-text", {
+            accountId: pageA.id,
+            senderId,
+          }),
+        );
+        const [queued] = await db
+          .select()
+          .from(automationEvent)
+          .where(
+            and(
+              eq(automationEvent.workspaceId, orgA),
+              eq(automationEvent.conversationId, conv.id),
+              eq(automationEvent.event, "message_received"),
+            ),
+          );
+        await processDueAutomationEvents({ workspaceId: orgA });
+        // A retried event (lease lost) does not reply again.
+        expect(await processAutomationEvent(queued!)).toBe(0);
+        const runs = await db
+          .select({ id: automationRuleRun.id })
+          .from(automationRuleRun)
+          .where(eq(automationRuleRun.ruleId, rule!.id));
+        expect(runs).toHaveLength(1);
+      } finally {
+        await db.delete(automationRule).where(eq(automationRule.id, rule!.id));
+      }
+      expect(sentText()).toHaveLength(2);
+      const replies = await db
+        .select({
+          senderType: message.senderType,
+          status: message.deliveryStatus,
+        })
+        .from(message)
+        .where(
+          and(
+            eq(message.conversationId, conv.id),
+            eq(message.content, canned!.body),
+          ),
+        )
+        .orderBy(asc(message.createdAt));
+      expect(replies).toEqual([
+        { senderType: "human", status: "sent" },
+        { senderType: "agent", status: "sent" },
+      ]);
+    });
+
     it("stays silent once staff take over; staff replies go out, fail and retry", async () => {
       const senderId = metaId("67");
       await postSigned(
