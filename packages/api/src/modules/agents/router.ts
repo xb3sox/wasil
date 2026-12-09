@@ -1,7 +1,15 @@
 import { Hono } from "hono";
 import * as z from "zod";
 
-import { and, asc, desc, eq, getTableColumns, sql } from "@workspace/db";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  sql,
+} from "@workspace/db";
 import {
   agent,
   AGENT_REPLY_STYLES,
@@ -14,6 +22,7 @@ import {
   conversation,
   dataSource,
   documentChunk,
+  label,
   lead,
   message,
   messageFeedback,
@@ -37,6 +46,7 @@ import {
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
+import { agentCountryAccessSchema } from "../abuse/country";
 import { extractClientIpFromContext } from "../abuse/rate-limiter";
 import {
   assertWorkspaceSpendCap,
@@ -54,6 +64,7 @@ import {
   isEmbeddingLive,
   resolveChatModel,
 } from "../ai/provider";
+import { analysisSettingsSchema, ruleLabelIds } from "../analysis/settings";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
   assertWorkspaceAgentQuota,
@@ -257,7 +268,13 @@ const updateAgentSchema = z.object({
   businessHours: agentBusinessHoursSchema.optional(),
   promptVariables: promptVariablesRecordSchema.optional(),
   visionEnabled: z.boolean().optional(),
+  /** Suggested follow-up replies after each AI answer (issue #101). */
+  followUpSuggestions: z.boolean().optional(),
   preChatForm: agentPreChatFormSchema.optional(),
+  /** Widget access by visitor country (issue #515). */
+  countryAccess: agentCountryAccessSchema.optional(),
+  /** Custom analysis fields, triage rules, sentiment handoff (issue #477). */
+  analysisSettings: analysisSettingsSchema.optional(),
   /**
    * Switches the agent's language: instructions, refusal phrase and suggested
    * questions not given in the same request reset to that language's defaults.
@@ -312,6 +329,23 @@ const publishReleaseSchema = z.object({
     .max(25)
     .optional(),
 });
+
+/** Triage rules may only add this workspace's labels (issue #477). */
+async function assertWorkspaceLabels(workspaceId: string, labelIds: string[]) {
+  if (labelIds.length === 0) return;
+  const found = await db
+    .select({ id: label.id })
+    .from(label)
+    .where(
+      and(eq(label.workspaceId, workspaceId), inArray(label.id, labelIds)),
+    );
+  if (found.length !== labelIds.length) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "agent.analysis_unknown_label",
+      message: "A triage rule adds a label this workspace does not have",
+    });
+  }
+}
 
 export const agentsRouter = new Hono()
   .use(enforceAuth, enforceVerifiedUserOnWrites)
@@ -798,6 +832,12 @@ export const agentsRouter = new Hono()
       if (input.branding?.showPoweredBy === false) {
         await assertWorkspaceCanHidePoweredBy(workspaceId);
       }
+      if (input.analysisSettings) {
+        await assertWorkspaceLabels(
+          workspaceId,
+          ruleLabelIds(input.analysisSettings),
+        );
+      }
       const procedures = input.procedures
         ? normalizeProcedures(input.procedures)
         : undefined;
@@ -907,10 +947,22 @@ export const agentsRouter = new Hono()
               body.visionEnabled !== undefined
                 ? body.visionEnabled
                 : base.visionEnabled,
+            followUpSuggestions:
+              body.followUpSuggestions !== undefined
+                ? body.followUpSuggestions
+                : base.followUpSuggestions,
             preChatForm:
               body.preChatForm !== undefined
                 ? body.preChatForm
                 : base.preChatForm,
+            countryAccess:
+              body.countryAccess !== undefined
+                ? body.countryAccess
+                : base.countryAccess,
+            analysisSettings:
+              body.analysisSettings !== undefined
+                ? body.analysisSettings
+                : base.analysisSettings,
           })
           .where(eq(agent.id, found.id))
           .returning();
