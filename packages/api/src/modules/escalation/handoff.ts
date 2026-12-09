@@ -39,6 +39,7 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
 import { routeHandoff } from "../inbox/assignment";
+import { endSlaCycle, startSlaCycle } from "../inbox/sla";
 
 import type { AuditTx } from "../audit/service";
 
@@ -234,6 +235,14 @@ async function applyLockedTransition(
       conversationId: input.conversationId,
     });
   }
+
+  // Inbox SLAs (issue #521): a stay in the human queue is one SLA cycle.
+  const cycle = {
+    workspaceId: input.workspaceId,
+    conversationId: input.conversationId,
+  };
+  if (handlingModeFor(to) === "human") await startSlaCycle(tx, cycle);
+  else await endSlaCycle(tx, cycle);
 
   return { from, to };
 }

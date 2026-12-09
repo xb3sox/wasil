@@ -8,6 +8,7 @@ import {
   analyzeDueConversations,
   isConversationAnalysisEnabled,
 } from "@workspace/api/conversation-analysis";
+import { SLA_SWEEP_BATCH_SIZE, sweepSla } from "@workspace/api/inbox-sla";
 import {
   enqueueDueSourceResyncs,
   insertActiveSourceJob,
@@ -35,6 +36,7 @@ import { logger } from "@workspace/shared/logger";
 import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-outbox";
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
 import type { AnalysisPassResult } from "@workspace/api/conversation-analysis";
+import type { SlaSweepOptions } from "@workspace/api/inbox-sla";
 import type { SourceScheduleDependencies } from "@workspace/api/knowledge-schedule";
 import type { RetentionSweepDependencies } from "@workspace/api/privacy-retention";
 import type { WebhookDeliveryDeps } from "@workspace/api/webhook-outbox";
@@ -69,6 +71,8 @@ const DEFAULT_CONVERSATION_ANALYSIS_INTERVAL_MS = 15_000;
 const DEFAULT_SOURCE_SCHEDULE_INTERVAL_MS = 5 * 60_000;
 /** One conversation retention pass (one batch) this often. */
 const DEFAULT_RETENTION_SWEEP_INTERVAL_MS = 60 * 60_000;
+/** One inbox SLA pass (alerts and outcomes, one batch) this often. */
+const DEFAULT_SLA_SWEEP_INTERVAL_MS = 30_000;
 /** After SIGTERM (or memory pressure) in-flight work gets this long. */
 const DEFAULT_DRAIN_TIMEOUT_MS = 30_000;
 const DEFAULT_LIVENESS_INTERVAL_MS = 15_000;
@@ -344,6 +348,9 @@ export interface WorkerLoopOptions {
   retentionSweepIntervalMs?: number;
   /** Overrides for the conversation retention sweep; null turns it off. */
   retentionDeps?: RetentionSweepDependencies | null;
+  slaSweepIntervalMs?: number;
+  /** Overrides for the inbox SLA sweep; null turns it off. */
+  slaSweepDeps?: Omit<SlaSweepOptions, "workspaceId"> | null;
   /** Called once when RSS exceeds maxRssMb; every loop then stops. */
   onMemoryPressure?: () => void;
 }
@@ -397,6 +404,7 @@ export async function startWorkerLoop(
         runSourceScheduleLoop(loopOptions),
         runRetentionSweepLoop(loopOptions),
         runConversationAnalysisLoop(loopOptions),
+        runSlaSweepLoop(loopOptions),
       ]);
     return {
       processedCount: ingested + sent + emailed + webhooks + analyzed,
@@ -780,6 +788,52 @@ export async function runRetentionSweepLoop(
   }
 
   return deleted;
+}
+
+/**
+ * Inbox SLAs (issue #521): each pass starts cycles for queue conversations
+ * that match a policy late, sends near-breach and breach alerts and records
+ * met / missed outcomes. A full batch runs the next pass at once. Several
+ * worker instances may run it: cycles are claimed with SKIP LOCKED, and an
+ * alert goes out only with a new (unique) event.
+ */
+export async function runSlaSweepLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.slaSweepDeps === null) return 0;
+  const intervalMs =
+    options.slaSweepIntervalMs ?? DEFAULT_SLA_SWEEP_INTERVAL_MS;
+  let alerts = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let fullBatch = false;
+    try {
+      const deps = options.slaSweepDeps ?? {};
+      const result = await sweepSla({
+        ...deps,
+        workspaceId: options.workspaceId,
+      });
+      alerts += result.alerts;
+      fullBatch = result.checked >= (deps.batchSize ?? SLA_SWEEP_BATCH_SIZE);
+      if (result.started + result.alerts + result.settled > 0) {
+        // Counts only: no ids or content.
+        logger.info(result, "Inbox SLA pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Inbox SLA pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (!fullBatch) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return alerts;
 }
 
 /**

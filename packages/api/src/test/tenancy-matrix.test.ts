@@ -51,6 +51,7 @@ import {
   organization,
   outboxEvent,
   session,
+  slaPolicy,
   unresolvedInquiry,
   user,
   webhookEndpoint,
@@ -171,6 +172,10 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PUT /inbox/availability", "member", 422],
   ["PATCH /inbox/staff/:userId", "admin", 422],
   ["PUT /inbox/agents/:agentId/default-team", "admin", 422],
+  ["GET /sla-policies", "member", 200],
+  ["POST /sla-policies", "admin", 422],
+  ["PATCH /sla-policies/:policyId", "admin", 422],
+  ["DELETE /sla-policies/:policyId", "admin", 404],
   ["GET /overview", "member", 200],
   ["GET /overview/export", "member", 200],
   ["GET /overview/agents", "member", 200],
@@ -467,6 +472,7 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /inbox/conversations/:conversationId/team": () => ({ teamId: null }),
   "PATCH /inbox/staff/:userId": () => ({ maxOpenConversations: 1 }),
   "PUT /inbox/agents/:agentId/default-team": () => ({ teamId: null }),
+  "PATCH /sla-policies/:policyId": () => ({ name: "Hijacked" }),
   "POST /agents/:agentId/tools/mcp/register": () => ({
     serverUrl: "https://tenancy-matrix.invalid/mcp",
     allowedHosts: ["tenancy-matrix.invalid"],
@@ -930,6 +936,7 @@ async function seedChildren(
     noteId: generateId(),
     fieldId: generateId(),
     segmentId: generateId(),
+    policyId: generateId(),
   };
   await db.insert(contact).values({
     id: ids.contactId,
@@ -1121,6 +1128,12 @@ async function seedChildren(
     name: "B segment",
     filter: {},
   });
+  await db.insert(slaPolicy).values({
+    id: ids.policyId,
+    workspaceId: workspace,
+    name: "B SLA",
+    firstResponseMinutes: 30,
+  });
   return ids;
 }
 
@@ -1237,5 +1250,9 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(contactSegment)
       .where(eq(contactSegment.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(slaPolicy)
+      .where(eq(slaPolicy.workspaceId, otherWorkspace)),
   ]);
 }

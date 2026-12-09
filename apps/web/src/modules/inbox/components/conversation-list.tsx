@@ -25,6 +25,7 @@ import { AvailabilityToggle } from "./availability-toggle";
 import { ConversationRow } from "./conversation-row";
 import { LabelChip } from "./label-chip";
 import { ManageLabelsDialog } from "./manage-labels-dialog";
+import { ManageSlaDialog } from "./manage-sla-dialog";
 import { Notice } from "./notice";
 
 import type { InboxView } from "../lib/state";
@@ -79,6 +80,7 @@ export function ConversationList({
   const [labelId, setLabelId] = useState(ALL_LABELS);
   const [teamId, setTeamId] = useState(ALL_TEAMS);
   const [manageOpen, setManageOpen] = useState(false);
+  const [slaOpen, setSlaOpen] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
 
   const labelsQuery = useQuery(inbox.queries.labels(organizationId));
@@ -177,6 +179,18 @@ export function ConversationList({
           >
             <Icons.Keyboard aria-hidden />
           </Button>
+          {canManage ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("inbox.sla.manage")}
+              title={t("inbox.sla.manage")}
+              aria-haspopup="dialog"
+              onClick={() => setSlaOpen(true)}
+            >
+              <Icons.ClockFading aria-hidden />
+            </Button>
+          ) : null}
         </div>
         {/* Views (#288, the #287 filter-bar pattern): a scrollable chip row
             with counts — nothing is clipped, RTL scrolls inline-first, and
@@ -354,11 +368,18 @@ export function ConversationList({
         )}
       </div>
       {canManage ? (
-        <ManageLabelsDialog
-          organizationId={organizationId}
-          open={manageOpen}
-          onOpenChange={setManageOpen}
-        />
+        <>
+          <ManageLabelsDialog
+            organizationId={organizationId}
+            open={manageOpen}
+            onOpenChange={setManageOpen}
+          />
+          <ManageSlaDialog
+            organizationId={organizationId}
+            open={slaOpen}
+            onOpenChange={setSlaOpen}
+          />
+        </>
       ) : null}
     </div>
   );

@@ -38,7 +38,8 @@ function saveBlob(blob: Blob, filename: string) {
 }
 
 /**
- * Label, canned-reply, notification and export mutations of one workspace.
+ * Label, canned-reply, SLA policy, notification and export mutations of one
+ * workspace.
  * Dialogs show a failure inline (`mutation.error`); the others toast it.
  */
 export function useInboxMutations(organizationId: string) {
@@ -59,6 +60,8 @@ export function useInboxMutations(organizationId: string) {
     ]);
   const refreshCanned = () =>
     queryClient.invalidateQueries({ queryKey: [...key, "canned"] });
+  const refreshSla = () =>
+    queryClient.invalidateQueries({ queryKey: [...key, "sla-policies"] });
 
   const toastError = (error: Error) =>
     toast.add({ title: message(error), type: "error" });
@@ -131,6 +134,33 @@ export function useInboxMutations(organizationId: string) {
     // Shown inline by the dialog; the shared handler would toast English.
     onError: () => undefined,
   });
+  const createSlaPolicy = useMutation({
+    ...inbox.mutations.createSlaPolicy,
+    onSuccess: async () => {
+      await refreshSla();
+      done(t("inbox.sla.created"))();
+    },
+    // Shown inline by the dialog; the shared handler would toast English.
+    onError: () => undefined,
+  });
+  const updateSlaPolicy = useMutation({
+    ...inbox.mutations.updateSlaPolicy,
+    onSuccess: async () => {
+      await refreshSla();
+      done(t("inbox.sla.updated"))();
+    },
+    // Shown inline by the dialog; the shared handler would toast English.
+    onError: () => undefined,
+  });
+  const deleteSlaPolicy = useMutation({
+    ...inbox.mutations.deleteSlaPolicy,
+    onSuccess: async () => {
+      await refreshSla();
+      done(t("inbox.sla.deleted"))();
+    },
+    // Shown inline by the dialog; the shared handler would toast English.
+    onError: () => undefined,
+  });
   const markNotificationsRead = useMutation({
     ...inbox.mutations.markNotificationsRead,
     onSuccess: async (_data, variables) => {
@@ -162,6 +192,9 @@ export function useInboxMutations(organizationId: string) {
     createCanned,
     updateCanned,
     deleteCanned,
+    createSlaPolicy,
+    updateSlaPolicy,
+    deleteSlaPolicy,
     markNotificationsRead,
     exportConversation,
   };

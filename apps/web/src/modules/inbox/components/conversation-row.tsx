@@ -8,6 +8,7 @@ import { formatRelativeTime } from "../lib/format";
 import { labelDotClass } from "../lib/labels";
 import { contactLabel } from "../lib/state";
 import { ChannelIcon, HandlingBadge } from "./conversation-meta";
+import { SlaBadge } from "./sla-badge";
 
 import type { ConversationSummary } from "../lib/types";
 
@@ -75,10 +76,12 @@ export function ConversationRow({
           >
             {preview}
           </p>
-          {/* Line 3: channel, one status badge, label dots, unread count. */}
+          {/* Line 3: channel, one status badge, SLA time left, label dots,
+              unread count. */}
           <div className="flex min-w-0 items-center gap-2">
             <ChannelIcon channel={conversation.channel} />
             <HandlingBadge status={conversation.status} />
+            <SlaBadge sla={conversation.sla} />
             {labels.length > 0 ? (
               <ul
                 aria-label={t("inbox.labels.heading")}

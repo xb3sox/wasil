@@ -12,7 +12,13 @@ type AnalyzedConversation = Awaited<
 
 type ReportInput = Pick<
   WorkspaceOverview,
-  "period" | "totals" | "previousTotals" | "csat" | "series" | "insights"
+  | "period"
+  | "totals"
+  | "previousTotals"
+  | "csat"
+  | "sla"
+  | "series"
+  | "insights"
 > & { agentName: string | null; conversations: AnalyzedConversation[] };
 
 const TOTALS = [
@@ -22,6 +28,13 @@ const TOTALS = [
   ["unanswered", "unanswered"],
   ["leads", "leads"],
   ["appointments", "appointments"],
+] as const;
+
+/** Inbox SLA targets met and missed in the period (issue #521). */
+const SLA_TARGETS = [
+  ["first_response", "firstResponse"],
+  ["next_response", "nextResponse"],
+  ["resolution", "resolution"],
 ] as const;
 
 const row = (cells: (string | number | null)[]) =>
@@ -48,7 +61,8 @@ function customFieldsCell(fields: AnalyzedConversation["fields"]) {
  * ends (RFC 4180).
  */
 export function toAnalyticsCsv(report: ReportInput): string {
-  const { period, totals, previousTotals, csat, series, insights } = report;
+  const { period, totals, previousTotals, csat, sla, series, insights } =
+    report;
   const lines = [
     row(["metric", "value", "previous_period"]),
     row(["from", period.from.toISOString(), null]),
@@ -65,6 +79,10 @@ export function toAnalyticsCsv(report: ReportInput): string {
     row(["sentiment_neutral", insights.sentiment.neutral, null]),
     row(["sentiment_negative", insights.sentiment.negative, null]),
     row(["needs_follow_up", insights.followUp.count, null]),
+    ...SLA_TARGETS.flatMap(([label, key]) => [
+      row([`sla_${label}_met`, sla[key].met, null]),
+      row([`sla_${label}_missed`, sla[key].missed, null]),
+    ]),
     "",
     row(["date", "conversations", "handed_off"]),
     ...series.map((day) => row([day.date, day.conversations, day.handedOff])),

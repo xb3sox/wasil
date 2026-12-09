@@ -52,6 +52,7 @@ import { findTemplate, renderTemplateBody } from "../whatsapp/templates";
 import { getWhatsAppThreadState } from "../whatsapp/window";
 import { autoAssignInTeam, openConversationCount } from "./assignment";
 import { toExportCsv, toExportJson } from "./export-format";
+import { attachSla } from "./sla";
 
 import type { AuditTx } from "../audit/service";
 import type { HandoffEvent } from "../escalation/handoff";
@@ -396,7 +397,10 @@ export async function listConversations(input: ListConversationsInput) {
       : null;
 
   return {
-    conversations: await attachLabels(workspaceId, page),
+    conversations: await attachSla(
+      workspaceId,
+      await attachLabels(workspaceId, page),
+    ),
     nextCursor,
   };
 }
@@ -611,7 +615,10 @@ export async function getConversation(
       ),
     )
     .limit(1);
-  const [summary] = await attachLabels(workspaceId, rows);
+  const [summary] = await attachSla(
+    workspaceId,
+    await attachLabels(workspaceId, rows),
+  );
   if (!summary) throw notFound();
   const [state, records, procedure] = await Promise.all([
     summary.channel === "whatsapp"

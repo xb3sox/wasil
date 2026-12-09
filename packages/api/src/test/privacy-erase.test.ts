@@ -43,6 +43,7 @@ import {
   conversation,
   conversationAnalysis,
   conversationLabel,
+  conversationSla,
   customer,
   dataSource,
   documentChunk,
@@ -65,6 +66,8 @@ import {
   paymentAttempt,
   paymentEvent,
   quotaNotice,
+  slaEvent,
+  slaPolicy,
   subscription,
   taxCreditNote,
   taxInvoice,
@@ -165,6 +168,11 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   label: ERASED,
   conversation_label: ERASED,
   canned_response: ERASED,
+  // Inbox SLAs (issue #521): cycles and their alert events cascade with the
+  // conversation; policies with the workspace.
+  sla_policy: ERASED,
+  conversation_sla: ERASED,
+  sla_event: ERASED,
   notification: ERASED,
   notification_read: ERASED,
   channel_connection: ERASED,
@@ -671,6 +679,37 @@ async function seedWorkspace(
     .values({ workspaceId, title: `Hi ${tag}`, body: "Hello!" })
     .returning();
   t(cannedResponse, canned!.id);
+
+  const [policy] = await db
+    .insert(slaPolicy)
+    .values({ workspaceId, name: `SLA ${tag}`, firstResponseMinutes: 30 })
+    .returning();
+  t(slaPolicy, policy!.id);
+  const [cycle] = await db
+    .insert(conversationSla)
+    .values({
+      workspaceId,
+      conversationId,
+      policyId: policy!.id,
+      policyName: policy!.name,
+      firstResponseMinutes: 30,
+      businessHoursOnly: false,
+      startedAt: new Date(),
+    })
+    .returning();
+  t(conversationSla, cycle!.id);
+  const [slaAlert] = await db
+    .insert(slaEvent)
+    .values({
+      workspaceId,
+      conversationSlaId: cycle!.id,
+      target: "first_response",
+      kind: "near_breach",
+      targetStartedAt: cycle!.startedAt,
+      dueAt: new Date(),
+    })
+    .returning();
+  t(slaEvent, slaAlert!.id);
 
   const [note] = await db
     .insert(notification)
@@ -1253,6 +1292,32 @@ async function seedTargetContact(
     workspaceId,
   });
   t(conversationLabel, conv1, "conversation_id");
+
+  // An SLA cycle of the conversation, with an alert, erased by cascade.
+  const [cycle] = await db
+    .insert(conversationSla)
+    .values({
+      workspaceId,
+      conversationId: conv1,
+      policyName: "Target SLA",
+      firstResponseMinutes: 30,
+      businessHoursOnly: false,
+      startedAt: new Date(),
+    })
+    .returning();
+  t(conversationSla, cycle!.id);
+  const [slaAlert] = await db
+    .insert(slaEvent)
+    .values({
+      workspaceId,
+      conversationSlaId: cycle!.id,
+      target: "first_response",
+      kind: "breached",
+      targetStartedAt: cycle!.startedAt,
+      dueAt: new Date(),
+    })
+    .returning();
+  t(slaEvent, slaAlert!.id);
 
   const [sendJob] = await db
     .insert(whatsappSendJob)
