@@ -27,10 +27,12 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
+import { checkAndConsumeRateLimits } from "../../abuse/rate-limiter";
 import { executeGroundedChatTurn } from "../../chat/service";
 import { recordVisitorMessage } from "../../escalation/handoff";
 import { replySubject } from "./parse";
 
+import type { RateLimitBucketSpec } from "../../abuse/rate-limiter";
 import type { InboundEmail } from "./parse";
 
 export type EmailChannelRow = typeof emailChannel.$inferSelect;
@@ -62,6 +64,85 @@ export interface EmailSender {
 }
 
 const defaultSender: EmailSender = (email) => sendRawEmail(email);
+
+/** Auto replies one inbox, and one workspace, may send (issue #459). */
+export interface EmailEgressCaps {
+  inboxPerHour: number;
+  inboxPerDay: number;
+  workspacePerHour: number;
+  workspacePerDay: number;
+}
+
+export const DEFAULT_EMAIL_EGRESS_CAPS: EmailEgressCaps = {
+  inboxPerHour: 30,
+  inboxPerDay: 200,
+  workspacePerHour: 60,
+  workspacePerDay: 500,
+};
+
+export interface EmailEgressOptions {
+  caps?: EmailEgressCaps;
+  /** Clock for the cap windows (tests). */
+  now?: () => number;
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** The shared (Postgres) counters one auto reply takes a slot from. */
+export function emailEgressBuckets(
+  channel: Pick<EmailChannelRow, "id" | "workspaceId">,
+  caps: EmailEgressCaps,
+): RateLimitBucketSpec[] {
+  const inbox = `email:egress:inbox:${channel.id}`;
+  const workspace = `email:egress:workspace:${channel.workspaceId}`;
+  return [
+    {
+      scope: "workspace",
+      key: `${inbox}:hour`,
+      limit: caps.inboxPerHour,
+      windowMs: HOUR_MS,
+    },
+    {
+      scope: "workspace",
+      key: `${inbox}:day`,
+      limit: caps.inboxPerDay,
+      windowMs: DAY_MS,
+    },
+    {
+      scope: "workspace",
+      key: `${workspace}:hour`,
+      limit: caps.workspacePerHour,
+      windowMs: HOUR_MS,
+    },
+    {
+      scope: "workspace",
+      key: `${workspace}:day`,
+      limit: caps.workspacePerDay,
+      windowMs: DAY_MS,
+    },
+  ];
+}
+
+/**
+ * Takes one slot from every egress cap, all or nothing. False when a cap is
+ * full or the limiter store is down (fail closed): the reply is not sent.
+ */
+export async function consumeEmailEgress(
+  channel: Pick<EmailChannelRow, "id" | "workspaceId">,
+  options: EmailEgressOptions = {},
+): Promise<boolean> {
+  try {
+    const outcome = await checkAndConsumeRateLimits(
+      emailEgressBuckets(channel, options.caps ?? DEFAULT_EMAIL_EGRESS_CAPS),
+      options.now?.() ?? Date.now(),
+      "closed",
+    );
+    return outcome.allowed;
+  } catch {
+    return false;
+  }
+}
 
 export function hashInboundToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
@@ -277,7 +358,8 @@ export async function draftPendingReplies(
 
 /**
  * Runs the AI on a stored email (when the handoff state lets it), then
- * drafts its reply; `auto` inboxes send it right away.
+ * drafts its reply; `auto` inboxes send it right away while the egress caps
+ * allow, else it waits as a draft for staff approval.
  */
 export async function runEmailAiTurn(
   channel: EmailChannelRow,
@@ -285,6 +367,7 @@ export async function runEmailAiTurn(
   deps: {
     send?: EmailSender;
     waitUntil?: (task: Promise<unknown>) => void;
+    egress?: EmailEgressOptions;
   } = {},
 ): Promise<void> {
   if (stored.email.isAutoSubmitted || !stored.recorded.aiAnswers) return;
@@ -317,6 +400,13 @@ export async function runEmailAiTurn(
   const drafted = await draftPendingReplies(channel, stored);
   if (channel.replyMode !== "auto") return;
   for (const messageId of drafted) {
+    if (!(await consumeEmailEgress(channel, deps.egress))) {
+      logger.warn(
+        { channelId: channel.id, messageId },
+        "Email auto reply kept as a draft: egress cap reached",
+      );
+      continue;
+    }
     await sendEmailReply(
       { workspaceId: channel.workspaceId, messageId },
       { send: deps.send },

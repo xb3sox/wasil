@@ -1716,15 +1716,18 @@
       },
       "create": "Create inbox",
       "created": "Email inbox created",
-      "doneTitle": "Forward inbound email to this URL",
-      "doneBody": "Point your email provider's inbound parse webhook (for example SendGrid Inbound Parse) at this URL. Emails it receives appear in the inbox.",
+      "doneTitle": "Connect this inbox to inbound email",
+      "doneBody": "Send this URL to the team that runs your Wasil service. They route email for your support address to it through Wasil's inbound email provider. Deliveries from anywhere else, including your own email provider account, are refused.",
       "inboundUrl": "Inbound webhook URL",
       "copyInboundUrl": "Copy inbound webhook URL",
       "onceTitle": "Shown only once",
       "onceBody": "The URL contains a secret token. Copy it now: it cannot be shown again. To get a new one, create the inbox again.",
       "finish": "Done",
       "modeFor": "AI replies for {{address}}",
-      "modeSaved": "Reply mode updated"
+      "modeSaved": "Reply mode updated",
+      "unconfiguredTitle": "Inbound email is not set up yet",
+      "unconfiguredBody": "This Wasil service cannot receive email yet, so emails sent to your inboxes are refused and not saved. Ask the team that runs your Wasil service to set up inbound email.",
+      "routingHint": "Email reaches these inboxes only when Wasil's inbound email provider routes it here. A webhook from your own email provider account is refused."
     },
     "fields": {
       "agent": "Agent that answers",

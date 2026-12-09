@@ -42,6 +42,10 @@ export const preset = {
     SALLA_CLIENT_ID: z.string().trim().min(1).optional(),
     SALLA_CLIENT_SECRET: z.string().trim().min(16).optional(),
     SALLA_WEBHOOK_SECRET: z.string().trim().min(16).optional(),
+    // Inbound email (issue #459): the inbound provider signs each delivery.
+    // Unset (both) = the inbound webhook refuses every delivery.
+    EMAIL_INBOUND_SIGNING_SECRET: z.string().trim().min(32).optional(),
+    EMAIL_INBOUND_SENDGRID_PUBLIC_KEY: z.string().trim().min(1).optional(),
     // Local development and tests only: the WhatsApp simulator is always off in production.
     WHATSAPP_SIMULATOR_ENABLED: z.stringbool().optional(),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
