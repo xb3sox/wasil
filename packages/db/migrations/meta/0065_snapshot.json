@@ -1,5 +1,5 @@
 {
-  "id": "6ab7bd0c-039e-41e8-8026-797ab086138e",
+  "id": "875cd250-0217-41a5-a45d-f53b3a1fbce4",
   "prevId": "ef7d72c2-5436-4249-82c5-a69d5b3d1353",
   "version": "7",
   "dialect": "postgresql",
@@ -82,14 +82,15 @@
           "primaryKey": false,
           "notNull": false
         },
-        "country_access": {
-          "name": "country_access",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "vision_enabled": {
           "name": "vision_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "follow_up_suggestions": {
+          "name": "follow_up_suggestions",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

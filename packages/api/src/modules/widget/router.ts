@@ -564,7 +564,11 @@ export const widgetRouter = new Hono()
 
     // Allowlisted fields only: no staff ids, token counts or raw metadata.
     return c.json(
-      serializePublicConversationRead({ conversation: conv, messages }),
+      serializePublicConversationRead({
+        conversation: conv,
+        messages,
+        followUpSuggestions: found.followUpSuggestions,
+      }),
     );
   })
   .post(

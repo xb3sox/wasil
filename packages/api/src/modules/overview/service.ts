@@ -28,6 +28,7 @@ import {
   channelConnection,
   contact,
   conversation,
+  conversationAnalysis,
   dataSource,
   lead,
   message,
@@ -51,6 +52,11 @@ const HANDOFF_ACTIONS = [
 ];
 
 const ATTENTION_LIMIT = 5;
+/** Issue #477: topics and follow-up rows shown on Analytics. */
+const TOPICS_LIMIT = 5;
+const FOLLOW_UP_LIMIT = 10;
+/** Most analysed conversations one CSV export lists. */
+export const EXPORT_CONVERSATIONS_LIMIT = 5000;
 /** Failed WhatsApp sends older than this are not surfaced on Home. */
 const FAILED_SEND_WINDOW_DAYS = 30;
 
@@ -350,16 +356,160 @@ async function getCsat(
   return { up: row?.up ?? 0, down: row?.down ?? 0 };
 }
 
+/** Real (non-playground) conversations of the workspace, maybe one agent's. */
+function conversationScope(workspaceId: string, agentId?: string) {
+  return and(
+    eq(conversation.workspaceId, workspaceId),
+    agentId ? eq(conversation.agentId, agentId) : undefined,
+    ne(conversation.channel, "playground"),
+  );
+}
+
+/** The analysis row of a conversation of the same workspace. */
+const analysisJoin = and(
+  eq(conversation.id, conversationAnalysis.conversationId),
+  eq(conversation.workspaceId, conversationAnalysis.workspaceId),
+);
+
+/**
+ * Issue #477: the sentiment split and top topics of the conversations that
+ * started in the window (as the conversation count), and the conversations
+ * still needing a follow-up that were active in it and are not resolved.
+ */
+async function getInsights(
+  workspaceId: string,
+  from: Date,
+  until: Date,
+  agentId?: string,
+) {
+  const scope = conversationScope(workspaceId, agentId);
+  const started = and(
+    scope,
+    gte(conversation.createdAt, from),
+    lt(conversation.createdAt, until),
+    isNotNull(conversationAnalysis.analyzedAt),
+  );
+  const count = sql<number>`count(*)::int`;
+  const [[split], topics, followUp] = await Promise.all([
+    db
+      .select({
+        analyzed: count,
+        positive: sql<number>`(count(*) filter (where ${conversationAnalysis.sentiment} = 'positive'))::int`,
+        neutral: sql<number>`(count(*) filter (where ${conversationAnalysis.sentiment} = 'neutral'))::int`,
+        negative: sql<number>`(count(*) filter (where ${conversationAnalysis.sentiment} = 'negative'))::int`,
+      })
+      .from(conversationAnalysis)
+      .innerJoin(conversation, analysisJoin)
+      .where(started),
+    db
+      .select({
+        topic: sql<string>`${conversationAnalysis.topic}`,
+        conversations: count,
+      })
+      .from(conversationAnalysis)
+      .innerJoin(conversation, analysisJoin)
+      .where(
+        and(
+          started,
+          isNotNull(conversationAnalysis.topic),
+          ne(conversationAnalysis.topic, ""),
+        ),
+      )
+      .groupBy(conversationAnalysis.topic)
+      .orderBy(desc(count), asc(conversationAnalysis.topic))
+      .limit(TOPICS_LIMIT),
+    db
+      .select({
+        id: conversation.id,
+        title: conversation.title,
+        contactName: contact.name,
+        topic: conversationAnalysis.topic,
+        intent: conversationAnalysis.intent,
+        sentiment: conversationAnalysis.sentiment,
+        lastMessageAt: conversation.lastMessageAt,
+        total: sql<number>`(count(*) over ())::int`,
+      })
+      .from(conversationAnalysis)
+      .innerJoin(conversation, analysisJoin)
+      .leftJoin(
+        contact,
+        and(
+          eq(contact.id, conversation.contactId),
+          eq(contact.workspaceId, workspaceId),
+        ),
+      )
+      .where(
+        and(
+          scope,
+          eq(conversationAnalysis.needsFollowUp, true),
+          ne(conversation.status, "closed"),
+          gte(conversation.lastMessageAt, from),
+          lt(conversation.lastMessageAt, until),
+        ),
+      )
+      .orderBy(desc(conversation.lastMessageAt), desc(conversation.id))
+      .limit(FOLLOW_UP_LIMIT),
+  ]);
+  return {
+    sentiment: {
+      analyzed: split?.analyzed ?? 0,
+      positive: split?.positive ?? 0,
+      neutral: split?.neutral ?? 0,
+      negative: split?.negative ?? 0,
+    },
+    topics,
+    followUp: withTotal(followUp),
+  };
+}
+
+/**
+ * Issue #477: the analysed conversations that started in the window, one
+ * row each with every extracted value, newest first (the CSV export).
+ */
+export async function listAnalyzedConversations(
+  workspaceId: string,
+  from: Date,
+  until: Date,
+  agentId?: string,
+) {
+  return db
+    .select({
+      id: conversation.id,
+      createdAt: conversation.createdAt,
+      channel: conversation.channel,
+      status: conversation.status,
+      priority: conversation.priority,
+      sentiment: conversationAnalysis.sentiment,
+      intent: conversationAnalysis.intent,
+      topic: conversationAnalysis.topic,
+      needsFollowUp: conversationAnalysis.needsFollowUp,
+      fields: conversationAnalysis.fields,
+    })
+    .from(conversationAnalysis)
+    .innerJoin(conversation, analysisJoin)
+    .where(
+      and(
+        conversationScope(workspaceId, agentId),
+        gte(conversation.createdAt, from),
+        lt(conversation.createdAt, until),
+        isNotNull(conversationAnalysis.analyzedAt),
+      ),
+    )
+    .orderBy(desc(conversation.createdAt), desc(conversation.id))
+    .limit(EXPORT_CONVERSATIONS_LIMIT);
+}
+
 async function getActivity(
   workspaceId: string,
   window: ReturnType<typeof periodWindow>,
   agentId?: string,
 ) {
   const { from, until, keys, previousFrom } = window;
-  const [current, previous, csat] = await Promise.all([
+  const [current, previous, csat, insights] = await Promise.all([
     getPeriodNumbers(workspaceId, from, until, agentId),
     getPeriodNumbers(workspaceId, previousFrom, from, agentId),
     getCsat(workspaceId, from, until, agentId),
+    getInsights(workspaceId, from, until, agentId),
   ]);
 
   const byDay = new Map<string, { conversations: number; handedOff: number }>();
@@ -393,6 +543,7 @@ async function getActivity(
     previousTotals: previous.totals,
     channels,
     csat,
+    insights,
   };
 }
 

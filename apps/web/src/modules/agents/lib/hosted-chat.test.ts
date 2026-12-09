@@ -143,3 +143,60 @@ describe("country refusal", () => {
     ).toBe(false);
   });
 });
+
+const withSuggestions = (messages: Array<Record<string, unknown>>) =>
+  toHostedHistory({ conversationId: "c_1", status: "active", messages });
+
+describe("follow-up suggestions (#101)", () => {
+  it("offers the newest AI answer's suggestions, tied to that message", () => {
+    const history = withSuggestions([
+      { id: "m1", senderType: "visitor", content: "Hi", suggestions: [] },
+      {
+        id: "m2",
+        senderType: "agent",
+        content: "We open at nine.",
+        suggestions: ["Fridays?", "Parking?"],
+      },
+    ]);
+    expect(history?.followUps).toEqual({
+      messageId: "m2",
+      suggestions: ["Fridays?", "Parking?"],
+    });
+  });
+
+  it("offers none under a visitor or staff message, or an older answer", () => {
+    expect(
+      withSuggestions([
+        { id: "m1", senderType: "agent", content: "A", suggestions: ["x"] },
+        { id: "m2", senderType: "visitor", content: "Q" },
+      ])?.followUps,
+    ).toBeNull();
+    expect(
+      withSuggestions([
+        { id: "m1", senderType: "human", content: "A", suggestions: ["x"] },
+      ])?.followUps,
+    ).toBeNull();
+    expect(
+      withSuggestions([{ id: "m1", senderType: "agent", content: "A" }])
+        ?.followUps,
+    ).toBeNull();
+  });
+
+  it("caps the list at three and survives a malformed field", () => {
+    expect(
+      withSuggestions([
+        {
+          id: "m1",
+          senderType: "agent",
+          content: "A",
+          suggestions: ["a", "b", "c", "d"],
+        },
+      ])?.followUps?.suggestions,
+    ).toEqual(["a", "b", "c"]);
+    const history = withSuggestions([
+      { id: "m1", senderType: "agent", content: "A", suggestions: "oops" },
+    ]);
+    expect(history?.messages).toHaveLength(1);
+    expect(history?.followUps).toBeNull();
+  });
+});

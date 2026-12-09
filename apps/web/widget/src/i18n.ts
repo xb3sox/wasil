@@ -46,6 +46,7 @@ export const STRINGS = {
     preStart: "ابدأ المحادثة",
     human: "تحدّث مع موظف",
     humanBusy: "جارٍ طلب موظف…",
+    followUps: "ردود مقترحة",
   },
   en: {
     open: "Open chat",
@@ -92,6 +93,7 @@ export const STRINGS = {
     preStart: "Start chat",
     human: "Talk to a person",
     humanBusy: "Asking a teammate…",
+    followUps: "Suggested replies",
   },
 } satisfies Record<Lang, Record<string, string>>;
 

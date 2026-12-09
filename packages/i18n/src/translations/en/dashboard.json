@@ -178,6 +178,26 @@
       "title": "Analytics did not load",
       "description": "Your data is safe. Check your connection, then try again.",
       "retry": "Try again"
+    },
+    "insights": {
+      "title": "Conversation insights",
+      "description": "From {{analyzed}} conversations analysed in this period: how customers felt, what they asked about and who still waits for your team.",
+      "empty": "No conversation has been analysed in this period yet. Each conversation is analysed about a minute after it goes quiet.",
+      "share": "{{percent}}",
+      "sentiment": {
+        "title": "Customer sentiment",
+        "positive": "Positive",
+        "neutral": "Neutral",
+        "negative": "Negative"
+      },
+      "topics": {
+        "title": "Top topics",
+        "empty": "No topics yet."
+      },
+      "followUp": {
+        "title": "Needs follow-up",
+        "empty": "No customer is waiting for a follow-up."
+      }
     }
   },
   "agents": {
@@ -270,6 +290,7 @@
     "hostedSuggestedHelp": "What can you help me with?",
     "hostedSuggestedContact": "How can I reach a team member?",
     "hostedEmpty": "Ask a question to get started.",
+    "hostedFollowUps": "Suggested replies",
     "hostedMessageLabel": "Support message",
     "hostedMessagePlaceholder": "Write a message...",
     "hostedMessageTooLong": "Message is too long. The limit is {{max}} characters.",
@@ -392,6 +413,14 @@
         "save": "Save questions",
         "saved": "Starter questions saved"
       },
+      "followUps": {
+        "title": "Suggested replies",
+        "description": "After each answer, the agent offers up to {{max}} short follow-up questions customers can tap, in the widget and the hosted chat page. Saved changes apply right away.",
+        "enable": "Suggest follow-up replies",
+        "enableHint": "Written in the customer's language. Not shown after a handoff to your team, outside business hours or when the agent cannot answer.",
+        "save": "Save suggested replies",
+        "saved": "Suggested replies saved"
+      },
       "hours": {
         "title": "Business hours",
         "description": "Outside these hours the agent sends your offline reply instead of answering. Saved changes apply right away.",
@@ -434,6 +463,76 @@
         },
         "save": "Save variables",
         "saved": "Prompt variables saved"
+      },
+      "analysis": {
+        "title": "Conversation analysis",
+        "description": "Every conversation gets a sentiment, an intent and a topic for Analytics, about a minute after it goes quiet. Add your own fields to extract, and rules that set priority and labels from the results. Saved changes apply to the next analysis; each analysis is a small AI request counted in your AI spend.",
+        "hint": "Rules act once, when a conversation first matches them, so a priority or label your team changes stays.",
+        "save": "Save analysis settings",
+        "saved": "Analysis settings saved",
+        "handoff": {
+          "label": "Hand upset customers to your team",
+          "hint": "When a conversation turns negative, the AI stops answering and the conversation waits for a teammate in the inbox. Off by default."
+        },
+        "builtin": {
+          "sentiment": "Sentiment",
+          "topic": "Topic",
+          "intent": "Intent",
+          "needs_follow_up": "Needs follow-up"
+        },
+        "types": {
+          "enum": "List of values",
+          "text": "Text",
+          "number": "Number",
+          "date": "Date"
+        },
+        "priority": {
+          "urgent": "Urgent",
+          "high": "High",
+          "normal": "Normal",
+          "low": "Low"
+        },
+        "fields": {
+          "legend": "Custom fields",
+          "hint": "Up to {{max}} values to extract from each conversation, such as an order number or a product. Leave a value empty when the conversation does not say it.",
+          "empty": "No custom fields yet.",
+          "unnamed": "Unnamed field",
+          "name": "Field {{number}} name",
+          "namePlaceholder": "For example: Order number",
+          "type": "Field {{number}} type",
+          "options": "Field {{number}} values",
+          "optionsPlaceholder": "Values separated by commas",
+          "remove": "Remove field {{number}}",
+          "add": "Add field"
+        },
+        "rules": {
+          "legend": "Triage rules",
+          "hint": "When an extracted value matches, set the conversation's priority and add labels.",
+          "empty": "No rules yet.",
+          "when": "When",
+          "equals": "is",
+          "field": "Rule {{number}} field",
+          "value": "Rule {{number}} value",
+          "pickValue": "Choose a value",
+          "valuePlaceholder": "For example: refund",
+          "remove": "Remove rule {{number}}",
+          "setPriority": "Set priority to",
+          "keep": "Keep as is",
+          "priority": "Rule {{number}} priority",
+          "addLabels": "Add labels (up to {{max}})",
+          "noLabels": "No labels yet. Create them from the inbox.",
+          "add": "Add rule",
+          "yes": "Yes",
+          "no": "No"
+        },
+        "errors": {
+          "fieldName": "Give field {{number}} a name of {{max}} characters or fewer.",
+          "fieldNameTaken": "Field {{number}} has the same name as another field.",
+          "enumOptions": "Add at least one value to field {{number}}, separated by commas.",
+          "ruleField": "Rule {{number}} uses a field that no longer exists. Choose another field or remove the rule.",
+          "ruleValue": "Choose or type the value rule {{number}} matches.",
+          "ruleAction": "Rule {{number}} needs a priority or at least one label."
+        }
       },
       "procedures": {
         "title": "Procedures",

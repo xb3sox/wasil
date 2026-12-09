@@ -39,6 +39,8 @@ const MESSAGE_KEYS = [
   "replyTo",
   "senderType",
   "sources",
+  // Follow-up replies after an AI answer (issue #101).
+  "suggestions",
 ].sort();
 const SOURCE_KEYS = [
   "citationIndex",
