@@ -4,6 +4,7 @@
  */
 import { csvCell } from "../inbox/export-format";
 
+import type { StaffPerformance } from "./performance";
 import type { listAnalyzedConversations, WorkspaceOverview } from "./service";
 
 type AnalyzedConversation = Awaited<
@@ -111,4 +112,64 @@ export function analyticsCsvFilename(
   const lastDay = new Date(until.getTime() - 1).toISOString().slice(0, 10);
   const agent = agentId ? `-${agentId.replaceAll(/[^\w-]/g, "")}` : "";
   return `analytics-${days}d-${lastDay}${agent}.csv`;
+}
+
+type PerformanceRow = StaffPerformance["staff"][number];
+
+const PERFORMANCE_HEADER = [
+  "type",
+  "id",
+  "name",
+  "conversations",
+  "first_responses",
+  "first_response_avg_seconds",
+  "first_response_median_seconds",
+  "resolutions",
+  "resolution_avg_seconds",
+  "resolution_median_seconds",
+  "csat_up",
+  "csat_down",
+];
+
+const performanceRow = (type: "staff" | "team", item: PerformanceRow) =>
+  row([
+    type,
+    item.id,
+    item.name,
+    item.conversations,
+    item.firstResponse.count,
+    item.firstResponse.averageSeconds,
+    item.firstResponse.medianSeconds,
+    item.resolution.count,
+    item.resolution.averageSeconds,
+    item.resolution.medianSeconds,
+    item.csat.up,
+    item.csat.down,
+  ]);
+
+/**
+ * Issue #519: the range (days in the workspace's time zone), then one row
+ * per staff member and one per team. Times are whole seconds, empty when
+ * there is nothing to time. CRLF line ends (RFC 4180).
+ */
+export function toPerformanceCsv(
+  report: Pick<StaffPerformance, "range" | "staff" | "teams">,
+): string {
+  const { range } = report;
+  const lines = [
+    row(["metric", "value"]),
+    row(["from", range.from]),
+    row(["to", range.to]),
+    row(["time_zone", range.timeZone]),
+    "",
+    row(PERFORMANCE_HEADER),
+    ...report.staff.map((item) => performanceRow("staff", item)),
+    ...report.teams.map((item) => performanceRow("team", item)),
+  ];
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+/** `team-performance-2030-06-01-2030-06-30.csv`. */
+export function performanceCsvFilename(range: { from: string; to: string }) {
+  return `team-performance-${range.from}-${range.to}.csv`;
 }
