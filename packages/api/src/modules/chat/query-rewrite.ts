@@ -51,6 +51,11 @@ export interface RewriteUsage {
   estimatedCostUsd: number;
 }
 
+/** Most sources a merged multi-query retrieval keeps. */
+export const MAX_MERGED_SOURCES = 8;
+/** Output cap of the rewrite call: a few short questions. */
+const REWRITE_MAX_OUTPUT_TOKENS = 300;
+
 /** Most questions one message is split into. */
 export const MAX_REWRITE_PARTS = 3;
 const MAX_PART_LENGTH = 300;
@@ -321,6 +326,8 @@ export async function rewriteFirstTurnQuery(input: {
   /** Public chat: the prompt token budget; over it, no rewrite. */
   tokenBudget?: number;
   timeoutMs?: number;
+  /** The visitor's turn: a disconnect stops the rewrite. */
+  abortSignal?: AbortSignal;
   onUsage?: (usage: RewriteUsage) => Promise<void>;
 }): Promise<FirstTurnRewrite> {
   const { query } = input;
@@ -363,7 +370,12 @@ export async function rewriteFirstTurnQuery(input: {
     return skipped;
   }
 
-  const timeout = AbortSignal.timeout(input.timeoutMs ?? REWRITE_TIMEOUT_MS);
+  const timeout = input.abortSignal
+    ? AbortSignal.any([
+        input.abortSignal,
+        AbortSignal.timeout(input.timeoutMs ?? REWRITE_TIMEOUT_MS),
+      ])
+    : AbortSignal.timeout(input.timeoutMs ?? REWRITE_TIMEOUT_MS);
   let result: FirstTurnRewrite;
   let usageStatus: RewriteUsage["status"];
   try {
@@ -372,6 +384,7 @@ export async function rewriteFirstTurnQuery(input: {
       system: REWRITE_SYSTEM,
       prompt,
       abortSignal: timeout,
+      maxOutputTokens: REWRITE_MAX_OUTPUT_TOKENS,
     });
     const queries = withOriginal(parseRewrittenQueries(res.text), query);
     usageStatus = "completed";
@@ -438,26 +451,34 @@ function report(rewrite: FirstTurnRewrite): FirstTurnRewrite {
 
 /**
  * Merges the retrievals of several queries (the original, then the parts of
- * a multi-part question): each query's ranking in turn, duplicates dropped,
- * up to `limit`, so every part gets its best sources.
+ * a multi-part question). The original's whole ranking comes first, so the
+ * rewrite never displaces a source the visitor's own words found (and the
+ * public prompt budget, which trims from the end, drops them last). Then
+ * each part's ranking in turn, duplicates dropped, up to `limit` plus one
+ * source per part (at most MAX_MERGED_SOURCES).
  */
 export function mergeRetrievals(
   outputs: RetrievalOutput[],
   limit: number,
 ): RetrievalOutput {
-  const [first] = outputs;
-  if (outputs.length === 1 && first) return first;
+  const [original, ...parts] = outputs;
+  if (!original) return { chunks: [], retrievalMs: 0, maxDenseScore: 0 };
+  if (parts.length === 0) return original;
+  const cap = Math.max(
+    limit,
+    Math.min(limit + parts.length, MAX_MERGED_SOURCES),
+  );
   const seen = new Set<string>();
   const chunks: VectorSearchResult[] = [];
-  const depth = Math.max(0, ...outputs.map((o) => o.chunks.length));
-  for (let rank = 0; rank < depth && chunks.length < limit; rank += 1) {
-    for (const out of outputs) {
-      const chunk = out.chunks[rank];
-      if (!chunk || seen.has(chunk.chunkId)) continue;
-      seen.add(chunk.chunkId);
-      chunks.push(chunk);
-      if (chunks.length === limit) break;
-    }
+  const add = (chunk: VectorSearchResult | undefined) => {
+    if (!chunk || seen.has(chunk.chunkId) || chunks.length >= cap) return;
+    seen.add(chunk.chunkId);
+    chunks.push(chunk);
+  };
+  for (const chunk of original.chunks.slice(0, limit)) add(chunk);
+  const depth = Math.max(0, ...parts.map((o) => o.chunks.length));
+  for (let rank = 0; rank < depth && chunks.length < cap; rank += 1) {
+    for (const out of parts) add(out.chunks[rank]);
   }
   return {
     chunks,
@@ -466,16 +487,29 @@ export function mergeRetrievals(
   };
 }
 
-/** Retrieves for every query in parallel and merges the results. */
+/**
+ * Retrieves for every query in parallel and merges the results. Only the
+ * original query (the first) must succeed: a failed search for a rewritten
+ * part is dropped and counted in the logs (never its text).
+ */
 export async function retrieveForQueries(
   queries: string[],
   retrieve: (query: string) => Promise<RetrievalOutput>,
   limit: number,
 ): Promise<RetrievalOutput> {
   const started = Date.now();
-  const outputs = await Promise.all(queries.map((q) => retrieve(q)));
+  const settled = await Promise.allSettled(queries.map((q) => retrieve(q)));
+  const [first] = settled;
+  if (first?.status === "rejected") throw first.reason;
+  const outputs = settled.flatMap((r) =>
+    r.status === "fulfilled" ? [r.value] : [],
+  );
+  const failedParts = settled.length - outputs.length;
+  if (failedParts > 0) {
+    logger.warn({ failedParts }, "Rewritten-query retrieval failed");
+  }
   const merged = mergeRetrievals(outputs, limit);
-  return outputs.length > 1
+  return queries.length > 1
     ? { ...merged, retrievalMs: Date.now() - started }
     : merged;
 }

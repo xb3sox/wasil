@@ -1917,6 +1917,7 @@ async function runGroundedChatTurn(
       ? await rewriteFirstTurnQuery({
           query: latestUserMessage.content,
           tokenBudget: rewriteBudget,
+          abortSignal: input.abortSignal,
           onUsage: recordRewriteUsage,
         })
       : null;

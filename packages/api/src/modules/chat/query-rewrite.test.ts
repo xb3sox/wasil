@@ -8,8 +8,10 @@ import { logger } from "@workspace/shared/logger";
 import { loadArabicDialectSet } from "../evaluations/golden-arabic";
 import {
   detectRewriteReasons,
+  MAX_MERGED_SOURCES,
   mergeRetrievals,
   parseRewrittenQueries,
+  retrieveForQueries,
   rewriteFirstTurnQuery,
   splitQuestionParts,
 } from "./query-rewrite";
@@ -25,6 +27,7 @@ const spy = vi.hoisted(() => ({
   mode: "answer" as "answer" | "hang" | "throw",
   text: "",
   calls: 0,
+  maxOutputTokens: undefined as number | undefined,
 }));
 
 vi.mock("../ai/provider", async (importOriginal) => {
@@ -34,8 +37,9 @@ vi.mock("../ai/provider", async (importOriginal) => {
     isChatLive: () => spy.live,
     resolveLanguageModel: () =>
       new MockLanguageModelV4({
-        doGenerate: async ({ abortSignal }) => {
+        doGenerate: async ({ abortSignal, maxOutputTokens }) => {
           spy.calls += 1;
+          spy.maxOutputTokens = maxOutputTokens;
           if (spy.mode === "throw") throw new Error("provider down");
           if (spy.mode === "hang") {
             return new Promise((_, reject) => {
@@ -193,7 +197,29 @@ function output(chunks: VectorSearchResult[], ms = 5): RetrievalOutput {
 }
 
 describe("mergeRetrievals", () => {
-  it("interleaves each query's ranking, dedupes and keeps the limit", () => {
+  it("keeps the original's whole ranking first, then adds each part's best", () => {
+    const original = output(
+      ["o1", "o2", "o3", "o4", "o5"].map((id) => result(id, 0.5)),
+    );
+    const parts = ["p", "q", "r"].map((p) =>
+      output([result(`${p}1`, 0.6), result(`${p}2`, 0.4)]),
+    );
+    const merged = mergeRetrievals([original, ...parts], 5);
+    // Cap: limit + one per part, at most MAX_MERGED_SOURCES (8).
+    expect(merged.chunks.map((c) => c.chunkId)).toEqual([
+      "o1",
+      "o2",
+      "o3",
+      "o4",
+      "o5",
+      "p1",
+      "q1",
+      "r1",
+    ]);
+    expect(MAX_MERGED_SOURCES).toBe(8);
+  });
+
+  it("interleaves the parts after the original and dedupes", () => {
     const merged = mergeRetrievals(
       [
         output([result("a1", 0.6), result("a2", 0.5), result("shared", 0.4)]),
@@ -204,9 +230,10 @@ describe("mergeRetrievals", () => {
     );
     expect(merged.chunks.map((c) => c.chunkId)).toEqual([
       "a1",
+      "a2",
       "shared",
       "o1",
-      "a2",
+      "b1",
     ]);
     expect(merged.maxDenseScore).toBe(0.7);
   });
@@ -214,6 +241,39 @@ describe("mergeRetrievals", () => {
   it("returns a single retrieval unchanged", () => {
     const only = output([result("a", 0.5)], 9);
     expect(mergeRetrievals([only], 5)).toEqual(only);
+  });
+});
+
+describe("retrieveForQueries", () => {
+  it("drops a failed part search and logs only the count", async () => {
+    const warn = vi.spyOn(logger, "warn");
+    const merged = await retrieveForQueries(
+      ["original", "secret part"],
+      async (query) => {
+        if (query === "secret part") throw new Error("429 rate limited");
+        return output([result("o1", 0.5)]);
+      },
+      5,
+    );
+    expect(merged.chunks.map((c) => c.chunkId)).toEqual(["o1"]);
+    const logged = warn.mock.calls.find(
+      ([, msg]) => msg === "Rewritten-query retrieval failed",
+    );
+    expect(logged?.[0]).toMatchObject({ failedParts: 1 });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("secret part");
+  });
+
+  it("fails the turn when the original query's search fails", async () => {
+    await expect(
+      retrieveForQueries(
+        ["original", "part"],
+        async (query) => {
+          if (query === "original") throw new Error("db down");
+          return output([result("p1", 0.5)]);
+        },
+        5,
+      ),
+    ).rejects.toThrow("db down");
   });
 });
 
@@ -297,6 +357,30 @@ describe("rewriteFirstTurnQuery", () => {
     expect(onUsage).toHaveBeenCalledWith(
       expect.objectContaining({ status: "aborted", completionTokens: 0 }),
     );
+  });
+
+  it("stops when the visitor disconnects, falling back to the original", async () => {
+    spy.live = true;
+    spy.mode = "hang";
+    const visitor = new AbortController();
+    setTimeout(() => visitor.abort(), 20);
+    const started = Date.now();
+    const rewrite = await rewriteFirstTurnQuery({
+      query: "wsh awgat dawam el3yada?",
+      abortSignal: visitor.signal,
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(rewrite).toMatchObject({
+      status: "aborted",
+      queries: ["wsh awgat dawam el3yada?"],
+    });
+  });
+
+  it("caps the rewrite's output tokens", async () => {
+    spy.live = true;
+    spy.text = "ما هي أوقات دوام العيادة؟";
+    await rewriteFirstTurnQuery({ query: "wsh awgat dawam el3yada?" });
+    expect(spy.maxOutputTokens).toBe(300);
   });
 
   it("falls back to the original query when the provider fails", async () => {
