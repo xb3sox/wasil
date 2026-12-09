@@ -8,7 +8,8 @@ import type { ClaimFlag } from "./claims";
 /**
  * The launch social calendar (#507) read against the social rules in
  * `docs/BRAND.md` §8 and the claims registry. The hooks are what gets posted,
- * so the copy rules apply to them; the whole file keeps the name placeholder.
+ * so the copy rules apply to them; the whole file keeps the name placeholder
+ * until #369 decides the name.
  */
 const calendar = readFileSync(
   new URL("../../../../docs/marketing/launch-calendar.md", import.meta.url),
@@ -59,8 +60,26 @@ const START = "2027-01-05";
 const END = "2027-02-04";
 const LAUNCH = "2027-01-26";
 
+/**
+ * How the calendar names the product: `{{BRAND}}` until #369 decides the name.
+ * The commit that replaces the placeholder lists the decided English and
+ * Arabic names here instead.
+ */
+const PRODUCT_NAMES: readonly string[] = ["{{BRAND}}"];
+
 /** "Wasil", or "واصل" with an attached و/ب/ل (not تواصل or مواصلة). */
 const NAMES_WASIL = /\bWasil\b|(?<!\p{L})[وبل]?واصل(?!\p{L})/u;
+
+/**
+ * What breaks the naming rule in `text`: a `{{…}}` placeholder that is not one
+ * of `names`, and the working name Wasil before it is decided.
+ */
+const nameIssues = (text: string, names: readonly string[]) => [
+  ...(text.match(/\{\{[^}]*\}\}/g) ?? []).filter(
+    (placeholder) => !names.includes(placeholder),
+  ),
+  ...(!names.includes("Wasil") && NAMES_WASIL.test(text) ? ["Wasil"] : []),
+];
 
 /** §3 "Do not say", §7.5 banned buzzwords and the §8.3 superlatives. */
 const BANNED =
@@ -78,6 +97,9 @@ const AUTO_HANDOFF =
 const OFF_GLOSSARY = /بوت|دردشة|\b(?:chat)?bots?\b/i;
 
 const NAMES_WHATSAPP = /WhatsApp|واتساب/i;
+
+/** Visuals from the challenge agent (A3): screenshots, recordings, frames. */
+const CHALLENGE_VISUAL = /\bA3\b.*(?:screenshot|recording|frames|\bA7\b)/i;
 
 const OFF_FLAGS = (Object.keys(claims) as ClaimFlag[]).filter(
   (flag) => !claims[flag],
@@ -169,17 +191,38 @@ describe("launch social calendar", () => {
       (post) => post.Date === LAUNCH && post.Topic === "L",
     );
     for (const channel of ["X", "LinkedIn"]) {
-      expect(
-        launch.find((post) => post.Channel === channel)?.["Hook (AR)"],
-      ).toContain("{{BRAND}}");
+      const hook =
+        launch.find((post) => post.Channel === channel)?.["Hook (AR)"] ?? "";
+      expect(PRODUCT_NAMES.filter((name) => hook.includes(name))).not.toEqual(
+        [],
+      );
     }
   });
 
   it("names the product only as {{BRAND}} until #369 is decided", () => {
-    expect(calendar).not.toMatch(NAMES_WASIL);
-    expect(new Set(calendar.match(/\{\{[^}]*\}\}/g))).toEqual(
-      new Set(["{{BRAND}}"]),
+    expect(nameIssues(calendar, PRODUCT_NAMES)).toEqual([]);
+  });
+
+  it("keeps the name check passing once #369's name replaces {{BRAND}}", () => {
+    const decided = ["Wasil", "واصل"];
+    expect(
+      nameIssues(calendar.replaceAll("{{BRAND}}", "واصل"), decided),
+    ).toEqual([]);
+    expect(
+      nameIssues(calendar.replace("{{BRAND}}", "واصل"), decided),
+    ).not.toEqual([]);
+  });
+
+  it("shows no challenge participant's conversation (BRAND §8.4, §8.6)", () => {
+    const visuals = posts.filter((post) =>
+      CHALLENGE_VISUAL.test(post["Asset needed"] ?? ""),
     );
+    expect(visuals.length).toBeGreaterThan(0);
+    expect(
+      visuals
+        .filter((post) => !/the team asks/.test(post["Asset needed"] ?? ""))
+        .map((post) => post["#"]),
+    ).toEqual([]);
   });
 
   it("writes the Arabic hooks all in Arabic, with Latin digits", () => {
