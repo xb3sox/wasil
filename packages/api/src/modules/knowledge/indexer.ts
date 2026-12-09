@@ -42,6 +42,7 @@ import {
   isMeteredEmbedding,
 } from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
+import { SALLA_SOURCE_INTEGRATION } from "../integrations/salla/service";
 import { crawlWebsite } from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
 
@@ -166,6 +167,31 @@ export function isCrawlSource(source: {
     !source.storagePath &&
     typeof source.metadata?.seedUrl === "string"
   );
+}
+
+/** A store catalog synced from Salla (#99): read by the worker from its API. */
+export function isSallaCatalogSource(source: {
+  type: string;
+  storagePath: string | null;
+  metadata: Record<string, unknown> | null;
+}): boolean {
+  return (
+    source.type === "url" &&
+    !source.storagePath &&
+    source.metadata?.integration === SALLA_SOURCE_INTEGRATION
+  );
+}
+
+/**
+ * A source the worker reads again from the network (a website or a synced
+ * store), so it can be re-synced by hand or on a schedule.
+ */
+export function isRemoteSource(source: {
+  type: string;
+  storagePath: string | null;
+  metadata: Record<string, unknown> | null;
+}): boolean {
+  return isCrawlSource(source) || isSallaCatalogSource(source);
 }
 
 function metaNumber(
@@ -406,6 +432,62 @@ async function crawlSourceContent(
           ? firstPage.title.slice(0, 200)
           : null,
     },
+  };
+}
+
+/**
+ * Reads a synced Salla store (#99) as one markdown document. A store that is
+ * no longer connected fails without retries (reconnecting is the fix); any
+ * other Salla error is retried like a website that did not answer.
+ */
+async function sallaCatalogContent(
+  source: {
+    workspaceId: string;
+    agentId: string;
+    metadata: Record<string, unknown> | null;
+  },
+  signal: AbortSignal | undefined,
+): Promise<{
+  buffer: Buffer;
+  name: string | null;
+  metadata: Record<string, unknown>;
+}> {
+  const { readSallaCatalogSource, SALLA_CATALOG_FAILURE } =
+    await import("../integrations/salla/catalog");
+  let read: Awaited<ReturnType<typeof readSallaCatalogSource>>;
+  try {
+    read = await readSallaCatalogSource(source.workspaceId, { signal });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (
+      error instanceof Error &&
+      error.message === SALLA_CATALOG_FAILURE.disconnected
+    ) {
+      throw new IngestionRefusedError(error.message, { cause: error });
+    }
+    throw error instanceof Error &&
+      error.message === SALLA_CATALOG_FAILURE.unreadable
+      ? error
+      : new Error(SALLA_CATALOG_FAILURE.unreadable, { cause: error });
+  }
+
+  // Early check, before any embedding is paid for; the result transaction
+  // checks again under a lock (assertReadingFitsStorage).
+  await assertWorkspaceCanIngest({
+    workspaceId: source.workspaceId,
+    agentId: source.agentId,
+    storage: {
+      executor: db,
+      previousBytes: metaNumber(source.metadata, "sizeBytes") ?? 0,
+      newBytes: read.buffer.byteLength,
+    },
+  });
+  const origin = read.metadata.origin;
+  return {
+    buffer: read.buffer,
+    // Listed like a website: by the store's address.
+    name: typeof origin === "string" && origin ? origin.slice(0, 255) : null,
+    metadata: read.metadata,
   };
 }
 
@@ -656,6 +738,15 @@ export async function processSourceIngestion(
       effectiveSource = {
         ...effectiveSource,
         metadata: { ...effectiveSource.metadata, ...crawled.metadata },
+      };
+    } else if (!fileBuffer && isSallaCatalogSource(source)) {
+      const synced = await sallaCatalogContent(source, input.signal);
+      fileBuffer = synced.buffer;
+      checkedBytes = synced.buffer.byteLength;
+      effectiveSource = {
+        ...effectiveSource,
+        name: synced.name ?? effectiveSource.name,
+        metadata: { ...effectiveSource.metadata, ...synced.metadata },
       };
     }
 

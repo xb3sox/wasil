@@ -201,7 +201,10 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /overview/performance", "member", 200],
   ["GET /overview/performance/export", "member", 200],
   // 503: the Salla app is not configured in tests (no real provider call).
+  ["GET /integrations/salla", "owner", 200],
   ["POST /integrations/salla/install", "owner", 503],
+  ["POST /integrations/salla/sync", "owner", 422],
+  ["GET /integrations/salla/events", "owner", 200],
   ["POST /integrations/salla/orders/lookup", "owner", 422],
   ["DELETE /integrations/salla", "owner", 200],
   ["POST /integrations/shopify/install", "owner", 422],

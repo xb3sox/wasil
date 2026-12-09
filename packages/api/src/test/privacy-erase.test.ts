@@ -72,6 +72,7 @@ import {
   paymentAttempt,
   paymentEvent,
   quotaNotice,
+  sallaStoreEvent,
   subscription,
   taxCreditNote,
   taxInvoice,
@@ -210,6 +211,8 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   workspace_secret: ERASED,
   agent_tool: ERASED,
   tool_invocation: ERASED,
+  // Salla orders and abandoned carts: a customer's name, phone and email.
+  salla_store_event: ERASED,
   // No foreign key to the workspace: deleted explicitly.
   quota_notice: ERASED,
   // Deleted by the `delete_customers_on_organization_delete` trigger
@@ -928,6 +931,24 @@ async function seedWorkspace(
     .returning();
   t(outboxEvent, event!.id);
 
+  const [storeEvent] = await db
+    .insert(sallaStoreEvent)
+    .values({
+      workspaceId,
+      type: "order_created",
+      merchantId: `merchant-${tag}`,
+      occurredAt: new Date(),
+      resourceId: `order-${tag}`,
+      total: 120,
+      currency: "SAR",
+      itemCount: 1,
+      customerName: `Shopper ${ws}`,
+      customerPhone: `9665${String(Math.random()).slice(2, 10)}`,
+      customerEmail: `shopper-${tag}@example.com`,
+    })
+    .returning();
+  t(sallaStoreEvent, storeEvent!.id);
+
   const [key] = await db
     .insert(apiKey)
     .values({
@@ -1201,7 +1222,8 @@ interface TargetFixture {
  * mapping, a WhatsApp send) and an unlinked widget chat of the same visitor,
  * leads and appointments linked by the contact or captured in its
  * conversations, notifications about them, a tool call, an outbound webhook
- * event, an unanswered question it asked last, and its opt-out.
+ * event, an unanswered question it asked last, its opt-out, and Salla
+ * store events with its phone or email.
  */
 async function seedTargetContact(
   workspaceId: string,
@@ -1638,6 +1660,46 @@ async function seedTargetContact(
     .returning();
   t(whatsappEventSend, eventSend!.id);
 
+  // Matched by the contact's phone (digits) or email, in its workspace only.
+  const targetDigits = TARGET.phone.replace(/\D/g, "");
+  const storeEvents = await db
+    .insert(sallaStoreEvent)
+    .values([
+      {
+        workspaceId,
+        type: "order_created",
+        merchantId: `merchant-target-${RUN_ID}`,
+        occurredAt: new Date(),
+        resourceId: `order-target-${RUN_ID}`,
+        customerName: TARGET.name,
+        customerPhone: targetDigits,
+      },
+      {
+        workspaceId,
+        type: "cart_abandoned",
+        merchantId: `merchant-target-${RUN_ID}`,
+        occurredAt: new Date(),
+        resourceId: `cart-target-${RUN_ID}`,
+        customerEmail: TARGET.email,
+        checkoutUrl: "https://shop.example.com/cart",
+      },
+    ])
+    .returning();
+  for (const row of storeEvents) t(sallaStoreEvent, row.id);
+  const [storeEventB] = await db
+    .insert(sallaStoreEvent)
+    .values({
+      workspaceId: otherWorkspaceId,
+      type: "order_created",
+      merchantId: `merchant-target-${RUN_ID}`,
+      occurredAt: new Date(),
+      resourceId: `order-target-${RUN_ID}`,
+      customerPhone: targetDigits,
+      customerEmail: TARGET.email,
+    })
+    .returning();
+  track(base, sallaStoreEvent, "b", storeEventB!.id);
+
   return {
     contactId,
     conversationIds,
@@ -1806,6 +1868,7 @@ describe("contact erase", () => {
         outboxEvents: 1,
         unresolvedInquiries: 1,
         segments: 2,
+        storeEvents: 2,
         storedObjects: 3,
       },
     });

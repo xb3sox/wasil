@@ -5,6 +5,7 @@ import {
   isNull,
   notExists,
   notInArray,
+  or,
   sql,
 } from "@workspace/db";
 import { dataSource, ingestionJob } from "@workspace/db/schema";
@@ -18,13 +19,15 @@ import {
   getWorkspaceQuotaUsage,
   resolveWorkspaceEntitlements,
 } from "../billing/entitlements";
-import { isCrawlSource } from "./indexer";
+import { SALLA_SOURCE_INTEGRATION } from "../integrations/salla/service";
+import { isRemoteSource } from "./indexer";
 
 /**
- * Scheduled re-sync of website sources (issue #46). A source with an hourly,
- * daily or weekly `syncSchedule` is read again one interval after its last
- * sync or its last attempt (a failed run counts, so a broken site is not
- * retried every tick). Only websites are re-read: a stored file never changes.
+ * Scheduled re-sync of website sources (issue #46) and synced Salla stores
+ * (issue #99). A source with an hourly, daily or weekly `syncSchedule` is
+ * read again one interval after its last sync or its last attempt (a failed
+ * run counts, so a broken site is not retried every tick). Only remote
+ * sources are re-read: a stored file never changes.
  */
 export const SYNC_INTERVAL_MS = {
   hourly: 60 * 60 * 1000,
@@ -58,7 +61,7 @@ export function nextSyncAt(
   source: ScheduledSourceFields,
   lastAttemptAt?: Date | null,
 ): Date | null {
-  if (!isScheduledSync(source.syncSchedule) || !isCrawlSource(source)) {
+  if (!isScheduledSync(source.syncSchedule) || !isRemoteSource(source)) {
     return null;
   }
   const from = Math.max(
@@ -154,7 +157,11 @@ function dueSourceCondition(now: Date) {
     inArray(dataSource.status, ["ready", "failed"]),
     eq(dataSource.type, "url"),
     isNull(dataSource.storagePath),
-    sql`${dataSource.metadata}->>'seedUrl' is not null`,
+    // isRemoteSource: a website, or a store synced from Salla.
+    or(
+      sql`${dataSource.metadata}->>'seedUrl' is not null`,
+      sql`${dataSource.metadata}->>'integration' = ${SALLA_SOURCE_INTEGRATION}`,
+    ),
     notExists(
       db
         .select({ id: ingestionJob.id })
@@ -234,7 +241,7 @@ async function queueDueSource(sourceId: string, now: Date): Promise<boolean> {
 }
 
 /**
- * One scheduler tick: queues an ingestion job for each due website source.
+ * One scheduler tick: queues an ingestion job for each due remote source.
  * Due sources are read without locks; each is then queued in its own short
  * transaction (see queueDueSource), so replicas and manual re-syncs queue a
  * source once and user actions never wait on a whole tick. Workspace checks

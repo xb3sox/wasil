@@ -169,8 +169,9 @@ export function toSyncSchedule(value: string | null | undefined): SyncSchedule {
 }
 
 /**
- * Only a crawled website is read again on a schedule (the API's
- * `isCrawlSource`): a stored file never changes, text and Q&A are not kept.
+ * Only a crawled website or a synced Salla store is read again on a schedule
+ * (the API's `isRemoteSource`): a stored file never changes, text and Q&A
+ * are not kept.
  */
 export function isSchedulableSource(source: {
   type: string;
@@ -180,7 +181,8 @@ export function isSchedulableSource(source: {
   return (
     source.type === "url" &&
     !source.storagePath &&
-    typeof source.metadata?.seedUrl === "string"
+    (typeof source.metadata?.seedUrl === "string" ||
+      source.metadata?.integration === "salla")
   );
 }
 
@@ -363,6 +365,8 @@ export type ReasonKey =
   | "siteUnreadable"
   | "storageQuota"
   | "spendCap"
+  | "sallaDisconnected"
+  | "sallaUnreadable"
   | "generic";
 
 const REASONS: readonly (readonly [RegExp, ReasonKey])[] = [
@@ -373,6 +377,8 @@ const REASONS: readonly (readonly [RegExp, ReasonKey])[] = [
   [/^Website could not be read$/, "siteUnreadable"],
   [/^Workspace storage quota exceeded$/, "storageQuota"],
   [/^Workspace monthly AI spend limit reached$/, "spendCap"],
+  [/^Salla store is not connected$/, "sallaDisconnected"],
+  [/^Salla store could not be read$/, "sallaUnreadable"],
   [/Invalid JSON document/, "invalidJson"],
   [/Invalid Q&A JSON format/, "invalidQa"],
   [/Invalid PDF signature/, "invalidPdf"],

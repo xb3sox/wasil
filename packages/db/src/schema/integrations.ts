@@ -2,6 +2,7 @@ import {
   boolean,
   index,
   integer,
+  numeric,
   pgEnum,
   pgTable,
   text,
@@ -117,6 +118,66 @@ export const apiKey = pgTable(
   ],
 );
 
+export const sallaStoreEventTypeEnum = pgEnum("salla_store_event_type", [
+  "order_created",
+  "cart_abandoned",
+]);
+
+/**
+ * Store events a connected Salla store sent (issue #99): new orders and
+ * abandoned carts, as a short summary (never the raw payload). One row per
+ * order or cart: a retried or repeated delivery updates it, never adds one.
+ * The customer's name, phone (digits) and email are contact data: a contact
+ * erase removes the rows that match them, and a Salla uninstall or
+ * disconnect removes every row of the workspace.
+ */
+export const sallaStoreEvent = pgTable(
+  "salla_store_event",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    type: sallaStoreEventTypeEnum().notNull(),
+    merchantId: text().notNull(),
+    /** Salla's id of the order or cart. */
+    resourceId: text().notNull(),
+    /** The order number customers see (orders only). */
+    reference: text(),
+    /** Order status slug (orders only). */
+    status: text(),
+    total: numeric({ precision: 14, scale: 2, mode: "number" }),
+    currency: text(),
+    itemCount: integer(),
+    customerName: text(),
+    /** Digits only, with the country code. */
+    customerPhone: text(),
+    /** Lowercase. */
+    customerEmail: text(),
+    /** Where the customer finishes an abandoned cart. */
+    checkoutUrl: text(),
+    /** When Salla says the event happened (else when it arrived). */
+    occurredAt: timestamp().notNull(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex("salla_store_event_workspace_resource_idx").on(
+      t.workspaceId,
+      t.type,
+      t.resourceId,
+    ),
+    index("salla_store_event_workspace_occurred_idx").on(
+      t.workspaceId,
+      t.occurredAt,
+    ),
+  ],
+);
+
 export type SelectWebhookEndpoint = typeof webhookEndpoint.$inferSelect;
 export type SelectOutboxEvent = typeof outboxEvent.$inferSelect;
 export type SelectApiKey = typeof apiKey.$inferSelect;
+export type SelectSallaStoreEvent = typeof sallaStoreEvent.$inferSelect;

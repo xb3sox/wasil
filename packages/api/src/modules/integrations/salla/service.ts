@@ -18,9 +18,10 @@ export const SALLA_API_HOST = "api.salla.dev";
 const SALLA_AUTHORIZE_URL = `https://${SALLA_ACCOUNTS_HOST}/oauth2/auth`;
 const SALLA_TOKEN_URL = `https://${SALLA_ACCOUNTS_HOST}/oauth2/token`;
 const SALLA_USER_INFO_URL = `https://${SALLA_ACCOUNTS_HOST}/oauth2/user/info`;
-const SALLA_API_BASE = `https://${SALLA_API_HOST}/admin/v2`;
+export const SALLA_API_BASE = `https://${SALLA_API_HOST}/admin/v2`;
 // `offline_access` is what makes Salla issue a refresh token; data scopes
-// (orders.read) are chosen on the app in the Salla Partners portal.
+// (orders.read, products.read) are chosen on the app in the Salla Partners
+// portal.
 export const SALLA_SCOPE = "offline_access";
 
 /**
@@ -38,6 +39,12 @@ export const SALLA_MERCHANT_ID_SECRET = `${SALLA_SECRET_PREFIX}merchant_id`;
  */
 export const sallaMerchantMarker = (merchantId: string) =>
   `${SALLA_SECRET_PREFIX}merchant:${merchantId}`;
+
+/**
+ * `metadata.integration` of a knowledge source synced from the store: the
+ * worker reads it from the Salla API instead of a stored file or website.
+ */
+export const SALLA_SOURCE_INTEGRATION = "salla";
 
 /** Refresh when the access token has less than this left. */
 export const SALLA_REFRESH_MARGIN_MS = 5 * 60 * 1000;
@@ -415,7 +422,8 @@ export async function lookupSallaOrder(
   };
 }
 
-function parseJson<T extends z.ZodType>(
+/** The body parsed with `schema`, or null when it is not that JSON. */
+export function parseJson<T extends z.ZodType>(
   body: Buffer,
   schema: T,
 ): z.infer<T> | null {

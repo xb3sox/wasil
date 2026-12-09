@@ -547,6 +547,13 @@
       "when": 1796816906699,
       "tag": "0077_inbox_tickets",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796822289349,
+      "tag": "0078_salla_sync",
+      "breakpoints": true
     }
   ]
 }
