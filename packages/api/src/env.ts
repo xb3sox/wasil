@@ -42,6 +42,11 @@ export const preset = {
     SALLA_CLIENT_ID: z.string().trim().min(1).optional(),
     SALLA_CLIENT_SECRET: z.string().trim().min(16).optional(),
     SALLA_WEBHOOK_SECRET: z.string().trim().min(16).optional(),
+    // Zid app (issue #100). Unset disables the Zid integration; the webhook
+    // secret is the Basic auth password Zid sends with every delivery.
+    ZID_CLIENT_ID: z.string().trim().min(1).optional(),
+    ZID_CLIENT_SECRET: z.string().trim().min(16).optional(),
+    ZID_WEBHOOK_SECRET: z.string().trim().min(16).optional(),
     // Inbound email (issue #459): the inbound provider signs each delivery.
     // Unset (both) = the inbound webhook refuses every delivery.
     EMAIL_INBOUND_SIGNING_SECRET: z.string().trim().min(32).optional(),

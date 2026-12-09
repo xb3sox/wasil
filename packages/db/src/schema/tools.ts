@@ -108,6 +108,10 @@ export const workspaceSecret = pgTable(
     uniqueIndex("workspace_secret_salla_merchant_idx")
       .on(t.name)
       .where(sql`${t.name} like 'integration:salla:merchant:%'`),
+    // A Zid store (its store marker, `zidStoreMarker` in the API) likewise.
+    uniqueIndex("workspace_secret_zid_store_idx")
+      .on(t.name)
+      .where(sql`${t.name} like 'integration:zid:store:%'`),
   ],
 );
 

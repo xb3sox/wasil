@@ -27,6 +27,7 @@ import {
   SALLA_PRODUCT_RESYNC_DELAY_MS,
   SALLA_SOURCE_INTEGRATION,
 } from "../integrations/salla/service";
+import { ZID_SOURCE_INTEGRATION } from "../integrations/zid/service";
 import { isRemoteSource } from "./indexer";
 
 /**
@@ -177,10 +178,10 @@ function dueSourceCondition(now: Date) {
     inArray(dataSource.status, ["ready", "failed"]),
     eq(dataSource.type, "url"),
     isNull(dataSource.storagePath),
-    // isRemoteSource: a website, or a store synced from Salla.
+    // isRemoteSource: a website, or a store synced from Salla or Zid.
     or(
       sql`${dataSource.metadata}->>'seedUrl' is not null`,
-      sql`${dataSource.metadata}->>'integration' = ${SALLA_SOURCE_INTEGRATION}`,
+      sql`${dataSource.metadata}->>'integration' in (${SALLA_SOURCE_INTEGRATION}, ${ZID_SOURCE_INTEGRATION})`,
     ),
     notExists(
       db
@@ -362,8 +363,8 @@ export interface SallaResyncDrainResult {
 type SallaResyncOutcome = "queued" | "dropped" | "left";
 
 /**
- * Turns Salla re-sync requests (`salla_resync_request`, written by product
- * webhooks) into runs. A request whose source has a queued or running run
+ * Turns store re-sync requests (`salla_resync_request`, written by Salla
+ * and Zid product webhooks) into runs. A request whose source has a queued or running run
  * is left for after it: a run deletes the request right before it reads
  * the store, so one still here after the run was asked for during it. Any
  * other request becomes a run, 2 minutes after the first change not read

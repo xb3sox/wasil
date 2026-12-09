@@ -341,6 +341,15 @@ describe("failureReasonKey", () => {
     expect(
       failureReasonKey("Salla store did not allow reading its products"),
     ).toBe("sallaForbidden");
+    expect(failureReasonKey("Zid store is not connected")).toBe(
+      "zidDisconnected",
+    );
+    expect(failureReasonKey("Zid store could not be read")).toBe(
+      "zidUnreadable",
+    );
+    expect(
+      failureReasonKey("Zid store did not allow reading its products"),
+    ).toBe("zidForbidden");
     expect(
       failureReasonKey(
         "Processing failed. Try again, or delete the source and add it again.",
@@ -394,7 +403,7 @@ describe("refresh schedule", () => {
     expect(toSyncSchedule("monthly")).toBe("manual");
   });
 
-  it("schedules only crawled websites and synced Salla stores", () => {
+  it("schedules only crawled websites and synced Salla or Zid stores", () => {
     const site = { type: "url", metadata: { seedUrl: "https://a.sa" } };
     expect(isSchedulableSource(site)).toBe(true);
     expect(isSchedulableSource({ ...site, storagePath: "k/a.pdf" })).toBe(
@@ -404,6 +413,9 @@ describe("refresh schedule", () => {
     const store = { type: "url", metadata: { integration: "salla" } };
     expect(isSchedulableSource(store)).toBe(true);
     expect(isSchedulableSource({ ...store, type: "text" })).toBe(false);
+    expect(
+      isSchedulableSource({ type: "url", metadata: { integration: "zid" } }),
+    ).toBe(true);
   });
 
   it("never shows a past next refresh", () => {
