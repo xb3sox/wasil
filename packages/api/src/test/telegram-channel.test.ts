@@ -39,7 +39,10 @@ import {
   createFetchTelegramClient,
   setTelegramClientForTest,
 } from "../modules/channels/telegram/client";
-import { deliverPendingTelegramReplies } from "../modules/channels/telegram/outbound";
+import {
+  deliverPendingTelegramReplies,
+  sweepTelegramOutbox,
+} from "../modules/channels/telegram/outbound";
 import { createTelegramWebhookRouter } from "../modules/channels/telegram/router";
 import { decryptWorkspaceSecret } from "../modules/tools/secrets-vault";
 import { onError } from "../utils/on-error";
@@ -1044,6 +1047,49 @@ describe("Issue #522: Telegram channel", () => {
       expect(refused.code).toBe("message.telegram_only");
     });
 
+    /** Holds the next sendMessage; resolves `atSend` when it is reached. */
+    function holdNextSend() {
+      let reached!: () => void;
+      const atSend = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let release!: () => void;
+      telegram.holdNext = {
+        reached,
+        release: new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      };
+      return { atSend, release };
+    }
+
+    async function telegramChatWith(
+      replies: Array<Partial<typeof message.$inferInsert>>,
+    ) {
+      const chatId = nextChatId();
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      const conv = (await telegramThread(orgA, chatId))!.conversation;
+      const base = Date.now();
+      const rows = await db
+        .insert(message)
+        .values(
+          replies.map((reply, i) => ({
+            conversationId: conv.id,
+            senderType: "human" as const,
+            content: `reply ${i + 1}`,
+            deliveryStatus: "pending" as const,
+            createdAt: new Date(base + i),
+            ...reply,
+          })),
+        )
+        .returning({ id: message.id });
+      return { conv, ids: rows.map((r) => r.id) };
+    }
+
     it("keeps replies in order when two pushes overlap (issue #568)", async () => {
       const chatId = nextChatId();
       await postUpdate(
@@ -1079,12 +1125,17 @@ describe("Issue #522: Telegram channel", () => {
       const sendsBefore = requestsOf("sendMessage").length;
       const target = { workspaceId: orgA, conversationId: conv.id };
       // Push A claims the first reply and is slow to send it.
-      const pushA = deliverPendingTelegramReplies(target);
-      await atSend;
-      // Push B starts meanwhile: it must not overtake A.
-      await deliverPendingTelegramReplies(target);
-      release();
-      await pushA;
+      try {
+        const pushA = deliverPendingTelegramReplies(target);
+        await atSend;
+        // Push B starts meanwhile: it must not overtake A.
+        await deliverPendingTelegramReplies(target);
+        release();
+        await pushA;
+      } finally {
+        telegram.holdNext = null;
+        release();
+      }
 
       const texts = requestsOf("sendMessage")
         .slice(sendsBefore)
@@ -1104,6 +1155,77 @@ describe("Issue #522: Telegram channel", () => {
         )
         .orderBy(asc(message.createdAt));
       expect(stored.map((m) => m.status)).toEqual(["sent", "sent"]);
+    });
+
+    it("never sends a retried older reply alongside one in flight (issue #568)", async () => {
+      const { conv, ids } = await telegramChatWith([
+        { content: "Old reply", deliveryStatus: "failed" },
+        { content: "New reply" },
+      ]);
+      const hold = holdNextSend();
+      const sendsBefore = requestsOf("sendMessage").length;
+      const target = { workspaceId: orgA, conversationId: conv.id };
+      try {
+        // Push A is slow to send the new reply.
+        const pushA = deliverPendingTelegramReplies(target);
+        await hold.atSend;
+        // Staff retry the old one meanwhile; its push must wait for A.
+        await db
+          .update(message)
+          .set({ deliveryStatus: "pending" })
+          .where(eq(message.id, ids[0]!));
+        await deliverPendingTelegramReplies(target);
+        expect(requestsOf("sendMessage")).toHaveLength(sendsBefore);
+        hold.release();
+        await pushA;
+      } finally {
+        telegram.holdNext = null;
+        hold.release();
+      }
+      expect(
+        requestsOf("sendMessage")
+          .slice(sendsBefore)
+          .map((r) => r.body.text),
+      ).toEqual(["New reply", "Old reply"]);
+      expect((await staffReplies(conv.id)).map((m) => m.status)).toEqual([
+        "sent",
+        "sent",
+      ]);
+    });
+
+    it("the sweep sends replies no push is left to send (issue #568)", async () => {
+      // A push died mid-send 3 minutes ago, holding the first reply back;
+      // the second has waited a minute with no push.
+      const { conv } = await telegramChatWith([
+        {
+          content: "Interrupted",
+          metadata: {
+            telegram: {
+              sendingAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+            },
+          },
+          createdAt: new Date(Date.now() - 4 * 60_000),
+        },
+        { content: "Waiting", createdAt: new Date(Date.now() - 60_000) },
+      ]);
+      // A newer push stops at the interrupted claim (under 2 minutes it
+      // would still count as in flight; here it is stale and is failed).
+      const sendsBefore = requestsOf("sendMessage").length;
+      const swept = await sweepTelegramOutbox({ workspaceId: orgA });
+      expect(swept.conversations).toBeGreaterThanOrEqual(1);
+      expect(
+        requestsOf("sendMessage")
+          .slice(sendsBefore)
+          .map((r) => r.body.text),
+      ).toEqual(["Waiting"]);
+      const stored = await staffReplies(conv.id);
+      expect(stored.map((m) => m.status)).toEqual(["failed", "sent"]);
+      expect(stored[0]!.metadata).toMatchObject({
+        deliveryError: { code: "delivery_unconfirmed" },
+      });
+      // Nothing left: a second sweep finds no conversation of this chat.
+      const again = await sweepTelegramOutbox({ workspaceId: orgA });
+      expect(again.conversations).toBe(0);
     });
   });
 
@@ -1167,3 +1289,20 @@ describe("Issue #522: Telegram channel", () => {
     });
   });
 });
+
+async function staffReplies(conversationId: string) {
+  return db
+    .select({
+      content: message.content,
+      status: message.deliveryStatus,
+      metadata: message.metadata,
+    })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        eq(message.senderType, "human"),
+      ),
+    )
+    .orderBy(asc(message.createdAt));
+}

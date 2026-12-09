@@ -20,11 +20,17 @@ import {
   eq,
   inArray,
   lt,
+  ne,
   notExists,
   or,
   sql,
 } from "@workspace/db";
-import { conversation, message, telegramChannel } from "@workspace/db/schema";
+import {
+  conversation,
+  dbClockUtc,
+  message,
+  telegramChannel,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
@@ -35,6 +41,7 @@ import { getTelegramClient, MAX_TELEGRAM_TEXT_CHARS } from "./client";
 import { decryptBotToken } from "./secrets";
 
 import type { TelegramClient, TelegramFailure, TelegramResult } from "./client";
+import type { SQL } from "@workspace/db";
 
 const THREAD_KEY = /^tg:([A-Za-z0-9_-]+):(\d+)$/;
 /** A claim older than this belongs to a push that died mid-send. */
@@ -157,7 +164,10 @@ const failWith = (error: TelegramDeliveryError) =>
 const unclaimed = sql`(${message.metadata} -> 'telegram' ->> 'sendingAt') is null`;
 
 /** A pending agent or staff reply of the conversation that this push sends. */
-function pendingReplyOf(table: typeof message, conversationId: string) {
+function pendingReplyOf(
+  table: typeof message,
+  conversationId: string | typeof message.conversationId,
+) {
   return and(
     eq(table.conversationId, conversationId),
     inArray(table.senderType, ["agent", "human"]),
@@ -192,6 +202,76 @@ function isOldestPending(conversationId: string) {
         ),
       ),
   );
+}
+
+const inflight = aliasedTable(message, "inflight_reply");
+
+/**
+ * No other reply of the conversation is being sent: a staff retry (an old
+ * reply back to pending) or a reply that committed late never goes out
+ * alongside one in flight; the push sending it picks the reply up next.
+ */
+function isNothingInFlight(conversationId: string) {
+  return notExists(
+    db
+      .select({ one: sql`1` })
+      .from(inflight)
+      .where(
+        and(
+          pendingReplyOf(inflight, conversationId),
+          sql`(${inflight.metadata} -> 'telegram' ->> 'sendingAt') is not null`,
+          ne(inflight.id, message.id),
+        ),
+      ),
+  );
+}
+
+/** Serialises claims per conversation (the claim's checks see each other). */
+const claimLock = (conversationId: string) =>
+  sql`select pg_advisory_xact_lock(hashtext(${`telegram-push:${conversationId}`}))`;
+
+/** Pending replies older than this with no push are the sweep's to send. */
+const SWEEP_UNCLAIMED_AFTER_MS = 30 * 1000;
+const SWEEP_BATCH = 50;
+
+/**
+ * Issue #568: sends what no push is left to send. Pushes stop at an older
+ * reply another push is sending, so a push that died (redeploy, crash) or
+ * reached its per-push limit could leave newer replies pending; the worker
+ * runs this on an interval. Returns the conversations pushed.
+ */
+export async function sweepTelegramOutbox(
+  input: { workspaceId?: string } = {},
+): Promise<{ conversations: number }> {
+  const staleBefore = new Date(Date.now() - STALE_CLAIM_MS).toISOString();
+  const due = await db
+    .selectDistinct({
+      workspaceId: conversation.workspaceId,
+      conversationId: conversation.id,
+    })
+    .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
+    .where(
+      and(
+        eq(conversation.channel, "telegram"),
+        input.workspaceId
+          ? eq(conversation.workspaceId, input.workspaceId)
+          : undefined,
+        pendingReplyOf(message, message.conversationId),
+        or(
+          and(
+            unclaimed,
+            sql`${message.createdAt} < ${dbClockUtc()} - make_interval(secs => ${SWEEP_UNCLAIMED_AFTER_MS / 1000})`,
+          ),
+          sql`(${message.metadata} -> 'telegram' ->> 'sendingAt') < ${staleBefore}`,
+        ),
+      ),
+    )
+    .limit(SWEEP_BATCH);
+  for (const target of due) {
+    await deliverPendingTelegramReplies(target);
+  }
+  return { conversations: due.length };
 }
 
 /**
@@ -298,55 +378,98 @@ export async function deliverPendingTelegramReplies(input: {
       .limit(1);
     if (!reply) break;
     const sendingAt = new Date().toISOString();
-    const claimed = await db
-      .update(message)
-      .set({
-        metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || jsonb_build_object('telegram', coalesce(${message.metadata} -> 'telegram', '{}'::jsonb) || jsonb_build_object('sendingAt', ${sendingAt}::text))`,
-      })
-      .where(
-        and(
-          eq(message.id, reply.id),
-          outbound,
-          unclaimed,
-          isOldestPending(conv.id),
-        ),
-      )
-      .returning({ id: message.id });
+    const claimed = await db.transaction(async (tx) => {
+      await tx.execute(claimLock(conv.id));
+      return tx
+        .update(message)
+        .set({
+          metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || jsonb_build_object('telegram', coalesce(${message.metadata} -> 'telegram', '{}'::jsonb) || jsonb_build_object('sendingAt', ${sendingAt}::text))`,
+        })
+        .where(
+          and(
+            eq(message.id, reply.id),
+            outbound,
+            unclaimed,
+            isOldestPending(conv.id),
+            isNothingInFlight(conv.id),
+          ),
+        )
+        .returning({ id: message.id });
+    });
     // Another push is sending this reply or an older one; it sends the rest.
     if (claimed.length === 0) break;
 
-    const result = await sendReply(client, token, chatId, reply);
     const settled = and(
       eq(message.id, reply.id),
       eq(message.deliveryStatus, "pending"),
     );
-    if (result.ok) {
-      const sent = {
-        messageId: result.value.messageId,
-        sentAt: new Date().toISOString(),
-      };
-      await db
-        .update(message)
-        .set({
-          deliveryStatus: "sent",
-          metadata: sql`(coalesce(${message.metadata}, '{}'::jsonb) - 'deliveryError') || jsonb_build_object('telegram', (coalesce(${message.metadata} -> 'telegram', '{}'::jsonb) - 'sendingAt') || ${JSON.stringify(sent)}::jsonb)`,
-        })
-        .where(settled);
-    } else {
-      logger.warn(
-        { messageId: reply.id, code: result.code, kind: result.kind },
-        "Telegram reply could not be sent",
-      );
+    try {
+      await sendAndSettle(client, token, chatId, reply, settled);
+    } catch (error) {
+      // A claim left behind would hold back every newer reply: settle it
+      // as unconfirmed (Telegram may have shown it), then stop.
       await db
         .update(message)
         .set({
           deliveryStatus: "failed",
-          metadata: failWith(deliveryError(result, "send")),
+          metadata: failWith(
+            deliveryError(
+              {
+                kind: "ambiguous",
+                code: "delivery_unconfirmed",
+                message: "The send was interrupted; Telegram may have shown it",
+                providerCode: null,
+              },
+              "system",
+            ),
+          ),
         })
-        .where(settled);
+        .where(settled)
+        .catch(() => undefined);
+      throw error;
     }
   }
   return true;
+}
+
+/** Sends one claimed reply and settles it `sent` or `failed`. */
+async function sendAndSettle(
+  client: TelegramClient,
+  token: string,
+  chatId: string,
+  reply: {
+    id: string;
+    content: string;
+    metadata: Record<string, unknown> | null;
+  },
+  settled: SQL | undefined,
+): Promise<void> {
+  const result = await sendReply(client, token, chatId, reply);
+  if (result.ok) {
+    const sent = {
+      messageId: result.value.messageId,
+      sentAt: new Date().toISOString(),
+    };
+    await db
+      .update(message)
+      .set({
+        deliveryStatus: "sent",
+        metadata: sql`(coalesce(${message.metadata}, '{}'::jsonb) - 'deliveryError') || jsonb_build_object('telegram', (coalesce(${message.metadata} -> 'telegram', '{}'::jsonb) - 'sendingAt') || ${JSON.stringify(sent)}::jsonb)`,
+      })
+      .where(settled);
+    return;
+  }
+  logger.warn(
+    { messageId: reply.id, code: result.code, kind: result.kind },
+    "Telegram reply could not be sent",
+  );
+  await db
+    .update(message)
+    .set({
+      deliveryStatus: "failed",
+      metadata: failWith(deliveryError(result, "send")),
+    })
+    .where(settled);
 }
 
 /** Clears a failed reply's error and claim so the next push re-sends it. */
