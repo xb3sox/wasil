@@ -1321,7 +1321,12 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
         inserted = resolve;
       });
       // Another connect links the same Instagram account, not yet committed.
+      let clashPid = 0;
       const clash = db.transaction(async (tx) => {
+        const [self] = await tx.execute<{ pid: number }>(
+          sql`select pg_backend_pid() as pid`,
+        );
+        clashPid = self?.pid ?? 0;
         await tx.insert(metaChannel).values({
           workspaceId: orgB,
           agentId: agentB,
@@ -1341,14 +1346,18 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
           back.searchParams.get("selection")!,
           [page.id],
         );
-        // Wait until the connect is blocked on the account's unique index.
-        for (let i = 0; i < 100; i++) {
+        // Wait until the connect is blocked by the clash itself (other
+        // test files share the database, so any lock wait is not enough).
+        let isBlocked = false;
+        for (let i = 0; i < 200 && !isBlocked; i++) {
           const [waiting] = await db.execute<{ n: number }>(
-            sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+            sql`select count(*)::int as n from pg_stat_activity where ${clashPid}::int = any(pg_blocking_pids(pid))`,
           );
-          if ((waiting?.n ?? 0) > 0) break;
-          await new Promise((resolve) => setTimeout(resolve, 50));
+          isBlocked = (waiting?.n ?? 0) > 0;
+          if (!isBlocked)
+            await new Promise((resolve) => setTimeout(resolve, 50));
         }
+        expect(isBlocked).toBe(true);
         release();
         await clash;
         const { outcome } = await confirmed;
