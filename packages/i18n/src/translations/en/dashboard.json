@@ -458,6 +458,7 @@
       "domainRemoved": "Domain removed",
       "domainInvalid": "Enter a valid domain, such as www.example.com or *.example.com.",
       "domainExists": "This domain is already in the list.",
+      "domainLimit": "This agent has reached its domain limit. Remove a domain to add another.",
       "domainForbidden": "You do not have permission to change allowed domains.",
       "domainError": "Unable to update the domain list. Please try again.",
       "domainsReadOnly": "Only members who can edit agents can change this list.",
