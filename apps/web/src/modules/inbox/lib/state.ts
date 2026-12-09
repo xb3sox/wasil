@@ -200,6 +200,14 @@ const TICKET_ERRORS: ReadonlyMap<string, TicketErrorKey> = new Map<
   ["custom_status.limit", "errorStatusLimit"],
 ]);
 
+/**
+ * Someone else replied after this user opened the thread (issue #517): the
+ * composer asks before sending, so it is never a toast.
+ */
+export function isReplyCollision(error: { code?: string }): boolean {
+  return error.code === "inbox.reply_collision";
+}
+
 /** Maps an API failure to a translation key in the `inbox.*` namespace. */
 export function errorKeyFor(error: {
   status?: number;

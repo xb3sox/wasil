@@ -71,7 +71,8 @@ export const HANDOFF_TRANSITIONS = {
 
 export type HandoffEvent = keyof typeof HANDOFF_TRANSITIONS;
 
-const SYSTEM_MESSAGES: Record<HandoffEvent, string> = {
+/** The `system` message each transition writes (issue #519 reads them back). */
+export const SYSTEM_MESSAGES: Record<HandoffEvent, string> = {
   escalate: "Handoff requested: waiting for a teammate. AI replies paused.",
   external_escalate:
     "Handed off to the external support inbox. AI replies paused.",

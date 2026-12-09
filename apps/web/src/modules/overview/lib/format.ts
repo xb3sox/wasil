@@ -82,6 +82,48 @@ export function formatShare(
   }).format(part / total);
 }
 
+/** The unit a duration reads in, with the decimals it keeps. */
+const DURATION_UNITS = [
+  { unit: "day", seconds: 86_400, digits: 1 },
+  { unit: "hour", seconds: 3600, digits: 1 },
+  { unit: "minute", seconds: 60, digits: 0 },
+] as const;
+
+/**
+ * Seconds as one short unit in the UI language ("45 sec", "5 min", "1.5 hr",
+ * "2 days"): the largest unit the duration fills. Null stays null (nothing
+ * to time).
+ */
+export function formatDuration(
+  seconds: number | null,
+  locale: string,
+): string | null {
+  if (seconds === null) return null;
+  const match = DURATION_UNITS.find((entry) => seconds >= entry.seconds);
+  return new Intl.NumberFormat(locale, {
+    style: "unit",
+    unit: match?.unit ?? "second",
+    unitDisplay: "short",
+    maximumFractionDigits: match?.digits ?? 0,
+  }).format(seconds / (match?.seconds ?? 1));
+}
+
+/**
+ * An IANA zone as its name in the UI language ("Arabian Standard Time"),
+ * the id itself when the runtime has no name for it.
+ */
+export function formatTimeZone(timeZone: string, locale: string): string {
+  try {
+    return (
+      new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: "longGeneric" })
+        .formatToParts(new Date())
+        .find((part) => part.type === "timeZoneName")?.value ?? timeZone
+    );
+  } catch {
+    return timeZone;
+  }
+}
+
 const dayDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
 /** A UTC day key as "3 Dec" (short) or "3 Dec 2026" (long). */

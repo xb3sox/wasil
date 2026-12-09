@@ -790,6 +790,47 @@ describe("Issue #518: merge, child tickets and custom statuses", () => {
       ]);
     });
 
+    it("checks a reply for collisions across the merged thread (#517)", async () => {
+      const target = await seedConversation(orgA);
+      const source = await seedConversation(orgA);
+      await seedMessage(target.id, "Older question", {
+        createdAt: new Date(Date.now() - 60_000),
+      });
+      await seedMessage(source.id, "Newer question", {
+        createdAt: new Date(Date.now() - 50_000),
+      });
+      await json(
+        call(staff, "POST", `${conv(orgA, target.id)}/merge`, {
+          sourceConversationId: source.id,
+        }),
+        200,
+      );
+      // The newest message on screen belongs to the merged conversation.
+      const seen = (await thread(staff, orgA, target.id)).at(-1)!;
+      expect(seen.conversationId).toBe(source.id);
+      await json(
+        call(staff, "POST", `${conv(orgA, target.id)}/messages`, {
+          content: "One thread now",
+          seenThroughMessageId: seen.id,
+        }),
+        201,
+      );
+      // A teammate's reply on the merged conversation is a collision too.
+      await seedMessage(source.id, "Teammate reply", {
+        senderType: "human",
+        senderRef: admin.id,
+      });
+      expect(
+        await errorCode(
+          call(staff, "POST", `${conv(orgA, target.id)}/messages`, {
+            content: "Me too",
+            seenThroughMessageId: seen.id,
+          }),
+          409,
+        ),
+      ).toBe("inbox.reply_collision");
+    });
+
     it("regroups earlier merges and child tickets under the new target", async () => {
       const first = await seedConversation(orgA);
       const middle = await seedConversation(orgA);

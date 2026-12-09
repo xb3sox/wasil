@@ -41,6 +41,33 @@ export async function threadConversationIds(
 }
 
 /**
+ * The whole thread a conversation shows in: its own, or that of the
+ * conversation it was merged into. Staff sends are checked for a reply
+ * collision (#517) against all of it, since that is what staff see.
+ */
+export async function mergedThreadIds(
+  executor: AuditTx | typeof db,
+  workspaceId: string,
+  conversationId: string,
+): Promise<string[]> {
+  const [row] = await executor
+    .select({ mergedIntoId: conversation.mergedIntoId })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.id, conversationId),
+        eq(conversation.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  return threadConversationIds(
+    executor,
+    workspaceId,
+    row?.mergedIntoId ?? conversationId,
+  );
+}
+
+/**
  * Citations and attachments per message, each read with the message's own
  * conversation, so a merged conversation's files still show.
  */

@@ -30,9 +30,11 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 import { checkAndConsumeRateLimits } from "../../abuse/rate-limiter";
 import { executeGroundedChatTurn } from "../../chat/service";
 import { recordVisitorMessage } from "../../escalation/handoff";
+import { assertNoReplyCollision } from "../../inbox/collision";
 import { replySubject } from "./parse";
 
 import type { RateLimitBucketSpec } from "../../abuse/rate-limiter";
+import type { ReplyCollisionCheck } from "../../inbox/collision";
 import type { InboundEmail } from "./parse";
 
 export type EmailChannelRow = typeof emailChannel.$inferSelect;
@@ -436,7 +438,10 @@ function draftNotFound(): HttpException {
  * Sends one draft reply (staff approval, or `auto` mode): claims it
  * (`draft` → `sending`, so a double click sends once), sends it with
  * threading headers, then records `sent`. A failed send returns it to
- * `draft` with the error, ready to be approved again.
+ * `draft` with the error, ready to be approved again. A staff approval is a
+ * reply: it takes the conversation lock replies take and is checked for a
+ * reply collision first (issue #517); the claim names the approver, so a
+ * teammate's later reply sees it.
  */
 export async function sendEmailReply(
   input: {
@@ -445,12 +450,15 @@ export async function sendEmailReply(
     /** Staff-edited text; the AI's draft is sent as is otherwise. */
     content?: string;
     approvedBy?: string;
+    /** What the approver had seen (staff approvals only). */
+    collision?: ReplyCollisionCheck;
   },
   deps: { send?: EmailSender } = {},
 ): Promise<{ messageId: string; emailMessageId: string }> {
   const [row] = await db
     .select({
       id: message.id,
+      conversationId: message.conversationId,
       content: message.content,
       metadata: message.metadata,
       channelAddress: emailChannel.address,
@@ -485,20 +493,44 @@ export async function sendEmailReply(
 
   const content = input.content?.trim() || row.content;
   const emailMessageId = newMessageId(row.channelAddress);
-  const claimed = await db
-    .update(message)
-    .set({
-      content,
-      metadata: sql`jsonb_set(${message.metadata}, '{email,state}', '"sending"'::jsonb)`,
-    })
-    .where(
-      and(
-        eq(message.id, row.id),
-        eq(message.deliveryStatus, "pending"),
-        sql`${message.metadata} -> 'email' ->> 'state' = 'draft'`,
-      ),
-    )
-    .returning({ id: message.id });
+  const approvedBy = input.approvedBy;
+  const sending = sql`jsonb_set(${message.metadata}, '{email,state}', '"sending"'::jsonb)`;
+  const claimed = await db.transaction(async (tx) => {
+    if (approvedBy) {
+      // Same lock as a staff reply: of a reply and an approval, the second
+      // sees the first.
+      await tx
+        .select({ id: conversation.id })
+        .from(conversation)
+        .where(eq(conversation.id, row.conversationId))
+        .for("no key update");
+      await assertNoReplyCollision(
+        tx,
+        {
+          workspaceId: input.workspaceId,
+          conversationId: row.conversationId,
+          userId: approvedBy,
+        },
+        input.collision ?? {},
+      );
+    }
+    return tx
+      .update(message)
+      .set({
+        content,
+        metadata: approvedBy
+          ? sql`jsonb_set(${sending}, '{email,approvedBy}', ${JSON.stringify(approvedBy)}::jsonb)`
+          : sending,
+      })
+      .where(
+        and(
+          eq(message.id, row.id),
+          eq(message.deliveryStatus, "pending"),
+          sql`${message.metadata} -> 'email' ->> 'state' = 'draft'`,
+        ),
+      )
+      .returning({ id: message.id });
+  });
   if (claimed.length === 0) {
     throw new HttpException(HttpStatusCode.CONFLICT, {
       code: "email.draft_not_pending",
@@ -521,7 +553,8 @@ export async function sendEmailReply(
     await db
       .update(message)
       .set({
-        metadata: sql`jsonb_set(jsonb_set(${message.metadata}, '{email,state}', '"draft"'::jsonb), '{email,lastError}', ${JSON.stringify(lastError)}::jsonb)`,
+        // Back to an unapproved draft: no longer anyone's reply.
+        metadata: sql`jsonb_set(jsonb_set(${message.metadata} #- '{email,approvedBy}', '{email,state}', '"draft"'::jsonb), '{email,lastError}', ${JSON.stringify(lastError)}::jsonb)`,
       })
       .where(eq(message.id, row.id));
     throw new HttpException(HttpStatusCode.BAD_GATEWAY, {

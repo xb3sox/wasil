@@ -20,8 +20,10 @@ import { pathsConfig } from "~/config/paths";
 import { FilterChip } from "~/modules/common/layout/dashboard/filter-bar";
 
 import { inbox } from "../lib/api";
+import { selectionState, shownSelection, toggleSelected } from "../lib/bulk";
 import { INBOX_VIEWS, viewCountLabel } from "../lib/state";
 import { AvailabilityToggle } from "./availability-toggle";
+import { BulkBar } from "./bulk-bar";
 import { ConversationRow } from "./conversation-row";
 import { LabelChip } from "./label-chip";
 import { ManageLabelsDialog } from "./manage-labels-dialog";
@@ -83,6 +85,11 @@ export function ConversationList({
   const [statusId, setStatusId] = useState(ALL_STATUSES);
   const [manageOpen, setManageOpen] = useState(false);
   const [manageStatusesOpen, setManageStatusesOpen] = useState(false);
+  // Bulk selection (issue #517): checkboxes show while selecting.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const listRef = useRef<HTMLUListElement>(null);
 
   const labelsQuery = useQuery(inbox.queries.labels(organizationId));
@@ -128,6 +135,16 @@ export function ConversationList({
     [query.data],
   );
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
+  const selectedIds = shownSelection(rowIds, selected);
+
+  // Another view or filter shows other conversations: start over.
+  const listKey = `${view}|${search}|${activeLabelId}|${activeTeamId}|${activeStatusId}`;
+  const [selectionKey, setSelectionKey] = useState(listKey);
+  if (selectionKey !== listKey) {
+    setSelectionKey(listKey);
+    setSelected(new Set());
+  }
 
   // Going back from a thread (narrow screens) must not drop keyboard focus.
   const previousSelected = useRef<string | undefined>(undefined);
@@ -180,6 +197,19 @@ export function ConversationList({
               maxLength={120}
             />
           </div>
+          <Button
+            variant={selecting ? "secondary" : "ghost"}
+            size="sm"
+            aria-pressed={selecting}
+            title={t("inbox.bulk.selectLabel")}
+            onClick={() => {
+              setSelecting((on) => !on);
+              setSelected(new Set());
+            }}
+          >
+            <Icons.CheckSquare aria-hidden />
+            {t("inbox.bulk.select")}
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -345,6 +375,18 @@ export function ConversationList({
         ) : null}
       </div>
 
+      {selecting ? (
+        <BulkBar
+          organizationId={organizationId}
+          currentUserId={currentUserId}
+          selectedIds={selectedIds}
+          selection={selectionState(rowIds, selected)}
+          onToggleAll={(checked) =>
+            setSelected(checked ? new Set(rowIds) : new Set())
+          }
+          onDone={() => setSelected(new Set())}
+        />
+      ) : null}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
         {query.isError ? (
           <Notice
@@ -397,6 +439,15 @@ export function ConversationList({
                     .organization(organizationSlug)
                     .inbox.conversation(conversation.id)}
                   selected={conversation.id === selectedId}
+                  checked={selected.has(conversation.id)}
+                  onCheckedChange={
+                    selecting
+                      ? (checked) =>
+                          setSelected((current) =>
+                            toggleSelected(current, conversation.id, checked),
+                          )
+                      : undefined
+                  }
                 />
               ))}
             </ul>
