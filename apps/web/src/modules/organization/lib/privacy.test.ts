@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// The real client loads env.config, whose validation fails under the root-only
+// env CI tests with; these helpers never call the API.
+vi.mock("~/lib/api/client", () => ({ api: {} }));
 
 import { RecordsApiError } from "~/modules/common/records/errors";
 
