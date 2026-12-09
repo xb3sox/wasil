@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 import { toApiError } from "../lib/api-error";
+import { savedProcedureSchema } from "./procedures";
 
 /**
  * Starter prompts, business hours and prompt variables (issue #101): saved
@@ -45,7 +46,13 @@ export const agentBehaviourSchema = z.object({
     promptVariables: z.record(z.string(), z.string()).nullish(),
     followUpSuggestions: z.boolean().optional(),
   }),
-  latestVersion: z.object({ systemPrompt: z.string() }).nullable(),
+  latestVersion: z
+    .object({
+      systemPrompt: z.string(),
+      /** The draft's procedures (issue #476): live once published. */
+      procedures: z.array(savedProcedureSchema).default([]),
+    })
+    .nullable(),
 });
 
 export type AgentBehaviour = z.infer<typeof agentBehaviourSchema>;

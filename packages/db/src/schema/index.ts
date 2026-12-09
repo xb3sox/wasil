@@ -3,6 +3,7 @@ export * from "./appointments";
 export * from "./auth";
 export * from "./billing";
 export * from "./channels";
+export * from "./contacts";
 export * from "./conversations";
 export * from "./inbox";
 export * from "./integrations";

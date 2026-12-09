@@ -14,13 +14,14 @@ import { organization } from "~/modules/organization/lib/api";
 import { agentBehaviourQuery, toBusinessHoursDraft } from "./behaviour";
 import { BusinessHoursEditor } from "./business-hours-editor";
 import { FollowUpsEditor } from "./follow-ups-editor";
+import { ProceduresEditor } from "./procedures-editor";
 import { PromptVariablesEditor } from "./prompt-variables-editor";
 import { StarterPromptsEditor } from "./starter-prompts-editor";
 
 /**
  * Starter questions, follow-up replies, business hours and prompt variables
- * (issue #101). Each card saves on its own; editors remount on fresh data so
- * a save resets them.
+ * (issue #101), and procedures (issue #476). Each card saves on its own;
+ * editors remount on fresh data so a save resets them.
  */
 export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
   const { t } = useTranslation("dashboard");
@@ -57,6 +58,7 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
   );
   const variables = agent.promptVariables ?? null;
   const followUps = agent.followUpSuggestions ?? false;
+  const procedures = latestVersion?.procedures ?? [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -87,6 +89,12 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
         agentId={agentId}
         saved={variables}
         instructions={latestVersion?.systemPrompt ?? ""}
+        canEdit={canEdit}
+      />
+      <ProceduresEditor
+        orgId={orgId}
+        agentId={agentId}
+        saved={procedures}
         canEdit={canEdit}
       />
     </div>
