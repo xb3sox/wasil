@@ -15,6 +15,7 @@ import {
 } from "@workspace/api/inbox-automation";
 import { SLA_SWEEP_BATCH_SIZE, sweepSla } from "@workspace/api/inbox-sla";
 import {
+  drainSallaResyncRequests,
   enqueueDueSourceResyncs,
   insertActiveSourceJob,
 } from "@workspace/api/knowledge-schedule";
@@ -859,7 +860,9 @@ export async function runConversationAnalysisLoop(
  * Scheduled re-sync of website sources (issue #46): each tick queues the
  * due ones as ingestion jobs, which the ingestion loop then runs. Several
  * worker instances may tick at once: sources are locked with SKIP LOCKED and
- * one with an active job is never due, so each is queued once.
+ * one with an active job is never due, so each is queued once. Each tick
+ * also turns the Salla re-sync requests product webhooks left into runs
+ * (issue #99), so none is lost to a worker that died after a run.
  */
 export async function runSourceScheduleLoop(
   options: WorkerLoopOptions,
@@ -883,6 +886,17 @@ export async function runSourceScheduleLoop(
       }
     } catch (error) {
       logger.error(safeErrorSummary(error), "Scheduled source re-sync failed");
+    }
+    try {
+      const drained = await drainSallaResyncRequests({
+        workspaceId: options.workspaceId,
+      });
+      enqueued += drained.queued;
+      if (drained.queued + drained.dropped > 0) {
+        logger.info(drained, "Salla re-sync requests drained");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Salla re-sync requests failed");
     }
     if (
       options.maxIterations !== undefined &&
