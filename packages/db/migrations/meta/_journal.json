@@ -568,6 +568,13 @@
       "when": 1796824568465,
       "tag": "0080_whatsapp_campaigns",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796826527703,
+      "tag": "0081_weekly_report",
+      "breakpoints": true
     }
   ]
 }

@@ -451,6 +451,22 @@
       "body": "Someone signed in to your account from {{device}} on {{time}}. If this was you, no action is needed.",
       "note": "If this wasn't you, secure your account now.",
       "cta": "Secure account"
+    },
+    "weeklyReport": {
+      "subject": "Your weekly Wasil report",
+      "preview": "{{conversations}} conversations last week in {{workspace}}.",
+      "heading": "Weekly report: {{workspace}}",
+      "period": "{{period}}, UTC days.",
+      "conversations": "Conversations: {{count}} (the week before: {{previous}})",
+      "resolutionRate": "Resolution rate: {{rate}}",
+      "noResolutionRate": "Resolution rate: no conversations this week",
+      "handedOff": "Handed to your team: {{count}}",
+      "unanswered": "Questions the agent could not answer: {{count}}",
+      "topicsHeading": "Top topics",
+      "noTopics": "No analysed topics this week.",
+      "cta": "Open analytics",
+      "optOut": "You get this email because you are an owner or admin of {{workspace}}.",
+      "optOutLink": "Turn off the weekly report"
     }
   },
   "brand": "Wasil AI",

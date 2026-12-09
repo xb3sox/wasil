@@ -21,6 +21,7 @@ import { QuotaWarning } from "./lifecycle/quota-warning";
 import { RenewalOverdue } from "./lifecycle/renewal-overdue";
 import { SecurityAlert } from "./lifecycle/security-alert";
 import { TrialEnding } from "./lifecycle/trial-ending";
+import { WeeklyReport } from "./lifecycle/weekly-report";
 import { Welcome } from "./lifecycle/welcome";
 
 import type { CommonEmailProps, EmailVariables } from "../types";
@@ -56,6 +57,7 @@ export const templates: {
   [EmailTemplate.PLAN_DOWNGRADED]: PlanDowngraded,
   [EmailTemplate.EXPORT_READY]: ExportReady,
   [EmailTemplate.SECURITY_ALERT]: SecurityAlert,
+  [EmailTemplate.WEEKLY_REPORT]: WeeklyReport,
 } as const;
 
 export const getTemplate = async <T extends EmailTemplate>({
