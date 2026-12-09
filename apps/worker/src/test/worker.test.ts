@@ -13,6 +13,7 @@ import {
   appointmentRequest,
   channelConnection,
   contact,
+  contactSegment,
   conversation,
   dataSource,
   documentChunk,
@@ -21,7 +22,10 @@ import {
   organization,
   outboxEvent,
   webhookEndpoint,
+  whatsappCampaign,
+  whatsappCampaignRecipient,
   whatsappSendJob,
+  whatsappTemplate,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
@@ -31,6 +35,7 @@ import {
   isBillingReconcileEnabled,
   reapStaleIngestionJobs,
   runBillingReconcileLoop,
+  runCampaignLoop,
   runConversationAnalysisLoop,
   runWhatsAppOutboxTick,
   startWorkerLoop,
@@ -566,6 +571,87 @@ describe("@workspace/worker Background Ingestion Worker", () => {
     expect(job?.status).toBe("done");
   }, 30_000);
 
+  it("the campaign loop queues a due WhatsApp campaign into the outbox (issue #531)", async () => {
+    const [conn] = await db
+      .insert(channelConnection)
+      .values({
+        workspaceId: ORG_ID,
+        agentId: AGENT_ID,
+        phoneNumberId: `${Date.now()}0531`.slice(-14),
+        status: "connected",
+      })
+      .returning({ id: channelConnection.id });
+    const [template] = await db
+      .insert(whatsappTemplate)
+      .values({
+        workspaceId: ORG_ID,
+        connectionId: conn!.id,
+        name: "worker_offer",
+        languageCode: "en",
+        category: "marketing",
+        bodyText: "Hello {{1}}",
+        variableCount: 1,
+      })
+      .returning({ id: whatsappTemplate.id });
+    const [member] = await db
+      .insert(contact)
+      .values({
+        workspaceId: ORG_ID,
+        phone: "+966500000531",
+        customFields: { cohort: `worker-${RUN_ID}` },
+      })
+      .returning({ id: contact.id });
+    const [segment] = await db
+      .insert(contactSegment)
+      .values({
+        workspaceId: ORG_ID,
+        name: "Worker cohort",
+        filter: {
+          fields: [{ key: "cohort", op: "eq", value: `worker-${RUN_ID}` }],
+        },
+      })
+      .returning({ id: contactSegment.id });
+    const [campaign] = await db
+      .insert(whatsappCampaign)
+      .values({
+        workspaceId: ORG_ID,
+        name: "Worker campaign",
+        connectionId: conn!.id,
+        templateId: template!.id,
+        templateName: "worker_offer",
+        templateLanguage: "en",
+        parameters: ["friend"],
+        segmentId: segment!.id,
+        scheduledAt: new Date(Date.now() - 1000),
+      })
+      .returning({ id: whatsappCampaign.id });
+
+    expect(
+      await runCampaignLoop({ workspaceId: ORG_ID, maxIterations: 1 }),
+    ).toBe(1);
+    const [recipient] = await db
+      .select()
+      .from(whatsappCampaignRecipient)
+      .where(eq(whatsappCampaignRecipient.campaignId, campaign!.id));
+    expect(recipient).toMatchObject({
+      contactId: member!.id,
+      status: "queued",
+    });
+    const [job] = await db
+      .select({ status: whatsappSendJob.status })
+      .from(whatsappSendJob)
+      .where(eq(whatsappSendJob.messageId, recipient!.messageId!));
+    expect(job?.status).toBe("queued");
+    const [row] = await db
+      .select({ status: whatsappCampaign.status })
+      .from(whatsappCampaign)
+      .where(eq(whatsappCampaign.id, campaign!.id));
+    expect(row?.status).toBe("completed");
+    await db
+      .delete(whatsappSendJob)
+      .where(eq(whatsappSendJob.messageId, recipient!.messageId!));
+  }, 30_000);
+
   it("sends WhatsApp replies while ingestion is stalled", async () => {
     const sourceId = generateId();
     const text = "Stalled ingestion source.";
@@ -701,6 +787,33 @@ function analysisPass(claimed: number) {
     handedOff: 0,
   };
 }
+
+describe("WhatsApp campaign loop (issue #531)", () => {
+  it("is off when null, counts queued sends and keeps going after a failed pass", async () => {
+    expect(await runCampaignLoop({ campaigns: null, maxIterations: 2 })).toBe(
+      0,
+    );
+    let calls = 0;
+    const queued = await runCampaignLoop({
+      maxIterations: 3,
+      campaignIntervalMs: 1,
+      campaigns: async () => {
+        calls += 1;
+        if (calls === 2) throw new Error("db down");
+        return {
+          started: 0,
+          queued: calls === 1 ? 4 : 0,
+          skipped: 0,
+          completed: 0,
+          failed: 0,
+          waiting: 0,
+        };
+      },
+    });
+    expect(calls).toBe(3);
+    expect(queued).toBe(4);
+  });
+});
 
 describe("conversation analysis loop (issue #477)", () => {
   it("is off without a live model (tests run offline)", async () => {

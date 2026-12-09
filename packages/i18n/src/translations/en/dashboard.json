@@ -340,6 +340,7 @@
     "hostedEmpty": "Ask a question to get started.",
     "hostedQuickReplies": "Quick replies",
     "hostedFollowUps": "Suggested replies",
+    "hostedChoiceView": "View details",
     "hostedMessageLabel": "Support message",
     "hostedMessagePlaceholder": "Write a message...",
     "hostedMessageTooLong": "Message is too long. The limit is {{max}} characters.",
@@ -2778,6 +2779,86 @@
       "unconfiguredBody": "This Wasil service cannot receive email yet, so emails sent to your inboxes are refused and not saved. Ask the team that runs your Wasil service to set up inbound email.",
       "routingHint": "Email reaches these inboxes only when Wasil's inbound email provider routes it here. A webhook from your own email provider account is refused."
     },
+    "campaigns": {
+      "title": "Campaigns",
+      "description": "Send an approved WhatsApp template to a contact segment, now or at a set time.",
+      "new": "New campaign",
+      "formTitle": "New campaign",
+      "rules": "Only contacts with a phone number receive it; contacts who opted out on this number are skipped. Sends are paced per number and pause at your messaging limit, then continue. Replies arrive in the inbox.",
+      "fields": {
+        "name": "Campaign name",
+        "number": "WhatsApp number",
+        "numberPlaceholder": "Choose a number",
+        "template": "Approved template",
+        "templatePlaceholder": "Choose a template",
+        "noTemplates": "This number has no approved templates yet.",
+        "segment": "Contact segment",
+        "segmentPlaceholder": "Choose a segment",
+        "noSegments": "No saved segments yet. Save one in Contacts first.",
+        "when": "When to send",
+        "now": "Send now",
+        "later": "Schedule",
+        "date": "Send date",
+        "datePlaceholder": "Pick a date",
+        "time": "Send time",
+        "timeZone": "Time zone: {{zone}}"
+      },
+      "formErrors": {
+        "name": "Enter a campaign name.",
+        "connectionId": "Choose a WhatsApp number.",
+        "templateId": "Choose an approved template.",
+        "segmentId": "Choose a contact segment.",
+        "parameters": "Fill in every template value.",
+        "scheduledAt": "Pick a send date and time.",
+        "scheduledAtPast": "Pick a time in the future."
+      },
+      "sendNow": "Send now",
+      "schedule": "Schedule campaign",
+      "startedNow": "Campaign started. Messages go out over the next minutes.",
+      "scheduled": "Campaign scheduled",
+      "loadError": "Campaigns could not be loaded.",
+      "empty": "No campaigns yet.",
+      "listLabel": "Campaigns",
+      "status": {
+        "scheduled": "Scheduled",
+        "running": "Sending",
+        "completed": "Sent",
+        "cancelled": "Cancelled",
+        "failed": "Stopped"
+      },
+      "reasons": {
+        "messagingLimit": "Waiting: the 24-hour messaging limit is reached. Sending continues as it frees up.",
+        "templateUnavailable": "Stopped: the template is no longer approved.",
+        "connectionDisabled": "Stopped: the WhatsApp number is disabled.",
+        "segmentDeleted": "Stopped: the segment was deleted.",
+        "other": "Stopped."
+      },
+      "sendsAt": "Sends {{time}}",
+      "startedAt": "Started {{time}}",
+      "segmentDeleted": "Deleted segment",
+      "stats": {
+        "recipients": "Recipients",
+        "sent": "Sent",
+        "delivered": "Delivered",
+        "read": "Read",
+        "replied": "Replied",
+        "failed": "Failed",
+        "optedOut": "Opted out"
+      },
+      "cancel": "Cancel campaign",
+      "cancelFor": "Cancel campaign {{name}}",
+      "cancelTitle": "Cancel this campaign?",
+      "cancelBody": "Contacts not messaged yet will not get it. Messages already queued still go out.",
+      "cancelled": "Campaign cancelled",
+      "errors": {
+        "timePast": "Pick a send time in the future.",
+        "timeTooFar": "Pick a send time within the next 90 days.",
+        "templateNotApproved": "This template is not approved.",
+        "templateParameters": "Fill in every template value.",
+        "connectionDisabled": "This WhatsApp number is disabled.",
+        "notCancellable": "This campaign has already finished."
+      }
+    },
     "telegram": {
       "title": "Telegram",
       "description": "Connect a Telegram bot so customers can message your agent there. Text, images and buttons show up in the inbox, where your team can take over.",
@@ -3085,7 +3166,19 @@
       "disabled": "Connection disabled",
       "enable": "Enable",
       "enabled": "Connection enabled. It shows Connected again once Meta verifies the webhook.",
-      "noDelete": "Connections cannot be deleted yet. Disable one to stop it."
+      "noDelete": "Connections cannot be deleted yet. Disable one to stop it.",
+      "limitTitle": "Messaging limit",
+      "limitBody": "Meta limits how many different customers your business can message first, with a template, in 24 hours. Pick your account's current tier: campaigns pause there and continue as the 24 hours roll on.",
+      "limitLabel": "Current tier",
+      "limits": {
+        "250": "250 customers per 24 hours",
+        "2000": "2,000 customers per 24 hours",
+        "10000": "10,000 customers per 24 hours",
+        "100000": "100,000 customers per 24 hours",
+        "unlimited": "Unlimited"
+      },
+      "saveLimit": "Save limit",
+      "limitSaved": "Messaging limit updated"
     },
     "stuck": {
       "title": "Failed or stuck WhatsApp sends",
