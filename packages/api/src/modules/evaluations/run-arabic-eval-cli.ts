@@ -100,7 +100,12 @@ async function main(): Promise<void> {
   } else {
     // Loaded lazily: only the pipeline run needs the database.
     const { runArabicDialectBenchmark } = await import("./benchmark-runner");
-    report = await runArabicDialectBenchmark({ datasetPath });
+    // --no-query-rewrite: the pipeline without the first-turn rewrite
+    // (issue #616), to compare a run with and without it.
+    report = await runArabicDialectBenchmark({
+      datasetPath,
+      queryRewrite: !process.argv.includes("--no-query-rewrite"),
+    });
   }
 
   const markdown = formatArabicScoreTable(report);
