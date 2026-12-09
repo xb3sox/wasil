@@ -81,6 +81,7 @@ import {
   quotaNotice,
   sallaResyncRequest,
   sallaStoreEvent,
+  shopifyConnection,
   signupAttribution,
   slaEvent,
   slaPolicy,
@@ -242,6 +243,9 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   workspace_abuse_config: ERASED,
   ai_cost_event: ERASED,
   workspace_secret: ERASED,
+  // Which workspace a Shopify shop is connected to (#577): the shop domain,
+  // no contact data. Cascades from the workspace.
+  shopify_connection: ERASED,
   agent_tool: ERASED,
   tool_invocation: ERASED,
   // Salla orders and abandoned carts: a customer's name, phone and email.
@@ -1157,6 +1161,12 @@ async function seedWorkspace(
     })
     .returning();
   t(workspaceSecret, secret!.id);
+
+  const [shop] = await db
+    .insert(shopifyConnection)
+    .values({ workspaceId, shop: `${tag}.myshopify.com` })
+    .returning();
+  t(shopifyConnection, shop!.id);
 
   const [tool] = await db
     .insert(agentTool)

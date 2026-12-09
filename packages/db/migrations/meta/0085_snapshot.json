@@ -1,5 +1,5 @@
 {
-  "id": "53936d64-a80a-4817-8f8e-183d4ce94397",
+  "id": "572bc34b-e91c-4fb9-9409-e6196579059b",
   "prevId": "cdaf2205-4070-47a6-9446-b0270d720c79",
   "version": "7",
   "dialect": "postgresql",
@@ -5547,6 +5547,21 @@
           "columns": [
             {
               "expression": "message_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "whatsapp_event_send_event_key_idx": {
+          "name": "whatsapp_event_send_event_key_idx",
+          "columns": [
+            {
+              "expression": "event_key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -11185,6 +11200,103 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.shopify_connection": {
+      "name": "shopify_connection",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shop": {
+          "name": "shop",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authorized_at": {
+          "name": "authorized_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "shopify_connection_shop_idx": {
+          "name": "shopify_connection_shop_idx",
+          "columns": [
+            {
+              "expression": "shop",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "shopify_connection_workspace_idx": {
+          "name": "shopify_connection_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "shopify_connection_workspace_id_organization_id_fk": {
+          "name": "shopify_connection_workspace_id_organization_id_fk",
+          "tableFrom": "shopify_connection",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.webhook_endpoint": {
       "name": "webhook_endpoint",
       "schema": "",
@@ -14240,22 +14352,6 @@
           ],
           "isUnique": true,
           "where": "\"workspace_secret\".\"name\" like 'integration:salla:merchant:%'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "workspace_secret_zid_store_idx": {
-          "name": "workspace_secret_zid_store_idx",
-          "columns": [
-            {
-              "expression": "name",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"workspace_secret\".\"name\" like 'integration:zid:store:%'",
           "concurrently": false,
           "method": "btree",
           "with": {}
