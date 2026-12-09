@@ -151,10 +151,15 @@ const metaOAuthCallbackRouter = new Hono().get(
     // The owner cancelled or declined the dialog.
     if (!query.code || query.error) return back({ meta: "denied" });
 
+    // A top-level navigation: any failure goes back to the Channels page.
     const outcome = await completeMetaOAuth(config, state, {
       code: query.code,
       ...extractRequestAuditMeta(c),
+    }).catch((error: unknown) => {
+      logger.error(safeErrorInfo(error), "Meta OAuth callback failed");
+      return null;
     });
+    if (!outcome) return back({ meta: "failed" });
     return back({
       meta: outcome.status,
       connected: outcome.connected + outcome.refreshed,

@@ -37,10 +37,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
-import {
-  checkAndConsumeRateLimits,
-  throwRateLimitExceeded,
-} from "../../abuse/rate-limiter";
+import { checkAndConsumeRateLimits } from "../../abuse/rate-limiter";
 import { recordAuditEvent } from "../../audit/service";
 import {
   assertAgentInWorkspace,
@@ -161,10 +158,25 @@ async function upsertGrantedPage(
   if (existing && existing.workspaceId !== actor.workspaceId) return "taken";
 
   const id = existing?.id ?? generateId();
+  // An Instagram account already linked to another Page row stays there:
+  // this Page connects for Messenger only.
+  const [igElsewhere] = page.instagram
+    ? await db
+        .select({ id: metaChannel.id })
+        .from(metaChannel)
+        .where(
+          and(
+            eq(metaChannel.instagramAccountId, page.instagram.id),
+            ne(metaChannel.id, id),
+          ),
+        )
+        .limit(1)
+    : [];
+  const instagram = igElsewhere ? null : page.instagram;
   const fields = {
     pageName: page.name,
-    instagramAccountId: page.instagram?.id ?? null,
-    instagramUsername: page.instagram?.username ?? null,
+    instagramAccountId: instagram?.id ?? null,
+    instagramUsername: instagram?.username ?? null,
     pageTokenEncrypted: encryptPageToken(
       actor.workspaceId,
       id,
@@ -480,6 +492,7 @@ export async function receiveMetaWebhook(input: {
 
   const receipt: MetaWebhookReceipt = { turns: [], failed: 0 };
   const channels = new Map<string, MetaChannelRow | null>();
+  const limited = new Set<string>();
   for (const event of parseMetaWebhook(input.payload)) {
     const routeKey = `${event.platform}:${event.accountId}`;
     if (!channels.has(routeKey)) {
@@ -493,14 +506,22 @@ export async function receiveMetaWebhook(input: {
             windowMs: 60_000,
           },
         ]);
-        if (!outcome.allowed && outcome.exceeded) {
-          throwRateLimitExceeded(outcome.exceeded);
+        if (!outcome.allowed) {
+          logger.warn({ channelId: found.id }, "Meta webhook rate limited");
+          limited.add(routeKey);
         }
       }
       channels.set(routeKey, found);
     }
     const channel = channels.get(routeKey);
     if (!channel) continue;
+    // Not stored now: the non-200 makes Meta redeliver the batch, and the
+    // DMs already stored from it still get their turns (a redelivery of
+    // them is a no-op).
+    if (limited.has(routeKey)) {
+      receipt.failed += 1;
+      continue;
+    }
     try {
       const stored = await storeMetaEvent(channel, event);
       if (stored) {
@@ -589,7 +610,11 @@ async function findOrCreateConversation(
           ),
         ),
       )
-      .orderBy(desc(conversation.lastMessageAt))
+      // A merged-away thread only when nothing else is left (as WhatsApp).
+      .orderBy(
+        desc(sql`${conversation.mergedIntoId} is null`),
+        desc(conversation.lastMessageAt),
+      )
       .limit(1);
     if (open) return open.id;
 

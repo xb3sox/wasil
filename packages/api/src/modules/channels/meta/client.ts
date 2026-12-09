@@ -19,6 +19,8 @@ const GRAPH_BASE = `https://graph.facebook.com/${META_GRAPH_API_VERSION}`;
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_DESCRIPTION_CHARS = 200;
 const MAX_PAGES = 100;
+/** At most this many `/me/accounts` requests per connect (500 Pages). */
+const MAX_ACCOUNT_REQUESTS = 5;
 
 /** Webhook fields a connected Page subscribes the app to. */
 export const META_SUBSCRIBED_FIELDS = ["messages", "messaging_postbacks"];
@@ -171,6 +173,32 @@ function tokenOf(result: MetaResult<unknown>) {
     : metaFailure("permanent", "bad_request", "Meta returned no access token");
 }
 
+/** The usable Pages of one `/me/accounts` answer. */
+function toMetaPages(data: unknown): MetaPage[] {
+  return (Array.isArray(data) ? data : []).flatMap((raw): MetaPage[] => {
+    const page = asRecord(raw);
+    const id = asString(page?.id);
+    const accessToken = asString(page?.access_token);
+    if (!id || !/^\d{1,32}$/.test(id) || !accessToken) return [];
+    const ig = asRecord(page?.instagram_business_account);
+    const igId = asString(ig?.id);
+    return [
+      {
+        id,
+        name: asString(page?.name)?.slice(0, 200) ?? null,
+        accessToken,
+        instagram:
+          igId && /^\d{1,32}$/.test(igId)
+            ? {
+                id: igId,
+                username: asString(ig?.username)?.slice(0, 100) ?? null,
+              }
+            : null,
+      },
+    ];
+  });
+}
+
 /** Plain-fetch Graph API client. `fetchImpl` is injectable for tests. */
 export function createFetchMetaClient(
   fetchImpl: FetchLike = (input, init) => fetch(input, init),
@@ -254,41 +282,27 @@ export function createFetchMetaClient(
       );
     },
     async listPages(userToken) {
-      const result = await call("/me/accounts", {
-        method: "GET",
-        token: userToken,
-        query: {
-          fields:
-            "id,name,access_token,instagram_business_account{id,username}",
-          limit: String(MAX_PAGES),
-        },
-      });
-      if (!result.ok) return result;
-      const data = asRecord(result.value)?.data;
-      const pages = (Array.isArray(data) ? data : []).flatMap(
-        (raw): MetaPage[] => {
-          const page = asRecord(raw);
-          const id = asString(page?.id);
-          const accessToken = asString(page?.access_token);
-          if (!id || !/^\d{1,32}$/.test(id) || !accessToken) return [];
-          const ig = asRecord(page?.instagram_business_account);
-          const igId = asString(ig?.id);
-          return [
-            {
-              id,
-              name: asString(page?.name)?.slice(0, 200) ?? null,
-              accessToken,
-              instagram:
-                igId && /^\d{1,32}$/.test(igId)
-                  ? {
-                      id: igId,
-                      username: asString(ig?.username)?.slice(0, 100) ?? null,
-                    }
-                  : null,
-            },
-          ];
-        },
-      );
+      const pages: MetaPage[] = [];
+      let after: string | null = null;
+      // Graph pages the list; a few requests cover any real account.
+      for (let request = 0; request < MAX_ACCOUNT_REQUESTS; request += 1) {
+        const result = await call("/me/accounts", {
+          method: "GET",
+          token: userToken,
+          query: {
+            fields:
+              "id,name,access_token,instagram_business_account{id,username}",
+            limit: String(MAX_PAGES),
+            ...(after ? { after } : {}),
+          },
+        });
+        if (!result.ok) return result;
+        const body = asRecord(result.value);
+        pages.push(...toMetaPages(body?.data));
+        const paging = asRecord(body?.paging);
+        after = asString(asRecord(paging?.cursors)?.after);
+        if (!asString(paging?.next) || !after) break;
+      }
       return { ok: true, value: pages };
     },
     async subscribePage(pageId, pageToken) {

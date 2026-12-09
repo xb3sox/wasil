@@ -114,7 +114,10 @@ async function sendReply(
       text,
       ...(last && quickReplies.length ? { quickReplies } : {}),
     });
-    if (!result.ok) break;
+    // Earlier parts already reached the customer: a plain retry would send
+    // them twice, so staff must accept that risk (`delivery_unconfirmed`).
+    if (!result.ok)
+      return index > 0 ? { ...result, kind: "ambiguous" } : result;
   }
   return result;
 }

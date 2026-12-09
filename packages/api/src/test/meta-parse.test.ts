@@ -6,7 +6,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { mapMetaError } from "../modules/channels/meta/client";
+import {
+  createFetchMetaClient,
+  mapMetaError,
+} from "../modules/channels/meta/client";
 import {
   createMetaOAuthState,
   verifyMetaOAuthState,
@@ -35,6 +38,12 @@ const pageDelivery = (event: object) => ({
 });
 
 const graphError = (code: number) => ({ error: { code, message: "x" } });
+
+const accountPage = (id: string) => ({
+  id,
+  name: `Page ${id}`,
+  access_token: `token-${id}`,
+});
 
 describe("parseMetaWebhook", () => {
   it("reads a Messenger text DM", () => {
@@ -147,6 +156,30 @@ describe("mapMetaError", () => {
       code: "recipient_unavailable",
     });
     expect(mapMetaError(502, null)).toMatchObject({ code: "provider_error" });
+  });
+});
+
+describe("listPages", () => {
+  it("follows Graph's paging cursor and stops when there is no next page", async () => {
+    const afters: (string | null)[] = [];
+    const client = createFetchMetaClient(async (url) => {
+      const after = new URL(url).searchParams.get("after");
+      afters.push(after);
+      return Response.json(
+        after
+          ? { data: [accountPage("222")], paging: { cursors: { after: "c2" } } }
+          : {
+              data: [accountPage("111")],
+              paging: {
+                cursors: { after: "c1" },
+                next: "https://graph.facebook.com/next",
+              },
+            },
+      );
+    });
+    const result = await client.listPages("user-token");
+    expect(result.ok && result.value.map((p) => p.id)).toEqual(["111", "222"]);
+    expect(afters).toEqual([null, "c1"]);
   });
 });
 

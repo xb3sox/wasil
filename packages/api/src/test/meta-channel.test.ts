@@ -715,6 +715,53 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       expect(await channelOf(page.id)).toBeUndefined();
     });
 
+    it("connects a Page for Messenger only when its Instagram account is linked elsewhere", async () => {
+      // B's new Page reports A's Instagram account (it was relinked in Meta).
+      const page = { ...grantedPage(), igId: pageA.igId };
+      const back = await connectPages(ownerB, orgB, agentB, [page]);
+      expect(back.searchParams.get("connected")).toBe("1");
+      expect(await channelOf(page.id)).toMatchObject({
+        workspaceId: orgB,
+        instagramAccountId: null,
+      });
+      expect(await channelOf(pageA.id)).toMatchObject({
+        instagramAccountId: pageA.igId,
+      });
+      await json(
+        call(
+          ownerB,
+          "DELETE",
+          metaPath(orgB, `/pages/${(await channelOf(page.id))!.id}`),
+        ),
+        200,
+      );
+    });
+
+    it("returns to the channels page when the connect fails midway", async () => {
+      const [gone] = await db
+        .insert(agent)
+        .values({
+          workspaceId: orgA,
+          name: "Gone",
+          slug: `meta-gone-${RUN_ID}`,
+          status: "active",
+        })
+        .returning();
+      const dialog = await startOAuth(ownerA, orgA, gone!.id);
+      await db.delete(agent).where(eq(agent.id, gone!.id));
+      const page = grantedPage();
+      graph.pages = [accountsEntry(page)];
+      const res = await callback(ownerA, {
+        code: "c",
+        state: dialog.searchParams.get("state")!,
+      });
+      expect(res.status).toBe(302);
+      const back = new URL(res.headers.get("location")!);
+      expect(back.pathname).toBe(`/dashboard/${slugA}/settings/channels`);
+      expect(back.searchParams.get("meta")).toBe("failed");
+      expect(await channelOf(page.id)).toBeUndefined();
+    });
+
     it("never moves a Page connected to another workspace", async () => {
       const back = await connectPages(ownerB, orgB, agentB, [pageA]);
       expect(back.searchParams.get("taken")).toBe("1");
@@ -1123,6 +1170,47 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
         409,
       );
       expect(extras.code).toBe("message.telegram_only");
+    });
+
+    it("asks before re-sending a long reply that Meta took in part", async () => {
+      const senderId = metaId("67");
+      await postSigned(
+        recordedDm("webhook-messenger-text", { accountId: pageA.id, senderId }),
+      );
+      const conv = (await metaThread(orgA, "messenger", senderId))!
+        .conversation;
+      await json(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/takeover`),
+        200,
+      );
+      // Two Messenger parts (2000 characters each at most): the first goes
+      // out, the second is refused.
+      override("send", "send-message", 200);
+      override("send", "error-invalid-token", 400);
+      const sent = await json<{ message: { id: string } & Json }>(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/messages`, {
+          content: `${"word ".repeat(500)}end`,
+        }),
+        201,
+      );
+      expect(sent.message.deliveryStatus).toBe("failed");
+      const [row] = await db
+        .select()
+        .from(message)
+        .where(eq(message.id, sent.message.id));
+      expect(row!.metadata).toMatchObject({
+        deliveryError: { code: "delivery_unconfirmed" },
+      });
+      const refused = await json<{ code: string }>(
+        call(
+          memberA,
+          "POST",
+          `${inboxPath(orgA, conv.id)}/messages/${sent.message.id}/retry`,
+          {},
+        ),
+        409,
+      );
+      expect(refused.code).toBe("message.delivery_unconfirmed");
     });
 
     it("sends a flow reply's quick replies as Meta quick replies", async () => {
