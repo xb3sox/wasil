@@ -49,6 +49,7 @@ const LifecycleEmailTemplate = {
   PLAN_DOWNGRADED: "plan-downgraded",
   EXPORT_READY: "export-ready",
   SECURITY_ALERT: "security-alert",
+  WEEKLY_REPORT: "weekly-report",
 } as const;
 
 /**
@@ -96,6 +97,24 @@ interface LifecycleEmailVariables {
     url: string;
     device: string;
     time: string;
+  };
+  /**
+   * The weekly workspace report for owners and admins (issue #512). `url`
+   * opens Analytics; `settingsUrl` is where the reader turns it off.
+   */
+  [LifecycleEmailTemplate.WEEKLY_REPORT]: {
+    url: string;
+    settingsUrl: string;
+    workspace: string;
+    period: string;
+    conversations: string;
+    previousConversations: string;
+    /** "75%", or empty without conversations. */
+    resolutionRate: string;
+    handedOff: string;
+    unanswered: string;
+    /** "shipping (5)", busiest first; empty without analysed topics. */
+    topics: string[];
   };
 }
 

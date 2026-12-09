@@ -174,6 +174,15 @@ export const member = pgTable(
     // the most open conversations auto-assignment gives them (null: no cap).
     inboxOnline: boolean("inbox_online").default(false).notNull(),
     maxOpenConversations: integer("max_open_conversations"),
+    // Weekly email report (issue #512): owners and admins get it unless
+    // they turn it off, in their chosen language (null: the default
+    // locale). `weekly_report_week` is the start of the last week reported,
+    // claimed before the email is sent so it goes out once a week.
+    weeklyReportEnabled: boolean("weekly_report_enabled")
+      .default(true)
+      .notNull(),
+    weeklyReportLocale: text("weekly_report_locale"),
+    weeklyReportWeek: timestamp("weekly_report_week"),
   },
   (table) => [
     index("member_organizationId_idx").on(table.organizationId),
@@ -181,6 +190,10 @@ export const member = pgTable(
     check(
       "member_max_open_conversations_check",
       sql`${table.maxOpenConversations} >= 0`,
+    ),
+    check(
+      "member_weekly_report_locale_check",
+      sql`${table.weeklyReportLocale} is null or ${table.weeklyReportLocale} in ('ar', 'en')`,
     ),
   ],
 );

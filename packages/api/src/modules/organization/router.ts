@@ -32,6 +32,7 @@ import { getInvitationsInputSchema, getMembersInputSchema } from "../../schema";
 import { abuseControlsRouter } from "../abuse/router";
 import { agentsRouter } from "../agents/router";
 import { appointmentsRouter } from "../appointments/router";
+import { assistantRouter } from "../assistant/router";
 import { auditRouter } from "../audit/router";
 import { extractRequestAuditMeta } from "../audit/service";
 import { emailChannelRouter } from "../channels/email/router";
@@ -249,6 +250,7 @@ export const organizationRouter = new Hono()
       }),
   )
   .route("/:id/abuse-controls", abuseControlsRouter)
+  .route("/:id/assistant", assistantRouter)
   .route("/:id/audit", auditRouter)
   .route("/:id/inbox", inboxRouter)
   .route("/:id/overview", overviewRouter)

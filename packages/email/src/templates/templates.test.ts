@@ -132,3 +132,59 @@ describe("existing templates", () => {
     expect(html).toMatch(new RegExp(`<html[^>]*dir="${dir}"`));
   });
 });
+
+describe("weekly report (issue #512)", () => {
+  const variables = {
+    url: `${URL}/acme/analytics?period=7`,
+    settingsUrl: `${URL}/acme/settings`,
+    workspace: "Acme",
+    period: "29 November to 5 December 2026",
+    conversations: "128",
+    previousConversations: "97",
+    resolutionRate: "82%",
+    handedOff: "14",
+    unanswered: "6",
+    topics: ["shipping (41)", "returns (22)"],
+  };
+
+  describe.each(LOCALES)("$locale", ({ locale, dir }) => {
+    it("renders the numbers, topics, one button and the opt-out link", async () => {
+      const { html, text, subject } = await getTemplate({
+        id: EmailTemplate.WEEKLY_REPORT,
+        locale,
+        variables,
+      });
+
+      expect(html).toMatch(new RegExp(`<html[^>]*lang="${locale}"`));
+      expect(html).toMatch(new RegExp(`<html[^>]*dir="${dir}"`));
+      for (const value of ["128", "97", "82%", "14", "shipping (41)"]) {
+        expect(text).toContain(value);
+      }
+      expect(text).toContain(variables.url);
+      expect(html).toContain(`href="${variables.settingsUrl}"`);
+      expect(html.match(BUTTON)).toHaveLength(1);
+      expect(EMOJI.test(subject)).toBe(false);
+      expect(subject.length).toBeLessThanOrEqual(60);
+    });
+  });
+
+  it("says so without conversations or topics", async () => {
+    const { text } = await getTemplate({
+      id: EmailTemplate.WEEKLY_REPORT,
+      locale: "en",
+      variables: { ...variables, resolutionRate: "", topics: [] },
+    });
+    expect(text).toContain("no conversations this week");
+    expect(text).toContain("No analysed topics this week.");
+  });
+
+  it("has a translated subject", async () => {
+    const [ar, en] = await Promise.all(
+      (["ar", "en"] as const).map((locale) =>
+        getTemplate({ id: EmailTemplate.WEEKLY_REPORT, locale, variables }),
+      ),
+    );
+    expect(ar!.subject).not.toBe(en!.subject);
+    expect(ar!.subject).toMatch(/\p{Script=Arabic}/u);
+  });
+});
