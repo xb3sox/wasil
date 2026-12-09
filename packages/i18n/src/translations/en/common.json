@@ -305,6 +305,7 @@
     "forbidden": "You don't have permission to access this feature!",
     "twoFactorRequired": "This workspace requires two-factor authentication for owners and admins. Enable it at /dashboard/settings/security, then try again.",
     "assistantNotConfigured": "The assistant is not configured yet: no AI model is connected.",
+    "countryBlocked": "Chat is not available in your region.",
     "file": {
       "image": "Please select an image file.",
       "size": "File size must be less than {{size}}.",

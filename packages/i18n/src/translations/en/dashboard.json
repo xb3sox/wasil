@@ -270,6 +270,7 @@
     "refusalPhraseLabel": "Refusal Phrase",
     "hostedNotFoundTitle": "Agent not found",
     "hostedNotFoundDescription": "This hosted support chat is unavailable or not published yet.",
+    "hostedCountryBlocked": "Chat is not available in your region.",
     "talkToHuman": "Talk to a human",
     "escalating": "Connecting...",
     "poweredByWasil": "Powered by Wasil",
@@ -374,6 +375,25 @@
           "invalid": "Enter a valid phone number, like 0501234567 or +966501234567."
         }
       }
+    },
+    "countryAccess": {
+      "title": "Country access",
+      "description": "Choose which countries can chat with this agent on your site and the hosted page.",
+      "modeLegend": "Who can chat",
+      "modes": {
+        "off": "Everyone",
+        "allow": "Only these countries",
+        "block": "Everyone except these countries"
+      },
+      "countriesLabel": "Countries",
+      "countriesHint": "Two-letter country codes, separated by commas.",
+      "invalid": "Not a two-letter country code: {{codes}}",
+      "empty": "Add at least one country, or choose Everyone.",
+      "unknownHint": "If a visitor's country can't be detected, they can still chat. Refused visitors see a short message, and no AI credits are used.",
+      "save": "Save country access",
+      "saving": "Saving…",
+      "saved": "Country access saved",
+      "saveError": "Couldn't save country access. Try again."
     },
     "behaviour": {
       "loadError": "Unable to load the behaviour settings.",
