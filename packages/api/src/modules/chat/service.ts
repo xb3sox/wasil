@@ -108,6 +108,7 @@ import {
   followUpSuggestionsFor,
   wantsFollowUpSuggestions,
 } from "./follow-ups";
+import { screenUntrustedText } from "./injection-guard";
 import {
   buildInteractiveToolSet,
   interactiveReplyFor,
@@ -1926,7 +1927,7 @@ async function runGroundedChatTurn(
     )
     .map(
       (att) =>
-        `- ${escapeXmlText(att.filename)} (${escapeXmlText(att.mimeType)}): ${escapeXmlText(att.visionSummary?.trim() ?? "")}`,
+        `- ${escapeXmlText(att.filename)} (${escapeXmlText(att.mimeType)}): ${escapeXmlText(screenUntrustedText(att.visionSummary?.trim() ?? ""))}`,
     );
   // Visitor text cannot carry a working directive into the model.
   const newModelMessage = neutralizeDirectiveTokens(

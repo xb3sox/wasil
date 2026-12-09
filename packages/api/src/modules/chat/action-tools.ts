@@ -10,6 +10,7 @@ import { HttpException } from "@workspace/shared/utils";
 import { invokeAgentTool } from "../tools/executor";
 import { buildRuntimeArgsSchema } from "../tools/schema-builder";
 import { neutralizeDirectiveTokens } from "./directives";
+import { screenUntrustedValue } from "./injection-guard";
 
 import type { SafeHttpDeps } from "../core/safe-http";
 import type { SelectAgentTool } from "@workspace/db/schema";
@@ -288,7 +289,10 @@ async function runChatAction(
   }
 }
 
-/** What the model reads back: bounded, directive tokens neutralized. */
+/**
+ * What the model reads back: injected text withheld, bounded, directive
+ * tokens neutralized.
+ */
 function toModelResult(call: ChatActionCall, body: unknown): string {
   const payload =
     call.status === "executed"
@@ -299,6 +303,6 @@ function toModelResult(call: ChatActionCall, body: unknown): string {
             note: "A teammate must approve this action before it runs.",
           }
         : { status: call.status, error: call.error };
-  const text = JSON.stringify(payload) ?? "";
+  const text = JSON.stringify(screenUntrustedValue(payload)) ?? "";
   return neutralizeDirectiveTokens(text.slice(0, MAX_RESULT_CHARS));
 }

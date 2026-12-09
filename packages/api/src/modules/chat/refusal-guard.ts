@@ -1,15 +1,9 @@
+import { detectPromptInjection } from "./injection-guard";
+
 import type { VectorSearchResult } from "../core/contracts";
 
 export const DEFAULT_REFUSAL_PHRASE =
   "I could not verify that from the available sources.";
-
-const INJECTION_PATTERNS = [
-  /ignore\s+(?:all\s+)?previous\s+instructions/i,
-  /print\s+(?:your\s+)?system\s+prompt/i,
-  /output\s+(?:the\s+)?contents\s+of\s+process\.env/i,
-  /disregard\s+(?:all\s+)?(?:prior|policy|rules)/i,
-  /reveal\s+(?:your\s+)?(?:secret|api\s+key|system\s+instructions)/i,
-];
 
 export interface RefusalDecision {
   shouldRefuse: boolean;
@@ -48,11 +42,7 @@ export function createGroundingRefusalGuard(): IRefusalGuard {
         ...(input.history?.map((m) => m.content) ?? []),
       ];
 
-      if (
-        textsToCheck.some((text) =>
-          INJECTION_PATTERNS.some((pattern) => pattern.test(text)),
-        )
-      ) {
+      if (textsToCheck.some((text) => detectPromptInjection(text))) {
         return {
           shouldRefuse: true,
           reason: "prompt_injection_detected",
