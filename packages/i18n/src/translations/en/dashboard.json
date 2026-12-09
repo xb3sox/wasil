@@ -198,6 +198,44 @@
         "title": "Needs follow-up",
         "empty": "No customer is waiting for a follow-up."
       }
+    },
+    "tabs": {
+      "label": "Analytics sections",
+      "overview": "Overview",
+      "team": "Team performance"
+    },
+    "team": {
+      "title": "Team performance",
+      "description": "How each team member and team looks after customers: conversations handled, response and resolution times, and ratings.",
+      "range": "Date range",
+      "rangeDefault": "Last 30 days",
+      "rangeReset": "Show the last 30 days",
+      "apply": "Apply",
+      "rangeNote": "{{from}} to {{to}}, in your workspace time zone ({{timeZone}}).",
+      "staff": {
+        "title": "Team members",
+        "name": "Team member"
+      },
+      "teams": {
+        "title": "Teams",
+        "name": "Team",
+        "empty": "No teams yet. Teams you create for inbox routing appear here."
+      },
+      "columns": {
+        "conversations": "Conversations handled",
+        "firstResponse": "Avg. first response",
+        "resolution": "Avg. resolution time",
+        "csat": "Satisfaction"
+      },
+      "median": "Median {{value}}",
+      "ratings": "Ratings: {{count}}",
+      "none": "No data",
+      "definitions": "First response runs from the handoff to a person until the first reply from your team. Resolution time runs from the start or reopening of a conversation until it is resolved. Ratings count for the assigned team member, and each team counts the conversations in its queue. Playground tests are not counted.",
+      "error": {
+        "title": "Team performance did not load",
+        "description": "Your data is safe. Check your connection, then try again.",
+        "retry": "Try again"
+      }
     }
   },
   "agents": {
