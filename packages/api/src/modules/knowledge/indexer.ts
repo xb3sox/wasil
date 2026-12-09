@@ -45,6 +45,7 @@ import {
 } from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
 import { SALLA_SOURCE_INTEGRATION } from "../integrations/salla/service";
+import { ZID_SOURCE_INTEGRATION } from "../integrations/zid/service";
 import { crawlWebsite } from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
 
@@ -184,6 +185,19 @@ export function isSallaCatalogSource(source: {
   );
 }
 
+/** A store catalog synced from Zid (#100): read by the worker from its API. */
+export function isZidCatalogSource(source: {
+  type: string;
+  storagePath: string | null;
+  metadata: Record<string, unknown> | null;
+}): boolean {
+  return (
+    source.type === "url" &&
+    !source.storagePath &&
+    source.metadata?.integration === ZID_SOURCE_INTEGRATION
+  );
+}
+
 /**
  * A source the worker reads again from the network (a website or a synced
  * store), so it can be re-synced by hand or on a schedule.
@@ -193,7 +207,11 @@ export function isRemoteSource(source: {
   storagePath: string | null;
   metadata: Record<string, unknown> | null;
 }): boolean {
-  return isCrawlSource(source) || isSallaCatalogSource(source);
+  return (
+    isCrawlSource(source) ||
+    isSallaCatalogSource(source) ||
+    isZidCatalogSource(source)
+  );
 }
 
 function metaNumber(
@@ -438,8 +456,8 @@ async function crawlSourceContent(
 }
 
 /**
- * Right before a run reads a synced Salla store: the product changes asked
- * for until now are read by it, so their request goes (see
+ * Right before a run reads a synced store (Salla or Zid): the product
+ * changes asked for until now are read by it, so their request goes (see
  * drainSallaResyncRequests). Only while this attempt holds its lease.
  */
 async function clearSallaResyncRequest(
@@ -468,12 +486,12 @@ async function clearSallaResyncRequest(
 }
 
 /**
- * Reads a synced Salla store (#99) as one markdown document. A store that is
- * no longer connected, or that refuses the product read, fails without
- * retries (reconnecting is the fix); any other Salla error is retried like a
- * website that did not answer.
+ * Reads a synced store (Salla #99, Zid #100) as one markdown document. A
+ * store that is no longer connected, or that refuses the product read,
+ * fails without retries (reconnecting is the fix); any other store error is
+ * retried like a website that did not answer.
  */
-async function sallaCatalogContent(
+async function storeCatalogContent(
   source: {
     workspaceId: string;
     agentId: string;
@@ -485,24 +503,31 @@ async function sallaCatalogContent(
   name: string | null;
   metadata: Record<string, unknown>;
 }> {
-  const { readSallaCatalogSource, SALLA_CATALOG_FAILURE } =
-    await import("../integrations/salla/catalog");
-  let read: Awaited<ReturnType<typeof readSallaCatalogSource>>;
+  const { readCatalogSource, failure } =
+    source.metadata?.integration === ZID_SOURCE_INTEGRATION
+      ? await import("../integrations/zid/catalog").then((module) => ({
+          readCatalogSource: module.readZidCatalogSource,
+          failure: module.ZID_CATALOG_FAILURE,
+        }))
+      : await import("../integrations/salla/catalog").then((module) => ({
+          readCatalogSource: module.readSallaCatalogSource,
+          failure: module.SALLA_CATALOG_FAILURE,
+        }));
+  let read: Awaited<ReturnType<typeof readCatalogSource>>;
   try {
-    read = await readSallaCatalogSource(source.workspaceId, { signal });
+    read = await readCatalogSource(source.workspaceId, { signal });
   } catch (error) {
     if (signal?.aborted) throw error;
     if (
       error instanceof Error &&
-      (error.message === SALLA_CATALOG_FAILURE.disconnected ||
-        error.message === SALLA_CATALOG_FAILURE.forbidden)
+      (error.message === failure.disconnected ||
+        error.message === failure.forbidden)
     ) {
       throw new IngestionRefusedError(error.message, { cause: error });
     }
-    throw error instanceof Error &&
-      error.message === SALLA_CATALOG_FAILURE.unreadable
+    throw error instanceof Error && error.message === failure.unreadable
       ? error
-      : new Error(SALLA_CATALOG_FAILURE.unreadable, { cause: error });
+      : new Error(failure.unreadable, { cause: error });
   }
 
   // Early check, before any embedding is paid for; the result transaction
@@ -773,9 +798,12 @@ export async function processSourceIngestion(
         ...effectiveSource,
         metadata: { ...effectiveSource.metadata, ...crawled.metadata },
       };
-    } else if (!fileBuffer && isSallaCatalogSource(source)) {
+    } else if (
+      !fileBuffer &&
+      (isSallaCatalogSource(source) || isZidCatalogSource(source))
+    ) {
       await clearSallaResyncRequest(source.id, input);
-      const synced = await sallaCatalogContent(source, input.signal);
+      const synced = await storeCatalogContent(source, input.signal);
       fileBuffer = synced.buffer;
       checkedBytes = synced.buffer.byteLength;
       effectiveSource = {
@@ -1477,7 +1505,7 @@ export async function claimAndProcessNextJob(
 }
 
 /**
- * A product change Salla reported while this run read the store waits in
+ * A product change the store reported while this run read it waits in
  * `salla_resync_request`: once the run ended it is queued now, instead of
  * on the next scheduler tick (which would pick it up all the same).
  */

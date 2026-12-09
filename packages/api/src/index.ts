@@ -32,6 +32,7 @@ import { escalationRouter } from "./modules/escalation/webhook";
 import { sallaPublicRouter } from "./modules/integrations/salla/router";
 import { shopifyCallbackRouter } from "./modules/integrations/shopify/router";
 import { shopifyWebhookRouter } from "./modules/integrations/shopify/webhooks";
+import { zidPublicRouter } from "./modules/integrations/zid/router";
 import { helpCenterRouter } from "./modules/knowledge/help-center-router";
 import { organizationRouter } from "./modules/organization/router";
 import { eraseWorkspaceForOwner } from "./modules/privacy/service";
@@ -64,6 +65,7 @@ const appRouter = new Hono()
         c.req.path === "/api/integrations/shopify/webhooks" ||
         c.req.path.startsWith("/api/escalation/unsubscribe/") ||
         c.req.path === "/api/integrations/salla/webhook" ||
+        c.req.path === "/api/integrations/zid/webhook" ||
         c.req.path.startsWith("/api/widget/") ||
         c.req.path.startsWith("/api/whatsapp/") ||
         c.req.path.startsWith("/api/channels/email/inbound/") ||
@@ -139,6 +141,7 @@ const appRouter = new Hono()
   .route("/escalation", escalationRouter)
   .route("/help", helpCenterRouter)
   .route("/integrations/salla", sallaPublicRouter)
+  .route("/integrations/zid", zidPublicRouter)
   .route("/integrations/shopify/webhooks", shopifyWebhookRouter)
   .route("/integrations/shopify", shopifyCallbackRouter)
   .route("/organizations", organizationRouter)

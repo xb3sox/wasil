@@ -1387,6 +1387,9 @@
         "sallaDisconnected": "Your Salla store is not connected. Connect it again in Settings, Integrations, then sync.",
         "sallaForbidden": "Salla did not allow reading your products. Check the app's permissions in Salla, reconnect the store, then sync.",
         "sallaUnreadable": "We couldn't read your Salla store. Try again in a few minutes.",
+        "zidDisconnected": "Your Zid store is not connected. Connect it again in Settings, Integrations, then sync.",
+        "zidForbidden": "Zid did not allow reading your products. Check the app's permissions in Zid, reconnect the store, then sync.",
+        "zidUnreadable": "We couldn't read your Zid store. Try again in a few minutes.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
       },
       "filter": {
@@ -3534,6 +3537,32 @@
       "disconnectBody": "We remove the store's access, its products from your agents' knowledge, and the stored orders and abandoned carts. This cannot be undone.",
       "disconnectConfirm": "Disconnect store",
       "disconnected": "Salla disconnected"
+    },
+    "zid": {
+      "title": "Zid store",
+      "description": "Connect your Zid store so your agents know your products and answer order status questions from the store.",
+      "unconfigured": "Zid is not available on this server yet.",
+      "connect": "Connect Zid",
+      "connected": "Connected",
+      "connectedToast": "Zid store connected",
+      "connectedSince": "Connected {{time}}",
+      "sources": "Synced agents",
+      "lastSync": "Synced {{time}}",
+      "neverSynced": "Not synced yet",
+      "syncing": "Syncing",
+      "failed": "Sync failed",
+      "products_one": "{{count}} product",
+      "products_other": "{{count}} products",
+      "agent": "Agent",
+      "agentPlaceholder": "Choose an agent",
+      "noAgents": "Create an agent first, then add your store to its knowledge.",
+      "sync": "Sync now",
+      "syncQueued": "Sync started. Products appear in the agent's knowledge in a few minutes.",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect Zid?",
+      "disconnectBody": "We remove the store's access and its products from your agents' knowledge. This cannot be undone.",
+      "disconnectConfirm": "Disconnect store",
+      "disconnected": "Zid disconnected"
     }
   },
   "usage": {

@@ -27,6 +27,7 @@ import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-head
 import { unwrap } from "~/modules/common/records/errors";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 import { SallaCard } from "~/modules/integrations/salla/salla-card";
+import { ZidCard } from "~/modules/integrations/zid/zid-card";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import type { InferResponseType } from "hono/client";
@@ -102,6 +103,11 @@ function Integrations({
       {canManage ? (
         <Suspense fallback={<Skeleton className="h-40 w-full" />}>
           <SallaCard organizationId={organizationId} />
+        </Suspense>
+      ) : null}
+      {canManage ? (
+        <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+          <ZidCard organizationId={organizationId} />
         </Suspense>
       ) : null}
     </div>

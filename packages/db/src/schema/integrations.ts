@@ -185,7 +185,8 @@ export const sallaStoreEvent = pgTable(
  * source) turns it into a run, and a run deletes it right before it reads
  * the store, so a row still here was asked for after the last read.
  * `requestedAt` is the first change not read yet: the run waits a little
- * after it, so a burst of changes is read once.
+ * after it, so a burst of changes is read once. Keyed by source alone, so
+ * synced Zid stores (issue #100) use it too.
  */
 export const sallaResyncRequest = pgTable("salla_resync_request", {
   sourceId: text()
