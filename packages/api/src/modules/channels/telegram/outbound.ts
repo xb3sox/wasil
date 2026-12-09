@@ -20,6 +20,7 @@ import { logger } from "@workspace/shared/logger";
 
 // Not from ./parse: that pulls the WhatsApp service (and its HTTP
 // middleware) into the worker bundle, which only needs the push.
+import { quickRepliesOf } from "../../chat/quick-replies";
 import { getTelegramClient, MAX_TELEGRAM_TEXT_CHARS } from "./client";
 import { decryptBotToken } from "./secrets";
 
@@ -67,9 +68,14 @@ function readExtras(metadata: Record<string, unknown> | null) {
   const details = metadata?.telegram as Record<string, unknown> | undefined;
   const imageUrl =
     typeof details?.imageUrl === "string" ? details.imageUrl : undefined;
-  const buttons = Array.isArray(details?.buttons)
+  const staffButtons = Array.isArray(details?.buttons)
     ? details.buttons.filter((b): b is string => typeof b === "string")
     : [];
+  // A flow reply's quick replies (issue #494): the press comes back as the
+  // label, which the flow matches.
+  const buttons = staffButtons.length
+    ? staffButtons
+    : quickRepliesOf(metadata).map((reply) => reply.label);
   return {
     imageUrl,
     // The press answers with `b:<index>`; its label is read back from the

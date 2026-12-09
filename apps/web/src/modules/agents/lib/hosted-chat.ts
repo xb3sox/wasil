@@ -13,6 +13,12 @@ const messageSourceSchema = z.object({
 
 export type CitationSource = z.infer<typeof messageSourceSchema>;
 
+const quickReplySchema = z.object({
+  id: z.string(),
+  label: z.string().min(1),
+});
+
+export type QuickReply = z.infer<typeof quickReplySchema>;
 /** Suggested follow-up replies shown under the newest AI answer (#101). */
 export const FOLLOW_UPS_MAX = 3;
 
@@ -30,6 +36,8 @@ export const conversationMessagesSchema = z.object({
       senderType: z.enum(["visitor", "agent", "human"]),
       content: z.string(),
       sources: z.array(messageSourceSchema).optional(),
+      // A flow's buttons; an unreadable list hides them, not the history.
+      buttons: z.array(quickReplySchema).optional().catch(undefined),
       // Optional and forgiving: a bad list must not hide the history.
       suggestions: z.array(z.string()).optional().catch(undefined),
     }),
@@ -57,8 +65,15 @@ export interface HostedHistory {
   humanIds: Set<string>;
   /** Citation sources per reply, in reply order. */
   sourcesByReply: CitationSource[][];
+  /** A flow's buttons on the newest message, when that is an AI reply. */
+  quickReplies: HostedQuickReplies | null;
   /** Follow-up replies for the newest message, when it is an AI answer. */
   followUps: HostedFollowUps | null;
+}
+
+export interface HostedQuickReplies {
+  messageId: string;
+  buttons: QuickReply[];
 }
 
 export interface HostedFollowUps {
@@ -83,6 +98,10 @@ export function toHostedHistory(body: unknown): HostedHistory | null {
     };
   });
   const last = parsed.data.messages.at(-1);
+  const quickReplies =
+    last?.senderType === "agent" && last.buttons && last.buttons.length > 0
+      ? { messageId: last.id, buttons: last.buttons }
+      : null;
   const suggestions =
     last?.senderType === "agent"
       ? (last.suggestions ?? [])
@@ -95,6 +114,7 @@ export function toHostedHistory(body: unknown): HostedHistory | null {
     messages,
     humanIds,
     sourcesByReply,
+    quickReplies,
     followUps:
       last && suggestions.length > 0
         ? { messageId: last.id, suggestions }

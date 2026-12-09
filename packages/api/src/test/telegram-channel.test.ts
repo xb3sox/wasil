@@ -924,6 +924,51 @@ describe("Issue #522: Telegram channel", () => {
       expect(after!.metadata?.deliveryError).toBeUndefined();
     });
 
+    it("sends a flow reply's quick replies as inline buttons (issue #494)", async () => {
+      const chatId = nextChatId();
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      const conv = (await telegramThread(orgA, chatId))!.conversation;
+      await json(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/takeover`),
+        200,
+      );
+      await db.insert(message).values({
+        conversationId: conv.id,
+        senderType: "agent",
+        content: "Which branch?",
+        deliveryStatus: "pending",
+        metadata: {
+          flow: {
+            buttons: [
+              { id: "b1", label: "الرياض" },
+              { id: "b2", label: "جدة" },
+            ],
+          },
+        },
+      });
+
+      const sendsBefore = requestsOf("sendMessage").length;
+      await json(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/messages`, {
+          content: "A teammate here.",
+        }),
+        201,
+      );
+      const flowSend = requestsOf("sendMessage")
+        .slice(sendsBefore)
+        .find((r) => r.body.text === "Which branch?");
+      expect(flowSend?.body.reply_markup).toEqual({
+        inline_keyboard: [
+          [{ text: "الرياض", callback_data: "b:0" }],
+          [{ text: "جدة", callback_data: "b:1" }],
+        ],
+      });
+    });
+
     it("leaves an appointment notice sent by email to the email outbox", async () => {
       const chatId = nextChatId();
       await postUpdate(

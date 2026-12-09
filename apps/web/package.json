@@ -37,6 +37,7 @@
     "@workspace/shared": "workspace:*",
     "@workspace/ui": "workspace:*",
     "@workspace/ui-web": "workspace:*",
+    "@xyflow/react": "13.0.3",
     "dayjs": "catalog:",
     "envin": "catalog:",
     "motion": "13.0.0",
