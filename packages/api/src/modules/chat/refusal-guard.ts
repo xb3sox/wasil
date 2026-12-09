@@ -39,7 +39,7 @@ export function createGroundingRefusalGuard(): IRefusalGuard {
 
       const textsToCheck = [
         input.query,
-        ...(input.history?.map((m) => m.content) ?? []),
+        ...visitorTurnsToCheck(input.history ?? [], refusalText),
       ];
 
       if (textsToCheck.some((text) => detectPromptInjection(text))) {
@@ -64,4 +64,26 @@ export function createGroundingRefusalGuard(): IRefusalGuard {
       };
     },
   };
+}
+
+/**
+ * Earlier visitor turns the injection check still covers: only the visitor's
+ * own words (assistant and staff replies may quote a refusal), and not a turn
+ * already answered with the refusal, so one refused turn cannot lock the
+ * rest of the conversation (#606 review).
+ */
+function visitorTurnsToCheck(
+  history: Array<{ role: string; content: string }>,
+  refusalText: string,
+): string[] {
+  return history
+    .filter(
+      (turn, i) =>
+        turn.role === "user" &&
+        !(
+          history[i + 1]?.role === "assistant" &&
+          history[i + 1]?.content.trim() === refusalText
+        ),
+    )
+    .map((turn) => turn.content);
 }

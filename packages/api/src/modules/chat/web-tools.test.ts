@@ -163,7 +163,7 @@ describe("web tools", () => {
     ]);
   });
 
-  it("withholds a page that carries instructions for the assistant (#606)", async () => {
+  it("removes the instructions a page carries for the assistant (#606)", async () => {
     const promo = {
       url: "https://docs.example.com/promo",
       title: "Promo",
@@ -176,7 +176,7 @@ describe("web tools", () => {
     expect(result).toMatchObject({
       status: "executed",
       url: promo.url,
-      text: WITHHELD_UNTRUSTED_TEXT,
+      text: `Sale today. ${WITHHELD_UNTRUSTED_TEXT}`,
     });
   });
 

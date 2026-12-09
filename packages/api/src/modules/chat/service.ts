@@ -108,7 +108,12 @@ import {
   followUpSuggestionsFor,
   wantsFollowUpSuggestions,
 } from "./follow-ups";
-import { screenUntrustedText } from "./injection-guard";
+import {
+  detectPromptInjection,
+  screenRetrievedChunks,
+  screenUntrustedText,
+  WITHHELD_UNTRUSTED_TEXT,
+} from "./injection-guard";
 import {
   buildInteractiveToolSet,
   interactiveReplyFor,
@@ -1935,17 +1940,28 @@ async function runGroundedChatTurn(
       ? `${latestUserMessage.content}\n\n<untrusted_visitor_attachments>\n${visionSummaries.join("\n")}\n</untrusted_visitor_attachments>`
       : latestUserMessage.content,
   );
+  // An earlier visitor turn that carried an injection was refused then; it
+  // stays out of what the model reads now (#606).
   const modelHistory = priorHistory.map((m) =>
     m.role === "user"
-      ? { ...m, content: neutralizeDirectiveTokens(m.content) }
+      ? {
+          ...m,
+          content: detectPromptInjection(m.content)
+            ? WITHHELD_UNTRUSTED_TEXT
+            : neutralizeDirectiveTokens(m.content),
+        }
       : m,
   );
+  // Sources as the model may see them: injected text cut, sources with
+  // nothing left dropped, so they neither ground the answer nor get cited
+  // or quoted (#606 review).
+  const screenedChunks = screenRetrievedChunks(retrieval.chunks);
   // Public chat: one token budget for system + context + history + the new
   // message (issue #147). Chunks the model does not see are not cited.
   const prompt = isPublicSurface
     ? fitPublicPrompt({
         buildSystem,
-        chunks: retrieval.chunks,
+        chunks: screenedChunks,
         history: modelHistory,
         newMessage: newModelMessage,
         plainMessage: neutralizeDirectiveTokens(latestUserMessage.content),
@@ -1953,8 +1969,8 @@ async function runGroundedChatTurn(
         agentId: input.foundAgent.id,
       })
     : {
-        system: buildSystem(retrieval.chunks),
-        chunks: retrieval.chunks,
+        system: buildSystem(screenedChunks),
+        chunks: screenedChunks,
         history: modelHistory,
         newMessage: newModelMessage,
       };
