@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NodeEnv } from "@workspace/shared/constants";
 
 import {
+  configuredEmbeddingOrigin,
   expectedSourceEmbeddingModel,
   isSourceEmbeddingCompatible,
   OFFLINE_EMBEDDING_MODEL,
@@ -23,6 +24,8 @@ import {
 } from "../modules/chat/model-gateway";
 import { EmbeddingProviderError } from "../modules/core/contracts";
 import { createOpenAIEmbeddingProvider } from "../modules/knowledge/embeddings";
+
+import type { AiConfig } from "../modules/ai/provider";
 
 const WORKSPACE_ID = "org_ai_provider_test";
 
@@ -170,6 +173,12 @@ describe("resolveAiConfig", () => {
   });
 });
 
+/** A source's stored provenance, as ingestion under `config` writes it. */
+const storedUnder = (model: string, config: AiConfig) => ({
+  embeddingModel: model,
+  ...configuredEmbeddingOrigin(config),
+});
+
 describe("embedding provenance (issue #199)", () => {
   const offline = resolveAiConfig({});
   const openai = resolveAiConfig({ OPENAI_API_KEY: "k" });
@@ -208,20 +217,26 @@ describe("embedding provenance (issue #199)", () => {
   it("retrieval refuses sources embedded in another space", async () => {
     const { assertSourcesQueryable, resolveQueryEmbeddingModel } =
       await import("../modules/retrieval/retrieval-service");
-    const offlineQuery = resolveQueryEmbeddingModel(
-      OFFLINE_EMBEDDING_MODEL,
-      offline,
-    );
+    const queryUnder = (latest: string | undefined, config: AiConfig) => ({
+      embeddingModel: resolveQueryEmbeddingModel(latest, config),
+      ...configuredEmbeddingOrigin(config),
+    });
     expect(() =>
-      assertSourcesQueryable([OFFLINE_EMBEDDING_MODEL], offlineQuery),
+      assertSourcesQueryable(
+        [storedUnder(OFFLINE_EMBEDDING_MODEL, offline)],
+        queryUnder(OFFLINE_EMBEDDING_MODEL, offline),
+      ),
     ).not.toThrow();
     expect(() =>
-      assertSourcesQueryable([], resolveQueryEmbeddingModel(undefined, openai)),
+      assertSourcesQueryable([], queryUnder(undefined, openai)),
     ).not.toThrow();
     expect(() =>
       assertSourcesQueryable(
-        ["text-embedding-3-small", OFFLINE_EMBEDDING_MODEL],
-        resolveQueryEmbeddingModel("text-embedding-3-small", openai),
+        [
+          storedUnder("text-embedding-3-small", openai),
+          storedUnder(OFFLINE_EMBEDDING_MODEL, offline),
+        ],
+        queryUnder("text-embedding-3-small", openai),
       ),
     ).toThrow(
       expect.objectContaining({
@@ -231,8 +246,8 @@ describe("embedding provenance (issue #199)", () => {
     );
     expect(() =>
       assertSourcesQueryable(
-        ["text-embedding-3-small"],
-        resolveQueryEmbeddingModel("text-embedding-3-small", offline),
+        [storedUnder("text-embedding-3-small", openai)],
+        queryUnder("text-embedding-3-small", offline),
       ),
     ).toThrow(expect.objectContaining({ status: 409 }));
   });
@@ -242,10 +257,19 @@ describe("embedding provenance (issue #199)", () => {
       await import("../modules/retrieval/retrieval-service");
     // Each model is served by api.openai.com on its own, but the query is
     // embedded with only one of them.
-    const sources = ["text-embedding-3-large", "text-embedding-3-small"];
-    const queryModel = resolveQueryEmbeddingModel(sources[0], openai);
-    expect(queryModel).toBe("text-embedding-3-large");
-    expect(() => assertSourcesQueryable(sources, queryModel)).toThrow(
+    const sources = [
+      storedUnder("text-embedding-3-large", openai),
+      storedUnder("text-embedding-3-small", openai),
+    ];
+    const query = {
+      embeddingModel: resolveQueryEmbeddingModel(
+        "text-embedding-3-large",
+        openai,
+      ),
+      ...configuredEmbeddingOrigin(openai),
+    };
+    expect(query.embeddingModel).toBe("text-embedding-3-large");
+    expect(() => assertSourcesQueryable(sources, query)).toThrow(
       expect.objectContaining({
         status: 409,
         code: "knowledge.embedding_provenance_mismatch",
@@ -253,8 +277,11 @@ describe("embedding provenance (issue #199)", () => {
     );
     expect(() =>
       assertSourcesQueryable(
-        ["text-embedding-3-large", "text-embedding-3-large"],
-        queryModel,
+        [
+          storedUnder("text-embedding-3-large", openai),
+          storedUnder("text-embedding-3-large", openai),
+        ],
+        query,
       ),
     ).not.toThrow();
   });

@@ -1,7 +1,11 @@
 import * as z from "zod";
 
 import { and, eq, inArray, sql } from "@workspace/db";
-import { dataSource, documentChunk } from "@workspace/db/schema";
+import {
+  dataSource,
+  documentChunk,
+  EMBEDDING_VECTOR_DIMENSIONS,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import { assertWorkspaceId, vectorSearchQuerySchema } from "../core/contracts";
@@ -24,7 +28,7 @@ const rawHybridRowSchema = z.object({
   rrf_score: z.number(),
 });
 
-export const DEFAULT_VECTOR_DIMENSIONS = 1536;
+export const DEFAULT_VECTOR_DIMENSIONS = EMBEDDING_VECTOR_DIMENSIONS;
 /** Floor for hnsw.ef_search; pgvector's default is 40. */
 const HNSW_EF_SEARCH = 100;
 /** Points per UPDATE … FROM (VALUES …) statement. */

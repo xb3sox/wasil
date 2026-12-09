@@ -1,9 +1,10 @@
 /**
  * Issue #364: the chat agent calls the workspace's enabled HTTP actions as
- * tools. Runs the real gateway (mock model: a tool call, then the answer)
- * against the real executor and database; the action's HTTP request is
- * mocked. Covers success, failure and permission denial, and that each call
- * is logged on the conversation.
+ * tools; issue #45: its enabled MCP tools too. Runs the real gateway (mock
+ * model: a tool call, then the answer) against the real executor and
+ * database; the action's HTTP request is mocked and MCP calls reach an
+ * in-process SDK server. Covers success, failure and permission denial, and
+ * that each call is logged on the conversation.
  */
 import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -27,6 +28,7 @@ import {
 } from "../modules/chat/action-tools";
 import { createVercelModelGateway } from "../modules/chat/model-gateway";
 import { buildGroundedSystemPrompt } from "../modules/chat/prompt-builder";
+import { createFakeMcpServer } from "./fake-mcp-server";
 
 import type { ChatActionCall } from "../modules/chat/action-tools";
 import type { SafeHttpDeps } from "../modules/core/safe-http";
@@ -71,6 +73,7 @@ const toolIds = {
   refund: `tool_refund_${RUN}`,
   disabled: `tool_disabled_${RUN}`,
   mcp: `tool_mcp_${RUN}`,
+  mcpMutation: `tool_mcp_mut_${RUN}`,
   otherAgent: `tool_other_${RUN}`,
 };
 
@@ -164,6 +167,54 @@ function toolCallingModel(
     },
   });
   return { model, prompts, stepTools, toolChoices };
+}
+
+/** Step 1 makes every call in `calls` at once; step 2 answers. */
+function parallelCallsModel(
+  calls: { toolName: string; args: Record<string, unknown> }[],
+) {
+  let step = 0;
+  return new MockLanguageModelV4({
+    doStream: async () => {
+      step += 1;
+      const chunks =
+        step === 1
+          ? [
+              ...calls.map((call, i) => ({
+                type: "tool-call" as const,
+                toolCallId: `call_${i}`,
+                toolName: call.toolName,
+                input: JSON.stringify(call.args),
+              })),
+              {
+                type: "finish" as const,
+                finishReason: {
+                  unified: "tool-calls" as const,
+                  raw: undefined,
+                },
+                usage: USAGE,
+              },
+            ]
+          : [
+              { type: "text-start" as const, id: "t" },
+              { type: "text-delta" as const, id: "t", delta: "Done." },
+              { type: "text-end" as const, id: "t" },
+              {
+                type: "finish" as const,
+                finishReason: { unified: "stop" as const, raw: undefined },
+                usage: USAGE,
+              },
+            ];
+      return {
+        stream: new ReadableStream({
+          start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk);
+            controller.close();
+          },
+        }),
+      };
+    },
+  });
 }
 
 async function runTurn(input: {
@@ -340,6 +391,22 @@ beforeAll(async () => {
     },
     {
       ...base,
+      id: toolIds.mcpMutation,
+      name: "mcp_cancel",
+      displayName: "MCP cancel",
+      description: "Cancels an order over MCP (#45)",
+      kind: "mcp",
+      riskLevel: "mutation",
+      requiresApproval: true,
+      config: {
+        kind: "mcp",
+        serverUrl: "https://mcp.shop.example/rpc",
+        toolName: "cancel",
+        allowedHosts: ["mcp.shop.example"],
+      },
+    },
+    {
+      ...base,
       id: toolIds.otherAgent,
       agentId: otherAgentId,
       name: "other_agent_action",
@@ -354,11 +421,128 @@ afterAll(async () => {
 });
 
 describe("Issue #364: chat agents call HTTP actions as tools", () => {
-  it("offers only this agent's enabled HTTP actions", async () => {
+  it("offers this agent's enabled tools: HTTP actions and MCP tools (#45)", async () => {
     const tools = await loadChatActionTools({ workspaceId: orgId, agentId });
     expect(tools.map((t) => t.name).sort()).toEqual([
       "lookup_order",
+      "mcp_cancel",
+      "mcp_tool",
       "refund_order",
+    ]);
+  });
+
+  it("MCP tool (#45): the model calls it over an SDK session, reads its result, the call is logged on the conversation", async () => {
+    const called: { name: string; args: Record<string, unknown> }[] = [];
+    const mcp = createFakeMcpServer({
+      onCallTool: (name, args) => {
+        called.push({ name, args });
+        return {
+          content: [
+            { type: "text", text: `Order ${String(args.orderId)}: shipped` },
+          ],
+        };
+      },
+    });
+    const turn = await runTurn({
+      toolName: "mcp_tool",
+      args: { orderId: "M1" },
+      deps: { safeHttpDeps: mcp.safeHttpDeps },
+    });
+
+    expect(turn.steps).toBe(2);
+    expect(turn.body).toBe("Done.");
+    expect(called).toEqual([{ name: "lookup", args: { orderId: "M1" } }]);
+    expect(mcp.requests.map((r) => r.rpcMethod)).toEqual(
+      expect.arrayContaining(["initialize", "tools/call"]),
+    );
+    expect(mcp.closedSessions).toEqual(mcp.issuedSessions);
+    expect(turn.toolResult).toContain("Order M1: shipped");
+    expect(turn.calls).toEqual([
+      expect.objectContaining({
+        name: "mcp_tool",
+        status: "executed",
+        invocationId: expect.any(String),
+      }),
+    ]);
+    const rows = await invocationRow(toolIds.mcp, "executed");
+    expect(
+      rows.find((r) => r.id === turn.calls[0]?.invocationId),
+    ).toMatchObject({ conversationId: convId, inputArgs: { orderId: "M1" } });
+  });
+
+  it("MCP tool (#45): its calls count toward the per-turn limit shared with HTTP actions", async () => {
+    // Every request (HTTP or MCP) is recorded here.
+    const http = httpDeps(async () => ({ status: 200, body: {} }));
+    const calls: ChatActionCall[] = [];
+    const tools = buildChatActionToolSet({
+      tools: await loadChatActionTools({ workspaceId: orgId, agentId }),
+      workspaceId: orgId,
+      agentId,
+      conversationId: convId,
+      onCall: (call) => calls.push(call),
+      deps: http,
+    });
+    const model = parallelCallsModel([
+      ...Array.from({ length: CHAT_ACTION_MAX_CALLS }, (_, i) => ({
+        toolName: "lookup_order",
+        args: { orderId: `L${i}` },
+      })),
+      { toolName: "mcp_tool", args: { orderId: "M3" } },
+    ]);
+    const out = await createVercelModelGateway(() => model).streamText({
+      workspaceId: orgId,
+      agentId,
+      model: "gpt-4o-mini",
+      temperature: 0,
+      maxTokens: 100,
+      systemInstructions: "system",
+      messages: [{ role: "user", content: "Look up many orders" }],
+      tools,
+      maxSteps: CHAT_ACTION_MAX_STEPS,
+    });
+    let text = "";
+    for await (const delta of out.textStream) text += delta;
+
+    expect(text).toBe("Done.");
+    expect(http.urls).toHaveLength(CHAT_ACTION_MAX_CALLS);
+    expect(http.urls.filter((url) => url.includes("mcp.shop.example"))).toEqual(
+      [],
+    );
+    expect(calls.find((c) => c.name === "mcp_tool")).toEqual(
+      expect.objectContaining({
+        status: "denied",
+        error: "tool.call_limit",
+        invocationId: null,
+      }),
+    );
+  });
+
+  it("MCP tool (#45): one that needs approval does not run; it waits for a teammate", async () => {
+    const mcp = createFakeMcpServer({
+      onCallTool: () => ({ content: [{ type: "text", text: "cancelled" }] }),
+    });
+    const turn = await runTurn({
+      toolName: "mcp_cancel",
+      args: { orderId: "M2" },
+      deps: { safeHttpDeps: mcp.safeHttpDeps },
+    });
+
+    expect(mcp.requests).toEqual([]);
+    expect(turn.calls).toEqual([
+      expect.objectContaining({
+        name: "mcp_cancel",
+        status: "pending_approval",
+        invocationId: expect.any(String),
+      }),
+    ]);
+    expect(turn.toolResult).toContain("pending_approval");
+    expect(
+      await invocationRow(toolIds.mcpMutation, "pending_approval"),
+    ).toEqual([
+      expect.objectContaining({
+        id: turn.calls[0]?.invocationId,
+        conversationId: convId,
+      }),
     ]);
   });
 
