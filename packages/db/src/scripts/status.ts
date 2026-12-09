@@ -4,6 +4,7 @@ import path from "path";
 
 import { logger } from "@workspace/shared/logger";
 
+import { checkPgvectorVersion } from "../pgvector";
 import { db } from "../server";
 
 interface JournalEntry {
@@ -64,7 +65,7 @@ async function fetchAppliedMigrationTimestamps(): Promise<number[]> {
     .filter((timestamp): timestamp is number => timestamp !== null);
 }
 
-async function main() {
+async function main(): Promise<number> {
   const journalEntries = loadJournalEntries();
   const appliedTimestamps = await fetchAppliedMigrationTimestamps();
   const appliedTimestampSet = new Set(appliedTimestamps);
@@ -89,13 +90,25 @@ async function main() {
   } else {
     pendingMigrations.forEach((entry) => logger.info(`- ${entry.tag}`));
   }
+
+  // Pending migrations still exit 0 (read the output); an unusable pgvector
+  // exits 1 so a deploy stops here (#463).
+  const pgvector = await checkPgvectorVersion(db);
+  logger.info(
+    `\npgvector: ${pgvector.version ?? "(not installed)"} (minimum ${pgvector.minimum})`,
+  );
+  if (pgvector.problem) {
+    logger.error(pgvector.problem);
+    return 1;
+  }
+  return 0;
 }
 
 void main()
   .catch((err) => {
     logger.error(err);
-    process.exit(1);
+    return 1;
   })
-  .then(() => {
-    process.exit(0);
+  .then((exitCode) => {
+    process.exit(exitCode);
   });

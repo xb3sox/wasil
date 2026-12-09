@@ -10,11 +10,11 @@ This is the register that step 2 of the [security findings process](../runbooks/
 | -------- | ---- | ------------------ |
 | P0       | 0    | 2                  |
 | P1       | 1    | 16                 |
-| P2       | 4    | 9                  |
+| P2       | 3    | 10                 |
 
 - **Open P1:** #459 (inbound email webhook can be used as a mail relay), labelled `release-blocker` and `security`; fix in #470. #460 (XLSX) is closed by #469 and #474 (CSV) by #484.
 - **Not run yet:** the staging scan (Strix or equivalent). It needs staging (#134, blocked on the hosting decision #135). Add its findings here when it runs.
-- **Dependencies:** `pnpm audit:deps` on `db4004b` exits 0: 0 high or critical, 38 low or moderate (P2 follow-up #461).
+- **Dependencies:** `pnpm audit:deps` on `db4004b` exits 0: 0 high or critical, 38 low or moderate. #490 (closes #461) clears the 16 on `hono`, `@hono/node-server` and `nodemailer`, leaving 22 low or moderate.
 
 ## Sources and method
 
@@ -87,9 +87,9 @@ Privacy and legal items from the same reviews are owner gates, not G12 rows: the
 
 ## 5. Dependency advisories
 
-| Source                        | Finding                                                                                                                                                                    | Sev | Issue | Status |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | ----- | ------ |
-| `pnpm audit:deps` (`db4004b`) | 0 high or critical (gate green); 38 low or moderate. The ones on request routing and mail addressing: `hono` < 4.13.16, `@hono/node-server` < 2.1.6, `nodemailer` < 10.1.4 | P2  | #461  | Open   |
+| Source                        | Finding                                                                                                                                                                    | Sev | Issue | Status                                                                                                                                                    |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm audit:deps` (`db4004b`) | 0 high or critical (gate green); 38 low or moderate. The ones on request routing and mail addressing: `hono` < 4.13.16, `@hono/node-server` < 2.1.6, `nodemailer` < 10.1.4 | P2  | #461  | **Closed** by #490: `hono` 4.13.23, `nodemailer` 10.1.7, and the unused optional `@hono/node-server` peer is no longer installed; 22 low or moderate left |
 
 ## 6. Not yet in this register
 
