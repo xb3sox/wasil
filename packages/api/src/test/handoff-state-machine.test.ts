@@ -848,7 +848,7 @@ describe("Issue #54: handoff state machine", () => {
     expect(spy.modelCalls).toHaveLength(0);
   });
 
-  it("stores one reply when a retry races the original generation (#180)", async () => {
+  it("stores one reply when a retry races the original generation (#180, #399)", async () => {
     const conv = await seedConversation("active");
     let release!: () => void;
     spy.hold = new Promise<void>((resolve) => {
@@ -861,17 +861,25 @@ describe("Issue #54: handoff state machine", () => {
     const visitorMsg = (await messagesOf(conv.id)).find(
       (m) => m.senderType === "visitor",
     );
-    // The client saw a broken stream; the original is still generating.
-    const retried = await retryTurn(conv.id, visitorMsg!.id);
-    expect(spy.modelCalls).toHaveLength(2);
+    // The client saw a broken stream; the original is still generating, so
+    // the retry is refused without a second model call.
+    await expect(retryTurn(conv.id, visitorMsg!.id)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(spy.modelCalls).toHaveLength(1);
     release();
-    await Promise.all([original.text(), retried.text()]);
+    await original.text();
 
     const replies = (await messagesOf(conv.id)).filter(
       (m) => m.senderType === "agent",
     );
     expect(replies).toHaveLength(1);
     expect(replies[0]?.metadata).toMatchObject({ replyTo: visitorMsg!.id });
+
+    // Once answered, a retry gets the stored reply.
+    const again = await retryTurn(conv.id, visitorMsg!.id);
+    expect(await again.text()).toContain(AI_TEXT);
+    expect(spy.modelCalls).toHaveLength(1);
   });
 
   it("built-in escalation (default) moves to waiting, records the reason and notifies staff", async () => {

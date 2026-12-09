@@ -1,6 +1,6 @@
 # Go-live runbook (public launch gate)
 
-**Issue:** #142 · **Epic:** #25 Launch · **Last reviewed:** 2026-12-06
+**Issue:** #142 · **Epic:** #25 Launch · **Last reviewed:** 2026-12-08
 
 Public launch happens only when every row in the gate table is **pass** with an evidence link. Nothing has been deployed yet and there is no staging environment: hosting, region and domain are an owner decision (#135), and the deploy pipeline is #134: the web and worker images and the deploy steps are in [`deploy.md`](deploy.md), not yet run on a host. The drills below are written down but **have not been executed**.
 
@@ -23,9 +23,9 @@ For launch purposes this runbook supersedes the Qdrant parts of `docs/BACKUP_AND
 
 | #   | Item                                  | Owner | Pass criterion                                                                                                                                                                                                                                                         | Status             | Evidence |
 | --- | ------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | -------- |
-| G1  | Hosting, region, domain chosen        | Owner | #135 closed: host + region in `DECISIONS.md` (created by #135), DNS access, secrets in the host's secret manager                                                                                                                                                       | blocked-on-owner   |          |
+| G1  | Hosting, region, domain chosen        | Owner | #135 closed: host + region in `DECISIONS.md` (created by #135), DNS access, secrets in the host's secret manager; its Postgres offers **pgvector 0.8.0 or later** (#463)                                                                                               | blocked-on-owner   |          |
 | G2  | Staging + deploy pipeline             | Eng   | #134 closed (web Dockerfile, deploy runbook, health checks after deploy) and staging reachable over https on the host from G1                                                                                                                                          | blocked-on-owner   |          |
-| G3  | Production-config guard passes        | Eng   | Web build, web start and worker start all succeed with `NODE_ENV=production` and the real secrets (guard: `packages/api/src/production-config.ts`); log shows no `Invalid production configuration` line                                                               | blocked-on-staging |          |
+| G3  | Production-config guard passes        | Eng   | Web build, web start and worker start succeed with `NODE_ENV=production` and the real secrets (guard: `packages/api/src/production-config.ts`); no `Invalid production configuration` line; the worker start's **pgvector 0.8.0** minimum check passes (#463)          | blocked-on-staging |          |
 | G4  | Migrations applied                    | Eng   | `db:status` against the target database prints `(none)` under `Pending migrations:` ([recipe](#migrations)); the script exits 0 either way, so read the output                                                                                                         | blocked-on-staging |          |
 | G5  | Postgres backup + timed restore drill | Eng   | Backup cadence evidenced (schedule or PITR setting) meets the RPO; a timed restore into an empty pgvector database finishes inside the RTO and the [restore checks](#postgres-backup-and-restore-drill) pass                                                           | blocked-on-staging |          |
 | G6  | S3 bucket backup + restore drill      | Eng   | Bucket versioning (or a scheduled copy) is on; one deleted test object is restored byte-identical and its knowledge source opens again ([recipe](#s3-bucket-backup-and-restore))                                                                                       | blocked-on-staging |          |
@@ -34,7 +34,7 @@ For launch purposes this runbook supersedes the Qdrant parts of `docs/BACKUP_AND
 | G9  | Uptime alerts on health and ready     | Eng   | External monitor polls `GET /api/health` and `GET /api/ready` every 1 min, alerts a human after 2 failures; a test alert was received for each ([recipe](#uptime-alerts))                                                                                              | blocked-on-staging |          |
 | G10 | Worker running and alerting           | Eng   | Worker container healthy (Docker `HEALTHCHECK`); seeded work completes (a knowledge file indexes, a staged WhatsApp send leaves the outbox, with Moyasar a pending payment is reconciled); a forced unhealthy state raises an alert ([recipe](#worker))                | blocked-on-staging |          |
 | G11 | Load test at target                   | Eng   | Proposed target met as **successful** (2xx) RPS per route: 50 RPS mixed for 10 min, 429 < 1 %, 5xx < 0.1 %, non-chat p95 < 500 ms; on the real model, chat first streamed text p95 < 800 ms and complete turn p95 < 3.5 s ([recipe](#load-test))                       | blocked-on-staging |          |
-| G12 | Security pass                         | Eng   | Findings register shows 0 open P0/P1 ([process](#security-findings-process)), including a staging scan; `pnpm audit:deps` green on the release commit                                                                                                                  | blocked-on-staging |          |
+| G12 | Security pass                         | Eng   | [Findings register](../audit/07-security-register.md) shows 0 open P0/P1 ([process](#security-findings-process)), including a staging scan; `pnpm audit:deps` green on the release commit                                                                              | blocked-on-staging |          |
 | G13 | Accessibility pass                    | Eng   | The manual checklist in [Accessibility pass](#accessibility-pass) done in ar and en; no open `accessibility` issue titled `[P0]` or `[P1]`                                                                                                                             | ready              |          |
 | G14 | Moyasar live keys and pricing         | Owner | Moyasar live keys supplied (#72) and stored as `MOYASAR_SECRET_KEY` / `MOYASAR_WEBHOOK_SECRET` on web (build and runtime) and worker; pricing approved (#70). Moyasar is already the selected provider (#261)                                                          | blocked-on-owner   |          |
 | G15 | Moyasar sandbox run (test keys)       | Eng   | On staging with `sk_test_` keys: webhook verified, one test payment settles via the webhook, one via worker reconciliation, one refund and one void reflected in billing status ([recipe](#moyasar-webhook))                                                           | blocked-on-staging |          |
@@ -62,10 +62,10 @@ On a deploy host, `DATABASE_URL` comes from the host's secret store; locally, `p
 # DATABASE_URL must point at the target database (print the host, never the password)
 pnpm --filter @workspace/db db:check
 pnpm --filter @workspace/db db:migrate
-pnpm --filter @workspace/db db:status   # under "Pending migrations:" expect "(none)"
+pnpm --filter @workspace/db db:status   # under "Pending migrations:" expect "(none)"; then "pgvector: <version> (minimum 0.8.0)"
 ```
 
-`db:status` exits 0 even when migrations are pending, so the evidence is its printed output, not its exit code.
+`db:status` exits 0 even when migrations are pending, so the evidence is its printed output, not its exit code. It exits 1 when the `vector` extension is missing or older than **pgvector 0.8.0** (`extversion` in `pg_extension`, `packages/db/src/pgvector.ts`), and the message says how to fix it: upgrade pgvector on the server, then run `ALTER EXTENSION vector UPDATE;` in the database.
 
 Migrations are forward-only (drizzle has no down migrations). Apply them **before** starting the new web and worker images. Most are additive, but not all: earlier ones dropped or renamed columns (for example `0009_natural_mastermind.sql`, `0014_wonderful_the_order.sql`). Before each release, read the new migration files and confirm the previous image still works on the new schema; if it does not, a code rollback also needs a database restore (see [Rollback plan](#rollback-plan)).
 
@@ -180,7 +180,9 @@ Before running:
 - **Rate limits will dominate a naive test.** Every API route except `/api/health` shares a global limit of 300 requests/min per client IP (`GLOBAL_IP_LIMIT_PER_MINUTE`). The widget chat adds, per workspace, 120/min per IP and 20/min per session by default (`packages/api/src/modules/abuse/service.ts`), plus a per-workspace limit that defaults from the plan. A new conversation's session key is the client IP, so fresh chats from one IP share one 20/min bucket whatever `visitorId` they send. `IP_RATE_LIMIT_MULTIPLIER` has no effect off localhost (and the production guard rejects any value other than `1`).
 - **So:** generate load from enough correctly attributed source IPs (at 45 RPS through the global limit that is at least 9 IPs; plan for 15+), for example a distributed load-test service or several runners, with `TRUSTED_PROXY_PROVIDER` set so the app sees the real client IPs. Raise the per-IP, per-session and per-workspace limits for the one staging test workspace through `PATCH /api/organizations/<workspaceId>/abuse-controls` (body fields `ipRequestsPerMinute`, `sessionRequestsPerMinute`, `workspaceRequestsPerMinute`; audited), and reset them afterwards.
 - **Model mode:** run the full 10 min with `AI_CHAT_PROVIDER=offline` and `AI_EMBEDDING_PROVIDER=offline` to measure the platform itself without model cost, then a short run with the real provider to measure first streamed text. Never load-test a production workspace, or a live model key without a spend cap.
-- **Test agent:** a published staging agent whose pre-chat form has no required fields (or the script sends valid answers), with the load generator's origin in its allowed domains: every widget request sends that `Origin` header.
+- **Test agent:** a published staging agent whose pre-chat form has no required fields (or pass the answers with `--prechat '<json>'`), with the load generator's origin in its allowed domains: every widget request sends that `Origin` header. Give it an indexed knowledge source that answers the `--message` questions: a question with no matching chunk is refused before the model is called (`X-Refusal`), which measures nothing, so the script fails the gate when over half the turns are refusals.
+- **Message quota:** every turn counts against the test workspace's monthly message allowance (100 on the free plan, `packages/billing/shared/src/config/entitlements.ts`, plus any message credits). A 10 min run at 5 turns/s is 3,000 turns, and each re-run adds more. Past the allowance a turn still answers 200, with a static notice and `X-Quota-Exceeded`, and never reaches the model; the same goes for out-of-hours (`X-Out-Of-Hours`) and hand-off (`X-Escalated`) replies. The script counts those as "without model" and fails the gate, so put the workspace on a plan or give it credits that cover every run, keep its business hours open for the run, give it no Chatwoot hand-off, and let no staff take over the test conversations.
+- **pgvector 0.8.0 or later** on the staging database: retrieval sets `hnsw.iterative_scan` (`packages/api/src/modules/knowledge/vector-store.ts`), which older pgvector rejects, so every knowledge-backed turn fails with a 500 (#463). Check with `SELECT extversion FROM pg_extension WHERE extname = 'vector';`.
 
 Each virtual user is one visitor conversation:
 
@@ -190,15 +192,35 @@ Each virtual user is one visitor conversation:
 
 Target mix per second: 5 chat turns, 30 config reads, 10 message-history reads, 5 `GET /api/health`.
 
-No load-test tool is a repo dependency, and none is to be added. Use any HTTP load tool on the runners (for example k6, autocannon or oha, installed on the runners, not in the repo). G11 evidence: per route, achieved **2xx** RPS, p50/p95/p99 latency and status code counts (429 and 5xx shown separately); for chat, time to the first streamed text chunk (most tools need a small custom measurement for this, since response time alone covers the whole stream); database CPU and connection count during the run. A run that reaches its RPS mostly through 429s fails the gate.
+**Tool:** `pnpm load-test` (`tooling/scripts/src/load-test.mjs`; Node's own `fetch`, no load-test package is a repo dependency). It runs the flow above at that mix on an open-loop schedule (a slow server cannot slow the generator down and hide its own latency), times the first streamed text chunk of each chat turn, and prints the G11 verdict. Exit code 0 = gate passed, 1 = failed, 2 = bad flags. Run it on each runner with that runner's share of the rate, then merge the reports:
+
+```bash
+# On each runner (its own source IP); --rps is this runner's share of the 50.
+pnpm load-test --base-url https://<staging-host> --confirm-host <staging-host> \
+  --agent-id <agentId> --origin https://<allowed-domain> \
+  --rps 5 --duration 600 --model offline --out runner-1.json
+
+# Then, in one place: sums targets and counts, recomputes percentiles from all samples.
+pnpm load-test merge runner-*.json --out g11-offline.json
+```
+
+- `--confirm-host` must repeat the host of any non-local `--base-url`, so a typo cannot point the load at another host. Never point it at production.
+- Each virtual user is a visitor conversation of `--turns` turns (default 5), with `--turn-gap` seconds (default 30) between the end of one turn and the next. Keep the gap: a conversation's later turns share one 20/min session bucket. `--message` (repeatable) sets the questions; the defaults are generic English and Arabic support questions, so pass ones the test agent's knowledge answers.
+- The real-model run: `--model real --duration 60` (or longer) at the same mix. Only that run gates chat first text p95 < 800 ms and complete turn p95 < 3.5 s, computed over answered turns only (refused turns and broken streams are counted but never timed); the offline run gates everything else and needs the full 600 s.
+- Start every runner together with the same `--duration`: `merge` fails unless all of them were running for at least 90 % of the run (within 60 s of each other for 600 s, 6 s for 60 s) against the same `--base-url`, `--agent-id` and `--origin`, with each runner's report listed once. The merged report keeps each runner's window (`runs`) and all samples.
+- The verdict fails on: any route below 98 % of its target in **2xx** RPS, 429 share ≥ 1 %, errors (5xx, other 4xx, timeouts, broken streams) ≥ 0.1 %, non-chat p95 ≥ 500 ms, any chat turn answered without the model (quota, out of hours, hand-off), refusals on over half the turns, requests the generator dropped at `--max-in-flight` (add runners), a run shorter than the minimum, or merged reports that were not one concurrent run against one target. A run that reaches its RPS through 429s fails.
+
+G11 evidence: the merged report (`g11-offline.json` and the real-model one; per route the 2xx RPS, p50/p95/p99, status counts with 429 and errors apart, and chat first text), plus database CPU and connection count during the run from the host's metrics, which the script cannot see.
+
+**Local dry run (2026-12-08, not G11 evidence):** one runner, 50 RPS for 600 s, against `pnpm --filter web start` with the local compose database (pgvector 1.0) and the offline model; the seeded agent with one indexed knowledge source; `IP_RATE_LIMIT_MULTIPLIER=20` (local only) and the test workspace's widget limits and message credits raised. Verdict PASS: every request 2xx (chat 3,000 over 610 conversations, config 18,000, message reads 5,998, health 3,000), 0 dropped, 0 refusals, 0 turns without the model; p95 chat turn 144 ms (first text 128 ms), config 32 ms, message reads 41 ms, health 18 ms. One host is not staging: it shows the tool and the flow work, not the capacity. On a database with pgvector 0.6.0, 597 of 600 turns failed with a 500 (#463).
 
 ### Security findings process
 
-There is no severity label in the repo yet, and no workflow enforces the review steps below; this section is the process to follow, and the labels are a **proposal**.
+The register is [`docs/audit/07-security-register.md`](../audit/07-security-register.md) (pre-staging: the audit and the PR review verdicts, triaged; the staging scan's findings are added when it runs). The `security` label exists; severity labels do not yet, and no workflow enforces the review steps below. This section is the process to follow, and the severity labels are a **proposal**.
 
 1. **Findings sources:** the Codex review run on each PR by the build process (its final verdict is posted as a PR comment), `docs/audit/06-codex-review.md` (the pre-launch audit), a Strix (or equivalent) scan of **staging** before launch, and `pnpm audit:deps` (fails on high/critical advisories not allowlisted in `tooling/scripts/audit-allowlist.json`; the weekly `CI / Advisories (weekly report)` workflow lists current advisories without failing).
 2. **Register:** every finding from those sources is listed once in the G12 evidence (a table: source, finding, severity, issue link, status), so nothing depends on a label being applied correctly.
-3. **Triage:** each P0 or P1 finding becomes a GitHub issue with `type:bug` and `release-blocker`. P0 = exploitable now (auth bypass, cross-tenant data, payment tampering, secret exposure); P1 = exploitable with preconditions, or a broken security control. Proposal: create `security`, `severity:P0` and `severity:P1` labels and apply them.
+3. **Triage:** each P0 or P1 finding becomes a GitHub issue with `type:bug` and `release-blocker`. P0 = exploitable now (auth bypass, cross-tenant data, payment tampering, secret exposure); P1 = exploitable with preconditions, or a broken security control. Label it `security` too (the label exists). Proposal: create `severity:P0` and `severity:P1` labels and apply them.
 4. **Gate check on launch day:** every register row marked P0/P1 is closed with a linked fix (and, for scan findings, a re-scan showing it is gone), and once the labels exist this returns an empty list (an error from the command is a failed check, not a pass):
 
 ```bash
@@ -244,4 +266,5 @@ Blocked until the host (#135) exists. The images and deploy steps are in [`deplo
 - No image registry and no automated deploy to a host yet: the images build in CI only (`CI / Docker images`), and [`deploy.md`](deploy.md) is a manual procedure (#134, #135).
 - `docs/BACKUP_AND_RESTORE.md` and `docs/DEPLOYMENT.md` still describe Qdrant.
 - `db:status` exits 0 even with pending migrations, so it cannot gate a deploy script by itself.
-- No severity or `security` labels yet (proposal in [Security findings process](#security-findings-process)).
+- No severity labels yet; the `security` label exists (proposal in [Security findings process](#security-findings-process)).
+- On a Postgres with pgvector older than 0.8.0 every knowledge-backed chat turn fails (#463). `db:status` and the worker start stop on it, but the web start does not check, so run `db:status` on every deploy. The compose image (`pgvector/pgvector:pg18`) is recent enough; a host-installed Postgres may not be.

@@ -72,6 +72,54 @@ export function sourceKind(type: string): SourceKind {
   return type === "file" || type === "url" || type === "qa" ? type : "text";
 }
 
+export const SOURCE_KINDS = ["url", "file", "text", "qa"] as const;
+export type SourceKindFilter = SourceKind | "all";
+
+/** The Knowledge list's search box and type filter. */
+export function filterSources<T extends { name: string; type: string }>(
+  sources: readonly T[],
+  { query, kind }: { query: string; kind: SourceKindFilter },
+): T[] {
+  const needle = query.trim().toLocaleLowerCase();
+  return sources.filter(
+    (source) =>
+      (kind === "all" || sourceKind(source.type) === kind) &&
+      (!needle || source.name.toLocaleLowerCase().includes(needle)),
+  );
+}
+
+export type KnowledgeFreshness =
+  | { kind: "empty" }
+  | { kind: "pending" }
+  | { kind: "failed" }
+  | { kind: "synced"; at: string };
+
+/**
+ * How current the agent's knowledge is: when a ready source was last read.
+ * `updatedAt` moves on any edit (e.g. a schedule change), so only
+ * `lastSyncedAt` counts; a ready source without one falls back to when it
+ * was added.
+ */
+export function knowledgeFreshness(
+  sources: readonly {
+    status: string;
+    createdAt: string;
+    lastSyncedAt?: string | null;
+  }[],
+): KnowledgeFreshness {
+  if (sources.length === 0) return { kind: "empty" };
+  let latest: string | null = null;
+  for (const source of sources) {
+    if (source.status !== "ready") continue;
+    const at = source.lastSyncedAt ?? source.createdAt;
+    if (!latest || Date.parse(at) > Date.parse(latest)) latest = at;
+  }
+  if (latest) return { kind: "synced", at: latest };
+  return sources.every((source) => source.status === "failed")
+    ? { kind: "failed" }
+    : { kind: "pending" };
+}
+
 export type SourceStatus = "processing" | "ready" | "failed";
 
 /** The API's pending and indexing both mean "not finished yet". */
