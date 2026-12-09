@@ -175,6 +175,9 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PUT /inbox/availability", "member", 422],
   ["PATCH /inbox/staff/:userId", "admin", 422],
   ["PUT /inbox/agents/:agentId/default-team", "admin", 422],
+  ["POST /inbox/conversations/bulk", "member", 422],
+  ["GET /inbox/presence", "member", 200],
+  ["POST /inbox/presence", "member", 422],
   ["GET /automation/rules", "admin", 200],
   ["POST /automation/rules", "admin", 422],
   ["PATCH /automation/rules/:ruleId", "admin", 422],
@@ -188,6 +191,8 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /overview", "member", 200],
   ["GET /overview/export", "member", 200],
   ["GET /overview/agents", "member", 200],
+  ["GET /overview/performance", "member", 200],
+  ["GET /overview/performance/export", "member", 200],
   // 503: the Salla app is not configured in tests (no real provider call).
   ["POST /integrations/salla/install", "owner", 503],
   ["POST /integrations/salla/orders/lookup", "owner", 422],
@@ -199,6 +204,11 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /channels/email/inboxes", "admin", 422],
   ["PATCH /channels/email/inboxes/:inboxId", "admin", 422],
   ["POST /channels/email/drafts/:messageId/approve", "member", 404],
+  ["GET /channels/helpdesk", "admin", 200],
+  ["PUT /channels/helpdesk", "admin", 422],
+  ["PATCH /channels/helpdesk", "admin", 422],
+  // 404: no helpdesk connected in the matrix workspace.
+  ["DELETE /channels/helpdesk", "admin", 404],
   ["GET /webhooks", "admin", 200],
   ["POST /webhooks", "owner", 422],
   ["PATCH /webhooks/:endpointId", "owner", 422],
@@ -280,6 +290,7 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /agents/:agentId/sources/migrate-embeddings", "admin", 422],
   ["POST /agents/:agentId/sources/:sourceId/enqueue", "admin", 404],
   ["PATCH /agents/:agentId/sources/:sourceId/schedule", "admin", 422],
+  ["PATCH /agents/:agentId/sources/:sourceId/publish", "admin", 422],
   ["POST /agents/:agentId/sources/:sourceId/resync", "admin", 404],
   ["POST /agents/:agentId/sources/:sourceId/process", "admin", 404],
   ["DELETE /agents/:agentId/sources/:sourceId", "admin", 404],
@@ -362,6 +373,8 @@ const ESCALATION_ROUTES: Record<string, string> = {
     "public link from an escalation email; HMAC token per conversation",
   "POST /webhooks/chatwoot":
     "Chatwoot webhook; HMAC signature, workspace taken from the mapping row",
+  "POST /webhooks/helpdesk/:connectionId":
+    "Helpdesk webhook; vendor signature or shared secret of that connection, workspace taken from the connection",
 };
 
 const ROUTE_CASES: RouteCase[] = ROUTES.map(([route, minRole, allowed]) => ({
@@ -459,6 +472,10 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   }),
   "PATCH /agents/:agentId/sources/:sourceId/schedule": () => ({
     syncSchedule: null,
+  }),
+  "PATCH /agents/:agentId/sources/:sourceId/publish": () => ({
+    published: true,
+    slug: "hijacked",
   }),
   "POST /agents/:agentId/chat/stream": (ids) => ({
     conversationId: ids.conversationId,
@@ -787,6 +804,8 @@ async function callAs(
     },
     ...(hasBody ? { body: JSON.stringify(body) } : {}),
   });
+  // Ends streamed answers (the inbox presence stream) right away.
+  await res.body?.cancel();
   return res.status;
 }
 
