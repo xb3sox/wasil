@@ -414,6 +414,48 @@
         },
         "save": "Save variables",
         "saved": "Prompt variables saved"
+      },
+      "procedures": {
+        "title": "Procedures",
+        "description": "Step-by-step playbooks the agent follows when a conversation matches, for example a return request. Saved changes are a draft: publish the agent to make them live.",
+        "empty": "No procedures yet.",
+        "add": "Add procedure",
+        "editShort": "Edit",
+        "edit": "Edit {{name}}",
+        "delete": "Delete {{name}}",
+        "stepCount": "Steps: {{count}}",
+        "newTitle": "New procedure",
+        "editTitle": "Edit procedure",
+        "dialogDescription": "When a conversation matches the trigger, the agent follows these steps in order, one procedure at a time. A step can use one of the agent's enabled actions; write actions still wait for a teammate's approval.",
+        "nameLabel": "Name",
+        "namePlaceholder": "For example: Return request",
+        "triggerLabel": "When to use it",
+        "triggerPlaceholder": "For example: The customer wants to return or exchange an item.",
+        "triggerHint": "Describe the customer's request in a sentence or two.",
+        "stepsLegend": "Steps",
+        "stepLabel": "Step {{number}}",
+        "stepInstruction": "Step {{number}} instructions",
+        "stepPlaceholder": "For example: Ask for the order number.",
+        "stepsHint": "Up to {{max}} steps. Write each step as one thing the agent does or asks.",
+        "toolLabel": "Action for step {{number}}",
+        "noTool": "No action",
+        "toolUnavailable": "Unavailable action",
+        "addStep": "Add step",
+        "removeStep": "Remove step {{number}}",
+        "moveUp": "Move step {{number}} up",
+        "moveDown": "Move step {{number}} down",
+        "errors": {
+          "required": "This field is required.",
+          "tooLong": "Keep it to {{max}} characters or fewer.",
+          "noSteps": "Add at least one step.",
+          "toolUnavailable": "A step uses an action that is off or was deleted. Turn it on in Actions or pick another."
+        },
+        "cancel": "Cancel",
+        "save": "Save procedure",
+        "saved": "Procedure saved as a draft. Publish to make it live.",
+        "deleteTitle": "Delete this procedure?",
+        "deleteDescription": "The agent stops following it once you publish. Procedure:",
+        "deleteConfirm": "Delete"
       }
     },
     "deploy": {
@@ -1426,6 +1468,11 @@
       "sourceLabel": "Source {{index}}: {{name}}",
       "page": "p. {{page}}",
       "quoted": "Quoted passage"
+    },
+    "procedure": {
+      "label": "Procedure",
+      "active": "{{name}}: step {{step}} of {{count}}",
+      "completed": "{{name}}: completed"
     }
   },
   "records": {
