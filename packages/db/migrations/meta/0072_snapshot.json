@@ -1,5 +1,5 @@
 {
-  "id": "34ba1a44-cc62-4a2b-bab9-e3b9fe694e6f",
+  "id": "586f8520-516a-41c3-91ce-c0f6ae7f636a",
   "prevId": "405a8ac5-ae04-44fa-970f-17b24beefc25",
   "version": "7",
   "dialect": "postgresql",
@@ -94,6 +94,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "web_search_enabled": {
+          "name": "web_search_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "web_search_domains": {
+          "name": "web_search_domains",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "analysis_settings": {
           "name": "analysis_settings",
@@ -399,13 +413,6 @@
         },
         "procedures": {
           "name": "procedures",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "flows": {
-          "name": "flows",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,

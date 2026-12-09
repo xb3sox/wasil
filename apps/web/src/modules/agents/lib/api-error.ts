@@ -68,6 +68,10 @@ export type ApiErrorKind =
   | "spendCap"
   | "modelNotInPlan"
   | "scheduleNotInPlan"
+  | "evalNoScenarios"
+  | "evalScenarioLimit"
+  | "evalRunInProgress"
+  | "evalGateFailed"
   | "network"
   | "server";
 
@@ -96,6 +100,10 @@ export function classifyApiError(
   if (code === "abuse.spend_cap_exceeded") return "spendCap";
   if (code === "agent.model_not_in_plan") return "modelNotInPlan";
   if (code === "billing.scheduled_resync_required") return "scheduleNotInPlan";
+  if (code === "eval.no_scenarios") return "evalNoScenarios";
+  if (code === "eval.scenario_limit") return "evalScenarioLimit";
+  if (code === "eval.run_in_progress") return "evalRunInProgress";
+  if (code === "agent.eval_gate_failed") return "evalGateFailed";
   return "server";
 }
 

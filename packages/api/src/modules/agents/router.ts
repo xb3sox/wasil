@@ -84,6 +84,8 @@ import {
   findUnknownPromptVariables,
   interpolatePromptVariables,
 } from "../chat/service";
+import { evalsRouter } from "../evaluations/router";
+import { hasPassingEvalRun } from "../evaluations/scenario-runner";
 import { ingestInlineKnowledgeSource } from "../knowledge/indexer";
 import { knowledgeRouter } from "../knowledge/router";
 import { decodeCreatedCursor, encodeCreatedCursor } from "../leads/service";
@@ -1075,6 +1077,19 @@ export const agentsRouter = new Hono()
         });
       }
 
+      // Owner setting (issue #511): the version must have passed its latest
+      // simulated-customer run before it goes live.
+      if (
+        found.blockPublishOnFailedEval &&
+        !(await hasPassingEvalRun(found.id, latestVersion.id))
+      ) {
+        throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+          code: "agent.eval_gate_failed",
+          message:
+            "Publishing needs a passing simulated-customer test run on the latest version",
+        });
+      }
+
       let prevVersion: typeof agentVersion.$inferSelect | undefined;
       if (found.currentReleaseId) {
         const [prevRelease] = await db
@@ -1980,7 +1995,8 @@ export const agentsRouter = new Hono()
   )
   .route("/:agentId/sources", knowledgeRouter)
   .route("/:agentId/chat", chatRouter)
-  .route("/:agentId/tools", toolsRouter);
+  .route("/:agentId/tools", toolsRouter)
+  .route("/:agentId/evals", evalsRouter);
 
 /** The model stored on the agent's latest version, if any. */
 async function latestAgentModelName(

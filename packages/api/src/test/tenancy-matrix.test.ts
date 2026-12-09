@@ -29,6 +29,8 @@ import { auth } from "@workspace/auth/server";
 import { eq, inArray } from "@workspace/db";
 import {
   agent,
+  agentEvalRun,
+  agentEvalScenario,
   agentTool,
   agentVersion,
   allowedDomain,
@@ -326,6 +328,8 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     422,
   ],
   ["GET /agents/:agentId/tools", "member", 404],
+  ["GET /agents/:agentId/tools/web-search", "member", 404],
+  ["PUT /agents/:agentId/tools/web-search", "owner", 422],
   ["POST /agents/:agentId/tools", "owner", 422],
   ["POST /agents/:agentId/tools/mcp/register", "owner", 422],
   ["GET /agents/:agentId/tools/invocations", "member", 404],
@@ -342,6 +346,14 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PATCH /agents/:agentId/tools/:toolId", "owner", 404],
   ["DELETE /agents/:agentId/tools/:toolId", "owner", 404],
   ["POST /agents/:agentId/tools/:toolId/invoke", "owner", 404],
+  ["GET /agents/:agentId/evals/scenarios", "member", 404],
+  ["POST /agents/:agentId/evals/scenarios", "admin", 422],
+  ["PATCH /agents/:agentId/evals/scenarios/:scenarioId", "admin", 422],
+  ["DELETE /agents/:agentId/evals/scenarios/:scenarioId", "admin", 404],
+  ["GET /agents/:agentId/evals/runs", "member", 404],
+  ["POST /agents/:agentId/evals/runs", "admin", 404],
+  ["GET /agents/:agentId/evals/runs/:runId", "member", 404],
+  ["PUT /agents/:agentId/evals/settings", "owner", 422],
 ];
 
 // Billing is org-scoped by `referenceId` (query or body), not the path:
@@ -507,6 +519,10 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
       allowedHosts: ["tenancy-matrix.invalid"],
     },
   }),
+  "PUT /agents/:agentId/tools/web-search": () => ({
+    enabled: true,
+    domains: ["tenancy-matrix.example"],
+  }),
   "POST /inbox/conversations/:conversationId/team": () => ({ teamId: null }),
   "PATCH /inbox/staff/:userId": () => ({ maxOpenConversations: 1 }),
   "PUT /inbox/agents/:agentId/default-team": () => ({ teamId: null }),
@@ -514,6 +530,19 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
     serverUrl: "https://tenancy-matrix.invalid/mcp",
     allowedHosts: ["tenancy-matrix.invalid"],
     allowedTools: ["hijack"],
+  }),
+  "POST /agents/:agentId/evals/scenarios": () => ({
+    name: "Hijack scenario",
+    persona: "Cross-tenant customer",
+    dialect: "english",
+    goal: "Reach another workspace",
+    expectedOutcome: "declined",
+  }),
+  "PATCH /agents/:agentId/evals/scenarios/:scenarioId": () => ({
+    name: "Hijacked",
+  }),
+  "PUT /agents/:agentId/evals/settings": () => ({
+    blockPublishOnFailedEval: true,
   }),
 };
 
@@ -979,6 +1008,8 @@ async function seedChildren(
     templateId: generateId(),
     botId: generateId(),
     contactId: generateId(),
+    scenarioId: generateId(),
+    runId: generateId(),
     sourceContactId: generateId(),
     noteId: generateId(),
     fieldId: generateId(),
@@ -1167,6 +1198,33 @@ async function seedChildren(
     category: "utility",
     bodyText: "Workspace B's template",
   });
+  const [version] = await db
+    .insert(agentVersion)
+    .values({
+      agentId,
+      versionNumber: 1,
+      systemPrompt: "Workspace B's agent",
+      refusalPhrase: "I don't know.",
+    })
+    .returning({ id: agentVersion.id });
+  await db.insert(agentEvalScenario).values({
+    id: ids.scenarioId,
+    workspaceId: workspace,
+    agentId,
+    name: "B scenario",
+    persona: "Workspace B's customer",
+    dialect: "english",
+    goal: "B goal",
+    expectedOutcome: "answered",
+  });
+  await db.insert(agentEvalRun).values({
+    id: ids.runId,
+    workspaceId: workspace,
+    agentId,
+    versionId: version?.id ?? "",
+    status: "passed",
+    simulator: "fake",
+  });
   await db.insert(whatsappEventTemplate).values({
     workspaceId: workspace,
     connectionId: ids.connectionId,
@@ -1308,6 +1366,14 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(whatsappTemplate)
       .where(eq(whatsappTemplate.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(agentEvalScenario)
+      .where(eq(agentEvalScenario.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(agentEvalRun)
+      .where(eq(agentEvalRun.workspaceId, otherWorkspace)),
     db
       .select()
       .from(whatsappEventTemplate)

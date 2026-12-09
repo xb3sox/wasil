@@ -5,6 +5,7 @@ export const AGENT_TABS = [
   "behaviour",
   "flows",
   "actions",
+  "evals",
   "deploy",
   "releases",
   "settings",

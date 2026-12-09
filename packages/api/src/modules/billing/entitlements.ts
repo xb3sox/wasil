@@ -16,12 +16,14 @@ import {
   inArray,
   isNotNull,
   isNull,
+  like,
   lt,
   notExists,
   sql,
 } from "@workspace/db";
 import {
   agent,
+  aiCostEvent,
   conversation,
   message,
   paymentAttempt,
@@ -296,6 +298,55 @@ export async function checkWorkspaceChatQuota(
     credits,
     notice: QUOTA_EXCEEDED_NOTICE,
   };
+}
+
+/**
+ * Usage events of agent web lookups (issue #509) carry this `aiCostEvent`
+ * model prefix: "web:search:<backend>" or "web:read:<backend>".
+ */
+export const WEB_LOOKUP_MODEL_PREFIX = "web:";
+
+function utcMonthBounds(now: Date): { start: Date; end: Date } {
+  return {
+    start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+    end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+  };
+}
+
+/** Web searches and page reads the workspace made this UTC month. */
+export async function countMonthlyWebLookups(
+  workspaceId: string,
+  now: Date = new Date(),
+): Promise<number> {
+  const { start, end } = utcMonthBounds(now);
+  const [row] = await db
+    .select({ count: sql<number>`COUNT(*)::int` })
+    .from(aiCostEvent)
+    .where(
+      and(
+        eq(aiCostEvent.workspaceId, workspaceId),
+        like(aiCostEvent.model, `${WEB_LOOKUP_MODEL_PREFIX}%`),
+        gte(aiCostEvent.createdAt, start),
+        lt(aiCostEvent.createdAt, end),
+      ),
+    );
+  return row?.count ?? 0;
+}
+
+/** The monthly web lookup quota: the plan's allowance and what is used. */
+export async function getWebLookupQuota(
+  workspaceId: string,
+  plan?: string,
+  now: Date = new Date(),
+): Promise<{ used: number; limit: number; remaining: number }> {
+  const [limits, used] = await Promise.all([
+    plan === undefined
+      ? resolveWorkspaceEntitlements(workspaceId).then((r) => r.limits)
+      : getPlanEntitlements(plan),
+    countMonthlyWebLookups(workspaceId, now),
+  ]);
+  const limit = limits.maxMonthlyWebLookups;
+  return { used, limit, remaining: Math.max(0, limit - used) };
 }
 
 export async function assertWorkspaceAgentQuota(workspaceId: string) {

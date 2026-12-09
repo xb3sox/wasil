@@ -24,6 +24,8 @@ import { and, eq, getTableName, inArray, is, sql, Table } from "@workspace/db";
 import * as schema from "@workspace/db/schema";
 import {
   agent,
+  agentEvalRun,
+  agentEvalScenario,
   agentRelease,
   agentTool,
   agentVersion,
@@ -146,6 +148,8 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   agent: ERASED,
   agent_version: ERASED,
   agent_release: ERASED,
+  agent_eval_scenario: ERASED,
+  agent_eval_run: ERASED,
   allowed_domain: ERASED,
   agent_widget_embed: ERASED,
   contact: ERASED,
@@ -435,6 +439,32 @@ async function seedWorkspace(
     .values({ agentId, versionId: version!.id })
     .returning();
   t(agentRelease, release!.id);
+  const [scenario] = await db
+    .insert(agentEvalScenario)
+    .values({
+      workspaceId,
+      agentId,
+      name: "Opening hours",
+      persona: "A busy parent",
+      dialect: "saudi",
+      goal: "متى تفتحون؟",
+      expectedOutcome: "answered",
+      createdBy: ownerId,
+    })
+    .returning();
+  t(agentEvalScenario, scenario!.id);
+  const [evalRun] = await db
+    .insert(agentEvalRun)
+    .values({
+      workspaceId,
+      agentId,
+      versionId: version!.id,
+      status: "passed",
+      simulator: "fake",
+      startedBy: ownerId,
+    })
+    .returning();
+  t(agentEvalRun, evalRun!.id);
   const [domain] = await db
     .insert(allowedDomain)
     .values({ agentId, domain: `${tag}.example.com` })
