@@ -24,6 +24,7 @@ import {
 } from "@workspace/api/privacy-retention";
 import { sweepTelegramOutbox } from "@workspace/api/telegram-outbox";
 import { dispatchDueWebhookEvents } from "@workspace/api/webhook-outbox";
+import { runCampaignPass } from "@workspace/api/whatsapp-campaigns";
 import {
   processNextWhatsAppSendJob,
   sweepWhatsAppOutbox,
@@ -47,6 +48,7 @@ import type { SlaSweepOptions } from "@workspace/api/inbox-sla";
 import type { SourceScheduleDependencies } from "@workspace/api/knowledge-schedule";
 import type { RetentionSweepDependencies } from "@workspace/api/privacy-retention";
 import type { WebhookDeliveryDeps } from "@workspace/api/webhook-outbox";
+import type { CampaignPassResult } from "@workspace/api/whatsapp-campaigns";
 import type {
   WhatsAppOutboxDependencies,
   WhatsAppSendOutcome,
@@ -70,6 +72,8 @@ const DEFAULT_NOTICE_EMAIL_INTERVAL_MS = 15_000;
 const DEFAULT_WEBHOOK_INTERVAL_MS = 5_000;
 /** One Telegram outbox sweep (replies no push is left to send) this often. */
 const DEFAULT_TELEGRAM_OUTBOX_INTERVAL_MS = 30_000;
+/** One WhatsApp campaign pass this often while nothing could be queued. */
+const DEFAULT_CAMPAIGN_INTERVAL_MS = 5_000;
 /** One Moyasar reconciliation pass this often (each pass is one small batch). */
 const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
 /** Ceiling for the pass interval while Moyasar rate-limits or errors. */
@@ -349,6 +353,9 @@ export interface WorkerLoopOptions {
   telegramOutboxIntervalMs?: number;
   /** One Telegram outbox sweep; null turns it off. */
   telegramOutbox?: (() => Promise<{ conversations: number }>) | null;
+  campaignIntervalMs?: number;
+  /** One WhatsApp campaign pass; null turns it off. */
+  campaigns?: (() => Promise<CampaignPassResult>) | null;
   billingReconcileIntervalMs?: number;
   /** One reconciliation pass; null turns it off. Default: Moyasar if configured. */
   billingReconcile?: (() => Promise<ReconcileResult>) | null;
@@ -425,6 +432,7 @@ export async function startWorkerLoop(
         runConversationAnalysisLoop(loopOptions),
         runInboxAutomationLoop(loopOptions),
         runSlaSweepLoop(loopOptions),
+        runCampaignLoop(loopOptions),
         runTelegramOutboxLoop(loopOptions),
       ]);
     return {
@@ -672,6 +680,50 @@ export async function runWebhookOutboxLoop(
   }
 
   return delivered;
+}
+
+/**
+ * WhatsApp campaigns (issue #531): each pass starts the due campaigns and
+ * queues a batch of each running one into the WhatsApp outbox, within the
+ * per-number throttle and Meta's messaging limit. A pass that queued runs
+ * the next at once. Several worker instances may run it: campaigns and
+ * recipients are claimed with SKIP LOCKED.
+ */
+export async function runCampaignLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.campaigns === null) return 0;
+  const pass =
+    options.campaigns ??
+    (() => runCampaignPass({ workspaceId: options.workspaceId }));
+  const intervalMs = options.campaignIntervalMs ?? DEFAULT_CAMPAIGN_INTERVAL_MS;
+  let queued = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let progressed = false;
+    try {
+      const result = await pass();
+      queued += result.queued;
+      progressed = result.queued + result.skipped > 0;
+      if (progressed || result.started + result.completed + result.failed > 0) {
+        // Counts only: no ids, numbers or content.
+        logger.info(result, "WhatsApp campaign pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "WhatsApp campaign pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (!progressed) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return queued;
 }
 
 /**

@@ -65,6 +65,7 @@ import {
   unresolvedInquiry,
   user,
   webhookEndpoint,
+  whatsappCampaign,
   whatsappEventTemplate,
   whatsappTemplate,
   workspaceAbuseConfig,
@@ -295,6 +296,10 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     "admin",
     404,
   ],
+  ["GET /whatsapp/campaigns", "admin", 200],
+  ["POST /whatsapp/campaigns", "admin", 422],
+  ["GET /whatsapp/campaigns/:campaignId", "admin", 404],
+  ["POST /whatsapp/campaigns/:campaignId/cancel", "admin", 404],
   ["GET /whatsapp/connections/:connectionId/event-templates", "admin", 404],
   [
     "PUT /whatsapp/connections/:connectionId/event-templates/:event",
@@ -1079,6 +1084,7 @@ async function seedChildren(
     noteId: generateId(),
     fieldId: generateId(),
     segmentId: generateId(),
+    campaignId: generateId(),
     policyId: generateId(),
     ruleId: generateId(),
     macroId: generateId(),
@@ -1352,6 +1358,17 @@ async function seedChildren(
     name: "B segment",
     filter: {},
   });
+  await db.insert(whatsappCampaign).values({
+    id: ids.campaignId,
+    workspaceId: workspace,
+    name: "B campaign",
+    connectionId: ids.connectionId,
+    templateId: ids.templateId,
+    templateName: "b_template",
+    templateLanguage: "en",
+    segmentId: ids.segmentId,
+    scheduledAt: new Date(Date.now() + 86_400_000),
+  });
   await db.insert(slaPolicy).values({
     id: ids.policyId,
     workspaceId: workspace,
@@ -1521,6 +1538,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(contactSegment)
       .where(eq(contactSegment.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(whatsappCampaign)
+      .where(eq(whatsappCampaign.workspaceId, otherWorkspace)),
     db
       .select()
       .from(slaPolicy)
