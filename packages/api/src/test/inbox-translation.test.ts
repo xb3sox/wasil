@@ -262,11 +262,13 @@ async function seedThread(
   return { conversationId: conv!.id, messageIds: ids };
 }
 
+/** Oldest first: tests read the newest with `.at(-1)`. */
 async function costEvents(workspaceId: string) {
   return db
     .select()
     .from(aiCostEvent)
-    .where(eq(aiCostEvent.workspaceId, workspaceId));
+    .where(eq(aiCostEvent.workspaceId, workspaceId))
+    .orderBy(aiCostEvent.createdAt);
 }
 
 async function threadMessages(actor: Actor, orgId: string, convId: string) {

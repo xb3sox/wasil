@@ -10,10 +10,8 @@ import { db } from "@workspace/db/server";
 import { HttpException } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
+import { assertAssignableMember, assertLabel, assertTeam } from "./guards";
 import {
-  assertAssignableMember,
-  assertLabel,
-  assertTeam,
   dropLabelLink,
   saveAssignment,
   saveConversationTeam,

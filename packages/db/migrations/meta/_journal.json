@@ -547,6 +547,20 @@
       "when": 1796816906699,
       "tag": "0077_inbox_tickets",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796818050741,
+      "tag": "0078_inbox_automation",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1796822703574,
+      "tag": "0079_inbox_sla_policies",
+      "breakpoints": true
     }
   ]
 }
