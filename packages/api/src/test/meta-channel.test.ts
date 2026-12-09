@@ -39,9 +39,11 @@ import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
 import {
   checkAndConsumeRateLimits,
+  createGlobalIpRateLimitMiddleware,
   memoryRateLimitStore,
   resetRateLimiterStore,
   setRateLimitStoreForTest,
+  setTrustedProxyProviderForTest,
 } from "../modules/abuse/rate-limiter";
 import {
   createFetchMetaClient,
@@ -930,6 +932,31 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       expect(await channelOf(page.id)).toBeUndefined();
     });
 
+    it("deletes expired selections (encrypted tokens) on the outbox sweep", async () => {
+      const page = grantedPage();
+      const live = await signInWithPages(ownerB, orgB, agentB, [page]);
+      const liveId = live.searchParams.get("selection")!;
+      // Nobody signs in after this one expires.
+      const expired = await signInWithPages(ownerA, orgA, agentA, [page]);
+      const expiredId = expired.searchParams.get("selection")!;
+      await db
+        .update(metaOAuthSelection)
+        .set({ expiresAt: new Date(Date.now() - 1000) })
+        .where(eq(metaOAuthSelection.id, expiredId));
+
+      const swept = await sweepMetaOutbox();
+      expect(swept.expiredSelections).toBeGreaterThanOrEqual(1);
+      const left = await db
+        .select({ id: metaOAuthSelection.id })
+        .from(metaOAuthSelection)
+        .where(inArray(metaOAuthSelection.id, [expiredId, liveId]));
+      expect(left.map((row) => row.id)).toEqual([liveId]);
+      await json(
+        call(ownerB, "DELETE", metaPath(orgB, `/selections/${liveId}`)),
+        200,
+      );
+    });
+
     it("accepts a sign-in state once, in the browser that started it", async () => {
       const page = grantedPage();
       graph.pages = [accountsEntry(page)];
@@ -1176,6 +1203,48 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       expect(await metaThread(orgB, "messenger", senderId)).not.toBeNull();
       expect(await metaThread(orgA, "messenger", senderId)).toBeNull();
       await disconnect(ownerB, orgB, page.id);
+    });
+
+    it("keeps a Page its old workspace reconnects while the move is probed", async () => {
+      const page = grantedPage();
+      await connectPages(ownerA, orgA, agentA, [page]);
+      const oldRow = (await channelOf(page.id))!;
+      override("page", "error-invalid-token", 400);
+      const again = { ...page, token: `${page.token}again` };
+      setMetaClientForTest({
+        ...graphClient,
+        probePage: async (pageId, token) => {
+          const answer = await graphClient.probePage(pageId, token);
+          // A's admin reconnects the Page, fresh token, before B moves it.
+          await connectPages(ownerA, orgA, agentA, [again]);
+          return answer;
+        },
+      });
+      try {
+        const outcome = await connectPages(ownerB, orgB, agentB, [
+          { ...page, token: `${page.token}fresh` },
+        ]);
+        expect(outcome).toMatchObject({ status: "none", taken: 1 });
+      } finally {
+        setMetaClientForTest(graphClient);
+      }
+      const row = (await channelOf(page.id))!;
+      expect(row).toMatchObject({
+        id: oldRow.id,
+        workspaceId: orgA,
+        status: "connected",
+      });
+      expect(
+        decryptWorkspaceSecret(
+          orgA,
+          `meta:${row.id}:page_token`,
+          row.pageTokenEncrypted,
+        ),
+      ).toBe(again.token);
+      expect(
+        await auditsOf(orgA, "meta.page_released", oldRow.id),
+      ).toHaveLength(0);
+      await disconnect(ownerA, orgA, page.id);
     });
 
     it("writes nothing when Meta refuses a reconnect's subscription", async () => {
@@ -1552,6 +1621,58 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       warn.mockRestore();
     });
 
+    it("keeps forged deliveries on the strict per-IP limit, never valid ones", async () => {
+      const guarded = new Hono<{ Variables: { locale: string } }>()
+        .basePath("/api")
+        .use(
+          createGlobalIpRateLimitMiddleware({
+            limit: 2,
+            signedWebhookLimit: 50,
+          }),
+        )
+        .route(
+          "/channels/meta",
+          createMetaWebhookRouter({
+            schedule: (task) => pendingTurns.push(task()),
+          }),
+        )
+        .onError(onError);
+      const raw = JSON.stringify(
+        recordedDm("webhook-messenger-text", {
+          accountId: metaId("99"),
+          senderId: metaId("98"),
+        }),
+      );
+      const send = (secret: string) =>
+        guarded.request(`${ORIGIN}/api/channels/meta/webhook`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-forwarded-for": "173.252.127.9",
+            "x-hub-signature-256": computeMetaSignature(
+              Buffer.from(raw),
+              secret,
+            ),
+          },
+          body: raw,
+        });
+      resetRateLimiterStore();
+      setRateLimitStoreForTest(memoryRateLimitStore);
+      setTrustedProxyProviderForTest("forwarded");
+      try {
+        const statuses: number[] = [];
+        for (let i = 0; i < 3; i++)
+          statuses.push((await send(APP_SECRET)).status);
+        for (let i = 0; i < 3; i++)
+          statuses.push((await send("forged")).status);
+        expect(statuses).toEqual([200, 200, 200, 401, 401, 429]);
+      } finally {
+        setRateLimitStoreForTest(null);
+        setTrustedProxyProviderForTest(null);
+        resetRateLimiterStore();
+      }
+    });
+
     it("keeps a shared Instagram post as a shared post", async () => {
       const senderId = metaId("12");
       await postSigned(
@@ -1910,6 +2031,44 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
         200,
       );
       expect(retried.message.deliveryStatus).toBe("sent");
+      await disconnect(ownerA, orgA, page.id);
+    });
+
+    it("keeps a Page reconnected while a send with its old token was out", async () => {
+      const page = grantedPage();
+      await connectPages(ownerA, orgA, agentA, [page]);
+      const senderId = metaId("67");
+      await postSigned(
+        recordedDm("webhook-messenger-text", { accountId: page.id, senderId }),
+      );
+      const conv = (await metaThread(orgA, "messenger", senderId))!
+        .conversation;
+      await json(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/takeover`),
+        200,
+      );
+
+      // The send goes out with the old token; the admin reconnects meanwhile.
+      override("send", "error-invalid-token", 400);
+      const hold = holdNextSend();
+      const sending = json<{ message: Json }>(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/messages`, {
+          content: "Still there?",
+        }),
+        201,
+      );
+      await hold.atSend;
+      await connectPages(ownerA, orgA, agentA, [
+        { ...page, token: `${page.token}fresh` },
+      ]);
+      hold.release();
+      expect((await sending).message.deliveryStatus).toBe("failed");
+
+      const row = (await channelOf(page.id))!;
+      expect(row).toMatchObject({ status: "connected", disabledReason: null });
+      expect(await auditsOf(orgA, "meta.page_disabled", row.id)).toHaveLength(
+        0,
+      );
       await disconnect(ownerA, orgA, page.id);
     });
 

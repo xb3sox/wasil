@@ -9,6 +9,7 @@ import { onError } from "../../utils/on-error";
 import {
   checkAndConsumeRateLimits,
   extractClientIpFromContext,
+  markSignedWebhookVerified,
   rateLimitIpKey,
   throwRateLimitExceeded,
 } from "../abuse/rate-limiter";
@@ -124,6 +125,7 @@ export function createWhatsAppWebhookRouter(
         rawBody,
         signature,
         payload,
+        onVerified: () => markSignedWebhookVerified(c),
       }).catch((error: unknown) => {
         if (error instanceof HttpException) throw error;
         // Driver errors carry payload values: log the class only. Non-200

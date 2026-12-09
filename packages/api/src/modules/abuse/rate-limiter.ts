@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import {
   consumeRateLimitBuckets,
   rateLimitDb,
+  refundRateLimitBuckets,
   withRateLimitTimeout,
 } from "@workspace/db/rate-limit";
 import { HttpStatusCode, NodeEnv } from "@workspace/shared/constants";
@@ -56,6 +57,8 @@ export interface RateLimitStore {
     buckets: RateLimitBucketSpec[],
     nowMs: number,
   ) => Promise<RateLimitOutcome>;
+  /** Gives back one hit consumed at `nowMs`; a store without it keeps it. */
+  refund?: (buckets: RateLimitBucketSpec[], nowMs: number) => Promise<void>;
 }
 
 interface StoredBucket {
@@ -356,6 +359,16 @@ function consumeInMemory(
  */
 export const memoryRateLimitStore: RateLimitStore = {
   consume: (buckets, nowMs) => Promise.resolve(consumeInMemory(buckets, nowMs)),
+  refund: (buckets, nowMs) => {
+    for (const spec of buckets) {
+      const timestamps = getStoreForScope(spec.scope).store.get(
+        spec.key,
+      )?.timestamps;
+      const hit = timestamps?.lastIndexOf(nowMs) ?? -1;
+      if (timestamps && hit >= 0) timestamps.splice(hit, 1);
+    }
+    return Promise.resolve();
+  },
 };
 
 /**
@@ -370,6 +383,8 @@ export function createPostgresRateLimitStore(
       const states = await consumeRateLimitBuckets(database, buckets, nowMs);
       return buildOutcome(buckets, states, nowMs);
     },
+    refund: (buckets, nowMs) =>
+      refundRateLimitBuckets(database, buckets, nowMs),
   };
 }
 
@@ -468,6 +483,23 @@ export async function checkAndConsumeRateLimits(
   }
 }
 
+/**
+ * Gives back hits taken by `checkAndConsumeRateLimits` at `nowMs`. Best
+ * effort: when the store is unavailable the hits simply keep counting.
+ */
+export async function refundRateLimits(
+  buckets: RateLimitBucketSpec[],
+  nowMs: number,
+): Promise<void> {
+  const store = rateLimitStoreTestOverride ?? postgresRateLimitStore;
+  if (!store.refund) return;
+  try {
+    await withRateLimitTimeout(store.refund(buckets, nowMs));
+  } catch (error) {
+    logger.warn("Rate-limit refund failed; the hit keeps counting", error);
+  }
+}
+
 const UNRESOLVED_CLIENT_IP_KEY = "unresolved";
 
 /**
@@ -511,8 +543,9 @@ export const GLOBAL_IP_LIMIT_PER_MINUTE = 300;
 /**
  * Signed webhook deliveries per sender address and minute. Meta sends every
  * customer's Messenger, Instagram and WhatsApp webhooks from one shared pool
- * of addresses, each delivery authenticated by its HMAC signature: they get
- * their own bucket, so one busy workspace never throttles the others.
+ * of addresses, each delivery authenticated by its HMAC signature: verified
+ * ones get their own bucket, so one busy workspace never throttles the
+ * others. Unverified ones stay on the global per-IP limit.
  */
 export const SIGNED_WEBHOOK_IP_LIMIT_PER_MINUTE = 6000;
 
@@ -524,6 +557,16 @@ const SIGNED_WEBHOOK_PATHS = new Set([
 
 export function isSignedWebhookRequest(c: Context): boolean {
   return c.req.method === "POST" && SIGNED_WEBHOOK_PATHS.has(c.req.path);
+}
+
+const verifiedWebhookRequests = new WeakSet<Request>();
+
+/**
+ * Called by a signed webhook route once the signature over the body has
+ * verified: the request then stops counting against the global per-IP limit.
+ */
+export function markSignedWebhookVerified(c: Context): void {
+  verifiedWebhookRequests.add(c.req.raw);
 }
 
 /**
@@ -578,17 +621,29 @@ export function createGlobalIpRateLimitMiddleware(
 
     // Fails open: a coarse flood guard in front of every route. The limiters
     // that protect auth, public chat and AI spend sit behind it and fail closed.
+    const globalBucket: RateLimitBucketSpec = {
+      scope: "ip",
+      key: `global:ip:${ipKey}`,
+      limit,
+      windowMs,
+    };
+    // A signed webhook POST counts on the global limit too, before its body
+    // is read; the hit is given back once the route verified the signature.
     const signed = isSignedWebhookRequest(c);
+    const nowMs = Date.now();
     const outcome = await checkAndConsumeRateLimits(
-      [
-        {
-          scope: "ip",
-          key: signed ? `signed-webhook:ip:${ipKey}` : `global:ip:${ipKey}`,
-          limit: signed ? signedWebhookLimit : limit,
-          windowMs,
-        },
-      ],
-      Date.now(),
+      signed
+        ? [
+            globalBucket,
+            {
+              scope: "ip",
+              key: `signed-webhook:ip:${ipKey}`,
+              limit: signedWebhookLimit,
+              windowMs,
+            },
+          ]
+        : [globalBucket],
+      nowMs,
       "open",
     );
 
@@ -597,6 +652,10 @@ export function createGlobalIpRateLimitMiddleware(
     }
 
     await next();
+
+    if (signed && verifiedWebhookRequests.has(c.req.raw)) {
+      await refundRateLimits([globalBucket], nowMs);
+    }
 
     for (const [header, value] of Object.entries(outcome.headers)) {
       if (!c.res.headers.has(header)) {

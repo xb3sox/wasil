@@ -31,6 +31,7 @@ import {
   dbClockUtc,
   message,
   metaChannel,
+  metaOAuthSelection,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
@@ -245,11 +246,24 @@ const claimLock = (conversationId: string) =>
  * Sends what no push is left to send: pushes stop at an older reply another
  * push is sending, so a push that died (redeploy, crash) or reached its
  * per-push limit could leave newer replies pending. The worker runs this on
- * an interval. Returns the conversations pushed.
+ * an interval. It also deletes expired Page selections (they hold encrypted
+ * Page tokens) that no sign-in came back for. Returns the conversations
+ * pushed and the selections deleted.
  */
 export async function sweepMetaOutbox(
   input: { workspaceId?: string; signal?: AbortSignal } = {},
-): Promise<{ conversations: number }> {
+): Promise<{ conversations: number; expiredSelections: number }> {
+  const expired = await db
+    .delete(metaOAuthSelection)
+    .where(
+      and(
+        lt(metaOAuthSelection.expiresAt, new Date()),
+        input.workspaceId
+          ? eq(metaOAuthSelection.workspaceId, input.workspaceId)
+          : undefined,
+      ),
+    )
+    .returning({ id: metaOAuthSelection.id });
   const due = await db
     .selectDistinct({
       workspaceId: conversation.workspaceId,
@@ -287,18 +301,25 @@ export async function sweepMetaOutbox(
       );
     }
   }
-  return { conversations: due.length };
+  return { conversations: due.length, expiredSelections: expired.length };
 }
 
 /**
  * A Page whose token Meta refused: no DM routes to it and nothing is sent
  * through it until an admin reconnects it. Audited once, by the system.
+ * Only while the refused token is still the stored one: a Page reconnected
+ * meanwhile (a fresh token) stays connected. True when it was disabled.
  */
 export async function disableMetaChannel(
-  channel: { id: string; workspaceId: string; pageId: string },
+  channel: {
+    id: string;
+    workspaceId: string;
+    pageId: string;
+    pageTokenEncrypted: string;
+  },
   reason: typeof META_TOKEN_REVOKED,
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
     const [row] = await tx
       .update(metaChannel)
       .set({ status: "disabled", disabledReason: reason })
@@ -306,11 +327,12 @@ export async function disableMetaChannel(
         and(
           eq(metaChannel.id, channel.id),
           eq(metaChannel.workspaceId, channel.workspaceId),
+          eq(metaChannel.pageTokenEncrypted, channel.pageTokenEncrypted),
           ne(metaChannel.status, "disabled"),
         ),
       )
       .returning({ id: metaChannel.id });
-    if (!row) return;
+    if (!row) return false;
     await recordAuditEvent(
       {
         workspaceId: channel.workspaceId,
@@ -323,6 +345,7 @@ export async function disableMetaChannel(
       },
       tx,
     );
+    return true;
   });
 }
 
@@ -483,9 +506,11 @@ export async function deliverPendingMetaReplies(input: {
     );
     if (result.ok) continue;
     if (result.code === "unauthorized") {
-      // A dead token: the Page stops answering until it is reconnected.
-      await disableMetaChannel(channel, META_TOKEN_REVOKED);
-      await failAll(disconnected);
+      // A dead token: the Page stops answering until it is reconnected. A
+      // reconnect since this push read the token sends the rest instead.
+      if (await disableMetaChannel(channel, META_TOKEN_REVOKED)) {
+        await failAll(disconnected);
+      }
       break;
     }
     // Meta may still show an unconfirmed reply later: a newer one sent now

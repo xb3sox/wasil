@@ -702,6 +702,8 @@ export async function receiveWhatsAppWebhook(input: {
   rawBody: Buffer;
   signature: string;
   payload: unknown;
+  /** Called once a referenced connection verified the signature. */
+  onVerified?: () => void;
 }): Promise<WebhookReceipt> {
   const changes = parseWhatsAppPayload(input.payload);
   const phoneNumberIds = [...new Set(changes.map((c) => c.phoneNumberId))];
@@ -740,6 +742,7 @@ export async function receiveWhatsAppWebhook(input: {
     }
   }
   if (verified.size === 0) throw invalidSignature();
+  input.onVerified?.();
 
   const unconfiguredIds = new Set(
     connections

@@ -419,10 +419,13 @@ async function connectGrantedPage(
     .where(eq(metaChannel.pageId, page.id))
     .limit(1);
   // Another workspace keeps its Page unless Meta refuses its token there.
-  let releasable: string | null = null;
+  let releasable: ReleasableHolder | null = null;
   if (holder && holder.workspaceId !== actor.workspaceId) {
     if (!(await hasDeadToken(holder))) return TAKEN;
-    releasable = holder.id;
+    releasable = {
+      id: holder.id,
+      pageTokenEncrypted: holder.pageTokenEncrypted,
+    };
   }
 
   // Subscribed first: when Meta refuses, nothing is written.
@@ -452,13 +455,16 @@ async function connectGrantedPage(
   return TAKEN;
 }
 
+/** The other workspace's row as it was when its token was probed dead. */
+type ReleasableHolder = Pick<MetaChannelRow, "id" | "pageTokenEncrypted">;
+
 /** Stores one granted Page with its audit trail, in one transaction. */
 async function writeGrantedPage(
   tx: AuditTx,
   actor: MetaActor,
   agentId: string,
   page: MetaPage,
-  options: { withInstagram: boolean; releasable: string | null },
+  options: { withInstagram: boolean; releasable: ReleasableHolder | null },
 ): Promise<GrantResult> {
   const instagram = options.withInstagram ? page.instagram : null;
   // Serialises connects of this Page (and of its Instagram account).
@@ -477,8 +483,16 @@ async function writeGrantedPage(
     .limit(1);
   let moved = false;
   if (holder && holder.workspaceId !== actor.workspaceId) {
-    // Only the row whose dead token was just seen moves.
-    if (holder.id !== options.releasable) return TAKEN;
+    // Only the row whose dead token was just seen moves: a reconnect there
+    // since the probe (a fresh token) keeps the Page where it is.
+    const probed = options.releasable;
+    if (
+      !probed ||
+      holder.id !== probed.id ||
+      holder.pageTokenEncrypted !== probed.pageTokenEncrypted
+    ) {
+      return TAKEN;
+    }
     await tx.delete(metaChannel).where(eq(metaChannel.id, holder.id));
     await recordAuditEvent(
       {
@@ -757,6 +771,8 @@ async function findRoutedChannel(
 export async function receiveMetaWebhook(input: {
   rawBody: Buffer;
   signature: string;
+  /** Called once the signature over the raw body has verified. */
+  onVerified?: () => void;
 }): Promise<MetaWebhookReceipt> {
   const config = getMetaAppConfig();
   if (!config) {
@@ -771,6 +787,7 @@ export async function receiveMetaWebhook(input: {
       message: "Invalid or missing webhook signature",
     });
   }
+  input.onVerified?.();
   let payload: unknown = null;
   try {
     payload = JSON.parse(input.rawBody.toString("utf8"));
