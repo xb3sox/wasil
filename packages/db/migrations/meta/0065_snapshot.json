@@ -1,5 +1,5 @@
 {
-  "id": "ae13bd62-7c19-4ea2-a8ab-25a5ef7c59b0",
+  "id": "875cd250-0217-41a5-a45d-f53b3a1fbce4",
   "prevId": "ef7d72c2-5436-4249-82c5-a69d5b3d1353",
   "version": "7",
   "dialect": "postgresql",
@@ -84,6 +84,13 @@
         },
         "vision_enabled": {
           "name": "vision_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "follow_up_suggestions": {
+          "name": "follow_up_suggestions",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -380,13 +387,6 @@
         },
         "procedures": {
           "name": "procedures",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "flows": {
-          "name": "flows",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,

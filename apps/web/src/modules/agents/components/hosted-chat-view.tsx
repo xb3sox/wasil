@@ -43,6 +43,7 @@ import {
   createRetryTarget,
   createWriteClock,
   isAgentAllowedInFrame,
+  isCountryBlockedError,
   sameMessageIds,
   toHostedHistory,
 } from "../lib/hosted-chat";
@@ -55,6 +56,7 @@ import {
   validatePreChat,
 } from "../lib/pre-chat";
 import { ChatMessage, ChatReplyAnnouncer, lastReply } from "./chat-message";
+import { FollowUpChips } from "./follow-up-chips";
 import { HostedPreChatForm } from "./hosted-pre-chat-form";
 
 import type {
@@ -62,6 +64,7 @@ import type {
   Csat,
   Handling,
   HostedQuickReplies,
+  HostedFollowUps,
 } from "../lib/hosted-chat";
 import type {
   PreChatErrors,
@@ -147,6 +150,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const [quickReplies, setQuickReplies] = useState<HostedQuickReplies | null>(
     null,
   );
+  // Follow-up replies for the newest AI answer (issue #101).
+  const [followUps, setFollowUps] = useState<HostedFollowUps | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const [selectedCitation, setSelectedCitation] =
     useState<CitationSource | null>(null);
   // Pre-chat form: the visitor's answers, sent with the first message of
@@ -176,6 +182,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     setVisitorToken(null);
     setHandling("ai");
     setCsat(null);
+    setFollowUps(null);
     if (typeof window !== "undefined") {
       window.sessionStorage.removeItem(storageKey);
       window.sessionStorage.removeItem(tokenStorageKey);
@@ -255,6 +262,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       }
       setTurnSources(history.sourcesByReply);
       setQuickReplies(history.quickReplies);
+      setFollowUps(history.followUps);
       const latestTurnSources =
         [...history.sourcesByReply].reverse().find((list) => list.length > 0) ??
         [];
@@ -507,8 +515,18 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     ["assistant", "user"].includes(m.role),
   );
   const isLoading = ["submitted", "streaming"].includes(status);
+  // Refused by the agent's country rule: retrying cannot help.
+  const isCountryBlocked = isCountryBlockedError(error);
 
   const isOverLimit = input.trim().length > MAX_MESSAGE_CHARS;
+  // Only under the answer they follow, while the AI answers and no turn runs.
+  const followUpList =
+    followUps &&
+    !isLoading &&
+    handling === "ai" &&
+    messagesToDisplay.at(-1)?.id === followUps.messageId
+      ? followUps.suggestions
+      : [];
 
   const submit = (text: string) => {
     const value = text.trim();
@@ -726,10 +744,20 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           role="alert"
           className="border-destructive/50 bg-destructive/10 text-destructive flex items-center justify-between rounded-lg border px-4 py-2 text-sm"
         >
-          <span>{error.message}</span>
-          <Button variant="outline" size="sm" onClick={() => void regenerate()}>
-            {t("agents.retry")}
-          </Button>
+          <span>
+            {isCountryBlocked
+              ? t("agents.hostedCountryBlocked")
+              : error.message}
+          </span>
+          {!isCountryBlocked && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void regenerate()}
+            >
+              {t("agents.retry")}
+            </Button>
+          )}
         </div>
       )}
 
@@ -882,6 +910,18 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
             </MessageScroller>
           </MessageScrollerProvider>
 
+          <FollowUpChips
+            label={t("agents.hostedFollowUps")}
+            suggestions={followUpList}
+            onPick={(text) => {
+              if (isLoading) return;
+              // The chips go away with the turn: keep focus on the composer,
+              // and keep any draft in it.
+              composerRef.current?.focus();
+              void sendMessage({ text });
+            }}
+          />
+
           {handling === "resolved" && conversationId ? (
             <div
               role="group"
@@ -953,6 +993,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
 
           <InputGroup className="bg-card rounded-lg p-1 shadow-sm">
             <InputGroupTextarea
+              ref={composerRef}
               aria-label={t("agents.hostedMessageLabel")}
               placeholder={t("agents.hostedMessagePlaceholder")}
               value={input}

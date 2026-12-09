@@ -19,6 +19,8 @@ const quickReplySchema = z.object({
 });
 
 export type QuickReply = z.infer<typeof quickReplySchema>;
+/** Suggested follow-up replies shown under the newest AI answer (#101). */
+export const FOLLOW_UPS_MAX = 3;
 
 /**
  * The public messages read. `status` stays a free string: the server owns the
@@ -36,6 +38,8 @@ export const conversationMessagesSchema = z.object({
       sources: z.array(messageSourceSchema).optional(),
       // A flow's buttons; an unreadable list hides them, not the history.
       buttons: z.array(quickReplySchema).optional().catch(undefined),
+      // Optional and forgiving: a bad list must not hide the history.
+      suggestions: z.array(z.string()).optional().catch(undefined),
     }),
   ),
 });
@@ -68,6 +72,14 @@ export interface HostedHistory {
 export interface HostedQuickReplies {
   messageId: string;
   buttons: QuickReply[];
+  /** Follow-up replies for the newest message, when it is an AI answer. */
+  followUps: HostedFollowUps | null;
+}
+
+export interface HostedFollowUps {
+  /** The AI answer they follow: shown only while it is the newest message. */
+  messageId: string;
+  suggestions: string[];
 }
 
 /** Maps a messages read to chat state; null when the body is not one. */
@@ -90,6 +102,12 @@ export function toHostedHistory(body: unknown): HostedHistory | null {
     last?.senderType === "agent" && last.buttons && last.buttons.length > 0
       ? { messageId: last.id, buttons: last.buttons }
       : null;
+  const suggestions =
+    last?.senderType === "agent"
+      ? (last.suggestions ?? [])
+          .filter((s) => s.trim())
+          .slice(0, FOLLOW_UPS_MAX)
+      : [];
   return {
     handling: handlingOf(parsed.data.status),
     csat: parsed.data.csat ?? null,
@@ -97,6 +115,10 @@ export function toHostedHistory(body: unknown): HostedHistory | null {
     humanIds,
     sourcesByReply,
     quickReplies,
+    followUps:
+      last && suggestions.length > 0
+        ? { messageId: last.id, suggestions }
+        : null,
   };
 }
 
@@ -166,3 +188,23 @@ export const isAgentAllowedInFrame = (
   frameAgentId: string | undefined,
   agentId: string,
 ) => frameAgentId === undefined || frameAgentId === agentId;
+
+/** Must match COUNTRY_BLOCKED_CODE in packages/api abuse/country.ts. */
+const COUNTRY_BLOCKED_CODE = "common:error.countryBlocked";
+
+const countryBlockedSchema = z.object({
+  code: z.literal(COUNTRY_BLOCKED_CODE),
+});
+
+/**
+ * The server refused this visitor's country (issue #515). The chat
+ * transport's error message is the response body.
+ */
+export function isCountryBlockedError(error: Error | undefined): boolean {
+  if (!error) return false;
+  try {
+    return countryBlockedSchema.safeParse(JSON.parse(error.message)).success;
+  } catch {
+    return false;
+  }
+}

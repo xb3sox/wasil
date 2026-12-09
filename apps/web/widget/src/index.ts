@@ -6,11 +6,13 @@
  */
 import { isHexColor, textOn, toTheme } from "./color";
 import { withDeadline } from "./deadline";
+import { fillFollowUps, followUpsOf, visibleFollowUps } from "./followups";
 import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
 import { checkPre, preErrorOf, preFieldsOf } from "./prechat";
 import { currentQuickReplies, quickRepliesOf } from "./quick-replies";
+import { isCountryBlocked } from "./region";
 import {
   clearSession,
   getStore,
@@ -56,6 +58,7 @@ interface ServerMessage {
   sources?: unknown;
   replyTo?: unknown;
   buttons?: unknown;
+  suggestions?: unknown;
 }
 
 type Role = "user" | "assistant" | "human";
@@ -73,9 +76,11 @@ interface Msg {
   replyTo?: string | null;
   /** A flow reply's quick replies (issue #494). */
   buttons?: QuickReply[];
+  /** For a stored AI answer: follow-up replies to offer (issue #101). */
+  suggestions?: string[];
 }
 
-type ErrorKind = "network" | "rate" | "unavailable" | "generic";
+type ErrorKind = "network" | "rate" | "unavailable" | "region" | "generic";
 
 /** A history read that takes longer is abandoned, so the sync queue moves on. */
 const HISTORY_READ_TIMEOUT_MS = 10_000;
@@ -270,6 +275,8 @@ function boot() {
     let chips: HTMLElement | null = null;
     /** The latest flow reply's quick replies, under it in the log. */
     let quick: HTMLElement;
+    /** Follow-up replies under the newest AI answer (issue #101). */
+    let follow: HTMLElement;
     let errRow: HTMLElement;
     let errText: HTMLElement;
     let retryBtn: HTMLButtonElement;
@@ -408,6 +415,19 @@ function boot() {
       log.hidden = form;
       composer.hidden = form;
       if (chips) chips.hidden = form || messages.length > 0;
+      renderFollowUps();
+    }
+
+    function renderFollowUps() {
+      if (!built) return;
+      const list = needsPre()
+        ? []
+        : visibleFollowUps(messages.at(-1), { handling, busy });
+      fillFollowUps(document, follow, list, (text) => {
+        // The chip goes away with the turn: keep focus in the dialog.
+        input.focus();
+        void send(text);
+      });
     }
 
     function build() {
@@ -473,6 +493,9 @@ function boot() {
           chips.appendChild(chip);
         }
       }
+
+      follow = h("div", "chips", { role: "group", "aria-label": t.followUps });
+      follow.hidden = true;
 
       errRow = h("div", "err", { role: "alert" });
       errText = h("span");
@@ -544,7 +567,7 @@ function boot() {
       live = h("div", "sr", { "aria-live": "polite" });
       panel.append(head, banner, log);
       if (chips) panel.appendChild(chips);
-      panel.append(csatBox, errRow, humanBtn, composer, counter);
+      panel.append(follow, csatBox, errRow, humanBtn, composer, counter);
       if (branding.showPoweredBy !== false) {
         panel.appendChild(h("div", "foot", {}, t.powered));
       }
@@ -648,6 +671,7 @@ function boot() {
       for (const btn of rateBtns) {
         btn.setAttribute("aria-pressed", String(btn.dataset.r === csat));
       }
+      renderFollowUps();
     }
 
     /** `text`: the server's own (localized) words for the failure. */
@@ -717,6 +741,7 @@ function boot() {
       if (chips) chips.hidden = true;
       render(msg);
       updateQuickReplies();
+      renderFollowUps();
       return msg;
     }
 
@@ -742,6 +767,7 @@ function boot() {
       updateQuickReplies();
       if (value) scrollDown();
       onInput();
+      renderFollowUps();
     }
 
     function saveSession(res: Response) {
@@ -913,7 +939,15 @@ function boot() {
           const replyTo = typeof m.replyTo === "string" ? m.replyTo : null;
           const buttons = role === "assistant" ? quickRepliesOf(m.buttons) : [];
           added.push(
-            add({ id: m.id, role, text: m.content, sources, replyTo, buttons }),
+            add({
+              id: m.id,
+              role,
+              text: m.content,
+              sources,
+              replyTo,
+              buttons,
+              suggestions: followUpsOf(m.suggestions),
+            }),
           );
         }
         // New replies (e.g. staff) found by polling; not the restored history.
@@ -1147,6 +1181,13 @@ function boot() {
             showPreErrors(refused.errors);
             return;
           }
+        }
+        if (
+          res.status === 403 &&
+          isCountryBlocked(await res.json().catch(() => null))
+        ) {
+          fail("region", false);
+          return;
         }
         if (!res.ok || !res.body) {
           fail(

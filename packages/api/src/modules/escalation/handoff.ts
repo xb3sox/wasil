@@ -81,6 +81,15 @@ const SYSTEM_MESSAGES: Record<HandoffEvent, string> = {
 const STAFF_REOPEN_MESSAGE =
   "Conversation reopened by a teammate. AI replies resumed.";
 
+/**
+ * The `system` messages a reopen writes: what came before one belongs to an
+ * earlier episode of the conversation (issue #477's sentiment handoff).
+ */
+export const REOPEN_SYSTEM_MESSAGES: readonly string[] = [
+  SYSTEM_MESSAGES.reopen,
+  STAFF_REOPEN_MESSAGE,
+];
+
 export function handlingModeFor(status: ConversationStatus): HandlingMode {
   return status === "active" || status === "closed" ? "ai" : "human";
 }
