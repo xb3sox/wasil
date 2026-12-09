@@ -20,7 +20,7 @@ const catalog = agentModelsSchema.parse({
   models: [
     { model: "gpt-4o-mini", provider: "openai", creditMultiplier: 1 },
     {
-      model: "anthropic:claude-haiku-4-5",
+      model: "anthropic:claude-haiku-5-5",
       provider: "anthropic",
       creditMultiplier: 8,
     },
@@ -66,9 +66,9 @@ describe("ModelField", () => {
           idPrefix="agent"
           catalog={catalog}
           hasError={false}
-          liveModel="anthropic:claude-haiku-4-5"
+          liveModel="anthropic:claude-haiku-5-5"
           isPublished={false}
-          value="anthropic:claude-haiku-4-5"
+          value="anthropic:claude-haiku-5-5"
           onChange={() => undefined}
         />,
       ),
@@ -76,7 +76,7 @@ describe("ModelField", () => {
     const radios = [...host.querySelectorAll("[role=radio]")];
     expect(radios.map(labelOf)).toEqual([
       "gpt-4o-mini agents.create.settings.model.provider.openai",
-      "claude-haiku-4-5 agents.create.settings.model.provider.anthropic",
+      "claude-haiku-5-5 agents.create.settings.model.provider.anthropic",
       "humain-ai/ALLaM-7B-Instruct-preview agents.create.settings.model.provider.compat",
     ]);
   });

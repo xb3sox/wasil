@@ -233,23 +233,27 @@ describe("provider-qualified catalog (issue #534)", () => {
         1,
       );
     }
-    // (1 + 5) / (0.15 + 0.6) = 8.
-    expect(creditMultiplier("anthropic:claude-haiku-4-5", allProviders)).toBe(
-      8,
+    // (2 + 10) / (0.15 + 0.6) = 16.
+    expect(creditMultiplier("anthropic:claude-sonnet-5-5", allProviders)).toBe(
+      16,
+    );
+    // Cheaper than the platform model: never below 1.
+    expect(creditMultiplier("anthropic:claude-haiku-5-5", allProviders)).toBe(
+      1,
     );
   });
 
   it("refuses a non-OpenAI model without a recorded passing golden-set run", () => {
     expect(
       isChatModelAllowed(
-        "anthropic:claude-haiku-4-5",
+        "anthropic:claude-haiku-5-5",
         BillingPlan.ENTERPRISE,
         allProviders,
       ),
     ).toBe(false);
     expect(
       ids(chatModelsForPlan(BillingPlan.ENTERPRISE, allProviders)),
-    ).toEqual(expect.not.arrayContaining(["anthropic:claude-haiku-4-5"]));
+    ).toEqual(expect.not.arrayContaining(["anthropic:claude-haiku-5-5"]));
     expect(
       ids(lockedChatModelsForPlan(BillingPlan.FREE, allProviders)),
     ).toEqual(["gpt-4o"]);
@@ -261,14 +265,14 @@ describe("provider-qualified catalog (issue #534)", () => {
     );
     expect(premium).toEqual(
       expect.arrayContaining([
-        "anthropic:claude-haiku-4-5",
+        "anthropic:claude-haiku-5-5",
         "google:gemini-3.5-flash-lite",
         "compat:humain-ai/ALLaM-7B-Instruct-preview",
       ]),
     );
     expect(
       isChatModelAllowed(
-        "anthropic:claude-haiku-4-5",
+        "anthropic:claude-haiku-5-5",
         BillingPlan.PREMIUM,
         allProviders,
         evaluated,
@@ -277,7 +281,7 @@ describe("provider-qualified catalog (issue #534)", () => {
     // Above the plan: shown locked, never selectable.
     expect(
       isChatModelAllowed(
-        "anthropic:claude-haiku-4-5",
+        "anthropic:claude-haiku-5-5",
         BillingPlan.FREE,
         allProviders,
         evaluated,
@@ -285,7 +289,7 @@ describe("provider-qualified catalog (issue #534)", () => {
     ).toBe(false);
     expect(
       ids(lockedChatModelsForPlan(BillingPlan.FREE, allProviders, evaluated)),
-    ).toContain("anthropic:claude-haiku-4-5");
+    ).toContain("anthropic:claude-haiku-5-5");
     expect(
       chatModelsForPlan(BillingPlan.PREMIUM, allProviders, evaluated).find(
         (m) => m.model === "google:gemini-3.5-flash-lite",
@@ -308,7 +312,7 @@ describe("provider-qualified catalog (issue #534)", () => {
     ).toBe(true);
     expect(
       isChatModelAllowed(
-        "anthropic:claude-haiku-4-5",
+        "anthropic:claude-haiku-5-5",
         BillingPlan.ENTERPRISE,
         openai,
         evaluated,
@@ -359,7 +363,7 @@ describe("provider-qualified catalog (issue #534)", () => {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
     expect(
       agentChatModel(
-        "anthropic:claude-haiku-4-5",
+        "anthropic:claude-haiku-5-5",
         BillingPlan.PREMIUM,
         openai,
         evaluated,
@@ -367,12 +371,12 @@ describe("provider-qualified catalog (issue #534)", () => {
     ).toBe("gpt-4o-mini");
     expect(
       agentChatModel(
-        "anthropic:claude-haiku-4-5",
+        "anthropic:claude-haiku-5-5",
         BillingPlan.PREMIUM,
         allProviders,
         evaluated,
       ),
-    ).toBe("anthropic:claude-haiku-4-5");
+    ).toBe("anthropic:claude-haiku-5-5");
     warn.mockRestore();
   });
 });

@@ -60,7 +60,7 @@ describe("provider-qualified models (issue #534)", () => {
     models: [
       { model: "gpt-4o-mini", provider: "openai", creditMultiplier: 1 },
       {
-        model: "anthropic:claude-haiku-4-5",
+        model: "anthropic:claude-haiku-5-5",
         provider: "anthropic",
         creditMultiplier: 8,
       },
@@ -69,8 +69,8 @@ describe("provider-qualified models (issue #534)", () => {
   });
 
   it("keeps a stored qualified model the plan offers", () => {
-    expect(answeringModel("anthropic:claude-haiku-4-5", premium)).toEqual({
-      model: "anthropic:claude-haiku-4-5",
+    expect(answeringModel("anthropic:claude-haiku-5-5", premium)).toEqual({
+      model: "anthropic:claude-haiku-5-5",
       replaced: false,
     });
   });
@@ -78,7 +78,7 @@ describe("provider-qualified models (issue #534)", () => {
   it("shows the model name without its provider prefix", () => {
     const [openai, claude] = premium.models;
     expect(openai && modelDisplayName(openai)).toBe("gpt-4o-mini");
-    expect(claude && modelDisplayName(claude)).toBe("claude-haiku-4-5");
+    expect(claude && modelDisplayName(claude)).toBe("claude-haiku-5-5");
     expect(
       modelDisplayName({
         model: "compat:humain-ai/ALLaM-7B-Instruct-preview",

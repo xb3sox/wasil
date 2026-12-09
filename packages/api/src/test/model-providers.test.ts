@@ -18,6 +18,7 @@ import {
   goldenSetFailures,
   passesGoldenSet,
 } from "../modules/ai/golden-gate";
+import { CHAT_MODEL_CATALOG } from "../modules/ai/model-catalog";
 import { canonicalChatModelId, parseChatModelId } from "../modules/ai/model-id";
 import {
   isModelProviderConfigured,
@@ -35,7 +36,10 @@ import {
 import type { GoldenSetRun } from "../modules/ai/golden-gate";
 import type { StreamGenerationInput } from "../modules/core/contracts";
 
-const HAIKU = "anthropic:claude-haiku-4-5";
+const HAIKU = "anthropic:claude-haiku-5-5";
+const CLAUDE_MODELS = CHAT_MODEL_CATALOG.map((entry) => entry.id).filter(
+  (id) => parseChatModelId(id).provider === "anthropic",
+);
 const GEMINI = "google:gemini-3.5-flash-lite";
 const ALLAM = "compat:humain-ai/ALLaM-7B-Instruct-preview";
 
@@ -85,7 +89,7 @@ describe("provider-qualified model ids", () => {
   it("reads the provider prefix; a bare name stays OpenAI's", () => {
     expect(parseChatModelId(HAIKU)).toEqual({
       provider: "anthropic",
-      name: "claude-haiku-4-5",
+      name: "claude-haiku-5-5",
     });
     expect(parseChatModelId(ALLAM)).toEqual({
       provider: "compat",
@@ -147,9 +151,29 @@ describe("provider requests (fake fetch, no network)", () => {
     expect(request.url).toBe("https://api.anthropic.com/v1/messages");
     expect(request.headers.get("x-api-key")).toBe("sk-ant");
     expect(JSON.parse(request.body)).toMatchObject({
-      model: "claude-haiku-4-5",
+      model: "claude-haiku-5-5",
     });
   });
+
+  it.each(CLAUDE_MODELS)(
+    "never sends sampling settings to %s (current Claude models refuse them)",
+    async (model) => {
+      const spy = capture();
+      await expect(
+        generateText({
+          model: resolveLanguageModel(model, allProviders, {
+            fetch: spy.fetch,
+          }),
+          prompt: "مرحبا",
+          // The chat service always sets one (agent temperature, 0.2).
+          temperature: 0.2,
+          maxRetries: 0,
+        }),
+      ).rejects.toBeInstanceOf(Error);
+      const body = JSON.parse(spy.requests[0]?.body ?? "{}") as object;
+      expect(body).not.toHaveProperty("temperature");
+    },
+  );
 
   it("sends Google models to the Gemini API with the Google key", async () => {
     const request = await sendOnce(GEMINI);
@@ -237,8 +261,8 @@ describe("gateway with another provider's model (fake provider)", () => {
     });
     expect(text).toBe("الدوام من ٩ الصبح");
     expect(onFinish.mock.calls[0]?.[0].model).toBe(HAIKU);
-    // 1000 * $1 + 200 * $5 per 1M tokens.
-    expect(metrics.estimatedCostUsd).toBeCloseTo(0.002, 6);
+    // 1000 * $0.10 + 200 * $0.50 per 1M tokens.
+    expect(metrics.estimatedCostUsd).toBeCloseTo(0.0002, 7);
   });
 
   it("falls back to the platform model when the Claude call fails", async () => {

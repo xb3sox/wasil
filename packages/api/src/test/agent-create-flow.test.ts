@@ -500,7 +500,7 @@ describe("URL-first agent creation API", () => {
     expect(models.every((m) => m.provider === "openai")).toBe(true);
     const refused = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
       method: "PATCH",
-      body: { modelName: "anthropic:claude-haiku-4-5" },
+      body: { modelName: "anthropic:claude-haiku-5-5" },
     });
     expect(refused.status).toBe(403);
 

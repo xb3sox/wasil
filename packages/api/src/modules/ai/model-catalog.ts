@@ -42,8 +42,8 @@ export const CHAT_MODEL_CATALOG: readonly ChatModelEntry[] = [
   { id: "gpt-4.1-nano", minPlan: BillingPlan.FREE },
   { id: "gpt-4o-mini", minPlan: BillingPlan.FREE },
   { id: "gpt-4o", minPlan: BillingPlan.PREMIUM },
-  { id: "anthropic:claude-haiku-4-5", minPlan: BillingPlan.PREMIUM },
-  { id: "anthropic:claude-sonnet-5", minPlan: BillingPlan.PREMIUM },
+  { id: "anthropic:claude-haiku-5-5", minPlan: BillingPlan.PREMIUM },
+  { id: "anthropic:claude-sonnet-5-5", minPlan: BillingPlan.PREMIUM },
   { id: "google:gemini-3.5-flash-lite", minPlan: BillingPlan.PREMIUM },
   // Arabic-first models on a self-hosted vLLM (served under their Hugging
   // Face ids); the operator prices them in AI_MODEL_PRICES.
