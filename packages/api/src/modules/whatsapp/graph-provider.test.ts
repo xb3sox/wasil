@@ -52,6 +52,62 @@ describe("whatsappTextBody", () => {
     ).toMatchObject({ interactive: { action: { button: "Options" } } });
   });
 
+  it("sends an AI list or cards as a list message, a row's second line kept", () => {
+    // Issue #510: a list stays a list even with 3 rows or fewer.
+    const body = whatsappTextBody(
+      "Which branch?",
+      [
+        { id: "c1", label: "Riyadh - Olaya", description: "9 am to 11 pm" },
+        {
+          id: "c2",
+          label: "Jeddah - Tahlia Street branch",
+          description: "x".repeat(80),
+        },
+      ],
+      { asList: true },
+    );
+    expect(body).toEqual({
+      type: "interactive",
+      interactive: {
+        type: "list",
+        body: { text: "Which branch?" },
+        action: {
+          button: "Options",
+          sections: [
+            {
+              rows: [
+                {
+                  id: "c1",
+                  title: "Riyadh - Olaya",
+                  description: "9 am to 11 pm",
+                },
+                {
+                  id: "c2",
+                  title: "Jeddah - Tahlia Street b",
+                  description: "x".repeat(72),
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it("numbers the choices and their second lines in the text fallback", () => {
+    const body = whatsappTextBody(
+      "x".repeat(1025),
+      [
+        { id: "c1", label: "Desk lamp", description: "120 SAR" },
+        { id: "c2", label: "Chair" },
+      ],
+      { asList: true },
+    );
+    expect(body.type === "text" && body.text.body).toMatch(
+      /\n\n1\. Desk lamp — 120 SAR\n2\. Chair$/,
+    );
+  });
+
   it("falls back to numbered text past Meta's limits", () => {
     const many = choices(
       Array.from({ length: 11 }, (_, i) => `Option ${i + 1}`),

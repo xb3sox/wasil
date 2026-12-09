@@ -383,11 +383,14 @@ function isWordChar(char: string | undefined): boolean {
   return char !== undefined && /[\p{L}\p{N}]/u.test(char);
 }
 
-/** A choice by its label (normalized) or its 1-based number. */
-function matchButton(
-  buttons: readonly AgentFlowButton[],
+/**
+ * A choice by its label (normalized) or its 1-based number. Also maps a
+ * WhatsApp reply to an AI reply's choices (issue #510).
+ */
+export function matchButton<T extends { label: string }>(
+  buttons: readonly T[],
   text: string,
-): AgentFlowButton | null {
+): T | null {
   const message = normalizeFlowText(text);
   const byLabel = buttons.find(
     (button) => normalizeFlowText(button.label) === message,
@@ -395,6 +398,21 @@ function matchButton(
   if (byLabel) return byLabel;
   const index = /^\d{1,2}$/.test(message) ? Number(message) - 1 : -1;
   return buttons[index] ?? null;
+}
+
+/**
+ * The choice an answer picks among the ones a reply offered: the reply id
+ * a channel echoes (a WhatsApp tap, whose row title may be shortened),
+ * else the label or its number.
+ */
+export function matchChoice<T extends { id: string; label: string }>(
+  choices: readonly T[],
+  answer: { id?: string | null; text: string },
+): T | null {
+  const byId = answer.id
+    ? choices.find((choice) => choice.id === answer.id)
+    : undefined;
+  return byId ?? matchButton(choices, answer.text);
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

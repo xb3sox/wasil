@@ -43,6 +43,7 @@ import type {
 import type {
   FinishReason,
   LanguageModel,
+  StopCondition,
   StreamTextTransform,
   ToolSet,
   UIMessageChunk,
@@ -596,6 +597,29 @@ export function resolveHeldReply(
   return footer ? `${reply}${paragraphBreak(reply)}${footer}` : reply;
 }
 
+/**
+ * Ends the tool loop after a step that called only `names` once the reply
+ * has text (issue #510): their results need no answer, so no second model
+ * call. `rawText` is the model's text so far: a step's own text may still
+ * be held by the directive transform. A call before any text still gets
+ * its answer.
+ */
+function endsWithFinalTools(
+  names: readonly string[],
+  rawText: () => string,
+): StopCondition<ToolSet> {
+  return ({ steps }) => {
+    const last = steps.at(-1);
+    if (!last || names.length === 0 || last.toolCalls.length === 0) {
+      return false;
+    }
+    return (
+      last.toolCalls.every((call) => names.includes(call.toolName)) &&
+      !isBlankReply(scrubDirectives(rawText()))
+    );
+  };
+}
+
 /** Drops tool call / result chunks: the visitor only reads the reply. */
 function withoutToolChunks(): TransformStream<UIMessageChunk, UIMessageChunk> {
   return new TransformStream({
@@ -843,7 +867,10 @@ export function createVercelModelGateway(
         ...(input.tools && Object.keys(input.tools).length > 0
           ? {
               tools: input.tools,
-              stopWhen: isStepCount(input.maxSteps ?? 1),
+              stopWhen: [
+                isStepCount(input.maxSteps ?? 1),
+                endsWithFinalTools(input.finalTools ?? [], () => rawText),
+              ],
               // The last step answers: a tool call there would run with
               // its result unread and the turn would end with no reply.
               prepareStep: ({ stepNumber }: { stepNumber: number }) =>

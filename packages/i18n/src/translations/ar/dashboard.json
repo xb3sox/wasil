@@ -332,6 +332,7 @@
     "hostedEmpty": "اطرح سؤالًا للبدء.",
     "hostedQuickReplies": "ردود سريعة",
     "hostedFollowUps": "ردود مقترحة",
+    "hostedChoiceView": "عرض التفاصيل",
     "hostedMessageLabel": "رسالة الدعم",
     "hostedMessagePlaceholder": "اكتب رسالتك...",
     "hostedMessageTooLong": "الرسالة طويلة جدًا. الحد الأقصى {{max}} حرف.",

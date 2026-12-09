@@ -10,6 +10,7 @@ import { safeHttpRequest } from "../core/safe-http";
 
 import type { SafeHttpDeps } from "../core/safe-http";
 import type {
+  WhatsAppChoice,
   WhatsAppProvider,
   WhatsAppSendFailure,
   WhatsAppSendResult,
@@ -157,6 +158,7 @@ export const WHATSAPP_INTERACTIVE_LIMITS = {
   buttonTitle: 20,
   listRows: 10,
   rowTitle: 24,
+  rowDescription: 72,
   bodyText: 1024,
   id: 200,
 } as const;
@@ -174,7 +176,9 @@ type GraphInteractive =
       body: { text: string };
       action: {
         button: string;
-        sections: Array<{ rows: Array<{ id: string; title: string }> }>;
+        sections: Array<{
+          rows: Array<{ id: string; title: string; description?: string }>;
+        }>;
       };
     };
 
@@ -194,19 +198,22 @@ type GraphMessageBody =
     };
 
 /**
- * A text send, with a flow's quick replies as WhatsApp interactive replies
- * (issue #494): up to 3 become reply buttons, up to 10 a list. Anything
+ * A text send, with a reply's choices as WhatsApp interactive replies
+ * (issues #494, #510): up to 3 become reply buttons, up to 10 a list (an
+ * AI list or cards stay a list, each row with its second line). Anything
  * past Meta's limits (a long body, more choices) goes as text with
- * numbered choices, which the flow also accepts as answers.
+ * numbered choices, which come back as the same choice.
  */
 export function whatsappTextBody(
   text: string,
-  buttons: ReadonlyArray<{ id: string; label: string }> = [],
+  buttons: ReadonlyArray<WhatsAppChoice> = [],
+  options: { asList?: boolean } = {},
 ): GraphMessageBody {
   const limits = WHATSAPP_INTERACTIVE_LIMITS;
   const choices = buttons.map((button) => ({
     id: button.id.slice(0, limits.id),
     label: button.label.trim(),
+    description: button.description?.trim() || undefined,
   }));
   const fits =
     choices.length > 0 &&
@@ -215,7 +222,12 @@ export function whatsappTextBody(
     text.trim().length > 0 &&
     new Set(choices.map((choice) => choice.id)).size === choices.length;
   if (!fits) {
-    const numbered = choices.map((c, i) => `${i + 1}. ${c.label}`).join("\n");
+    const numbered = choices
+      .map(
+        (c, i) =>
+          `${i + 1}. ${c.label}${c.description ? ` — ${c.description}` : ""}`,
+      )
+      .join("\n");
     return {
       type: "text",
       text: {
@@ -225,6 +237,7 @@ export function whatsappTextBody(
     };
   }
   if (
+    !options.asList &&
     choices.length <= limits.replyButtons &&
     choices.every((choice) => choice.label.length <= limits.buttonTitle)
   ) {
@@ -255,6 +268,14 @@ export function whatsappTextBody(
             rows: choices.map((choice) => ({
               id: choice.id,
               title: choice.label.slice(0, limits.rowTitle),
+              ...(choice.description
+                ? {
+                    description: choice.description.slice(
+                      0,
+                      limits.rowDescription,
+                    ),
+                  }
+                : {}),
             })),
           },
         ],
@@ -332,7 +353,10 @@ export function createGraphProvider(deps: SafeHttpDeps = {}): WhatsAppProvider {
   return {
     name: "graph",
     sendText: (input) =>
-      post(input, whatsappTextBody(input.text, input.buttons)),
+      post(
+        input,
+        whatsappTextBody(input.text, input.buttons, { asList: input.asList }),
+      ),
     // https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview
     sendTemplate: (input) =>
       post(input, {
