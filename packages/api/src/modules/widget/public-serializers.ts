@@ -3,6 +3,9 @@
  * visitor. Every field is copied by name: a new database column or stream
  * part never reaches a visitor unless it is added here on purpose (#236).
  */
+import { quickRepliesOf } from "../chat/quick-replies";
+
+import type { QuickReply } from "../chat/quick-replies";
 import type { getEnrichedConversationMessages } from "../chat/service";
 
 type EnrichedMessage = Awaited<
@@ -27,6 +30,8 @@ export interface PublicMessage {
   /** The visitor message this reply answers, when known. */
   replyTo: string | null;
   sources: PublicMessageSource[];
+  /** A flow reply's quick replies (issue #494): tap one to send its label. */
+  buttons: QuickReply[];
 }
 
 export interface PublicConversationRead {
@@ -44,6 +49,7 @@ export function serializePublicMessage(m: EnrichedMessage): PublicMessage {
     createdAt: m.createdAt,
     replyTo:
       typeof m.metadata?.replyTo === "string" ? m.metadata.replyTo : null,
+    buttons: quickRepliesOf(m.metadata),
     sources: m.sources.map((s) => ({
       id: s.id,
       citationIndex: s.citationIndex,

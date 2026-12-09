@@ -82,6 +82,7 @@ export function AgentNav({ agentId }: { agentId: string }) {
       label: t("agents.tabs.behaviour"),
       href: routes.behaviour(agentId),
     },
+    flows: { label: t("agents.tabs.flows"), href: routes.flows(agentId) },
     actions: {
       label: t("agents.actions.nav"),
       href: routes.actions(agentId),

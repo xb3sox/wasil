@@ -33,6 +33,7 @@ const PASSWORD = "TestPassword123!";
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 
 const MESSAGE_KEYS = [
+  "buttons",
   "content",
   "createdAt",
   "id",
@@ -75,7 +76,17 @@ describe("public serializers", () => {
       content: "Hello",
       deliveryStatus: "sent",
       providerMessageId: "wamid.1",
-      metadata: { replyTo: "msg_0", deliveryError: "internal" },
+      metadata: {
+        replyTo: "msg_0",
+        deliveryError: "internal",
+        // A flow reply's quick replies (issue #494): only id and label.
+        flow: {
+          id: "flow_internal",
+          nodeId: "node_internal",
+          buttons: [{ id: "b1", label: "Yes", note: "internal" }, { id: 2 }],
+        },
+        toolCalls: [{ name: "internal" }],
+      },
       isRefusal: false,
       promptTokens: 12,
       completionTokens: 34,
@@ -109,6 +120,7 @@ describe("public serializers", () => {
     expect(keysOf(out)).toEqual(MESSAGE_KEYS);
     expect(keysOf(out.sources[0])).toEqual(SOURCE_KEYS);
     expect(out.replyTo).toBe("msg_0");
+    expect(out.buttons).toEqual([{ id: "b1", label: "Yes" }]);
     const json = JSON.stringify(out);
     expect(json).not.toContain("staff_user_1");
     expect(json).not.toContain("internal");

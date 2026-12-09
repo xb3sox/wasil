@@ -80,6 +80,40 @@ describe("hosted chat history", () => {
     expect(handlingOf(undefined)).toBe("ai");
   });
 
+  it("offers a flow's buttons only on the newest AI reply", () => {
+    const buttons = [
+      { id: "b1", label: "نعم" },
+      { id: "b2", label: "No" },
+    ];
+    const flowRead = (last: "agent" | "human" | "visitor") => ({
+      status: "active",
+      messages: [
+        { id: "m1", senderType: "visitor", content: "مرحبا" },
+        { id: "m2", senderType: last, content: "Pick one", buttons },
+      ],
+    });
+    expect(toHostedHistory(flowRead("agent"))?.quickReplies).toEqual({
+      messageId: "m2",
+      buttons,
+    });
+    expect(toHostedHistory(flowRead("human"))?.quickReplies).toBeNull();
+    expect(toHostedHistory(read("active"))?.quickReplies).toBeNull();
+    const older = {
+      messages: [
+        { id: "m1", senderType: "agent", content: "Pick", buttons },
+        { id: "m2", senderType: "visitor", content: "نعم" },
+      ],
+    };
+    expect(toHostedHistory(older)?.quickReplies).toBeNull();
+    const broken = {
+      messages: [
+        { id: "m1", senderType: "agent", content: "Pick", buttons: "x" },
+      ],
+    };
+    expect(toHostedHistory(broken)?.messages).toHaveLength(1);
+    expect(toHostedHistory(broken)?.quickReplies).toBeNull();
+  });
+
   it("compares message lists by id and order", () => {
     const a = toHostedHistory(read("active"))?.messages ?? [];
     expect(sameMessageIds(a, [...a])).toBe(true);

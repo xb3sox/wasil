@@ -10,6 +10,7 @@ import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
 import { checkPre, preErrorOf, preFieldsOf } from "./prechat";
+import { currentQuickReplies, quickRepliesOf } from "./quick-replies";
 import {
   clearSession,
   getStore,
@@ -24,6 +25,7 @@ import { findAnswer, storedRetry } from "./turn";
 import type { Handling } from "./handoff";
 import type { Lang, Strings } from "./i18n";
 import type { PreError, PreKey, PreValues } from "./prechat";
+import type { QuickReply } from "./quick-replies";
 import type { StoredSession } from "./session";
 
 declare const __WIDGET_CSS__: string;
@@ -53,6 +55,7 @@ interface ServerMessage {
   content?: unknown;
   sources?: unknown;
   replyTo?: unknown;
+  buttons?: unknown;
 }
 
 type Role = "user" | "assistant" | "human";
@@ -68,6 +71,8 @@ interface Msg {
   storedId?: string;
   /** For a stored reply: the visitor message it answers. */
   replyTo?: string | null;
+  /** A flow reply's quick replies (issue #494). */
+  buttons?: QuickReply[];
 }
 
 type ErrorKind = "network" | "rate" | "unavailable" | "generic";
@@ -263,6 +268,8 @@ function boot() {
     let log: HTMLElement;
     let typing: HTMLElement;
     let chips: HTMLElement | null = null;
+    /** The latest flow reply's quick replies, under it in the log. */
+    let quick: HTMLElement;
     let errRow: HTMLElement;
     let errText: HTMLElement;
     let retryBtn: HTMLButtonElement;
@@ -449,7 +456,9 @@ function boot() {
       typing = h("div", "msg typing", { "aria-hidden": "true" });
       typing.append(h("i"), h("i"), h("i"));
       typing.hidden = true;
-      log.append(greet, typing);
+      quick = h("div", "chips quick", { role: "group", "aria-label": t.quick });
+      quick.hidden = true;
+      log.append(greet, quick, typing);
 
       if (prompts.length) {
         chips = h("div", "chips");
@@ -657,10 +666,30 @@ function boot() {
       log.scrollTop = log.scrollHeight;
     }
 
+    /** Buttons under the latest AI reply; gone once the visitor answers. */
+    function updateQuickReplies() {
+      if (!built) return;
+      const buttons = busy ? [] : currentQuickReplies(messages);
+      quick.textContent = "";
+      quick.hidden = buttons.length === 0;
+      for (const button of buttons) {
+        const btn = h(
+          "button",
+          "chip",
+          { type: "button", dir: "auto" },
+          button.label,
+        );
+        btn.addEventListener("click", () => void send(button.label));
+        quick.appendChild(btn);
+      }
+      // Always right after the newest message.
+      log.insertBefore(quick, typing);
+    }
+
     function render(msg: Msg) {
       if (!msg.el) {
         msg.el = h("div", `msg ${msg.role}`);
-        log.insertBefore(msg.el, typing);
+        log.insertBefore(msg.el, quick);
       }
       const el = msg.el;
       el.textContent = "";
@@ -687,6 +716,7 @@ function boot() {
       messages.push(msg);
       if (chips) chips.hidden = true;
       render(msg);
+      updateQuickReplies();
       return msg;
     }
 
@@ -709,6 +739,7 @@ function boot() {
     function setBusy(value: boolean) {
       busy = value;
       typing.hidden = !value;
+      updateQuickReplies();
       if (value) scrollDown();
       onInput();
     }
@@ -749,6 +780,7 @@ function boot() {
       clearTimeout(pollTimer);
       for (const msg of messages) msg.el?.remove();
       messages = [];
+      updateQuickReplies();
       updateBanner();
     }
 
@@ -857,6 +889,7 @@ function boot() {
           if (confirmed) m.el?.remove();
           return !confirmed;
         });
+        updateQuickReplies();
         const known = new Set(messages.map((m) => m.id));
         const added: Msg[] = [];
         for (const m of incoming) {
@@ -878,8 +911,9 @@ function boot() {
               ]
             : [];
           const replyTo = typeof m.replyTo === "string" ? m.replyTo : null;
+          const buttons = role === "assistant" ? quickRepliesOf(m.buttons) : [];
           added.push(
-            add({ id: m.id, role, text: m.content, sources, replyTo }),
+            add({ id: m.id, role, text: m.content, sources, replyTo, buttons }),
           );
         }
         // New replies (e.g. staff) found by polling; not the restored history.

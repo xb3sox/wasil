@@ -13,6 +13,13 @@ const messageSourceSchema = z.object({
 
 export type CitationSource = z.infer<typeof messageSourceSchema>;
 
+const quickReplySchema = z.object({
+  id: z.string(),
+  label: z.string().min(1),
+});
+
+export type QuickReply = z.infer<typeof quickReplySchema>;
+
 /**
  * The public messages read. `status` stays a free string: the server owns the
  * handoff states (active, waiting, human_handling, escalated, closed) and a
@@ -27,6 +34,8 @@ export const conversationMessagesSchema = z.object({
       senderType: z.enum(["visitor", "agent", "human"]),
       content: z.string(),
       sources: z.array(messageSourceSchema).optional(),
+      // A flow's buttons; an unreadable list hides them, not the history.
+      buttons: z.array(quickReplySchema).optional().catch(undefined),
     }),
   ),
 });
@@ -52,6 +61,13 @@ export interface HostedHistory {
   humanIds: Set<string>;
   /** Citation sources per reply, in reply order. */
   sourcesByReply: CitationSource[][];
+  /** A flow's buttons on the newest message, when that is an AI reply. */
+  quickReplies: HostedQuickReplies | null;
+}
+
+export interface HostedQuickReplies {
+  messageId: string;
+  buttons: QuickReply[];
 }
 
 /** Maps a messages read to chat state; null when the body is not one. */
@@ -69,12 +85,18 @@ export function toHostedHistory(body: unknown): HostedHistory | null {
       parts: [{ type: "text", text: m.content }],
     };
   });
+  const last = parsed.data.messages.at(-1);
+  const quickReplies =
+    last?.senderType === "agent" && last.buttons && last.buttons.length > 0
+      ? { messageId: last.id, buttons: last.buttons }
+      : null;
   return {
     handling: handlingOf(parsed.data.status),
     csat: parsed.data.csat ?? null,
     messages,
     humanIds,
     sourcesByReply,
+    quickReplies,
   };
 }
 
