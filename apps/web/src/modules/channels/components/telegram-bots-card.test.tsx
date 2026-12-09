@@ -11,6 +11,13 @@ import type { Root } from "react-dom/client";
 // The API client reads the app env at import; CI sets no NEXT_PUBLIC_* values.
 // In jsdom the client uses window.location.origin, so no env value is needed.
 vi.mock("../../../../env.config", () => ({ default: {} }));
+// The real auth client leaves a session timer that fires after jsdom is torn
+// down ("window is not defined"), which fails the run as an unhandled error.
+vi.mock("~/lib/auth/client", () => ({
+  authClient: {
+    useSession: () => ({ data: { user: { emailVerified: true } } }),
+  },
+}));
 vi.mock("@workspace/i18n", () => ({
   useTranslation: () => ({
     t: (key: string) => key,
