@@ -1,7 +1,7 @@
 import { tool } from "ai";
 
-import { and, eq } from "@workspace/db";
-import { agentTool } from "@workspace/db/schema";
+import { and, eq, gte, inArray } from "@workspace/db";
+import { agentTool, toolInvocation } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
@@ -88,6 +88,37 @@ export async function loadChatActionTools(input: {
       return false;
     }
   });
+}
+
+/**
+ * Which of `toolIds` were called on the conversation since `since` and
+ * count as run: executed, or approved or waiting for a teammate (issue
+ * #476). Failed, blocked and rejected calls do not count.
+ */
+export async function loadConversationToolCalls(input: {
+  workspaceId: string;
+  conversationId: string;
+  toolIds: readonly string[];
+  since: Date;
+}): Promise<string[]> {
+  if (input.toolIds.length === 0) return [];
+  const rows = await db
+    .selectDistinct({ toolId: toolInvocation.toolId })
+    .from(toolInvocation)
+    .where(
+      and(
+        eq(toolInvocation.workspaceId, input.workspaceId),
+        eq(toolInvocation.conversationId, input.conversationId),
+        inArray(toolInvocation.toolId, [...input.toolIds]),
+        inArray(toolInvocation.status, [
+          "executed",
+          "approved",
+          "pending_approval",
+        ]),
+        gte(toolInvocation.createdAt, input.since),
+      ),
+    );
+  return rows.map((row) => row.toolId);
 }
 
 /**
