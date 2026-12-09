@@ -105,8 +105,12 @@ function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+/** A key-safe name: no "/" and no ".." (the storage path schema refuses it). */
 function sanitizeFilename(filename: string): string {
-  return filename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
+  return filename
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .replace(/\.{2,}/g, ".")
+    .slice(0, 120);
 }
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
