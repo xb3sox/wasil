@@ -1077,6 +1077,14 @@
         "all": "All types",
         "noMatch": "No sources match your search.",
         "clear": "Clear filters"
+      },
+      "publish": {
+        "publish": "Publish to help center",
+        "unpublish": "Remove from help center",
+        "published": "In help center",
+        "view": "View page",
+        "publishedToast": "Published to your help center",
+        "unpublishedToast": "Removed from your help center"
       }
     },
     "actions": {
