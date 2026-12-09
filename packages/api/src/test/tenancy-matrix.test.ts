@@ -35,6 +35,7 @@ import {
   appointmentRequest,
   cannedResponse,
   channelConnection,
+  chatwootBotConnection,
   contact,
   contactField,
   contactNote,
@@ -178,6 +179,8 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /overview", "member", 200],
   ["GET /overview/export", "member", 200],
   ["GET /overview/agents", "member", 200],
+  ["GET /overview/performance", "member", 200],
+  ["GET /overview/performance/export", "member", 200],
   // 503: the Salla app is not configured in tests (no real provider call).
   ["POST /integrations/salla/install", "owner", 503],
   ["POST /integrations/salla/orders/lookup", "owner", 422],
@@ -189,6 +192,9 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /channels/email/inboxes", "admin", 422],
   ["PATCH /channels/email/inboxes/:inboxId", "admin", 422],
   ["POST /channels/email/drafts/:messageId/approve", "member", 404],
+  ["GET /channels/chatwoot/bots", "admin", 200],
+  ["POST /channels/chatwoot/bots", "admin", 422],
+  ["PATCH /channels/chatwoot/bots/:botId", "admin", 422],
   ["GET /channels/helpdesk", "admin", 200],
   ["PUT /channels/helpdesk", "admin", 422],
   ["PATCH /channels/helpdesk", "admin", 422],
@@ -418,6 +424,7 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /channels/email/drafts/:messageId/approve": () => ({
     content: "Hijacked draft",
   }),
+  "PATCH /channels/chatwoot/bots/:botId": () => ({ status: "disabled" }),
   "PATCH /webhooks/:endpointId": () => ({ enabled: false }),
   "PATCH /leads/:leadId": () => ({ name: "Hijacked" }),
   "PATCH /contacts/fields/:fieldId": () => ({ label: "Hijacked" }),
@@ -967,6 +974,7 @@ async function seedChildren(
     inquiryId: generateId(),
     jobId: generateId(),
     templateId: generateId(),
+    botId: generateId(),
     contactId: generateId(),
     sourceContactId: generateId(),
     noteId: generateId(),
@@ -1089,6 +1097,15 @@ async function seedChildren(
     agentId,
     address: `support-${RUN_ID}@b.example.com`,
     inboundTokenHash: `tenancy-matrix-${RUN_ID}-${ids.inboxId}`,
+  });
+  await db.insert(chatwootBotConnection).values({
+    id: ids.botId,
+    workspaceId: workspace,
+    agentId,
+    baseUrl: "https://chatwoot.b.example.com",
+    chatwootAccountId: "1",
+    inboundTokenHash: `tenancy-matrix-${RUN_ID}-${ids.botId}`,
+    accessTokenEncrypted: "not-a-real-ciphertext",
   });
   // An AI reply on B's email inbox, waiting for staff approval.
   await db.insert(conversation).values({
@@ -1252,6 +1269,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(emailChannel)
       .where(eq(emailChannel.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(chatwootBotConnection)
+      .where(eq(chatwootBotConnection.workspaceId, otherWorkspace)),
     db
       .select()
       .from(conversation)

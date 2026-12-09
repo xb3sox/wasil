@@ -50,6 +50,33 @@ export type EmailInbox = InferResponseType<
   200
 >["inboxes"][number];
 
+const chatwootBots = () => api.organizations[":id"].channels.chatwoot.bots;
+
+type ChatwootBotsRoute =
+  (typeof api.organizations)[":id"]["channels"]["chatwoot"]["bots"];
+export type ChatwootBot = InferResponseType<
+  ChatwootBotsRoute["$get"],
+  200
+>["bots"][number];
+
+export interface ChatwootBotBody {
+  agentId: string;
+  baseUrl: string;
+  chatwootAccountId: string;
+  accessToken: string;
+  webhookSecret?: string;
+}
+
+export interface ChatwootBotPatch {
+  agentId?: string;
+  status?: "connected" | "disabled";
+  accessToken?: string;
+  /** `null` removes the saved secret (Chatwoot before 4.13 does not sign). */
+  webhookSecret?: string | null;
+  /** The response then carries the new webhook token, once. */
+  regenerateWebhookToken?: true;
+}
+
 const helpdesk = () => api.organizations[":id"].channels.helpdesk;
 
 type HelpdeskRoute = (typeof api.organizations)[":id"]["channels"]["helpdesk"];
@@ -83,6 +110,12 @@ const queries = {
       queryKey: [KEY, organizationId, "email-inboxes"],
       queryFn: () =>
         unwrap(emailInboxes().$get({ param: { id: organizationId } })),
+    }),
+  chatwootBots: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "chatwoot-bots"],
+      queryFn: () =>
+        unwrap(chatwootBots().$get({ param: { id: organizationId } })),
     }),
   eventTemplates: (organizationId: string, connectionId: string) =>
     queryOptions({
@@ -196,6 +229,40 @@ const mutations = {
       unwrap(
         emailInboxes()[":inboxId"].$patch({
           param: { id: organizationId, inboxId },
+          json: patch,
+        }),
+      ),
+  }),
+  // The bot token and secret go up once; the webhook token comes back once.
+  createChatwootBot: mutationOptions({
+    mutationKey: [KEY, "create-chatwoot-bot"],
+    gcTime: 0,
+    mutationFn: ({
+      organizationId,
+      body,
+    }: {
+      organizationId: string;
+      body: ChatwootBotBody;
+    }) =>
+      unwrap(
+        chatwootBots().$post({ param: { id: organizationId }, json: body }),
+      ),
+  }),
+  updateChatwootBot: mutationOptions({
+    mutationKey: [KEY, "update-chatwoot-bot"],
+    gcTime: 0,
+    mutationFn: ({
+      organizationId,
+      botId,
+      patch,
+    }: {
+      organizationId: string;
+      botId: string;
+      patch: ChatwootBotPatch;
+    }) =>
+      unwrap(
+        chatwootBots()[":botId"].$patch({
+          param: { id: organizationId, botId },
           json: patch,
         }),
       ),

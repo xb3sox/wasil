@@ -8,6 +8,7 @@ import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
 import { AgentEmptyState } from "~/modules/agents/components/agent-empty-state";
 import { AgentFilter } from "~/modules/analytics/components/agent-filter";
+import { AnalyticsTabs } from "~/modules/analytics/components/analytics-tabs";
 import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { ConversationsChart } from "~/modules/overview/components/conversations-chart-lazy";
@@ -110,7 +111,9 @@ export async function AnalyticsView({
           )}
         </>
       }
-    />
+    >
+      <AnalyticsTabs t={t} slug={slug} current="overview" />
+    </PageHeader>
   );
 
   if (!overview) {
@@ -416,6 +419,7 @@ const CHANNEL_LABELS = {
   api: "inbox.channels.api",
   whatsapp: "inbox.channels.whatsapp",
   email: "inbox.channels.email",
+  chatwoot: "inbox.channels.chatwoot",
   playground: "inbox.channels.playground",
 } as const;
 

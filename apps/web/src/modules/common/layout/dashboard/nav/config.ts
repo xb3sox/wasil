@@ -71,6 +71,8 @@ export const NAV: readonly NavEntry[] = [
     icon: "TrendingUp",
     minRole: "member",
     href: (p) => p.analytics,
+    // Team performance (/analytics/team) keeps Analytics active.
+    exact: false,
   },
   {
     id: "inbox",
