@@ -213,6 +213,11 @@ export const conversation = pgTable(
       t.assignedUserId,
       t.lastMessageAt,
     ),
+    // Retention sweep (issue #76): a workspace's oldest threads first.
+    index("conversation_workspace_last_msg_idx").on(
+      t.workspaceId,
+      t.lastMessageAt,
+    ),
     index("conversation_contact_idx").on(t.contactId),
     index("conversation_assigned_user_idx").on(t.assignedUserId),
     // Target of tenant-qualified FKs (e.g. conversation_label).
