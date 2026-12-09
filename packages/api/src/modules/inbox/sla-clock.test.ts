@@ -402,6 +402,43 @@ describe("slaInstances and slaState (fake clock)", () => {
     });
     expect(list.map((item) => item.target)).toEqual(["resolution"]);
   });
+
+  it("a cycle that starts already answered (late match) tracks no first response; waits run from the start", () => {
+    const answeredAt = ksa("2025-01-15T09:30:00");
+    const list = slaInstances({
+      startedAt: WED_1000,
+      endedAt: null,
+      answeredAt,
+      targets,
+      messages: [
+        { senderType: "human", at: answeredAt },
+        // Unanswered when the policy applied: the wait counts from then.
+        { senderType: "visitor", at: ksa("2025-01-15T09:40:00") },
+        { senderType: "human", at: ksa("2025-01-15T10:20:00") },
+        { senderType: "visitor", at: ksa("2025-01-15T10:30:00") },
+      ],
+      calendar: riyadh,
+    });
+    expect(byTarget(list, "first_response")).toEqual([]);
+    const waits = byTarget(list, "next_response");
+    expect(waits.map((w) => [w.startedAt, w.completedAt])).toEqual([
+      [WED_1000, ksa("2025-01-15T10:20:00")],
+      [ksa("2025-01-15T10:30:00"), null],
+    ]);
+    expect(slaState(waits[0]!, ksa("2025-01-15T12:00:00"))).toBe("met");
+    expect(byTarget(list, "resolution")[0]?.startedAt).toEqual(WED_1000);
+
+    // Answered with nothing pending: no wait until the customer writes.
+    const quiet = slaInstances({
+      startedAt: WED_1000,
+      endedAt: null,
+      answeredAt,
+      targets,
+      messages: [{ senderType: "human", at: answeredAt }],
+      calendar: riyadh,
+    });
+    expect(quiet.map((item) => item.target)).toEqual(["resolution"]);
+  });
 });
 
 describe("slaSummary", () => {

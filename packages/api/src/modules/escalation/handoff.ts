@@ -40,6 +40,7 @@ import { HttpException } from "@workspace/shared/utils";
 import { recordAuditEvent } from "../audit/service";
 import { routeHandoff } from "../inbox/assignment";
 import { endSlaCycle, startSlaCycle } from "../inbox/sla";
+import { STAFF_REOPEN_MESSAGE, SYSTEM_MESSAGES } from "./system-messages";
 
 import type { AuditTx } from "../audit/service";
 
@@ -68,28 +69,7 @@ export const HANDOFF_TRANSITIONS = {
 
 export type HandoffEvent = keyof typeof HANDOFF_TRANSITIONS;
 
-const SYSTEM_MESSAGES: Record<HandoffEvent, string> = {
-  escalate: "Handoff requested: waiting for a teammate. AI replies paused.",
-  external_escalate:
-    "Handed off to the external support inbox. AI replies paused.",
-  takeover: "A teammate took over the conversation. AI replies paused.",
-  resume_ai: "AI replies resumed.",
-  close: "Conversation resolved.",
-  reopen: "Conversation reopened by a new visitor message. AI replies resumed.",
-};
-
-/** A teammate reopening gets its own text, so the two causes stay distinguishable. */
-const STAFF_REOPEN_MESSAGE =
-  "Conversation reopened by a teammate. AI replies resumed.";
-
-/**
- * The `system` messages a reopen writes: what came before one belongs to an
- * earlier episode of the conversation (issue #477's sentiment handoff).
- */
-export const REOPEN_SYSTEM_MESSAGES: readonly string[] = [
-  SYSTEM_MESSAGES.reopen,
-  STAFF_REOPEN_MESSAGE,
-];
+export { REOPEN_SYSTEM_MESSAGES } from "./system-messages";
 
 export function handlingModeFor(status: ConversationStatus): HandlingMode {
   return status === "active" || status === "closed" ? "ai" : "human";

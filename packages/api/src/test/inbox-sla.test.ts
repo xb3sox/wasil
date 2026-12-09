@@ -784,4 +784,128 @@ describe("Issue #521: inbox SLA policies", () => {
     const [cycle] = await cyclesOf(conv.id);
     expect(cycle).toMatchObject({ policyId: null, policyName: "VIP" });
   });
+
+  it("a late match on a conversation staff already answered tracks no first response (fake clock)", async () => {
+    const [tagged] = await db
+      .insert(label)
+      .values({ workspaceId: orgA, name: `Answered ${RUN_ID}` })
+      .returning();
+    await json(
+      call(owner, "POST", policies(orgA), {
+        name: "Answered",
+        firstResponseMinutes: 10,
+        nextResponseMinutes: 20,
+        resolutionMinutes: 480,
+        businessHoursOnly: false,
+        labelIds: [tagged!.id],
+        position: 10,
+      }),
+      201,
+    );
+    const tag = (conversationId: string) =>
+      db.insert(conversationLabel).values({
+        conversationId,
+        labelId: tagged!.id,
+        workspaceId: orgA,
+      });
+
+    // Taken over and answered; now waiting on the customer.
+    const t0 = new Date();
+    const answered = await seedConversation(orgA, { status: "human_handling" });
+    await db.insert(message).values([
+      {
+        conversationId: answered.id,
+        senderType: "visitor",
+        content: "Help please",
+        createdAt: new Date(t0.getTime() - 40 * MIN),
+      },
+      {
+        conversationId: answered.id,
+        senderType: "human",
+        content: "Done, anything else?",
+        createdAt: new Date(t0.getTime() - 30 * MIN),
+      },
+    ]);
+    // Answered in an earlier stay only: handed back to the AI, then handed
+    // off again. This stay has no staff reply yet.
+    const again = await seedConversation(orgA);
+    await escalate(orgA, again.id);
+    await transitionConversation({
+      workspaceId: orgA,
+      conversationId: again.id,
+      event: "takeover",
+      actor: { type: "user", id: staff.id },
+    });
+    await db.insert(message).values({
+      conversationId: again.id,
+      senderType: "human",
+      content: "Earlier answer",
+    });
+    await transitionConversation({
+      workspaceId: orgA,
+      conversationId: again.id,
+      event: "resume_ai",
+      actor: { type: "user", id: staff.id },
+    });
+    await escalate(orgA, again.id);
+
+    // Labelled later: the next sweep applies the policy to both.
+    await tag(answered.id);
+    await tag(again.id);
+    const now = new Date();
+    const at = (minutes: number) => new Date(now.getTime() + minutes * MIN);
+    const sweep = (when: Date) =>
+      sweepSla({ workspaceId: orgA, now: when, recheckMs: 0 });
+    await sweep(now);
+    const [cycle] = await cyclesOf(answered.id);
+    expect(cycle).toMatchObject({
+      policyName: "Answered",
+      startedAt: now,
+      answeredAt: new Date(t0.getTime() - 30 * MIN),
+      endedAt: null,
+    });
+    const [againCycle] = await cyclesOf(again.id);
+    expect(againCycle).toMatchObject({
+      policyName: "Answered",
+      answeredAt: null,
+      endedAt: null,
+    });
+
+    // The inbox does not ask the answered conversation for a first response.
+    const [view, againView] = await attachSla(
+      orgA,
+      [{ id: answered.id }, { id: again.id }],
+      at(5),
+    );
+    expect(view?.sla?.current?.target).toBe("resolution");
+    expect(againView?.sla?.current?.target).toBe("first_response");
+
+    // Two hours on, no reply: no first-response miss and no alert for the
+    // answered conversation; the one answered only in an earlier stay misses.
+    await sweep(at(120));
+    expect(await eventsOf(cycle!.id)).toEqual([]);
+    expect(await slaNotifications(answered.id)).toEqual([]);
+    expect(
+      (await eventsOf(againCycle!.id)).map((e) => `${e.target}:${e.kind}`),
+    ).toEqual(["first_response:breached"]);
+
+    // A new customer message starts a next-response wait (20 minutes).
+    await db.insert(message).values({
+      conversationId: answered.id,
+      senderType: "visitor",
+      content: "One more thing",
+      createdAt: at(180),
+    });
+    await sweep(at(210));
+    expect(await eventsOf(cycle!.id)).toEqual([
+      {
+        target: "next_response",
+        kind: "breached",
+        targetStartedAt: at(180),
+      },
+    ]);
+    expect(await slaNotifications(answered.id)).toEqual([
+      { title: "SLA breached", body: "Answered" },
+    ]);
+  });
 });

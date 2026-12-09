@@ -1,5 +1,5 @@
 {
-  "id": "a04982f0-d1b7-4844-bc2b-b2ca44d2552d",
+  "id": "bb08201a-086b-4a05-9ab3-2ea04aef2cb7",
   "prevId": "a0ac4293-de99-4c10-af73-6fbf279cd085",
   "version": "7",
   "dialect": "postgresql",
@@ -9413,6 +9413,12 @@
           "type": "timestamp",
           "primaryKey": false,
           "notNull": true
+        },
+        "answered_at": {
+          "name": "answered_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
         },
         "ended_at": {
           "name": "ended_at",

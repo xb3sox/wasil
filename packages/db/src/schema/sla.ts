@@ -110,6 +110,9 @@ export const conversationSla = pgTable(
     resolutionMinutes: integer(),
     businessHoursOnly: boolean().notNull(),
     startedAt: timestamp().notNull(),
+    // A policy that matched only after staff replied in this queue stay: the
+    // latest such reply. The cycle then has no first response to time.
+    answeredAt: timestamp(),
     // Resolved or handed back to the AI.
     endedAt: timestamp(),
     // Last sweep pass over the cycle (alerts, outcomes).

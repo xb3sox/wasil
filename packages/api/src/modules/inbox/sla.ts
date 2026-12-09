@@ -7,13 +7,17 @@
  * matching policy and ends it when the conversation is resolved or handed
  * back to the AI. A conversation that matches a policy only later (a label
  * or priority change, or a new policy) gets its cycle from the sweep, from
- * the moment it matched. Responses are staff replies (`human` messages); the
- * AI never answers while a cycle runs. Every query is workspace-scoped.
+ * the moment it matched; when staff already replied in that stay, the cycle
+ * starts answered (no first response to time). Responses are staff replies
+ * (`human` messages); the AI never answers while a cycle runs. Every query
+ * is workspace-scoped.
  */
 import {
   and,
   asc,
+  desc,
   eq,
+  gt,
   gte,
   inArray,
   isNull,
@@ -40,6 +44,7 @@ import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
+import { QUEUE_EXIT_SYSTEM_MESSAGES } from "../escalation/system-messages";
 import {
   pickSlaPolicy,
   slaCalendar,
@@ -360,11 +365,17 @@ async function matchPolicy(
 /**
  * Starts the conversation's cycle under the first matching policy, unless
  * one is already running. `startedAt` defaults to the database clock (the
- * clock that stamps messages).
+ * clock that stamps messages); `answeredAt` marks a cycle that starts after
+ * staff already replied in this queue stay.
  */
 export async function startSlaCycle(
   executor: Executor,
-  input: { workspaceId: string; conversationId: string; startedAt?: Date },
+  input: {
+    workspaceId: string;
+    conversationId: string;
+    startedAt?: Date;
+    answeredAt?: Date | null;
+  },
 ): Promise<boolean> {
   const policy = await matchPolicy(
     executor,
@@ -384,10 +395,51 @@ export async function startSlaCycle(
       resolutionMinutes: policy.resolutionMinutes,
       businessHoursOnly: policy.businessHoursOnly,
       startedAt: input.startedAt ?? sql`clock_timestamp()`,
+      answeredAt: input.answeredAt ?? null,
     })
     .onConflictDoNothing()
     .returning({ id: conversationSla.id });
   return started.length > 0;
+}
+
+/**
+ * The latest staff reply of the conversation's current stay in the queue,
+ * before `before`. Staff reply only while a conversation is in the queue, so
+ * the stay is everything after its latest way out (handed back to the AI, or
+ * resolved).
+ */
+async function latestStaffReplyInStay(
+  executor: Executor,
+  conversationId: string,
+  before: Date,
+): Promise<Date | null> {
+  const [exit] = await executor
+    .select({ at: message.createdAt })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        eq(message.senderType, "system"),
+        inArray(message.content, [...QUEUE_EXIT_SYSTEM_MESSAGES]),
+        lt(message.createdAt, before),
+      ),
+    )
+    .orderBy(desc(message.createdAt))
+    .limit(1);
+  const [reply] = await executor
+    .select({ at: message.createdAt })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        eq(message.senderType, "human"),
+        lt(message.createdAt, before),
+        exit ? gt(message.createdAt, exit.at) : undefined,
+      ),
+    )
+    .orderBy(desc(message.createdAt))
+    .limit(1);
+  return reply?.at ?? null;
 }
 
 /** Ends the conversation's running cycle (resolved or back with the AI). */
@@ -406,6 +458,9 @@ export async function endSlaCycle(
       ),
     );
 }
+
+/** A cycle reads messages from its start, or from the reply it started after. */
+const messagesFrom = sql`coalesce(${conversationSla.answeredAt}, ${conversationSla.startedAt})`;
 
 const cycleTargets = (row: SlaTargets): SlaTargets => ({
   firstResponseMinutes: row.firstResponseMinutes,
@@ -426,7 +481,8 @@ export interface ConversationSlaView {
 /**
  * Adds `sla` to inbox rows: the running cycle's most urgent target with the
  * business time left. One query for the page: the first staff reply and the
- * oldest unanswered visitor message since the cycle started.
+ * oldest unanswered visitor message since the cycle started (or since the
+ * reply a late-matched cycle started after).
  */
 export async function attachSla<T extends { id: string }>(
   workspaceId: string,
@@ -444,24 +500,25 @@ export async function attachSla<T extends { id: string }>(
           resolutionMinutes: conversationSla.resolutionMinutes,
           businessHoursOnly: conversationSla.businessHoursOnly,
           startedAt: conversationSla.startedAt,
+          answeredAt: conversationSla.answeredAt,
           businessHours: agent.businessHours,
           timeZone: organization.timeZone,
           firstReplyAt:
             sql<Date | null>`(select min(r.created_at) from ${message} r
             where r.conversation_id = ${conversationSla.conversationId}
               and r.sender_type = 'human'
-              and r.created_at >= ${conversationSla.startedAt})`.mapWith(
+              and r.created_at >= ${messagesFrom})`.mapWith(
               conversationSla.startedAt,
             ),
           waitingSince:
             sql<Date | null>`(select min(v.created_at) from ${message} v
             where v.conversation_id = ${conversationSla.conversationId}
               and v.sender_type = 'visitor'
-              and v.created_at >= ${conversationSla.startedAt}
+              and v.created_at >= ${messagesFrom}
               and v.created_at > coalesce((select max(h.created_at) from ${message} h
                 where h.conversation_id = ${conversationSla.conversationId}
                   and h.sender_type = 'human'
-                  and h.created_at >= ${conversationSla.startedAt}), '-infinity'::timestamp))`.mapWith(
+                  and h.created_at >= ${messagesFrom}), '-infinity'::timestamp))`.mapWith(
               conversationSla.startedAt,
             ),
         })
@@ -512,6 +569,7 @@ export async function attachSla<T extends { id: string }>(
     const instances = slaInstances({
       startedAt: cycle.startedAt,
       endedAt: null,
+      answeredAt: cycle.answeredAt,
       targets: cycleTargets(cycle),
       messages,
       calendar,
@@ -656,10 +714,17 @@ async function applyLateMatches(
         ) {
           return false;
         }
+        // Already answered in this stay: no first response is owed, so a
+        // reply sent before the policy applied never counts as a miss.
         return startSlaCycle(tx, {
           workspaceId,
           conversationId: candidate.id,
           startedAt: options.now,
+          answeredAt: await latestStaffReplyInStay(
+            tx,
+            candidate.id,
+            options.now,
+          ),
         });
       });
       if (didStart) started += 1;
@@ -724,6 +789,7 @@ async function evaluateCycle(
     conversationId: string;
     policyName: string;
     startedAt: Date;
+    answeredAt: Date | null;
     endedAt: Date | null;
     businessHoursOnly: boolean;
     businessHours: (typeof agent.$inferSelect)["businessHours"];
@@ -738,7 +804,7 @@ async function evaluateCycle(
       and(
         eq(message.conversationId, cycle.conversationId),
         inArray(message.senderType, ["visitor", "human"]),
-        gte(message.createdAt, cycle.startedAt),
+        gte(message.createdAt, cycle.answeredAt ?? cycle.startedAt),
         cycle.endedAt ? lte(message.createdAt, cycle.endedAt) : undefined,
       ),
     )
@@ -751,6 +817,7 @@ async function evaluateCycle(
   const instances = slaInstances({
     startedAt: cycle.startedAt,
     endedAt: cycle.endedAt,
+    answeredAt: cycle.answeredAt,
     targets: cycleTargets(cycle),
     messages: messages.flatMap((m) =>
       m.senderType === "visitor" || m.senderType === "human"
@@ -817,6 +884,7 @@ export async function sweepSla(
         resolutionMinutes: conversationSla.resolutionMinutes,
         businessHoursOnly: conversationSla.businessHoursOnly,
         startedAt: conversationSla.startedAt,
+        answeredAt: conversationSla.answeredAt,
         endedAt: conversationSla.endedAt,
         status: conversation.status,
         businessHours: agent.businessHours,

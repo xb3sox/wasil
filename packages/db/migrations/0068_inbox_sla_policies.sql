@@ -11,6 +11,7 @@ CREATE TABLE "conversation_sla" (
 	"resolution_minutes" integer,
 	"business_hours_only" boolean NOT NULL,
 	"started_at" timestamp NOT NULL,
+	"answered_at" timestamp,
 	"ended_at" timestamp,
 	"checked_at" timestamp,
 	"settled_at" timestamp,

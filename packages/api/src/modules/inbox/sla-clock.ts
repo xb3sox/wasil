@@ -324,24 +324,32 @@ function instance(
  *   that the next staff reply ends;
  * - resolution: from the start to the end of the cycle (resolved, or handed
  *   back to the AI).
+ * A cycle that starts already answered (`answeredAt`: a policy matched only
+ * after staff replied in this queue stay) has no first response, and its
+ * waits never count from before the start.
  * `messages` are the conversation's visitor and staff messages since the
- * start, oldest first; anything after `endedAt` is ignored.
+ * start (since `answeredAt` when set), oldest first; anything after
+ * `endedAt` is ignored.
  */
 export function slaInstances(input: {
   startedAt: Date;
   endedAt: Date | null;
+  answeredAt?: Date | null;
   targets: SlaTargets;
   messages: ReadonlyArray<{ senderType: "visitor" | "human"; at: Date }>;
   calendar: SlaCalendar;
 }): SlaInstance[] {
   const { startedAt, endedAt, targets, calendar } = input;
+  const answeredAt = input.answeredAt ?? null;
+  const from = answeredAt && answeredAt < startedAt ? answeredAt : startedAt;
   const messages = input.messages.filter(
-    (m) => m.at >= startedAt && (!endedAt || m.at <= endedAt),
+    (m) => m.at >= from && (!endedAt || m.at <= endedAt),
   );
   const out: SlaInstance[] = [];
 
-  const firstReply = messages.find((m) => m.senderType === "human")?.at ?? null;
-  if (targets.firstResponseMinutes !== null) {
+  const firstReply =
+    answeredAt ?? messages.find((m) => m.senderType === "human")?.at ?? null;
+  if (targets.firstResponseMinutes !== null && !answeredAt) {
     out.push(
       instance(
         "first_response",
@@ -358,7 +366,9 @@ export function slaInstances(input: {
     let waitingSince: Date | null = null;
     for (const m of messages) {
       if (m.at < firstReply) continue;
-      if (m.senderType === "visitor" && !waitingSince) waitingSince = m.at;
+      if (m.senderType === "visitor" && !waitingSince) {
+        waitingSince = m.at < startedAt ? startedAt : m.at;
+      }
       if (m.senderType === "human" && waitingSince) {
         out.push(
           instance(
