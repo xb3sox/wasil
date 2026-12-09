@@ -1,5 +1,5 @@
 {
-  "id": "03199cf2-181e-4119-9b59-c5018f2d3def",
+  "id": "773a03a4-e132-4e6c-b5a5-52ac9ce11a21",
   "prevId": "d15c88d5-3fa3-4b67-9afa-a429e35ecf1c",
   "version": "7",
   "dialect": "postgresql",
@@ -1216,38 +1216,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
-        },
-        "weekly_report_enabled": {
-          "name": "weekly_report_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "weekly_report_locale": {
-          "name": "weekly_report_locale",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "weekly_report_week": {
-          "name": "weekly_report_week",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "weekly_report_retry_at": {
-          "name": "weekly_report_retry_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "weekly_report_failures": {
-          "name": "weekly_report_failures",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         }
       },
       "indexes": {
@@ -1317,10 +1285,6 @@
         "member_max_open_conversations_check": {
           "name": "member_max_open_conversations_check",
           "value": "\"member\".\"max_open_conversations\" >= 0"
-        },
-        "member_weekly_report_locale_check": {
-          "name": "member_weekly_report_locale_check",
-          "value": "\"member\".\"weekly_report_locale\" is null or \"member\".\"weekly_report_locale\" in ('ar', 'en')"
         }
       },
       "isRLSEnabled": false
@@ -3174,6 +3138,193 @@
         "channel_connection_created_by_user_id_fk": {
           "name": "channel_connection_created_by_user_id_fk",
           "tableFrom": "channel_connection",
+          "tableTo": "user",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.chatwoot_bot_connection": {
+      "name": "chatwoot_bot_connection",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "channel_connection_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'connected'"
+        },
+        "base_url": {
+          "name": "base_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chatwoot_account_id": {
+          "name": "chatwoot_account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "inbound_token_hash": {
+          "name": "inbound_token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "access_token_encrypted": {
+          "name": "access_token_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "webhook_secret_encrypted": {
+          "name": "webhook_secret_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "chatwoot_bot_connection_inbound_token_hash_idx": {
+          "name": "chatwoot_bot_connection_inbound_token_hash_idx",
+          "columns": [
+            {
+              "expression": "inbound_token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "chatwoot_bot_connection_workspace_account_idx": {
+          "name": "chatwoot_bot_connection_workspace_account_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "base_url",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "chatwoot_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "chatwoot_bot_connection_workspace_idx": {
+          "name": "chatwoot_bot_connection_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "chatwoot_bot_connection_workspace_id_organization_id_fk": {
+          "name": "chatwoot_bot_connection_workspace_id_organization_id_fk",
+          "tableFrom": "chatwoot_bot_connection",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "chatwoot_bot_connection_agent_id_agent_id_fk": {
+          "name": "chatwoot_bot_connection_agent_id_agent_id_fk",
+          "tableFrom": "chatwoot_bot_connection",
+          "tableTo": "agent",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "chatwoot_bot_connection_created_by_user_id_fk": {
+          "name": "chatwoot_bot_connection_created_by_user_id_fk",
+          "tableFrom": "chatwoot_bot_connection",
           "tableTo": "user",
           "columnsFrom": [
             "created_by"
@@ -10420,7 +10571,8 @@
         "hosted",
         "api",
         "whatsapp",
-        "email"
+        "email",
+        "chatwoot"
       ]
     },
     "public.conversation_handling_mode": {

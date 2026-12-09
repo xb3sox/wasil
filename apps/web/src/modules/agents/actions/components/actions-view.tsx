@@ -39,6 +39,7 @@ import { ActionCalls } from "./action-calls";
 import { ActionFormDialog } from "./action-form-dialog";
 import { ActionTestDialog } from "./action-test-dialog";
 import { VaultSecrets } from "./vault-secrets";
+import { WebSearchCard } from "./web-search-card";
 
 import type { AgentAction } from "../lib/actions-api";
 
@@ -234,6 +235,12 @@ export function ActionsView({ agentId }: { agentId: string }) {
           ))}
         </ul>
       )}
+
+      <WebSearchCard
+        orgId={orgId}
+        agentId={agentId}
+        canManage={!permission.isLoading && canManage}
+      />
 
       <VaultSecrets
         orgId={orgId}

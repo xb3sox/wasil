@@ -35,6 +35,7 @@ import {
   appointmentRequest,
   cannedResponse,
   channelConnection,
+  chatwootBotConnection,
   contact,
   contactField,
   contactNote,
@@ -54,6 +55,7 @@ import {
   unresolvedInquiry,
   user,
   webhookEndpoint,
+  whatsappEventTemplate,
   whatsappTemplate,
   workspaceAbuseConfig,
   workspaceSecret,
@@ -193,6 +195,9 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /channels/email/inboxes", "admin", 422],
   ["PATCH /channels/email/inboxes/:inboxId", "admin", 422],
   ["POST /channels/email/drafts/:messageId/approve", "member", 404],
+  ["GET /channels/chatwoot/bots", "admin", 200],
+  ["POST /channels/chatwoot/bots", "admin", 422],
+  ["PATCH /channels/chatwoot/bots/:botId", "admin", 422],
   ["GET /channels/helpdesk", "admin", 200],
   ["PUT /channels/helpdesk", "admin", 422],
   ["PATCH /channels/helpdesk", "admin", 422],
@@ -251,6 +256,18 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     "admin",
     404,
   ],
+  ["GET /whatsapp/connections/:connectionId/event-templates", "admin", 404],
+  [
+    "PUT /whatsapp/connections/:connectionId/event-templates/:event",
+    "admin",
+    422,
+  ],
+  [
+    "DELETE /whatsapp/connections/:connectionId/event-templates/:event",
+    "admin",
+    404,
+  ],
+  ["GET /whatsapp/event-sends", "admin", 200],
   ["GET /whatsapp/stuck-sends", "admin", 200],
   ["POST /whatsapp/simulate", "admin", 422],
   ["GET /agents", "member", 200],
@@ -309,6 +326,8 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     422,
   ],
   ["GET /agents/:agentId/tools", "member", 404],
+  ["GET /agents/:agentId/tools/web-search", "member", 404],
+  ["PUT /agents/:agentId/tools/web-search", "owner", 422],
   ["POST /agents/:agentId/tools", "owner", 422],
   ["POST /agents/:agentId/tools/mcp/register", "owner", 422],
   ["GET /agents/:agentId/tools/invocations", "member", 404],
@@ -410,6 +429,7 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /channels/email/drafts/:messageId/approve": () => ({
     content: "Hijacked draft",
   }),
+  "PATCH /channels/chatwoot/bots/:botId": () => ({ status: "disabled" }),
   "PATCH /webhooks/:endpointId": () => ({ enabled: false }),
   "PATCH /leads/:leadId": () => ({ name: "Hijacked" }),
   "PATCH /contacts/fields/:fieldId": () => ({ label: "Hijacked" }),
@@ -437,6 +457,11 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   }),
   "PATCH /whatsapp/connections/:connectionId/templates/:templateId": () => ({
     bodyText: "Hijacked template",
+  }),
+  "PUT /whatsapp/connections/:connectionId/event-templates/:event": (ids) => ({
+    templateId: ids.templateId,
+    variables: [],
+    enabled: false,
   }),
   "POST /agents/:agentId/domains": () => ({ domain: "hijack.example.com" }),
   "POST /agents/:agentId/inquiries/:inquiryId/resolve-qa": () => ({
@@ -484,6 +509,10 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
       allowedHosts: ["tenancy-matrix.invalid"],
     },
   }),
+  "PUT /agents/:agentId/tools/web-search": () => ({
+    enabled: true,
+    domains: ["tenancy-matrix.example"],
+  }),
   "POST /inbox/conversations/:conversationId/team": () => ({ teamId: null }),
   "PATCH /inbox/staff/:userId": () => ({ maxOpenConversations: 1 }),
   "PUT /inbox/agents/:agentId/default-team": () => ({ teamId: null }),
@@ -503,6 +532,13 @@ const IDOR_PARAMS: Record<
 > = {
   "POST /channels/email/drafts/:messageId/approve": (ids) => ({
     messageId: ids.draftMessageId ?? "",
+  }),
+  // A real event, so the call reaches B's connection.
+  "PUT /whatsapp/connections/:connectionId/event-templates/:event": () => ({
+    event: "order_created",
+  }),
+  "DELETE /whatsapp/connections/:connectionId/event-templates/:event": () => ({
+    event: "order_created",
   }),
 };
 
@@ -947,6 +983,7 @@ async function seedChildren(
     inquiryId: generateId(),
     jobId: generateId(),
     templateId: generateId(),
+    botId: generateId(),
     contactId: generateId(),
     sourceContactId: generateId(),
     noteId: generateId(),
@@ -1070,6 +1107,15 @@ async function seedChildren(
     address: `support-${RUN_ID}@b.example.com`,
     inboundTokenHash: `tenancy-matrix-${RUN_ID}-${ids.inboxId}`,
   });
+  await db.insert(chatwootBotConnection).values({
+    id: ids.botId,
+    workspaceId: workspace,
+    agentId,
+    baseUrl: "https://chatwoot.b.example.com",
+    chatwootAccountId: "1",
+    inboundTokenHash: `tenancy-matrix-${RUN_ID}-${ids.botId}`,
+    accessTokenEncrypted: "not-a-real-ciphertext",
+  });
   // An AI reply on B's email inbox, waiting for staff approval.
   await db.insert(conversation).values({
     id: ids.draftConversationId,
@@ -1118,6 +1164,12 @@ async function seedChildren(
     languageCode: "en",
     category: "utility",
     bodyText: "Workspace B's template",
+  });
+  await db.insert(whatsappEventTemplate).values({
+    workspaceId: workspace,
+    connectionId: ids.connectionId,
+    event: "order_created",
+    templateId: ids.templateId,
   });
   // ids.contactId is inserted above, before the conversation linked to it.
   await db.insert(contact).values({
@@ -1228,6 +1280,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .where(eq(emailChannel.workspaceId, otherWorkspace)),
     db
       .select()
+      .from(chatwootBotConnection)
+      .where(eq(chatwootBotConnection.workspaceId, otherWorkspace)),
+    db
+      .select()
       .from(conversation)
       .where(eq(conversation.id, ids.draftConversationId ?? "")),
     db
@@ -1246,6 +1302,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(whatsappTemplate)
       .where(eq(whatsappTemplate.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(whatsappEventTemplate)
+      .where(eq(whatsappEventTemplate.workspaceId, otherWorkspace)),
     db.select().from(contact).where(eq(contact.workspaceId, otherWorkspace)),
     db
       .select()

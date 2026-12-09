@@ -25,6 +25,14 @@ export interface RefusalEvaluateInput {
   minDenseScore?: number;
 }
 
+/** At least one source scores at or above `minScore` (the grounding bar). */
+export function hasGroundedChunks(
+  chunks: VectorSearchResult[],
+  minScore: number,
+): boolean {
+  return chunks.some((chunk) => (chunk.denseScore ?? chunk.score) >= minScore);
+}
+
 export interface IRefusalGuard {
   evaluate(input: RefusalEvaluateInput): RefusalDecision;
 }
@@ -52,11 +60,7 @@ export function createGroundingRefusalGuard(): IRefusalGuard {
         };
       }
 
-      const validChunks = input.chunks.filter(
-        (chunk) => (chunk.denseScore ?? chunk.score) >= minScore,
-      );
-
-      if (validChunks.length === 0) {
+      if (!hasGroundedChunks(input.chunks, minScore)) {
         return {
           shouldRefuse: true,
           reason: "no_grounded_chunks",

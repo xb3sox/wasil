@@ -44,7 +44,10 @@ import {
   assertChatConfigured,
   assistantNotConfiguredError,
 } from "../ai/provider";
-import { checkWorkspaceChatQuota } from "../billing/entitlements";
+import {
+  checkWorkspaceChatQuota,
+  getWebLookupQuota,
+} from "../billing/entitlements";
 import { notifyQuotaThresholds } from "../billing/quota-notice";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
@@ -77,6 +80,10 @@ import {
   DEFAULT_CALIBRATED_THRESHOLD,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
+import {
+  createDefaultWebSearchProvider,
+  webLookupCostUsd,
+} from "../tools/web-search";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import {
   buildChatActionToolSet,
@@ -105,6 +112,7 @@ import {
   createStaticStreamResponse,
   isPricedModel,
   keepAlive,
+  resolveHeldReply,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
 import {
@@ -128,7 +136,9 @@ import {
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
+  hasGroundedChunks,
 } from "./refusal-guard";
+import { buildWebToolSet, citedWebSources, webReplyFooter } from "./web-tools";
 
 import type { AuditTx } from "../audit/service";
 import type { VectorSearchResult } from "../core/contracts";
@@ -139,6 +149,7 @@ import type {
 } from "../core/contracts";
 import type { ChatActionCall } from "./action-tools";
 import type { DirectiveAcknowledgements } from "./directives";
+import type { WebLookupCall, WebTurnSources } from "./web-tools";
 import type { SQL } from "@workspace/db";
 import type {
   AgentBusinessHours,
@@ -326,6 +337,27 @@ async function quotaNoticeText(input: {
     ns: "common",
   });
   return t("chatTurn.quotaReached");
+}
+
+/** The line that lists the web pages a reply used, in the reply's language. */
+async function webSourcesLabel(
+  agentLanguage: string | undefined,
+  requestLocale: string | undefined,
+): Promise<string> {
+  const { t } = await getTranslation({
+    locale: agentLanguage ?? requestLocale,
+    ns: "common",
+  });
+  return t("chatTurn.webSources");
+}
+
+/** The web pages the stored reply cites (`message.metadata.webSources`). */
+function webSourcesMetadata(
+  text: string,
+  sources: WebTurnSources,
+): { webSources?: Array<{ url: string; title: string }> } {
+  const cited = citedWebSources(text, sources);
+  return cited.length > 0 ? { webSources: cited } : {};
 }
 
 /** The reply already stored for a visitor message (`metadata.replyTo`). */
@@ -941,7 +973,14 @@ interface GroundedChatTurnInput {
   visitorId: string;
   visitorToken?: string;
   requireVisitorToken?: boolean;
-  channel: "playground" | "widget" | "hosted" | "api" | "whatsapp" | "email";
+  channel:
+    | "playground"
+    | "widget"
+    | "hosted"
+    | "api"
+    | "whatsapp"
+    | "email"
+    | "chatwoot";
   conversationId?: string;
   /**
    * Channel webhooks (WhatsApp) store the visitor message themselves, with
@@ -1041,9 +1080,12 @@ async function runGroundedChatTurn(
 
   const recorded = input.recordedVisitorMessage;
   // Replies on provider channels are queued for the channel sender (email
-  // replies wait as drafts or are sent by the email channel, see #108).
+  // replies wait as drafts or are sent by the email channel, see #108;
+  // the Chatwoot bot bridge posts them after the turn, see #525).
   const agentReplyDelivery =
-    input.channel === "whatsapp" || input.channel === "email"
+    input.channel === "whatsapp" ||
+    input.channel === "email" ||
+    input.channel === "chatwoot"
       ? "pending"
       : "sent";
 
@@ -1258,6 +1300,28 @@ async function runGroundedChatTurn(
     );
     return [];
   });
+  const calibratedThreshold = Math.max(
+    input.minScoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD,
+    DEFAULT_CALIBRATED_THRESHOLD,
+  );
+  // Web search (issue #509): only for an agent that has it on, on a server
+  // with a search backend, while the workspace has lookups left this month.
+  // It is offered only when the knowledge base has no grounded answer.
+  const webProvider = input.foundAgent.webSearchEnabled
+    ? createDefaultWebSearchProvider()
+    : null;
+  const webRemaining = webProvider
+    ? await getWebLookupQuota(input.workspaceId)
+        .then((quota) => quota.remaining)
+        .catch((error: unknown) => {
+          logger.error(
+            { error, workspaceId: input.workspaceId },
+            "Reading the web lookup quota failed",
+          );
+          return 0;
+        })
+    : 0;
+  const webAvailable = webProvider !== null && webRemaining > 0;
   // Follow-up suggestions (issue #101): asked for in the same generation,
   // only where the visitor sees chips and the agent's toggle is on.
   const followUpsOn = wantsFollowUpSuggestions(
@@ -1301,6 +1365,8 @@ async function runGroundedChatTurn(
       directives: { timeZone, now },
       replyStyle: activeVersion?.replyStyle,
       hasActionTools: actionTools.length > 0,
+      hasWebSearch:
+        webAvailable && !hasGroundedChunks(chunks, calibratedThreshold),
       followUpSuggestions: followUpsOn,
       procedures: procedureTracker.view(),
     });
@@ -1503,9 +1569,9 @@ async function runGroundedChatTurn(
         agentLanguage: input.foundAgent.branding?.language,
         requestLocale: input.locale,
       });
-      if (input.channel === "whatsapp") {
-        // A WhatsApp customer never sees the streamed response: the notice
-        // is stored and sent through the outbox like any agent reply, at
+      if (input.channel === "whatsapp" || input.channel === "chatwoot") {
+        // A WhatsApp / Chatwoot customer never sees the streamed response:
+        // the notice is stored and sent like any agent reply, at
         // most once per conversation per UTC month (the row lock in
         // withAiTurnGuard serialises concurrent turns).
         const stored = await withAiTurnGuard(aiTurn, async (tx) => {
@@ -1781,11 +1847,6 @@ async function runGroundedChatTurn(
         })
       : latestUserMessage.content;
 
-  const calibratedThreshold = Math.max(
-    input.minScoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD,
-    DEFAULT_CALIBRATED_THRESHOLD,
-  );
-
   const retrieval = await retrieveWorkspaceChunks({
     workspaceId: input.workspaceId,
     agentId: input.foundAgent.id,
@@ -1876,11 +1937,19 @@ async function runGroundedChatTurn(
   // a turn without sources still reaches the model.
   const actionTurn =
     refusal.reason === "no_grounded_chunks" && actionTools.length > 0;
+  // So can the web, when the agent may search it (knowledge base first).
+  const webTurn = refusal.reason === "no_grounded_chunks" && webAvailable;
   // So can a procedure step (asking the customer for details, issue #476).
   const procedureTurn =
     refusal.reason === "no_grounded_chunks" && procedures.length > 0;
 
-  if (refusal.shouldRefuse && !directiveTurn && !actionTurn && !procedureTurn) {
+  if (
+    refusal.shouldRefuse &&
+    !directiveTurn &&
+    !actionTurn &&
+    !webTurn &&
+    !procedureTurn
+  ) {
     const totalDurationMs = Date.now() - start;
     const stored = await withAiTurnGuard(aiTurn, async (tx) => {
       const [saved] = await tx
@@ -1971,7 +2040,7 @@ async function runGroundedChatTurn(
   // and listed on the reply (`message.metadata.toolCalls`).
   // Built before the takeover watcher starts, so nothing here can leak it.
   const actionCalls: ChatActionCall[] = [];
-  const tools = {
+  const actionToolSet = {
     ...buildChatActionToolSet({
       tools: actionTools,
       workspaceId: input.workspaceId,
@@ -1984,6 +2053,35 @@ async function runGroundedChatTurn(
     }),
     ...buildProcedureToolSet(procedureTracker),
   };
+  // Web lookups are metered as they run and listed on the reply
+  // (`message.metadata.webLookups`); a reply that cites no page it used
+  // gets the sources line (issue #509).
+  const webCalls: WebLookupCall[] = [];
+  const web =
+    webTurn && webProvider
+      ? buildWebToolSet({
+          provider: webProvider,
+          workspaceId: input.workspaceId,
+          agentId: input.foundAgent.id,
+          domains: input.foundAgent.webSearchDomains,
+          remaining: webRemaining,
+          costUsdPerLookup: webLookupCostUsd(),
+          onCall: (call) => webCalls.push(call),
+        })
+      : null;
+  const tools = web ? { ...actionToolSet, ...web.tools } : actionToolSet;
+  // After the whole reply, streamed or held (PR #546 review: never in place
+  // of its last sentence).
+  const replyFooter = web
+    ? webReplyFooter({
+        sources: web.sources,
+        label: await webSourcesLabel(
+          input.foundAgent.branding?.language,
+          input.locale,
+        ),
+        refusalPhrase,
+      })
+    : undefined;
 
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
@@ -2016,6 +2114,7 @@ async function runGroundedChatTurn(
       timeoutMessage,
       errorMessage,
       resolveReply,
+      replyFooter,
       tools,
       maxSteps:
         CHAT_ACTION_MAX_STEPS +
@@ -2071,9 +2170,11 @@ async function runGroundedChatTurn(
           });
         },
       ),
-      // WhatsApp has no stream to carry the timeout notice: send it.
+      // WhatsApp / Chatwoot have no stream to carry the timeout notice.
       onTimeout: async () => {
-        if (input.channel !== "whatsapp") return;
+        if (input.channel !== "whatsapp" && input.channel !== "chatwoot") {
+          return;
+        }
         await withAiTurnGuard(aiTurn, async (tx) => {
           const [saved] = await tx
             .insert(message)
@@ -2134,8 +2235,7 @@ async function runGroundedChatTurn(
           const directives = parseDirectives(text, { timeZone });
           const visibleText = (
             streamedText ??
-            resolveReply(text, false) ??
-            directives.visible
+            resolveHeldReply(text, { resolveReply, replyFooter })
           ).trim();
           const normalizedText = visibleText;
           const isModelRefusal = normalizedText === refusalPhrase.trim();
@@ -2176,6 +2276,10 @@ async function runGroundedChatTurn(
                   creditMultiplier: creditMultiplier(answeredModel),
                   estimatedCostUsd,
                   ...(actionCalls.length > 0 ? { toolCalls: actionCalls } : {}),
+                  ...(webCalls.length > 0 ? { webLookups: webCalls } : {}),
+                  ...(web && !isModelRefusal
+                    ? webSourcesMetadata(visibleText, web.sources())
+                    : {}),
                   ...(followUps.length > 0
                     ? { [FOLLOW_UP_METADATA_KEY]: followUps }
                     : {}),
