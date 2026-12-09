@@ -10,7 +10,7 @@ import { Hono } from "hono";
 import { createHmac } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { and, eq, inArray, like, sql } from "@workspace/db";
+import { and, eq, inArray, like } from "@workspace/db";
 import {
   agent,
   auditEvent,
@@ -352,6 +352,24 @@ describe("Issue #577: one workspace per Shopify shop", () => {
     expect(await ownersOf(after)).toEqual([a.id]);
     await postWebhook("orders/create", before, newOrder());
     expect(await sendsOf(a.id, before)).toEqual([]);
+
+    // The owner's disconnect removes whichever shop the workspace holds.
+    await expect(
+      db.transaction((tx) =>
+        removeShopifyConnection(tx, {
+          workspaceId: a.id,
+          audit: { actorType: "user", actorId: a.userId, diff: {} },
+        }),
+      ),
+    ).resolves.toBe(true);
+    expect(await ownersOf(after)).toEqual([]);
+    expect(await secretNames(a.id)).toEqual([OWNER_SECRET]);
+    expect(
+      (await auditOf(a.id, "integration.shopify_disconnected")).map((row) => [
+        row.resourceId,
+        row.diff,
+      ]),
+    ).toEqual([[after, { shop: after }]]);
   });
 
   it("an order event that arrives during a disconnect waits for it and stores nothing", async () => {
@@ -392,33 +410,30 @@ describe("Issue #577: one workspace per Shopify shop", () => {
     const shop = shopOf("swap");
     await connect(a, shop);
 
-    // A connect of the shop in progress: it holds the shop's lock, has
-    // removed A and added B, and has not committed yet.
-    const swapped = gate();
+    // B's connect is held up while it removes A: a test transaction holds
+    // A's owner row, so the connect stops there, inside its transaction.
+    const held = gate();
     const release = gate();
-    const takeover = db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtext(${`shopify-shop:${shop}`}))`,
-      );
-      await removeShopifyConnection(tx, {
-        workspaceId: a.id,
-        shop,
-        audit: {
-          actorType: "system",
-          diff: { shop, reason: "connected_elsewhere" },
-        },
-      });
-      await tx.insert(shopifyConnection).values({ workspaceId: b.id, shop });
-      swapped.open();
+    const holder = db.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(shopifyConnection)
+        .where(eq(shopifyConnection.workspaceId, a.id))
+        .for("update");
+      held.open();
       await release.opened;
     });
-    await swapped.opened;
+    await held.opened;
+    const takeover = connect(b, shop);
+    expect(await isPending(takeover)).toBe(true);
 
+    // An order event now waits for the connect, then reads its result.
     const order = newOrder();
     const delivery = Promise.resolve(postWebhook("orders/create", shop, order));
     expect(await isPending(delivery)).toBe(true);
     release.open();
-    await takeover;
+    await holder;
+    await expect(takeover).resolves.toEqual({ disconnected: 1 });
 
     expect((await delivery).status).toBe(200);
     expect(await sendsOf(a.id, shop)).toEqual([]);

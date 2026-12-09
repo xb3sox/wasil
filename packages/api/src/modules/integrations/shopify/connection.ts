@@ -41,12 +41,23 @@ export interface ConnectShopifyShopInput {
 
 export interface RemoveShopifyConnectionInput {
   workspaceId: string;
-  shop: string;
-  /** Who disconnected it and why, recorded in that workspace. */
+  /** Only while the workspace holds this shop; omitted: whichever it holds. */
+  shop?: string;
+  /**
+   * Who disconnected it and why, recorded in that workspace. The removed
+   * shop is added to `diff`.
+   */
   audit: Pick<
     RecordAuditEventInput,
     "actorType" | "actorId" | "ipAddress" | "userAgent" | "diff"
   >;
+}
+
+/** A shop-level webhook that disconnects the shop's owner. */
+export interface DisconnectShopifyShopInput {
+  shop: string;
+  /** `app/uninstalled` or `shop/redact`. */
+  topic: string;
 }
 
 /**
@@ -75,10 +86,7 @@ export async function connectShopifyShop(
         workspaceId: holder.workspaceId,
         shop: input.shop,
         // No actor or request details: they belong to another workspace.
-        audit: {
-          actorType: "system",
-          diff: { shop: input.shop, reason: "connected_elsewhere" },
-        },
+        audit: { actorType: "system", diff: { reason: "connected_elsewhere" } },
       });
       if (isRemoved) disconnected += 1;
     }
@@ -120,27 +128,28 @@ export async function connectShopifyShop(
 }
 
 /**
- * Disconnects the workspace from the shop in the caller's transaction: its
- * owner row and every `integration:shopify:*` vault row are deleted, and
+ * Disconnects the workspace in the caller's transaction: its owner row and
+ * every `integration:shopify:*` vault row are deleted, and
  * `integration.shopify_disconnected` is recorded in that workspace. Waits
- * for order events in flight. False, with no audit event, when the
- * workspace no longer holds the shop (already disconnected, or moved to
- * another shop meanwhile).
+ * for order events in flight. False, with no audit event, when it holds no
+ * shop, or not `input.shop` (moved to another shop meanwhile).
  */
 export async function removeShopifyConnection(
   tx: AuditTx,
   input: RemoveShopifyConnectionInput,
 ): Promise<boolean> {
-  const removed = await tx
+  const [removed] = await tx
     .delete(shopifyConnection)
     .where(
       and(
         eq(shopifyConnection.workspaceId, input.workspaceId),
-        eq(shopifyConnection.shop, input.shop),
+        input.shop === undefined
+          ? undefined
+          : eq(shopifyConnection.shop, input.shop),
       ),
     )
-    .returning({ id: shopifyConnection.id });
-  if (removed.length === 0) return false;
+    .returning({ shop: shopifyConnection.shop });
+  if (!removed) return false;
   await tx
     .delete(workspaceSecret)
     .where(
@@ -154,8 +163,9 @@ export async function removeShopifyConnection(
       workspaceId: input.workspaceId,
       action: "integration.shopify_disconnected",
       resourceType: "integration",
-      resourceId: input.shop,
+      resourceId: removed.shop,
       ...input.audit,
+      diff: { shop: removed.shop, ...input.audit.diff },
     },
     tx,
   );
@@ -167,10 +177,9 @@ export async function removeShopifyConnection(
  * redact). Returns that workspace; null when none does, so retries are
  * no-ops.
  */
-export async function disconnectShopifyShopOwner(input: {
-  shop: string;
-  topic: string;
-}): Promise<string | null> {
+export async function disconnectShopifyShopOwner(
+  input: DisconnectShopifyShopInput,
+): Promise<string | null> {
   return db.transaction(async (tx) => {
     const [owner] = await tx
       .select({ workspaceId: shopifyConnection.workspaceId })
@@ -181,7 +190,7 @@ export async function disconnectShopifyShopOwner(input: {
     await removeShopifyConnection(tx, {
       workspaceId: owner.workspaceId,
       shop: input.shop,
-      audit: { actorType: "system", diff: input },
+      audit: { actorType: "system", diff: { topic: input.topic } },
     });
     return owner.workspaceId;
   });

@@ -14,6 +14,7 @@ import {
 } from "./order-events";
 import { normalizeShopDomain, verifyShopifyWebhookHmac } from "./service";
 
+import type { DisconnectShopifyShopInput } from "./connection";
 import type { ShopifyOrderDataStore, ShopifyOrderEvent } from "./order-events";
 
 /** Topics that remove the shop's stored credentials. */
@@ -49,10 +50,7 @@ export interface ShopifyCredentialStore {
    * Disconnects the workspace connected to the shop: deletes its
    * `integration:shopify:*` rows. Returns it; null when none is connected.
    */
-  disconnectShop: (input: {
-    shop: string;
-    topic: string;
-  }) => Promise<string | null>;
+  disconnectShop: (input: DisconnectShopifyShopInput) => Promise<string | null>;
 }
 
 export interface ShopifyWebhookDeps {

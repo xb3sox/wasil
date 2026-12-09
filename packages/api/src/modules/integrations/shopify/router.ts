@@ -133,16 +133,18 @@ async function findShopifyCredentials(
   return accessToken && shop ? { accessToken, shop } : null;
 }
 
+function notConnected(): HttpException {
+  return new HttpException(HttpStatusCode.NOT_FOUND, {
+    code: "shopify.not_connected",
+    message: "Shopify is not connected for this workspace",
+  });
+}
+
 async function readShopifyCredentials(
   workspaceId: string,
 ): Promise<{ accessToken: string; shop: string }> {
   const credentials = await findShopifyCredentials(workspaceId);
-  if (!credentials) {
-    throw new HttpException(HttpStatusCode.NOT_FOUND, {
-      code: "shopify.not_connected",
-      message: "Shopify is not connected for this workspace",
-    });
-  }
+  if (!credentials) throw notConnected();
   return credentials;
 }
 
@@ -303,18 +305,20 @@ export const shopifyRouter = new Hono()
       () => false,
     );
 
-    await db.transaction((tx) =>
+    // Whichever shop the workspace holds now: a reconnect meanwhile is
+    // disconnected too.
+    const isRemoved = await db.transaction((tx) =>
       removeShopifyConnection(tx, {
         workspaceId,
-        shop,
         audit: {
           actorType: "user",
           actorId: userId,
           ...extractRequestAuditMeta(c),
-          diff: { shop, isRevoked },
+          diff: { isRevoked },
         },
       }),
     );
+    if (!isRemoved) throw notConnected();
 
     return c.json({ disconnected: true, isRevoked });
   });
