@@ -269,6 +269,7 @@
     "hostedSuggestedHelp": "What can you help me with?",
     "hostedSuggestedContact": "How can I reach a team member?",
     "hostedEmpty": "Ask a question to get started.",
+    "hostedFollowUps": "Suggested replies",
     "hostedMessageLabel": "Support message",
     "hostedMessagePlaceholder": "Write a message...",
     "hostedMessageTooLong": "Message is too long. The limit is {{max}} characters.",
@@ -371,6 +372,14 @@
         "tooLong": "Keep each question to {{length}} characters or fewer.",
         "save": "Save questions",
         "saved": "Starter questions saved"
+      },
+      "followUps": {
+        "title": "Suggested replies",
+        "description": "After each answer, the agent offers up to {{max}} short follow-up questions customers can tap, in the widget and the hosted chat page. Saved changes apply right away.",
+        "enable": "Suggest follow-up replies",
+        "enableHint": "Written in the customer's language. Not shown after a handoff to your team, outside business hours or when the agent cannot answer.",
+        "save": "Save suggested replies",
+        "saved": "Suggested replies saved"
       },
       "hours": {
         "title": "Business hours",

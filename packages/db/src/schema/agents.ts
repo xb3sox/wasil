@@ -116,6 +116,8 @@ export const agent = pgTable(
     promptVariables: jsonb().$type<Record<string, string>>(),
     preChatForm: jsonb().$type<AgentPreChatForm>(),
     visionEnabled: boolean().notNull().default(false),
+    /** Up to 3 suggested follow-up replies after each AI answer (#101). */
+    followUpSuggestions: boolean().notNull().default(false),
     // Team an AI handoff is routed to (issue #478). Same-workspace is also
     // enforced by the hand-written composite FK agent_default_team_workspace_fk.
     defaultTeamId: text().references(() => team.id, { onDelete: "set null" }),

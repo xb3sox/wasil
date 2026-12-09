@@ -257,6 +257,8 @@ const updateAgentSchema = z.object({
   businessHours: agentBusinessHoursSchema.optional(),
   promptVariables: promptVariablesRecordSchema.optional(),
   visionEnabled: z.boolean().optional(),
+  /** Suggested follow-up replies after each AI answer (issue #101). */
+  followUpSuggestions: z.boolean().optional(),
   preChatForm: agentPreChatFormSchema.optional(),
   /**
    * Switches the agent's language: instructions, refusal phrase and suggested
@@ -907,6 +909,10 @@ export const agentsRouter = new Hono()
               body.visionEnabled !== undefined
                 ? body.visionEnabled
                 : base.visionEnabled,
+            followUpSuggestions:
+              body.followUpSuggestions !== undefined
+                ? body.followUpSuggestions
+                : base.followUpSuggestions,
             preChatForm:
               body.preChatForm !== undefined
                 ? body.preChatForm

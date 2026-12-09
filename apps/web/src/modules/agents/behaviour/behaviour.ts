@@ -44,6 +44,7 @@ export const agentBehaviourSchema = z.object({
     suggestedPrompts: z.array(z.string()).nullish(),
     businessHours: savedBusinessHoursSchema.nullish(),
     promptVariables: z.record(z.string(), z.string()).nullish(),
+    followUpSuggestions: z.boolean().optional(),
   }),
   latestVersion: z
     .object({
