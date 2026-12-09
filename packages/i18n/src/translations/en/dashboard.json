@@ -1279,7 +1279,25 @@
       "optedOutDescription": "This customer asked not to receive WhatsApp messages from your business. Templates will not be sent to them.",
       "actions": "Actions",
       "leadStatus": "Lead status",
-      "loadError": "Unable to load contact details"
+      "loadError": "Unable to load contact details",
+      "erase": {
+        "open": "Erase contact",
+        "title": "Erase this contact?",
+        "description": "This permanently deletes the contact and all of their conversations, with messages and attachments, plus the leads and appointment requests linked to them and any WhatsApp opt-out they made. The audit log keeps a record of the erase without personal data.\n\nUse it to answer the customer's deletion request. It cannot be undone.",
+        "confirm": "Erase contact",
+        "done": "Contact erased",
+        "doneCounts": "Conversations: {{conversations}} · Leads: {{leads}} · Appointment requests: {{appointments}}",
+        "alreadyErased": "This contact had already been erased.",
+        "errors": {
+          "forbidden": "Only workspace owners and admins with a verified email can erase a contact.",
+          "twoFactorRequired": "This workspace requires two-factor authentication. Turn it on for your account, then try again.",
+          "rateLimited": "Too many requests. Wait a moment and try again.",
+          "notFound": "This contact no longer exists.",
+          "confirmationMismatch": "The confirmation did not match. Nothing was erased.",
+          "storageFailed": "Some stored files could not be deleted, so the contact was kept. Try again in a few minutes.",
+          "generic": "Something went wrong. Please try again."
+        }
+      }
     },
     "labels": {
       "heading": "Labels",

@@ -22,6 +22,7 @@ import { inbox } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { contactLabel } from "../lib/state";
 import { ContactLeadStatus } from "./contact-lead-status";
+import { EraseContact } from "./erase-contact";
 import { ExportDialog } from "./export-dialog";
 import { Notice } from "./notice";
 
@@ -185,6 +186,17 @@ function ContactDetails({
         open={exportOpen}
         onOpenChange={setExportOpen}
       />
+      {contact?.id ? (
+        <EraseContact
+          organizationId={organizationId}
+          contact={{
+            id: contact.id,
+            name: contact.name,
+            phone: contact.phone,
+            email: contact.email,
+          }}
+        />
+      ) : null}
     </div>
   );
 }
