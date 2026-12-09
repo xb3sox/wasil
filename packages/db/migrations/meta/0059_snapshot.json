@@ -1,5 +1,5 @@
 {
-  "id": "5bb3480f-f81f-4040-bdd8-ee5952ce5fbf",
+  "id": "df1eab7c-b842-45d4-a08e-7e917fefcf08",
   "prevId": "67c3d3ba-33fa-4f89-91c4-6e98460c5f69",
   "version": "7",
   "dialect": "postgresql",
@@ -88,20 +88,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "web_search_enabled": {
-          "name": "web_search_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "web_search_domains": {
-          "name": "web_search_domains",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
         },
         "created_at": {
           "name": "created_at",
@@ -4709,6 +4695,33 @@
           "columns": [
             {
               "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "message_conversation_created_id_idx": {
+          "name": "message_conversation_created_id_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
