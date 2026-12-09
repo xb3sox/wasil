@@ -168,6 +168,8 @@ export async function deliverPendingTelegramReplies(input: {
     eq(message.conversationId, conv.id),
     inArray(message.senderType, ["agent", "human"]),
     eq(message.deliveryStatus, "pending"),
+    // An appointment notice sent by email is the email outbox's to deliver.
+    sql`(${message.metadata} -> 'appointmentNotice' -> 'outcome' ->> 'deliveredTo') is distinct from 'email'`,
   );
 
   const staleBefore = new Date(Date.now() - STALE_CLAIM_MS).toISOString();

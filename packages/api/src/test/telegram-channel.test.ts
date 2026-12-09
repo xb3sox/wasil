@@ -924,6 +924,49 @@ describe("Issue #522: Telegram channel", () => {
       expect(after!.metadata?.deliveryError).toBeUndefined();
     });
 
+    it("leaves an appointment notice sent by email to the email outbox", async () => {
+      const chatId = nextChatId();
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      const conv = (await telegramThread(orgA, chatId))!.conversation;
+      await json(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/takeover`),
+        200,
+      );
+      const [notice] = await db
+        .insert(message)
+        .values({
+          conversationId: conv.id,
+          senderType: "human",
+          content: "Your appointment is confirmed.",
+          deliveryStatus: "pending",
+          metadata: {
+            appointmentNotice: {
+              outcome: { deliveredTo: "email", notReached: null },
+            },
+          },
+        })
+        .returning();
+
+      const sendsBefore = requestsOf("sendMessage").length;
+      await json(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/messages`, {
+          content: "See you then.",
+        }),
+        201,
+      );
+      const sends = requestsOf("sendMessage").slice(sendsBefore);
+      expect(sends.map((r) => r.body.text)).toEqual(["See you then."]);
+      const [row] = await db
+        .select()
+        .from(message)
+        .where(eq(message.id, notice!.id));
+      expect(row!.deliveryStatus).toBe("pending");
+    });
+
     it("refuses Telegram-only extras on other channels", async () => {
       const [conv] = await db
         .insert(conversation)
