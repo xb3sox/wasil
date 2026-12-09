@@ -12,6 +12,8 @@ export interface PlanEntitlements {
   allowScheduledResync: boolean;
   /** May hide the widget's "Powered by" badge (`branding.showPoweredBy`). */
   allowHidePoweredBy: boolean;
+  /** Agent web searches and page reads per UTC month (issue #509). */
+  maxMonthlyWebLookups: number;
   defaultMonthlySpendCapUsd: number;
   workspaceRequestsPerMinute: number;
 }
@@ -27,6 +29,7 @@ export const PLAN_ENTITLEMENTS: Record<BillingPlan, PlanEntitlements> = {
     allowTools: false,
     allowScheduledResync: false,
     allowHidePoweredBy: false,
+    maxMonthlyWebLookups: 50,
     defaultMonthlySpendCapUsd: 5,
     workspaceRequestsPerMinute: 120,
   },
@@ -40,6 +43,7 @@ export const PLAN_ENTITLEMENTS: Record<BillingPlan, PlanEntitlements> = {
     allowTools: true,
     allowScheduledResync: true,
     allowHidePoweredBy: true,
+    maxMonthlyWebLookups: 2_000,
     defaultMonthlySpendCapUsd: 100,
     workspaceRequestsPerMinute: 300,
   },
@@ -53,6 +57,7 @@ export const PLAN_ENTITLEMENTS: Record<BillingPlan, PlanEntitlements> = {
     allowTools: true,
     allowScheduledResync: true,
     allowHidePoweredBy: true,
+    maxMonthlyWebLookups: 20_000,
     defaultMonthlySpendCapUsd: 1000,
     workspaceRequestsPerMinute: 1200,
   },
