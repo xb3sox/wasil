@@ -75,6 +75,12 @@ export const ingestionJobTypeEnum = pgEnum("ingestion_job_type", [
 export const dbClockUtc = (): SQL =>
   sql`(clock_timestamp() AT TIME ZONE 'utc')`;
 
+/**
+ * Size of the stored vectors. Changing it is a data migration first
+ * (docs/runbooks/embedding-dimension-migration.md), then this constant.
+ */
+export const EMBEDDING_VECTOR_DIMENSIONS = 1536;
+
 export const dataSource = pgTable(
   "data_source",
   {
@@ -91,7 +97,16 @@ export const dataSource = pgTable(
     storagePath: text(),
     contentHash: text().notNull(),
     embeddingModel: text().notNull().default("text-embedding-3-small"),
-    embeddingDimensions: integer().notNull().default(1536),
+    embeddingDimensions: integer()
+      .notNull()
+      .default(EMBEDDING_VECTOR_DIMENSIONS),
+    /**
+     * Where the stored vectors were embedded (issue #199): "openai" (any
+     * OpenAI-compatible API) or "offline", and the API host (null offline).
+     * Null provider: unknown, so never reused or queried.
+     */
+    embeddingProvider: text(),
+    embeddingEndpoint: text(),
     totalTokens: integer().notNull().default(0),
     totalChunks: integer().notNull().default(0),
     lastSyncedAt: timestamp(),
@@ -124,7 +139,7 @@ export const documentChunk = pgTable(
     tokenCount: integer().notNull(),
     pageNumber: integer(),
     heading: text(),
-    embedding: vector({ dimensions: 1536 }).notNull(),
+    embedding: vector({ dimensions: EMBEDDING_VECTOR_DIMENSIONS }).notNull(),
     // Arabic-normalised `simple` vector plus English stems of the Latin
     // text. kb_search_document() is defined in migration 0033 and must stay
     // in step with kb_search_query(), which builds the query side.
@@ -199,7 +214,7 @@ export const embeddingMigrationStage = pgTable(
     chunkId: text()
       .notNull()
       .references(() => documentChunk.id, { onDelete: "cascade" }),
-    embedding: vector({ dimensions: 1536 }).notNull(),
+    embedding: vector({ dimensions: EMBEDDING_VECTOR_DIMENSIONS }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.jobId, t.chunkId] })],
 );

@@ -72,6 +72,7 @@ import {
   buildChatActionToolSet,
   CHAT_ACTION_MAX_STEPS,
   loadChatActionTools,
+  loadConversationToolCalls,
 } from "./action-tools";
 import { downloadAttachmentFromStorage } from "./attachments";
 import {
@@ -91,6 +92,12 @@ import {
   keepAlive,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
+import {
+  buildProcedureToolSet,
+  createProcedureTracker,
+  PROCEDURE_EXTRA_STEPS,
+  procedureCallWindow,
+} from "./procedures";
 import {
   estimatePromptTokens,
   fitPromptBudget,
@@ -118,7 +125,10 @@ import type {
 import type { ChatActionCall } from "./action-tools";
 import type { DirectiveAcknowledgements } from "./directives";
 import type { SQL } from "@workspace/db";
-import type { AgentBusinessHours } from "@workspace/db/schema";
+import type {
+  AgentBusinessHours,
+  ConversationProcedureState,
+} from "@workspace/db/schema";
 
 type AgentRow = typeof agent.$inferSelect;
 
@@ -1026,6 +1036,8 @@ async function runGroundedChatTurn(
   // authoritative "does the AI answer" decision is `recordVisitorMessage`.
   let aiExpected = true;
   let matchedAttachments: Array<typeof messageAttachment.$inferSelect> = [];
+  // The procedure this conversation follows (issue #476), if any.
+  let storedProcedure: ConversationProcedureState | null = null;
 
   if (input.conversationId) {
     const [existingConv] = await db
@@ -1037,6 +1049,7 @@ async function runGroundedChatTurn(
         handlingMode: conversation.handlingMode,
         channel: conversation.channel,
         visitorId: conversation.visitorId,
+        metadata: conversation.metadata,
       })
       .from(conversation)
       .where(eq(conversation.id, input.conversationId))
@@ -1124,6 +1137,7 @@ async function runGroundedChatTurn(
 
     convId = existingConv.id;
     effectiveVisitorId = existingConv.visitorId;
+    storedProcedure = existingConv.metadata?.procedure ?? null;
     // A closed conversation reopens in AI mode on this message.
     aiExpected = recorded
       ? recorded.aiAnswers
@@ -1162,7 +1176,8 @@ async function runGroundedChatTurn(
     orgRow?.timeZone,
   );
   const now = input.currentTime ?? new Date();
-  // The agent's enabled HTTP actions, offered to the model as tools (#364).
+  // The agent's enabled HTTP actions (#364) and MCP tools (#45), offered to
+  // the model as tools.
   // A failed load (issue #45) answers without tools rather than failing.
   const actionTools = await loadChatActionTools({
     workspaceId: input.workspaceId,
@@ -1174,6 +1189,35 @@ async function runGroundedChatTurn(
     );
     return [];
   });
+  // Procedures (issue #476): the model picks at most one per turn and
+  // reports its steps through two tools; the tracker enforces the order.
+  const procedures = activeVersion?.procedures ?? [];
+  // A step tool that already ran in an earlier turn (the step was not
+  // reported, or that reply was discarded) is never called twice.
+  const callWindow = procedureCallWindow({
+    procedures,
+    stored: storedProcedure,
+    tools: actionTools,
+  });
+  const priorToolIds = callWindow
+    ? await loadConversationToolCalls({
+        workspaceId: input.workspaceId,
+        conversationId: convId,
+        ...callWindow,
+      }).catch((error: unknown) => {
+        logger.error(
+          { error, workspaceId: input.workspaceId, conversationId: convId },
+          "Loading earlier procedure tool calls failed",
+        );
+        return [];
+      })
+    : [];
+  const procedureTracker = createProcedureTracker({
+    procedures,
+    stored: storedProcedure,
+    tools: actionTools,
+    priorToolIds,
+  });
   const buildSystem = (chunks: VectorSearchResult[]) =>
     buildGroundedSystemPrompt({
       baseInstructions: interpolatedBaseInstructions,
@@ -1182,6 +1226,7 @@ async function runGroundedChatTurn(
       directives: { timeZone, now },
       replyStyle: activeVersion?.replyStyle,
       hasActionTools: actionTools.length > 0,
+      procedures: procedureTracker.view(),
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything
@@ -1737,8 +1782,11 @@ async function runGroundedChatTurn(
   // a turn without sources still reaches the model.
   const actionTurn =
     refusal.reason === "no_grounded_chunks" && actionTools.length > 0;
+  // So can a procedure step (asking the customer for details, issue #476).
+  const procedureTurn =
+    refusal.reason === "no_grounded_chunks" && procedures.length > 0;
 
-  if (refusal.shouldRefuse && !directiveTurn && !actionTurn) {
+  if (refusal.shouldRefuse && !directiveTurn && !actionTurn && !procedureTurn) {
     const totalDurationMs = Date.now() - start;
     const stored = await withAiTurnGuard(aiTurn, async (tx) => {
       const [saved] = await tx
@@ -1829,13 +1877,19 @@ async function runGroundedChatTurn(
   // and listed on the reply (`message.metadata.toolCalls`).
   // Built before the takeover watcher starts, so nothing here can leak it.
   const actionCalls: ChatActionCall[] = [];
-  const tools = buildChatActionToolSet({
-    tools: actionTools,
-    workspaceId: input.workspaceId,
-    agentId: input.foundAgent.id,
-    conversationId: convId,
-    onCall: (call) => actionCalls.push(call),
-  });
+  const tools = {
+    ...buildChatActionToolSet({
+      tools: actionTools,
+      workspaceId: input.workspaceId,
+      agentId: input.foundAgent.id,
+      conversationId: convId,
+      onCall: (call) => {
+        actionCalls.push(call);
+        procedureTracker.recordToolCall(call);
+      },
+    }),
+    ...buildProcedureToolSet(procedureTracker),
+  };
 
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
@@ -1869,7 +1923,9 @@ async function runGroundedChatTurn(
       errorMessage,
       resolveReply,
       tools,
-      maxSteps: CHAT_ACTION_MAX_STEPS,
+      maxSteps:
+        CHAT_ACTION_MAX_STEPS +
+        (procedures.length > 0 ? PROCEDURE_EXTRA_STEPS : 0),
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's
       // prose (which could state a time the AI read wrongly). Turns with
@@ -2003,6 +2059,7 @@ async function runGroundedChatTurn(
             ? []
             : extractCitedIndices(visibleText, promptChunks.length);
 
+          const procedureOutcome = procedureTracker.result();
           // A takeover/escalation/close that committed while this reply was
           // generating wins: the reply is discarded, never stored as an AI turn.
           // Spend was already recorded above - the tokens were consumed.
@@ -2020,6 +2077,15 @@ async function runGroundedChatTurn(
                   creditMultiplier: creditMultiplier(answeredModel),
                   estimatedCostUsd,
                   ...(actionCalls.length > 0 ? { toolCalls: actionCalls } : {}),
+                  ...(procedureOutcome.changed && procedureOutcome.state
+                    ? {
+                        procedure: {
+                          id: procedureOutcome.state.procedureId,
+                          step: procedureOutcome.state.step,
+                          status: procedureOutcome.state.status,
+                        },
+                      }
+                    : {}),
                 },
                 // An empty reply (the model sent nothing) has nothing to deliver.
                 deliveryStatus: visibleText ? agentReplyDelivery : "sent",
@@ -2031,6 +2097,17 @@ async function runGroundedChatTurn(
               })
               .returning({ id: message.id });
             if (visibleText) await queueChannelReply(tx, input, savedMsg?.id);
+
+            // The procedure and step move with the reply (issue #476);
+            // other metadata keys are kept.
+            if (procedureOutcome.changed) {
+              await tx
+                .update(conversation)
+                .set({
+                  metadata: sql`coalesce(${conversation.metadata}, '{}'::jsonb) || jsonb_build_object('procedure', ${JSON.stringify(procedureOutcome.state)}::jsonb)`,
+                })
+                .where(eq(conversation.id, convId));
+            }
 
             // Side effects commit with the message (once per message).
             if (savedMsg) {

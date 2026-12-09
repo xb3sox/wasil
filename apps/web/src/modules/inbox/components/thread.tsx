@@ -241,6 +241,7 @@ export function Thread({
         onTogglePanel={onTogglePanel}
         onOpenSheet={onOpenSheet}
         conversation={conversation}
+        procedure={conversation.procedure}
         currentUserId={currentUserId}
         backHref={backHref}
         busy={busy}

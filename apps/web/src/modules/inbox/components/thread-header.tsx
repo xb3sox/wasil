@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
+import { Badge } from "@workspace/ui-web/badge";
 import { Button, buttonVariants } from "@workspace/ui-web/button";
 import {
   DropdownMenu,
@@ -22,7 +23,7 @@ import { ThreadLabels } from "./thread-labels";
 
 import type { HandoffAction } from "../lib/api";
 import type { ThreadAction } from "../lib/state";
-import type { ConversationSummary } from "../lib/types";
+import type { ConversationProcedure, ConversationSummary } from "../lib/types";
 
 /** `focusableWhenDisabled` keeps focus on a button that just became inert, but
  * the base button only styles the native `disabled` attribute. */
@@ -42,6 +43,7 @@ export function ThreadHeader({
   onOpenSheet,
   onAction,
   onAssignMe,
+  procedure,
 }: {
   organizationId: string;
   canManage: boolean;
@@ -56,6 +58,8 @@ export function ThreadHeader({
   titleRef: React.Ref<HTMLHeadingElement>;
   onAction: (action: HandoffAction) => void;
   onAssignMe: () => void;
+  /** The procedure the AI follows here, if any (issue #476). */
+  procedure?: ConversationProcedure | null;
 }) {
   const { t } = useTranslation("dashboard");
   const actions = actionsFor(conversation.status, conversation.channel);
@@ -149,6 +153,7 @@ export function ThreadHeader({
             <span aria-hidden>·</span>
             <span dir="auto">{assignee}</span>
             <HandlingBadge status={conversation.status} />
+            {procedure ? <ProcedureBadge procedure={procedure} /> : null}
           </div>
         </div>
         {/* Wide screens toggle the inline panel; narrower ones open a sheet. */}
@@ -265,5 +270,23 @@ export function ThreadHeader({
         </p>
       ) : null}
     </header>
+  );
+}
+
+/** Which procedure the AI follows and its current step. */
+function ProcedureBadge({ procedure }: { procedure: ConversationProcedure }) {
+  const { t } = useTranslation("dashboard");
+  return (
+    <Badge variant="outline">
+      <Icons.CheckSquare aria-hidden className="size-3" />
+      <span className="sr-only">{t("inbox.procedure.label")}: </span>
+      {procedure.status === "completed"
+        ? t("inbox.procedure.completed", { name: procedure.name })
+        : t("inbox.procedure.active", {
+            name: procedure.name,
+            step: procedure.step,
+            count: procedure.stepCount,
+          })}
+    </Badge>
   );
 }
