@@ -6,6 +6,8 @@
 | `golden-set-ar-v1.json`          | 73 Arabic-first, bilingual questions over 24 chunks, each labelled with a category and the answer.  |
 | `ragas-benchmark-trend.json`     | Trend file written by the Ragas workflow.                                                           |
 | `golden-set-ar-dialects-v1.json` | 110 Saudi dialect questions (Najdi, Hijazi, Gulf, MSA, Arabizi) over the `golden-set-ar-v1` chunks. |
+| `eval-gate-scenarios-v1.json`    | 13 simulated-customer scenarios (answered, declined) gated in CI (#614).                            |
+| `eval-baseline.json`             | Recorded baselines the dialect and scenario gates check against (#614).                             |
 
 ## golden-set-ar-dialects-v1: Saudi dialect benchmark (#42)
 
@@ -30,8 +32,37 @@ pnpm with-env pnpm --filter @workspace/api eval:ar
 
 It prints the score table (per dialect, per domain, overall, then failed
 cases) and writes `reports/arabic-dialect-report.md`. CI runs it nightly in
-`.github/workflows/ragas-benchmark.yml` (report only, no gate) and attaches the
-report to the job summary and the `ragas-benchmark-report` artifact.
+`.github/workflows/ragas-benchmark.yml` and attaches the report to the job
+summary and the `ragas-benchmark-report` artifact. It is gated (see below).
+
+## Eval gates (#614)
+
+`eval-baseline.json` holds a recorded baseline per generation mode
+(`deterministic`: the fake provider; `live-openai`: the nightly model) for
+the dialect benchmark (every slice: grounding, refusal, language match) and
+for the scenario suite `eval-gate-scenarios-v1.json` (13 simulated-customer
+scenarios over the `golden-set-ar-v1` chunks, scripted customer). A score
+below `baseline - tolerance` fails; `deterministic` has tolerance 0, and its
+scenario gate also fails any scenario that passed in the baseline.
+
+| Gate                       | Where                                                | Provider | Blocks          |
+| -------------------------- | ---------------------------------------------------- | -------- | --------------- |
+| Dialect, `deterministic`   | `pnpm test` (`src/test/eval-gate.test.ts`), every PR | fake     | the PR          |
+| Scenarios, `deterministic` | `pnpm test` (`src/test/eval-gate.test.ts`), every PR | fake     | the PR          |
+| Dialect, `live-openai`     | `eval:ar` exits 1 below the baseline (nightly)       | live     | the nightly run |
+
+A mode with no baseline is report only: `live-openai` has none yet, so the
+nightly dialect run stays report only until the owner records one. Record (or, after a real
+improvement, raise) a baseline with:
+
+```bash
+pnpm with-env pnpm --filter @workspace/api eval:ar -- --record-baseline
+pnpm with-env pnpm --filter @workspace/api eval:scenarios -- --record-baseline
+```
+
+A run is `deterministic` only when chat and embeddings both run offline;
+with `OPENAI_API_KEY` (either live) it is `live-openai` (a paid run: owner
+only, never in CI tests).
 
 ### Same set against Chatbase (manual)
 
