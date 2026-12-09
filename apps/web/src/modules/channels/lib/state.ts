@@ -216,6 +216,8 @@ export type ChannelsErrorKey =
   | "tokenTaken"
   | "addressTaken"
   | "invalidAddress"
+  | "chatwootTaken"
+  | "chatwootUrl"
   | "helpdeskAccount"
   | "helpdeskCredentials"
   | "helpdeskUnreachable"
@@ -243,6 +245,10 @@ export function channelsErrorKey(
       return "addressTaken";
     case "email.invalid_address":
       return "invalidAddress";
+    case "chatwoot_bot.account_taken":
+      return "chatwootTaken";
+    case "chatwoot_bot.invalid_url":
+      return "chatwootUrl";
     case "helpdesk.invalid_account":
       return "helpdeskAccount";
     case "helpdesk.invalid_credentials":
