@@ -5,7 +5,7 @@ import { getTranslation } from "@workspace/i18n/server";
 import { logger } from "@workspace/shared/logger";
 
 import { hasActionIntent } from "../../chat/directives";
-import { getSallaAccessToken, isSallaConnected } from "./router";
+import { getSallaAccessToken, isSallaConnected } from "./connection";
 import { lookupSallaOrder } from "./service";
 
 /**

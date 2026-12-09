@@ -15,7 +15,7 @@ vi.mock("@workspace/db/server", () => {
   return { db: { select: () => chain } };
 });
 
-vi.mock("./router", () => ({
+vi.mock("./connection", () => ({
   isSallaConnected: async () => remote.connected,
   getSallaAccessToken: async () => "token",
 }));
