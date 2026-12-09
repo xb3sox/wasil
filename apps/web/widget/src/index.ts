@@ -21,6 +21,7 @@ import {
   SESSION_TTL_MS,
   writeSession,
 } from "./session";
+import { sourceRefs } from "./sources";
 import { createSseParser } from "./sse";
 import { findAnswer, storedRetry } from "./turn";
 
@@ -29,6 +30,7 @@ import type { Lang, Strings } from "./i18n";
 import type { PreError, PreKey, PreValues } from "./prechat";
 import type { QuickReply } from "./quick-replies";
 import type { StoredSession } from "./session";
+import type { SourceRef } from "./sources";
 
 declare const __WIDGET_CSS__: string;
 
@@ -68,7 +70,7 @@ interface Msg {
   id?: string;
   role: Role;
   text: string;
-  sources?: string[];
+  sources?: SourceRef[];
   el?: HTMLElement;
   /** For a local user turn: the id the server stored it under. */
   storedId?: string;
@@ -723,14 +725,25 @@ function boot() {
         if (msg.role === "human") el.appendChild(h("span", "who", {}, t.team));
         el.appendChild(renderMarkdown(document, msg.text));
         if (msg.sources?.length) {
-          el.appendChild(
-            h(
-              "span",
-              "src",
-              { dir: "auto" },
-              `${t.sources} ${msg.sources.join(" · ")}`,
-            ),
-          );
+          const src = h("span", "src", { dir: "auto" }, `${t.sources} `);
+          msg.sources.forEach((source, index) => {
+            if (index > 0) src.append(" · ");
+            src.append(
+              source.url
+                ? h(
+                    "a",
+                    "",
+                    {
+                      href: source.url,
+                      target: "_blank",
+                      rel: "noopener noreferrer",
+                    },
+                    source.name,
+                  )
+                : source.name,
+            );
+          });
+          el.appendChild(src);
         }
       }
       scrollDown();
@@ -927,15 +940,7 @@ function boot() {
               : m.senderType === "human"
                 ? "human"
                 : "assistant";
-          const sources = Array.isArray(m.sources)
-            ? [
-                ...new Set(
-                  (m.sources as { sourceName?: unknown }[])
-                    .map((s) => s.sourceName)
-                    .filter((s): s is string => typeof s === "string" && !!s),
-                ),
-              ]
-            : [];
+          const sources = sourceRefs(m.sources, `${host}/${lang}`);
           const replyTo = typeof m.replyTo === "string" ? m.replyTo : null;
           const buttons = role === "assistant" ? quickRepliesOf(m.buttons) : [];
           added.push(

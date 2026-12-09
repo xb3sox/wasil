@@ -2,7 +2,10 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { TableSkeleton } from "@workspace/ui-web/table-skeleton";
 
 import { getTranslation } from "~/lib/i18n";
-import { AnalyticsSkeleton } from "~/modules/analytics/components/analytics-skeleton";
+import {
+  AnalyticsSkeleton,
+  TeamPerformanceSkeleton,
+} from "~/modules/analytics/components/analytics-skeleton";
 import { HomeSkeleton } from "~/modules/overview/components/home-skeleton";
 
 /**
@@ -13,6 +16,7 @@ import { HomeSkeleton } from "~/modules/overview/components/home-skeleton";
 const SHAPES = {
   home: () => <HomeSkeleton />,
   analytics: () => <AnalyticsSkeleton />,
+  teamPerformance: () => <TeamPerformanceSkeleton />,
   agents: () => (
     <>
       <HeaderSkeleton action />
