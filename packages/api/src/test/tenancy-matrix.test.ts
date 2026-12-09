@@ -36,6 +36,7 @@ import {
   cannedResponse,
   channelConnection,
   chatwootBotConnection,
+  contact,
   conversation,
   conversationLabel,
   dataSource,
@@ -192,6 +193,7 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /appointments", "member", 200],
   ["GET /appointments/:appointmentId", "member", 404],
   ["POST /appointments/:appointmentId/:action", "member", 404],
+  ["POST /privacy/contacts/:contactId/erase", "admin", 422],
   ["GET /secrets", "owner", 200],
   ["POST /secrets", "owner", 422],
   ["PUT /secrets/:secretId", "owner", 422],
@@ -371,6 +373,9 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "PATCH /channels/chatwoot/bots/:botId": () => ({ status: "disabled" }),
   "PATCH /webhooks/:endpointId": () => ({ enabled: false }),
   "PATCH /leads/:leadId": () => ({ name: "Hijacked" }),
+  "POST /privacy/contacts/:contactId/erase": (ids) => ({
+    confirm: ids.contactId,
+  }),
   "PUT /secrets/:secretId": () => ({ value: "hijacked-secret-value" }),
   "PATCH /secrets/:secretId": () => ({
     allowedHosts: ["hijack.example.com"],
@@ -886,13 +891,21 @@ async function seedChildren(
     jobId: generateId(),
     templateId: generateId(),
     botId: generateId(),
+    contactId: generateId(),
   };
+  await db.insert(contact).values({
+    id: ids.contactId,
+    workspaceId: workspace,
+    name: "B contact",
+    phone: `+9665${RUN_ID}`,
+  });
   await db.insert(conversation).values({
     id: ids.conversationId,
     workspaceId: workspace,
     agentId,
     visitorId: `tenancy-matrix-${RUN_ID}`,
     channel: "widget",
+    contactId: ids.contactId,
   });
   await db.insert(message).values({
     id: ids.messageId,
@@ -1069,6 +1082,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(agent)
       .where(eq(agent.id, ids.agentId ?? "")),
+    db
+      .select()
+      .from(contact)
+      .where(eq(contact.id, ids.contactId ?? "")),
     db
       .select()
       .from(conversation)
