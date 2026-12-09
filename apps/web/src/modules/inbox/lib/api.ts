@@ -9,6 +9,7 @@ import { api } from "~/lib/api/client";
 import { NOTIFICATION_PAGE } from "./notifications";
 
 import type { InboxView } from "./state";
+import type { InferRequestType } from "hono/client";
 
 const KEY = "inbox";
 const LIST_LIMIT = 25;
@@ -378,21 +379,87 @@ const mutations = {
       conversationId,
       content,
       internal,
+      seenThroughMessageId,
+      acceptCollision,
     }: {
       organizationId: string;
       conversationId: string;
       content: string;
       internal: boolean;
+      /** Replies only (issue #517): newest message when the thread opened. */
+      seenThroughMessageId?: string;
+      /** Replies only: send although someone else replied since. */
+      acceptCollision?: boolean;
     }) => {
       const route =
         api.organizations[":id"].inbox.conversations[":conversationId"];
       const param = conversationParam(organizationId, conversationId);
       return internal
         ? unwrap(route.notes.$post({ param, json: { content } }))
-        : unwrap(route.messages.$post({ param, json: { content } }));
+        : unwrap(
+            route.messages.$post({
+              param,
+              json: {
+                content,
+                ...(seenThroughMessageId ? { seenThroughMessageId } : {}),
+                ...(acceptCollision ? { acceptCollision } : {}),
+              },
+            }),
+          );
     },
   }),
+  /** One action on many conversations (issue #517). */
+  bulk: mutationOptions({
+    mutationKey: [KEY, "bulk"],
+    mutationFn: ({
+      organizationId,
+      conversationIds,
+      action,
+    }: {
+      organizationId: string;
+      conversationIds: string[];
+      action: BulkAction;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.conversations.bulk.$post({
+          param: { id: organizationId },
+          json: { conversationIds, action },
+        }),
+      ),
+  }),
 };
+
+export type BulkAction = InferRequestType<
+  (typeof api.organizations)[":id"]["inbox"]["conversations"]["bulk"]["$post"]
+>["json"]["action"];
+
+/** The workspace's live presence stream (Server-Sent Events, issue #517). */
+export function presenceStreamUrl(organizationId: string): string {
+  return api.organizations[":id"].inbox.presence
+    .$url({ param: { id: organizationId } })
+    .toString();
+}
+
+/**
+ * Tells teammates where this user is. Best effort: a lost announcement is
+ * repaired by the next heartbeat. `keepalive` lets the last one ("left")
+ * outlive the page.
+ */
+export async function announcePresence(
+  organizationId: string,
+  conversationId: string,
+  state: "viewing" | "typing" | "left",
+  { keepalive = false }: { keepalive?: boolean } = {},
+): Promise<void> {
+  try {
+    await api.organizations[":id"].inbox.presence.$post(
+      { param: { id: organizationId }, json: { conversationId, state } },
+      keepalive ? { init: { keepalive: true } } : undefined,
+    );
+  } catch {
+    // Offline or navigating away: nothing to tell the user.
+  }
+}
 
 const deliveryMutations = {
   retry: mutationOptions({

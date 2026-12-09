@@ -6,7 +6,7 @@ import { useTranslation } from "@workspace/i18n";
 import { toast } from "@workspace/ui-web/toast";
 
 import { inbox, InboxApiError } from "./api";
-import { errorKeyFor } from "./state";
+import { errorKeyFor, isReplyCollision } from "./state";
 
 import type { HandoffAction } from "./api";
 
@@ -112,7 +112,14 @@ export function useConversationActions({
       }
       await refresh();
     },
-    onError,
+    onError: (error) => {
+      // The composer explains a reply collision itself; show the new reply.
+      if (error instanceof InboxApiError && isReplyCollision(error)) {
+        void refresh();
+        return;
+      }
+      onError(error);
+    },
   });
 
   const retry = useMutation({

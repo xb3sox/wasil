@@ -8,6 +8,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 
 import { useTranslation } from "@workspace/i18n";
@@ -20,8 +21,9 @@ import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { inbox, InboxApiError } from "../lib/api";
 import { dayKey, formatDayLabel } from "../lib/format";
-import { actionsFor } from "../lib/state";
+import { actionsFor, isReplyCollision } from "../lib/state";
 import { useConversationActions } from "../lib/use-conversation-actions";
+import { usePresenceAnnouncer } from "../lib/use-presence";
 import { Composer } from "./composer";
 import { MessageItem } from "./message-item";
 import { Notice } from "./notice";
@@ -111,6 +113,49 @@ export function Thread({
   }, [messagesQuery.data]);
 
   const conversation = conversationQuery.data?.conversation;
+
+  // Issue #517: teammates see this user here, and a reply is checked against
+  // the newest message when the thread opened (moved on by each own reply).
+  const announceTyping = usePresenceAnnouncer(organizationId, conversationId);
+  const seenThrough = useRef<string | null>(null);
+  const newestId = messages.at(-1)?.id;
+  useEffect(() => {
+    if (!seenThrough.current && newestId) seenThrough.current = newestId;
+  }, [newestId]);
+  const [collision, setCollision] = useState(false);
+  const reviewCollision = () => {
+    // The refreshed thread shows the other reply: what is on screen is seen.
+    if (newestId) seenThrough.current = newestId;
+    setCollision(false);
+    stickToBottom.current = true;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+  const sendMessage = async (input: {
+    content: string;
+    internal: boolean;
+    acceptCollision?: boolean;
+  }) => {
+    if (input.internal) {
+      return send.mutateAsync({ organizationId, conversationId, ...input });
+    }
+    try {
+      const saved = await send.mutateAsync({
+        organizationId,
+        conversationId,
+        ...input,
+        seenThroughMessageId: seenThrough.current ?? undefined,
+      });
+      seenThrough.current = saved.message.id;
+      setCollision(false);
+      return saved;
+    } catch (error) {
+      if (error instanceof InboxApiError && isReplyCollision(error)) {
+        setCollision(true);
+      }
+      throw error;
+    }
+  };
 
   // Keyboard shortcuts for the open conversation. Each one says what it did
   // (or why it did nothing) through the polite live region.
@@ -393,14 +438,10 @@ export function Thread({
             />
           ) : null
         }
-        onSend={({ content, internal }) =>
-          send.mutateAsync({
-            organizationId,
-            conversationId,
-            content,
-            internal,
-          })
-        }
+        onSend={sendMessage}
+        onTyping={announceTyping}
+        collision={collision}
+        onReviewCollision={reviewCollision}
       />
     </div>
   );

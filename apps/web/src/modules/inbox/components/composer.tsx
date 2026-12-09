@@ -61,6 +61,9 @@ export function Composer({
   onSend,
   templateComposer,
   handleRef,
+  onTyping,
+  collision = false,
+  onReviewCollision,
 }: {
   organizationId: string;
   /** Admins and owners may manage canned replies from the picker. */
@@ -69,10 +72,19 @@ export function Composer({
   whatsapp?: WhatsAppThreadInfo | null;
   isSending: boolean;
   /** Resolves when the message is stored, so the draft is only then cleared. */
-  onSend: (input: { content: string; internal: boolean }) => Promise<unknown>;
+  onSend: (input: {
+    content: string;
+    internal: boolean;
+    acceptCollision?: boolean;
+  }) => Promise<unknown>;
   /** Shown instead of the reply box when the WhatsApp window has closed. */
   templateComposer?: React.ReactNode;
   handleRef?: React.Ref<ComposerHandle>;
+  /** Each keystroke in a reply, for the typing indicator (issue #517). */
+  onTyping?: () => void;
+  /** Someone else replied since the thread opened: the reply waits. */
+  collision?: boolean;
+  onReviewCollision?: () => void;
 }) {
   const { t } = useTranslation("dashboard");
   // Separate drafts: a private note must never carry over into a public reply.
@@ -208,10 +220,14 @@ export function Composer({
         ? t("inbox.composer.takeoverHint")
         : null;
 
-  const submit = async () => {
+  const submit = async ({ acceptCollision = false } = {}) => {
     if (!canSend) return;
     try {
-      await onSend({ content, internal: note });
+      await onSend({
+        content,
+        internal: note,
+        ...(acceptCollision ? { acceptCollision } : {}),
+      });
       // Clear only what was sent; the field is read-only while sending.
       setDrafts((d) => (d[mode] === draft ? { ...d, [mode]: "" } : d));
     } catch {
@@ -311,6 +327,13 @@ export function Composer({
           </>
         ) : (
           <>
+            {collision && !note ? (
+              <CollisionNotice
+                busy={isSending}
+                onSendAnyway={() => void submit({ acceptCollision: true })}
+                onReview={() => onReviewCollision?.()}
+              />
+            ) : null}
             {pickerOpen && token ? (
               <CannedPicker
                 listId={listId}
@@ -338,9 +361,10 @@ export function Composer({
               ref={textareaRef}
               dir="auto"
               value={draft}
-              onChange={(e) =>
-                setDraft(e.target.value, e.target.selectionStart)
-              }
+              onChange={(e) => {
+                setDraft(e.target.value, e.target.selectionStart);
+                if (!note) onTyping?.();
+              }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               readOnly={isSending}
               onKeyDown={onKeyDown}
@@ -445,5 +469,46 @@ export function Composer({
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * Someone else replied after this user opened the thread (issue #517): the
+ * reply is held until they read it or choose to send anyway.
+ */
+export function CollisionNotice({
+  busy,
+  onSendAnyway,
+  onReview,
+}: {
+  busy: boolean;
+  onSendAnyway: () => void;
+  onReview: () => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  return (
+    <div
+      role="alert"
+      className="border-warning/60 bg-warning/10 flex flex-col gap-2 rounded-md border p-2 text-sm"
+    >
+      <p className="flex items-start gap-2 font-medium">
+        <Icons.TriangleAlert
+          aria-hidden
+          className="text-warning mt-0.5 size-4 shrink-0"
+        />
+        {t("inbox.collision.title")}
+      </p>
+      <p className="text-muted-foreground text-xs">
+        {t("inbox.collision.description")}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant="outline" onClick={onReview}>
+          {t("inbox.collision.review")}
+        </Button>
+        <Button type="button" size="sm" disabled={busy} onClick={onSendAnyway}>
+          {t("inbox.collision.sendAnyway")}
+        </Button>
+      </div>
+    </div>
   );
 }

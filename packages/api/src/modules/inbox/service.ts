@@ -50,11 +50,13 @@ import {
 import { findTemplate, renderTemplateBody } from "../whatsapp/templates";
 import { getWhatsAppThreadState } from "../whatsapp/window";
 import { autoAssignInTeam, openConversationCount } from "./assignment";
+import { assertNoReplyCollision } from "./collision";
 import { toExportCsv, toExportJson } from "./export-format";
 
 import type { AuditTx } from "../audit/service";
 import type { HandoffEvent } from "../escalation/handoff";
 import type { WhatsAppPolicyCode } from "../whatsapp/outbox";
+import type { ReplyCollisionCheck } from "./collision";
 
 type ConversationRow = typeof conversation.$inferSelect;
 
@@ -870,10 +872,25 @@ const INBOX_ONLY_FROM: Partial<
   close: ["active", "waiting", "human_handling"],
 };
 
+export type InboxHandoffEvent = Extract<
+  HandoffEvent,
+  "takeover" | "resume_ai" | "close" | "reopen"
+>;
+
 export async function applyHandoffAction(
   actor: InboxActor,
   conversationId: string,
-  event: Extract<HandoffEvent, "takeover" | "resume_ai" | "close" | "reopen">,
+  event: InboxHandoffEvent,
+) {
+  await saveHandoffAction(actor, conversationId, event);
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+/** The write behind `applyHandoffAction`, without the read back (bulk). */
+export async function saveHandoffAction(
+  actor: InboxActor,
+  conversationId: string,
+  event: InboxHandoffEvent,
 ) {
   await transitionConversation({
     workspaceId: actor.workspaceId,
@@ -882,7 +899,6 @@ export async function applyHandoffAction(
     actor: { type: "user", id: actor.userId },
     onlyFrom: INBOX_ONLY_FROM[event],
   });
-  return getConversation(actor.workspaceId, conversationId);
 }
 
 // ---------------------------------------------------------------------------
@@ -893,7 +909,7 @@ export async function applyHandoffAction(
  * The assignee must be a verified member of this workspace. The member row is
  * share-locked so a concurrent removal waits until the assignment commits.
  */
-async function assertAssignableMember(
+export async function assertAssignableMember(
   tx: AuditTx,
   workspaceId: string,
   userId: string,
@@ -926,6 +942,16 @@ export async function assignConversation(
   conversationId: string,
   assigneeId: string | null,
 ) {
+  await saveAssignment(actor, conversationId, assigneeId);
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+/** The write behind `assignConversation`, without the read back (bulk). */
+export async function saveAssignment(
+  actor: InboxActor,
+  conversationId: string,
+  assigneeId: string | null,
+) {
   await db.transaction(async (tx) => {
     const row = await assertConversation(
       tx,
@@ -954,7 +980,6 @@ export async function assignConversation(
       tx,
     );
   });
-  return getConversation(actor.workspaceId, conversationId);
 }
 
 // ---------------------------------------------------------------------------
@@ -963,7 +988,11 @@ export async function assignConversation(
 // ---------------------------------------------------------------------------
 
 /** Key-share locks the team so a concurrent removal waits for this change. */
-async function assertTeam(tx: AuditTx, workspaceId: string, teamId: string) {
+export async function assertTeam(
+  tx: AuditTx,
+  workspaceId: string,
+  teamId: string,
+) {
   const [found] = await tx
     .select({ id: team.id })
     .from(team)
@@ -985,6 +1014,16 @@ const ROUTABLE_STATUSES = new Set<ConversationRow["status"]>([
  * the team.
  */
 export async function setConversationTeam(
+  actor: InboxActor,
+  conversationId: string,
+  teamId: string | null,
+) {
+  await saveConversationTeam(actor, conversationId, teamId);
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+/** The write behind `setConversationTeam`, without the read back (bulk). */
+export async function saveConversationTeam(
   actor: InboxActor,
   conversationId: string,
   teamId: string | null,
@@ -1024,7 +1063,6 @@ export async function setConversationTeam(
       });
     }
   });
-  return getConversation(actor.workspaceId, conversationId);
 }
 
 /**
@@ -1253,7 +1291,11 @@ export async function updateConversationFlags(
 }
 
 /** Share-locks the label so a concurrent delete waits for this change. */
-async function assertLabel(tx: AuditTx, workspaceId: string, labelId: string) {
+export async function assertLabel(
+  tx: AuditTx,
+  workspaceId: string,
+  labelId: string,
+) {
   const [found] = await tx
     .select({ id: label.id })
     .from(label)
@@ -1264,6 +1306,16 @@ async function assertLabel(tx: AuditTx, workspaceId: string, labelId: string) {
 }
 
 export async function addConversationLabel(
+  actor: InboxActor,
+  conversationId: string,
+  labelId: string,
+) {
+  await saveLabelLink(actor, conversationId, labelId);
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+/** The write behind `addConversationLabel`, without the read back (bulk). */
+export async function saveLabelLink(
   actor: InboxActor,
   conversationId: string,
   labelId: string,
@@ -1288,10 +1340,19 @@ export async function addConversationLabel(
       );
     }
   });
-  return getConversation(actor.workspaceId, conversationId);
 }
 
 export async function removeConversationLabel(
+  actor: InboxActor,
+  conversationId: string,
+  labelId: string,
+) {
+  await dropLabelLink(actor, conversationId, labelId);
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+/** The write behind `removeConversationLabel`, without the read back (bulk). */
+export async function dropLabelLink(
   actor: InboxActor,
   conversationId: string,
   labelId: string,
@@ -1319,7 +1380,6 @@ export async function removeConversationLabel(
       );
     }
   });
-  return getConversation(actor.workspaceId, conversationId);
 }
 
 // ---------------------------------------------------------------------------
@@ -1367,12 +1427,14 @@ async function ensureStaffMayReply(
  * Stores a staff reply. Allowed only while a human handles the conversation;
  * a `waiting` conversation is taken over by the replying staff member first
  * (same transaction). Anything else is a 409: the AI owns it, it is resolved,
- * or an external provider owns the handoff.
+ * or an external provider owns the handoff. Someone else's reply after the
+ * message the sender had seen is a 409 too until they confirm (issue #517).
  */
 export async function sendStaffReply(
   actor: InboxActor,
   conversationId: string,
   content: string,
+  collision: ReplyCollisionCheck = {},
 ) {
   return db.transaction(async (tx) => {
     const row = await assertConversation(
@@ -1380,6 +1442,11 @@ export async function sendStaffReply(
       actor.workspaceId,
       conversationId,
       { lock: "no key update" },
+    );
+    await assertNoReplyCollision(
+      tx,
+      { conversationId, userId: actor.userId },
+      collision,
     );
     await ensureStaffMayReply(tx, actor, row);
     // Tell the caller before storing: outside the window only a template can
