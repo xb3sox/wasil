@@ -1,5 +1,5 @@
 import { neutralizeDirectiveTokens, parseDirectives } from "../chat/directives";
-import { isRefusalText } from "./golden-arabic";
+import { isRefusalText } from "./arabic-text";
 import { analyzeCitations } from "./ragas-evaluator";
 import { scoreScenario } from "./scenario-scoring";
 

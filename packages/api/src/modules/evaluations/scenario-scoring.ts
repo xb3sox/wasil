@@ -1,4 +1,4 @@
-import { normalizeArabicText } from "./golden-arabic";
+import { normalizeArabicText } from "./arabic-text";
 
 import type {
   EvalExpectedOutcome,

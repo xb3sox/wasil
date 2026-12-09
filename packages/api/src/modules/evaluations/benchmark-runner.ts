@@ -26,9 +26,9 @@ import {
   DEFAULT_CALIBRATED_THRESHOLD,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
+import { isRefusalText } from "./arabic-text";
 import {
   ARABIC_EVAL_REFUSAL_PHRASE,
-  isRefusalText,
   loadArabicDialectSet,
   scoreArabicDialectRun,
 } from "./golden-arabic";
