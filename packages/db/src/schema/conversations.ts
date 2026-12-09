@@ -48,6 +48,9 @@ export const conversationChannelEnum = pgEnum("conversation_channel", [
   // Any Chatwoot inbox, answered through a Chatwoot Agent Bot (issue #525).
   "chatwoot",
   "telegram",
+  // Facebook Page and Instagram professional account DMs (issue #107).
+  "messenger",
+  "instagram",
 ]);
 
 // Who is answering the visitor: the AI agent or a staff member (built-in inbox).

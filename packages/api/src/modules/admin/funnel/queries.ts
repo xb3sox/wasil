@@ -8,7 +8,7 @@ import { monthlyRevenue } from "./mrr";
 import type { GetFunnelInput } from "../../../schema";
 
 // Channels a real customer reaches; playground traffic is the owner testing.
-const LIVE_CHANNELS = sql`('widget', 'hosted', 'whatsapp', 'telegram', 'api', 'email')`;
+const LIVE_CHANNELS = sql`('widget', 'hosted', 'whatsapp', 'telegram', 'messenger', 'instagram', 'api', 'email')`;
 
 interface FunnelCounts {
   workspaces: number;

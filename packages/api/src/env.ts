@@ -54,6 +54,17 @@ export const preset = {
     WEB_SEARCH_LOOKUP_COST_USD: z.coerce.number().min(0).max(1).optional(),
     // Local development and tests only: the WhatsApp simulator is always off in production.
     WHATSAPP_SIMULATOR_ENABLED: z.stringbool().optional(),
+    // Messenger and Instagram DMs (issue #107): the platform's Meta app.
+    // Unset app id or secret: no OAuth connect, every webhook refused.
+    META_APP_ID: z
+      .string()
+      .trim()
+      .regex(/^\d{5,32}$/)
+      .optional(),
+    META_APP_SECRET: z.string().trim().min(16).optional(),
+    META_WEBHOOK_VERIFY_TOKEN: z.string().trim().min(16).max(256).optional(),
+    // Local development and e2e only: simulated Pages, always off in production.
+    META_SIMULATOR_ENABLED: z.stringbool().optional(),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
     OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
     TRUSTED_PROXY_PROVIDER: z

@@ -53,6 +53,7 @@ import {
   lead,
   message,
   messageFeedback,
+  metaChannel,
   organization,
   outboxEvent,
   session,
@@ -69,6 +70,7 @@ import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
+import { setMetaSimulatorEnabledForTest } from "../modules/channels/meta/config";
 import { setWhatsAppSimulatorEnabledForTest } from "../modules/whatsapp/router";
 
 // Billing routes past the guard would call the payment provider: stub the
@@ -215,6 +217,11 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /channels/telegram/bots", "admin", 422],
   ["DELETE /channels/telegram/bots/:channelId", "admin", 404],
   ["GET /channels/telegram/messages/:messageId/image", "member", 404],
+  ["GET /channels/meta/pages", "admin", 200],
+  ["POST /channels/meta/oauth/start", "admin", 422],
+  ["DELETE /channels/meta/pages/:channelId", "admin", 404],
+  ["POST /channels/meta/simulator/pages", "admin", 422],
+  ["POST /channels/meta/simulate", "admin", 422],
   ["GET /channels/chatwoot/bots", "admin", 200],
   ["POST /channels/chatwoot/bots", "admin", 422],
   ["PATCH /channels/chatwoot/bots/:botId", "admin", 422],
@@ -592,6 +599,10 @@ const IDOR_PARAMS: Record<
   "GET /channels/telegram/messages/:messageId/image": (ids) => ({
     messageId: ids.telegramImageMessageId ?? "",
   }),
+  // `:channelId` is B's Telegram bot elsewhere; here B's Facebook Page.
+  "DELETE /channels/meta/pages/:channelId": (ids) => ({
+    channelId: ids.metaChannelId ?? "",
+  }),
   // A real event, so the call reaches B's connection.
   "PUT /whatsapp/connections/:connectionId/event-templates/:event": () => ({
     event: "order_created",
@@ -638,12 +649,14 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
       },
     });
 
-    // The simulator route only exists when the simulator is on.
+    // The simulator routes only exist when the simulator is on.
     setWhatsAppSimulatorEnabledForTest(true);
+    setMetaSimulatorEnabledForTest(true);
   }, 60_000);
 
   afterAll(async () => {
     setWhatsAppSimulatorEnabledForTest(null);
+    setMetaSimulatorEnabledForTest(null);
     if (orgIds.length > 0) {
       await db.delete(organization).where(inArray(organization.id, orgIds));
     }
@@ -1048,6 +1061,7 @@ async function seedChildren(
     channelId: generateId(),
     telegramConversationId: generateId(),
     telegramImageMessageId: generateId(),
+    metaChannelId: generateId(),
     scenarioId: generateId(),
     runId: generateId(),
     sourceContactId: generateId(),
@@ -1252,6 +1266,16 @@ async function seedChildren(
     webhookSecretHash: `tenancy-matrix-${RUN_ID}`,
     status: "connected",
   });
+  await db.insert(metaChannel).values({
+    id: ids.metaChannelId,
+    workspaceId: workspace,
+    agentId,
+    pageId: `tenancy-matrix-${RUN_ID}`,
+    pageName: "B's Page",
+    pageTokenEncrypted: "not-a-real-ciphertext",
+    status: "connected",
+    sandbox: true,
+  });
   // A photo a customer sent B's bot.
   await db.insert(conversation).values({
     id: ids.telegramConversationId,
@@ -1447,6 +1471,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(message)
       .where(eq(message.conversationId, ids.telegramConversationId ?? "")),
+    db
+      .select()
+      .from(metaChannel)
+      .where(eq(metaChannel.workspaceId, otherWorkspace)),
     db
       .select()
       .from(agentEvalScenario)

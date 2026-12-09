@@ -876,10 +876,16 @@ export async function submitMessageFeedback(input: {
 /**
  * Channels whose customer never reads the stream: every reply a turn stores
  * (notices included) is `pending` and pushed to them by a channel sender
- * (WhatsApp's outbox; Telegram's push after the turn, see #522).
+ * (WhatsApp's outbox; Telegram's push after the turn, see #522; Messenger
+ * and Instagram the same way, see #107).
  */
 function isPushChannel(channel: string): boolean {
-  return channel === "whatsapp" || channel === "telegram";
+  return (
+    channel === "whatsapp" ||
+    channel === "telegram" ||
+    channel === "messenger" ||
+    channel === "instagram"
+  );
 }
 
 /**
@@ -993,6 +999,8 @@ interface GroundedChatTurnInput {
     | "whatsapp"
     | "email"
     | "telegram"
+    | "messenger"
+    | "instagram"
     | "chatwoot";
   conversationId?: string;
   /**

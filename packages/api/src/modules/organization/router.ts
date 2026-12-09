@@ -35,6 +35,7 @@ import { appointmentsRouter } from "../appointments/router";
 import { auditRouter } from "../audit/router";
 import { extractRequestAuditMeta } from "../audit/service";
 import { emailChannelRouter } from "../channels/email/router";
+import { metaChannelRouter } from "../channels/meta/router";
 import { telegramChannelRouter } from "../channels/telegram/router";
 import { contactsRouter } from "../contacts/router";
 import { chatwootBotRouter } from "../escalation/chatwoot-bot/router";
@@ -265,6 +266,7 @@ export const organizationRouter = new Hono()
   .route("/:id/whatsapp", whatsappRouter)
   .route("/:id/channels/email", emailChannelRouter)
   .route("/:id/channels/telegram", telegramChannelRouter)
+  .route("/:id/channels/meta", metaChannelRouter)
   .route("/:id/channels/chatwoot", chatwootBotRouter)
   .route("/:id/channels/helpdesk", helpdeskRouter)
   .route("/:id/webhooks", webhooksRouter)

@@ -512,6 +512,63 @@ export const telegramChannelRelations = relations(
   }),
 );
 
+/**
+ * A workspace's Facebook Page, and the Instagram professional account linked
+ * to it, for Messenger and Instagram DMs (issue #107). The owner connects it
+ * through Meta's OAuth dialog; the Page access token is stored only as a
+ * secrets-vault envelope (`encryptWorkspaceSecret`, AAD bound to workspace +
+ * channel). Inbound DMs arrive at the app-wide webhook signed with the Meta
+ * app secret and are routed by `pageId` (Messenger) or `instagramAccountId`
+ * (Instagram), each unique platform-wide. `sandbox` rows belong to the
+ * simulator (local and e2e): they never call Meta and are refused in
+ * production.
+ */
+export const metaChannel = pgTable(
+  "meta_channel",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    // Agent that answers inbound DMs on this Page and its Instagram account.
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    pageId: text().notNull(),
+    pageName: text(),
+    instagramAccountId: text(),
+    instagramUsername: text(),
+    pageTokenEncrypted: text().notNull(),
+    status: channelConnectionStatusEnum().notNull().default("pending"),
+    sandbox: boolean().notNull().default(false),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    // A Page (and its Instagram account) belongs to exactly one workspace.
+    uniqueIndex("meta_channel_page_id_idx").on(t.pageId),
+    uniqueIndex("meta_channel_instagram_account_id_idx").on(
+      t.instagramAccountId,
+    ),
+    index("meta_channel_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+export const metaChannelRelations = relations(metaChannel, ({ one }) => ({
+  workspace: one(organization, {
+    fields: [metaChannel.workspaceId],
+    references: [organization.id],
+  }),
+  agent: one(agent, {
+    fields: [metaChannel.agentId],
+    references: [agent.id],
+  }),
+}));
+
 export const selectChannelConnectionSchema =
   createSelectSchema(channelConnection);
 

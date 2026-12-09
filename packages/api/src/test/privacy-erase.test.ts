@@ -64,6 +64,7 @@ import {
   messageFeedback,
   messageSource,
   messageTranslation,
+  metaChannel,
   notification,
   notificationRead,
   order,
@@ -198,6 +199,9 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   whatsapp_event_send: ERASED,
   email_channel: ERASED,
   telegram_channel: ERASED,
+  // A connected Facebook Page (issue #107): its encrypted Page token and
+  // public Page / Instagram account names; cascades from the workspace.
+  meta_channel: ERASED,
   webhook_endpoint: ERASED,
   outbox_event: ERASED,
   api_key: ERASED,
@@ -904,6 +908,18 @@ async function seedWorkspace(
     })
     .returning();
   t(telegramChannel, telegramBot!.id);
+
+  const [metaPage] = await db
+    .insert(metaChannel)
+    .values({
+      workspaceId,
+      agentId,
+      pageId: `page-${tag}`,
+      pageName: `Page ${tag}`,
+      pageTokenEncrypted: "not-a-real-ciphertext",
+    })
+    .returning();
+  t(metaChannel, metaPage!.id);
 
   const [endpoint] = await db
     .insert(webhookEndpoint)
