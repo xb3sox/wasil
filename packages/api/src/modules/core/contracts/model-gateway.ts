@@ -126,8 +126,45 @@ export interface StreamGenerationOutput {
   getMetrics: () => Promise<GenerationMetrics>;
 }
 
+export const textGenerationInputSchema = z.object({
+  workspaceId: workspaceIdSchema,
+  model: z.string().min(1),
+  system: z.string(),
+  prompt: z.string().min(1),
+  maxOutputTokens: z.number().int().positive(),
+  timeoutMs: z.number().int().positive(),
+});
+
+/** One non-streamed generation (issue #516: inbox translation). */
+export type TextGenerationInput = z.infer<typeof textGenerationInputSchema>;
+
+/**
+ * What a generation used, for the caller's AI cost event. `completed`
+ * carries the provider's usage; `aborted` (deadline) and `errored` carry an
+ * estimate, since the provider bills the prompt it already processed.
+ */
+export interface TextGenerationUsage {
+  model: string;
+  status: "completed" | "aborted" | "errored";
+  promptTokens: number;
+  completionTokens: number;
+  estimatedCostUsd: number;
+}
+
+export interface TextGenerationOutput {
+  /** The model's text; null when the call did not complete. */
+  text: string | null;
+  usage: TextGenerationUsage;
+}
+
 export interface IModelGateway {
   streamText(input: StreamGenerationInput): Promise<StreamGenerationOutput>;
+  /**
+   * A whole-text generation. Only live gateways have it: the offline
+   * deterministic gateway cannot produce free-form text, so features built
+   * on it (inbox translation) are unavailable there.
+   */
+  generateText?(input: TextGenerationInput): Promise<TextGenerationOutput>;
   calculateCost(
     model: string,
     promptTokens: number,

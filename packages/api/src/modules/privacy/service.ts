@@ -78,8 +78,8 @@ interface ContactSubject {
 
 /**
  * Erases one contact of a workspace (issue #76): its conversations (see
- * `contactConversations`; their messages, attachments, feedback, labels and
- * mappings cascade), every lead and appointment linked to the contact or
+ * `contactConversations`, child tickets included; their messages,
+ * attachments, feedback, labels and mappings cascade), every lead and appointment linked to the contact or
  * captured in one of its conversations, the notifications about them, tool
  * calls and outbound webhook events of those conversations, unanswered
  * questions whose stored sample is the contact's own words, saved segments
@@ -433,7 +433,8 @@ export const eraseWorkspaceForOwner = async ({
  * The contact's conversations: those linked to it and, for a contact
  * captured on the widget or hosted page, that visitor's chats there that no
  * contact claims (a chat before they left their details, or a later one).
- * A chat linked to another contact is that contact's.
+ * A chat linked to another contact is that contact's. Child tickets of any
+ * of these (issue #518) go with them, even when their parent had no contact.
  */
 function contactConversations(
   workspaceId: string,
@@ -448,9 +449,14 @@ function contactConversations(
           eq(conversation.channel, channel),
         )
       : undefined;
+  const parentSameVisitor =
+    subject.visitorId && channel
+      ? sql` or (p.contact_id is null and p.visitor_id = ${subject.visitorId} and p.channel = ${channel})`
+      : sql``;
+  const childTicket = sql`${conversation.parentConversationId} in (select p.id from ${conversation} p where p.workspace_id = ${workspaceId} and (p.contact_id = ${subject.id}${parentSameVisitor}))`;
   return and(
     eq(conversation.workspaceId, workspaceId),
-    or(eq(conversation.contactId, subject.id), sameVisitor),
+    or(eq(conversation.contactId, subject.id), sameVisitor, childTicket),
   );
 }
 

@@ -537,8 +537,22 @@
     {
       "idx": 76,
       "version": "7",
-      "when": 1796816377501,
-      "tag": "0076_weekly_report",
+      "when": 1796815593567,
+      "tag": "0076_inbox_translation",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796816906699,
+      "tag": "0077_inbox_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796819214833,
+      "tag": "0078_weekly_report",
       "breakpoints": true
     }
   ]
