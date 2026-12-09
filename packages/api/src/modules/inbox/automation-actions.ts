@@ -18,6 +18,7 @@ import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
+import { deliverPendingTelegramReplies } from "../channels/telegram/outbound";
 import { transitionConversation } from "../escalation/handoff";
 import {
   checkWhatsAppSendPolicy,
@@ -223,9 +224,41 @@ async function setPriority(
   return "applied";
 }
 
-/** Channels a canned reply can reach: stored reads, and WhatsApp's outbox. */
+/**
+ * Channels a canned reply can reach: stored reads, WhatsApp's outbox, and
+ * Telegram (stored `pending`, pushed once the caller commits: #567).
+ */
 function canReply(channel: (typeof conversation.$inferSelect)["channel"]) {
-  return STORED_READ_CHANNELS.has(channel) || channel === "whatsapp";
+  return (
+    STORED_READ_CHANNELS.has(channel) ||
+    channel === "whatsapp" ||
+    channel === "telegram"
+  );
+}
+
+/**
+ * After the actions' transaction commits: pushes a canned reply stored
+ * `pending` for a Telegram chat (a network call, so never inside it). A
+ * failed push leaves the reply pending for the next push; never throws.
+ */
+export async function pushAppliedReplies(
+  workspaceId: string,
+  conversationId: string,
+  results: AutomationActionResult[],
+): Promise<void> {
+  const replied = results.some(
+    (r) => r.type === "send_canned_reply" && r.outcome === "applied",
+  );
+  if (!replied) return;
+  try {
+    await deliverPendingTelegramReplies({ workspaceId, conversationId });
+  } catch (error) {
+    // Error name only: no content or tokens.
+    logger.warn(
+      { errorName: error instanceof Error ? error.name : "unknown" },
+      "Automation reply push failed",
+    );
+  }
 }
 
 /**
