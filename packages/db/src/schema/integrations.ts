@@ -117,6 +117,34 @@ export const apiKey = pgTable(
   ],
 );
 
+/**
+ * Which workspace a Shopify shop is connected to (#577). The token and the
+ * shop domain stay in the encrypted vault (`integration:shopify:*`); this row
+ * is the plaintext owner that webhooks are routed by. The unique indexes
+ * keep one workspace per shop (the newest authorization takes over) and one
+ * shop per workspace. Created and deleted with the vault rows.
+ */
+export const shopifyConnection = pgTable(
+  "shopify_connection",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** Normalized `<store>.myshopify.com`. */
+    shop: text().notNull(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex("shopify_connection_shop_idx").on(t.shop),
+    uniqueIndex("shopify_connection_workspace_idx").on(t.workspaceId),
+  ],
+);
+
 export type SelectWebhookEndpoint = typeof webhookEndpoint.$inferSelect;
 export type SelectOutboxEvent = typeof outboxEvent.$inferSelect;
 export type SelectApiKey = typeof apiKey.$inferSelect;

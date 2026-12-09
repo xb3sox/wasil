@@ -1,14 +1,12 @@
 /**
  * Shopify order webhooks that send WhatsApp event templates (#532):
  * `orders/create` (new order) and `orders/fulfilled` (order shipped). The
- * webhook router verifies the HMAC and finds the workspaces connected to the
- * shop; this module reads the order and hands it to the WhatsApp event
- * dispatcher, once per workspace. The order itself is never stored: only the
- * filled template (as the WhatsApp message) and the send log row.
+ * webhook router verifies the HMAC and finds the one workspace connected to
+ * the shop (#577); this module reads the order and hands it to the WhatsApp
+ * event dispatcher. The order itself is never stored: only the filled
+ * template (as the WhatsApp message) and the send log row.
  */
 import * as z from "zod";
-
-import { db } from "@workspace/db/server";
 
 import {
   dispatchWhatsAppEvent,
@@ -16,6 +14,7 @@ import {
   reportEventSends,
 } from "../../whatsapp/event-templates";
 
+import type { AuditTx } from "../../audit/service";
 import type {
   EventSendSelector,
   WhatsAppEventOutcome,
@@ -186,21 +185,23 @@ export function shopifyOrderValues(
   };
 }
 
-/** Sends the template the workspace mapped to this order event, if any. */
+/**
+ * Sends the template the workspace mapped to this order event, if any, in
+ * the caller's transaction (the one holding the shop's owner row, #577).
+ */
 export function dispatchShopifyOrderEvent(
+  tx: AuditTx,
   workspaceId: string,
   { topic, shop, order }: ShopifyOrderEvent,
 ): Promise<WhatsAppEventOutcome> {
-  return db.transaction((tx) =>
-    dispatchWhatsAppEvent(tx, {
-      workspaceId,
-      event: SHOPIFY_ORDER_TOPICS[topic],
-      eventKey: shopifyOrderEventKey(shop, topic, order.id),
-      target: { phone: shopifyOrderRecipient(order).phone },
-      language: order.customer_locale ?? null,
-      values: ({ contactName }) => shopifyOrderValues(order, contactName),
-    }),
-  );
+  return dispatchWhatsAppEvent(tx, {
+    workspaceId,
+    event: SHOPIFY_ORDER_TOPICS[topic],
+    eventKey: shopifyOrderEventKey(shop, topic, order.id),
+    target: { phone: shopifyOrderRecipient(order).phone },
+    language: order.customer_locale ?? null,
+    values: ({ contactName }) => shopifyOrderValues(order, contactName),
+  });
 }
 
 /**

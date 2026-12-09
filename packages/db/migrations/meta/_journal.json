@@ -561,6 +561,13 @@
       "when": 1796822703574,
       "tag": "0079_inbox_sla_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1796826545085,
+      "tag": "0080_shopify_one_workspace",
+      "breakpoints": true
     }
   ]
 }

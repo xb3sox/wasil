@@ -22,7 +22,7 @@ import {
 } from "./webhooks";
 
 import type { ShopifyOrderDataStore, ShopifyOrderEvent } from "./order-events";
-import type { ShopifyCredentialStore, ShopifyWebhookDeps } from "./webhooks";
+import type { ShopifyCredentialStore } from "./webhooks";
 
 const SHOP = "demo-store.myshopify.com";
 const OTHER_SHOP = "other-store.myshopify.com";
@@ -32,8 +32,16 @@ function sign(body: string, secret = SECRET): string {
   return createHmac("sha256", secret).update(body, "utf8").digest("base64");
 }
 
-/** Vault rows per workspace, as the router's store sees them. */
-function memoryStore(): {
+/**
+ * Vault rows per workspace, as the router's store sees them: a shop's owner
+ * is the one workspace whose vault names it (#577).
+ */
+function memoryStore(
+  dispatch: (
+    workspaceId: string,
+    event: ShopifyOrderEvent,
+  ) => Promise<unknown> = async () => {},
+): {
   store: ShopifyCredentialStore;
   vault: Map<string, Map<string, string>>;
   removals: { workspaceId: string; shop: string; topic: string }[];
@@ -56,21 +64,28 @@ function memoryStore(): {
     ],
   ]);
   const removals: { workspaceId: string; shop: string; topic: string }[] = [];
+  const ownerOf = (shop: string) =>
+    [...vault.entries()].find(
+      ([, secrets]) => secrets.get(SHOPIFY_SHOP_DOMAIN_SECRET) === shop,
+    )?.[0] ?? null;
   return {
     vault,
     removals,
     store: {
-      listConnectedShops: async () =>
-        [...vault.entries()].flatMap(([workspaceId, secrets]) => {
-          const shop = secrets.get(SHOPIFY_SHOP_DOMAIN_SECRET);
-          return shop ? [{ workspaceId, shop }] : [];
-        }),
-      removeCredentials: async (workspaceId, input) => {
+      deliverOrderEvent: async (event) => {
+        const workspaceId = ownerOf(event.shop);
+        if (workspaceId) await dispatch(workspaceId, event);
+        return workspaceId;
+      },
+      disconnectShop: async (input) => {
+        const workspaceId = ownerOf(input.shop);
+        if (!workspaceId) return null;
         const secrets = vault.get(workspaceId);
         for (const name of secrets?.keys() ?? []) {
           if (name.startsWith("integration:shopify:")) secrets?.delete(name);
         }
         removals.push({ workspaceId, ...input });
+        return workspaceId;
       },
     },
   };
@@ -278,26 +293,19 @@ describe("Shopify mandatory webhooks", () => {
 });
 
 describe("Shopify order webhooks (#532)", () => {
-  function orderApp(
-    store: ShopifyCredentialStore,
-    dispatchOrderEvent: ShopifyWebhookDeps["dispatchOrderEvent"],
-  ) {
+  function orderApp(store: ShopifyCredentialStore) {
     return new Hono().route(
       "/webhooks",
-      createShopifyWebhookRouter({
-        getClientSecret: () => SECRET,
-        store,
-        dispatchOrderEvent,
-      }),
+      createShopifyWebhookRouter({ getClientSecret: () => SECRET, store }),
     );
   }
 
-  it("hands each order topic to the workspaces connected to the shop", async () => {
-    const { store } = memoryStore();
+  it("hands each order topic to the workspace connected to the shop", async () => {
     const seen: { workspaceId: string; event: ShopifyOrderEvent }[] = [];
-    const app = orderApp(store, async (workspaceId, event) => {
+    const { store } = memoryStore(async (workspaceId, event) => {
       seen.push({ workspaceId, event });
     });
+    const app = orderApp(store);
     for (const [topic, fixture] of [
       ["orders/create", ordersCreate],
       ["orders/fulfilled", ordersFulfilled],
@@ -322,11 +330,11 @@ describe("Shopify order webhooks (#532)", () => {
   });
 
   it("acts on nothing unsigned, for an unknown shop, or without an order", async () => {
-    const { store } = memoryStore();
     const seen: string[] = [];
-    const app = orderApp(store, async (workspaceId) => {
+    const { store } = memoryStore(async (workspaceId) => {
       seen.push(workspaceId);
     });
+    const app = orderApp(store);
     const body = JSON.stringify(ordersCreate);
     expect((await post(app, "orders/create", body, null)).status).toBe(401);
     expect(
@@ -347,20 +355,13 @@ describe("Shopify order webhooks (#532)", () => {
     expect(seen).toEqual([]);
   });
 
-  it("answers 500 when a workspace fails, so Shopify retries", async () => {
-    const { store } = memoryStore();
-    const app = new Hono()
-      .route(
-        "/webhooks",
-        createShopifyWebhookRouter({
-          getClientSecret: () => SECRET,
-          store,
-          dispatchOrderEvent: async () => {
-            throw new Error("database down");
-          },
-        }),
-      )
-      .onError((_error, c) => c.json({ error: "internal" }, 500));
+  it("answers 500 when the workspace fails, so Shopify retries", async () => {
+    const { store } = memoryStore(async () => {
+      throw new Error("database down");
+    });
+    const app = orderApp(store).onError((_error, c) =>
+      c.json({ error: "internal" }, 500),
+    );
     const response = await post(
       app,
       "orders/create",

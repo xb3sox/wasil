@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import * as z from "zod";
 
-import { and, eq, inArray, sql } from "@workspace/db";
+import { and, eq, inArray } from "@workspace/db";
 import { workspaceSecret } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
@@ -14,11 +14,9 @@ import {
   enforceOrganizationPermission,
   validate,
 } from "../../../middleware";
-import { extractRequestAuditMeta, recordAuditEvent } from "../../audit/service";
-import {
-  decryptWorkspaceSecret,
-  encryptWorkspaceSecret,
-} from "../../tools/secrets-vault";
+import { extractRequestAuditMeta } from "../../audit/service";
+import { decryptWorkspaceSecret } from "../../tools/secrets-vault";
+import { connectShopifyShop, removeShopifyConnection } from "./connection";
 import { isShopifyOrderTopic, SHOPIFY_ORDER_TOPICS } from "./order-events";
 import {
   buildShopifyInstallUrl,
@@ -34,7 +32,6 @@ import {
   verifyShopifyState,
 } from "./service";
 
-import type { AuditTx } from "../../audit/service";
 import type { SafeHttpDeps } from "../../core/safe-http";
 import type { ShopifyOrderTopic } from "./order-events";
 import type { ShopifyOAuthState } from "./service";
@@ -110,33 +107,6 @@ function verifyCallback(query: Record<string, string>): {
     });
   }
   return { config, state, code: parsed.data.code };
-}
-
-async function upsertSecret(
-  tx: AuditTx,
-  input: { workspaceId: string; name: string; value: string; userId: string },
-): Promise<void> {
-  const encryptedValue = encryptWorkspaceSecret(
-    input.workspaceId,
-    input.name,
-    input.value,
-  );
-  await tx
-    .insert(workspaceSecret)
-    .values({
-      workspaceId: input.workspaceId,
-      name: input.name,
-      encryptedValue,
-      keyVersion: 1,
-      createdBy: input.userId,
-    })
-    .onConflictDoUpdate({
-      target: [workspaceSecret.workspaceId, workspaceSecret.name],
-      set: {
-        encryptedValue,
-        keyVersion: sql`${workspaceSecret.keyVersion} + 1`,
-      },
-    });
 }
 
 /** The workspace's Shopify token and shop; null when it is not connected. */
@@ -246,33 +216,20 @@ export const shopifyCallbackRouter = new Hono().get(
       clientSecret: config.clientSecret,
     });
 
-    await db.transaction(async (tx) => {
-      await upsertSecret(tx, {
-        workspaceId: state.workspaceId,
-        name: SHOPIFY_ACCESS_TOKEN_SECRET,
-        value: accessToken,
-        userId,
-      });
-      await upsertSecret(tx, {
-        workspaceId: state.workspaceId,
-        name: SHOPIFY_SHOP_DOMAIN_SECRET,
-        value: state.shop,
-        userId,
-      });
-      await recordAuditEvent(
-        {
-          workspaceId: state.workspaceId,
-          actorType: "user",
-          actorId: userId,
-          action: "integration.shopify_connected",
-          resourceType: "integration",
-          resourceId: state.shop,
-          ...extractRequestAuditMeta(c),
-          diff: { shop: state.shop },
-        },
-        tx,
-      );
+    // The newest authorization takes over the shop (#577).
+    const { disconnected } = await connectShopifyShop({
+      workspaceId: state.workspaceId,
+      userId,
+      shop: state.shop,
+      accessToken,
+      requestMeta: extractRequestAuditMeta(c),
     });
+    if (disconnected > 0) {
+      logger.info(
+        { disconnected },
+        "Shopify shop moved from another workspace",
+      );
+    }
 
     // Order events for WhatsApp templates (#532). Best effort: the store
     // stays connected without them; mapping an order event (or switching it
@@ -346,29 +303,18 @@ export const shopifyRouter = new Hono()
       () => false,
     );
 
-    await db.transaction(async (tx) => {
-      await tx
-        .delete(workspaceSecret)
-        .where(
-          and(
-            eq(workspaceSecret.workspaceId, workspaceId),
-            inArray(workspaceSecret.name, SHOPIFY_SECRET_NAMES),
-          ),
-        );
-      await recordAuditEvent(
-        {
-          workspaceId,
+    await db.transaction((tx) =>
+      removeShopifyConnection(tx, {
+        workspaceId,
+        shop,
+        audit: {
           actorType: "user",
           actorId: userId,
-          action: "integration.shopify_disconnected",
-          resourceType: "integration",
-          resourceId: shop,
           ...extractRequestAuditMeta(c),
           diff: { shop, isRevoked },
         },
-        tx,
-      );
-    });
+      }),
+    );
 
     return c.json({ disconnected: true, isRevoked });
   });
