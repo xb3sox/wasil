@@ -6,6 +6,7 @@ import {
   createWriteClock,
   handlingOf,
   isAgentAllowedInFrame,
+  isCountryBlockedError,
   sameMessageIds,
   toHostedHistory,
 } from "./hosted-chat";
@@ -118,6 +119,28 @@ describe("retry of a stored turn (#180)", () => {
     expect(target.forRequest("submit-message", "c_1")).toBeUndefined();
     // The new turn was never stored (refused or failed before storing).
     expect(target.forRequest("regenerate-message", "c_1")).toBeUndefined();
+  });
+});
+
+describe("country refusal", () => {
+  it("recognises the server's refusal in the transport's error", () => {
+    // The chat transport puts the response body in the error message.
+    const body = JSON.stringify({
+      code: "common:error.countryBlocked",
+      message: "Chat is not available in your region.",
+      status: 403,
+    });
+    expect(isCountryBlockedError(new Error(body))).toBe(true);
+  });
+
+  it("ignores any other error", () => {
+    expect(isCountryBlockedError(undefined)).toBe(false);
+    expect(isCountryBlockedError(new Error("Failed to fetch"))).toBe(false);
+    expect(
+      isCountryBlockedError(
+        new Error(JSON.stringify({ code: "rate_limit.exceeded" })),
+      ),
+    ).toBe(false);
   });
 });
 

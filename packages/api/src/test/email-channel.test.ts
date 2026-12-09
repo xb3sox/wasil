@@ -53,6 +53,8 @@ const AI_TEXT = "We open at 9.";
 const spy = vi.hoisted(() => ({
   modelCalls: [] as StreamGenerationInput[],
   sent: [] as Array<Record<string, unknown>>,
+  /** The mail transport refuses the next send. */
+  failNext: false,
 }));
 
 vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
@@ -127,6 +129,10 @@ interface Actor {
 
 const pendingTurns: Promise<void>[] = [];
 const send = async (email: Record<string, unknown>) => {
+  if (spy.failNext) {
+    spy.failNext = false;
+    throw new Error("SMTP unavailable");
+  }
   spy.sent.push(email);
 };
 /** The inbound provider's (relay's) key: workspace admins never see it. */
@@ -475,6 +481,127 @@ describe("Issue #108: email channel", () => {
     expect(
       thread.filter((m) => m.senderType === "visitor").map((m) => m.content),
     ).toEqual(["When do you open?", "And on Friday?"]);
+  });
+
+  it("Issue #517: an approval is a reply in the collision check, both ways", async () => {
+    const replyPath = (conversationId: string) =>
+      `/api/organizations/${orgA}/inbox/conversations/${conversationId}/messages`;
+    const ask = async (label: string) => {
+      const { conversationId } = await json<{ conversationId: string }>(
+        postInbound(token, {
+          from: `${label}-${RUN_ID}@example.com`,
+          subject: `Friday ${label}`,
+          text: "Are you open on Friday?",
+          messageId: `<${label}-${RUN_ID}@mail.example.com>`,
+        }),
+        200,
+      );
+      const thread = await messagesOf(conversationId);
+      // Staff answer by hand only once a human handles the thread.
+      await db
+        .update(conversation)
+        .set({ status: "human_handling", handlingMode: "human" })
+        .where(eq(conversation.id, conversationId));
+      return {
+        conversationId,
+        opened: thread.find((m) => m.senderType === "visitor")!,
+        draft: thread.find((m) => m.senderType === "agent")!,
+      };
+    };
+    const draftState = async (conversationId: string, id: string) =>
+      (await messagesOf(conversationId)).find((m) => m.id === id)?.metadata
+        ?.email;
+
+    // A teammate replied after the approver opened the thread: it waits.
+    const one = await ask("collide-1");
+    const seen = {
+      seenThroughMessageId: one.draft.id,
+      pendingDraftIds: [one.draft.id],
+    };
+    await json(
+      call(
+        owner,
+        "POST",
+        replyPath(one.conversationId),
+        { content: "On it!", ...seen },
+        appRouter,
+      ),
+      201,
+    );
+    const refused = await json<{ code: string }>(
+      call(member, "POST", approvePath(orgA, one.draft.id), seen),
+      409,
+    );
+    expect(refused.code).toBe("inbox.reply_collision");
+    expect(spy.sent).toHaveLength(0);
+    expect(await draftState(one.conversationId, one.draft.id)).toMatchObject({
+      state: "draft",
+    });
+    // Sending anyway is the approver's call.
+    await json(
+      call(member, "POST", approvePath(orgA, one.draft.id), {
+        ...seen,
+        acceptCollision: true,
+      }),
+      200,
+    );
+    expect(spy.sent).toHaveLength(1);
+
+    // A teammate approved a draft: a hand-written reply after it waits.
+    const two = await ask("collide-2");
+    const reply = (actor: Actor, body: Record<string, unknown>) =>
+      call(
+        actor,
+        "POST",
+        replyPath(two.conversationId),
+        { content: "We are open on Saturday too.", ...body },
+        appRouter,
+      );
+    const sawPending = {
+      seenThroughMessageId: two.draft.id,
+      pendingDraftIds: [two.draft.id],
+    };
+    // An approval whose send failed is a draft again, nobody's reply.
+    spy.failNext = true;
+    await json(call(member, "POST", approvePath(orgA, two.draft.id), {}), 502);
+    expect(
+      await draftState(two.conversationId, two.draft.id),
+    ).not.toHaveProperty("approvedBy");
+    const { message: early } = await json<{ message: { id: string } }>(
+      reply(owner, { ...sawPending, acceptCollision: false }),
+      201,
+    );
+    await json(call(member, "POST", approvePath(orgA, two.draft.id), {}), 200);
+    const afterEarly = {
+      seenThroughMessageId: early.id,
+      pendingDraftIds: [two.draft.id],
+    };
+    // Seen while it still awaited approval.
+    expect(
+      (await json<{ code: string }>(reply(owner, afterEarly), 409)).code,
+    ).toBe("inbox.reply_collision");
+    // Opened before the AI drafted it.
+    expect(
+      (
+        await json<{ code: string }>(
+          reply(owner, { seenThroughMessageId: two.opened.id }),
+          409,
+        )
+      ).code,
+    ).toBe("inbox.reply_collision");
+    // Opened once it was sent: already seen, nothing to warn about.
+    const { message: later } = await json<{ message: { id: string } }>(
+      reply(owner, { seenThroughMessageId: early.id }),
+      201,
+    );
+    // One's own approval never counts.
+    await json(
+      reply(member, {
+        seenThroughMessageId: later.id,
+        pendingDraftIds: [two.draft.id],
+      }),
+      201,
+    );
   });
 
   it("starts a new conversation for an email that answers nothing known", async () => {

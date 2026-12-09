@@ -168,3 +168,23 @@ export const isAgentAllowedInFrame = (
   frameAgentId: string | undefined,
   agentId: string,
 ) => frameAgentId === undefined || frameAgentId === agentId;
+
+/** Must match COUNTRY_BLOCKED_CODE in packages/api abuse/country.ts. */
+const COUNTRY_BLOCKED_CODE = "common:error.countryBlocked";
+
+const countryBlockedSchema = z.object({
+  code: z.literal(COUNTRY_BLOCKED_CODE),
+});
+
+/**
+ * The server refused this visitor's country (issue #515). The chat
+ * transport's error message is the response body.
+ */
+export function isCountryBlockedError(error: Error | undefined): boolean {
+  if (!error) return false;
+  try {
+    return countryBlockedSchema.safeParse(JSON.parse(error.message)).success;
+  } catch {
+    return false;
+  }
+}

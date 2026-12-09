@@ -101,6 +101,21 @@ export interface AgentAnalysisSettings {
 }
 
 /**
+ * Widget access by visitor country (issue #515): `allow` serves only the
+ * listed countries, `block` refuses them, `off` keeps the list unused. Codes
+ * are ISO 3166-1 alpha-2, upper case. Null means off.
+ */
+export const AGENT_COUNTRY_ACCESS_MODES = ["off", "allow", "block"] as const;
+
+export type AgentCountryAccessMode =
+  (typeof AGENT_COUNTRY_ACCESS_MODES)[number];
+
+export interface AgentCountryAccess {
+  mode: AgentCountryAccessMode;
+  countries: string[];
+}
+
+/**
  * One step of a procedure (issue #476): what the agent does, in order. A
  * step may name one of the agent's tools (`agent_tool.id`); the call still
  * goes through the tool's approval gate.
@@ -153,6 +168,7 @@ export const agent = pgTable(
     businessHours: jsonb().$type<AgentBusinessHours>(),
     promptVariables: jsonb().$type<Record<string, string>>(),
     preChatForm: jsonb().$type<AgentPreChatForm>(),
+    countryAccess: jsonb().$type<AgentCountryAccess>(),
     visionEnabled: boolean().notNull().default(false),
     /**
      * Owner setting (issue #511): publishing needs a passing simulated-

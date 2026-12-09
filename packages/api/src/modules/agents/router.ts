@@ -46,6 +46,7 @@ import {
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
+import { agentCountryAccessSchema } from "../abuse/country";
 import { extractClientIpFromContext } from "../abuse/rate-limiter";
 import {
   assertWorkspaceSpendCap,
@@ -272,6 +273,8 @@ const updateAgentSchema = z.object({
   /** Suggested follow-up replies after each AI answer (issue #101). */
   followUpSuggestions: z.boolean().optional(),
   preChatForm: agentPreChatFormSchema.optional(),
+  /** Widget access by visitor country (issue #515). */
+  countryAccess: agentCountryAccessSchema.optional(),
   /** Custom analysis fields, triage rules, sentiment handoff (issue #477). */
   analysisSettings: analysisSettingsSchema.optional(),
   /**
@@ -954,6 +957,10 @@ export const agentsRouter = new Hono()
               body.preChatForm !== undefined
                 ? body.preChatForm
                 : base.preChatForm,
+            countryAccess:
+              body.countryAccess !== undefined
+                ? body.countryAccess
+                : base.countryAccess,
             analysisSettings:
               body.analysisSettings !== undefined
                 ? body.analysisSettings
