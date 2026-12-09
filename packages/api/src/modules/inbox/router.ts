@@ -19,6 +19,7 @@ import {
 import { extractRequestAuditMeta } from "../audit/service";
 import { templateParameterSchema } from "../whatsapp/templates";
 import { applyBulkAction, BULK_MAX_CONVERSATIONS } from "./bulk";
+import { replyCollisionShape } from "./collision";
 import {
   announcePresence,
   PRESENCE_STATES,
@@ -89,10 +90,7 @@ const messageBodySchema = z.object({
 });
 
 /** Issue #517: what the sender had seen, for the reply collision check. */
-const replyBodySchema = messageBodySchema.extend({
-  seenThroughMessageId: id.optional(),
-  acceptCollision: z.boolean().optional(),
-});
+const replyBodySchema = messageBodySchema.extend(replyCollisionShape);
 
 const presenceBodySchema = z.object({
   conversationId: id,
@@ -131,6 +129,8 @@ const retryBodySchema = z.object({
 const templateMessageSchema = z.object({
   templateId: id,
   parameters: z.array(templateParameterSchema).max(50).default([]),
+  // A template is a reply too: same collision check (issue #517).
+  ...replyCollisionShape,
 });
 
 const assignBodySchema = z.object({ userId: id.nullable() });
@@ -312,17 +312,20 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
     `${conversationPath}/template-messages`,
     member(),
     validate("json", templateMessageSchema),
-    async (c) =>
-      c.json(
+    async (c) => {
+      const { templateId, parameters, ...collision } = c.req.valid("json");
+      return c.json(
         {
           message: await sendTemplateMessage(
             actorOf(c),
             c.req.param("conversationId"),
-            c.req.valid("json"),
+            { templateId, parameters },
+            collision,
           ),
         },
         201,
-      ),
+      );
+    },
   )
   .post(
     `${conversationPath}/notes`,

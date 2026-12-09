@@ -20,6 +20,12 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { inbox, InboxApiError } from "../lib/api";
+import {
+  collisionFields,
+  isBaselineReady,
+  replyBaselineOf,
+  threadMessagesQuery,
+} from "../lib/collision";
 import { dayKey, formatDayLabel } from "../lib/format";
 import { actionsFor, isReplyCollision } from "../lib/state";
 import { useConversationActions } from "../lib/use-conversation-actions";
@@ -31,6 +37,8 @@ import { useAnnounce, useInboxShortcuts } from "./shortcuts";
 import { TemplateComposer } from "./template-composer";
 import { ThreadHeader } from "./thread-header";
 
+import type { CollisionCheck } from "../lib/api";
+import type { ReplyBaseline } from "../lib/collision";
 import type { InboxMessage } from "../lib/types";
 import type { ComposerHandle } from "./composer";
 
@@ -60,7 +68,7 @@ export function Thread({
     inbox.queries.conversation(organizationId, conversationId),
   );
   const messagesQuery = useInfiniteQuery(
-    inbox.queries.messages(organizationId, conversationId),
+    threadMessagesQuery(organizationId, conversationId),
   );
   const { action, assign, markRead, send, retry, approveDraft, sendTemplate } =
     useConversationActions({
@@ -114,24 +122,66 @@ export function Thread({
 
   const conversation = conversationQuery.data?.conversation;
 
-  // Issue #517: teammates see this user here, and a reply is checked against
-  // the newest message when the thread opened (moved on by each own reply).
+  // Issue #517: teammates see this user here, and every reply, template and
+  // email draft approval is checked against what this user had seen: the
+  // thread as first fetched after it opened (never pages cached from an
+  // earlier visit), moved on by each own send and by reviewing a collision.
   const announceTyping = usePresenceAnnouncer(organizationId, conversationId);
-  const seenThrough = useRef<string | null>(null);
-  const newestId = messages.at(-1)?.id;
+  const baseline = useRef<ReplyBaseline | null>(null);
+  const baselineReady = isBaselineReady(messagesQuery);
   useEffect(() => {
-    if (!seenThrough.current && newestId) seenThrough.current = newestId;
-  }, [newestId]);
-  const [collision, setCollision] = useState(false);
+    if (!baseline.current && baselineReady) {
+      baseline.current = replyBaselineOf(messages);
+    }
+  }, [baselineReady, messages]);
+  const [collision, setCollision] = useState<Collision | null>(null);
   const reviewCollision = () => {
     // The refreshed thread shows the other reply: what is on screen is seen.
-    if (newestId) seenThrough.current = newestId;
-    setCollision(false);
+    baseline.current = replyBaselineOf(messages) ?? baseline.current;
+    setCollision(null);
     stickToBottom.current = true;
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   };
-  const sendMessage = async (input: {
+  /**
+   * After an own send its message is the newest seen (an approval adds none);
+   * drafts that still await approval stay watched. "Send anyway" means what
+   * is on screen was seen.
+   */
+  const advanceBaseline = (accepted: boolean, sentId?: string) => {
+    const onScreen = replyBaselineOf(messages);
+    const before = accepted ? onScreen : baseline.current;
+    const seenThroughMessageId = sentId ?? before?.seenThroughMessageId;
+    if (!seenThroughMessageId) return;
+    const watched = accepted ? [] : (baseline.current?.pendingDraftIds ?? []);
+    baseline.current = {
+      seenThroughMessageId,
+      pendingDraftIds: [
+        ...new Set([...watched, ...(onScreen?.pendingDraftIds ?? [])]),
+      ],
+    };
+  };
+  /** Sends with what this user had seen; a collision waits for their call. */
+  const sendChecked = async <T,>(
+    kind: Collision,
+    accepted: boolean,
+    run: (check: CollisionCheck) => Promise<T>,
+  ): Promise<T> => {
+    try {
+      const result = await run(collisionFields(baseline.current, accepted));
+      setCollision(null);
+      return result;
+    } catch (error) {
+      if (error instanceof InboxApiError && isReplyCollision(error)) {
+        setCollision(kind);
+      }
+      throw error;
+    }
+  };
+  const sendMessage = async ({
+    acceptCollision = false,
+    ...input
+  }: {
     content: string;
     internal: boolean;
     acceptCollision?: boolean;
@@ -139,22 +189,60 @@ export function Thread({
     if (input.internal) {
       return send.mutateAsync({ organizationId, conversationId, ...input });
     }
-    try {
-      const saved = await send.mutateAsync({
-        organizationId,
-        conversationId,
-        ...input,
-        seenThroughMessageId: seenThrough.current ?? undefined,
-      });
-      seenThrough.current = saved.message.id;
-      setCollision(false);
-      return saved;
-    } catch (error) {
-      if (error instanceof InboxApiError && isReplyCollision(error)) {
-        setCollision(true);
-      }
-      throw error;
-    }
+    const saved = await sendChecked(
+      { kind: "reply" },
+      acceptCollision,
+      (check) =>
+        send.mutateAsync({
+          organizationId,
+          conversationId,
+          ...input,
+          ...check,
+        }),
+    );
+    advanceBaseline(acceptCollision, saved.message.id);
+    return saved;
+  };
+  const sendTemplateMessage = async ({
+    acceptCollision = false,
+    ...input
+  }: {
+    templateId: string;
+    parameters: string[];
+    acceptCollision?: boolean;
+  }) => {
+    const saved = await sendChecked(
+      { kind: "template" },
+      acceptCollision,
+      (check) =>
+        sendTemplate.mutateAsync({
+          organizationId,
+          conversationId,
+          ...input,
+          ...check,
+        }),
+    );
+    advanceBaseline(acceptCollision, saved.message.id);
+    return saved;
+  };
+  const approveEmailDraft = async (
+    messageId: string,
+    content: string | undefined,
+    acceptCollision = false,
+  ) => {
+    const sent = await sendChecked(
+      { kind: "draft", messageId },
+      acceptCollision,
+      (check) =>
+        approveDraft.mutateAsync({
+          organizationId,
+          messageId,
+          content,
+          ...check,
+        }),
+    );
+    advanceBaseline(acceptCollision);
+    return sent;
   };
 
   // Keyboard shortcuts for the open conversation. Each one says what it did
@@ -397,13 +485,14 @@ export function Thread({
                       approveDraft.isPending &&
                       approveDraft.variables?.messageId === message.id
                     }
-                    onApprove={(content) =>
-                      approveDraft.mutateAsync({
-                        organizationId,
-                        messageId: message.id,
-                        content,
-                      })
+                    onApprove={(content, acceptCollision) =>
+                      approveEmailDraft(message.id, content, acceptCollision)
                     }
+                    collision={
+                      collision?.kind === "draft" &&
+                      collision.messageId === message.id
+                    }
+                    onReviewCollision={reviewCollision}
                   />
                 </Fragment>
               );
@@ -428,19 +517,15 @@ export function Thread({
               connectionId={conversation.whatsapp.connectionId}
               optedOut={conversation.whatsapp.optedOut}
               isSending={sendTemplate.isPending}
-              onSend={(input) =>
-                sendTemplate.mutateAsync({
-                  organizationId,
-                  conversationId,
-                  ...input,
-                })
-              }
+              onSend={sendTemplateMessage}
+              collision={collision?.kind === "template"}
+              onReviewCollision={reviewCollision}
             />
           ) : null
         }
         onSend={sendMessage}
         onTyping={announceTyping}
-        collision={collision}
+        collision={collision?.kind === "reply"}
         onReviewCollision={reviewCollision}
       />
     </div>
@@ -491,3 +576,9 @@ function AcknowledgeRead({
   }, [unread, newestId, acknowledge]);
   return null;
 }
+
+/** Which held send a reply collision belongs to (issue #517). */
+type Collision =
+  | { kind: "reply" }
+  | { kind: "template" }
+  | { kind: "draft"; messageId: string };

@@ -233,6 +233,17 @@ const queries = {
 
 export type HandoffAction = "takeover" | "resume-ai" | "resolve" | "reopen";
 
+/**
+ * What the sender had seen (issue #517), on every reply, template and email
+ * draft approval. Built by `collisionFields`; absent fields are not checked.
+ */
+export interface CollisionCheck {
+  seenThroughMessageId?: string;
+  pendingDraftIds?: string[];
+  /** Send although someone else replied since. */
+  acceptCollision?: boolean;
+}
+
 const mutations = {
   action: mutationOptions({
     mutationKey: [KEY, "action"],
@@ -379,32 +390,20 @@ const mutations = {
       conversationId,
       content,
       internal,
-      seenThroughMessageId,
-      acceptCollision,
+      ...collision
     }: {
       organizationId: string;
       conversationId: string;
       content: string;
       internal: boolean;
-      /** Replies only (issue #517): newest message when the thread opened. */
-      seenThroughMessageId?: string;
-      /** Replies only: send although someone else replied since. */
-      acceptCollision?: boolean;
-    }) => {
+    } & CollisionCheck) => {
       const route =
         api.organizations[":id"].inbox.conversations[":conversationId"];
       const param = conversationParam(organizationId, conversationId);
       return internal
         ? unwrap(route.notes.$post({ param, json: { content } }))
         : unwrap(
-            route.messages.$post({
-              param,
-              json: {
-                content,
-                ...(seenThroughMessageId ? { seenThroughMessageId } : {}),
-                ...(acceptCollision ? { acceptCollision } : {}),
-              },
-            }),
+            route.messages.$post({ param, json: { content, ...collision } }),
           );
     },
   }),
@@ -491,17 +490,21 @@ const deliveryMutations = {
       organizationId,
       messageId,
       content,
+      ...collision
     }: {
       organizationId: string;
       messageId: string;
       content?: string;
-    }) =>
+    } & CollisionCheck) =>
       unwrap(
         api.organizations[":id"].channels.email.drafts[
           ":messageId"
         ].approve.$post({
           param: { id: organizationId, messageId },
-          json: content === undefined ? {} : { content },
+          json: {
+            ...(content === undefined ? {} : { content }),
+            ...collision,
+          },
         }),
       ),
   }),
@@ -512,18 +515,19 @@ const deliveryMutations = {
       conversationId,
       templateId,
       parameters,
+      ...collision
     }: {
       organizationId: string;
       conversationId: string;
       templateId: string;
       parameters: string[];
-    }) =>
+    } & CollisionCheck) =>
       unwrap(
         api.organizations[":id"].inbox.conversations[":conversationId"][
           "template-messages"
         ].$post({
           param: conversationParam(organizationId, conversationId),
-          json: { templateId, parameters },
+          json: { templateId, parameters, ...collision },
         }),
       ),
   }),

@@ -1612,11 +1612,13 @@ export async function retryMessageSend(
  * window. Same staff rule as a reply. The template must belong to the
  * thread's own connection; the stored message is the rendered text, the
  * template itself travels in `metadata.whatsappTemplate` to the outbox.
+ * Checked for a reply collision like a reply (issue #517).
  */
 export async function sendTemplateMessage(
   actor: InboxActor,
   conversationId: string,
   input: { templateId: string; parameters: string[] },
+  collision: ReplyCollisionCheck = {},
 ) {
   return db.transaction(async (tx) => {
     const row = await assertConversation(
@@ -1624,6 +1626,11 @@ export async function sendTemplateMessage(
       actor.workspaceId,
       conversationId,
       { lock: "no key update" },
+    );
+    await assertNoReplyCollision(
+      tx,
+      { conversationId, userId: actor.userId },
+      collision,
     );
     const state =
       row.channel === "whatsapp"

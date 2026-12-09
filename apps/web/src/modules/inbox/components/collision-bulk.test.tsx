@@ -6,8 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 import { getTranslation } from "@workspace/i18n/server";
 
 import { BulkBar } from "./bulk-bar";
-import { CollisionNotice } from "./composer";
+import { CollisionNotice } from "./collision-notice";
+import { MessageItem } from "./message-item";
 import { PresenceLine, RowPresenceIcon } from "./presence-indicator";
+
+import type { InboxMessage } from "../lib/types";
 
 /**
  * Issue #517: the presence line, the reply collision notice and the bulk
@@ -42,6 +45,27 @@ async function render(locale: "en" | "ar", node: React.ReactNode) {
 }
 
 const noop = () => undefined;
+
+/** An AI email reply still awaiting staff approval. */
+const emailDraft: InboxMessage = {
+  id: "draft-1",
+  conversationId: "conv-1",
+  senderType: "agent",
+  senderRef: null,
+  content: "We open at 9.",
+  deliveryStatus: "pending",
+  providerMessageId: null,
+  metadata: { email: { state: "draft", to: "huda@example.com" } },
+  isRefusal: false,
+  promptTokens: 0,
+  completionTokens: 0,
+  latencyMs: null,
+  deliveryAttempts: 0,
+  nextAttemptAt: null,
+  createdAt: "2026-12-01T09:00:00.000Z",
+  sources: [],
+  attachments: [],
+};
 
 describe.each(["en", "ar"] as const)(
   "inbox collision and bulk UI (%s)",
@@ -101,6 +125,27 @@ describe.each(["en", "ar"] as const)(
           : ["راجع الرد", "أرسل على أي حال"],
       );
       if (locale === "ar") expect(alert?.textContent).not.toMatch(/[A-Za-z]/);
+    });
+
+    it("holds an email draft approval over someone else's reply", async () => {
+      const draft = (collision: boolean) =>
+        render(
+          locale,
+          <MessageItem
+            message={emailDraft}
+            currentUserId="me"
+            assigneeId={null}
+            assigneeName={null}
+            onApprove={async () => undefined}
+            collision={collision}
+            onReviewCollision={noop}
+          />,
+        );
+      const held = (await draft(true)).querySelector('[role="alert"]');
+      expect(held?.textContent).toMatch(
+        locale === "en" ? /Someone else replied/ : /ردّ شخص آخر/,
+      );
+      expect((await draft(false)).querySelector('[role="alert"]')).toBeNull();
     });
 
     it("counts the selection and offers resolve and reopen", async () => {
