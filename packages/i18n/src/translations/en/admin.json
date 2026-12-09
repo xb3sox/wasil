@@ -27,6 +27,20 @@
       "live": "Live with customers",
       "payingWorkspaces": "Paying workspaces",
       "mrr": "MRR (SAR)"
+    },
+    "sources": {
+      "title": "Signup sources (last 30 days)",
+      "description": "Stores connected, activation and paying stores of new workspaces, by source.",
+      "bySource": "How they heard about us",
+      "byUtmSource": "UTM source",
+      "byPartner": "Partner code",
+      "key": "Source",
+      "none": "Unknown",
+      "empty": "No new workspaces yet.",
+      "workspaces": "New workspaces",
+      "live": "Stores connected",
+      "activatedWithin24h": "Activated within 24h",
+      "paying": "Paying stores"
     }
   },
   "users": {

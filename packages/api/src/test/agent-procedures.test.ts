@@ -475,8 +475,10 @@ describe("agent procedures (issue #476)", () => {
     await sendTurn(conversationId, "I want to return my shoes");
 
     const first = scenario.prompts[0] as CallOptions;
+    // ShowChoices: the widget's tappable choices (issue #510).
     expect((first.tools ?? []).map((t) => t.name).sort()).toEqual([
       "CompleteProcedureStep",
+      "ShowChoices",
       "StartProcedure",
       "cancel_order",
       "order_lookup",
@@ -627,6 +629,7 @@ describe("agent procedures (issue #476)", () => {
     const first = scenario.prompts[0] as CallOptions;
     expect((first.tools ?? []).map((t) => t.name).sort()).toEqual([
       "CompleteProcedureStep",
+      "ShowChoices",
       "StartProcedure",
     ]);
   }, 30_000);

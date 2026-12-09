@@ -181,6 +181,7 @@ export async function AnalyticsView({
             </div>
           )}
           <Insights t={t} overview={overview} locale={locale} paths={paths} />
+          <SlaMetrics t={t} overview={overview} locale={locale} />
         </>
       )}
     </div>
@@ -330,6 +331,57 @@ function Metrics({
   );
 }
 
+const SLA_METRICS = ["firstResponse", "nextResponse", "resolution"] as const;
+
+/**
+ * Inbox SLA targets met and missed in the period (issue #521): the share on
+ * time per target. Hidden until a workspace has SLA results, so teams
+ * without policies see no empty tiles.
+ */
+function SlaMetrics({
+  t,
+  overview,
+  locale,
+}: {
+  t: T;
+  overview: Overview;
+  locale: string;
+}) {
+  const { sla } = overview;
+  const hasResults = SLA_METRICS.some(
+    (key) => sla[key].met + sla[key].missed > 0,
+  );
+  if (!hasResults) return null;
+  return (
+    <section aria-labelledby="analytics-sla" className="flex flex-col gap-3">
+      <h2 id="analytics-sla" className="font-heading text-base font-semibold">
+        {t("analytics.sla.title")}
+      </h2>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {SLA_METRICS.map((key) => {
+          const { met, missed } = sla[key];
+          return (
+            <Metric
+              key={key}
+              label={t(`analytics.sla.${key}`)}
+              value={formatShare(met, met + missed, locale) ?? ""}
+              empty={met + missed === 0 ? t("analytics.sla.none") : null}
+              note={
+                met + missed > 0
+                  ? t("analytics.sla.note", {
+                      met: formatCount(met, locale),
+                      missed: formatCount(missed, locale),
+                    })
+                  : null
+              }
+            />
+          );
+        })}
+      </dl>
+    </section>
+  );
+}
+
 function TrendCard({
   t,
   overview,
@@ -419,6 +471,8 @@ const CHANNEL_LABELS = {
   api: "inbox.channels.api",
   whatsapp: "inbox.channels.whatsapp",
   telegram: "inbox.channels.telegram",
+  messenger: "inbox.channels.messenger",
+  instagram: "inbox.channels.instagram",
   email: "inbox.channels.email",
   chatwoot: "inbox.channels.chatwoot",
   playground: "inbox.channels.playground",

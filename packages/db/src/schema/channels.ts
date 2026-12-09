@@ -57,6 +57,11 @@ export const channelConnection = pgTable(
     appSecretEncrypted: text(),
     // Test number / simulator use: never a production customer line.
     sandbox: boolean().notNull().default(false),
+    // Meta's messaging limit (issue #531): unique customers the business may
+    // message first (templates) per rolling 24h: 250, 2000, 10000, 100000;
+    // null = unlimited. Campaigns never queue past it. Meta's lowest tier
+    // by default, raised by the owner to match their account.
+    messagingLimit: integer().default(250),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
@@ -122,6 +127,9 @@ export const whatsappSendJob = pgTable(
     // Sent to Meta as `biz_opaque_callback_data`; renewed on every re-queue,
     // so a late status of an earlier attempt never settles a retry.
     callbackId: text().notNull().$defaultFn(generateId),
+    // Campaign sends (issue #531): claimed only when no other job is due, so
+    // replies to customers never wait behind a campaign.
+    bulk: boolean().notNull().default(false),
     attempts: integer().notNull().default(0),
     nextAttemptAt: timestamp().notNull().defaultNow(),
     lastError: text(),
@@ -136,7 +144,11 @@ export const whatsappSendJob = pgTable(
   (t) => [
     uniqueIndex("whatsapp_send_job_message_idx").on(t.messageId),
     uniqueIndex("whatsapp_send_job_callback_idx").on(t.callbackId),
-    index("whatsapp_send_job_status_next_idx").on(t.status, t.nextAttemptAt),
+    index("whatsapp_send_job_status_next_idx").on(
+      t.status,
+      t.bulk,
+      t.nextAttemptAt,
+    ),
     index("whatsapp_send_job_workspace_idx").on(t.workspaceId),
   ],
 );
@@ -511,6 +523,94 @@ export const telegramChannelRelations = relations(
     }),
   }),
 );
+
+/**
+ * A workspace's Facebook Page, and the Instagram professional account linked
+ * to it, for Messenger and Instagram DMs (issue #107). The owner connects it
+ * through Meta's OAuth dialog; the Page access token is stored only as a
+ * secrets-vault envelope (`encryptWorkspaceSecret`, AAD bound to workspace +
+ * channel). Inbound DMs arrive at the app-wide webhook signed with the Meta
+ * app secret and are routed by `pageId` (Messenger) or `instagramAccountId`
+ * (Instagram), each unique platform-wide. `sandbox` rows belong to the
+ * simulator (local and e2e): they never call Meta and are refused in
+ * production.
+ */
+export const metaChannel = pgTable(
+  "meta_channel",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    // Agent that answers inbound DMs on this Page and its Instagram account.
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    pageId: text().notNull(),
+    pageName: text(),
+    instagramAccountId: text(),
+    instagramUsername: text(),
+    pageTokenEncrypted: text().notNull(),
+    status: channelConnectionStatusEnum().notNull().default("pending"),
+    // Why a `disabled` Page stopped answering (`token_revoked`); null else.
+    disabledReason: text(),
+    sandbox: boolean().notNull().default(false),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    // A Page (and its Instagram account) belongs to exactly one workspace.
+    uniqueIndex("meta_channel_page_id_idx").on(t.pageId),
+    uniqueIndex("meta_channel_instagram_account_id_idx").on(
+      t.instagramAccountId,
+    ),
+    index("meta_channel_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+/**
+ * Pages a finished Meta sign-in returned, waiting for the admin to tick the
+ * ones to connect (issue #107). Short-lived, bound to the workspace and the
+ * user who signed in, deleted on use. The Pages, with their tokens, are one
+ * secrets-vault envelope: no plaintext token is stored.
+ */
+export const metaOAuthSelection = pgTable(
+  "meta_oauth_selection",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    pagesEncrypted: text().notNull(),
+    expiresAt: timestamp().notNull(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    index("meta_oauth_selection_workspace_idx").on(t.workspaceId),
+    index("meta_oauth_selection_expires_idx").on(t.expiresAt),
+  ],
+);
+
+export const metaChannelRelations = relations(metaChannel, ({ one }) => ({
+  workspace: one(organization, {
+    fields: [metaChannel.workspaceId],
+    references: [organization.id],
+  }),
+  agent: one(agent, {
+    fields: [metaChannel.agentId],
+    references: [agent.id],
+  }),
+}));
 
 export const selectChannelConnectionSchema =
   createSelectSchema(channelConnection);

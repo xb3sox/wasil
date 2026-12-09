@@ -39,10 +39,11 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { withoutRuleLabel } from "../analysis/settings";
 import { recordAuditEvent } from "../audit/service";
-import {
-  deliverPendingTelegramReplies,
-  resetTelegramDelivery,
-} from "../channels/telegram/outbound";
+import { resetMetaDelivery } from "../channels/meta/outbound";
+import { isMetaChannel } from "../channels/meta/secrets";
+import { getMetaThreadState } from "../channels/meta/window";
+import { deliverPendingChannelReplies } from "../channels/push";
+import { resetTelegramDelivery } from "../channels/telegram/outbound";
 import { MAX_TELEGRAM_CAPTION_CHARS } from "../channels/telegram/parse";
 import { VISITOR_VISIBLE_SENDER_TYPES } from "../chat/service";
 import { transitionConversation } from "../escalation/handoff";
@@ -56,6 +57,15 @@ import { getWhatsAppThreadState } from "../whatsapp/window";
 import { autoAssignInTeam, openConversationCount } from "./assignment";
 import { assertNoReplyCollision } from "./collision";
 import { toExportCsv, toExportJson } from "./export-format";
+import {
+  assertAssignableMember,
+  assertLabel,
+  assertTeam,
+  INBOX_ONLY_FROM,
+  ROUTABLE_STATUSES,
+  STORED_READ_CHANNELS,
+} from "./guards";
+import { attachSla } from "./sla";
 import {
   enrichThreadMessages,
   threadConversationIds,
@@ -434,7 +444,10 @@ export async function listConversations(input: ListConversationsInput) {
       : null;
 
   return {
-    conversations: await attachLabels(workspaceId, page),
+    conversations: await attachSla(
+      workspaceId,
+      await attachLabels(workspaceId, page),
+    ),
     nextCursor,
   };
 }
@@ -641,7 +654,8 @@ export async function exportConversation(
 /**
  * One conversation for the thread view. WhatsApp threads also carry the 24h
  * window and opt-out state, so the composer can offer a template instead of
- * a free-form reply Meta would refuse.
+ * a free-form reply Meta would refuse; Messenger and Instagram threads carry
+ * their 24h window (issue #107).
  */
 export async function getConversation(
   workspaceId: string,
@@ -655,11 +669,17 @@ export async function getConversation(
       ),
     )
     .limit(1);
-  const [summary] = await attachLabels(workspaceId, rows);
+  const [summary] = await attachSla(
+    workspaceId,
+    await attachLabels(workspaceId, rows),
+  );
   if (!summary) throw notFound();
-  const [state, records, procedure, links] = await Promise.all([
+  const [state, metaState, records, procedure, links] = await Promise.all([
     summary.channel === "whatsapp"
       ? getWhatsAppThreadState(db, workspaceId, conversationId)
+      : null,
+    isMetaChannel(summary.channel)
+      ? getMetaThreadState(db, workspaceId, conversationId)
       : null,
     conversationRecords(workspaceId, conversationId),
     conversationProcedure(workspaceId, conversationId),
@@ -676,6 +696,14 @@ export async function getConversation(
           windowOpen: state.windowOpen,
           windowClosesAt: state.windowClosesAt,
           optedOut: state.optedOut,
+        }
+      : null,
+    meta: metaState
+      ? {
+          channelId: metaState.channelId,
+          platform: metaState.platform,
+          windowOpen: metaState.windowOpen,
+          windowClosesAt: metaState.windowClosesAt,
         }
       : null,
   };
@@ -761,6 +789,24 @@ function policyConflict(code: WhatsAppPolicyCode): HttpException {
   return new HttpException(HttpStatusCode.CONFLICT, {
     code: `whatsapp.${code}`,
     message: POLICY_MESSAGES[code],
+  });
+}
+
+/**
+ * Messenger and Instagram (issue #107): a free-form reply only inside Meta's
+ * 24h window, so a closed one is a 409 before anything is stored.
+ */
+async function assertMetaWindowOpen(
+  tx: AuditTx,
+  workspaceId: string,
+  conversationId: string,
+): Promise<void> {
+  const state = await getMetaThreadState(tx, workspaceId, conversationId);
+  if (!state || state.windowOpen) return;
+  throw new HttpException(HttpStatusCode.CONFLICT, {
+    code: "meta.outside_service_window",
+    message:
+      "Meta's 24-hour window has closed; the customer must message first",
   });
 }
 
@@ -937,17 +983,6 @@ export async function markConversationRead(
 // ---------------------------------------------------------------------------
 
 /**
- * `escalated` belongs to the external provider (Chatwoot): its thread stays
- * open there, so the built-in inbox may not resume or resolve it locally.
- */
-const INBOX_ONLY_FROM: Partial<
-  Record<HandoffEvent, readonly ConversationRow["status"][]>
-> = {
-  resume_ai: ["waiting", "human_handling"],
-  close: ["active", "waiting", "human_handling"],
-};
-
-/**
  * A Chatwoot Agent Bot conversation (#525) is answered from Chatwoot: a
  * staff reply here would never reach the customer, and only Chatwoot can
  * give the conversation to a person (it toggles it `open` there).
@@ -996,38 +1031,6 @@ export async function saveHandoffAction(
 // ---------------------------------------------------------------------------
 // Metadata actions
 // ---------------------------------------------------------------------------
-
-/**
- * The assignee must be a verified member of this workspace. The member row is
- * share-locked so a concurrent removal waits until the assignment commits.
- */
-export async function assertAssignableMember(
-  tx: AuditTx,
-  workspaceId: string,
-  userId: string,
-) {
-  const [row] = await tx
-    .select({ id: member.id })
-    .from(member)
-    .innerJoin(user, eq(user.id, member.userId))
-    .where(
-      and(
-        eq(member.organizationId, workspaceId),
-        eq(member.userId, userId),
-        eq(user.emailVerified, true),
-        sql`coalesce(${user.isAnonymous}, false) = false`,
-        sql`coalesce(${user.banned}, false) = false`,
-      ),
-    )
-    .limit(1)
-    .for("share");
-  if (!row) {
-    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
-      code: "inbox.invalid_assignee",
-      message: "Assignee must be a verified member of this workspace",
-    });
-  }
-}
 
 export async function assignConversation(
   actor: InboxActor,
@@ -1078,27 +1081,6 @@ export async function saveAssignment(
 // Teams and automatic assignment (issue #478). Teams are Better Auth
 // organization teams: created, renamed and staffed through its endpoints.
 // ---------------------------------------------------------------------------
-
-/** Key-share locks the team so a concurrent removal waits for this change. */
-export async function assertTeam(
-  tx: AuditTx,
-  workspaceId: string,
-  teamId: string,
-) {
-  const [found] = await tx
-    .select({ id: team.id })
-    .from(team)
-    .where(and(eq(team.id, teamId), eq(team.organizationId, workspaceId)))
-    .limit(1)
-    .for("key share");
-  if (!found) throw notFound("Team");
-}
-
-/** Statuses whose unassigned conversations a team change auto-assigns. */
-const ROUTABLE_STATUSES = new Set<ConversationRow["status"]>([
-  "waiting",
-  "human_handling",
-]);
 
 /**
  * Puts a conversation in a team's queue (or takes it out with null). One
@@ -1382,21 +1364,6 @@ export async function updateConversationFlags(
   return getConversation(actor.workspaceId, conversationId);
 }
 
-/** Share-locks the label so a concurrent delete waits for this change. */
-export async function assertLabel(
-  tx: AuditTx,
-  workspaceId: string,
-  labelId: string,
-) {
-  const [found] = await tx
-    .select({ id: label.id })
-    .from(label)
-    .where(and(eq(label.id, labelId), eq(label.workspaceId, workspaceId)))
-    .limit(1)
-    .for("share");
-  if (!found) throw notFound("Label");
-}
-
 export async function addConversationLabel(
   actor: InboxActor,
   conversationId: string,
@@ -1477,18 +1444,6 @@ export async function dropLabelLink(
 // ---------------------------------------------------------------------------
 // Staff reply and internal note
 // ---------------------------------------------------------------------------
-
-/**
- * Channels whose visitor reads stored messages directly (the widget/hosted
- * message read returns `human` rows). Others need an outbound sender: their
- * replies are stored `pending` (WhatsApp queues a send job; Telegram pushes
- * after the transaction, see `pushChannelReply`; email has no sender yet).
- */
-export const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
-  "widget",
-  "hosted",
-  "playground",
-]);
 
 /**
  * Staff write rule shared by replies and template sends. A child ticket
@@ -1639,6 +1594,9 @@ export async function sendStaffReply(
       });
       if (code) throw policyConflict(code);
     }
+    if (isMetaChannel(row.channel)) {
+      await assertMetaWindowOpen(tx, actor.workspaceId, conversationId);
+    }
 
     const [saved] = await tx
       .insert(message)
@@ -1700,15 +1658,16 @@ export async function sendStaffReply(
 
 /**
  * Pushes a just-stored or re-queued reply when its conversation is a
- * Telegram thread (after the transaction: the send is a network call), and
- * returns the message as it now stands. Other channels: returned as is.
+ * Telegram, Messenger or Instagram thread (after the transaction: the send
+ * is a network call), and returns the message as it now stands. Other
+ * channels: returned as is.
  */
 export async function pushChannelReply(
   actor: InboxActor,
   saved: MessageRow,
 ): Promise<MessageRow> {
   if (saved.deliveryStatus !== "pending") return saved;
-  const pushed = await deliverPendingTelegramReplies({
+  const pushed = await deliverPendingChannelReplies({
     workspaceId: actor.workspaceId,
     conversationId: saved.conversationId,
   });
@@ -1722,9 +1681,9 @@ export async function pushChannelReply(
 }
 
 /**
- * Re-queues a failed WhatsApp or Telegram send (agent or staff message):
- * WhatsApp through its send entry point, Telegram by `pushChannelReply`
- * once committed. Only `failed` outbound messages of such a conversation in
+ * Re-queues a failed WhatsApp, Telegram, Messenger or Instagram send (agent
+ * or staff message): WhatsApp through its send entry point, the others by
+ * `pushChannelReply` once committed (Meta's only inside its 24h window). Only `failed` outbound messages of such a conversation in
  * the actor's workspace qualify; audited. A send whose outcome the provider
  * never confirmed (`delivery_unconfirmed`) may have reached the customer, so
  * it is re-sent only when the caller accepts that duplicate risk.
@@ -1774,13 +1733,16 @@ export async function retryMessageSend(
       .for("update");
     if (!msg) throw notFound("Message");
     if (
-      (row.channel !== "whatsapp" && row.channel !== "telegram") ||
+      (row.channel !== "whatsapp" &&
+        row.channel !== "telegram" &&
+        !isMetaChannel(row.channel)) ||
       (msg.senderType !== "agent" && msg.senderType !== "human") ||
       msg.deliveryStatus !== "failed"
     ) {
       throw new HttpException(HttpStatusCode.CONFLICT, {
         code: "message.not_retryable",
-        message: "Only failed WhatsApp or Telegram replies can be re-sent",
+        message:
+          "Only failed WhatsApp, Telegram, Messenger or Instagram replies can be re-sent",
       });
     }
     if (
@@ -1793,6 +1755,9 @@ export async function retryMessageSend(
           "The provider never confirmed this message; it may already have been delivered. Retry with acceptDuplicateRisk to send it again.",
       });
     }
+    if (isMetaChannel(row.channel)) {
+      await assertMetaWindowOpen(tx, actor.workspaceId, conversationId);
+    }
 
     const [updated] = await tx
       .update(message)
@@ -1802,7 +1767,9 @@ export async function retryMessageSend(
         metadata:
           row.channel === "telegram"
             ? resetTelegramDelivery()
-            : sql`${message.metadata} - 'deliveryError'`,
+            : isMetaChannel(row.channel)
+              ? resetMetaDelivery()
+              : sql`${message.metadata} - 'deliveryError'`,
       })
       .where(eq(message.id, messageId))
       .returning();

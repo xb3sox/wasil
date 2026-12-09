@@ -33,6 +33,11 @@ import { Notice } from "~/modules/inbox/components/notice";
 
 import { channels } from "../lib/api";
 import {
+  MESSAGING_LIMIT_OPTIONS,
+  messagingLimitFromOption,
+  messagingLimitOption,
+} from "../lib/campaigns";
+import {
   buildRotateBody,
   canGoLive,
   hasErrors,
@@ -47,6 +52,7 @@ import { MetaSetup } from "./meta-setup";
 import { SecretInput } from "./secret-input";
 
 import type { Connection, ConnectionPatch } from "../lib/api";
+import type { MessagingLimitOption } from "../lib/campaigns";
 import type { RotateDraft, RotateErrors } from "../lib/state";
 
 interface AgentOption {
@@ -203,6 +209,8 @@ function ManageForm({
   const queryClient = useQueryClient();
   const errorText = useChannelsErrorText();
   const [agentId, setAgentId] = useState(connection.agentId);
+  const savedLimit = messagingLimitOption(connection.messagingLimit);
+  const [limit, setLimit] = useState<MessagingLimitOption>(savedLimit);
   const [rotate, setRotate] = useState<RotateDraft>({
     accessToken: "",
     appSecret: "",
@@ -395,6 +403,61 @@ function ManageForm({
               onClick={() => save({ agentId }, t("channels.manage.agentSaved"))}
             >
               {t("channels.manage.saveAgent")}
+            </Button>
+          </div>
+        </section>
+
+        <section className="flex flex-col gap-3" aria-labelledby="manage-limit">
+          <h3 id="manage-limit" className="font-semibold">
+            {t("channels.manage.limitTitle")}
+          </h3>
+          <p id="manage-limit-hint" className="text-muted-foreground text-sm">
+            {t("channels.manage.limitBody")}
+          </p>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="manage-limit-select">
+              {t("channels.manage.limitLabel")}
+            </Label>
+            <Select
+              items={MESSAGING_LIMIT_OPTIONS.map((option) => ({
+                value: option,
+                label: t(`channels.manage.limits.${option}`),
+              }))}
+              value={limit}
+              onValueChange={(next) => {
+                const option = MESSAGING_LIMIT_OPTIONS.find((o) => o === next);
+                if (option) setLimit(option);
+              }}
+            >
+              <SelectTrigger
+                id="manage-limit-select"
+                aria-describedby="manage-limit-hint"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="start">
+                {MESSAGING_LIMIT_OPTIONS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {t(`channels.manage.limits.${option}`)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={update.isPending || limit === savedLimit}
+              onClick={() =>
+                save(
+                  { messagingLimit: messagingLimitFromOption(limit) },
+                  t("channels.manage.limitSaved"),
+                )
+              }
+            >
+              {t("channels.manage.saveLimit")}
             </Button>
           </div>
         </section>

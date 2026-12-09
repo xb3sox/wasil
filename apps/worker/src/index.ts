@@ -9,15 +9,28 @@ import {
   isConversationAnalysisEnabled,
 } from "@workspace/api/conversation-analysis";
 import {
+  AUTOMATION_BATCH_SIZE,
+  processDueAutomationEvents,
+  pruneAutomationRunLog,
+} from "@workspace/api/inbox-automation";
+import { SLA_SWEEP_BATCH_SIZE, sweepSla } from "@workspace/api/inbox-sla";
+import {
   drainSallaResyncRequests,
   enqueueDueSourceResyncs,
   insertActiveSourceJob,
 } from "@workspace/api/knowledge-schedule";
+import { sweepMetaOutbox } from "@workspace/api/meta-outbox";
 import {
   RETENTION_SWEEP_BATCH_SIZE,
   sweepExpiredConversations,
 } from "@workspace/api/privacy-retention";
+import { sweepTelegramOutbox } from "@workspace/api/telegram-outbox";
 import { dispatchDueWebhookEvents } from "@workspace/api/webhook-outbox";
+import {
+  isFullWeeklyReportPass,
+  sendDueWeeklyReports,
+} from "@workspace/api/weekly-report";
+import { runCampaignPass } from "@workspace/api/whatsapp-campaigns";
 import {
   processNextWhatsAppSendJob,
   sweepWhatsAppOutbox,
@@ -36,9 +49,13 @@ import { logger } from "@workspace/shared/logger";
 import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-outbox";
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
 import type { AnalysisPassResult } from "@workspace/api/conversation-analysis";
+import type { AutomationPassOptions } from "@workspace/api/inbox-automation";
+import type { SlaSweepOptions } from "@workspace/api/inbox-sla";
 import type { SourceScheduleDependencies } from "@workspace/api/knowledge-schedule";
 import type { RetentionSweepDependencies } from "@workspace/api/privacy-retention";
 import type { WebhookDeliveryDeps } from "@workspace/api/webhook-outbox";
+import type { WeeklyReportDependencies } from "@workspace/api/weekly-report";
+import type { CampaignPassResult } from "@workspace/api/whatsapp-campaigns";
 import type {
   WhatsAppOutboxDependencies,
   WhatsAppSendOutcome,
@@ -60,16 +77,30 @@ const DEFAULT_OUTBOX_SWEEP_INTERVAL_MS = 60_000;
 const DEFAULT_NOTICE_EMAIL_INTERVAL_MS = 15_000;
 /** One outbound webhook pass (a small batch of due deliveries) this often. */
 const DEFAULT_WEBHOOK_INTERVAL_MS = 5_000;
+/** One Telegram outbox sweep (replies no push is left to send) this often. */
+const DEFAULT_TELEGRAM_OUTBOX_INTERVAL_MS = 30_000;
+/** One WhatsApp campaign pass this often while nothing could be queued. */
+const DEFAULT_CAMPAIGN_INTERVAL_MS = 5_000;
+/** One Messenger and Instagram outbox sweep (replies no push sends) this often. */
+const DEFAULT_META_OUTBOX_INTERVAL_MS = 30_000;
 /** One Moyasar reconciliation pass this often (each pass is one small batch). */
 const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
 /** Ceiling for the pass interval while Moyasar rate-limits or errors. */
 const MAX_BILLING_RECONCILE_INTERVAL_MS = 60 * 60_000;
+/** One inbox SLA pass (alerts and outcomes, one batch) this often. */
+const DEFAULT_SLA_SWEEP_INTERVAL_MS = 30_000;
 /** One conversation analysis pass (a small batch) this often when idle. */
 const DEFAULT_CONVERSATION_ANALYSIS_INTERVAL_MS = 15_000;
 /** One scheduled re-sync tick (queues due website sources) this often. */
 const DEFAULT_SOURCE_SCHEDULE_INTERVAL_MS = 5 * 60_000;
 /** One conversation retention pass (one batch) this often. */
 const DEFAULT_RETENTION_SWEEP_INTERVAL_MS = 60 * 60_000;
+/** One weekly report pass (a small batch of due recipients) this often. */
+const DEFAULT_WEEKLY_REPORT_INTERVAL_MS = 15 * 60_000;
+/** One inbox automation pass (a small batch of queued events) this often. */
+const DEFAULT_AUTOMATION_INTERVAL_MS = 2_000;
+/** Old rule runs are pruned this often (one batch per prune). */
+const AUTOMATION_PRUNE_INTERVAL_MS = 60 * 60_000;
 /** After SIGTERM (or memory pressure) in-flight work gets this long. */
 const DEFAULT_DRAIN_TIMEOUT_MS = 30_000;
 const DEFAULT_LIVENESS_INTERVAL_MS = 15_000;
@@ -330,6 +361,12 @@ export interface WorkerLoopOptions {
   noticeEmailDeps?: NoticeEmailDependencies;
   webhookIntervalMs?: number;
   webhookDeps?: WebhookDeliveryDeps;
+  telegramOutboxIntervalMs?: number;
+  /** One Telegram outbox sweep; null turns it off. */
+  telegramOutbox?: (() => Promise<{ conversations: number }>) | null;
+  campaignIntervalMs?: number;
+  /** One WhatsApp campaign pass; null turns it off. */
+  campaigns?: (() => Promise<CampaignPassResult>) | null;
   billingReconcileIntervalMs?: number;
   /** One reconciliation pass; null turns it off. Default: Moyasar if configured. */
   billingReconcile?: (() => Promise<ReconcileResult>) | null;
@@ -345,13 +382,25 @@ export interface WorkerLoopOptions {
   retentionSweepIntervalMs?: number;
   /** Overrides for the conversation retention sweep; null turns it off. */
   retentionDeps?: RetentionSweepDependencies | null;
+  weeklyReportIntervalMs?: number;
+  /** Overrides for the weekly email report; null turns it off. */
+  weeklyReportDeps?: WeeklyReportDependencies | null;
+  automationIntervalMs?: number;
+  /** Overrides for inbox automation rules; null turns them off. */
+  automationDeps?: Omit<AutomationPassOptions, "workspaceId"> | null;
+  slaSweepIntervalMs?: number;
+  /** Overrides for the inbox SLA sweep; null turns it off. */
+  slaSweepDeps?: Omit<SlaSweepOptions, "workspaceId"> | null;
+  metaOutboxIntervalMs?: number;
+  /** One Messenger and Instagram outbox sweep; null turns it off. */
+  metaOutbox?: (() => Promise<{ conversations: number }>) | null;
   /** Called once when RSS exceeds maxRssMb; every loop then stops. */
   onMemoryPressure?: () => void;
 }
 
 /**
  * Ingestion, the WhatsApp outbox, appointment notice emails, billing
- * reconciliation and conversation analysis run as independent loops in one process, so slow or failing
+ * reconciliation, conversation analysis and the weekly report run as independent loops in one process, so slow or failing
  * indexing never delays outbound replies, and an SMTP or Moyasar outage
  * never delays the others.
  */
@@ -388,19 +437,40 @@ export async function startWorkerLoop(
     signal: controller.signal,
   };
   try {
-    const [ingested, sent, emailed, , webhooks, , , analyzed] =
-      await Promise.all([
-        runIngestionLoop(loopOptions),
-        runWhatsAppOutboxLoop(loopOptions),
-        runNoticeEmailLoop(loopOptions),
-        runBillingReconcileLoop(loopOptions),
-        runWebhookOutboxLoop(loopOptions),
-        runSourceScheduleLoop(loopOptions),
-        runRetentionSweepLoop(loopOptions),
-        runConversationAnalysisLoop(loopOptions),
-      ]);
+    const [
+      ingested,
+      sent,
+      emailed,
+      ,
+      webhooks,
+      ,
+      ,
+      analyzed,
+      automated,
+      ,
+      ,
+      ,
+      reported,
+    ] = await Promise.all([
+      runIngestionLoop(loopOptions),
+      runWhatsAppOutboxLoop(loopOptions),
+      runNoticeEmailLoop(loopOptions),
+      runBillingReconcileLoop(loopOptions),
+      runWebhookOutboxLoop(loopOptions),
+      runSourceScheduleLoop(loopOptions),
+      runRetentionSweepLoop(loopOptions),
+      runConversationAnalysisLoop(loopOptions),
+      runInboxAutomationLoop(loopOptions),
+      runSlaSweepLoop(loopOptions),
+      runCampaignLoop(loopOptions),
+      runTelegramOutboxLoop(loopOptions),
+      runWeeklyReportLoop(loopOptions),
+      // Last: the counts above are read by position.
+      runMetaOutboxLoop(loopOptions),
+    ]);
     return {
-      processedCount: ingested + sent + emailed + webhooks + analyzed,
+      processedCount:
+        ingested + sent + emailed + webhooks + analyzed + automated + reported,
       memoryExceeded,
     };
   } finally {
@@ -646,6 +716,97 @@ export async function runWebhookOutboxLoop(
 }
 
 /**
+ * WhatsApp campaigns (issue #531): each pass starts the due campaigns and
+ * queues a batch of each running one into the WhatsApp outbox, within the
+ * per-number throttle and Meta's messaging limit. A pass that queued runs
+ * the next at once. Several worker instances may run it: campaigns and
+ * recipients are claimed with SKIP LOCKED.
+ */
+export async function runCampaignLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.campaigns === null) return 0;
+  const pass =
+    options.campaigns ??
+    (() => runCampaignPass({ workspaceId: options.workspaceId }));
+  const intervalMs = options.campaignIntervalMs ?? DEFAULT_CAMPAIGN_INTERVAL_MS;
+  let queued = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let progressed = false;
+    try {
+      const result = await pass();
+      queued += result.queued;
+      progressed = result.queued + result.skipped > 0;
+      if (progressed || result.started + result.completed + result.failed > 0) {
+        // Counts only: no ids, numbers or content.
+        logger.info(result, "WhatsApp campaign pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "WhatsApp campaign pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (!progressed) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return queued;
+}
+
+/**
+ * Telegram outbox (issue #568): replies wait in order behind the oldest
+ * pending one, so a push that died mid-send, or a reply whose push never
+ * ran, would hold the chat back. Each pass fails stale claims and sends what
+ * is left, in order. Several worker instances may run it: every send is
+ * claimed under a per-conversation lock.
+ */
+export async function runTelegramOutboxLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.telegramOutbox === null) return 0;
+  const sweep =
+    options.telegramOutbox ??
+    (() =>
+      sweepTelegramOutbox({
+        workspaceId: options.workspaceId,
+        signal: options.signal,
+      }));
+  const intervalMs =
+    options.telegramOutboxIntervalMs ?? DEFAULT_TELEGRAM_OUTBOX_INTERVAL_MS;
+  let swept = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    try {
+      const result = await sweep();
+      swept += result.conversations;
+      if (result.conversations > 0) {
+        // Counts only: no ids or content.
+        logger.info(result, "Telegram outbox swept");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Telegram outbox sweep failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return swept;
+}
+
+/**
  * Conversation analysis (issue #477): each pass analyses a small batch of
  * conversations with a visitor message the last analysis did not read
  * (sentiment, intent, topic, custom fields, triage rules, sentiment
@@ -794,6 +955,207 @@ export async function runRetentionSweepLoop(
   }
 
   return deleted;
+}
+
+/**
+ * Inbox automation rules (issue #479): each pass runs the workspace rules on
+ * a batch of queued events (conversation created or updated, visitor message
+ * received). A full batch runs the next pass at once. Several worker
+ * instances may run it: events are claimed with SKIP LOCKED and leased, and
+ * a rule's run log row makes a retried event a no-op for that rule.
+ */
+export async function runInboxAutomationLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.automationDeps === null) return 0;
+  const intervalMs =
+    options.automationIntervalMs ?? DEFAULT_AUTOMATION_INTERVAL_MS;
+  const batchSize = options.automationDeps?.batchSize ?? AUTOMATION_BATCH_SIZE;
+  let lastPruneAt = Number.NEGATIVE_INFINITY;
+  let processed = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let fullBatch = false;
+    if (Date.now() - lastPruneAt >= AUTOMATION_PRUNE_INTERVAL_MS) {
+      lastPruneAt = Date.now();
+      try {
+        const pruned = await pruneAutomationRunLog({
+          workspaceId: options.workspaceId,
+        });
+        if (pruned > 0) logger.info({ pruned }, "Automation run log pruned");
+      } catch (error) {
+        logger.error(
+          safeErrorSummary(error),
+          "Automation run log prune failed",
+        );
+      }
+    }
+    try {
+      const result = await processDueAutomationEvents({
+        ...options.automationDeps,
+        workspaceId: options.workspaceId,
+      });
+      processed += result.processed;
+      fullBatch = result.claimed >= batchSize;
+      if (result.claimed > 0) {
+        // Counts only: no ids or message text.
+        logger.info(result, "Inbox automation pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Inbox automation pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (!fullBatch) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return processed;
+}
+
+/**
+ * Inbox SLAs (issue #521): each pass starts cycles for queue conversations
+ * that match a policy late, sends near-breach and breach alerts and records
+ * met / missed outcomes. A full batch runs the next pass at once. Several
+ * worker instances may run it: cycles are claimed with SKIP LOCKED, and an
+ * alert goes out only with a new (unique) event.
+ */
+export async function runSlaSweepLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.slaSweepDeps === null) return 0;
+  const intervalMs =
+    options.slaSweepIntervalMs ?? DEFAULT_SLA_SWEEP_INTERVAL_MS;
+  let alerts = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let fullBatch = false;
+    try {
+      const deps = options.slaSweepDeps ?? {};
+      const result = await sweepSla({
+        ...deps,
+        workspaceId: options.workspaceId,
+      });
+      alerts += result.alerts;
+      fullBatch = result.checked >= (deps.batchSize ?? SLA_SWEEP_BATCH_SIZE);
+      if (result.started + result.alerts + result.settled > 0) {
+        // Counts only: no ids or content.
+        logger.info(result, "Inbox SLA pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Inbox SLA pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (!fullBatch) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return alerts;
+}
+
+/**
+ * Weekly email report (issue #512): each pass emails a small batch of
+ * owners and admins still due last week's report (Sunday morning UTC, for
+ * three days). A full batch runs the next pass at once. Several worker
+ * instances may run it: recipients are claimed with SKIP LOCKED. With email
+ * not configured a pass claims nothing.
+ */
+export async function runWeeklyReportLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.weeklyReportDeps === null) return 0;
+  const intervalMs =
+    options.weeklyReportIntervalMs ?? DEFAULT_WEEKLY_REPORT_INTERVAL_MS;
+  let sent = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let fullBatch = false;
+    try {
+      const result = await sendDueWeeklyReports(
+        { workspaceId: options.workspaceId },
+        options.weeklyReportDeps,
+      );
+      sent += result.sent;
+      // A failed send waits for its retry; a batch where every send failed
+      // waits for the interval (no hot loop while the mail provider is down).
+      fullBatch = isFullWeeklyReportPass(result);
+      if (result.claimed > 0) {
+        // Counts only: no addresses or numbers.
+        logger.info(result, "Weekly report pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Weekly report pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (!fullBatch) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return sent;
+}
+
+/**
+ * Messenger and Instagram outbox (issue #107): replies wait in order behind
+ * the oldest pending one, so a push that died mid-send, or a reply whose
+ * push never ran, would hold the thread back. Each pass fails stale claims
+ * and sends what is left, in order. Several worker instances may run it:
+ * every send is claimed under a per-conversation lock.
+ */
+export async function runMetaOutboxLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.metaOutbox === null) return 0;
+  const sweep =
+    options.metaOutbox ??
+    (() =>
+      sweepMetaOutbox({
+        workspaceId: options.workspaceId,
+        signal: options.signal,
+      }));
+  const intervalMs =
+    options.metaOutboxIntervalMs ?? DEFAULT_META_OUTBOX_INTERVAL_MS;
+  let swept = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    try {
+      const result = await sweep();
+      swept += result.conversations;
+      if (result.conversations > 0) {
+        // Counts only: no ids or content.
+        logger.info(result, "Meta outbox swept");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Meta outbox sweep failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return swept;
 }
 
 /**

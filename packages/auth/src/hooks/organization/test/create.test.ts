@@ -10,6 +10,9 @@ const { seed, logError } = vi.hoisted(() => ({
 vi.mock("../../../lib/canned-defaults", () => ({
   seedDefaultCannedResponses: seed,
 }));
+vi.mock("../../../lib/signup-attribution", () => ({
+  linkSignupAttribution: vi.fn<() => Promise<void>>(),
+}));
 vi.mock("@workspace/shared/logger", () => ({
   logger: { error: logError },
 }));

@@ -389,10 +389,11 @@ describe("chat turns offer enabled agent tools", () => {
     );
     expect(status).toBe(200);
 
-    // Only enabled tools with a valid schema are offered to the model.
+    // Only enabled tools with a valid schema are offered to the model, next
+    // to the widget's tappable choices (issue #510).
     const firstCall = scenario.prompts[0] as LanguageModelV4CallOptions;
     const offered = (firstCall.tools ?? []).map((t) => t.name).sort();
-    expect(offered).toEqual(["cancel_order", "order_status"]);
+    expect(offered).toEqual(["ShowChoices", "cancel_order", "order_status"]);
 
     // The action ran once, through safe-http, and the model saw its result.
     expect(scenario.httpRequests).toEqual([

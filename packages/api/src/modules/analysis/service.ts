@@ -46,7 +46,7 @@ import { logger } from "@workspace/shared/logger";
 import { checkWorkspaceSpendCap } from "../abuse/service";
 import { aiConfig, isChatLive, resolveLanguageModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
-import { deliverPendingTelegramReplies } from "../channels/telegram/outbound";
+import { deliverPendingChannelReplies } from "../channels/push";
 import { calculateModelCostUsd } from "../chat/model-gateway";
 import {
   REOPEN_SYSTEM_MESSAGES,
@@ -607,15 +607,16 @@ async function analyzeConversation(
         : null,
   });
   if (!stored?.handedOff) return "analyzed";
-  // Telegram's notice was stored `pending`: push it now that it committed
-  // (a no-op for other channels; a failed push is settled on the message).
-  await deliverPendingTelegramReplies({
+  // A pushed channel's notice was stored `pending`: push it now that it
+  // committed (a no-op for other channels; a failed push is settled on the
+  // message).
+  await deliverPendingChannelReplies({
     workspaceId: claimed.workspaceId,
     conversationId: claimed.id,
   }).catch((error: unknown) => {
     logger.error(
       { error, conversationId: claimed.id },
-      "Pushing the Telegram handoff notice failed",
+      "Pushing the handoff notice failed",
     );
   });
   return "handedOff";
