@@ -178,6 +178,26 @@
       "title": "Analytics did not load",
       "description": "Your data is safe. Check your connection, then try again.",
       "retry": "Try again"
+    },
+    "insights": {
+      "title": "Conversation insights",
+      "description": "From {{analyzed}} conversations analysed in this period: how customers felt, what they asked about and who still waits for your team.",
+      "empty": "No conversation has been analysed in this period yet. Each conversation is analysed about a minute after it goes quiet.",
+      "share": "{{percent}}",
+      "sentiment": {
+        "title": "Customer sentiment",
+        "positive": "Positive",
+        "neutral": "Neutral",
+        "negative": "Negative"
+      },
+      "topics": {
+        "title": "Top topics",
+        "empty": "No topics yet."
+      },
+      "followUp": {
+        "title": "Needs follow-up",
+        "empty": "No customer is waiting for a follow-up."
+      }
     }
   },
   "agents": {
@@ -250,6 +270,7 @@
     "refusalPhraseLabel": "Refusal Phrase",
     "hostedNotFoundTitle": "Agent not found",
     "hostedNotFoundDescription": "This hosted support chat is unavailable or not published yet.",
+    "hostedCountryBlocked": "Chat is not available in your region.",
     "talkToHuman": "Talk to a human",
     "escalating": "Connecting...",
     "poweredByWasil": "Powered by Wasil",
@@ -269,6 +290,7 @@
     "hostedSuggestedHelp": "What can you help me with?",
     "hostedSuggestedContact": "How can I reach a team member?",
     "hostedEmpty": "Ask a question to get started.",
+    "hostedFollowUps": "Suggested replies",
     "hostedMessageLabel": "Support message",
     "hostedMessagePlaceholder": "Write a message...",
     "hostedMessageTooLong": "Message is too long. The limit is {{max}} characters.",
@@ -354,6 +376,25 @@
         }
       }
     },
+    "countryAccess": {
+      "title": "Country access",
+      "description": "Choose which countries can chat with this agent on your site and the hosted page.",
+      "modeLegend": "Who can chat",
+      "modes": {
+        "off": "Everyone",
+        "allow": "Only these countries",
+        "block": "Everyone except these countries"
+      },
+      "countriesLabel": "Countries",
+      "countriesHint": "Two-letter country codes, separated by commas.",
+      "invalid": "Not a two-letter country code: {{codes}}",
+      "empty": "Add at least one country, or choose Everyone.",
+      "unknownHint": "If a visitor's country can't be detected, they can still chat. Refused visitors see a short message, and no AI credits are used.",
+      "save": "Save country access",
+      "saving": "Saving…",
+      "saved": "Country access saved",
+      "saveError": "Couldn't save country access. Try again."
+    },
     "behaviour": {
       "loadError": "Unable to load the behaviour settings.",
       "readOnly": "Only members who can edit agents can change these settings.",
@@ -371,6 +412,14 @@
         "tooLong": "Keep each question to {{length}} characters or fewer.",
         "save": "Save questions",
         "saved": "Starter questions saved"
+      },
+      "followUps": {
+        "title": "Suggested replies",
+        "description": "After each answer, the agent offers up to {{max}} short follow-up questions customers can tap, in the widget and the hosted chat page. Saved changes apply right away.",
+        "enable": "Suggest follow-up replies",
+        "enableHint": "Written in the customer's language. Not shown after a handoff to your team, outside business hours or when the agent cannot answer.",
+        "save": "Save suggested replies",
+        "saved": "Suggested replies saved"
       },
       "hours": {
         "title": "Business hours",
@@ -414,6 +463,76 @@
         },
         "save": "Save variables",
         "saved": "Prompt variables saved"
+      },
+      "analysis": {
+        "title": "Conversation analysis",
+        "description": "Every conversation gets a sentiment, an intent and a topic for Analytics, about a minute after it goes quiet. Add your own fields to extract, and rules that set priority and labels from the results. Saved changes apply to the next analysis; each analysis is a small AI request counted in your AI spend.",
+        "hint": "Rules act once, when a conversation first matches them, so a priority or label your team changes stays.",
+        "save": "Save analysis settings",
+        "saved": "Analysis settings saved",
+        "handoff": {
+          "label": "Hand upset customers to your team",
+          "hint": "When a conversation turns negative, the AI stops answering and the conversation waits for a teammate in the inbox. Off by default."
+        },
+        "builtin": {
+          "sentiment": "Sentiment",
+          "topic": "Topic",
+          "intent": "Intent",
+          "needs_follow_up": "Needs follow-up"
+        },
+        "types": {
+          "enum": "List of values",
+          "text": "Text",
+          "number": "Number",
+          "date": "Date"
+        },
+        "priority": {
+          "urgent": "Urgent",
+          "high": "High",
+          "normal": "Normal",
+          "low": "Low"
+        },
+        "fields": {
+          "legend": "Custom fields",
+          "hint": "Up to {{max}} values to extract from each conversation, such as an order number or a product. Leave a value empty when the conversation does not say it.",
+          "empty": "No custom fields yet.",
+          "unnamed": "Unnamed field",
+          "name": "Field {{number}} name",
+          "namePlaceholder": "For example: Order number",
+          "type": "Field {{number}} type",
+          "options": "Field {{number}} values",
+          "optionsPlaceholder": "Values separated by commas",
+          "remove": "Remove field {{number}}",
+          "add": "Add field"
+        },
+        "rules": {
+          "legend": "Triage rules",
+          "hint": "When an extracted value matches, set the conversation's priority and add labels.",
+          "empty": "No rules yet.",
+          "when": "When",
+          "equals": "is",
+          "field": "Rule {{number}} field",
+          "value": "Rule {{number}} value",
+          "pickValue": "Choose a value",
+          "valuePlaceholder": "For example: refund",
+          "remove": "Remove rule {{number}}",
+          "setPriority": "Set priority to",
+          "keep": "Keep as is",
+          "priority": "Rule {{number}} priority",
+          "addLabels": "Add labels (up to {{max}})",
+          "noLabels": "No labels yet. Create them from the inbox.",
+          "add": "Add rule",
+          "yes": "Yes",
+          "no": "No"
+        },
+        "errors": {
+          "fieldName": "Give field {{number}} a name of {{max}} characters or fewer.",
+          "fieldNameTaken": "Field {{number}} has the same name as another field.",
+          "enumOptions": "Add at least one value to field {{number}}, separated by commas.",
+          "ruleField": "Rule {{number}} uses a field that no longer exists. Choose another field or remove the rule.",
+          "ruleValue": "Choose or type the value rule {{number}} matches.",
+          "ruleAction": "Rule {{number}} needs a priority or at least one label."
+        }
       },
       "procedures": {
         "title": "Procedures",
@@ -1321,7 +1440,25 @@
       "optedOutDescription": "This customer asked not to receive WhatsApp messages from your business. Templates will not be sent to them.",
       "actions": "Actions",
       "leadStatus": "Lead status",
-      "loadError": "Unable to load contact details"
+      "loadError": "Unable to load contact details",
+      "erase": {
+        "open": "Erase contact",
+        "title": "Erase this contact?",
+        "description": "This permanently deletes the contact and all of their conversations, with messages and attachments, plus the leads and appointment requests linked to them and any WhatsApp opt-out they made. The audit log keeps a record of the erase without personal data.\n\nUse it to answer the customer's deletion request. It cannot be undone.",
+        "confirm": "Erase contact",
+        "done": "Contact erased",
+        "doneCounts": "Conversations: {{conversations}} · Leads: {{leads}} · Appointment requests: {{appointments}}",
+        "alreadyErased": "This contact had already been erased.",
+        "errors": {
+          "forbidden": "Only workspace owners and admins with a verified email can erase a contact.",
+          "twoFactorRequired": "This workspace requires two-factor authentication. Turn it on for your account, then try again.",
+          "rateLimited": "Too many requests. Wait a moment and try again.",
+          "notFound": "This contact no longer exists.",
+          "confirmationMismatch": "The confirmation did not match. Nothing was erased.",
+          "storageFailed": "Some stored files could not be deleted, so the contact was kept. Try again in a few minutes.",
+          "generic": "Something went wrong. Please try again."
+        }
+      }
     },
     "labels": {
       "heading": "Labels",
@@ -2041,6 +2178,124 @@
       "unconfiguredBody": "This Wasil service cannot receive email yet, so emails sent to your inboxes are refused and not saved. Ask the team that runs your Wasil service to set up inbound email.",
       "routingHint": "Email reaches these inboxes only when Wasil's inbound email provider routes it here. A webhook from your own email provider account is refused."
     },
+    "helpdesk": {
+      "title": "Helpdesk handoff",
+      "description": "Hand conversations your agent cannot finish to Zendesk, HubSpot or Freshdesk. Each handoff opens a ticket with the full transcript and the customer's contact.",
+      "restrictedBody": "Only owners and admins can see and manage the helpdesk connection. Ask an admin to set one up.",
+      "loadError": "Unable to load the helpdesk connection.",
+      "providers": {
+        "zendesk": "Zendesk",
+        "hubspot": "HubSpot",
+        "freshdesk": "Freshdesk"
+      },
+      "account": "Account:",
+      "connectTitle": "Connect a helpdesk",
+      "updateTitle": "Update the helpdesk connection",
+      "replaceHint": "Enter the API token again to save. Choosing another helpdesk or account replaces this connection: its webhook URL changes, open tickets stop syncing and their conversations go back to the AI.",
+      "fields": {
+        "provider": "Helpdesk",
+        "accountId": {
+          "zendesk": "Zendesk subdomain",
+          "hubspot": "HubSpot Hub ID",
+          "freshdesk": "Freshdesk subdomain"
+        },
+        "email": "Zendesk agent email",
+        "apiToken": {
+          "zendesk": "API token",
+          "hubspot": "Private app access token",
+          "freshdesk": "API key"
+        },
+        "webhookSecret": {
+          "zendesk": "Webhook signing secret (optional)",
+          "hubspot": "App client secret (optional)",
+          "freshdesk": "Shared webhook secret (optional)"
+        }
+      },
+      "hints": {
+        "accountId": {
+          "zendesk": "The part before .zendesk.com, like acme. Pasting your Zendesk address works too.",
+          "hubspot": "Numbers only. In HubSpot, open the account menu: the Hub ID is under your account name.",
+          "freshdesk": "The part before .freshdesk.com, like acme. Pasting your Freshdesk address works too."
+        },
+        "email": "The Zendesk agent the API token belongs to. Tickets are opened as this agent.",
+        "apiToken": {
+          "zendesk": "From Zendesk Admin Center: Apps and integrations, APIs. Stored encrypted and never shown again.",
+          "hubspot": "From a HubSpot private app that can read and write tickets, contacts and files. Stored encrypted and never shown again.",
+          "freshdesk": "From Freshdesk: Profile settings, View API key. Stored encrypted and never shown again."
+        },
+        "webhookSecret": {
+          "zendesk": "Shown on your Zendesk webhook once you create it. Without it, agent replies do not sync back. Stored encrypted.",
+          "hubspot": "The client secret of the HubSpot app that sends ticket webhooks. Without it, a closed ticket does not hand the conversation back to the AI. Stored encrypted.",
+          "freshdesk": "At least {{min}} characters, chosen by you. Your Freshdesk rules send it in the {{header}} header. Without it, replies do not sync back. Stored encrypted."
+        }
+      },
+      "errors": {
+        "accountId": {
+          "required": {
+            "zendesk": "Enter your Zendesk subdomain.",
+            "hubspot": "Enter your HubSpot Hub ID.",
+            "freshdesk": "Enter your Freshdesk subdomain."
+          },
+          "invalid": {
+            "zendesk": "Enter only the subdomain, like acme.",
+            "hubspot": "The Hub ID has numbers only.",
+            "freshdesk": "Enter only the subdomain, like acme."
+          }
+        },
+        "email": {
+          "required": "Enter the Zendesk agent's email.",
+          "invalid": "Enter a valid email address."
+        },
+        "apiToken": "Enter the full token or key.",
+        "webhookSecret": "Use at least {{min}} characters."
+      },
+      "connect": "Connect helpdesk",
+      "save": "Save",
+      "saved": "Helpdesk connection saved",
+      "update": "Update credentials",
+      "enable": "Turn on",
+      "disable": "Turn off",
+      "enabledToast": "Handoffs go to the helpdesk again",
+      "disabledToast": "Helpdesk handoff turned off",
+      "disabledBody": "Turned off: handoffs stay in the Wasil inbox, conversations still with the helpdesk went back to the AI and the helpdesk's webhooks are refused.",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect {{provider}}?",
+      "disconnectBody": "The saved credentials and the links to open tickets are deleted, and conversations still with the helpdesk go back to the AI. Tickets stay in the helpdesk, but their replies no longer reach these conversations. Handoffs go to the Wasil inbox.",
+      "disconnectedToast": "Helpdesk disconnected",
+      "unreadableTitle": "The saved credentials cannot be read",
+      "unreadableBody": "Handoffs go to the Wasil inbox until you update the credentials.",
+      "syncTitle": "Sync replies back",
+      "webhookUrl": "Webhook URL",
+      "copyWebhookUrl": "Copy webhook URL",
+      "noSecretTitle": "Replies do not sync back yet",
+      "noSecretBody": {
+        "zendesk": "Set up the webhook below, then save its signing secret with Update credentials.",
+        "hubspot": "Set up the webhook below, then save the app's client secret with Update credentials.",
+        "freshdesk": "Set up the rules below, then save the shared secret with Update credentials."
+      },
+      "setup": {
+        "zendesk": {
+          "webhook": "In Zendesk Admin Center, open Apps and integrations, Webhooks, and create a webhook that sends to the URL above.",
+          "events": "Subscribe it to the Zendesk events Comment added and Ticket status changed.",
+          "secret": "Reveal the webhook's signing secret and save it here with Update credentials."
+        },
+        "hubspot": {
+          "webhook": "In your HubSpot app's webhook settings, set the target URL to the URL above.",
+          "events": "Subscribe to ticket property changes of the pipeline stage. Closing the ticket hands the conversation back to the AI.",
+          "secret": "Save the app's client secret here. HubSpot sends no webhook for agent replies, so replies stay in HubSpot."
+        },
+        "freshdesk": {
+          "reply": "In Freshdesk Admin, Automations, Ticket updates, create a rule that runs when an agent replies, with the action Trigger webhook: request type {{method}}, encoding {{format}}, the URL above and the reply rule body below.",
+          "status": "Create a second rule that runs when the status changes, with the status rule body below.",
+          "secret": "In both rules, add the header {{header}} with your shared webhook secret as its value."
+        }
+      },
+      "ruleBody": {
+        "reply": "Reply rule body",
+        "status": "Status rule body"
+      },
+      "copyRuleBody": "Copy {{label}}"
+    },
     "fields": {
       "agent": "Agent that answers",
       "agentPlaceholder": "Choose an agent",
@@ -2208,6 +2463,9 @@
       "tokenTaken": "Choose a different verify token.",
       "addressTaken": "This support address is already connected.",
       "invalidAddress": "Enter a valid support email address.",
+      "helpdeskAccount": "Enter your helpdesk subdomain, or your HubSpot Hub ID.",
+      "helpdeskCredentials": "The helpdesk refused these credentials. Check the account, email and token.",
+      "helpdeskUnreachable": "Could not reach the helpdesk to check these credentials. Try again in a moment.",
       "notFound": "That agent or connection no longer exists.",
       "conflict": "That conflicts with an existing connection.",
       "invalid": "Some values are not valid. Check the fields and try again.",

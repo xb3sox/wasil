@@ -13,6 +13,9 @@ const messageSourceSchema = z.object({
 
 export type CitationSource = z.infer<typeof messageSourceSchema>;
 
+/** Suggested follow-up replies shown under the newest AI answer (#101). */
+export const FOLLOW_UPS_MAX = 3;
+
 /**
  * The public messages read. `status` stays a free string: the server owns the
  * handoff states (active, waiting, human_handling, escalated, closed) and a
@@ -27,6 +30,8 @@ export const conversationMessagesSchema = z.object({
       senderType: z.enum(["visitor", "agent", "human"]),
       content: z.string(),
       sources: z.array(messageSourceSchema).optional(),
+      // Optional and forgiving: a bad list must not hide the history.
+      suggestions: z.array(z.string()).optional().catch(undefined),
     }),
   ),
 });
@@ -52,6 +57,14 @@ export interface HostedHistory {
   humanIds: Set<string>;
   /** Citation sources per reply, in reply order. */
   sourcesByReply: CitationSource[][];
+  /** Follow-up replies for the newest message, when it is an AI answer. */
+  followUps: HostedFollowUps | null;
+}
+
+export interface HostedFollowUps {
+  /** The AI answer they follow: shown only while it is the newest message. */
+  messageId: string;
+  suggestions: string[];
 }
 
 /** Maps a messages read to chat state; null when the body is not one. */
@@ -69,12 +82,23 @@ export function toHostedHistory(body: unknown): HostedHistory | null {
       parts: [{ type: "text", text: m.content }],
     };
   });
+  const last = parsed.data.messages.at(-1);
+  const suggestions =
+    last?.senderType === "agent"
+      ? (last.suggestions ?? [])
+          .filter((s) => s.trim())
+          .slice(0, FOLLOW_UPS_MAX)
+      : [];
   return {
     handling: handlingOf(parsed.data.status),
     csat: parsed.data.csat ?? null,
     messages,
     humanIds,
     sourcesByReply,
+    followUps:
+      last && suggestions.length > 0
+        ? { messageId: last.id, suggestions }
+        : null,
   };
 }
 
@@ -144,3 +168,23 @@ export const isAgentAllowedInFrame = (
   frameAgentId: string | undefined,
   agentId: string,
 ) => frameAgentId === undefined || frameAgentId === agentId;
+
+/** Must match COUNTRY_BLOCKED_CODE in packages/api abuse/country.ts. */
+const COUNTRY_BLOCKED_CODE = "common:error.countryBlocked";
+
+const countryBlockedSchema = z.object({
+  code: z.literal(COUNTRY_BLOCKED_CODE),
+});
+
+/**
+ * The server refused this visitor's country (issue #515). The chat
+ * transport's error message is the response body.
+ */
+export function isCountryBlockedError(error: Error | undefined): boolean {
+  if (!error) return false;
+  try {
+    return countryBlockedSchema.safeParse(JSON.parse(error.message)).success;
+  } catch {
+    return false;
+  }
+}

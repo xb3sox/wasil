@@ -41,12 +41,15 @@ import {
   contactNote,
   contactSegment,
   conversation,
+  conversationAnalysis,
   conversationLabel,
   customer,
   dataSource,
   documentChunk,
   emailChannel,
   embeddingMigrationStage,
+  helpdeskConnection,
+  helpdeskTicket,
   ingestionJob,
   invitation,
   label,
@@ -149,11 +152,16 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   contact_note: ERASED,
   contact_segment: ERASED,
   conversation: ERASED,
+  // Extracted from the conversation's messages (issue #477): cascades from
+  // the workspace and from the conversation, so a contact erase takes it.
+  conversation_analysis: ERASED,
   message: ERASED,
   message_source: ERASED,
   message_attachment: ERASED,
   message_feedback: ERASED,
   chatwoot_mapping: ERASED,
+  helpdesk_connection: ERASED,
+  helpdesk_ticket: ERASED,
   webhook_delivery: ERASED,
   lead: ERASED,
   unresolved_inquiry: ERASED,
@@ -349,6 +357,7 @@ interface BaseFixture {
   messageId: string;
   endpointId: string;
   connectionId: string;
+  helpdeskConnectionId: string;
   labelId: string;
   chunkId: string;
   toolId: string;
@@ -476,6 +485,14 @@ async function seedWorkspace(
     .returning();
   const conversationId = conv!.id;
   t(conversation, conversationId);
+  await db.insert(conversationAnalysis).values({
+    conversationId,
+    workspaceId,
+    sentiment: "neutral",
+    intent: "question",
+    topic: "opening hours",
+  });
+  t(conversationAnalysis, conversationId, "conversation_id");
 
   const [msg] = await db
     .insert(message)
@@ -595,6 +612,28 @@ async function seedWorkspace(
     })
     .returning();
   t(chatwootMapping, mapping!.id);
+
+  const [helpdesk] = await db
+    .insert(helpdeskConnection)
+    .values({
+      workspaceId,
+      provider: "zendesk",
+      accountId: `acme-${tag}`,
+      credentialsEncrypted: "not-a-real-ciphertext",
+    })
+    .returning();
+  t(helpdeskConnection, helpdesk!.id);
+
+  const [ticket] = await db
+    .insert(helpdeskTicket)
+    .values({
+      workspaceId,
+      connectionId: helpdesk!.id,
+      conversationId,
+      externalTicketId: `zd-${tag}`,
+    })
+    .returning();
+  t(helpdeskTicket, ticket!.id);
 
   const [delivery] = await db
     .insert(webhookDelivery)
@@ -998,6 +1037,7 @@ async function seedWorkspace(
     messageId,
     endpointId: endpoint!.id,
     connectionId: connection!.id,
+    helpdeskConnectionId: helpdesk!.id,
     labelId: labelRow!.id,
     chunkId: chunk!.id,
     toolId: tool!.id,
@@ -1096,6 +1136,14 @@ async function seedTargetContact(
     t(conversation, conv!.id);
   }
   const [conv1 = "", conv2 = ""] = conversationIds;
+  await db.insert(conversationAnalysis).values({
+    conversationId: conv1,
+    workspaceId,
+    sentiment: "negative",
+    intent: "complaint",
+    fields: { phone: { name: "Phone", value: TARGET.phone } },
+  });
+  t(conversationAnalysis, conv1, "conversation_id");
 
   // The same visitor's earlier widget chat, before they left their details:
   // never linked to the contact, but their own words.
@@ -1226,6 +1274,17 @@ async function seedTargetContact(
     })
     .returning();
   t(chatwootMapping, mapping!.id);
+
+  const [ticket] = await db
+    .insert(helpdeskTicket)
+    .values({
+      workspaceId,
+      connectionId: fixture.helpdeskConnectionId,
+      conversationId: conv1,
+      externalTicketId: `zd-target-${RUN_ID}`,
+    })
+    .returning();
+  t(helpdeskTicket, ticket!.id);
 
   await db.insert(conversationLabel).values({
     conversationId: conv1,

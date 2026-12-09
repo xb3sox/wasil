@@ -46,7 +46,6 @@ import {
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { notifyQuotaThresholds } from "../billing/quota-notice";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
-import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
 import {
   aiMayAnswer,
@@ -58,6 +57,15 @@ import {
   watchAiTurn,
   withAiTurnGuard,
 } from "../escalation/handoff";
+import {
+  findHelpdeskForwardTarget,
+  openHandoff,
+  resolveWorkspaceEscalationProvider,
+} from "../escalation/helpdesk-service";
+import {
+  storeEscalationNotice,
+  teammateWillReplyText,
+} from "../escalation/notice";
 import {
   answerOrderStatus,
   ORDER_LOOKUP_METADATA_KEY,
@@ -85,6 +93,11 @@ import {
   neutralizeDirectiveTokens,
   parseDirectives,
 } from "./directives";
+import {
+  FOLLOW_UP_METADATA_KEY,
+  followUpSuggestionsFor,
+  wantsFollowUpSuggestions,
+} from "./follow-ups";
 import {
   createDefaultModelGateway,
   createStaticStreamResponse,
@@ -246,11 +259,6 @@ export function createDefaultChatwootAdapter(availableAgents?: number) {
     accountId: env.CHATWOOT_ACCOUNT_ID,
     inboxId: env.CHATWOOT_INBOX_ID,
   });
-}
-
-async function teammateWillReplyText(locale?: string): Promise<string> {
-  const { t } = await getTranslation({ locale, ns: "common" });
-  return t("handoff.teammateWillReply");
 }
 
 /**
@@ -950,6 +958,66 @@ interface GroundedChatTurnInput {
   onVisitorMessageStored?: (messageId: string) => void;
 }
 
+/**
+ * An escalated conversation whose handoff target is gone: resumes the AI
+ * (audited, system actor) and answers the stored visitor message as a retry
+ * turn would. A message that is no longer the latest, or a conversation a
+ * person took meanwhile, is a lost turn.
+ */
+async function resumeUnreachableHandoff(
+  input: GroundedChatTurnInput,
+  lease: AiTurnLease,
+  turn: {
+    conversationId: string;
+    visitorMessageId: string;
+    content: string;
+    lostTurn: () => Promise<Response>;
+  },
+): Promise<Response> {
+  try {
+    await transitionConversation({
+      workspaceId: input.workspaceId,
+      conversationId: turn.conversationId,
+      event: "resume_ai",
+      onlyFrom: ["escalated"],
+      actor: { type: "system" },
+      reason: "handoff_target_missing",
+    });
+  } catch (error) {
+    if (!(error instanceof HandoffTransitionError)) throw error;
+  }
+  let retry: Awaited<ReturnType<typeof beginVisitorRetryTurn>>;
+  try {
+    retry = await beginVisitorRetryTurn({
+      workspaceId: input.workspaceId,
+      conversationId: turn.conversationId,
+      visitorMessageId: turn.visitorMessageId,
+    });
+  } catch (error) {
+    // A later message is the latest turn now (`chat.retry_stale`).
+    if (error instanceof HttpException && error.status === 409) {
+      return turn.lostTurn();
+    }
+    throw error;
+  }
+  if (!retry.aiAnswers) return turn.lostTurn();
+  return runGroundedChatTurn(
+    {
+      ...input,
+      conversationId: turn.conversationId,
+      attachmentIds: undefined,
+      recordedVisitorMessage: {
+        messageId: turn.visitorMessageId,
+        status: retry.status,
+        aiAnswers: true,
+        startedAfterMessageId: retry.startedAfterMessageId,
+      },
+      messages: [{ role: "user", content: turn.content }],
+    },
+    lease,
+  );
+}
+
 async function runGroundedChatTurn(
   input: GroundedChatTurnInput,
   lease: AiTurnLease,
@@ -1179,6 +1247,12 @@ async function runGroundedChatTurn(
     );
     return [];
   });
+  // Follow-up suggestions (issue #101): asked for in the same generation,
+  // only where the visitor sees chips and the agent's toggle is on.
+  const followUpsOn = wantsFollowUpSuggestions(
+    input.foundAgent.followUpSuggestions,
+    input.channel,
+  );
   // Procedures (issue #476): the model picks at most one per turn and
   // reports its steps through two tools; the tracker enforces the order.
   const procedures = activeVersion?.procedures ?? [];
@@ -1216,6 +1290,7 @@ async function runGroundedChatTurn(
       directives: { timeZone, now },
       replyStyle: activeVersion?.replyStyle,
       hasActionTools: actionTools.length > 0,
+      followUpSuggestions: followUpsOn,
       procedures: procedureTracker.view(),
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
@@ -1478,13 +1553,31 @@ async function runGroundedChatTurn(
         ),
       )
       .limit(1);
+    // Chatwoot, else the workspace helpdesk ticket (#524).
+    const target = mapping
+      ? {
+          adapter: input.chatwootAdapter ?? createDefaultChatwootAdapter(),
+          externalConversationId: mapping.chatwootConversationId,
+        }
+      : await findHelpdeskForwardTarget(input.workspaceId, convId);
+
+    // Nothing carries the message to a person (the helpdesk was turned off
+    // or removed meanwhile, or its credentials no longer open): the AI takes
+    // the conversation back and answers it, rather than acknowledging a
+    // forward that never happens.
+    if (!target) {
+      return resumeUnreachableHandoff(input, lease, {
+        conversationId: convId,
+        visitorMessageId: ingest.messageId,
+        content: latestUserMessage.content,
+        lostTurn,
+      });
+    }
 
     // The forward state lives on the visitor message (#400): claimed here,
     // marked forwarded only once the send succeeds and released if it fails,
     // so a retry forwards it at most once.
-    const forward = mapping
-      ? await claimChatwootForward(ingest.messageId)
-      : "claimed";
+    const forward = await claimChatwootForward(ingest.messageId);
 
     // Another request is still sending it: store nothing, so a later retry can
     // forward it (if that send fails) or find the reply it stores.
@@ -1501,8 +1594,8 @@ async function runGroundedChatTurn(
       }
     }
 
-    if (mapping && forward === "claimed") {
-      const adapter = input.chatwootAdapter ?? createDefaultChatwootAdapter();
+    if (forward === "claimed") {
+      const { adapter } = target;
       const downloadFn =
         input.downloadAttachmentBuffer ?? downloadAttachmentFromStorage;
 
@@ -1547,7 +1640,7 @@ async function runGroundedChatTurn(
 
         await adapter.sendMessage(
           input.workspaceId,
-          mapping.chatwootConversationId,
+          target.externalConversationId,
           latestUserMessage.content,
           escalationAttachments.length > 0 ? escalationAttachments : undefined,
         );
@@ -2046,6 +2139,13 @@ async function runGroundedChatTurn(
           const cited = isModelRefusal
             ? []
             : extractCitedIndices(visibleText, promptChunks.length);
+          const followUps = followUpSuggestionsFor({
+            enabled: followUpsOn,
+            channel: input.channel,
+            isRefusal: isModelRefusal,
+            visibleText,
+            parsed: directives,
+          });
 
           const procedureOutcome = procedureTracker.result();
           // A takeover/escalation/close that committed while this reply was
@@ -2065,6 +2165,9 @@ async function runGroundedChatTurn(
                   creditMultiplier: creditMultiplier(answeredModel),
                   estimatedCostUsd,
                   ...(actionCalls.length > 0 ? { toolCalls: actionCalls } : {}),
+                  ...(followUps.length > 0
+                    ? { [FOLLOW_UP_METADATA_KEY]: followUps }
+                    : {}),
                   ...(procedureOutcome.changed && procedureOutcome.state
                     ? {
                         procedure: {
@@ -2189,32 +2292,6 @@ async function runGroundedChatTurn(
   response.headers.set("X-Visitor-Token", visitorToken);
   response.headers.set("X-Retrieved-Chunks", String(retrieval.chunks.length));
   return response;
-}
-
-/**
- * Stores the visitor-facing escalation notice. On WhatsApp it goes through
- * the outbox in the same transaction (one message, one send job: a retried
- * request re-uses neither), elsewhere the visitor reads it from the thread.
- */
-async function storeEscalationNotice(
-  tx: AuditTx,
-  conv: { id: string; channel: string },
-  workspaceId: string,
-  content: string,
-) {
-  const onWhatsApp = conv.channel === "whatsapp";
-  const [saved] = await tx
-    .insert(message)
-    .values({
-      conversationId: conv.id,
-      senderType: "agent",
-      content,
-      ...(onWhatsApp ? { deliveryStatus: "pending" as const } : {}),
-    })
-    .returning({ id: message.id });
-  if (onWhatsApp && saved) {
-    await sendWhatsAppMessage(tx, { workspaceId, messageId: saved.id });
-  }
 }
 
 /**
@@ -2609,10 +2686,12 @@ export async function executeConversationEscalation(input: {
     };
   }
 
-  const adapter =
+  const provider =
     input.chatwootAdapter ??
-    createDefaultEscalationProvider(input.availableAgentsOverride);
-  const isBuiltin = adapter.kind === "builtin";
+    (await resolveWorkspaceEscalationProvider(
+      input.workspaceId,
+      input.availableAgentsOverride,
+    ));
 
   const [recentRows, unforwardedAttachments] = await Promise.all([
     db
@@ -2626,7 +2705,7 @@ export async function executeConversationEscalation(input: {
       )
       .orderBy(desc(message.createdAt), desc(message.id))
       .limit(5),
-    isBuiltin
+    provider.kind === "builtin"
       ? []
       : db
           .select()
@@ -2669,20 +2748,26 @@ export async function executeConversationEscalation(input: {
         )
       : [];
 
-  const handoff = await adapter.createHandoff({
-    workspaceId: input.workspaceId,
-    conversationId: conv.id,
-    customer: {
-      visitorId: conv.visitorId,
-      email: input.visitorEmail,
-      name: input.visitorName,
+  // A failing workspace helpdesk hands over to the deployment default.
+  const { provider: adapter, handoff } = await openHandoff(
+    provider,
+    {
+      workspaceId: input.workspaceId,
+      conversationId: conv.id,
+      customer: {
+        visitorId: conv.visitorId,
+        email: input.visitorEmail,
+        name: input.visitorName,
+      },
+      recentMessages,
+      ...(handoffAttachments.length > 0
+        ? { attachments: handoffAttachments }
+        : {}),
+      reason: input.reason,
     },
-    recentMessages,
-    ...(handoffAttachments.length > 0
-      ? { attachments: handoffAttachments }
-      : {}),
-    reason: input.reason,
-  });
+    input.availableAgentsOverride,
+  );
+  const isBuiltin = adapter.kind === "builtin";
 
   const isAvailable = handoff.available ?? handoff.status === "assigned";
   const onlineAgents = handoff.onlineAgents ?? (isAvailable ? 1 : 0);
@@ -2746,23 +2831,26 @@ export async function executeConversationEscalation(input: {
   const accountId = env.CHATWOOT_ACCOUNT_ID ?? "acct_default";
 
   await db.transaction(async (tx) => {
-    await tx
-      .insert(chatwootMapping)
-      .values({
-        workspaceId: input.workspaceId,
-        conversationId: conv.id,
-        chatwootAccountId: accountId,
-        chatwootInboxId: handoff.inboxId,
-        chatwootConversationId: handoff.externalConversationId,
-      })
-      .onConflictDoUpdate({
-        target: [chatwootMapping.conversationId],
-        set: {
+    // A helpdesk provider has already mapped its ticket (helpdesk_ticket).
+    if (adapter.kind !== "helpdesk") {
+      await tx
+        .insert(chatwootMapping)
+        .values({
+          workspaceId: input.workspaceId,
+          conversationId: conv.id,
           chatwootAccountId: accountId,
           chatwootInboxId: handoff.inboxId,
           chatwootConversationId: handoff.externalConversationId,
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: [chatwootMapping.conversationId],
+          set: {
+            chatwootAccountId: accountId,
+            chatwootInboxId: handoff.inboxId,
+            chatwootConversationId: handoff.externalConversationId,
+          },
+        });
+    }
 
     let alreadyEscalated = false;
     try {

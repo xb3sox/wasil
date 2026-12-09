@@ -5,6 +5,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "@workspace/i18n";
 import { toast } from "@workspace/ui-web/toast";
 
+import { saveBlob } from "~/modules/common/save-blob";
+
 import { inbox, InboxApiError } from "./api";
 import { errorKeyFor } from "./state";
 
@@ -24,18 +26,6 @@ export function useErrorMessage() {
 const done = (title: string) => () => {
   toast.add({ title, type: "success" });
 };
-
-/** Saves a downloaded blob through a temporary link. */
-function saveBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
 
 /**
  * Label, canned-reply, notification and export mutations of one workspace.

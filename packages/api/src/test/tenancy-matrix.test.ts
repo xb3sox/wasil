@@ -188,6 +188,11 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /channels/email/inboxes", "admin", 422],
   ["PATCH /channels/email/inboxes/:inboxId", "admin", 422],
   ["POST /channels/email/drafts/:messageId/approve", "member", 404],
+  ["GET /channels/helpdesk", "admin", 200],
+  ["PUT /channels/helpdesk", "admin", 422],
+  ["PATCH /channels/helpdesk", "admin", 422],
+  // 404: no helpdesk connected in the matrix workspace.
+  ["DELETE /channels/helpdesk", "admin", 404],
   ["GET /webhooks", "admin", 200],
   ["POST /webhooks", "owner", 422],
   ["PATCH /webhooks/:endpointId", "owner", 422],
@@ -351,6 +356,8 @@ const ESCALATION_ROUTES: Record<string, string> = {
     "public link from an escalation email; HMAC token per conversation",
   "POST /webhooks/chatwoot":
     "Chatwoot webhook; HMAC signature, workspace taken from the mapping row",
+  "POST /webhooks/helpdesk/:connectionId":
+    "Helpdesk webhook; vendor signature or shared secret of that connection, workspace taken from the connection",
 };
 
 const ROUTE_CASES: RouteCase[] = ROUTES.map(([route, minRole, allowed]) => ({

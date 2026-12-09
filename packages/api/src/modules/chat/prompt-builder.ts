@@ -115,6 +115,21 @@ export function buildDirectiveInstructions(input: {
   ].join("\n");
 }
 
+/**
+ * Follow-up suggestions (issue #101): one more machine-only line at the end
+ * of an answer, in the customer's words. Cleaned and capped by
+ * `parseFollowUpSuggestions`; the visitor never sees the line itself.
+ */
+export function buildFollowUpInstructions(): string {
+  return [
+    "FOLLOW-UP SUGGESTIONS (one machine-only line; the server removes it before the customer sees the reply):",
+    "- After a reply that answers the customer from <context>, end with one final line of up to 3 short follow-up questions the customer is likely to ask next, each answerable from <context>.",
+    "- Write them in the customer's language and voice, as the customer would type them (at most 8 words each), separated by | :",
+    "   [[SUGGEST]] <follow-up question> | <follow-up question> | <follow-up question>",
+    "- Skip this line when you used the refusal phrase, asked the customer for details you need, or ended with an action line. Never put links, prices, contact details or promises in a suggestion.",
+  ].join("\n");
+}
+
 export function buildGroundedSystemPrompt(input: {
   baseInstructions: string;
   refusalPhrase: string;
@@ -125,6 +140,8 @@ export function buildGroundedSystemPrompt(input: {
   replyStyle?: AgentReplyStyle;
   /** The agent's HTTP actions are offered as tools (issue #364). */
   hasActionTools?: boolean;
+  /** Ask for the `[[SUGGEST]]` line (issue #101). */
+  followUpSuggestions?: boolean;
   /** The agent's procedures and the one this conversation follows (#476). */
   procedures?: ProcedureView;
 }): string {
@@ -166,6 +183,7 @@ export function buildGroundedSystemPrompt(input: {
     ...(input.directives
       ? [buildDirectiveInstructions(input.directives), ""]
       : []),
+    ...(input.followUpSuggestions ? [buildFollowUpInstructions(), ""] : []),
     "<context>",
     contextBlocks,
     "</context>",

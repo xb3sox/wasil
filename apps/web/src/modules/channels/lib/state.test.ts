@@ -179,6 +179,15 @@ describe("error mapping", () => {
     expect(
       channelsErrorKey({ status: 409, code: "whatsapp.verify_token_taken" }),
     ).toBe("tokenTaken");
+    expect(
+      channelsErrorKey({ status: 422, code: "helpdesk.invalid_account" }),
+    ).toBe("helpdeskAccount");
+    expect(
+      channelsErrorKey({ status: 422, code: "helpdesk.invalid_credentials" }),
+    ).toBe("helpdeskCredentials");
+    expect(
+      channelsErrorKey({ status: 502, code: "helpdesk.unreachable" }),
+    ).toBe("helpdeskUnreachable");
   });
 
   it("maps statuses", () => {

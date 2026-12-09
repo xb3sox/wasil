@@ -62,6 +62,59 @@ export interface AgentPreChatForm {
   fields: Record<PreChatFieldKey, { enabled: boolean; required: boolean }>;
 }
 
+/** Value types an owner can give a custom analysis field (issue #477). */
+export const ANALYSIS_FIELD_TYPES = ["enum", "text", "number", "date"] as const;
+
+export type AnalysisFieldType = (typeof ANALYSIS_FIELD_TYPES)[number];
+
+/** One value the analysis job extracts per conversation, as the owner named it. */
+export interface AgentAnalysisField {
+  /** Stable id: the extracted value's key and what rules refer to. */
+  key: string;
+  name: string;
+  type: AnalysisFieldType;
+  /** The allowed values of an `enum` field. */
+  options?: string[];
+}
+
+/**
+ * Triage rule (issue #477): when the extracted `field` (sentiment, intent,
+ * topic, needs_follow_up or a custom field's key) equals `equals`, set the
+ * priority and add the labels.
+ */
+export interface AgentAnalysisRule {
+  field: string;
+  equals: string;
+  priority?: "urgent" | "high" | "normal" | "low";
+  labelIds?: string[];
+}
+
+/**
+ * Conversation analysis settings (issue #477). Null means no custom fields,
+ * no rules and no sentiment handoff.
+ */
+export interface AgentAnalysisSettings {
+  fields: AgentAnalysisField[];
+  rules: AgentAnalysisRule[];
+  /** Hand a conversation to a human once it turns negative (off by default). */
+  negativeSentimentHandoff: boolean;
+}
+
+/**
+ * Widget access by visitor country (issue #515): `allow` serves only the
+ * listed countries, `block` refuses them, `off` keeps the list unused. Codes
+ * are ISO 3166-1 alpha-2, upper case. Null means off.
+ */
+export const AGENT_COUNTRY_ACCESS_MODES = ["off", "allow", "block"] as const;
+
+export type AgentCountryAccessMode =
+  (typeof AGENT_COUNTRY_ACCESS_MODES)[number];
+
+export interface AgentCountryAccess {
+  mode: AgentCountryAccessMode;
+  countries: string[];
+}
+
 /**
  * One step of a procedure (issue #476): what the agent does, in order. A
  * step may name one of the agent's tools (`agent_tool.id`); the call still
@@ -115,7 +168,11 @@ export const agent = pgTable(
     businessHours: jsonb().$type<AgentBusinessHours>(),
     promptVariables: jsonb().$type<Record<string, string>>(),
     preChatForm: jsonb().$type<AgentPreChatForm>(),
+    countryAccess: jsonb().$type<AgentCountryAccess>(),
     visionEnabled: boolean().notNull().default(false),
+    analysisSettings: jsonb().$type<AgentAnalysisSettings>(),
+    /** Up to 3 suggested follow-up replies after each AI answer (#101). */
+    followUpSuggestions: boolean().notNull().default(false),
     // Team an AI handoff is routed to (issue #478). Same-workspace is also
     // enforced by the hand-written composite FK agent_default_team_workspace_fk.
     defaultTeamId: text().references(() => team.id, { onDelete: "set null" }),
