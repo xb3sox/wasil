@@ -35,6 +35,9 @@ import {
   apiKey,
   appointmentRequest,
   auditEvent,
+  automationEvent,
+  automationRule,
+  automationRuleRun,
   cannedResponse,
   channelConnection,
   chatwootBotConnection,
@@ -46,7 +49,9 @@ import {
   conversation,
   conversationAnalysis,
   conversationLabel,
+  conversationSla,
   customer,
+  customStatus,
   dataSource,
   documentChunk,
   emailChannel,
@@ -54,6 +59,7 @@ import {
   helpdeskConnection,
   helpdeskTicket,
   ingestionJob,
+  inboxMacro,
   invitation,
   label,
   lead,
@@ -62,6 +68,7 @@ import {
   messageCredit,
   messageFeedback,
   messageSource,
+  messageTranslation,
   notification,
   notificationRead,
   order,
@@ -70,17 +77,22 @@ import {
   paymentAttempt,
   paymentEvent,
   quotaNotice,
+  slaEvent,
+  slaPolicy,
   subscription,
   taxCreditNote,
   taxInvoice,
   taxInvoiceLine,
   team,
   teamMember,
+  telegramChannel,
   toolInvocation,
   unresolvedInquiry,
   user,
   webhookDelivery,
   webhookEndpoint,
+  whatsappCampaign,
+  whatsappCampaignRecipient,
   whatsappEventSend,
   whatsappEventTemplate,
   whatsappOptOut,
@@ -159,6 +171,9 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   contact_note: ERASED,
   contact_segment: ERASED,
   conversation: ERASED,
+  // Workspace-defined inbox statuses (issue #518), no contact data: cascade
+  // from the workspace; a conversation in one keeps it until erased.
+  custom_status: ERASED,
   // Extracted from the conversation's messages (issue #477): cascades from
   // the workspace and from the conversation, so a contact erase takes it.
   conversation_analysis: ERASED,
@@ -166,6 +181,9 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   message_source: ERASED,
   message_attachment: ERASED,
   message_feedback: ERASED,
+  // Inbox auto-translate (issue #516): a message in another language, so
+  // contact data; cascades with its message, conversation and workspace.
+  message_translation: ERASED,
   chatwoot_mapping: ERASED,
   helpdesk_connection: ERASED,
   helpdesk_ticket: ERASED,
@@ -176,6 +194,18 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   label: ERASED,
   conversation_label: ERASED,
   canned_response: ERASED,
+  // Inbox SLAs (issue #521): cycles and their alert events cascade with the
+  // conversation; policies with the workspace.
+  sla_policy: ERASED,
+  conversation_sla: ERASED,
+  sla_event: ERASED,
+  // Inbox automation (issue #479), no contact data: rules and macros cascade
+  // from the workspace; queued events and the run log also from their
+  // conversation (so a contact erase takes them too).
+  automation_rule: ERASED,
+  automation_event: ERASED,
+  automation_rule_run: ERASED,
+  inbox_macro: ERASED,
   notification: ERASED,
   notification_read: ERASED,
   channel_connection: ERASED,
@@ -185,9 +215,12 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   whatsapp_send_job: ERASED,
   whatsapp_template: ERASED,
   whatsapp_opt_out: ERASED,
+  whatsapp_campaign: ERASED,
+  whatsapp_campaign_recipient: ERASED,
   whatsapp_event_template: ERASED,
   whatsapp_event_send: ERASED,
   email_channel: ERASED,
+  telegram_channel: ERASED,
   webhook_endpoint: ERASED,
   outbox_event: ERASED,
   api_key: ERASED,
@@ -364,15 +397,18 @@ const objectsUnder = (prefixes: string[]) =>
 
 interface BaseFixture {
   agentId: string;
+  customStatusId: string;
   contactId: string;
   conversationId: string;
   messageId: string;
   endpointId: string;
   connectionId: string;
+  campaignId: string;
   helpdeskConnectionId: string;
   labelId: string;
   chunkId: string;
   toolId: string;
+  ruleId: string;
 }
 
 /**
@@ -511,6 +547,12 @@ async function seedWorkspace(
     .returning();
   t(contactSegment, segment!.id);
 
+  const [status] = await db
+    .insert(customStatus)
+    .values({ workspaceId, name: `Awaiting payment ${tag}` })
+    .returning();
+  t(customStatus, status!.id);
+
   const [conv] = await db
     .insert(conversation)
     .values({
@@ -519,10 +561,27 @@ async function seedWorkspace(
       visitorId: `vis-${tag}`,
       channel: "whatsapp",
       contactId: baseContact!.id,
+      customStatusId: status!.id,
     })
     .returning();
   const conversationId = conv!.id;
   t(conversation, conversationId);
+  // A child ticket of the base contact's conversation (issue #518).
+  const [baseChild] = await db
+    .insert(conversation)
+    .values({
+      workspaceId,
+      agentId,
+      visitorId: `ticket:${conversationId}`,
+      channel: "whatsapp",
+      contactId: baseContact!.id,
+      parentConversationId: conversationId,
+      title: "Refund",
+      status: "waiting",
+      handlingMode: "human",
+    })
+    .returning();
+  t(conversation, baseChild!.id);
   await db.insert(conversationAnalysis).values({
     conversationId,
     workspaceId,
@@ -639,6 +698,20 @@ async function seedWorkspace(
     .returning();
   t(messageFeedback, feedback!.id);
 
+  const [translationRow] = await db
+    .insert(messageTranslation)
+    .values({
+      workspaceId,
+      conversationId,
+      messageId,
+      language: "ar",
+      messageLanguage: "en",
+      content: "مرحبا",
+      model: "gpt-4o-mini",
+    })
+    .returning();
+  t(messageTranslation, translationRow!.id);
+
   const [mapping] = await db
     .insert(chatwootMapping)
     .values({
@@ -737,6 +810,82 @@ async function seedWorkspace(
     .returning();
   t(cannedResponse, canned!.id);
 
+  const [policy] = await db
+    .insert(slaPolicy)
+    .values({ workspaceId, name: `SLA ${tag}`, firstResponseMinutes: 30 })
+    .returning();
+  t(slaPolicy, policy!.id);
+  const [cycle] = await db
+    .insert(conversationSla)
+    .values({
+      workspaceId,
+      conversationId,
+      policyId: policy!.id,
+      policyName: policy!.name,
+      firstResponseMinutes: 30,
+      businessHoursOnly: false,
+      startedAt: new Date(),
+    })
+    .returning();
+  t(conversationSla, cycle!.id);
+  const [slaAlert] = await db
+    .insert(slaEvent)
+    .values({
+      workspaceId,
+      conversationSlaId: cycle!.id,
+      target: "first_response",
+      kind: "near_breach",
+      targetStartedAt: cycle!.startedAt,
+      dueAt: new Date(),
+    })
+    .returning();
+  t(slaEvent, slaAlert!.id);
+  // Disabled: an enabled rule would queue events for the messages below.
+  const [rule] = await db
+    .insert(automationRule)
+    .values({
+      workspaceId,
+      name: `Tag ${tag}`,
+      event: "message_received",
+      actions: [{ type: "add_label", labelId: labelRow!.id }],
+      enabled: false,
+    })
+    .returning();
+  t(automationRule, rule!.id);
+  const [queuedEvent] = await db
+    .insert(automationEvent)
+    .values({
+      workspaceId,
+      conversationId,
+      messageId,
+      event: "message_received",
+    })
+    .returning();
+  t(automationEvent, queuedEvent!.id);
+  const [ruleRun] = await db
+    .insert(automationRuleRun)
+    .values({
+      workspaceId,
+      ruleId: rule!.id,
+      eventId: `evt-${tag}`,
+      rootEventId: `evt-${tag}`,
+      conversationId,
+      event: "message_received",
+      status: "succeeded",
+      results: [{ type: "add_label", outcome: "applied" }],
+    })
+    .returning();
+  t(automationRuleRun, ruleRun!.id);
+  const [macro] = await db
+    .insert(inboxMacro)
+    .values({
+      workspaceId,
+      name: `Close ${tag}`,
+      actions: [{ type: "resolve" }],
+    })
+    .returning();
+  t(inboxMacro, macro!.id);
+
   const [note] = await db
     .insert(notification)
     .values({
@@ -834,6 +983,34 @@ async function seedWorkspace(
     .returning();
   t(whatsappOptOut, optOut!.id);
 
+  const [campaign] = await db
+    .insert(whatsappCampaign)
+    .values({
+      workspaceId,
+      name: `Spring ${tag}`,
+      connectionId: connection!.id,
+      templateId: template!.id,
+      templateName: template!.name,
+      templateLanguage: template!.languageCode,
+      parameters: ["10%"],
+      segmentId: segment!.id,
+      scheduledAt: new Date(),
+      createdBy: ownerId,
+    })
+    .returning();
+  t(whatsappCampaign, campaign!.id);
+  const [campaignRecipient] = await db
+    .insert(whatsappCampaignRecipient)
+    .values({
+      workspaceId,
+      campaignId: campaign!.id,
+      contactId: baseContact!.id,
+      status: "queued",
+      messageId,
+    })
+    .returning();
+  t(whatsappCampaignRecipient, campaignRecipient!.id);
+
   const [inbox] = await db
     .insert(emailChannel)
     .values({
@@ -844,6 +1021,18 @@ async function seedWorkspace(
     })
     .returning();
   t(emailChannel, inbox!.id);
+
+  const [telegramBot] = await db
+    .insert(telegramChannel)
+    .values({
+      workspaceId,
+      agentId,
+      botId: `bot-${tag}`,
+      botTokenEncrypted: "not-a-real-ciphertext",
+      webhookSecretHash: `secret-${tag}`,
+    })
+    .returning();
+  t(telegramChannel, telegramBot!.id);
 
   const [endpoint] = await db
     .insert(webhookEndpoint)
@@ -1110,15 +1299,18 @@ async function seedWorkspace(
 
   return {
     agentId,
+    customStatusId: status!.id,
     contactId: baseContact!.id,
     conversationId,
     messageId,
     endpointId: endpoint!.id,
     connectionId: connection!.id,
+    campaignId: campaign!.id,
     helpdeskConnectionId: helpdesk!.id,
     labelId: labelRow!.id,
     chunkId: chunk!.id,
     toolId: tool!.id,
+    ruleId: rule!.id,
   };
 }
 
@@ -1208,7 +1400,15 @@ async function seedTargetContact(
   for (const channel of ["whatsapp", "widget"] as const) {
     const [conv] = await db
       .insert(conversation)
-      .values({ workspaceId, agentId, visitorId, channel, contactId })
+      .values({
+        workspaceId,
+        agentId,
+        visitorId,
+        channel,
+        contactId,
+        // A workspace status (A's base fixture): it stays after the erase.
+        customStatusId: fixture.customStatusId,
+      })
       .returning();
     conversationIds.push(conv!.id);
     t(conversation, conv!.id);
@@ -1263,6 +1463,47 @@ async function seedTargetContact(
     );
   }
 
+  // Issue #518: a child ticket of their conversation, a child ticket of
+  // their earlier anonymous chat (no contact link of its own) and a
+  // conversation merged into theirs all hold their data.
+  for (const values of [
+    {
+      visitorId: `ticket:${conv1}`,
+      channel: "whatsapp",
+      contactId,
+      parentConversationId: conv1,
+    },
+    {
+      visitorId: `ticket:${earlier!.id}`,
+      channel: "widget",
+      contactId: null,
+      parentConversationId: earlier!.id,
+    },
+    {
+      visitorId,
+      channel: "widget",
+      contactId,
+      mergedIntoId: conv1,
+      status: "closed",
+    },
+  ] as const) {
+    const [row] = await db
+      .insert(conversation)
+      .values({ workspaceId, agentId, title: "Follow up", ...values })
+      .returning();
+    conversationIds.push(row!.id);
+    t(conversation, row!.id);
+    const [note] = await db
+      .insert(message)
+      .values({
+        conversationId: row!.id,
+        senderType: "note",
+        content: `Call ${TARGET.name} on ${TARGET.phone}`,
+      })
+      .returning();
+    t(message, note!.id);
+  }
+
   const [question] = await db
     .insert(message)
     .values({
@@ -1277,6 +1518,21 @@ async function seedTargetContact(
     .values({ conversationId: conv1, senderType: "agent", content: "Thanks" })
     .returning();
   t(message, reply!.id);
+
+  // Their words in a staff member's language (issue #516).
+  const [questionTranslation] = await db
+    .insert(messageTranslation)
+    .values({
+      workspaceId,
+      conversationId: conv1,
+      messageId: question!.id,
+      language: "ar",
+      messageLanguage: "en",
+      content: `رقمي هو ${TARGET.phone}`,
+      model: "gpt-4o-mini",
+    })
+    .returning();
+  t(messageTranslation, questionTranslation!.id);
 
   const [msgSource] = await db
     .insert(messageSource)
@@ -1371,11 +1627,63 @@ async function seedTargetContact(
   });
   t(conversationLabel, conv1, "conversation_id");
 
+  // An SLA cycle of the conversation, with an alert, erased by cascade.
+  const [cycle] = await db
+    .insert(conversationSla)
+    .values({
+      workspaceId,
+      conversationId: conv1,
+      policyName: "Target SLA",
+      firstResponseMinutes: 30,
+      businessHoursOnly: false,
+      startedAt: new Date(),
+    })
+    .returning();
+  t(conversationSla, cycle!.id);
+  const [slaAlert] = await db
+    .insert(slaEvent)
+    .values({
+      workspaceId,
+      conversationSlaId: cycle!.id,
+      target: "first_response",
+      kind: "breached",
+      targetStartedAt: cycle!.startedAt,
+      dueAt: new Date(),
+    })
+    .returning();
+  t(slaEvent, slaAlert!.id);
+
   const [sendJob] = await db
     .insert(whatsappSendJob)
     .values({ workspaceId, messageId: reply!.id })
     .returning();
   t(whatsappSendJob, sendJob!.id);
+
+  // Inbox automation (issue #479): a queued event and a rule run on the
+  // contact's conversation go with it.
+  const [queuedEvent] = await db
+    .insert(automationEvent)
+    .values({
+      workspaceId,
+      conversationId: conv1,
+      event: "conversation_created",
+    })
+    .returning();
+  t(automationEvent, queuedEvent!.id);
+  const [ruleRun] = await db
+    .insert(automationRuleRun)
+    .values({
+      workspaceId,
+      ruleId: fixture.ruleId,
+      eventId: `evt-target-${RUN_ID}`,
+      rootEventId: `evt-target-${RUN_ID}`,
+      conversationId: conv1,
+      event: "conversation_created",
+      status: "succeeded",
+      results: [{ type: "add_label", outcome: "applied" }],
+    })
+    .returning();
+  t(automationRuleRun, ruleRun!.id);
 
   const leadIds: string[] = [];
   for (const values of [
@@ -1498,6 +1806,19 @@ async function seedTargetContact(
     })
     .returning();
   t(whatsappOptOut, optOut!.id);
+
+  // A campaign sent to the target: their recipient row goes with them, the
+  // campaign itself stays.
+  const [campaignRecipient] = await db
+    .insert(whatsappCampaignRecipient)
+    .values({
+      workspaceId,
+      campaignId: fixture.campaignId,
+      contactId,
+      status: "queued",
+    })
+    .returning();
+  t(whatsappCampaignRecipient, campaignRecipient!.id);
 
   const [eventSend] = await db
     .insert(whatsappEventSend)
@@ -1673,7 +1994,7 @@ describe("contact erase", () => {
       contactId: targetA.contactId,
       alreadyErased: false,
       erased: {
-        conversations: 3,
+        conversations: 6,
         leads: 3,
         appointments: 2,
         notifications: 3,
@@ -1720,7 +2041,7 @@ describe("contact erase", () => {
       actorId: admin.id,
       resourceType: "contact",
       resourceId: targetA.contactId,
-      diff: expect.objectContaining({ conversations: 3, leads: 3 }),
+      diff: expect.objectContaining({ conversations: 6, leads: 3 }),
     });
     const serialized = JSON.stringify(events[0]);
     for (const value of Object.values(TARGET)) {

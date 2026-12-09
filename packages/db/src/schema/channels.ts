@@ -57,6 +57,11 @@ export const channelConnection = pgTable(
     appSecretEncrypted: text(),
     // Test number / simulator use: never a production customer line.
     sandbox: boolean().notNull().default(false),
+    // Meta's messaging limit (issue #531): unique customers the business may
+    // message first (templates) per rolling 24h: 250, 2000, 10000, 100000;
+    // null = unlimited. Campaigns never queue past it. Meta's lowest tier
+    // by default, raised by the owner to match their account.
+    messagingLimit: integer().default(250),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
@@ -122,6 +127,9 @@ export const whatsappSendJob = pgTable(
     // Sent to Meta as `biz_opaque_callback_data`; renewed on every re-queue,
     // so a late status of an earlier attempt never settles a retry.
     callbackId: text().notNull().$defaultFn(generateId),
+    // Campaign sends (issue #531): claimed only when no other job is due, so
+    // replies to customers never wait behind a campaign.
+    bulk: boolean().notNull().default(false),
     attempts: integer().notNull().default(0),
     nextAttemptAt: timestamp().notNull().defaultNow(),
     lastError: text(),
@@ -136,7 +144,11 @@ export const whatsappSendJob = pgTable(
   (t) => [
     uniqueIndex("whatsapp_send_job_message_idx").on(t.messageId),
     uniqueIndex("whatsapp_send_job_callback_idx").on(t.callbackId),
-    index("whatsapp_send_job_status_next_idx").on(t.status, t.nextAttemptAt),
+    index("whatsapp_send_job_status_next_idx").on(
+      t.status,
+      t.bulk,
+      t.nextAttemptAt,
+    ),
     index("whatsapp_send_job_workspace_idx").on(t.workspaceId),
   ],
 );
@@ -454,6 +466,59 @@ export const chatwootBotConnectionRelations = relations(
     }),
     agent: one(agent, {
       fields: [chatwootBotConnection.agentId],
+      references: [agent.id],
+    }),
+  }),
+);
+
+/**
+ * A workspace's Telegram bot (issue #522). The owner pastes the BotFather
+ * token; it is stored only as a secrets-vault envelope
+ * (`encryptWorkspaceSecret`, AAD bound to workspace + channel). Telegram
+ * posts updates to `/api/channels/telegram/webhook/:id` with the secret
+ * token given at `setWebhook`, stored only as its SHA-256. Disconnecting
+ * deletes the webhook at Telegram and this row (token and secret with it).
+ */
+export const telegramChannel = pgTable(
+  "telegram_channel",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    // Agent that answers inbound messages on this bot.
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    // Telegram's numeric id of the bot (from `getMe`).
+    botId: text().notNull(),
+    botUsername: text(),
+    botTokenEncrypted: text().notNull(),
+    webhookSecretHash: text().notNull(),
+    status: channelConnectionStatusEnum().notNull().default("pending"),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    // A bot has one webhook, so it belongs to exactly one workspace.
+    uniqueIndex("telegram_channel_bot_id_idx").on(t.botId),
+    index("telegram_channel_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+export const telegramChannelRelations = relations(
+  telegramChannel,
+  ({ one }) => ({
+    workspace: one(organization, {
+      fields: [telegramChannel.workspaceId],
+      references: [organization.id],
+    }),
+    agent: one(agent, {
+      fields: [telegramChannel.agentId],
       references: [agent.id],
     }),
   }),

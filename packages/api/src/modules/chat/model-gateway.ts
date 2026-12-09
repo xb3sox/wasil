@@ -20,6 +20,7 @@ import {
 import {
   assertWorkspaceId,
   streamGenerationInputSchema,
+  textGenerationInputSchema,
 } from "../core/contracts";
 import {
   completeSentencesLength,
@@ -35,10 +36,14 @@ import type {
   IModelGateway,
   StreamGenerationInput,
   StreamGenerationOutput,
+  TextGenerationInput,
+  TextGenerationOutput,
+  TextGenerationUsage,
 } from "../core/contracts";
 import type {
   FinishReason,
   LanguageModel,
+  StopCondition,
   StreamTextTransform,
   ToolSet,
   UIMessageChunk,
@@ -592,6 +597,29 @@ export function resolveHeldReply(
   return footer ? `${reply}${paragraphBreak(reply)}${footer}` : reply;
 }
 
+/**
+ * Ends the tool loop after a step that called only `names` and wrote reply
+ * text itself (issue #510): their results need no answer, so no second
+ * model call. `stepText` is the last step's own text, read from the raw
+ * text (the directive transform may still hold it). A call with no text of
+ * its own, even after a tool round's preamble, still gets its answer.
+ */
+function endsWithFinalTools(
+  names: readonly string[],
+  stepText: () => string,
+): StopCondition<ToolSet> {
+  return ({ steps }) => {
+    const last = steps.at(-1);
+    if (!last || names.length === 0 || last.toolCalls.length === 0) {
+      return false;
+    }
+    return (
+      last.toolCalls.every((call) => names.includes(call.toolName)) &&
+      !isBlankReply(scrubDirectives(stepText()))
+    );
+  };
+}
+
 /** Drops tool call / result chunks: the visitor only reads the reply. */
 function withoutToolChunks(): TransformStream<UIMessageChunk, UIMessageChunk> {
   return new TransformStream({
@@ -706,6 +734,8 @@ export function createVercelModelGateway(
           : primaryModel;
       let firstModelTextMs: number | undefined;
       let rawText = "";
+      // Where the current step's text starts in `rawText`.
+      let stepTextStart = 0;
       let visibleText = "";
       // Cancelling the response body (visitor gone) aborts the generation.
       const cancelled = new AbortController();
@@ -839,13 +869,20 @@ export function createVercelModelGateway(
         ...(input.tools && Object.keys(input.tools).length > 0
           ? {
               tools: input.tools,
-              stopWhen: isStepCount(input.maxSteps ?? 1),
+              stopWhen: [
+                isStepCount(input.maxSteps ?? 1),
+                endsWithFinalTools(input.finalTools ?? [], () =>
+                  rawText.slice(stepTextStart),
+                ),
+              ],
               // The last step answers: a tool call there would run with
               // its result unread and the turn would end with no reply.
-              prepareStep: ({ stepNumber }: { stepNumber: number }) =>
-                stepNumber >= (input.maxSteps ?? 1) - 1
+              prepareStep: ({ stepNumber }: { stepNumber: number }) => {
+                stepTextStart = rawText.length;
+                return stepNumber >= (input.maxSteps ?? 1) - 1
                   ? { toolChoice: "none" as const }
-                  : undefined,
+                  : undefined;
+              },
             }
           : {}),
         experimental_transform: createDirectiveStreamTransform(
@@ -987,6 +1024,62 @@ export function createVercelModelGateway(
           return metrics;
         },
       };
+    },
+    async generateText(
+      input: TextGenerationInput,
+    ): Promise<TextGenerationOutput> {
+      const parsed = textGenerationInputSchema.parse(input);
+      assertWorkspaceId(parsed.workspaceId);
+      const timeout = AbortSignal.timeout(parsed.timeoutMs);
+      const estimatedPrompt = () =>
+        estimateTokens(`${parsed.system}\n${parsed.prompt}`);
+      const usageOf = (
+        status: TextGenerationUsage["status"],
+        promptTokens: number,
+        completionTokens: number,
+      ): TextGenerationUsage => ({
+        model: parsed.model,
+        status,
+        promptTokens,
+        completionTokens,
+        estimatedCostUsd: calculateCost(
+          parsed.model,
+          promptTokens,
+          completionTokens,
+        ),
+      });
+      try {
+        const res = await generateText({
+          model: resolveModel(parsed.model),
+          system: parsed.system,
+          prompt: parsed.prompt,
+          maxOutputTokens: parsed.maxOutputTokens,
+          abortSignal: timeout,
+        });
+        return {
+          text: res.text,
+          // Not reported (some compatible endpoints): estimated, as for chat.
+          usage: usageOf(
+            "completed",
+            res.usage.inputTokens ?? estimatedPrompt(),
+            res.usage.outputTokens ?? estimateTokens(res.text),
+          ),
+        };
+      } catch (error) {
+        // Timed out or failed: the provider may still bill the prompt.
+        logger.warn(
+          { error, model: parsed.model },
+          "Text generation did not complete",
+        );
+        return {
+          text: null,
+          usage: usageOf(
+            timeout.aborted ? "aborted" : "errored",
+            estimatedPrompt(),
+            0,
+          ),
+        };
+      }
     },
   };
 }

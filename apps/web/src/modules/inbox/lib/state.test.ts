@@ -5,6 +5,7 @@ import {
   composerModeFor,
   contactLabel,
   deliveryErrorCode,
+  deliveryThreadOf,
   errorKeyFor,
   failureReasonKey,
   handlingStateOf,
@@ -12,6 +13,8 @@ import {
   replyAccessFor,
   retryActionFor,
   systemEventKey,
+  TELEGRAM_THREAD,
+  telegramFailureReasonKey,
   threadActionLayout,
   viewCountLabel,
 } from "./state";
@@ -59,6 +62,47 @@ describe("inbox state rules", () => {
     expect(replyAccessFor("escalated")).toBe("blocked_external");
   });
 
+  it("keeps child tickets to internal notes (issue #518)", () => {
+    for (const status of [
+      "human_handling",
+      "waiting",
+      "active",
+      "closed",
+      "escalated",
+    ] as const) {
+      expect(replyAccessFor(status, { childTicket: true })).toBe(
+        "blocked_child",
+      );
+    }
+  });
+
+  it("maps merge, child ticket and status refusals (issue #518)", () => {
+    expect(
+      errorKeyFor({ status: 422, code: "inbox.merge_contact_mismatch" }),
+    ).toBe("errorMergeContact");
+    expect(errorKeyFor({ status: 409, code: "inbox.already_merged" })).toBe(
+      "errorAlreadyMerged",
+    );
+    expect(errorKeyFor({ status: 422, code: "inbox.merge_child_ticket" })).toBe(
+      "errorMergeChild",
+    );
+    expect(errorKeyFor({ status: 409, code: "inbox.merge_escalated" })).toBe(
+      "errorMergeEscalated",
+    );
+    expect(errorKeyFor({ status: 422, code: "inbox.child_of_child" })).toBe(
+      "errorChildOfChild",
+    );
+    expect(
+      errorKeyFor({ status: 409, code: "conversation.child_ticket" }),
+    ).toBe("errorChildTicketReply");
+    expect(
+      errorKeyFor({ status: 409, code: "custom_status.name_conflict" }),
+    ).toBe("errorStatusConflict");
+    expect(errorKeyFor({ status: 422, code: "custom_status.limit" })).toBe(
+      "errorStatusLimit",
+    );
+  });
+
   it("sends staff to Chatwoot for Chatwoot conversations", () => {
     // Chatwoot hands them to a person; a reply here has no way out.
     expect(actionsFor("active", "chatwoot")).toEqual({
@@ -75,9 +119,11 @@ describe("inbox state rules", () => {
       "escalated",
       "closed",
     ] as const) {
-      expect(replyAccessFor(status, "chatwoot")).toBe("blocked_chatwoot");
+      expect(replyAccessFor(status, { channel: "chatwoot" })).toBe(
+        "blocked_chatwoot",
+      );
     }
-    expect(replyAccessFor("active", "widget")).toBe("blocked_ai");
+    expect(replyAccessFor("active", { channel: "widget" })).toBe("blocked_ai");
     expect(
       errorKeyFor({ status: 409, code: "conversation.chatwoot_managed" }),
     ).toBe("errorChatwoot");
@@ -120,6 +166,9 @@ describe("inbox state rules", () => {
     expect(
       errorKeyFor({ status: 409, code: "canned_response.title_conflict" }),
     ).toBe("errorCannedConflict");
+    expect(errorKeyFor({ status: 409, code: "sla.name_conflict" })).toBe(
+      "errorSlaConflict",
+    );
     expect(errorKeyFor({ status: 413, code: "inbox.export_too_large" })).toBe(
       "errorExportTooLarge",
     );
@@ -135,6 +184,13 @@ describe("inbox state rules", () => {
     expect(systemEventKey(visitorText, "user_1")).toBe("reopenStaff");
     expect(systemEventKey(staffText, "user_1")).toBe("reopenStaff");
     expect(systemEventKey("AI replies resumed.", "user_1")).toBe("resumeAi");
+    // A merged conversation reopened by the customer waits for staff (#518).
+    expect(
+      systemEventKey(
+        "Merged conversation reopened by a new visitor message: waiting for a teammate. AI replies paused.",
+        null,
+      ),
+    ).toBe("reopenMerged");
     expect(systemEventKey("something else", null)).toBeUndefined();
   });
 });
@@ -215,6 +271,30 @@ describe("WhatsApp composer and delivery rules", () => {
     expect(
       retryActionFor({ ...failed(null), deliveryStatus: "sent" }, open),
     ).toBe("none");
+  });
+
+  it("re-sends failed Telegram replies, with a confirmation when unconfirmed", () => {
+    const whatsapp = { connectionId: "c1", windowOpen: false, optedOut: true };
+    expect(deliveryThreadOf({ channel: "whatsapp", whatsapp })).toBe(whatsapp);
+    expect(deliveryThreadOf({ channel: "telegram", whatsapp: null })).toBe(
+      TELEGRAM_THREAD,
+    );
+    expect(deliveryThreadOf({ channel: "widget", whatsapp: null })).toBeNull();
+    expect(retryActionFor(failed("blocked"), TELEGRAM_THREAD)).toBe("retry");
+    expect(
+      retryActionFor(failed("delivery_unconfirmed"), TELEGRAM_THREAD),
+    ).toBe("confirm");
+    expect(telegramFailureReasonKey("blocked")).toBe("blocked");
+    expect(telegramFailureReasonKey("unauthorized")).toBe("credentials");
+    expect(telegramFailureReasonKey("channel_disconnected")).toBe("connection");
+    expect(telegramFailureReasonKey("rate_limited")).toBe("rateLimited");
+    expect(telegramFailureReasonKey("delivery_unconfirmed")).toBe(
+      "unconfirmed",
+    );
+    expect(telegramFailureReasonKey("bad_request")).toBe("rejected");
+    expect(telegramFailureReasonKey("provider_error")).toBe("generic");
+    expect(telegramFailureReasonKey("toString")).toBe("generic");
+    expect(telegramFailureReasonKey(null)).toBe("generic");
   });
 
   it("previews a template with the values typed so far", () => {

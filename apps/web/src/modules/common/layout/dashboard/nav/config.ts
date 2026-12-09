@@ -23,6 +23,7 @@ export type NavId =
   | "appointments"
   | "channels"
   | "integrations"
+  | "automation"
   | "settings"
   | "general"
   | "members"
@@ -162,6 +163,14 @@ export const NAV: readonly NavEntry[] = [
         href: (p) => p.settings.integrations,
       },
       {
+        id: "automation",
+        label: "automation",
+        icon: "Zap",
+        // Rules and macros are managed by admins (inbox automation router).
+        minRole: "admin",
+        href: (p) => p.settings.automation,
+      },
+      {
         id: "billing",
         label: "billing",
         icon: "CreditCard",
@@ -209,6 +218,6 @@ export const canAccessNav = (id: NavId, role: MemberRole) => {
   return entry ? canUseNav(entry.minRole, role) : false;
 };
 
-/** The settings sections (Workspace, Team, Channels, Integrations, Billing, Data & privacy) the role may open. */
+/** The settings sections (Workspace, Team, Channels, Integrations, Automation, Billing, Data & privacy) the role may open. */
 export const getSettingsNav = (role: MemberRole): readonly NavEntry[] =>
   getVisibleNav(role).find((entry) => entry.id === "settings")?.children ?? [];

@@ -4,6 +4,7 @@
  * Optional: data-lang="ar|en", data-theme="light|dark|auto", data-host="https://APP".
  * Build: `pnpm widget:build` (see ../README.md). Do not edit public/widget.js.
  */
+import { choicesOf, currentChoices, fillChoices } from "./choices";
 import { isHexColor, textOn, toTheme } from "./color";
 import { withDeadline } from "./deadline";
 import { fillFollowUps, followUpsOf, visibleFollowUps } from "./followups";
@@ -11,6 +12,7 @@ import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
 import { checkPre, preErrorOf, preFieldsOf } from "./prechat";
+import { currentQuickReplies, quickRepliesOf } from "./quick-replies";
 import { isCountryBlocked } from "./region";
 import {
   clearSession,
@@ -24,9 +26,11 @@ import { sourceRefs } from "./sources";
 import { createSseParser } from "./sse";
 import { findAnswer, storedRetry } from "./turn";
 
+import type { Choices } from "./choices";
 import type { Handling } from "./handoff";
 import type { Lang, Strings } from "./i18n";
 import type { PreError, PreKey, PreValues } from "./prechat";
+import type { QuickReply } from "./quick-replies";
 import type { StoredSession } from "./session";
 import type { SourceRef } from "./sources";
 
@@ -57,6 +61,8 @@ interface ServerMessage {
   content?: unknown;
   sources?: unknown;
   replyTo?: unknown;
+  buttons?: unknown;
+  interactive?: unknown;
   suggestions?: unknown;
 }
 
@@ -73,6 +79,10 @@ interface Msg {
   storedId?: string;
   /** For a stored reply: the visitor message it answers. */
   replyTo?: string | null;
+  /** A reply's quick replies: a flow's (#494) or the AI's (#510). */
+  buttons?: QuickReply[];
+  /** An AI reply's list or cards (issue #510), shown instead of buttons. */
+  choices?: Choices | null;
   /** For a stored AI answer: follow-up replies to offer (issue #101). */
   suggestions?: string[];
 }
@@ -270,6 +280,10 @@ function boot() {
     let log: HTMLElement;
     let typing: HTMLElement;
     let chips: HTMLElement | null = null;
+    /** The latest reply's quick replies, under it in the log. */
+    let quick: HTMLElement;
+    /** Or its list or cards (issue #510), in the same place. */
+    let picks: HTMLElement;
     /** Follow-up replies under the newest AI answer (issue #101). */
     let follow: HTMLElement;
     let errRow: HTMLElement;
@@ -471,7 +485,11 @@ function boot() {
       typing = h("div", "msg typing", { "aria-hidden": "true" });
       typing.append(h("i"), h("i"), h("i"));
       typing.hidden = true;
-      log.append(greet, typing);
+      quick = h("div", "chips quick", { role: "group", "aria-label": t.quick });
+      quick.hidden = true;
+      picks = h("div", "picks");
+      picks.hidden = true;
+      log.append(greet, quick, picks, typing);
 
       if (prompts.length) {
         chips = h("div", "chips");
@@ -683,10 +701,43 @@ function boot() {
       log.scrollTop = log.scrollHeight;
     }
 
+    /** Choices under the latest AI reply; gone once the visitor answers. */
+    function updateQuickReplies() {
+      if (!built) return;
+      const rich = currentChoices(messages, busy);
+      const buttons = busy || rich ? [] : currentQuickReplies(messages);
+      fillChoices(
+        document,
+        picks,
+        rich,
+        (label) => {
+          // The choices go away with the turn: keep focus in the dialog.
+          input.focus();
+          void send(label);
+        },
+        { group: t.quick, view: t.view },
+      );
+      quick.textContent = "";
+      quick.hidden = buttons.length === 0;
+      for (const button of buttons) {
+        const btn = h(
+          "button",
+          "chip",
+          { type: "button", dir: "auto" },
+          button.label,
+        );
+        btn.addEventListener("click", () => void send(button.label));
+        quick.appendChild(btn);
+      }
+      // Always right after the newest message.
+      log.insertBefore(quick, typing);
+      log.insertBefore(picks, typing);
+    }
+
     function render(msg: Msg) {
       if (!msg.el) {
         msg.el = h("div", `msg ${msg.role}`);
-        log.insertBefore(msg.el, typing);
+        log.insertBefore(msg.el, quick);
       }
       const el = msg.el;
       el.textContent = "";
@@ -724,6 +775,7 @@ function boot() {
       messages.push(msg);
       if (chips) chips.hidden = true;
       render(msg);
+      updateQuickReplies();
       renderFollowUps();
       return msg;
     }
@@ -747,6 +799,7 @@ function boot() {
     function setBusy(value: boolean) {
       busy = value;
       typing.hidden = !value;
+      updateQuickReplies();
       if (value) scrollDown();
       onInput();
       renderFollowUps();
@@ -788,6 +841,7 @@ function boot() {
       clearTimeout(pollTimer);
       for (const msg of messages) msg.el?.remove();
       messages = [];
+      updateQuickReplies();
       updateBanner();
     }
 
@@ -896,6 +950,7 @@ function boot() {
           if (confirmed) m.el?.remove();
           return !confirmed;
         });
+        updateQuickReplies();
         const known = new Set(messages.map((m) => m.id));
         const added: Msg[] = [];
         for (const m of incoming) {
@@ -909,6 +964,9 @@ function boot() {
                 : "assistant";
           const sources = sourceRefs(m.sources, `${host}/${lang}`);
           const replyTo = typeof m.replyTo === "string" ? m.replyTo : null;
+          const buttons = role === "assistant" ? quickRepliesOf(m.buttons) : [];
+          const choices =
+            role === "assistant" ? choicesOf(m.interactive) : null;
           added.push(
             add({
               id: m.id,
@@ -916,6 +974,8 @@ function boot() {
               text: m.content,
               sources,
               replyTo,
+              buttons,
+              choices,
               suggestions: followUpsOf(m.suggestions),
             }),
           );

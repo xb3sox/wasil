@@ -26,6 +26,7 @@ import { agent } from "./agents";
 import { organization, team, user } from "./auth";
 import { dataSource, documentChunk } from "./knowledge";
 
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type * as z from "zod";
 
 // `closed` is the terminal (resolved) state; existing rows keep their value.
@@ -46,6 +47,7 @@ export const conversationChannelEnum = pgEnum("conversation_channel", [
   "email",
   // Any Chatwoot inbox, answered through a Chatwoot Agent Bot (issue #525).
   "chatwoot",
+  "telegram",
 ]);
 
 // Who is answering the visitor: the AI agent or a staff member (built-in inbox).
@@ -122,8 +124,27 @@ export interface ConversationProcedureState {
   stepSince?: string;
 }
 
+/**
+ * The flow a conversation runs (issue #494): which one, the node waiting
+ * for the visitor's answer and the answers saved so far. Only `waiting`
+ * holds the conversation; the other statuses record how the run ended.
+ */
+export interface ConversationFlowState {
+  flowId: string;
+  name: string;
+  /** The `buttons` or `question` node waiting for an answer (else the last). */
+  nodeId: string;
+  status: "waiting" | "completed" | "handed_back" | "handed_off";
+  /** Saved answers and action results, by variable name. */
+  variables: Record<string, string>;
+  /** Invalid answers given to the waiting question so far. */
+  retries?: number;
+  updatedAt: string;
+}
+
 export interface ConversationMetadata {
   procedure?: ConversationProcedureState | null;
+  flow?: ConversationFlowState | null;
 }
 
 export const unresolvedInquiryStatusEnum = pgEnum("unresolved_inquiry_status", [
@@ -172,6 +193,30 @@ export const contact = pgTable(
     index("contact_workspace_visitor_idx").on(t.workspaceId, t.visitorId),
     // Target of conversation's (contact_id, workspace_id) tenant FK.
     unique("contact_id_workspace_unique").on(t.id, t.workspaceId),
+  ],
+);
+
+/**
+ * Workspace-defined inbox statuses (issue #518), beside the handoff status
+ * (`conversation.status`, owned by the state machine): staff track their own
+ * workflow ("Awaiting payment", "On hold") and filter the inbox by it.
+ */
+export const customStatus = pgTable(
+  "custom_status",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    // Design-token name, as for labels: primary | destructive | warning | ...
+    color: text().notNull().default("primary"),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("custom_status_workspace_name_idx").on(t.workspaceId, t.name),
+    // Target of conversation's (custom_status_id, workspace_id) tenant FK.
+    unique("custom_status_id_workspace_unique").on(t.id, t.workspaceId),
   ],
 );
 
@@ -232,6 +277,27 @@ export const conversation = pgTable(
     // conversation_contact_workspace_fk (ON DELETE SET NULL (contact_id)) in
     // migration 0025 — drizzle cannot express a column-list SET NULL.
     contactId: text().references(() => contact.id, { onDelete: "set null" }),
+    // Child ticket (issue #518): the conversation it was split from. The
+    // composite FK conversation_parent_workspace_fk keeps it in this
+    // workspace; a child outlives its parent (ON DELETE SET NULL (column),
+    // hand-written in migration 0068).
+    parentConversationId: text().references(
+      (): AnyPgColumn => conversation.id,
+      {
+        onDelete: "set null",
+      },
+    ),
+    // Merged (issue #518): the conversation whose thread now shows this one's
+    // history. Same-workspace and SET NULL as for the parent.
+    mergedIntoId: text().references((): AnyPgColumn => conversation.id, {
+      onDelete: "set null",
+    }),
+    mergedAt: timestamp(),
+    // Workspace-defined status (issue #518); same-workspace is enforced by
+    // conversation_custom_status_workspace_fk (migration 0068).
+    customStatusId: text().references(() => customStatus.id, {
+      onDelete: "set null",
+    }),
     title: text(),
     escalationReason: text(),
     aiSummary: text(),
@@ -295,6 +361,24 @@ export const conversation = pgTable(
     index("conversation_last_message_idx").on(t.lastMessageAt),
     index("conversation_assigned_user_idx").on(t.assignedUserId),
     index("conversation_team_idx").on(t.teamId),
+    // Issue #518: the custom-status filter; a parent's child tickets and a
+    // thread's merged conversations (and their FKs' delete checks).
+    index("conversation_workspace_custom_status_last_msg_idx").on(
+      t.workspaceId,
+      t.customStatusId,
+      t.lastMessageAt,
+    ),
+    index("conversation_parent_idx").on(t.parentConversationId),
+    index("conversation_merged_into_idx").on(t.mergedIntoId),
+    index("conversation_custom_status_idx").on(t.customStatusId),
+    check(
+      "conversation_not_own_parent_check",
+      sql`${t.parentConversationId} <> ${t.id}`,
+    ),
+    check(
+      "conversation_not_merged_into_self_check",
+      sql`${t.mergedIntoId} <> ${t.id}`,
+    ),
     // Target of tenant-qualified FKs (e.g. conversation_label).
     unique("conversation_id_workspace_unique").on(t.id, t.workspaceId),
   ],
@@ -667,6 +751,10 @@ export const messageSourceRelations = relations(messageSource, ({ one }) => ({
   }),
 }));
 
+export const insertCustomStatusSchema = createInsertSchema(customStatus);
+export const selectCustomStatusSchema = createSelectSchema(customStatus);
+export const updateCustomStatusSchema = createUpdateSchema(customStatus);
+
 export const insertContactSchema = createInsertSchema(contact);
 export const selectContactSchema = createSelectSchema(contact);
 export const updateContactSchema = createUpdateSchema(contact);
@@ -700,6 +788,7 @@ export const insertMessageAttachmentSchema =
 export const selectMessageAttachmentSchema =
   createSelectSchema(messageAttachment);
 
+export type SelectCustomStatus = z.infer<typeof selectCustomStatusSchema>;
 export type SelectContact = z.infer<typeof selectContactSchema>;
 export type SelectConversation = z.infer<typeof selectConversationSchema>;
 export type SelectMessage = z.infer<typeof selectMessageSchema>;

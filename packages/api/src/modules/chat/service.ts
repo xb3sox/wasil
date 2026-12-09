@@ -102,11 +102,19 @@ import {
   neutralizeDirectiveTokens,
   parseDirectives,
 } from "./directives";
+import { executeFlowTurn } from "./flow-turn";
 import {
   FOLLOW_UP_METADATA_KEY,
   followUpSuggestionsFor,
   wantsFollowUpSuggestions,
 } from "./follow-ups";
+import {
+  buildInteractiveToolSet,
+  interactiveReplyFor,
+  recordToolResults,
+  SHOW_CHOICES_TOOL,
+  wantsInteractiveChoices,
+} from "./interactive";
 import {
   createDefaultModelGateway,
   createStaticStreamResponse,
@@ -133,6 +141,7 @@ import {
   findUnknownPromptVariables,
   interpolatePromptVariables,
 } from "./prompt-builder";
+import { INTERACTIVE_METADATA_KEY } from "./quick-replies";
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
@@ -149,10 +158,12 @@ import type {
 } from "../core/contracts";
 import type { ChatActionCall } from "./action-tools";
 import type { DirectiveAcknowledgements } from "./directives";
+import type { InteractiveReply } from "./quick-replies";
 import type { WebLookupCall, WebTurnSources } from "./web-tools";
 import type { SQL } from "@workspace/db";
 import type {
   AgentBusinessHours,
+  ConversationFlowState,
   ConversationProcedureState,
 } from "@workspace/db/schema";
 
@@ -458,7 +469,7 @@ function dispatchSpanNonBlocking(
   void traceProvider.recordSpan(span).catch(() => undefined);
 }
 
-async function resolveActiveVersion(foundAgent: AgentRow) {
+export async function resolveActiveVersion(foundAgent: AgentRow) {
   if (foundAgent.currentReleaseId) {
     const [rel] = await db
       .select()
@@ -872,9 +883,19 @@ export async function submitMessageFeedback(input: {
 }
 
 /**
+ * Channels whose customer never reads the stream: every reply a turn stores
+ * (notices included) is `pending` and pushed to them by a channel sender
+ * (WhatsApp's outbox; Telegram's push after the turn, see #522).
+ */
+function isPushChannel(channel: string): boolean {
+  return channel === "whatsapp" || channel === "telegram";
+}
+
+/**
  * Queues a stored `pending` reply for its channel sender in the same
- * transaction. Only WhatsApp has an outbound sender today; a send its rules
- * refuse (24h window closed) is stored `failed` with the reason instead.
+ * transaction. Only WhatsApp has an outbox; a send its rules refuse (24h
+ * window closed) is stored `failed` with the reason instead. Telegram
+ * pushes the conversation's pending replies once the turn has ended.
  */
 async function queueChannelReply(
   tx: AuditTx,
@@ -980,6 +1001,7 @@ interface GroundedChatTurnInput {
     | "api"
     | "whatsapp"
     | "email"
+    | "telegram"
     | "chatwoot";
   conversationId?: string;
   /**
@@ -1083,7 +1105,7 @@ async function runGroundedChatTurn(
   // replies wait as drafts or are sent by the email channel, see #108;
   // the Chatwoot bot bridge posts them after the turn, see #525).
   const agentReplyDelivery =
-    input.channel === "whatsapp" ||
+    isPushChannel(input.channel) ||
     input.channel === "email" ||
     input.channel === "chatwoot"
       ? "pending"
@@ -1149,6 +1171,8 @@ async function runGroundedChatTurn(
   let matchedAttachments: Array<typeof messageAttachment.$inferSelect> = [];
   // The procedure this conversation follows (issue #476), if any.
   let storedProcedure: ConversationProcedureState | null = null;
+  // The flow this conversation runs (issue #494), if any.
+  let storedFlow: ConversationFlowState | null = null;
 
   if (input.conversationId) {
     const [existingConv] = await db
@@ -1161,6 +1185,7 @@ async function runGroundedChatTurn(
         channel: conversation.channel,
         visitorId: conversation.visitorId,
         metadata: conversation.metadata,
+        mergedIntoId: conversation.mergedIntoId,
       })
       .from(conversation)
       .where(eq(conversation.id, input.conversationId))
@@ -1249,10 +1274,13 @@ async function runGroundedChatTurn(
     convId = existingConv.id;
     effectiveVisitorId = existingConv.visitorId;
     storedProcedure = existingConv.metadata?.procedure ?? null;
-    // A closed conversation reopens in AI mode on this message.
+    storedFlow = existingConv.metadata?.flow ?? null;
+    // A closed conversation reopens in AI mode on this message (a merged
+    // one waits for staff, #518).
     aiExpected = recorded
       ? recorded.aiAnswers
-      : existingConv.status === "closed" || aiMayAnswer(existingConv);
+      : (existingConv.status === "closed" && !existingConv.mergedIntoId) ||
+        aiMayAnswer(existingConv);
   } else {
     convId = generateId();
     effectiveVisitorId = input.visitorId || `vis_${generateId()}`;
@@ -1328,6 +1356,8 @@ async function runGroundedChatTurn(
     input.foundAgent.followUpSuggestions,
     input.channel,
   );
+  // Tappable choices (issue #510): on channels where the customer can tap.
+  const interactiveOn = wantsInteractiveChoices(input.channel);
   // Procedures (issue #476): the model picks at most one per turn and
   // reports its steps through two tools; the tracker enforces the order.
   const procedures = activeVersion?.procedures ?? [];
@@ -1369,6 +1399,7 @@ async function runGroundedChatTurn(
         webAvailable && !hasGroundedChunks(chunks, calibratedThreshold),
       followUpSuggestions: followUpsOn,
       procedures: procedureTracker.view(),
+      interactiveChoices: interactiveOn,
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything
@@ -1569,9 +1600,9 @@ async function runGroundedChatTurn(
         agentLanguage: input.foundAgent.branding?.language,
         requestLocale: input.locale,
       });
-      if (input.channel === "whatsapp" || input.channel === "chatwoot") {
-        // A WhatsApp / Chatwoot customer never sees the streamed response:
-        // the notice is stored and sent like any agent reply, at
+      if (isPushChannel(input.channel) || input.channel === "chatwoot") {
+        // A WhatsApp / Telegram / Chatwoot customer never sees the streamed
+        // response: the notice is stored and sent like any agent reply, at
         // most once per conversation per UTC month (the row lock in
         // withAiTurnGuard serialises concurrent turns).
         const stored = await withAiTurnGuard(aiTurn, async (tx) => {
@@ -1788,6 +1819,31 @@ async function runGroundedChatTurn(
   // Taken over since ingest: skip query rewrite, retrieval and the model.
   if (!(await isAiTurnCurrent(aiTurn))) {
     return lostTurn();
+  }
+
+  // Flows (issue #494): a scripted reply, before any model call. A flow that
+  // hands back (or none that runs) falls through to the AI.
+  const flowDecision = await executeFlowTurn({
+    aiTurn,
+    agentId: input.foundAgent.id,
+    channel: input.channel,
+    flows: activeVersion?.flows ?? [],
+    stored: storedFlow,
+    text: latestUserMessage.content,
+    tools: actionTools,
+    replyMetadata,
+    deliveryStatus: agentReplyDelivery,
+    startedAt: start,
+    queueReply: (tx, messageId) => queueChannelReply(tx, input, messageId),
+    handoffNotice: () => teammateWillReplyText(input.locale),
+  });
+  if (flowDecision.kind === "lost") return lostTurn();
+  if (flowDecision.kind === "reply") {
+    const res = createStaticStreamResponse(flowDecision.text);
+    res.headers.set("X-Conversation-Id", convId);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    if (flowDecision.escalated) res.headers.set("X-Escalated", "true");
+    return res;
   }
 
   // Order status from the connected store (#99): answered by the server,
@@ -2040,6 +2096,9 @@ async function runGroundedChatTurn(
   // and listed on the reply (`message.metadata.toolCalls`).
   // Built before the takeover watcher starts, so nothing here can leak it.
   const actionCalls: ChatActionCall[] = [];
+  // What the tools returned this turn: a card's link must come from what the
+  // model read (issue #510).
+  const toolOutputs: string[] = [];
   const actionToolSet = {
     ...buildChatActionToolSet({
       tools: actionTools,
@@ -2069,7 +2128,23 @@ async function runGroundedChatTurn(
           onCall: (call) => webCalls.push(call),
         })
       : null;
-  const tools = web ? { ...actionToolSet, ...web.tools } : actionToolSet;
+  // The choices the model showed with its reply (issue #510), last wins.
+  let shownChoices: InteractiveReply | null = null;
+  const tools = {
+    ...recordToolResults(actionToolSet, (output) => {
+      toolOutputs.push(
+        typeof output === "string" ? output : (JSON.stringify(output) ?? ""),
+      );
+    }),
+    ...web?.tools,
+    ...buildInteractiveToolSet({
+      channel: input.channel,
+      grounding: () => [knowledgeText, ...toolOutputs].join("\n"),
+      onShow: (reply) => {
+        shownChoices = reply;
+      },
+    }),
+  };
   // After the whole reply, streamed or held (PR #546 review: never in place
   // of its last sentence).
   const replyFooter = web
@@ -2118,7 +2193,10 @@ async function runGroundedChatTurn(
       tools,
       maxSteps:
         CHAT_ACTION_MAX_STEPS +
-        (procedures.length > 0 ? PROCEDURE_EXTRA_STEPS : 0),
+        (procedures.length > 0 ? PROCEDURE_EXTRA_STEPS : 0) +
+        (interactiveOn ? 1 : 0),
+      // Choices shown with the reply text need no second model call.
+      finalTools: [SHOW_CHOICES_TOOL],
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's
       // prose (which could state a time the AI read wrongly). Turns with
@@ -2170,9 +2248,10 @@ async function runGroundedChatTurn(
           });
         },
       ),
-      // WhatsApp / Chatwoot have no stream to carry the timeout notice.
+      // Push channels and Chatwoot have no stream to carry the timeout
+      // notice: send it.
       onTimeout: async () => {
-        if (input.channel !== "whatsapp" && input.channel !== "chatwoot") {
+        if (!isPushChannel(input.channel) && input.channel !== "chatwoot") {
           return;
         }
         await withAiTurnGuard(aiTurn, async (tx) => {
@@ -2250,13 +2329,22 @@ async function runGroundedChatTurn(
           const cited = isModelRefusal
             ? []
             : extractCitedIndices(visibleText, promptChunks.length);
-          const followUps = followUpSuggestionsFor({
-            enabled: followUpsOn,
-            channel: input.channel,
+          const choices = interactiveReplyFor({
+            reply: shownChoices,
             isRefusal: isModelRefusal,
             visibleText,
             parsed: directives,
           });
+          // Choices replace the follow-up chips: one set of taps at a time.
+          const followUps = choices
+            ? []
+            : followUpSuggestionsFor({
+                enabled: followUpsOn,
+                channel: input.channel,
+                isRefusal: isModelRefusal,
+                visibleText,
+                parsed: directives,
+              });
 
           const procedureOutcome = procedureTracker.result();
           // A takeover/escalation/close that committed while this reply was
@@ -2283,6 +2371,7 @@ async function runGroundedChatTurn(
                   ...(followUps.length > 0
                     ? { [FOLLOW_UP_METADATA_KEY]: followUps }
                     : {}),
+                  ...(choices ? { [INTERACTIVE_METADATA_KEY]: choices } : {}),
                   ...(procedureOutcome.changed && procedureOutcome.state
                     ? {
                         procedure: {
@@ -3007,9 +3096,9 @@ export async function executeConversationEscalation(input: {
       }
     }
 
-    // The request that escalated stored (and, on WhatsApp, sent) the
+    // The request that escalated stored (and, on push channels, sent) the
     // acknowledgement; a concurrent duplicate must not send it again.
-    if (!alreadyEscalated || conv.channel !== "whatsapp") {
+    if (!alreadyEscalated || !isPushChannel(conv.channel)) {
       await storeEscalationNotice(tx, conv, input.workspaceId, statusText);
     }
 

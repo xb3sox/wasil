@@ -58,11 +58,13 @@ import {
 import { ChatMessage, ChatReplyAnnouncer, lastReply } from "./chat-message";
 import { FollowUpChips } from "./follow-up-chips";
 import { HostedPreChatForm } from "./hosted-pre-chat-form";
+import { InteractiveChoices } from "./interactive-choices";
 
 import type {
   CitationSource,
   Csat,
   Handling,
+  HostedQuickReplies,
   HostedFollowUps,
 } from "../lib/hosted-chat";
 import type {
@@ -145,6 +147,11 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const [isEscalating, setIsEscalating] = useState(false);
   const [escalateError, setEscalateError] = useState<string | null>(null);
   const [turnSources, setTurnSources] = useState<CitationSource[][]>([]);
+  // A reply's choices under the newest reply (tap sends the label): a
+  // flow's buttons, or the AI's buttons, list or cards (issue #510).
+  const [quickReplies, setQuickReplies] = useState<HostedQuickReplies | null>(
+    null,
+  );
   // Follow-up replies for the newest AI answer (issue #101).
   const [followUps, setFollowUps] = useState<HostedFollowUps | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -256,6 +263,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         );
       }
       setTurnSources(history.sourcesByReply);
+      setQuickReplies(history.quickReplies);
       setFollowUps(history.followUps);
       const latestTurnSources =
         [...history.sourcesByReply].reverse().find((list) => list.length > 0) ??
@@ -876,6 +884,17 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                       );
                     })
                   )}
+                  {!isLoading &&
+                  quickReplies &&
+                  messagesToDisplay.at(-1)?.id === quickReplies.messageId ? (
+                    <InteractiveChoices
+                      label={t("agents.hostedQuickReplies")}
+                      viewLabel={t("agents.hostedChoiceView")}
+                      buttons={quickReplies.buttons}
+                      interactive={quickReplies.interactive}
+                      onPick={submit}
+                    />
+                  ) : null}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
               <MessageScrollerButton label={t("agents.scrollToLatest")} />

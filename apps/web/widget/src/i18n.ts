@@ -25,6 +25,7 @@ export const STRINGS = {
     retry: "أعد المحاولة",
     tooLong: "الرسالة أطول من الحد المسموح.",
     sources: "المصادر:",
+    quick: "ردود سريعة",
     powered: "مدعوم من واصل",
     csatAsk: "تم حل محادثتك. هل كانت خدمتنا مفيدة؟",
     csatUp: "نعم، مفيدة",
@@ -47,6 +48,7 @@ export const STRINGS = {
     human: "تحدّث مع موظف",
     humanBusy: "جارٍ طلب موظف…",
     followUps: "ردود مقترحة",
+    view: "عرض التفاصيل",
   },
   en: {
     open: "Open chat",
@@ -71,6 +73,7 @@ export const STRINGS = {
     retry: "Try again",
     tooLong: "This message is over the limit.",
     sources: "Sources:",
+    quick: "Quick replies",
     powered: "Powered by Wasil",
     csatAsk: "Your conversation was resolved. Did we help?",
     csatUp: "Yes, helpful",
@@ -94,6 +97,7 @@ export const STRINGS = {
     human: "Talk to a person",
     humanBusy: "Asking a teammate…",
     followUps: "Suggested replies",
+    view: "View details",
   },
 } satisfies Record<Lang, Record<string, string>>;
 

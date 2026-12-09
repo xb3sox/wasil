@@ -7,7 +7,9 @@ import {
   FOLLOW_UP_METADATA_KEY,
   readFollowUpSuggestions,
 } from "../chat/follow-ups";
+import { interactiveOf, quickRepliesOf } from "../chat/quick-replies";
 
+import type { InteractiveItem, QuickReply } from "../chat/quick-replies";
 import type { getEnrichedConversationMessages } from "../chat/service";
 
 type EnrichedMessage = Awaited<
@@ -35,10 +37,25 @@ export interface PublicMessage {
   replyTo: string | null;
   sources: PublicMessageSource[];
   /**
+   * A reply's choices, as quick replies: a flow's (issue #494) or the AI's
+   * (issue #510). Tap one to send its label.
+   */
+  buttons: QuickReply[];
+  /**
+   * An AI reply's list or cards (issue #510), shown instead of the quick
+   * replies by clients that know them; null for plain buttons.
+   */
+  interactive: PublicInteractive | null;
+  /**
    * Up to 3 follow-up replies the visitor can tap after an AI answer (#101);
    * empty on other messages and while the agent's toggle is off.
    */
   suggestions: string[];
+}
+
+export interface PublicInteractive {
+  type: "list" | "cards";
+  items: InteractiveItem[];
 }
 
 export interface PublicConversationRead {
@@ -59,6 +76,8 @@ export function serializePublicMessage(
     createdAt: m.createdAt,
     replyTo:
       typeof m.metadata?.replyTo === "string" ? m.metadata.replyTo : null,
+    buttons: quickRepliesOf(m.metadata),
+    interactive: serializeInteractive(m.metadata),
     sources: m.sources.map((s) => ({
       id: s.id,
       citationIndex: s.citationIndex,
@@ -72,6 +91,25 @@ export function serializePublicMessage(
       options.followUpSuggestions && m.senderType === "agent"
         ? readFollowUpSuggestions(m.metadata?.[FOLLOW_UP_METADATA_KEY])
         : [],
+  };
+}
+
+/** Each choice's fields copied by name, nothing else of the metadata. */
+function serializeInteractive(
+  metadata: Record<string, unknown> | null,
+): PublicInteractive | null {
+  const interactive = interactiveOf(metadata);
+  if (!interactive || interactive.type === "buttons") return null;
+  return {
+    type: interactive.type,
+    items: interactive.items.map((item) => ({
+      id: item.id,
+      label: item.label,
+      ...(item.description ? { description: item.description } : {}),
+      ...(item.price ? { price: item.price } : {}),
+      ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}),
+      ...(item.url ? { url: item.url } : {}),
+    })),
   };
 }
 

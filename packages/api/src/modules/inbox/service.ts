@@ -21,6 +21,7 @@ import {
   contact,
   conversation,
   conversationLabel,
+  customStatus,
   label,
   lead,
   member,
@@ -39,9 +40,11 @@ import { HttpException } from "@workspace/shared/utils";
 import { withoutRuleLabel } from "../analysis/settings";
 import { recordAuditEvent } from "../audit/service";
 import {
-  enrichConversationMessages,
-  VISITOR_VISIBLE_SENDER_TYPES,
-} from "../chat/service";
+  deliverPendingTelegramReplies,
+  resetTelegramDelivery,
+} from "../channels/telegram/outbound";
+import { MAX_TELEGRAM_CAPTION_CHARS } from "../channels/telegram/parse";
+import { VISITOR_VISIBLE_SENDER_TYPES } from "../chat/service";
 import { transitionConversation } from "../escalation/handoff";
 import {
   checkWhatsAppSendPolicy,
@@ -53,13 +56,35 @@ import { getWhatsAppThreadState } from "../whatsapp/window";
 import { autoAssignInTeam, openConversationCount } from "./assignment";
 import { assertNoReplyCollision } from "./collision";
 import { toExportCsv, toExportJson } from "./export-format";
+import {
+  assertAssignableMember,
+  assertLabel,
+  assertTeam,
+  INBOX_ONLY_FROM,
+  ROUTABLE_STATUSES,
+  STORED_READ_CHANNELS,
+} from "./guards";
+import { attachSla } from "./sla";
+import {
+  enrichThreadMessages,
+  threadConversationIds,
+  ticketLinks,
+} from "./thread";
+import {
+  messageTranslationsFor,
+  storeReplyOriginal,
+  translateStaffReply,
+} from "./translation";
 
 import type { AuditTx } from "../audit/service";
+import type { TelegramReplyExtras } from "../channels/telegram/outbound";
 import type { HandoffEvent } from "../escalation/handoff";
 import type { WhatsAppPolicyCode } from "../whatsapp/outbox";
 import type { ReplyCollisionCheck } from "./collision";
+import type { TranslatedReply } from "./translation";
 
 type ConversationRow = typeof conversation.$inferSelect;
+type MessageRow = typeof message.$inferSelect;
 
 /** Who acts, plus request metadata for the audit trail. */
 export interface InboxActor {
@@ -214,6 +239,14 @@ const conversationSummarySelect = {
     image: user.image,
   },
   team: { id: team.id, name: team.name },
+  // Issue #518: child ticket, merge and workspace-defined status.
+  parentConversationId: conversation.parentConversationId,
+  mergedIntoId: conversation.mergedIntoId,
+  customStatus: {
+    id: customStatus.id,
+    name: customStatus.name,
+    color: customStatus.color,
+  },
   lastMessageContent: sql<string | null>`${lastVisibleMessage("content")}`,
   lastMessageSenderType: sql<
     (typeof VISITOR_VISIBLE_SENDER_TYPES)[number] | null
@@ -244,6 +277,13 @@ function summaryQuery(workspaceId: string) {
       and(
         eq(team.id, conversation.teamId),
         eq(team.organizationId, workspaceId),
+      ),
+    )
+    .leftJoin(
+      customStatus,
+      and(
+        eq(customStatus.id, conversation.customStatusId),
+        eq(customStatus.workspaceId, workspaceId),
       ),
     );
 }
@@ -318,6 +358,8 @@ export interface ListConversationsInput {
   assignee?: string;
   labelId?: string;
   teamId?: string;
+  /** A workspace-defined status (issue #518). */
+  customStatusId?: string;
   channel?: ConversationRow["channel"];
   agentId?: string;
   unreadOnly?: boolean;
@@ -353,6 +395,9 @@ export async function listConversations(input: ListConversationsInput) {
       : undefined,
     input.agentId ? eq(conversation.agentId, input.agentId) : undefined,
     input.teamId ? eq(conversation.teamId, input.teamId) : undefined,
+    input.customStatusId
+      ? eq(conversation.customStatusId, input.customStatusId)
+      : undefined,
     input.unreadOnly ? sql`${conversation.unreadCount} > 0` : undefined,
     input.assignee === "me"
       ? eq(conversation.assignedUserId, input.userId)
@@ -398,7 +443,10 @@ export async function listConversations(input: ListConversationsInput) {
       : null;
 
   return {
-    conversations: await attachLabels(workspaceId, page),
+    conversations: await attachSla(
+      workspaceId,
+      await attachLabels(workspaceId, page),
+    ),
     nextCursor,
   };
 }
@@ -522,8 +570,14 @@ export async function exportConversation(
         .limit(1);
       if (!head) throw notFound();
 
+      // With the conversations merged into it (issue #518).
+      const threadIds = await threadConversationIds(
+        tx,
+        actor.workspaceId,
+        conversationId,
+      );
       const scope = and(
-        eq(message.conversationId, conversationId),
+        inArray(message.conversationId, threadIds),
         options.includeNotes ? undefined : ne(message.senderType, "note"),
       );
       const [size] = await tx
@@ -613,18 +667,23 @@ export async function getConversation(
       ),
     )
     .limit(1);
-  const [summary] = await attachLabels(workspaceId, rows);
+  const [summary] = await attachSla(
+    workspaceId,
+    await attachLabels(workspaceId, rows),
+  );
   if (!summary) throw notFound();
-  const [state, records, procedure] = await Promise.all([
+  const [state, records, procedure, links] = await Promise.all([
     summary.channel === "whatsapp"
       ? getWhatsAppThreadState(db, workspaceId, conversationId)
       : null,
     conversationRecords(workspaceId, conversationId),
     conversationProcedure(workspaceId, conversationId),
+    ticketLinks(workspaceId, conversationId),
   ]);
   return {
     ...summary,
     ...records,
+    ...links,
     procedure,
     whatsapp: state
       ? {
@@ -745,6 +804,7 @@ async function assertConversation(
       pinned: conversation.pinned,
       priority: conversation.priority,
       unreadCount: conversation.unreadCount,
+      parentConversationId: conversation.parentConversationId,
     })
     .from(conversation)
     .where(
@@ -759,22 +819,33 @@ async function assertConversation(
   return row;
 }
 
-/** Staff thread read: newest page first, returned oldest-to-newest. */
+/**
+ * Staff thread read: newest page first, returned oldest-to-newest. The
+ * thread includes the conversations merged into this one (issue #518). Each
+ * message carries the viewer's translation (issue #516), or null.
+ */
 export async function listConversationMessages(input: {
   workspaceId: string;
   conversationId: string;
+  /** The reading staff member: translations are in their language. */
+  viewerId: string;
   cursor?: string;
   limit: number;
 }) {
   await assertConversation(db, input.workspaceId, input.conversationId);
   const cursor = input.cursor ? decodeMessageCursor(input.cursor) : undefined;
+  const threadIds = await threadConversationIds(
+    db,
+    input.workspaceId,
+    input.conversationId,
+  );
 
   const rows = await db
     .select({ row: message, cursorAt: sql<string>`${message.createdAt}::text` })
     .from(message)
     .where(
       and(
-        eq(message.conversationId, input.conversationId),
+        inArray(message.conversationId, threadIds),
         cursor
           ? sql`(${message.createdAt}, ${message.id}) < (${cursor.at}::timestamp, ${cursor.id})`
           : undefined,
@@ -790,11 +861,23 @@ export async function listConversationMessages(input: {
       ? encodeCursor({ at: oldest.cursorAt, id: oldest.row.id })
       : null;
 
-  const messages = await enrichConversationMessages(
-    page.map((r) => r.row).reverse(),
-    { conversationId: input.conversationId, workspaceId: input.workspaceId },
-  );
-  return { messages, nextCursor };
+  const rowsInOrder = page.map((r) => r.row).reverse();
+  const [messages, translations] = await Promise.all([
+    enrichThreadMessages(rowsInOrder, input.workspaceId),
+    messageTranslationsFor({
+      workspaceId: input.workspaceId,
+      conversationIds: threadIds,
+      userId: input.viewerId,
+      messageIds: rowsInOrder.map((row) => row.id),
+    }),
+  ]);
+  return {
+    messages: messages.map((m) => ({
+      ...m,
+      translation: translations.get(m.id) ?? null,
+    })),
+    nextCursor,
+  };
 }
 
 /**
@@ -815,13 +898,19 @@ export async function markConversationRead(
       conversationId,
       { lock: "no key update" },
     );
+    // The thread the agent read, merged conversations included (#518).
+    const threadIds = await threadConversationIds(
+      tx,
+      actor.workspaceId,
+      conversationId,
+    );
     const [through] = await tx
       .select({ createdAt: sql<string>`${message.createdAt}::text` })
       .from(message)
       .where(
         and(
           eq(message.id, throughMessageId),
-          eq(message.conversationId, conversationId),
+          inArray(message.conversationId, threadIds),
         ),
       )
       .limit(1);
@@ -832,7 +921,7 @@ export async function markConversationRead(
       .from(message)
       .where(
         and(
-          eq(message.conversationId, conversationId),
+          inArray(message.conversationId, threadIds),
           eq(message.senderType, "visitor"),
           sql`(${message.createdAt}, ${message.id}) > (${through.createdAt}::timestamp, ${throughMessageId})`,
         ),
@@ -861,17 +950,6 @@ export async function markConversationRead(
 // ---------------------------------------------------------------------------
 // Handling actions (state machine only)
 // ---------------------------------------------------------------------------
-
-/**
- * `escalated` belongs to the external provider (Chatwoot): its thread stays
- * open there, so the built-in inbox may not resume or resolve it locally.
- */
-const INBOX_ONLY_FROM: Partial<
-  Record<HandoffEvent, readonly ConversationRow["status"][]>
-> = {
-  resume_ai: ["waiting", "human_handling"],
-  close: ["active", "waiting", "human_handling"],
-};
 
 /**
  * A Chatwoot Agent Bot conversation (#525) is answered from Chatwoot: a
@@ -923,38 +1001,6 @@ export async function saveHandoffAction(
 // Metadata actions
 // ---------------------------------------------------------------------------
 
-/**
- * The assignee must be a verified member of this workspace. The member row is
- * share-locked so a concurrent removal waits until the assignment commits.
- */
-export async function assertAssignableMember(
-  tx: AuditTx,
-  workspaceId: string,
-  userId: string,
-) {
-  const [row] = await tx
-    .select({ id: member.id })
-    .from(member)
-    .innerJoin(user, eq(user.id, member.userId))
-    .where(
-      and(
-        eq(member.organizationId, workspaceId),
-        eq(member.userId, userId),
-        eq(user.emailVerified, true),
-        sql`coalesce(${user.isAnonymous}, false) = false`,
-        sql`coalesce(${user.banned}, false) = false`,
-      ),
-    )
-    .limit(1)
-    .for("share");
-  if (!row) {
-    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
-      code: "inbox.invalid_assignee",
-      message: "Assignee must be a verified member of this workspace",
-    });
-  }
-}
-
 export async function assignConversation(
   actor: InboxActor,
   conversationId: string,
@@ -1004,27 +1050,6 @@ export async function saveAssignment(
 // Teams and automatic assignment (issue #478). Teams are Better Auth
 // organization teams: created, renamed and staffed through its endpoints.
 // ---------------------------------------------------------------------------
-
-/** Key-share locks the team so a concurrent removal waits for this change. */
-export async function assertTeam(
-  tx: AuditTx,
-  workspaceId: string,
-  teamId: string,
-) {
-  const [found] = await tx
-    .select({ id: team.id })
-    .from(team)
-    .where(and(eq(team.id, teamId), eq(team.organizationId, workspaceId)))
-    .limit(1)
-    .for("key share");
-  if (!found) throw notFound("Team");
-}
-
-/** Statuses whose unassigned conversations a team change auto-assigns. */
-const ROUTABLE_STATUSES = new Set<ConversationRow["status"]>([
-  "waiting",
-  "human_handling",
-]);
 
 /**
  * Puts a conversation in a team's queue (or takes it out with null). One
@@ -1308,21 +1333,6 @@ export async function updateConversationFlags(
   return getConversation(actor.workspaceId, conversationId);
 }
 
-/** Share-locks the label so a concurrent delete waits for this change. */
-export async function assertLabel(
-  tx: AuditTx,
-  workspaceId: string,
-  labelId: string,
-) {
-  const [found] = await tx
-    .select({ id: label.id })
-    .from(label)
-    .where(and(eq(label.id, labelId), eq(label.workspaceId, workspaceId)))
-    .limit(1)
-    .for("share");
-  if (!found) throw notFound("Label");
-}
-
 export async function addConversationLabel(
   actor: InboxActor,
   conversationId: string,
@@ -1405,28 +1415,20 @@ export async function dropLabelLink(
 // ---------------------------------------------------------------------------
 
 /**
- * Channels whose visitor reads stored messages directly (the widget/hosted
- * message read returns `human` rows). Others need an outbound sender: their
- * replies are stored `pending` (WhatsApp queues a send job; email has no
- * sender yet).
+ * Staff write rule shared by replies and template sends. A child ticket
+ * (issue #518) is internal work: the customer is answered on its parent.
  */
-export const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
-  "widget",
-  "hosted",
-  "playground",
-]);
-
-/** Staff write rule shared by replies and template sends. */
 async function ensureStaffMayReply(
   tx: AuditTx,
   actor: InboxActor,
   row: {
     id: string;
     status: ConversationRow["status"];
+    parentConversationId: string | null;
     channel: ConversationRow["channel"];
   },
 ) {
-  if (row.channel === "chatwoot") throw chatwootManaged();
+  assertReplyTarget(row);
   if (row.status === "waiting") {
     await transitionConversation(
       {
@@ -1438,28 +1440,105 @@ async function ensureStaffMayReply(
       },
       tx,
     );
-  } else if (row.status !== "human_handling") {
+  } else {
+    assertStaffReplyStatus(row.status);
+  }
+}
+
+/** Chatwoot answers its own conversations; a child ticket (#518) has none. */
+function assertReplyTarget(row: {
+  parentConversationId: string | null;
+  channel: ConversationRow["channel"];
+}) {
+  if (row.channel === "chatwoot") throw chatwootManaged();
+  if (row.parentConversationId) {
     throw new HttpException(HttpStatusCode.CONFLICT, {
-      code: "conversation.not_human_handled",
-      message: `Take over the conversation before replying (it is ${row.status})`,
+      code: "conversation.child_ticket",
+      message: "Reply to the customer from the parent conversation",
     });
   }
+}
+
+function assertStaffReplyStatus(status: ConversationRow["status"]) {
+  if (status === "waiting" || status === "human_handling") return;
+  throw new HttpException(HttpStatusCode.CONFLICT, {
+    code: "conversation.not_human_handled",
+    message: `Take over the conversation before replying (it is ${status})`,
+  });
+}
+
+/** Images and buttons are Telegram extras: a 409 on any other channel. */
+function assertTelegramExtrasAllowed(
+  channel: ConversationRow["channel"],
+  hasExtras: boolean,
+) {
+  if (!hasExtras || channel === "telegram") return;
+  throw new HttpException(HttpStatusCode.CONFLICT, {
+    code: "message.telegram_only",
+    message: "Images and buttons can only be sent on Telegram",
+  });
+}
+
+export interface StaffReplyInput extends TelegramReplyExtras {
+  content: string;
+}
+
+/** A staff reply's collision check (issue #517) and translation (issue #516). */
+export interface StaffReplyOptions extends ReplyCollisionCheck {
+  /** Send the text in the customer's language; extras stay as typed. */
+  translate?: boolean;
 }
 
 /**
  * Stores a staff reply. Allowed only while a human handles the conversation;
  * a `waiting` conversation is taken over by the replying staff member first
  * (same transaction). Anything else is a 409: the AI owns it, it is resolved,
- * an external provider owns the handoff, or Chatwoot answers it. Someone
- * else's reply after the message the sender had seen is a 409 too until
- * they confirm (issue #517).
+ * an external provider owns the handoff, or Chatwoot answers it. An image
+ * link and buttons are Telegram extras (409 elsewhere), kept in
+ * `metadata.telegram` for the push. Someone else's reply after the message
+ * the sender had seen is a 409 too until they confirm (issue #517). With
+ * `translate` (issue #516) the customer gets the text in their language and
+ * what was typed is kept too; the extras are sent as typed.
  */
 export async function sendStaffReply(
   actor: InboxActor,
   conversationId: string,
-  content: string,
-  collision: ReplyCollisionCheck = {},
+  input: StaffReplyInput,
+  options: StaffReplyOptions = {},
 ) {
+  const { content, imageUrl, buttons } = input;
+  const { translate, ...collision } = options;
+  const extras: TelegramReplyExtras = {
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(buttons && buttons.length > 0 ? { buttons } : {}),
+  };
+  const hasExtras = Object.keys(extras).length > 0;
+  // The model call runs before the transaction: no row lock waits on it.
+  // A reply refused anyway is refused before that billed call; the
+  // transaction checks again under the row lock.
+  let translated: TranslatedReply | null = null;
+  if (translate) {
+    const current = await assertConversation(
+      db,
+      actor.workspaceId,
+      conversationId,
+    );
+    assertTelegramExtrasAllowed(current.channel, hasExtras);
+    await assertNoReplyCollision(
+      db,
+      { workspaceId: actor.workspaceId, conversationId, userId: actor.userId },
+      collision,
+    );
+    assertReplyTarget(current);
+    assertStaffReplyStatus(current.status);
+    // Only the text: a photo's caption keeps Telegram's caption limit.
+    translated = await translateStaffReply(
+      actor,
+      conversationId,
+      content,
+      imageUrl ? { maxLength: MAX_TELEGRAM_CAPTION_CHARS } : {},
+    );
+  }
   return db.transaction(async (tx) => {
     const row = await assertConversation(
       tx,
@@ -1467,9 +1546,10 @@ export async function sendStaffReply(
       conversationId,
       { lock: "no key update" },
     );
+    assertTelegramExtrasAllowed(row.channel, hasExtras);
     await assertNoReplyCollision(
       tx,
-      { conversationId, userId: actor.userId },
+      { workspaceId: actor.workspaceId, conversationId, userId: actor.userId },
       collision,
     );
     await ensureStaffMayReply(tx, actor, row);
@@ -1490,14 +1570,23 @@ export async function sendStaffReply(
         conversationId,
         senderType: "human",
         senderRef: actor.userId,
-        content,
+        content: translated?.content ?? content,
         deliveryStatus: STORED_READ_CHANNELS.has(row.channel)
           ? "sent"
           : "pending",
+        ...(hasExtras ? { metadata: { telegram: extras } } : {}),
         createdAt: sql`clock_timestamp()`,
       })
       .returning();
     if (!saved) throw new Error("Failed to store staff reply");
+    if (translated) {
+      await storeReplyOriginal(tx, {
+        workspaceId: actor.workspaceId,
+        conversationId,
+        messageId: saved.id,
+        original: translated.original,
+      });
+    }
     if (row.channel === "whatsapp") {
       const queued = await sendWhatsAppMessage(tx, {
         workspaceId: actor.workspaceId,
@@ -1520,7 +1609,13 @@ export async function sendStaffReply(
       actor,
       "conversation.reply",
       conversationId,
-      { messageId: saved.id, deliveryStatus: saved.deliveryStatus },
+      {
+        messageId: saved.id,
+        deliveryStatus: saved.deliveryStatus,
+        ...(translated
+          ? { translatedTo: translated.original.messageLanguage }
+          : {}),
+      },
       tx,
     );
     return saved;
@@ -1528,11 +1623,35 @@ export async function sendStaffReply(
 }
 
 /**
- * Re-queues a failed WhatsApp send (agent or staff message) through the same
- * send entry point. Only `failed` outbound messages of a WhatsApp
- * conversation in the actor's workspace qualify; audited. A send whose
- * outcome Meta never confirmed (`delivery_unconfirmed`) may have reached the
- * customer, so it is re-sent only when the caller accepts that duplicate risk.
+ * Pushes a just-stored or re-queued reply when its conversation is a
+ * Telegram thread (after the transaction: the send is a network call), and
+ * returns the message as it now stands. Other channels: returned as is.
+ */
+export async function pushChannelReply(
+  actor: InboxActor,
+  saved: MessageRow,
+): Promise<MessageRow> {
+  if (saved.deliveryStatus !== "pending") return saved;
+  const pushed = await deliverPendingTelegramReplies({
+    workspaceId: actor.workspaceId,
+    conversationId: saved.conversationId,
+  });
+  if (!pushed) return saved;
+  const [fresh] = await db
+    .select()
+    .from(message)
+    .where(eq(message.id, saved.id))
+    .limit(1);
+  return fresh ?? saved;
+}
+
+/**
+ * Re-queues a failed WhatsApp or Telegram send (agent or staff message):
+ * WhatsApp through its send entry point, Telegram by `pushChannelReply`
+ * once committed. Only `failed` outbound messages of such a conversation in
+ * the actor's workspace qualify; audited. A send whose outcome the provider
+ * never confirmed (`delivery_unconfirmed`) may have reached the customer, so
+ * it is re-sent only when the caller accepts that duplicate risk.
  */
 export async function retryMessageSend(
   actor: InboxActor,
@@ -1579,13 +1698,13 @@ export async function retryMessageSend(
       .for("update");
     if (!msg) throw notFound("Message");
     if (
-      row.channel !== "whatsapp" ||
+      (row.channel !== "whatsapp" && row.channel !== "telegram") ||
       (msg.senderType !== "agent" && msg.senderType !== "human") ||
       msg.deliveryStatus !== "failed"
     ) {
       throw new HttpException(HttpStatusCode.CONFLICT, {
         code: "message.not_retryable",
-        message: "Only failed WhatsApp replies can be re-sent",
+        message: "Only failed WhatsApp or Telegram replies can be re-sent",
       });
     }
     if (
@@ -1595,7 +1714,7 @@ export async function retryMessageSend(
       throw new HttpException(HttpStatusCode.CONFLICT, {
         code: "message.delivery_unconfirmed",
         message:
-          "WhatsApp never confirmed this message; it may already have been delivered. Retry with acceptDuplicateRisk to send it again.",
+          "The provider never confirmed this message; it may already have been delivered. Retry with acceptDuplicateRisk to send it again.",
       });
     }
 
@@ -1604,17 +1723,22 @@ export async function retryMessageSend(
       .set({
         deliveryStatus: "pending",
         providerMessageId: null,
-        metadata: sql`${message.metadata} - 'deliveryError'`,
+        metadata:
+          row.channel === "telegram"
+            ? resetTelegramDelivery()
+            : sql`${message.metadata} - 'deliveryError'`,
       })
       .where(eq(message.id, messageId))
       .returning();
     if (!updated) throw notFound("Message");
-    const queued = await sendWhatsAppMessage(tx, {
-      workspaceId: actor.workspaceId,
-      messageId,
-    });
-    // Rolls back: the message keeps its earlier failure.
-    if (!queued.queued) throw policyConflict(queued.code);
+    if (row.channel === "whatsapp") {
+      const queued = await sendWhatsAppMessage(tx, {
+        workspaceId: actor.workspaceId,
+        messageId,
+      });
+      // Rolls back: the message keeps its earlier failure.
+      if (!queued.queued) throw policyConflict(queued.code);
+    }
     await audit(
       actor,
       "conversation.retry_send",
@@ -1653,7 +1777,7 @@ export async function sendTemplateMessage(
     );
     await assertNoReplyCollision(
       tx,
-      { conversationId, userId: actor.userId },
+      { workspaceId: actor.workspaceId, conversationId, userId: actor.userId },
       collision,
     );
     const state =

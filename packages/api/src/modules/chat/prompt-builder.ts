@@ -3,6 +3,11 @@ import {
   neutralizeDirectiveTokens,
   zoneOffsetLabel,
 } from "./directives";
+import {
+  CHOICE_BUTTONS_MAX,
+  CHOICE_ITEMS_MAX,
+  SHOW_CHOICES_TOOL,
+} from "./interactive";
 import { PROCEDURE_START_TOOL, PROCEDURE_STEP_TOOL } from "./procedures";
 
 import type { VectorSearchResult } from "../core/contracts";
@@ -130,6 +135,20 @@ export function buildFollowUpInstructions(): string {
   ].join("\n");
 }
 
+/**
+ * Interactive replies (issue #510): when to show tappable choices with
+ * `ShowChoices`, and what may go in them.
+ */
+export function buildInteractiveInstructions(): string {
+  return [
+    `TAPPABLE CHOICES (the ${SHOW_CHOICES_TOOL} tool):`,
+    `- When the customer has to pick from a few clear options (a branch, a service, a day, yes or no), or asks to see products, call ${SHOW_CHOICES_TOOL} in the same response as your reply, so they can tap instead of typing. Most replies need no choices.`,
+    `- type "buttons": up to ${CHOICE_BUTTONS_MAX} short options (at most 20 characters each). type "list": up to ${CHOICE_ITEMS_MAX} options, each with an optional one-line description. type "cards": up to ${CHOICE_ITEMS_MAX} products or services from <context> or a tool result, with the price, image URL and page URL copied exactly from there.`,
+    "- Write each label in the customer's language, as they would answer; a tap sends the label as their message. Never put links, contact details or promises in a label, and only state prices and facts you read.",
+    "- Keep your reply text short and do not list the options again in it. Never mention the tool to the customer. Show no choices with the refusal phrase or when a teammate takes over.",
+  ].join("\n");
+}
+
 export function buildGroundedSystemPrompt(input: {
   baseInstructions: string;
   refusalPhrase: string;
@@ -146,6 +165,8 @@ export function buildGroundedSystemPrompt(input: {
   followUpSuggestions?: boolean;
   /** The agent's procedures and the one this conversation follows (#476). */
   procedures?: ProcedureView;
+  /** `ShowChoices` is offered: the channel shows choices (issue #510). */
+  interactiveChoices?: boolean;
 }): string {
   const contextBlocks = input.chunks
     .map((chunk, idx) => {
@@ -191,6 +212,7 @@ export function buildGroundedSystemPrompt(input: {
       ? [buildDirectiveInstructions(input.directives), ""]
       : []),
     ...(input.followUpSuggestions ? [buildFollowUpInstructions(), ""] : []),
+    ...(input.interactiveChoices ? [buildInteractiveInstructions(), ""] : []),
     "<context>",
     contextBlocks,
     "</context>",

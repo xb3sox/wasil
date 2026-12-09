@@ -81,6 +81,80 @@ describe("hosted chat history", () => {
     expect(handlingOf(undefined)).toBe("ai");
   });
 
+  it("offers a flow's buttons only on the newest AI reply", () => {
+    const buttons = [
+      { id: "b1", label: "نعم" },
+      { id: "b2", label: "No" },
+    ];
+    const flowRead = (last: "agent" | "human" | "visitor") => ({
+      status: "active",
+      messages: [
+        { id: "m1", senderType: "visitor", content: "مرحبا" },
+        { id: "m2", senderType: last, content: "Pick one", buttons },
+      ],
+    });
+    expect(toHostedHistory(flowRead("agent"))?.quickReplies).toEqual({
+      messageId: "m2",
+      buttons,
+      interactive: null,
+    });
+    expect(toHostedHistory(flowRead("human"))?.quickReplies).toBeNull();
+    expect(toHostedHistory(read("active"))?.quickReplies).toBeNull();
+    const older = {
+      messages: [
+        { id: "m1", senderType: "agent", content: "Pick", buttons },
+        { id: "m2", senderType: "visitor", content: "نعم" },
+      ],
+    };
+    expect(toHostedHistory(older)?.quickReplies).toBeNull();
+    const broken = {
+      messages: [
+        { id: "m1", senderType: "agent", content: "Pick", buttons: "x" },
+      ],
+    };
+    expect(toHostedHistory(broken)?.messages).toHaveLength(1);
+    expect(toHostedHistory(broken)?.quickReplies).toBeNull();
+  });
+
+  it("reads an AI reply's list or cards; only https images and links", () => {
+    // Issue #510: the AI's choices come as quick replies too.
+    expect(
+      toHostedHistory(
+        cards({
+          type: "cards",
+          items: [
+            {
+              id: "c1",
+              label: "Desk lamp",
+              price: "120 SAR",
+              imageUrl: "https://cdn.example.com/lamp.png",
+              url: "javascript:alert(1)",
+            },
+          ],
+        }),
+      )?.quickReplies,
+    ).toEqual({
+      messageId: "m1",
+      buttons: [{ id: "c1", label: "Desk lamp" }],
+      interactive: {
+        type: "cards",
+        items: [
+          {
+            id: "c1",
+            label: "Desk lamp",
+            price: "120 SAR",
+            imageUrl: "https://cdn.example.com/lamp.png",
+          },
+        ],
+      },
+    });
+    // An unreadable list falls back to the quick replies, not the history.
+    const broken = toHostedHistory(cards({ type: "carousel", items: 1 }));
+    expect(broken?.messages).toHaveLength(1);
+    expect(broken?.quickReplies?.interactive).toBeNull();
+    expect(broken?.quickReplies?.buttons).toHaveLength(1);
+  });
+
   it("compares message lists by id and order", () => {
     const a = toHostedHistory(read("active"))?.messages ?? [];
     expect(sameMessageIds(a, [...a])).toBe(true);
@@ -200,3 +274,17 @@ describe("follow-up suggestions (#101)", () => {
     expect(history?.followUps).toBeNull();
   });
 });
+
+function cards(interactive: unknown) {
+  return {
+    messages: [
+      {
+        id: "m1",
+        senderType: "agent",
+        content: "Our lamps",
+        buttons: [{ id: "c1", label: "Desk lamp" }],
+        interactive,
+      },
+    ],
+  };
+}

@@ -27,6 +27,7 @@ import { useActiveOrganization } from "~/modules/organization/hooks/use-active-o
 
 import { channels } from "../lib/api";
 import { buildWebhookUrl, canManageChannels } from "../lib/state";
+import { CampaignsCard } from "./campaigns-card";
 import { ChatwootBotsCard } from "./chatwoot-bots-card";
 import { ConnectSheet } from "./connect-sheet";
 import { ModeBadge, StatusBadge } from "./connection-badges";
@@ -36,6 +37,7 @@ import { EventSendsPanel } from "./event-sends-panel";
 import { HelpdeskCard } from "./helpdesk-card";
 import { SimulatorPanel } from "./simulator-panel";
 import { StuckSendsPanel } from "./stuck-sends-panel";
+import { TelegramBotsCard } from "./telegram-bots-card";
 
 import type { Connection } from "../lib/api";
 
@@ -215,7 +217,24 @@ function Channels({
         </SettingsCardContent>
       </SettingsCard>
 
+      {canManage && connections.length > 0 ? (
+        <CampaignsCard
+          organizationId={organizationId}
+          connections={connections}
+        />
+      ) : null}
+
       <EmailInboxesCard
+        organizationId={organizationId}
+        publicUrl={appConfig.url}
+        roleKnown={roleKnown}
+        canManage={canManage}
+        agents={agents}
+        agentsReady={!agentsPending}
+        nameOf={nameOf}
+      />
+
+      <TelegramBotsCard
         organizationId={organizationId}
         publicUrl={appConfig.url}
         roleKnown={roleKnown}

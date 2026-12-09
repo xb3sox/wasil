@@ -138,6 +138,112 @@ export interface AgentProcedure {
   steps: AgentProcedureStep[];
 }
 
+/** A quick reply of a flow `buttons` node (issue #494). */
+export interface AgentFlowButton {
+  /** Stable within the node: the edge for this choice starts here. */
+  id: string;
+  label: string;
+}
+
+export interface AgentFlowPosition {
+  x: number;
+  y: number;
+}
+
+/** How a flow `question` node checks the answer before saving it. */
+export type AgentFlowAnswerKind = "text" | "email" | "phone" | "number";
+
+export type AgentFlowConditionOperator =
+  | "equals"
+  | "not_equals"
+  | "contains"
+  | "is_set"
+  | "is_not_set"
+  | "greater_than"
+  | "less_than";
+
+interface AgentFlowNodeBase {
+  id: string;
+  /** Canvas position in reading order: x grows away from the start side. */
+  position: AgentFlowPosition;
+}
+
+/**
+ * One node of a flow (issue #494). Edges leave a node through a handle:
+ * `next` for single-exit nodes, a button id for `buttons`, `true`/`false`
+ * for `condition` and `success`/`failure` for `http`.
+ */
+export type AgentFlowNode =
+  | (AgentFlowNodeBase & { type: "start"; data: Record<string, never> })
+  | (AgentFlowNodeBase & { type: "message"; data: { text: string } })
+  | (AgentFlowNodeBase & {
+      type: "buttons";
+      data: { text: string; buttons: AgentFlowButton[] };
+    })
+  | (AgentFlowNodeBase & {
+      type: "question";
+      data: {
+        text: string;
+        /** The variable the answer is saved to. */
+        variable: string;
+        validation: AgentFlowAnswerKind;
+        /** Asked again after an invalid answer (a default text otherwise). */
+        retryText?: string;
+      };
+    })
+  | (AgentFlowNodeBase & {
+      type: "condition";
+      data: {
+        variable: string;
+        operator: AgentFlowConditionOperator;
+        value?: string;
+      };
+    })
+  | (AgentFlowNodeBase & {
+      type: "http";
+      data: {
+        /** One of the agent's HTTP actions (`agent_tool.id`). */
+        toolId: string | null;
+        /** Prefix for the response's top-level fields saved as variables. */
+        saveAs?: string;
+      };
+    })
+  | (AgentFlowNodeBase & { type: "handoff"; data: { text?: string } })
+  | (AgentFlowNodeBase & { type: "ai"; data: Record<string, never> })
+  | (AgentFlowNodeBase & { type: "end"; data: { text?: string } });
+
+export type AgentFlowNodeType = AgentFlowNode["type"];
+
+export interface AgentFlowEdge {
+  id: string;
+  source: string;
+  /** The handle the edge leaves `source` through (see `AgentFlowNode`). */
+  sourceHandle: string;
+  target: string;
+}
+
+/** What starts a flow while no flow waits for an answer. */
+export type AgentFlowTrigger =
+  | { type: "conversation_start" }
+  | { type: "keyword"; keywords: string[] }
+  /** A starter button on the widget and hosted page with this label. */
+  | { type: "button"; label: string };
+
+/**
+ * A guided conversation built on the canvas (issue #494). Stored on the
+ * agent version like procedures, so it is drafted, published and restored
+ * with the rest of the configuration. `id` stays the same across versions
+ * (conversations remember it).
+ */
+export interface AgentFlow {
+  id: string;
+  name: string;
+  enabled: boolean;
+  trigger: AgentFlowTrigger;
+  nodes: AgentFlowNode[];
+  edges: AgentFlowEdge[];
+}
+
 export const agentStatusEnum = pgEnum("agent_status", [
   "draft",
   "active",
@@ -217,6 +323,8 @@ export const agentVersion = pgTable(
     replyStyle: text().$type<AgentReplyStyle>().notNull().default("mirror"),
     /** Procedures the agent follows (issue #476), in display order. */
     procedures: jsonb().$type<AgentProcedure[]>().notNull().default([]),
+    /** Guided conversations built on the canvas (issue #494). */
+    flows: jsonb().$type<AgentFlow[]>().notNull().default([]),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
   },
