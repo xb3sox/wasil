@@ -18,8 +18,10 @@ import { env } from "../../env";
 import { localize } from "../../middleware";
 import { onError } from "../../utils/on-error";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
+import { deliverPendingTelegramReplies } from "../channels/telegram/outbound";
 import { STORED_READ_CHANNELS } from "../inbox/service";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
+import { safeErrorInfo } from "../whatsapp/service";
 import {
   FRESHDESK_SECRET_HEADER,
   parseFreshdeskWebhook,
@@ -151,7 +153,7 @@ async function applyEvent(
     .limit(1);
   if (chatwoot) return "unmapped";
 
-  return db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx): Promise<EventOutcome> => {
     const [delivery] = await tx
       .insert(webhookDelivery)
       .values({
@@ -206,7 +208,8 @@ async function applyEvent(
     if (event.type === "agent_reply") {
       // Delivered like a staff reply from the inbox: widget and hosted
       // visitors read stored replies; other channels need their sender, so
-      // the reply waits `pending` (WhatsApp queues its send job here).
+      // the reply waits `pending` (WhatsApp queues its send job here,
+      // Telegram is pushed once this commits).
       const [saved] = await tx
         .insert(message)
         .values({
@@ -260,6 +263,21 @@ async function applyEvent(
     }
     return "applied";
   });
+
+  // A Telegram reply is a network call, made after the commit (a no-op for
+  // other channels); a failed push is settled on the message, never thrown.
+  if (outcome === "applied" && event.type === "agent_reply") {
+    await deliverPendingTelegramReplies({
+      workspaceId: row.workspaceId,
+      conversationId: ticket.conversationId,
+    }).catch((error: unknown) => {
+      logger.error(
+        { ...safeErrorInfo(error), conversationId: ticket.conversationId },
+        "Pushing the helpdesk reply to Telegram failed",
+      );
+    });
+  }
+  return outcome;
 }
 
 /**
