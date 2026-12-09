@@ -101,6 +101,29 @@ export const conversationSentimentEnum = pgEnum(
   CONVERSATION_SENTIMENTS,
 );
 
+/**
+ * How a conversation ended (issue #607), as the analysis job judged it:
+ * the customer's issue was answered (`resolved`), they left their details
+ * (`lead`), asked for an appointment (`booked`), a person took part
+ * (`escalated`), the business still owes them an answer (`unresolved`), or
+ * it is still going on (`ongoing`).
+ */
+export const CONVERSATION_OUTCOMES = [
+  "resolved",
+  "lead",
+  "booked",
+  "escalated",
+  "unresolved",
+  "ongoing",
+] as const;
+
+export type ConversationOutcome = (typeof CONVERSATION_OUTCOMES)[number];
+
+export const conversationOutcomeEnum = pgEnum(
+  "conversation_outcome",
+  CONVERSATION_OUTCOMES,
+);
+
 /** A custom field's extracted value, kept with the field's name at the time. */
 export interface ConversationAnalysisFieldValue {
   name: string;
@@ -475,6 +498,8 @@ export const conversationAnalysis = pgTable(
     intent: text(),
     topic: text(),
     needsFollowUp: boolean().notNull().default(false),
+    // Issue #607: how the conversation ended (null until analysed).
+    outcome: conversationOutcomeEnum(),
     fields: jsonb().$type<Record<string, ConversationAnalysisFieldValue>>(),
     model: text(),
     analyzedThrough: timestamp(),

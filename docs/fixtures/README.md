@@ -8,6 +8,7 @@
 | `golden-set-ar-dialects-v1.json` | 110 Saudi dialect questions (Najdi, Hijazi, Gulf, MSA, Arabizi) over the `golden-set-ar-v1` chunks. |
 | `eval-gate-scenarios-v1.json`    | 13 simulated-customer scenarios (answered, declined) gated in CI (#614).                            |
 | `eval-baseline.json`             | Recorded baselines the dialect and scenario gates check against (#614).                             |
+| `conversation-outcome-v1.json`   | 120 hand-labelled Arabic and English conversations with their outcome (#607).                       |
 
 ## golden-set-ar-dialects-v1: Saudi dialect benchmark (#42)
 
@@ -238,3 +239,18 @@ the floors when retrieval improves.
   that share nothing with the question still fill the dense list and can push
   an FTS-only first hit out of the top 5, e.g. `spl-05`).
 - HNSW recall/latency at production scale (slice 2).
+
+## conversation-outcome-v1: conversation outcome sample (#607)
+
+120 support conversations, 60 Arabic (Saudi dialects and MSA) and 60 English,
+across retail, clinics, restaurants, real estate and services. Each has the
+outcome a person assigned (`resolved`, `lead`, `booked`, `escalated`,
+`unresolved`, `ongoing`), what the database knew (`signals`: a person took
+part, an appointment request, a lead) and `refused` on AI replies that were
+refusals. `packages/api/src/modules/analysis/outcome.test.ts` scores it in CI
+with a keyword fake model (the extraction and rules, not the model's
+judgement). Against the live utility model (paid; exits 1 below 85%):
+
+```bash
+pnpm with-env pnpm --filter @workspace/api eval:outcome
+```

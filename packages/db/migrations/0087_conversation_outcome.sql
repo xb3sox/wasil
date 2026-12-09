@@ -1,0 +1,2 @@
+CREATE TYPE "public"."conversation_outcome" AS ENUM('resolved', 'lead', 'booked', 'escalated', 'unresolved', 'ongoing');--> statement-breakpoint
+ALTER TABLE "conversation_analysis" ADD COLUMN "outcome" "conversation_outcome";
