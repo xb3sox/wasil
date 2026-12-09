@@ -22,6 +22,7 @@ import { logger } from "@workspace/shared/logger";
 import { HttpException, resolveTimeZone } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
+import { supersedeTelegramNotices } from "../channels/telegram/outbound";
 import {
   decodeCreatedCursor,
   encodeCreatedCursor,
@@ -388,6 +389,13 @@ export async function applyAppointmentAction(
 
     // Before the audit event: like every inbox writer, take the conversation
     // row (the notice bumps it) before the workspace audit lock.
+    // Completing tells nobody, and an older notice not pushed yet is moot.
+    if (action === "complete") {
+      await supersedeTelegramNotices(tx, {
+        conversationId: row.conversationId,
+        appointmentRequestId: row.id,
+      });
+    }
     const customerNotice =
       action === "complete"
         ? null

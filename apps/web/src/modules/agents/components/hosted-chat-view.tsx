@@ -58,6 +58,7 @@ import {
 import { ChatMessage, ChatReplyAnnouncer, lastReply } from "./chat-message";
 import { FollowUpChips } from "./follow-up-chips";
 import { HostedPreChatForm } from "./hosted-pre-chat-form";
+import { InteractiveChoices } from "./interactive-choices";
 
 import type {
   CitationSource,
@@ -146,7 +147,8 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const [isEscalating, setIsEscalating] = useState(false);
   const [escalateError, setEscalateError] = useState<string | null>(null);
   const [turnSources, setTurnSources] = useState<CitationSource[][]>([]);
-  // A flow's buttons under its newest reply (tap sends the label).
+  // A reply's choices under the newest reply (tap sends the label): a
+  // flow's buttons, or the AI's buttons, list or cards (issue #510).
   const [quickReplies, setQuickReplies] = useState<HostedQuickReplies | null>(
     null,
   );
@@ -885,24 +887,13 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                   {!isLoading &&
                   quickReplies &&
                   messagesToDisplay.at(-1)?.id === quickReplies.messageId ? (
-                    <div
-                      role="group"
-                      aria-label={t("agents.hostedQuickReplies")}
-                      className="flex flex-wrap gap-2"
-                    >
-                      {quickReplies.buttons.map((button) => (
-                        <Button
-                          key={button.id}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="hover:bg-accent hover:text-accent-foreground h-auto min-h-8 max-w-full whitespace-normal"
-                          onClick={() => submit(button.label)}
-                        >
-                          {button.label}
-                        </Button>
-                      ))}
-                    </div>
+                    <InteractiveChoices
+                      label={t("agents.hostedQuickReplies")}
+                      viewLabel={t("agents.hostedChoiceView")}
+                      buttons={quickReplies.buttons}
+                      interactive={quickReplies.interactive}
+                      onPick={submit}
+                    />
                   ) : null}
                 </MessageScrollerContent>
               </MessageScrollerViewport>

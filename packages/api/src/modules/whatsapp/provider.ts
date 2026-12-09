@@ -9,6 +9,13 @@ import { NodeEnv } from "@workspace/shared/constants";
 import { createGraphProvider } from "./graph-provider";
 import { whatsappSimulator } from "./simulator-provider";
 
+/** A reply's choice; a list row shows its second line (issue #510). */
+export interface WhatsAppChoice {
+  id: string;
+  label: string;
+  description?: string;
+}
+
 export interface WhatsAppTextSend {
   /** Meta phone number id of the sending connection. */
   phoneNumberId: string;
@@ -18,10 +25,12 @@ export interface WhatsAppTextSend {
   to: string;
   text: string;
   /**
-   * A flow reply's quick replies (issue #494): sent as an interactive
-   * message (reply buttons or a list) within Meta's limits.
+   * A reply's choices (issues #494, #510): sent as an interactive message
+   * (reply buttons or a list) within Meta's limits.
    */
-  buttons?: Array<{ id: string; label: string }>;
+  buttons?: WhatsAppChoice[];
+  /** An AI list or cards: a list message even for 3 choices or fewer. */
+  asList?: boolean;
   /**
    * Per-attempt callback id. Meta echoes it in status webhooks
    * (`biz_opaque_callback_data`), which lets a send whose result was lost

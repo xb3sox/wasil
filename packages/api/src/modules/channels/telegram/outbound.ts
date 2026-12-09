@@ -40,6 +40,7 @@ import { quickRepliesOf } from "../../chat/quick-replies";
 import { getTelegramClient, MAX_TELEGRAM_TEXT_CHARS } from "./client";
 import { decryptBotToken } from "./secrets";
 
+import type { AuditTx } from "../../audit/service";
 import type { TelegramClient, TelegramFailure, TelegramResult } from "./client";
 import type { SQL } from "@workspace/db";
 
@@ -47,6 +48,8 @@ const THREAD_KEY = /^tg:([A-Za-z0-9_-]+):(\d+)$/;
 /** A claim older than this belongs to a push that died mid-send. */
 const STALE_CLAIM_MS = 2 * 60 * 1000;
 const MAX_REPLIES_PER_PUSH = 20;
+/** An appointment notice not pushed by then is outdated (#561). */
+const NOTICE_MAX_AGE_HOURS = 24;
 
 /** Inline keyboard limits kept by staff replies (Telegram allows more). */
 export const MAX_TELEGRAM_BUTTONS = 8;
@@ -162,6 +165,43 @@ const failWith = (error: TelegramDeliveryError) =>
   sql`(coalesce(${message.metadata}, '{}'::jsonb) - 'telegram') || jsonb_build_object('deliveryError', ${JSON.stringify(error)}::jsonb, 'telegram', coalesce(${message.metadata} -> 'telegram', '{}'::jsonb) - 'sendingAt')`;
 
 const unclaimed = sql`(${message.metadata} -> 'telegram' ->> 'sendingAt') is null`;
+
+const systemFailure = (code: string, text: string) =>
+  failWith(
+    deliveryError(
+      { kind: "permanent", code, message: text, providerCode: null },
+      "system",
+    ),
+  );
+
+/**
+ * Fails an appointment's Telegram notices still waiting for a push (#561):
+ * a newer staff action replaced them, so the customer never hears an
+ * outdated one. A notice a push already claimed is left to that push.
+ */
+export async function supersedeTelegramNotices(
+  tx: AuditTx,
+  input: { conversationId: string; appointmentRequestId: string },
+) {
+  await tx
+    .update(message)
+    .set({
+      deliveryStatus: "failed",
+      metadata: systemFailure(
+        "superseded",
+        "A newer appointment notice replaced it",
+      ),
+    })
+    .where(
+      and(
+        eq(message.conversationId, input.conversationId),
+        eq(message.deliveryStatus, "pending"),
+        unclaimed,
+        sql`${message.metadata} -> 'appointmentNotice' ->> 'appointmentRequestId' = ${input.appointmentRequestId}`,
+        sql`${message.metadata} -> 'appointmentNotice' ->> 'channel' = 'telegram'`,
+      ),
+    );
+}
 
 /** A pending agent or staff reply of the conversation that this push sends. */
 function pendingReplyOf(
@@ -335,6 +375,25 @@ export async function deliverPendingTelegramReplies(input: {
       ),
     })
     .where(and(outbound, staleClaim));
+
+  // An appointment notice left pending for a day is outdated: not sent.
+  await db
+    .update(message)
+    .set({
+      deliveryStatus: "failed",
+      metadata: systemFailure(
+        "stale_pending",
+        "The appointment notice was not sent in time",
+      ),
+    })
+    .where(
+      and(
+        outbound,
+        unclaimed,
+        sql`${message.metadata} ? 'appointmentNotice'`,
+        sql`${message.createdAt} < ${dbClockUtc()} - make_interval(hours => ${NOTICE_MAX_AGE_HOURS})`,
+      ),
+    );
 
   const thread = THREAD_KEY.exec(conv.visitorId);
   const [channel] = thread

@@ -175,6 +175,7 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       sourceScheduleDeps: null,
       retentionDeps: null,
       telegramOutbox: null,
+      slaSweepDeps: null,
     });
     expect(loopResult.processedCount).toBe(1);
 

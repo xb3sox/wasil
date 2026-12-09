@@ -23,6 +23,7 @@ import { auth } from "@workspace/auth/server";
 import { and, asc, eq, inArray } from "@workspace/db";
 import {
   agent,
+  appointmentRequest,
   auditEvent,
   contact,
   conversation,
@@ -1023,6 +1024,162 @@ describe("Issue #522: Telegram channel", () => {
         .from(message)
         .where(eq(message.id, notice!.id));
       expect(row!.deliveryStatus).toBe("pending");
+    });
+
+    it("delivers an appointment notice to the Telegram chat once (issue #561)", async () => {
+      const chatId = nextChatId();
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      const conv = (await telegramThread(orgA, chatId))!.conversation;
+      const requestedAt = new Date("2031-03-04T07:00:00.000Z");
+      const [appt] = await db
+        .insert(appointmentRequest)
+        .values({
+          workspaceId: orgA,
+          agentId: agentA,
+          conversationId: conv.id,
+          requestedAt,
+        })
+        .returning();
+      const confirm = `/api/organizations/${orgA}/appointments/${appt!.id}/confirm`;
+      const reschedule = `/api/organizations/${orgA}/appointments/${appt!.id}/reschedule`;
+
+      const sendsBefore = requestsOf("sendMessage").length;
+      const first = await json<{ customerNotice: unknown }>(
+        call(ownerA, "POST", confirm, { time: requestedAt.toISOString() }),
+        200,
+      );
+      expect(first.customerNotice).toEqual({
+        deliveredTo: "telegram",
+        notReached: null,
+        repeated: false,
+        pending: false,
+      });
+      const sends = requestsOf("sendMessage").slice(sendsBefore);
+      expect(sends).toHaveLength(1);
+      expect(String(sends[0]!.body.chat_id)).toBe(String(chatId));
+
+      const stored = await db
+        .select()
+        .from(message)
+        .where(
+          and(
+            eq(message.conversationId, conv.id),
+            eq(message.senderType, "human"),
+          ),
+        );
+      expect(stored).toHaveLength(1);
+      expect(stored[0]!.deliveryStatus).toBe("sent");
+      expect(sends[0]!.body.text).toBe(stored[0]!.content);
+
+      // A reschedule is a new notice; the same reschedule again is a repeat
+      // that stores and sends nothing.
+      const later = "2031-03-05T07:00:00.000Z";
+      await json(call(ownerA, "POST", reschedule, { time: later }), 200);
+      expect(requestsOf("sendMessage").slice(sendsBefore)).toHaveLength(2);
+      const again = await json<{ customerNotice: unknown }>(
+        call(ownerA, "POST", reschedule, { time: later }),
+        200,
+      );
+      expect(again.customerNotice).toEqual({
+        deliveredTo: "telegram",
+        notReached: null,
+        repeated: true,
+        pending: false,
+      });
+      expect(requestsOf("sendMessage").slice(sendsBefore)).toHaveLength(2);
+    });
+
+    it("never pushes an outdated appointment notice (issue #561)", async () => {
+      const chatId = nextChatId();
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      const conv = (await telegramThread(orgA, chatId))!.conversation;
+      const requestedAt = new Date("2031-04-04T07:00:00.000Z");
+      const [appt] = await db
+        .insert(appointmentRequest)
+        .values({
+          workspaceId: orgA,
+          agentId: agentA,
+          conversationId: conv.id,
+          requestedAt,
+          status: "confirmed",
+          confirmedAt: requestedAt,
+        })
+        .returning();
+      const notice = (key: string) => ({
+        appointmentNotice: {
+          appointmentRequestId: appt!.id,
+          key,
+          status: "confirmed",
+          channel: "telegram",
+          outcome: { deliveredTo: "telegram", notReached: null },
+        },
+      });
+      // A confirm notice the process died before pushing, and an older one
+      // of another appointment action left pending for two days.
+      const [pending] = await db
+        .insert(message)
+        .values({
+          conversationId: conv.id,
+          senderType: "human",
+          content: "Confirmed for Friday.",
+          deliveryStatus: "pending",
+          metadata: notice("confirm-key"),
+        })
+        .returning();
+      const [stale] = await db
+        .insert(message)
+        .values({
+          conversationId: conv.id,
+          senderType: "human",
+          content: "An old notice.",
+          deliveryStatus: "pending",
+          metadata: { appointmentNotice: { channel: "telegram" } },
+          createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+        })
+        .returning();
+
+      const sendsBefore = requestsOf("sendMessage").length;
+      const cancelled = await json<{ customerNotice: unknown }>(
+        call(
+          ownerA,
+          "POST",
+          `/api/organizations/${orgA}/appointments/${appt!.id}/cancel`,
+          {},
+        ),
+        200,
+      );
+      expect(cancelled.customerNotice).toMatchObject({
+        deliveredTo: "telegram",
+        pending: false,
+      });
+      const texts = requestsOf("sendMessage")
+        .slice(sendsBefore)
+        .map((r) => r.body.text);
+      expect(texts).toHaveLength(1);
+      expect(texts).not.toContain("Confirmed for Friday.");
+      expect(texts).not.toContain("An old notice.");
+
+      const rows = await db
+        .select()
+        .from(message)
+        .where(inArray(message.id, [pending!.id, stale!.id]));
+      const codeOf = (id: string) =>
+        (
+          rows.find((r) => r.id === id)?.metadata?.deliveryError as
+            | { code?: string }
+            | undefined
+        )?.code;
+      expect(rows.every((r) => r.deliveryStatus === "failed")).toBe(true);
+      expect(codeOf(pending!.id)).toBe("superseded");
+      expect(codeOf(stale!.id)).toBe("stale_pending");
     });
 
     it("refuses Telegram-only extras on other channels", async () => {
