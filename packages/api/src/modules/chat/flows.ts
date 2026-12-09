@@ -385,7 +385,7 @@ function isWordChar(char: string | undefined): boolean {
 
 /**
  * A choice by its label (normalized) or its 1-based number. Also maps a
- * WhatsApp reply to an AI reply's choices (issue #510).
+ * number typed on WhatsApp to a reply's numbered choices (issue #510).
  */
 export function matchButton<T extends { label: string }>(
   buttons: readonly T[],
@@ -400,19 +400,26 @@ export function matchButton<T extends { label: string }>(
   return buttons[index] ?? null;
 }
 
+/** The mark a shortened WhatsApp row title ends with. */
+const CUT_MARK = "…";
+
 /**
- * The choice an answer picks among the ones a reply offered: the reply id
- * a channel echoes (a WhatsApp tap, whose row title may be shortened),
- * else the label or its number.
+ * The choice a tap picked among a reply's choices (issue #510): the one
+ * with the tapped id, when the tapped title is its label as shown, whole
+ * or shortened with "…" (a list row's title). Anything else is no choice.
  */
-export function matchChoice<T extends { id: string; label: string }>(
+export function matchTappedChoice<T extends { id: string; label: string }>(
   choices: readonly T[],
-  answer: { id?: string | null; text: string },
+  tap: { id: string; title: string },
 ): T | null {
-  const byId = answer.id
-    ? choices.find((choice) => choice.id === answer.id)
-    : undefined;
-  return byId ?? matchButton(choices, answer.text);
+  const choice = choices.find((candidate) => candidate.id === tap.id);
+  if (!choice) return null;
+  const label = normalizeFlowText(choice.label);
+  const title = tap.title.trim();
+  if (normalizeFlowText(title) === label) return choice;
+  if (!title.endsWith(CUT_MARK)) return null;
+  const shown = normalizeFlowText(title.slice(0, -CUT_MARK.length));
+  return shown && label.startsWith(shown) ? choice : null;
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

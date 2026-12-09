@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { MAX_TELEGRAM_BUTTONS } from "../channels/telegram/outbound";
 import { parseDirectives } from "./directives";
-import { matchChoice } from "./flows";
+import { matchTappedChoice } from "./flows";
 import {
   buildInteractiveToolSet,
   CHOICE_ITEMS_MAX,
+  choiceItemsMax,
   cleanInteractiveReply,
   interactiveReplyFor,
   recordToolResults,
@@ -12,7 +14,7 @@ import {
   wantsInteractiveChoices,
 } from "./interactive";
 import { buildGroundedSystemPrompt } from "./prompt-builder";
-import { interactiveOf, quickRepliesOf } from "./quick-replies";
+import { cutChoiceText, interactiveOf, quickRepliesOf } from "./quick-replies";
 
 import type { InteractiveReply } from "./quick-replies";
 
@@ -29,6 +31,9 @@ const GROUNDING = [
 ].join("\n");
 
 const toolOptions = { toolCallId: "call_1", messages: [], context: {} };
+
+/** No half of an emoji left: Postgres refuses a lone surrogate in jsonb. */
+const hasLoneSurrogate = (text: string) => /\p{Cs}/u.test(text);
 
 describe("cleanInteractiveReply", () => {
   it("keeps up to 3 buttons, with ids the channels echo back", () => {
@@ -140,6 +145,67 @@ describe("cleanInteractiveReply", () => {
     );
     expect(reply?.items).toEqual([{ id: "c1", label: "Desk lamp" }]);
   });
+
+  it("never cuts an emoji in half in a second line or a price", () => {
+    const reply = cleanInteractiveReply(
+      {
+        type: "cards",
+        options: [
+          {
+            label: "Desk lamp",
+            description: `${"a".repeat(199)}😀 more`,
+            price: `${"1".repeat(39)}💰`,
+          },
+        ],
+      },
+      "",
+    );
+    const [item] = reply?.items ?? [];
+    expect(item?.description).toBe("a".repeat(199));
+    expect(item?.price).toBe("1".repeat(39));
+    expect(hasLoneSurrogate(`${item?.description}${item?.price}`)).toBe(false);
+  });
+
+  it("keeps a link only when it is a whole URL the model read", () => {
+    const reply = cleanInteractiveReply(
+      {
+        type: "cards",
+        options: [
+          // Cut mid-host: another site.
+          { label: "A", url: "https://shop.ex" },
+          // Cut mid-path, or run on past the URL.
+          { label: "B", url: "https://shop.example.com/p/la" },
+          { label: "C", url: "https://shop.example.com/p/lamp.evil" },
+          // The same URL, ending a sentence in the source.
+          { label: "D", url: "https://cdn.example.com/lamp.png?w=400&h=400" },
+        ],
+      },
+      `${GROUNDING}.`,
+    );
+    expect(reply?.items).toEqual([
+      { id: "c1", label: "A" },
+      { id: "c2", label: "B" },
+      { id: "c3", label: "C" },
+      {
+        id: "c4",
+        label: "D",
+        url: "https://cdn.example.com/lamp.png?w=400&h=400",
+      },
+    ]);
+  });
+});
+
+describe("cutChoiceText", () => {
+  it("cuts by code point, with an optional mark", () => {
+    expect(cutChoiceText("short", 24, "…")).toBe("short");
+    expect(cutChoiceText(`${"a".repeat(23)}😀b`, 24)).toBe("a".repeat(23));
+    expect(cutChoiceText(`${"a".repeat(22)}😀😀`, 24, "…")).toBe(
+      `${"a".repeat(22)}…`,
+    );
+    expect(cutChoiceText("Jeddah - Tahlia Street branch", 24, "…")).toBe(
+      "Jeddah - Tahlia Street…",
+    );
+  });
 });
 
 describe("the ShowChoices tool", () => {
@@ -186,6 +252,28 @@ describe("the ShowChoices tool", () => {
     );
     expect(JSON.parse(String(refused))).toMatchObject({ shown: false });
     expect(shown).toHaveLength(1);
+  });
+
+  it("keeps no more choices than Telegram's keyboard shows", async () => {
+    expect(choiceItemsMax("telegram")).toBe(MAX_TELEGRAM_BUTTONS);
+    expect(choiceItemsMax("whatsapp")).toBe(CHOICE_ITEMS_MAX);
+    const shown: InteractiveReply[] = [];
+    const tools = buildInteractiveToolSet({
+      channel: "telegram",
+      grounding: () => "",
+      onShow: (reply) => shown.push(reply),
+    });
+    const options = Array.from({ length: 10 }, (_, i) => ({
+      label: `Option ${i + 1}`,
+    }));
+    const result = await tools[SHOW_CHOICES_TOOL]?.execute?.(
+      { type: "list", options },
+      toolOptions,
+    );
+    expect(shown.at(-1)?.items).toHaveLength(MAX_TELEGRAM_BUTTONS);
+    expect(JSON.parse(String(result))).toMatchObject({
+      count: MAX_TELEGRAM_BUTTONS,
+    });
   });
 
   it("hands every tool result to the grounding record", async () => {
@@ -293,27 +381,40 @@ describe("stored choices", () => {
   });
 });
 
-describe("matchChoice", () => {
+describe("matchTappedChoice", () => {
   const choices = [
     { id: "c1", label: "الرياض - العليا" },
     { id: "c2", label: "Jeddah - Tahlia Street branch" },
   ];
 
-  it("maps a reply id, the label or its number to the same choice", () => {
+  it("maps a tap to its choice when the title is the label as shown", () => {
     expect(
-      matchChoice(choices, { id: "c2", text: "Jeddah - Tahlia Stree" }),
+      matchTappedChoice(choices, { id: "c1", title: "الرياض - العليا" }),
+    ).toEqual(choices[0]);
+    // A list row's title shortened to 24 characters.
+    expect(
+      matchTappedChoice(choices, {
+        id: "c2",
+        title: "Jeddah - Tahlia Street…",
+      }),
     ).toEqual(choices[1]);
-    expect(matchChoice(choices, { text: "الرياض - العليا" })).toEqual(
-      choices[0],
-    );
-    expect(matchChoice(choices, { text: "2" })).toEqual(choices[1]);
-    expect(matchChoice(choices, { text: "١" })).toEqual(choices[0]);
   });
 
-  it("matches nothing else", () => {
-    expect(matchChoice(choices, { id: "zz", text: "3" })).toBeNull();
-    expect(matchChoice(choices, { text: "Dammam" })).toBeNull();
-    expect(matchChoice([], { text: "1" })).toBeNull();
+  it("matches nothing when the id or the title is another choice's", () => {
+    expect(
+      matchTappedChoice(choices, { id: "c2", title: "Riyadh - Olaya" }),
+    ).toBeNull();
+    expect(
+      matchTappedChoice(choices, {
+        id: "c1",
+        title: "Jeddah - Tahlia Street…",
+      }),
+    ).toBeNull();
+    expect(
+      matchTappedChoice(choices, { id: "c3", title: "Dammam" }),
+    ).toBeNull();
+    expect(matchTappedChoice(choices, { id: "c2", title: "…" })).toBeNull();
+    expect(matchTappedChoice([], { id: "c1", title: "x" })).toBeNull();
   });
 });
 

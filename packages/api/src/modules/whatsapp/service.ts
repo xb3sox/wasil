@@ -32,7 +32,7 @@ import {
   checkAndConsumeRateLimits,
   throwRateLimitExceeded,
 } from "../abuse/rate-limiter";
-import { matchChoice } from "../chat/flows";
+import { matchButton, matchTappedChoice } from "../chat/flows";
 import { quickRepliesOf } from "../chat/quick-replies";
 import { executeGroundedChatTurn } from "../chat/service";
 import { recordVisitorMessage } from "../escalation/handoff";
@@ -40,11 +40,13 @@ import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
 } from "../tools/secrets-vault";
+import { CHOICES_SENT_AS_KEY } from "./graph-provider";
 import { applyOptKeyword, classifyOptKeyword } from "./opt-out";
 import { applyWhatsAppStatus } from "./outbox";
 import { whatsappSecretAad } from "./provider";
 import { whatsappThreadKey } from "./window";
 
+import type { QuickReply } from "../chat/quick-replies";
 import type { WhatsAppStatusEvent } from "./outbox";
 import type { WhatsAppSecretName } from "./provider";
 
@@ -204,6 +206,9 @@ export function toInboundMessage(
   if (Number.isInteger(sentAt) && sentAt > 0) {
     metadata.providerSentAt = new Date(sentAt * 1000).toISOString();
   }
+  // The message this one answers (a tap names the reply it was on).
+  const contextId = asString(asRecord(msg.context)?.id, 256);
+  if (contextId) metadata.contextId = contextId;
   let text: string | null = null;
   let content: string;
 
@@ -571,24 +576,49 @@ async function applyStoredKeyword(
 /** A choice's number, typed (Latin or Arabic-Indic digits). */
 const CHOICE_NUMBER = /^\s*[0-9٠-٩۰-۹]{1,2}\s*$/;
 
+/** A reply the customer received (its outbox send went out). */
+const DELIVERED = ["sent", "delivered", "read"] as const;
+
 /**
- * A tap on, or the typed number of, a choice the latest reply offered (a
- * flow's quick replies or the AI's choices, issues #494 and #510) becomes
- * that choice's full label: WhatsApp shortens a list row's title, and "2"
- * alone means nothing to the AI or the inbox later. The choice's id is kept
- * (`metadata.choiceId`).
+ * A tap on a reply's choice (a flow's quick replies or the AI's choices,
+ * issues #494 and #510) becomes that choice's full label: WhatsApp shortens
+ * a list row's title. The tap names the reply it was on (Meta's context
+ * id), whose choice must have the tapped id and title; else the tapped
+ * title stays as it came. A typed number is a choice only when the
+ * customer's latest received reply listed its choices as numbered text:
+ * "2" alone means nothing to the AI or the inbox later. The choice's id
+ * and the original text are kept (`metadata.choiceId`, `originalText`).
  */
 async function withPickedChoice(
   conversationId: string,
   msg: InboundWhatsAppMessage,
 ): Promise<InboundWhatsAppMessage> {
-  const replyId =
-    typeof msg.metadata.replyId === "string" ? msg.metadata.replyId : null;
-  const typed =
-    msg.type === "text" &&
-    msg.aiText !== null &&
-    CHOICE_NUMBER.test(msg.aiText);
-  if (!replyId && !typed) return msg;
+  const meta = msg.metadata;
+  const original = msg.aiText;
+  if (!original) return msg;
+  const replyId = typeof meta.replyId === "string" ? meta.replyId : null;
+  if (replyId) {
+    if (typeof meta.contextId !== "string") return msg;
+    const [tapped] = await db
+      .select({ metadata: message.metadata })
+      .from(message)
+      .where(
+        and(
+          eq(message.conversationId, conversationId),
+          eq(message.providerMessageId, meta.contextId),
+          inArray(message.senderType, ["agent", "human"]),
+        ),
+      )
+      .limit(1);
+    return withChoice(
+      msg,
+      matchTappedChoice(quickRepliesOf(tapped?.metadata), {
+        id: replyId,
+        title: original,
+      }),
+    );
+  }
+  if (msg.type !== "text" || !CHOICE_NUMBER.test(original)) return msg;
   const [latest] = await db
     .select({ metadata: message.metadata })
     .from(message)
@@ -596,22 +626,35 @@ async function withPickedChoice(
       and(
         eq(message.conversationId, conversationId),
         inArray(message.senderType, ["agent", "human"]),
+        inArray(message.deliveryStatus, [...DELIVERED]),
       ),
     )
     .orderBy(desc(message.createdAt))
     .limit(1);
-  const choice = matchChoice(quickRepliesOf(latest?.metadata), {
-    id: replyId,
-    text: msg.aiText ?? "",
-  });
-  if (!choice) return msg;
-  const label = sanitizeInboundText(choice.label, MAX_WHATSAPP_TEXT_CHARS);
-  if (!label) return msg;
+  if (latest?.metadata?.[CHOICES_SENT_AS_KEY] !== "numbered") return msg;
+  return withChoice(
+    msg,
+    matchButton(quickRepliesOf(latest.metadata), original),
+  );
+}
+
+function withChoice(
+  msg: InboundWhatsAppMessage,
+  choice: QuickReply | null,
+): InboundWhatsAppMessage {
+  const label = choice
+    ? sanitizeInboundText(choice.label, MAX_WHATSAPP_TEXT_CHARS)
+    : "";
+  if (!choice || !label) return msg;
   return {
     ...msg,
     content: label,
     aiText: label,
-    metadata: { ...msg.metadata, choiceId: choice.id },
+    metadata: {
+      ...msg.metadata,
+      choiceId: choice.id,
+      originalText: msg.aiText,
+    },
   };
 }
 

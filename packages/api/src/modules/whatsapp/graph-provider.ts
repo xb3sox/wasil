@@ -6,6 +6,7 @@
  */
 import { HttpException } from "@workspace/shared/utils";
 
+import { cutChoiceText } from "../chat/quick-replies";
 import { safeHttpRequest } from "../core/safe-http";
 
 import type { SafeHttpDeps } from "../core/safe-http";
@@ -163,6 +164,19 @@ export const WHATSAPP_INTERACTIVE_LIMITS = {
   id: 200,
 } as const;
 
+/** Meta's limit for a text message's body. */
+const WHATSAPP_TEXT_MAX = 4096;
+
+/** The mark a shortened row title or line ends with. */
+const CUT_MARK = "…";
+
+/**
+ * Where the outbox notes how a reply's choices went out (issue #510): only
+ * a reply sent as numbered text takes a typed number as a choice.
+ */
+export const CHOICES_SENT_AS_KEY = "choicesSentAs";
+export type WhatsAppChoicesForm = "buttons" | "list" | "numbered";
+
 type GraphInteractive =
   | {
       type: "button";
@@ -202,7 +216,9 @@ type GraphMessageBody =
  * (issues #494, #510): up to 3 become reply buttons, up to 10 a list (an
  * AI list or cards stay a list, each row with its second line). Anything
  * past Meta's limits (a long body, more choices) goes as text with
- * numbered choices, which come back as the same choice.
+ * numbered choices, which come back as the same choice. Shortened titles
+ * and lines end with "…", never inside an emoji; rows whose shortened
+ * titles read alike carry their full label on the second line.
  */
 export function whatsappTextBody(
   text: string,
@@ -222,18 +238,9 @@ export function whatsappTextBody(
     text.trim().length > 0 &&
     new Set(choices.map((choice) => choice.id)).size === choices.length;
   if (!fits) {
-    const numbered = choices
-      .map(
-        (c, i) =>
-          `${i + 1}. ${c.label}${c.description ? ` — ${c.description}` : ""}`,
-      )
-      .join("\n");
     return {
       type: "text",
-      text: {
-        body: numbered ? `${text}\n\n${numbered}` : text,
-        preview_url: false,
-      },
+      text: { body: numberedText(text, choices), preview_url: false },
     };
   }
   if (
@@ -263,25 +270,75 @@ export function whatsappTextBody(
       action: {
         // The list's open button, in the message's script.
         button: /[\u0600-\u06FF]/.test(text) ? "الخيارات" : "Options",
-        sections: [
-          {
-            rows: choices.map((choice) => ({
-              id: choice.id,
-              title: choice.label.slice(0, limits.rowTitle),
-              ...(choice.description
-                ? {
-                    description: choice.description.slice(
-                      0,
-                      limits.rowDescription,
-                    ),
-                  }
-                : {}),
-            })),
-          },
-        ],
+        sections: [{ rows: listRows(choices) }],
       },
     },
   };
+}
+
+/** How `whatsappTextBody` sends `buttons`; null without choices. */
+export function whatsappChoicesForm(
+  text: string,
+  buttons: ReadonlyArray<WhatsAppChoice>,
+  options: { asList?: boolean } = {},
+): WhatsAppChoicesForm | null {
+  if (buttons.length === 0) return null;
+  const body = whatsappTextBody(text, buttons, options);
+  if (body.type !== "interactive") return "numbered";
+  return body.interactive.type === "button" ? "buttons" : "list";
+}
+
+/**
+ * A list's rows. A title past 24 characters is shortened; when shortened
+ * titles read alike, the full label leads the row's second line.
+ */
+function listRows(choices: ReadonlyArray<WhatsAppChoice>) {
+  const limits = WHATSAPP_INTERACTIVE_LIMITS;
+  const titles = choices.map((choice) =>
+    cutChoiceText(choice.label, limits.rowTitle, CUT_MARK),
+  );
+  return choices.map((choice, index) => {
+    const title = titles[index] ?? choice.label;
+    const repeated =
+      title !== choice.label &&
+      titles.some((other, at) => at !== index && other === title);
+    const line = repeated
+      ? [choice.label, choice.description].filter(Boolean).join(" · ")
+      : choice.description;
+    return {
+      id: choice.id,
+      title,
+      ...(line
+        ? { description: cutChoiceText(line, limits.rowDescription, CUT_MARK) }
+        : {}),
+    };
+  });
+}
+
+/**
+ * The text with its choices numbered under it, within WhatsApp's 4096
+ * characters: second lines go first, then the text is shortened; every
+ * choice stays.
+ */
+function numberedText(
+  text: string,
+  choices: ReadonlyArray<WhatsAppChoice>,
+): string {
+  if (choices.length === 0) return text;
+  const list = (withLines: boolean) =>
+    choices
+      .map(
+        (c, i) =>
+          `${i + 1}. ${c.label}${withLines && c.description ? ` — ${c.description}` : ""}`,
+      )
+      .join("\n");
+  const full = `${text}\n\n${list(true)}`;
+  if (full.length <= WHATSAPP_TEXT_MAX) return full;
+  const labels = `\n\n${list(false)}`;
+  const room = WHATSAPP_TEXT_MAX - labels.length;
+  return room > 0
+    ? `${cutChoiceText(text, room, CUT_MARK)}${labels}`
+    : cutChoiceText(list(false), WHATSAPP_TEXT_MAX, CUT_MARK);
 }
 
 export function createGraphProvider(deps: SafeHttpDeps = {}): WhatsAppProvider {

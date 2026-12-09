@@ -119,6 +119,12 @@ describe("InteractiveChoices", () => {
     expect(cards[1]?.querySelector("a")).toBeNull();
     act(() => cards[1]?.querySelector("button")?.click());
     expect(onPick).toHaveBeenCalledWith("Floor lamp");
+    // An image that does not load (gone, or refused) leaves no broken icon.
+    act(() => {
+      img?.dispatchEvent(new Event("error"));
+    });
+    expect(cards[0]?.querySelector("img")).toBeNull();
+    expect(cards[0]?.textContent).toContain("مصباح مكتب");
   });
 
   it("renders nothing without choices", () => {

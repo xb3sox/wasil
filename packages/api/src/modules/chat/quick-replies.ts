@@ -75,6 +75,21 @@ export function quickRepliesOf(
   );
 }
 
+/**
+ * `text` in at most `max` UTF-16 units, cut between code points: half an
+ * emoji is no character, and Postgres refuses it in jsonb. A cut text ends
+ * with `mark` (e.g. "…"), counted in `max`.
+ */
+export function cutChoiceText(text: string, max: number, mark = ""): string {
+  if (text.length <= max) return text;
+  let out = "";
+  for (const char of text) {
+    if (out.length + char.length + mark.length > max) break;
+    out += char;
+  }
+  return `${out.trimEnd()}${mark}`;
+}
+
 function flowButtonsOf(
   metadata: Record<string, unknown> | null | undefined,
 ): QuickReply[] {

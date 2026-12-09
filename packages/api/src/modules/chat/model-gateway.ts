@@ -598,15 +598,15 @@ export function resolveHeldReply(
 }
 
 /**
- * Ends the tool loop after a step that called only `names` once the reply
- * has text (issue #510): their results need no answer, so no second model
- * call. `rawText` is the model's text so far: a step's own text may still
- * be held by the directive transform. A call before any text still gets
- * its answer.
+ * Ends the tool loop after a step that called only `names` and wrote reply
+ * text itself (issue #510): their results need no answer, so no second
+ * model call. `stepText` is the last step's own text, read from the raw
+ * text (the directive transform may still hold it). A call with no text of
+ * its own, even after a tool round's preamble, still gets its answer.
  */
 function endsWithFinalTools(
   names: readonly string[],
-  rawText: () => string,
+  stepText: () => string,
 ): StopCondition<ToolSet> {
   return ({ steps }) => {
     const last = steps.at(-1);
@@ -615,7 +615,7 @@ function endsWithFinalTools(
     }
     return (
       last.toolCalls.every((call) => names.includes(call.toolName)) &&
-      !isBlankReply(scrubDirectives(rawText()))
+      !isBlankReply(scrubDirectives(stepText()))
     );
   };
 }
@@ -734,6 +734,8 @@ export function createVercelModelGateway(
           : primaryModel;
       let firstModelTextMs: number | undefined;
       let rawText = "";
+      // Where the current step's text starts in `rawText`.
+      let stepTextStart = 0;
       let visibleText = "";
       // Cancelling the response body (visitor gone) aborts the generation.
       const cancelled = new AbortController();
@@ -869,14 +871,18 @@ export function createVercelModelGateway(
               tools: input.tools,
               stopWhen: [
                 isStepCount(input.maxSteps ?? 1),
-                endsWithFinalTools(input.finalTools ?? [], () => rawText),
+                endsWithFinalTools(input.finalTools ?? [], () =>
+                  rawText.slice(stepTextStart),
+                ),
               ],
               // The last step answers: a tool call there would run with
               // its result unread and the turn would end with no reply.
-              prepareStep: ({ stepNumber }: { stepNumber: number }) =>
-                stepNumber >= (input.maxSteps ?? 1) - 1
+              prepareStep: ({ stepNumber }: { stepNumber: number }) => {
+                stepTextStart = rawText.length;
+                return stepNumber >= (input.maxSteps ?? 1) - 1
                   ? { toolChoice: "none" as const }
-                  : undefined,
+                  : undefined;
+              },
             }
           : {}),
         experimental_transform: createDirectiveStreamTransform(

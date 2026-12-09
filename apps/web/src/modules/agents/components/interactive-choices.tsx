@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { Button } from "@workspace/ui-web/button";
 
 import type { HostedInteractive, QuickReply } from "../lib/hosted-chat";
@@ -63,18 +65,7 @@ export function InteractiveChoices({
             role="listitem"
             className="bg-card flex w-44 shrink-0 snap-start flex-col overflow-hidden rounded-lg border"
           >
-            {item.imageUrl ? (
-              // Decorative: the title under it names the product. Remote
-              // images from the business's own pages, not optimized here.
-              // oxlint-disable-next-line nextjs/no-img-element
-              <img
-                src={item.imageUrl}
-                alt=""
-                loading="lazy"
-                referrerPolicy="no-referrer"
-                className="bg-muted h-28 w-full object-cover"
-              />
-            ) : null}
+            {item.imageUrl ? <CardImage src={item.imageUrl} /> : null}
             <Button
               type="button"
               variant="ghost"
@@ -125,5 +116,26 @@ export function InteractiveChoices({
         </Button>
       ))}
     </div>
+  );
+}
+
+/**
+ * A card's image. Decorative: the title under it names the product. Remote
+ * images from the business's own pages, not optimized here; one that does
+ * not load (gone, or refused) is removed, not shown broken.
+ */
+function CardImage({ src }: { src: string }) {
+  const [hasFailed, setHasFailed] = useState(false);
+  if (hasFailed) return null;
+  return (
+    // oxlint-disable-next-line nextjs/no-img-element
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      className="bg-muted h-28 w-full object-cover"
+      onError={() => setHasFailed(true)}
+    />
   );
 }

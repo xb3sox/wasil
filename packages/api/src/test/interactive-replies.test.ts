@@ -4,9 +4,9 @@
  * messages read carries them (quick replies for every client, the list or
  * cards for new ones); a step that wrote the answer and showed choices
  * ends the turn without a second model call. On WhatsApp they go out as a
- * list message, and a tap (even on a shortened row title) or a typed
- * number comes back as the same choice. No paid provider: the model and
- * WhatsApp are faked.
+ * list message, and a tap on a reply (even on a shortened row title) comes
+ * back as that reply's choice; a typed number does only when the reply went
+ * out as numbered text. No paid provider: the model and WhatsApp are faked.
  */
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
@@ -30,6 +30,7 @@ import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
+import { createVercelModelGateway } from "../modules/chat/model-gateway";
 import { processNextWhatsAppSendJob } from "../modules/whatsapp/outbox";
 import { computeMetaSignature } from "../modules/whatsapp/service";
 import { createSimulatorProvider } from "../modules/whatsapp/simulator-provider";
@@ -425,6 +426,54 @@ describe("interactive replies (issue #510)", () => {
     });
   }, 60_000);
 
+  it("answers after choices shown with no text of their own", async () => {
+    // A tool round with a preamble, then only choices: the reply is not
+    // written yet, so the turn goes on (the preamble is no answer).
+    scenario.prompts.length = 0;
+    scenario.steps = [
+      { text: "Let me check.", calls: [{ name: "Lookup", input: {} }] },
+      { calls: [BRANCHES] },
+      { text: "Pick your branch." },
+    ];
+    let reply = "";
+    const model = new MockLanguageModelV4({
+      doStream: async (options: CallOptions) => {
+        scenario.prompts.push(options);
+        return { stream: toStream(scenario.steps.shift() ?? { text: "" }) };
+      },
+    });
+    const out = await createVercelModelGateway(() => model).streamText({
+      workspaceId: orgId,
+      agentId,
+      model: "gpt-4o-mini",
+      temperature: 0,
+      maxTokens: 100,
+      systemInstructions: "system",
+      messages: [{ role: "user", content: "Where are you?" }],
+      tools: {
+        Lookup: {
+          inputSchema: z.object({}),
+          execute: async () => "Riyadh, Jeddah",
+        },
+        ShowChoices: {
+          inputSchema: z.object({}).passthrough(),
+          execute: async () => "shown",
+        },
+      },
+      maxSteps: 4,
+      finalTools: ["ShowChoices"],
+      onFinish: async (finished) => {
+        reply = finished.text;
+      },
+    });
+    for await (const _ of out.textStream) {
+      // drain
+    }
+    await out.getMetrics();
+    expect(scenario.prompts).toHaveLength(3);
+    expect(reply).toContain("Pick your branch.");
+  }, 60_000);
+
   it("sends a list on WhatsApp; a tap or a number maps to the same choice", async () => {
     const phoneNumberId = `7${RUN_DIGITS}0001`;
     const connection = await appRouter.request(
@@ -497,9 +546,13 @@ describe("interactive replies (issue #510)", () => {
       while (pending.length > 0) await Promise.all(pending.splice(0));
     };
     const sim = createSimulatorProvider();
-    const sendLatest = async () => {
+    /** Sends the newest queued reply; `failed`: the send is refused. */
+    const sendLatest = async (options: { failed?: boolean } = {}) => {
       const [job] = await db
-        .select({ id: whatsappSendJob.id })
+        .select({
+          id: whatsappSendJob.id,
+          messageId: whatsappSendJob.messageId,
+        })
         .from(whatsappSendJob)
         .innerJoin(message, eq(message.id, whatsappSendJob.messageId))
         .innerJoin(conversation, eq(conversation.id, message.conversationId))
@@ -513,12 +566,25 @@ describe("interactive replies (issue #510)", () => {
         .orderBy(desc(whatsappSendJob.createdAt))
         .limit(1);
       if (!job) throw new Error("no queued WhatsApp send");
+      if (options.failed) {
+        sim.failNext({
+          kind: "permanent",
+          code: "test_refused",
+          message: "Refused by the test",
+        });
+      }
       const outcome = await processNextWhatsAppSendJob(
         { resolveProvider: () => sim },
         { workspaceId: orgId, jobId: job.id },
       );
-      expect(outcome).toMatchObject({ result: "sent" });
-      return sim.sent.at(-1);
+      expect(outcome).toMatchObject({
+        result: options.failed ? "failed" : "sent",
+      });
+      const [stored] = await db
+        .select({ metadata: message.metadata })
+        .from(message)
+        .where(eq(message.id, job.messageId));
+      return { sent: sim.sent.at(-1), metadata: stored?.metadata };
     };
     const lastVisitorMessage = async () => {
       const [row] = await db
@@ -535,12 +601,30 @@ describe("interactive replies (issue #510)", () => {
     };
     const lastPrompt = () =>
       JSON.stringify((scenario.prompts.at(-1) as CallOptions).prompt);
+    const tap = (
+      kind: "button_reply" | "list_reply",
+      reply: { id: string; title: string },
+      replyTo: string | undefined,
+    ) =>
+      inbound({
+        type: "interactive",
+        ...(replyTo ? { context: { from: phoneNumberId, id: replyTo } } : {}),
+        interactive: { type: kind, [kind]: reply },
+      });
+    const STOP_OR_HOURS = {
+      name: "ShowChoices",
+      input: {
+        type: "buttons",
+        options: [{ label: "Stop" }, { label: "Opening hours" }],
+      },
+    };
 
     scenario.prompts.length = 0;
     scenario.steps = [{ text: "Which branch suits you?", calls: [BRANCHES] }];
     await inbound({ type: "text", text: { body: "Where are you?" } });
     expect(offeredTools(0)).toEqual(["ShowChoices"]);
-    expect(await sendLatest()).toMatchObject({
+    const branches = await sendLatest();
+    expect(branches.sent).toMatchObject({
       text: "Which branch suits you?",
       asList: true,
       buttons: [
@@ -552,50 +636,85 @@ describe("interactive replies (issue #510)", () => {
         },
       ],
     });
+    // How it went out is kept: only numbered text takes a typed number.
+    expect(branches.metadata).toMatchObject({ choicesSentAs: "list" });
+    const branchesId = branches.sent?.providerMessageId;
 
-    // WhatsApp shortens a list row's title to 24 characters: the row id
-    // brings back the full choice, for the AI and the inbox alike.
+    // WhatsApp shortens a list row's title to 24 characters: the reply the
+    // tap answers (Meta's context id) brings back the full choice, for the
+    // AI and the inbox alike.
     scenario.steps = [
-      {
-        text: "Great. Anything else?",
-        calls: [
-          {
-            name: "ShowChoices",
-            input: {
-              type: "buttons",
-              options: [{ label: "Stop" }, { label: "Opening hours" }],
-            },
-          },
-        ],
-      },
+      { text: "Great. Anything else?", calls: [STOP_OR_HOURS] },
     ];
-    await inbound({
-      type: "interactive",
-      interactive: {
-        type: "list_reply",
-        list_reply: { id: "c2", title: "Jeddah - Tahlia Street b" },
-      },
-    });
+    await tap(
+      "list_reply",
+      { id: "c2", title: "Jeddah - Tahlia Street…" },
+      branchesId,
+    );
     expect(await lastVisitorMessage()).toMatchObject({
       content: "Jeddah - Tahlia Street branch",
-      metadata: { choiceId: "c2" },
+      metadata: { choiceId: "c2", originalText: "Jeddah - Tahlia Street…" },
     });
     expect(lastPrompt()).toContain("Jeddah - Tahlia Street branch");
-    expect(await sendLatest()).toMatchObject({
+    const buttons = await sendLatest();
+    expect(buttons.sent).toMatchObject({
       text: "Great. Anything else?",
       buttons: [
         { id: "c1", label: "Stop" },
         { id: "c2", label: "Opening hours" },
       ],
     });
+    expect(buttons.metadata).toMatchObject({ choicesSentAs: "buttons" });
 
-    // A typed number picks the same choice; a choice is never an opt-out
-    // keyword, so the AI still answers it.
-    const calls = scenario.prompts.length;
+    // A tap on the older list is that list's choice, not the newer
+    // reply's choice with the same position.
+    await tap("list_reply", { id: "c1", title: "Riyadh - Olaya" }, branchesId);
+    expect(await lastVisitorMessage()).toMatchObject({
+      content: "Riyadh - Olaya",
+      metadata: { choiceId: "c1" },
+    });
+    // No reply to match, or a title that is not that choice's: the tapped
+    // title is kept as it came.
+    await tap("list_reply", { id: "c1", title: "Riyadh - Olaya" }, undefined);
+    const unmatched = await lastVisitorMessage();
+    expect(unmatched?.content).toBe("Riyadh - Olaya");
+    expect(unmatched?.metadata?.choiceId).toBeUndefined();
+    await tap(
+      "button_reply",
+      { id: "c1", title: "Opening hours" },
+      buttons.sent?.providerMessageId,
+    );
+    const forged = await lastVisitorMessage();
+    expect(forged?.content).toBe("Opening hours");
+    expect(forged?.metadata?.choiceId).toBeUndefined();
+
+    // A typed number is no choice when the reply showed no numbers.
+    const longText = `Here is everything about our branches. ${"Details. ".repeat(120)}`;
+    scenario.steps = [{ text: longText, calls: [STOP_OR_HOURS] }];
+    let calls = scenario.prompts.length;
     await inbound({ type: "text", text: { body: "1" } });
+    const typed = await lastVisitorMessage();
+    expect(typed?.content).toBe("1");
+    expect(typed?.metadata?.choiceId).toBeUndefined();
+    expect(scenario.prompts).toHaveLength(calls + 1);
+    // Numbered text that never arrived does not count either.
+    const refused = await sendLatest({ failed: true });
+    expect(refused.metadata).toMatchObject({ choicesSentAs: "numbered" });
+    scenario.steps = [{ text: longText, calls: [STOP_OR_HOURS] }];
+    await inbound({ type: "text", text: { body: "1" } });
+    expect((await lastVisitorMessage())?.metadata?.choiceId).toBeUndefined();
+
+    // Delivered as numbered text: the number is that choice, and the
+    // original text is kept. A choice is never an opt-out keyword, so the
+    // AI still answers it.
+    const numbered = await sendLatest();
+    expect(numbered.metadata).toMatchObject({ choicesSentAs: "numbered" });
+    expect(numbered.sent?.text).toBe(longText.trim());
+    calls = scenario.prompts.length;
+    await inbound({ type: "text", text: { body: "١" } });
     expect(await lastVisitorMessage()).toMatchObject({
       content: "Stop",
-      metadata: { choiceId: "c1" },
+      metadata: { choiceId: "c1", originalText: "١" },
     });
     expect(scenario.prompts).toHaveLength(calls + 1);
     expect(lastPrompt()).toContain("Stop");

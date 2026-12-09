@@ -52,7 +52,11 @@ import { generateId } from "@workspace/shared/utils";
 import { env } from "../../env";
 import { interactiveOf, quickRepliesOf } from "../chat/quick-replies";
 import { decryptWorkspaceSecret } from "../tools/secrets-vault";
-import { META_OUTSIDE_WINDOW_CODE } from "./graph-provider";
+import {
+  CHOICES_SENT_AS_KEY,
+  META_OUTSIDE_WINDOW_CODE,
+  whatsappChoicesForm,
+} from "./graph-provider";
 import { selectWhatsAppProvider, whatsappSecretAad } from "./provider";
 import { getWhatsAppThreadState } from "./window";
 
@@ -621,6 +625,23 @@ async function claimJob(
     })
     .where(eq(whatsappSendJob.id, job.id));
 
+  // How the choices go out (issue #510): a typed number is a choice only
+  // after a reply that numbered them.
+  const choices = template ? null : whatsappChoicesOf(msg.metadata);
+  const form = choices
+    ? whatsappChoicesForm(msg.content, choices.buttons, {
+        asList: choices.asList,
+      })
+    : null;
+  if (form) {
+    await tx
+      .update(message)
+      .set({
+        metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || ${JSON.stringify({ [CHOICES_SENT_AS_KEY]: form })}::jsonb`,
+      })
+      .where(eq(message.id, msg.id));
+  }
+
   return {
     kind: "send",
     send: {
@@ -634,7 +655,7 @@ async function claimJob(
       to: recipient.phone,
       text: msg.content,
       template,
-      ...whatsappChoicesOf(msg.metadata),
+      ...(choices ?? { buttons: [], asList: false }),
     },
   };
 }

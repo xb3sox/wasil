@@ -3,7 +3,7 @@ import * as z from "zod";
 
 import { neutralizeDirectiveTokens } from "./directives";
 import { cleanTapText } from "./follow-ups";
-import { INTERACTIVE_TYPES } from "./quick-replies";
+import { cutChoiceText, INTERACTIVE_TYPES } from "./quick-replies";
 
 import type { ParsedDirectives } from "./directives";
 import type { InteractiveItem, InteractiveReply } from "./quick-replies";
@@ -42,6 +42,15 @@ const INTERACTIVE_CHANNELS: ReadonlySet<string> = new Set([
 
 export function wantsInteractiveChoices(channel: string): boolean {
   return INTERACTIVE_CHANNELS.has(channel);
+}
+
+/**
+ * Most choices a channel shows: Telegram's inline keyboard keeps 8
+ * (`MAX_TELEGRAM_BUTTONS` in channels/telegram/outbound.ts), so no choice
+ * is stored that the customer cannot tap.
+ */
+export function choiceItemsMax(channel: string): number {
+  return channel === "telegram" ? 8 : CHOICE_ITEMS_MAX;
 }
 
 const showChoicesInputSchema = z.object({
@@ -93,7 +102,16 @@ function cleanLine(raw: string | undefined, maxChars: number) {
   const text = neutralizeDirectiveTokens(
     (raw ?? "").replace(INVISIBLE_RE, "").replace(/\s+/gu, " ").trim(),
   );
-  return text ? text.slice(0, maxChars).trim() : undefined;
+  return cutChoiceText(text, maxChars).trim() || undefined;
+}
+
+// An https URL in what the model read, up to a space, quote or bracket.
+const GROUNDING_URL_RE = /https:\/\/[^\s"'<>()[\]{}`]+/gu;
+
+/** Every whole https URL in `grounding`, sentence punctuation dropped. */
+function groundingUrls(grounding: string): Set<string> {
+  const urls = grounding.replaceAll("&amp;", "&").match(GROUNDING_URL_RE);
+  return new Set((urls ?? []).map((url) => url.replace(/[.,;:!?]+$/u, "")));
 }
 
 /**
@@ -102,7 +120,7 @@ function cleanLine(raw: string | undefined, maxChars: number) {
  * invented page link, or an image URL that would carry the conversation to
  * another host when the widget loads it.
  */
-function groundedUrl(raw: string | undefined, grounding: string) {
+function groundedUrl(raw: string | undefined, grounding: ReadonlySet<string>) {
   const value = (raw ?? "").trim().replaceAll("&amp;", "&");
   if (!value || value.length > CHOICE_URL_MAX_CHARS) return undefined;
   let url: URL;
@@ -114,19 +132,21 @@ function groundedUrl(raw: string | undefined, grounding: string) {
   if (url.protocol !== "https:" || url.username || url.password) {
     return undefined;
   }
-  return grounding.includes(value) ? value : undefined;
+  return grounding.has(value) ? value : undefined;
 }
 
 /**
  * The tool's input as stored: labels cleaned like follow-up suggestions and
- * de-duplicated, at most 10 choices (more than 3 buttons become a list),
- * card fields on cards only. Null when no choice is left.
+ * de-duplicated, at most `maxItems` choices (more than 3 buttons become a
+ * list), card fields on cards only. Null when no choice is left.
  */
 export function cleanInteractiveReply(
   input: ShowChoicesInput,
   grounding: string,
+  maxItems = CHOICE_ITEMS_MAX,
 ): InteractiveReply | null {
   const isCards = input.type === "cards";
+  const urls = isCards ? groundingUrls(grounding) : new Set<string>();
   const seen = new Set<string>();
   const items: InteractiveItem[] = [];
   for (const option of input.options) {
@@ -142,10 +162,8 @@ export function cleanInteractiveReply(
     const price = isCards
       ? cleanLine(option.price, CHOICE_PRICE_MAX_CHARS)
       : undefined;
-    const url = isCards ? groundedUrl(option.url, grounding) : undefined;
-    const imageUrl = isCards
-      ? groundedUrl(option.imageUrl, grounding)
-      : undefined;
+    const url = isCards ? groundedUrl(option.url, urls) : undefined;
+    const imageUrl = isCards ? groundedUrl(option.imageUrl, urls) : undefined;
     items.push({
       id: `c${items.length + 1}`,
       label,
@@ -154,7 +172,7 @@ export function cleanInteractiveReply(
       ...(url ? { url } : {}),
       ...(imageUrl ? { imageUrl } : {}),
     });
-    if (items.length === CHOICE_ITEMS_MAX) break;
+    if (items.length === maxItems) break;
   }
   if (items.length === 0) return null;
   const type =
@@ -181,7 +199,11 @@ export function buildInteractiveToolSet(input: {
         "Show tappable choices under your reply: buttons (up to 3), a list (up to 10) or product cards (up to 10). Call it together with your reply text, at most once.",
       inputSchema: showChoicesInputSchema,
       execute: async (args) => {
-        const reply = cleanInteractiveReply(args, input.grounding());
+        const reply = cleanInteractiveReply(
+          args,
+          input.grounding(),
+          choiceItemsMax(input.channel),
+        );
         if (!reply) {
           return JSON.stringify({
             shown: false,
