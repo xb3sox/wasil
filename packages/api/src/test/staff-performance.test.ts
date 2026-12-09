@@ -443,6 +443,80 @@ describe("Issue #519: staff and team performance reports", () => {
     ]);
   }, 30_000);
 
+  it("times each handoff afresh after a reopen or a return to the AI", async () => {
+    // Range 2030-07-20 in Riyadh is [2030-07-19T21:00Z, 2030-07-20T21:00Z).
+    const [d1, d2, d3] = await Promise.all([
+      seedConversation({
+        teamId: support,
+        createdAt: at("2030-07-01T08:00:00Z"),
+      }),
+      seedConversation({
+        teamId: support,
+        createdAt: at("2030-07-01T08:00:00Z"),
+      }),
+      seedConversation({
+        teamId: support,
+        createdAt: at("2030-07-20T05:00:00Z"),
+      }),
+    ]);
+    const { escalate, takeover, resume_ai, close } = SYSTEM_MESSAGES;
+    const [reopen] = REOPEN_SYSTEM_MESSAGES;
+    await db.insert(message).values([
+      // d1: handed off on the 1st and resolved with no reply. Reopened on
+      // the 20th, handed off at 10:01 and answered by staff-1 at 10:03:
+      // 120 s, not the 19 days since the first handoff.
+      system(d1, escalate, "2030-07-01T08:01:00Z"),
+      system(d1, close, "2030-07-01T09:00:00Z", staff1),
+      system(d1, reopen!, "2030-07-20T10:00:00Z"),
+      system(d1, escalate, "2030-07-20T10:01:00Z"),
+      system(d1, takeover, "2030-07-20T10:02:00Z", staff1),
+      reply(d1, staff1, "2030-07-20T10:03:00Z"),
+      // d2: answered on the 1st (outside the range). Reopened on the 20th,
+      // handed off at 11:10, taken over and answered by staff-2 at 11:15
+      // (one transaction, one time): 300 s, counted although the
+      // conversation had an earlier staff reply.
+      system(d2, escalate, "2030-07-01T08:01:00Z"),
+      system(d2, takeover, "2030-07-01T08:05:00Z", staff2),
+      reply(d2, staff2, "2030-07-01T08:05:00Z"),
+      system(d2, close, "2030-07-01T09:00:00Z", staff2),
+      system(d2, reopen!, "2030-07-20T11:00:00Z"),
+      system(d2, escalate, "2030-07-20T11:10:00Z"),
+      system(d2, takeover, "2030-07-20T11:15:00Z", staff2),
+      reply(d2, staff2, "2030-07-20T11:15:00Z"),
+      // d3: handed off at 05:01 and back to the AI at 05:30 with no reply.
+      // Handed off again at 12:00 and answered by staff-1 at 12:01: 60 s.
+      // staff-2's later reply is not a first response.
+      system(d3, escalate, "2030-07-20T05:01:00Z"),
+      system(d3, resume_ai, "2030-07-20T05:30:00Z", staff1),
+      system(d3, escalate, "2030-07-20T12:00:00Z"),
+      system(d3, takeover, "2030-07-20T12:01:00Z", staff1),
+      reply(d3, staff1, "2030-07-20T12:01:00Z"),
+      reply(d3, staff2, "2030-07-20T12:10:00Z"),
+    ]);
+
+    const res = await call(
+      owner,
+      performance(orgA, "from=2030-07-20&to=2030-07-20"),
+    );
+    expect(res.status).toBe(200);
+    const report = (await res.json()) as PerformanceReport;
+    const staffRow = (id: string) => report.staff.find((s) => s.id === id);
+    // d1 120 s, d3 60 s.
+    expect(staffRow(staff1.id)).toMatchObject({
+      conversations: 2,
+      firstResponse: { count: 2, averageSeconds: 90, medianSeconds: 90 },
+    });
+    // d2 300 s.
+    expect(staffRow(staff2.id)).toMatchObject({
+      conversations: 2,
+      firstResponse: { count: 1, averageSeconds: 300, medianSeconds: 300 },
+    });
+    expect(report.teams.find((t) => t.id === support)).toMatchObject({
+      conversations: 3,
+      firstResponse: { count: 3, averageSeconds: 160, medianSeconds: 120 },
+    });
+  }, 30_000);
+
   it("exports the same numbers as CSV, formula-safe", async () => {
     const res = await call(
       owner,

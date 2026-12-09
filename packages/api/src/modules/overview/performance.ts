@@ -4,9 +4,11 @@
  *
  * - conversations handled: distinct conversations the member replied to in
  *   the range (for a team: those in its queue that any member replied to);
- * - first-response time: from the conversation's first handoff (escalation
- *   or takeover; its start for older rows without one) to its first staff
- *   reply, counted when that reply is in the range, for whoever sent it;
+ * - first-response time: from a handoff to a person (escalation or takeover;
+ *   the conversation's start for older rows without one) to the first staff
+ *   reply after it, counted when that reply is in the range, for whoever
+ *   sent it. A return to the AI (resume or reopen) ends the wait, so the
+ *   next handoff is timed afresh and gets its own first reply;
  * - resolution time: from the episode's start (the conversation's start, or
  *   the reopen before) to each resolve in the range, for who resolved it;
  * - CSAT: ratings given in the range, for the conversation's assignee.
@@ -145,6 +147,11 @@ const HANDOFF_TEXTS = textList([
   SYSTEM_MESSAGES.takeover,
 ]);
 const REOPEN_TEXTS = textList(REOPEN_SYSTEM_MESSAGES);
+/** The AI answers again: a handoff before this is no longer waiting. */
+const BACK_TO_AI_TEXTS = textList([
+  SYSTEM_MESSAGES.resume_ai,
+  ...REOPEN_SYSTEM_MESSAGES,
+]);
 
 /**
  * One row per staff member and one per team (`grouping sets`): which one,
@@ -184,8 +191,16 @@ function handledQuery(workspaceId: string, range: PerformanceRange) {
 
 function firstResponseQuery(workspaceId: string, range: PerformanceRange) {
   return sql`
-    with touched as (
-      select distinct m.conversation_id
+    with replies as (
+      select m.id, m.conversation_id, m.sender_ref as user_id,
+        m.created_at as at, c.team_id,
+        coalesce(
+          (select max(b.created_at) from message b
+            where b.conversation_id = m.conversation_id
+              and b.sender_type = 'system'
+              and b.content in (${BACK_TO_AI_TEXTS})
+              and b.created_at < m.created_at),
+          c.created_at) as since
       from message m
       join conversation c on c.id = m.conversation_id
       where c.workspace_id = ${workspaceId}
@@ -194,27 +209,23 @@ function firstResponseQuery(workspaceId: string, range: PerformanceRange) {
         and m.created_at >= ${bound(range.start)}
         and m.created_at < ${bound(range.end)}
     ),
-    first_reply as (
-      select distinct on (m.conversation_id)
-        m.conversation_id, m.sender_ref as user_id, m.created_at as at
-      from message m
-      where m.conversation_id in (select conversation_id from touched)
-        and ${STAFF_REPLY}
-      order by m.conversation_id, m.created_at, m.id
-    ),
     timed as (
-      select f.user_id, c.team_id,
-        extract(epoch from f.at - coalesce(
+      select r.user_id, r.team_id,
+        extract(epoch from r.at - coalesce(
           (select min(h.created_at) from message h
-            where h.conversation_id = f.conversation_id
+            where h.conversation_id = r.conversation_id
               and h.sender_type = 'system'
               and h.content in (${HANDOFF_TEXTS})
-              and h.created_at <= f.at),
-          c.created_at))::float8 as seconds
-      from first_reply f
-      join conversation c
-        on c.id = f.conversation_id and c.workspace_id = ${workspaceId}
-      where f.at >= ${bound(range.start)} and f.at < ${bound(range.end)}
+              and h.created_at >= r.since
+              and h.created_at <= r.at),
+          r.since))::float8 as seconds
+      from replies r
+      where not exists (
+        select 1 from message m
+        where m.conversation_id = r.conversation_id
+          and ${STAFF_REPLY}
+          and m.created_at >= r.since
+          and (m.created_at, m.id) < (r.at, r.id))
     )
     select ${GROUPED}, ${TIMING}
     from timed
