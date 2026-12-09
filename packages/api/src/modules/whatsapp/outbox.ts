@@ -50,15 +50,19 @@ import { logger } from "@workspace/shared/logger";
 import { generateId } from "@workspace/shared/utils";
 
 import { env } from "../../env";
-import { quickRepliesOf } from "../chat/quick-replies";
+import { interactiveOf, quickRepliesOf } from "../chat/quick-replies";
 import { decryptWorkspaceSecret } from "../tools/secrets-vault";
-import { META_OUTSIDE_WINDOW_CODE } from "./graph-provider";
+import {
+  CHOICES_SENT_AS_KEY,
+  META_OUTSIDE_WINDOW_CODE,
+  whatsappChoicesForm,
+} from "./graph-provider";
 import { selectWhatsAppProvider, whatsappSecretAad } from "./provider";
 import { getWhatsAppThreadState } from "./window";
 
 import type { AuditTx } from "../audit/service";
-import type { QuickReply } from "../chat/quick-replies";
 import type {
+  WhatsAppChoice,
   WhatsAppProvider,
   WhatsAppSendFailure,
   WhatsAppSendResult,
@@ -398,8 +402,10 @@ interface ClaimedSend {
   to: string;
   text: string;
   template: WhatsAppTemplatePayload | null;
-  /** A flow reply's quick replies (issue #494). */
-  buttons: QuickReply[];
+  /** A reply's choices (issues #494, #510). */
+  buttons: WhatsAppChoice[];
+  /** An AI list or cards: sent as a list message. */
+  asList: boolean;
 }
 
 type ClaimResult =
@@ -619,6 +625,23 @@ async function claimJob(
     })
     .where(eq(whatsappSendJob.id, job.id));
 
+  // How the choices go out (issue #510): a typed number is a choice only
+  // after a reply that numbered them.
+  const choices = template ? null : whatsappChoicesOf(msg.metadata);
+  const form = choices
+    ? whatsappChoicesForm(msg.content, choices.buttons, {
+        asList: choices.asList,
+      })
+    : null;
+  if (form) {
+    await tx
+      .update(message)
+      .set({
+        metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || ${JSON.stringify({ [CHOICES_SENT_AS_KEY]: form })}::jsonb`,
+      })
+      .where(eq(message.id, msg.id));
+  }
+
   return {
     kind: "send",
     send: {
@@ -632,8 +655,35 @@ async function claimJob(
       to: recipient.phone,
       text: msg.content,
       template,
-      buttons: quickRepliesOf(msg.metadata),
+      ...(choices ?? { buttons: [], asList: false }),
     },
+  };
+}
+
+/**
+ * A reply's choices as WhatsApp sends them: a flow's quick replies, or an AI
+ * reply's buttons, list or cards (issue #510), a card's price and second
+ * line joined on its row.
+ */
+function whatsappChoicesOf(
+  metadata: Record<string, unknown> | null,
+): Pick<ClaimedSend, "buttons" | "asList"> {
+  const interactive = interactiveOf(metadata);
+  if (!interactive) {
+    return { buttons: quickRepliesOf(metadata), asList: false };
+  }
+  return {
+    buttons: interactive.items.map((item) => {
+      const description = [item.price, item.description]
+        .filter(Boolean)
+        .join(" · ");
+      return {
+        id: item.id,
+        label: item.label,
+        ...(description ? { description } : {}),
+      };
+    }),
+    asList: interactive.type !== "buttons",
   };
 }
 
@@ -805,7 +855,9 @@ async function dispatch(send: ClaimedSend): Promise<WhatsAppSendResult> {
       : await send.provider.sendText({
           ...target,
           text: send.text,
-          ...(send.buttons.length > 0 ? { buttons: send.buttons } : {}),
+          ...(send.buttons.length > 0
+            ? { buttons: send.buttons, asList: send.asList }
+            : {}),
         });
   } catch {
     // A provider bug: the request may have left, so treat it as ambiguous.
