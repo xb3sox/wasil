@@ -350,6 +350,8 @@ export const whatsappEventSend = pgTable(
     index("whatsapp_event_send_connection_idx").on(t.connectionId),
     index("whatsapp_event_send_contact_idx").on(t.contactId),
     index("whatsapp_event_send_message_idx").on(t.messageId),
+    // A Shopify retry after the shop moved to another workspace (#577).
+    index("whatsapp_event_send_event_key_idx").on(t.eventKey),
   ],
 );
 
