@@ -27,7 +27,7 @@ import {
   threadMessagesQuery,
 } from "../lib/collision";
 import { dayKey, formatDayLabel } from "../lib/format";
-import { actionsFor, isReplyCollision } from "../lib/state";
+import { actionsFor, deliveryThreadOf, isReplyCollision } from "../lib/state";
 import { useConversationActions } from "../lib/use-conversation-actions";
 import { usePresenceAnnouncer } from "../lib/use-presence";
 import { Composer } from "./composer";
@@ -41,6 +41,7 @@ import type { CollisionCheck } from "../lib/api";
 import type { ReplyBaseline } from "../lib/collision";
 import type { InboxMessage } from "../lib/types";
 import type { ComposerHandle } from "./composer";
+import type { TelegramExtras } from "~/modules/channels/lib/telegram";
 
 const STICK_TO_BOTTOM_PX = 96;
 
@@ -184,6 +185,8 @@ export function Thread({
   }: {
     content: string;
     internal: boolean;
+    /** Telegram only: an image link and buttons sent with the reply. */
+    extras?: TelegramExtras;
     acceptCollision?: boolean;
   }) => {
     if (input.internal) {
@@ -364,6 +367,7 @@ export function Thread({
   }
 
   const busy = action.isPending || assign.isPending;
+  const delivery = deliveryThreadOf(conversation);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -465,10 +469,12 @@ export function Thread({
                   ) : null}
                   <MessageItem
                     message={message}
+                    organizationId={organizationId}
+                    channel={conversation.channel}
                     currentUserId={currentUserId}
                     assigneeId={conversation.assignee?.id}
                     assigneeName={conversation.assignee?.name}
-                    whatsapp={conversation.whatsapp}
+                    delivery={delivery}
                     retrying={
                       retry.isPending &&
                       retry.variables?.messageId === message.id
@@ -513,6 +519,7 @@ export function Thread({
         childTicket={conversation.parentConversationId !== null}
         channel={conversation.channel}
         whatsapp={conversation.whatsapp}
+        telegram={conversation.channel === "telegram"}
         isSending={send.isPending}
         templateComposer={
           conversation.whatsapp ? (

@@ -1,5 +1,5 @@
 {
-  "id": "c02a1361-f917-4e36-a639-5791bbd74d92",
+  "id": "586f8520-516a-41c3-91ce-c0f6ae7f636a",
   "prevId": "405a8ac5-ae04-44fa-970f-17b24beefc25",
   "version": "7",
   "dialect": "postgresql",
@@ -94,6 +94,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "web_search_enabled": {
+          "name": "web_search_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "web_search_domains": {
+          "name": "web_search_domains",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "analysis_settings": {
           "name": "analysis_settings",
@@ -5273,30 +5287,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "parent_conversation_id": {
-          "name": "parent_conversation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "merged_into_id": {
-          "name": "merged_into_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "merged_at": {
-          "name": "merged_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "custom_status_id": {
-          "name": "custom_status_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "title": {
           "name": "title",
           "type": "text",
@@ -5660,78 +5650,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "conversation_workspace_custom_status_last_msg_idx": {
-          "name": "conversation_workspace_custom_status_last_msg_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "custom_status_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "last_message_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_parent_idx": {
-          "name": "conversation_parent_idx",
-          "columns": [
-            {
-              "expression": "parent_conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_merged_into_idx": {
-          "name": "conversation_merged_into_idx",
-          "columns": [
-            {
-              "expression": "merged_into_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_custom_status_idx": {
-          "name": "conversation_custom_status_idx",
-          "columns": [
-            {
-              "expression": "custom_status_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -5799,45 +5717,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-        },
-        "conversation_parent_conversation_id_conversation_id_fk": {
-          "name": "conversation_parent_conversation_id_conversation_id_fk",
-          "tableFrom": "conversation",
-          "tableTo": "conversation",
-          "columnsFrom": [
-            "parent_conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "conversation_merged_into_id_conversation_id_fk": {
-          "name": "conversation_merged_into_id_conversation_id_fk",
-          "tableFrom": "conversation",
-          "tableTo": "conversation",
-          "columnsFrom": [
-            "merged_into_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "conversation_custom_status_id_custom_status_id_fk": {
-          "name": "conversation_custom_status_id_custom_status_id_fk",
-          "tableFrom": "conversation",
-          "tableTo": "custom_status",
-          "columnsFrom": [
-            "custom_status_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -5852,16 +5731,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "conversation_not_own_parent_check": {
-          "name": "conversation_not_own_parent_check",
-          "value": "\"conversation\".\"parent_conversation_id\" <> \"conversation\".\"id\""
-        },
-        "conversation_not_merged_into_self_check": {
-          "name": "conversation_not_merged_into_self_check",
-          "value": "\"conversation\".\"merged_into_id\" <> \"conversation\".\"id\""
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.conversation_analysis": {
@@ -6029,96 +5899,6 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.custom_status": {
-      "name": "custom_status",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "color": {
-          "name": "color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'primary'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "custom_status_workspace_name_idx": {
-          "name": "custom_status_workspace_name_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "name",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "custom_status_workspace_id_organization_id_fk": {
-          "name": "custom_status_workspace_id_organization_id_fk",
-          "tableFrom": "custom_status",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "custom_status_id_workspace_unique": {
-          "name": "custom_status_id_workspace_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "workspace_id"
-          ]
-        }
-      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

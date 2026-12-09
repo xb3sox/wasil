@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { isRefusalText } from "./arabic-text";
 import {
   ARABIC_DIALECTS,
   ARABIC_DOMAINS,
@@ -7,7 +8,6 @@ import {
   buildExternalAnswersTemplate,
   detectReplyLanguage,
   formatArabicScoreTable,
-  isRefusalText,
   lexicalSupport,
   loadArabicDialectSet,
   responsesFromExternalAnswers,
