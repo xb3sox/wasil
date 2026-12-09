@@ -186,10 +186,14 @@ async function findOrCreateContact(
   email: InboundEmail,
 ): Promise<string> {
   return db.transaction(async (tx) => {
-    // No unique index on email: serialise find-or-create per address.
+    // Serialise find-or-create per address (the trusted-email unique index
+    // is the backstop).
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`email-contact:${workspaceId}:${email.from}`}))`,
     );
+    // Only a trusted address (this channel's earlier senders, staff edits,
+    // imports) identifies the person; a widget visitor's self-reported
+    // email never pulls this thread onto their contact (issue #480).
     const [found] = await tx
       .select({ id: contact.id })
       .from(contact)
@@ -197,6 +201,7 @@ async function findOrCreateContact(
         and(
           eq(contact.workspaceId, workspaceId),
           eq(contact.email, email.from),
+          eq(contact.emailTrusted, true),
         ),
       )
       .limit(1);
@@ -206,6 +211,7 @@ async function findOrCreateContact(
       .values({
         workspaceId,
         email: email.from,
+        emailTrusted: true,
         name: email.fromName,
         channel: "email",
       })

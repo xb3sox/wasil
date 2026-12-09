@@ -101,7 +101,7 @@ the org but not exported (non-PII or secret) · `—` not applicable.
 `global` = global hygiene sweep (independent of org settings) · `tenant` =
 kept for the life of the tenant · `session` = bounded by its own expiry.
 
-## 1. Prisma stores (27 models)
+## 1. Prisma stores (27 models, plus the #480 contact tables)
 
 | Model                         | Personal data                                 | Purpose                 | Retention                                                 | Deletion path                                                                          | Export                                               |
 | ----------------------------- | --------------------------------------------- | ----------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------- |
@@ -115,7 +115,10 @@ kept for the life of the tenant · `session` = bounded by its own expiry.
 | `AgentVersion`                | published prompt snapshots                    | version history         | tenant                                                    | cascade (via agent) on org delete                                                      | ✅ (cap 500, declared)                               |
 | `KnowledgeSource`             | title, location (object key / URL)            | ingestion input         | tenant                                                    | cascade on org delete + **stored-object purge (D45 fix)**                              | ✅ (with chunks)                                     |
 | `KnowledgeChunk`              | embedded text content                         | RAG retrieval           | tenant                                                    | cascade (via source)                                                                   | ✅ (via source)                                      |
-| `Contact`                     | name, phone, email, visitorId                 | end-customer identity   | sweep (per-org cutoff)                                    | sweep + cascade on org delete                                                          | ✅                                                   |
+| `Contact`                     | name, phone, email, visitorId, custom fields  | end-customer identity   | sweep (per-org cutoff)                                    | sweep + cascade on org delete                                                          | ✅                                                   |
+| `contact_note` (#480)         | note text, author link                        | team notes on a contact | sweep (via contact)                                       | cascade (via contact, composite FK)                                                    | ✅ — **#486 must add**                               |
+| `contact_field` (#480)        | field labels and choices                      | custom-field schema     | tenant                                                    | cascade on org delete                                                                  | cascade (business content)                           |
+| `contact_segment` (#480)      | saved filter (may hold a search term)         | saved contact lists     | tenant                                                    | cascade on org delete; contact erase drops segments naming the subject                 | ✅ — **#486 must add**                               |
 | `Conversation`                | transcript metadata, visitor linkage          | service record          | sweep (per-org cutoff)                                    | sweep + cascade                                                                        | ✅ (cap 1000, declared)                              |
 | `Message`                     | message content                               | transcript              | sweep (via conversation)                                  | cascade (via conversation)                                                             | ✅ (500/conv, declared)                              |
 | `CannedResponse`              | team-authored text                            | productivity            | tenant                                                    | cascade on org delete                                                                  | cascade (business content, not customer PII)         |
@@ -152,6 +155,9 @@ kept for the life of the tenant · `session` = bounded by its own expiry.
 - Secrets never ride the export: password hashes, API keys, webhook signing
   secrets, channel provider tokens.
 - Audited: `DATA_EXPORT` event per call; rate-limited (5/hour per org).
+- Contacts (#480): the export (#486) must carry `contact.custom_fields`,
+  `contact.email_trusted`, every `contact_note` and `contact_segment`, and the
+  custom-field definitions (`contact_field`) so the values can be read.
 
 ## 4. Delete contract (`/api/data/delete-all`)
 
@@ -165,6 +171,11 @@ kept for the life of the tenant · `session` = bounded by its own expiry.
 - Backups: covered by restore-then-purge (§2) — deleted data persists only in
   the ≤42h bundle window, then rotates out.
 - Audited: `DATA_DELETE` event with the acting user's email (attributable).
+- Contacts (#480): erasing a data subject (#487) deletes their `contact` row;
+  `contact_note` cascades through the composite foreign key, merged
+  duplicates are already folded into the surviving contact, and saved
+  segments whose search term or a condition value holds the subject's name,
+  phone or email are deleted.
 
 ## 5. Retention defaults (customer-facing)
 

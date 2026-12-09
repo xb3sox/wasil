@@ -137,6 +137,7 @@ export const dashboardRoutes = ({
   { name: "agent-deploy", path: routes.agents.deploy(agentId) },
   { name: "agent-releases", path: routes.agents.releases(agentId) },
   { name: "agent-settings", path: routes.agents.settings(agentId) },
+  { name: "contacts", path: routes.contacts.index },
   { name: "leads", path: routes.leads },
   { name: "appointments", path: routes.appointments },
   { name: "settings", path: routes.settings.index },

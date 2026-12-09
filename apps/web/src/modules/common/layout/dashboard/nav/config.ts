@@ -18,6 +18,7 @@ export type NavId =
   | "inbox"
   | "agents"
   | "customers"
+  | "contacts"
   | "leads"
   | "appointments"
   | "channels"
@@ -93,8 +94,16 @@ export const NAV: readonly NavEntry[] = [
     label: "customers",
     icon: "UserRound",
     minRole: "member",
-    href: (p) => p.leads,
+    href: (p) => p.contacts.index,
     children: [
+      {
+        id: "contacts",
+        label: "contacts",
+        icon: "UsersRound",
+        minRole: "member",
+        href: (p) => p.contacts.index,
+        exact: false,
+      },
       {
         id: "leads",
         label: "leads",

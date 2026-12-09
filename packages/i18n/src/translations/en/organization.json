@@ -532,5 +532,60 @@
     "nameRequired": "Key name is required",
     "auditCap": "Showing the latest 100 events",
     "copyKbdHint": "to copy quickly"
+  },
+  "teams": {
+    "title": "Teams",
+    "description": "Group your staff into teams. Conversations sent to a team are assigned in turn to its available members.",
+    "create": {
+      "label": "Team name",
+      "placeholder": "For example: Sales",
+      "submit": "Create team",
+      "success": "Team created"
+    },
+    "empty": "No teams yet.",
+    "emptyAdminHint": "Create a team, add its members, then choose it as an AI agent's handoff team.",
+    "emptyMemberHint": "Ask a workspace owner or admin to create teams.",
+    "members": "Members",
+    "noMembers": "No members yet.",
+    "addMember": "Add member",
+    "addMemberLabel": "Add a member to {{team}}",
+    "added": "Member added to the team",
+    "removeMember": "Remove {{name}} from {{team}}",
+    "removed": "Member removed from the team",
+    "rename": "Rename",
+    "renameLabel": "New name for {{team}}",
+    "save": "Save",
+    "cancel": "Cancel",
+    "renamed": "Team renamed",
+    "delete": "Delete",
+    "deleteLabel": "Delete {{team}}",
+    "deleteConfirm": "Delete “{{team}}”? Its conversations stay in the inbox without a team.",
+    "deleteSubmit": "Delete team",
+    "deleted": "Team deleted",
+    "loadError": "Unable to load teams",
+    "staff": {
+      "title": "Availability and capacity",
+      "description": "Members switch themselves to available in the inbox. Capacity is the most open conversations auto-assignment gives a member; leave it empty for no limit.",
+      "member": "Member",
+      "status": "Status",
+      "online": "Available",
+      "offline": "Away",
+      "open": "Open conversations",
+      "capacity": "Capacity",
+      "capacityLabel": "Capacity for {{name}}",
+      "noLimit": "No limit",
+      "saved": "Capacity saved"
+    },
+    "routing": {
+      "title": "AI handoff routing",
+      "description": "When an AI agent hands a conversation to a teammate, it goes to the agent's team and is assigned there.",
+      "agent": "AI agent",
+      "team": "Team",
+      "teamLabel": "Handoff team for {{agent}}",
+      "none": "No team",
+      "saved": "Handoff team saved",
+      "noAgents": "No AI agents yet."
+    },
+    "retry": "Retry"
   }
 }

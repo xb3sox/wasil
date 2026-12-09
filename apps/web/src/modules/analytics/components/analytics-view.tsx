@@ -26,6 +26,7 @@ import {
   formatShare,
 } from "~/modules/overview/lib/format";
 
+import type { ReactNode } from "react";
 import type { Overview, T } from "~/modules/overview/components/overview-parts";
 import type { OverviewPeriod } from "~/modules/overview/lib/format";
 
@@ -176,6 +177,7 @@ export async function AnalyticsView({
               <ChannelsCard t={t} overview={overview} locale={locale} />
             </div>
           )}
+          <Insights t={t} overview={overview} locale={locale} paths={paths} />
         </>
       )}
     </div>
@@ -484,5 +486,203 @@ function ChannelsCard({
         </ul>
       </CardContent>
     </Card>
+  );
+}
+
+const SENTIMENTS = [
+  { key: "positive", bar: "bg-success" },
+  { key: "neutral", bar: "bg-muted-foreground" },
+  { key: "negative", bar: "bg-destructive" },
+] as const;
+
+/**
+ * Issue #477: what the analysis job extracted for the period's
+ * conversations: the sentiment split, the top topics and the conversations
+ * still waiting for a follow-up. A note instead while nothing is analysed.
+ */
+function Insights({
+  t,
+  overview,
+  locale,
+  paths,
+}: {
+  t: T;
+  overview: Overview;
+  locale: string;
+  paths: ReturnType<typeof pathsConfig.dashboard.organization>;
+}) {
+  const { sentiment, topics, followUp } = overview.insights;
+  const nothing = sentiment.analyzed === 0 && followUp.count === 0;
+  return (
+    <section
+      aria-labelledby="analytics-insights"
+      className="flex flex-col gap-3"
+      data-testid="analytics-insights"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 id="analytics-insights" className="font-heading font-semibold">
+          {t("analytics.insights.title")}
+        </h2>
+        <p className="text-muted-foreground text-sm">
+          {nothing
+            ? t("analytics.insights.empty")
+            : t("analytics.insights.description", {
+                analyzed: formatCount(sentiment.analyzed, locale),
+              })}
+        </p>
+      </div>
+      {!nothing && (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <InsightCard title={t("analytics.insights.sentiment.title")}>
+            <BarList
+              items={SENTIMENTS.map((row) => ({
+                key: row.key,
+                label: t(`analytics.insights.sentiment.${row.key}`),
+                value: sentiment[row.key],
+                bar: row.bar,
+              }))}
+              total={sentiment.analyzed}
+              locale={locale}
+              t={t}
+            />
+          </InsightCard>
+          <InsightCard title={t("analytics.insights.topics.title")}>
+            {topics.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                {t("analytics.insights.topics.empty")}
+              </p>
+            ) : (
+              <BarList
+                items={topics.map((row) => ({
+                  key: row.topic,
+                  label: row.topic,
+                  value: row.conversations,
+                  bar: "bg-chart-1",
+                }))}
+                total={sentiment.analyzed}
+                locale={locale}
+                t={t}
+              />
+            )}
+          </InsightCard>
+          <InsightCard
+            title={t("analytics.insights.followUp.title")}
+            count={formatCount(followUp.count, locale)}
+          >
+            {followUp.count === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                {t("analytics.insights.followUp.empty")}
+              </p>
+            ) : (
+              <ul
+                className="flex flex-col gap-3 text-sm"
+                data-testid="analytics-follow-up"
+              >
+                {followUp.items.map((item) => (
+                  <li key={item.id} className="flex flex-col gap-0.5">
+                    <TurboLink
+                      href={paths.inbox.conversation(item.id)}
+                      className="font-medium hover:underline"
+                    >
+                      <bdi>
+                        {item.contactName ??
+                          item.title ??
+                          t("home.attention.visitor")}
+                      </bdi>
+                    </TurboLink>
+                    {(item.topic || item.sentiment) && (
+                      <span className="text-muted-foreground">
+                        {item.topic && <bdi>{item.topic}</bdi>}
+                        {item.topic && item.sentiment && " · "}
+                        {item.sentiment &&
+                          t(`analytics.insights.sentiment.${item.sentiment}`)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+                {followUp.count > followUp.items.length && (
+                  <li className="text-muted-foreground">
+                    {t("home.attention.more", {
+                      n: formatCount(
+                        followUp.count - followUp.items.length,
+                        locale,
+                      ),
+                    })}
+                  </li>
+                )}
+              </ul>
+            )}
+          </InsightCard>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function InsightCard({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card className="min-w-0">
+      <CardHeader className="flex-row items-baseline justify-between gap-2 space-y-0 p-4 sm:p-5">
+        <h3 className="font-semibold">{title}</h3>
+        {count && <span className="text-sm tabular-nums">{count}</span>}
+      </CardHeader>
+      <CardContent className="px-4 pb-4 sm:px-5 sm:pb-5">
+        {children}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Labelled counts with a share and a plain bar (as the channels card). */
+function BarList({
+  items,
+  total,
+  locale,
+  t,
+}: {
+  items: { key: string; label: string; value: number; bar: string }[];
+  total: number;
+  locale: string;
+  t: T;
+}) {
+  const largest = Math.max(0, ...items.map((item) => item.value));
+  return (
+    <ul className="flex flex-col gap-3">
+      {items.map((item) => {
+        const share = formatShare(item.value, total, locale);
+        return (
+          <li key={item.key} className="flex flex-col gap-1.5">
+            <div className="flex items-baseline justify-between gap-2 text-sm">
+              <bdi className="font-medium">{item.label}</bdi>
+              <span className="tabular-nums">
+                {formatCount(item.value, locale)}
+                {share && (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {t("analytics.insights.share", { percent: share })}
+                  </span>
+                )}
+              </span>
+            </div>
+            <div aria-hidden className="bg-muted h-2 rounded-full">
+              <div
+                className={`${item.bar} h-2 rounded-full`}
+                style={{
+                  inlineSize: `${largest > 0 ? (item.value / largest) * 100 : 0}%`,
+                }}
+              />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { sweepNoticeEmails } from "@workspace/api/appointment-email-outbox";
 import { SELECTED_BILLING_PROVIDER } from "@workspace/api/billing-provider";
 import {
+  analyzeDueConversations,
+  isConversationAnalysisEnabled,
+} from "@workspace/api/conversation-analysis";
+import {
   enqueueDueSourceResyncs,
   insertActiveSourceJob,
 } from "@workspace/api/knowledge-schedule";
@@ -30,6 +34,7 @@ import { logger } from "@workspace/shared/logger";
 
 import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-outbox";
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
+import type { AnalysisPassResult } from "@workspace/api/conversation-analysis";
 import type { SourceScheduleDependencies } from "@workspace/api/knowledge-schedule";
 import type { RetentionSweepDependencies } from "@workspace/api/privacy-retention";
 import type { WebhookDeliveryDeps } from "@workspace/api/webhook-outbox";
@@ -58,6 +63,8 @@ const DEFAULT_WEBHOOK_INTERVAL_MS = 5_000;
 const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
 /** Ceiling for the pass interval while Moyasar rate-limits or errors. */
 const MAX_BILLING_RECONCILE_INTERVAL_MS = 60 * 60_000;
+/** One conversation analysis pass (a small batch) this often when idle. */
+const DEFAULT_CONVERSATION_ANALYSIS_INTERVAL_MS = 15_000;
 /** One scheduled re-sync tick (queues due website sources) this often. */
 const DEFAULT_SOURCE_SCHEDULE_INTERVAL_MS = 5 * 60_000;
 /** One conversation retention pass (one batch) this often. */
@@ -325,6 +332,12 @@ export interface WorkerLoopOptions {
   billingReconcileIntervalMs?: number;
   /** One reconciliation pass; null turns it off. Default: Moyasar if configured. */
   billingReconcile?: (() => Promise<ReconcileResult>) | null;
+  conversationAnalysisIntervalMs?: number;
+  /**
+   * One conversation analysis pass; null turns it off. Default: on when a
+   * live model is configured (never the offline fallback).
+   */
+  conversationAnalysis?: (() => Promise<AnalysisPassResult>) | null;
   sourceScheduleIntervalMs?: number;
   /** Overrides for the scheduled re-sync tick; null turns it off. */
   sourceScheduleDeps?: SourceScheduleDependencies | null;
@@ -336,8 +349,8 @@ export interface WorkerLoopOptions {
 }
 
 /**
- * Ingestion, the WhatsApp outbox, appointment notice emails and billing
- * reconciliation run as independent loops in one process, so slow or failing
+ * Ingestion, the WhatsApp outbox, appointment notice emails, billing
+ * reconciliation and conversation analysis run as independent loops in one process, so slow or failing
  * indexing never delays outbound replies, and an SMTP or Moyasar outage
  * never delays the others.
  */
@@ -374,17 +387,19 @@ export async function startWorkerLoop(
     signal: controller.signal,
   };
   try {
-    const [ingested, sent, emailed, , webhooks] = await Promise.all([
-      runIngestionLoop(loopOptions),
-      runWhatsAppOutboxLoop(loopOptions),
-      runNoticeEmailLoop(loopOptions),
-      runBillingReconcileLoop(loopOptions),
-      runWebhookOutboxLoop(loopOptions),
-      runSourceScheduleLoop(loopOptions),
-      runRetentionSweepLoop(loopOptions),
-    ]);
+    const [ingested, sent, emailed, , webhooks, , , analyzed] =
+      await Promise.all([
+        runIngestionLoop(loopOptions),
+        runWhatsAppOutboxLoop(loopOptions),
+        runNoticeEmailLoop(loopOptions),
+        runBillingReconcileLoop(loopOptions),
+        runWebhookOutboxLoop(loopOptions),
+        runSourceScheduleLoop(loopOptions),
+        runRetentionSweepLoop(loopOptions),
+        runConversationAnalysisLoop(loopOptions),
+      ]);
     return {
-      processedCount: ingested + sent + emailed + webhooks,
+      processedCount: ingested + sent + emailed + webhooks + analyzed,
       memoryExceeded,
     };
   } finally {
@@ -627,6 +642,56 @@ export async function runWebhookOutboxLoop(
   }
 
   return delivered;
+}
+
+/**
+ * Conversation analysis (issue #477): each pass analyses a small batch of
+ * conversations with a visitor message the last analysis did not read
+ * (sentiment, intent, topic, custom fields, triage rules, sentiment
+ * handoff). A pass that claimed work runs the next at once. Several worker
+ * instances may run it: conversations are claimed with SKIP LOCKED and
+ * leased.
+ */
+export async function runConversationAnalysisLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  const run =
+    options.conversationAnalysis === undefined
+      ? isConversationAnalysisEnabled()
+        ? () => analyzeDueConversations({ workspaceId: options.workspaceId })
+        : null
+      : options.conversationAnalysis;
+  if (!run) return 0;
+  const intervalMs =
+    options.conversationAnalysisIntervalMs ??
+    DEFAULT_CONVERSATION_ANALYSIS_INTERVAL_MS;
+  let analyzed = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let claimed = 0;
+    try {
+      const result = await run();
+      claimed = result.claimed;
+      analyzed += result.analyzed;
+      if (result.claimed > 0) {
+        // Counts only: no conversation ids or text.
+        logger.info(result, "Conversation analysis pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Conversation analysis failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (claimed === 0) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return analyzed;
 }
 
 /**

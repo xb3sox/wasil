@@ -19,7 +19,7 @@ import {
   createSelectSchema,
   createUpdateSchema,
 } from "../lib/zod";
-import { organization, user } from "./auth";
+import { organization, team, user } from "./auth";
 
 import type * as z from "zod";
 
@@ -62,6 +62,67 @@ export interface AgentPreChatForm {
   fields: Record<PreChatFieldKey, { enabled: boolean; required: boolean }>;
 }
 
+/** Value types an owner can give a custom analysis field (issue #477). */
+export const ANALYSIS_FIELD_TYPES = ["enum", "text", "number", "date"] as const;
+
+export type AnalysisFieldType = (typeof ANALYSIS_FIELD_TYPES)[number];
+
+/** One value the analysis job extracts per conversation, as the owner named it. */
+export interface AgentAnalysisField {
+  /** Stable id: the extracted value's key and what rules refer to. */
+  key: string;
+  name: string;
+  type: AnalysisFieldType;
+  /** The allowed values of an `enum` field. */
+  options?: string[];
+}
+
+/**
+ * Triage rule (issue #477): when the extracted `field` (sentiment, intent,
+ * topic, needs_follow_up or a custom field's key) equals `equals`, set the
+ * priority and add the labels.
+ */
+export interface AgentAnalysisRule {
+  field: string;
+  equals: string;
+  priority?: "urgent" | "high" | "normal" | "low";
+  labelIds?: string[];
+}
+
+/**
+ * Conversation analysis settings (issue #477). Null means no custom fields,
+ * no rules and no sentiment handoff.
+ */
+export interface AgentAnalysisSettings {
+  fields: AgentAnalysisField[];
+  rules: AgentAnalysisRule[];
+  /** Hand a conversation to a human once it turns negative (off by default). */
+  negativeSentimentHandoff: boolean;
+}
+
+/**
+ * One step of a procedure (issue #476): what the agent does, in order. A
+ * step may name one of the agent's tools (`agent_tool.id`); the call still
+ * goes through the tool's approval gate.
+ */
+export interface AgentProcedureStep {
+  instruction: string;
+  toolId?: string | null;
+}
+
+/**
+ * A procedure (issue #476): a step-by-step playbook the agent follows when a
+ * conversation matches its trigger. Stored on the agent version, so it is
+ * published and restored with the rest of the configuration. `id` stays the
+ * same across versions (conversations remember it).
+ */
+export interface AgentProcedure {
+  id: string;
+  name: string;
+  trigger: string;
+  steps: AgentProcedureStep[];
+}
+
 export const agentStatusEnum = pgEnum("agent_status", [
   "draft",
   "active",
@@ -93,6 +154,12 @@ export const agent = pgTable(
     promptVariables: jsonb().$type<Record<string, string>>(),
     preChatForm: jsonb().$type<AgentPreChatForm>(),
     visionEnabled: boolean().notNull().default(false),
+    analysisSettings: jsonb().$type<AgentAnalysisSettings>(),
+    /** Up to 3 suggested follow-up replies after each AI answer (#101). */
+    followUpSuggestions: boolean().notNull().default(false),
+    // Team an AI handoff is routed to (issue #478). Same-workspace is also
+    // enforced by the hand-written composite FK agent_default_team_workspace_fk.
+    defaultTeamId: text().references(() => team.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()
@@ -101,6 +168,7 @@ export const agent = pgTable(
   (t) => [
     uniqueIndex("agent_workspace_slug_idx").on(t.workspaceId, t.slug),
     index("agent_workspace_status_idx").on(t.workspaceId, t.status),
+    index("agent_default_team_idx").on(t.defaultTeamId),
   ],
 );
 
@@ -119,6 +187,8 @@ export const agentVersion = pgTable(
     maxTokens: integer().notNull().default(1000),
     refusalPhrase: text().notNull(),
     replyStyle: text().$type<AgentReplyStyle>().notNull().default("mirror"),
+    /** Procedures the agent follows (issue #476), in display order. */
+    procedures: jsonb().$type<AgentProcedure[]>().notNull().default([]),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
   },
