@@ -63,6 +63,7 @@ import type {
   CitationSource,
   Csat,
   Handling,
+  HostedQuickReplies,
   HostedFollowUps,
 } from "../lib/hosted-chat";
 import type {
@@ -145,6 +146,10 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const [isEscalating, setIsEscalating] = useState(false);
   const [escalateError, setEscalateError] = useState<string | null>(null);
   const [turnSources, setTurnSources] = useState<CitationSource[][]>([]);
+  // A flow's buttons under its newest reply (tap sends the label).
+  const [quickReplies, setQuickReplies] = useState<HostedQuickReplies | null>(
+    null,
+  );
   // Follow-up replies for the newest AI answer (issue #101).
   const [followUps, setFollowUps] = useState<HostedFollowUps | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -256,6 +261,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         );
       }
       setTurnSources(history.sourcesByReply);
+      setQuickReplies(history.quickReplies);
       setFollowUps(history.followUps);
       const latestTurnSources =
         [...history.sourcesByReply].reverse().find((list) => list.length > 0) ??
@@ -876,6 +882,28 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                       );
                     })
                   )}
+                  {!isLoading &&
+                  quickReplies &&
+                  messagesToDisplay.at(-1)?.id === quickReplies.messageId ? (
+                    <div
+                      role="group"
+                      aria-label={t("agents.hostedQuickReplies")}
+                      className="flex flex-wrap gap-2"
+                    >
+                      {quickReplies.buttons.map((button) => (
+                        <Button
+                          key={button.id}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="hover:bg-accent hover:text-accent-foreground h-auto min-h-8 max-w-full whitespace-normal"
+                          onClick={() => submit(button.label)}
+                        >
+                          {button.label}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : null}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
               <MessageScrollerButton label={t("agents.scrollToLatest")} />

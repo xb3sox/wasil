@@ -381,6 +381,11 @@
   padding-inline: 16px;
 }
 
+/* A flow reply's quick replies (issue #494): inside the log, under it. */
+.quick {
+  padding: 0;
+}
+
 .chip {
   min-height: 44px;
   padding-block: 8px;
