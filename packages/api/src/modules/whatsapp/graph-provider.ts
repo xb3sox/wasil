@@ -151,8 +151,36 @@ export function classifyTransportError(error: unknown): WhatsAppSendFailure {
   };
 }
 
+/** Meta's interactive message limits (reply buttons and lists). */
+export const WHATSAPP_INTERACTIVE_LIMITS = {
+  replyButtons: 3,
+  buttonTitle: 20,
+  listRows: 10,
+  rowTitle: 24,
+  bodyText: 1024,
+  id: 200,
+} as const;
+
+type GraphInteractive =
+  | {
+      type: "button";
+      body: { text: string };
+      action: {
+        buttons: Array<{ type: "reply"; reply: { id: string; title: string } }>;
+      };
+    }
+  | {
+      type: "list";
+      body: { text: string };
+      action: {
+        button: string;
+        sections: Array<{ rows: Array<{ id: string; title: string }> }>;
+      };
+    };
+
 type GraphMessageBody =
   | { type: "text"; text: { body: string; preview_url: false } }
+  | { type: "interactive"; interactive: GraphInteractive }
   | {
       type: "template";
       template: {
@@ -164,6 +192,76 @@ type GraphMessageBody =
         }>;
       };
     };
+
+/**
+ * A text send, with a flow's quick replies as WhatsApp interactive replies
+ * (issue #494): up to 3 become reply buttons, up to 10 a list. Anything
+ * past Meta's limits (a long body, more choices) goes as text with
+ * numbered choices, which the flow also accepts as answers.
+ */
+export function whatsappTextBody(
+  text: string,
+  buttons: ReadonlyArray<{ id: string; label: string }> = [],
+): GraphMessageBody {
+  const limits = WHATSAPP_INTERACTIVE_LIMITS;
+  const choices = buttons.map((button) => ({
+    id: button.id.slice(0, limits.id),
+    label: button.label.trim(),
+  }));
+  const fits =
+    choices.length > 0 &&
+    choices.length <= limits.listRows &&
+    text.length <= limits.bodyText &&
+    text.trim().length > 0 &&
+    new Set(choices.map((choice) => choice.id)).size === choices.length;
+  if (!fits) {
+    const numbered = choices.map((c, i) => `${i + 1}. ${c.label}`).join("\n");
+    return {
+      type: "text",
+      text: {
+        body: numbered ? `${text}\n\n${numbered}` : text,
+        preview_url: false,
+      },
+    };
+  }
+  if (
+    choices.length <= limits.replyButtons &&
+    choices.every((choice) => choice.label.length <= limits.buttonTitle)
+  ) {
+    return {
+      type: "interactive",
+      interactive: {
+        type: "button",
+        body: { text },
+        action: {
+          buttons: choices.map((choice) => ({
+            type: "reply",
+            reply: { id: choice.id, title: choice.label },
+          })),
+        },
+      },
+    };
+  }
+  return {
+    type: "interactive",
+    interactive: {
+      type: "list",
+      body: { text },
+      action: {
+        // The list's open button, in the message's script.
+        button: /[\u0600-\u06FF]/.test(text) ? "الخيارات" : "Options",
+        sections: [
+          {
+            rows: choices.map((choice) => ({
+              id: choice.id,
+              title: choice.label.slice(0, limits.rowTitle),
+            })),
+          },
+        ],
+      },
+    },
+  };
+}
 
 export function createGraphProvider(deps: SafeHttpDeps = {}): WhatsAppProvider {
   const post = async (
@@ -234,10 +332,7 @@ export function createGraphProvider(deps: SafeHttpDeps = {}): WhatsAppProvider {
   return {
     name: "graph",
     sendText: (input) =>
-      post(input, {
-        type: "text",
-        text: { body: input.text, preview_url: false },
-      }),
+      post(input, whatsappTextBody(input.text, input.buttons)),
     // https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview
     sendTemplate: (input) =>
       post(input, {

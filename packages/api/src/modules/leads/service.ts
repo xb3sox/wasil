@@ -230,7 +230,9 @@ export async function findOrCreateConversationContact(
 export type LeadCapture =
   | { by: "directive"; messageId: string }
   | { by: "handoff" }
-  | { by: "pre_chat" };
+  | { by: "pre_chat" }
+  /** A flow's answers saved to `name`, `email` or `phone` (issue #494). */
+  | { by: "flow" };
 
 /**
  * The one writer for a conversation's lead (chat directive, handoff with

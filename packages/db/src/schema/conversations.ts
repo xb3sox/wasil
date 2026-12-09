@@ -46,6 +46,7 @@ export const conversationChannelEnum = pgEnum("conversation_channel", [
   "email",
   // Any Chatwoot inbox, answered through a Chatwoot Agent Bot (issue #525).
   "chatwoot",
+  "telegram",
 ]);
 
 // Who is answering the visitor: the AI agent or a staff member (built-in inbox).
@@ -122,8 +123,27 @@ export interface ConversationProcedureState {
   stepSince?: string;
 }
 
+/**
+ * The flow a conversation runs (issue #494): which one, the node waiting
+ * for the visitor's answer and the answers saved so far. Only `waiting`
+ * holds the conversation; the other statuses record how the run ended.
+ */
+export interface ConversationFlowState {
+  flowId: string;
+  name: string;
+  /** The `buttons` or `question` node waiting for an answer (else the last). */
+  nodeId: string;
+  status: "waiting" | "completed" | "handed_back" | "handed_off";
+  /** Saved answers and action results, by variable name. */
+  variables: Record<string, string>;
+  /** Invalid answers given to the waiting question so far. */
+  retries?: number;
+  updatedAt: string;
+}
+
 export interface ConversationMetadata {
   procedure?: ConversationProcedureState | null;
+  flow?: ConversationFlowState | null;
 }
 
 export const unresolvedInquiryStatusEnum = pgEnum("unresolved_inquiry_status", [

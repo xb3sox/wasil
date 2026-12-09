@@ -172,6 +172,63 @@ export function buildChatActionToolSet(input: {
   return toolSet;
 }
 
+/**
+ * A flow's HTTP node (issue #494): the same path as the model's tool calls
+ * (`invokeAgentTool`: enabled re-check, argument validation, approval gate,
+ * SSRF-guarded egress, audit), with the inputs taken from the flow's
+ * variables by name. Only one of the turn's tools (this agent's enabled
+ * ones) runs; any other id is denied without a call.
+ */
+export async function runFlowAction(input: {
+  tools: readonly ChatActionTool[];
+  workspaceId: string;
+  agentId: string;
+  conversationId: string;
+  toolId: string;
+  variables: Readonly<Record<string, string>>;
+  invoke?: InvokeAgentTool;
+  deps?: { safeHttpDeps?: SafeHttpDeps };
+}): Promise<ChatActionCall & { body?: unknown }> {
+  const action = input.tools.find(
+    (t) => t.id === input.toolId && t.kind === "http_action",
+  );
+  if (!action) {
+    return {
+      toolId: input.toolId,
+      name: "",
+      status: "denied",
+      invocationId: null,
+      error: "tool.unavailable",
+    };
+  }
+  const args: Record<string, unknown> = {};
+  for (const [name, property] of Object.entries(
+    action.inputSchema.properties,
+  )) {
+    const value = input.variables[name];
+    if (value === undefined) continue;
+    if (property.type === "number") {
+      const number = Number(value);
+      if (Number.isFinite(number)) args[name] = number;
+    } else if (property.type === "boolean") {
+      args[name] = ["true", "yes", "1"].includes(value.trim().toLowerCase());
+    } else {
+      args[name] = value;
+    }
+  }
+  return runChatAction(input.invoke ?? invokeAgentTool, input, action, args);
+}
+
+/** A flow action takes its `success` exit: ran with a 2xx, or queued. */
+export function flowActionSucceeded(call: ChatActionCall): boolean {
+  if (call.status === "pending_approval") return true;
+  if (call.status !== "executed") return false;
+  return (
+    call.httpStatus === undefined ||
+    (call.httpStatus >= 200 && call.httpStatus < 300)
+  );
+}
+
 async function runChatAction(
   invoke: InvokeAgentTool,
   input: {

@@ -79,8 +79,13 @@ const pathsConfig = {
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/knowledge/unanswered`,
         behaviour: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/behaviour`,
+        flows: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/flows`,
         actions: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/actions`,
+        /** Simulated-customer tests (issue #511). */
+        evals: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/evals`,
         releases: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/releases`,
         settings: (agentId: string) =>

@@ -18,6 +18,11 @@ export interface WhatsAppTextSend {
   to: string;
   text: string;
   /**
+   * A flow reply's quick replies (issue #494): sent as an interactive
+   * message (reply buttons or a list) within Meta's limits.
+   */
+  buttons?: Array<{ id: string; label: string }>;
+  /**
    * Per-attempt callback id. Meta echoes it in status webhooks
    * (`biz_opaque_callback_data`), which lets a send whose result was lost
    * (crash, timeout) be reconciled instead of re-sent.

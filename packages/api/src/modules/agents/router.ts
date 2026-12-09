@@ -84,6 +84,8 @@ import {
   findUnknownPromptVariables,
   interpolatePromptVariables,
 } from "../chat/service";
+import { evalsRouter } from "../evaluations/router";
+import { hasPassingEvalRun } from "../evaluations/scenario-runner";
 import { ingestInlineKnowledgeSource } from "../knowledge/indexer";
 import { knowledgeRouter } from "../knowledge/router";
 import { decodeCreatedCursor, encodeCreatedCursor } from "../leads/service";
@@ -101,9 +103,11 @@ import {
   loadAgentLanguageCatalog,
   resolveLanguageSwitch,
 } from "./defaults";
+import { agentFlowsSchema, flowToolReferences, normalizeFlows } from "./flows";
 import {
   AGENT_PAGE_LIMIT,
   AGENT_RELEASE_HISTORY_LIMIT,
+  AGENT_VERSION_HISTORY_LIMIT,
   MAX_ALLOWED_DOMAINS_PER_AGENT,
 } from "./limits";
 import {
@@ -112,6 +116,13 @@ import {
   normalizeProcedures,
 } from "./procedures";
 import { AGENT_SLUG_PATTERN, insertAgentWithSlug } from "./slug";
+
+import type { AgentFlow, AgentProcedure } from "@workspace/db/schema";
+
+/** Restore a version (issue #494): all of its configuration, or its flows. */
+const restoreVersionSchema = z.object({
+  scope: z.enum(["all", "flows"]).default("all"),
+});
 
 const listAgentsQuerySchema = z.object({
   cursor: z.string().min(1).max(512).optional(),
@@ -260,6 +271,11 @@ const updateAgentSchema = z.object({
    * publishing makes them live). Step tools must be enabled agent tools.
    */
   procedures: agentProceduresSchema.optional(),
+  /**
+   * Flows (issue #494): the whole list, saved on a new version (so
+   * publishing makes them live). HTTP nodes must name enabled actions.
+   */
+  flows: agentFlowsSchema.optional(),
   branding: agentBrandingSchema.optional(),
   suggestedPrompts: z
     .array(z.string().trim().min(1).max(160))
@@ -841,8 +857,12 @@ export const agentsRouter = new Hono()
       const procedures = input.procedures
         ? normalizeProcedures(input.procedures)
         : undefined;
-      if (procedures) {
-        await assertProcedureToolsEnabled(workspaceId, found.id, procedures);
+      const flows = input.flows ? normalizeFlows(input.flows) : undefined;
+      if (procedures || flows) {
+        await assertStepToolsEnabled(workspaceId, found.id, {
+          procedures,
+          flows,
+        });
       }
       const languageCatalog = input.language
         ? await loadAgentLanguageCatalog(LEGACY_DEFAULTS)
@@ -974,7 +994,8 @@ export const agentsRouter = new Hono()
           body.temperature !== undefined ||
           body.refusalPhrase !== undefined ||
           body.replyStyle !== undefined ||
-          procedures !== undefined
+          procedures !== undefined ||
+          flows !== undefined
         ) {
           const [latest] = await tx
             .select()
@@ -1002,6 +1023,7 @@ export const agentsRouter = new Hono()
               replyStyle: body.replyStyle ?? latest?.replyStyle ?? "mirror",
               // Carried forward by every other edit, replaced by this one.
               procedures: procedures ?? latest?.procedures ?? [],
+              flows: flows ?? latest?.flows ?? [],
               createdBy: userId,
             })
             .returning();
@@ -1055,6 +1077,19 @@ export const agentsRouter = new Hono()
         });
       }
 
+      // Owner setting (issue #511): the version must have passed its latest
+      // simulated-customer run before it goes live.
+      if (
+        found.blockPublishOnFailedEval &&
+        !(await hasPassingEvalRun(found.id, latestVersion.id))
+      ) {
+        throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+          code: "agent.eval_gate_failed",
+          message:
+            "Publishing needs a passing simulated-customer test run on the latest version",
+        });
+      }
+
       let prevVersion: typeof agentVersion.$inferSelect | undefined;
       if (found.currentReleaseId) {
         const [prevRelease] = await db
@@ -1096,6 +1131,9 @@ export const agentsRouter = new Hono()
           ? diffAgentConfigs(prevVersion, latestVersion, ["procedures"])
               .length > 0
           : latestVersion.procedures.length > 0,
+        flowsChanged: prevVersion
+          ? diffAgentConfigs(prevVersion, latestVersion, ["flows"]).length > 0
+          : latestVersion.flows.length > 0,
       };
 
       const samples = body.evaluationSamples ?? [];
@@ -1220,6 +1258,184 @@ export const agentsRouter = new Hono()
         },
         201,
       );
+    },
+  )
+  .get(
+    "/:agentId/versions",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const found = await assertAgentInWorkspace(workspaceId, agentId);
+
+      const [versions, [release]] = await Promise.all([
+        db
+          .select({
+            id: agentVersion.id,
+            versionNumber: agentVersion.versionNumber,
+            createdAt: agentVersion.createdAt,
+            procedures: agentVersion.procedures,
+            flows: agentVersion.flows,
+          })
+          .from(agentVersion)
+          .where(eq(agentVersion.agentId, found.id))
+          .orderBy(desc(agentVersion.versionNumber))
+          .limit(AGENT_VERSION_HISTORY_LIMIT),
+        found.currentReleaseId
+          ? db
+              .select({ versionId: agentRelease.versionId })
+              .from(agentRelease)
+              .where(
+                and(
+                  eq(agentRelease.id, found.currentReleaseId),
+                  eq(agentRelease.agentId, found.id),
+                ),
+              )
+              .limit(1)
+          : [],
+      ]);
+      // What chat answers with (as `resolveActiveVersion`): the release's
+      // version, else the latest.
+      const latest = versions[0];
+      const liveVersionId = release?.versionId ?? latest?.id ?? null;
+      const liveFlows =
+        versions.find((v) => v.id === liveVersionId)?.flows ??
+        (liveVersionId
+          ? (
+              await db
+                .select({ flows: agentVersion.flows })
+                .from(agentVersion)
+                .where(
+                  and(
+                    eq(agentVersion.id, liveVersionId),
+                    eq(agentVersion.agentId, found.id),
+                  ),
+                )
+                .limit(1)
+            )[0]?.flows
+          : undefined) ??
+        [];
+      return c.json({
+        liveVersionId,
+        /** The latest version's flows are not live yet: publish them. */
+        flowsDraftChanged: latest
+          ? diffAgentConfigs({ flows: liveFlows }, latest, ["flows"]).length > 0
+          : false,
+        versions: versions.map((version) => ({
+          id: version.id,
+          versionNumber: version.versionNumber,
+          createdAt: version.createdAt,
+          flowCount: version.flows.length,
+          procedureCount: version.procedures.length,
+          isLive: version.id === liveVersionId,
+        })),
+      });
+    },
+  )
+  .post(
+    "/:agentId/versions/:versionId/restore",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["update"] },
+      })(c, next),
+    validate("json", restoreVersionSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const versionId = c.req.param("versionId") ?? "";
+      const userId = c.var.user.id;
+      const { scope } = c.req.valid("json");
+      const found = await assertAgentInWorkspace(workspaceId, agentId);
+
+      // Only this agent's versions: another agent's (or workspace's) id is
+      // not found.
+      const [target] = await db
+        .select()
+        .from(agentVersion)
+        .where(
+          and(
+            eq(agentVersion.id, versionId),
+            eq(agentVersion.agentId, found.id),
+          ),
+        )
+        .limit(1);
+      if (!target) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Agent version not found",
+        });
+      }
+      if (
+        scope === "all" &&
+        target.modelName !== (await latestAgentModelName(found.id))
+      ) {
+        const { plan } = await resolveWorkspaceEntitlements(workspaceId);
+        if (!isChatModelAllowed(target.modelName, plan)) {
+          throw new HttpException(HttpStatusCode.FORBIDDEN, {
+            code: "agent.model_not_in_plan",
+            message: "This model is not available on the workspace plan",
+          });
+        }
+      }
+
+      const version = await db.transaction(async (tx) => {
+        // Serialised with PATCHes, which number versions the same way.
+        await tx
+          .select({ id: agent.id })
+          .from(agent)
+          .where(eq(agent.id, found.id))
+          .for("update");
+        const [latest] = await tx
+          .select()
+          .from(agentVersion)
+          .where(eq(agentVersion.agentId, found.id))
+          .orderBy(desc(agentVersion.versionNumber))
+          .limit(1);
+        // A new draft version: publishing makes it live, like any edit.
+        const base = scope === "flows" && latest ? latest : target;
+        const [created] = await tx
+          .insert(agentVersion)
+          .values({
+            agentId: found.id,
+            versionNumber: (latest?.versionNumber ?? 0) + 1,
+            systemPrompt: base.systemPrompt,
+            modelProvider: base.modelProvider,
+            modelName: base.modelName,
+            temperature: base.temperature,
+            maxTokens: base.maxTokens,
+            refusalPhrase: base.refusalPhrase,
+            replyStyle: base.replyStyle,
+            procedures: base.procedures,
+            flows: target.flows,
+            createdBy: userId,
+          })
+          .returning();
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "agent.version_restore",
+            resourceType: "agent",
+            resourceId: found.id,
+            ...extractRequestAuditMeta(c),
+            diff: {
+              restoredVersionId: target.id,
+              restoredVersionNumber: target.versionNumber,
+              versionId: created?.id ?? null,
+              scope,
+            },
+          },
+          tx,
+        );
+        return created;
+      });
+
+      return c.json({ version }, 201);
     },
   )
   .delete(
@@ -1779,7 +1995,8 @@ export const agentsRouter = new Hono()
   )
   .route("/:agentId/sources", knowledgeRouter)
   .route("/:agentId/chat", chatRouter)
-  .route("/:agentId/tools", toolsRouter);
+  .route("/:agentId/tools", toolsRouter)
+  .route("/:agentId/evals", evalsRouter);
 
 /** The model stored on the agent's latest version, if any. */
 async function latestAgentModelName(
@@ -1795,20 +2012,27 @@ async function latestAgentModelName(
 }
 
 /**
- * Procedure steps may only name the agent's enabled tools (issue #476): the
- * chat turn offers no others, and every call still passes the tool's
- * approval gate. Only newly named tools are checked against the latest
- * version, so an action turned off since never blocks other edits.
+ * Procedure steps (issue #476) and flow HTTP nodes (issue #494) may only
+ * name the agent's enabled HTTP actions: the chat turn offers no others,
+ * and every call still passes the tool's approval gate. Only newly named
+ * tools are checked against the latest version, so an action turned off
+ * since never blocks other edits.
  */
-async function assertProcedureToolsEnabled(
+async function assertStepToolsEnabled(
   workspaceId: string,
   agentId: string,
-  procedures: Parameters<typeof findUnavailableProcedureTools>[0],
+  input: { procedures?: AgentProcedure[]; flows?: AgentFlow[] },
 ): Promise<void> {
-  const named = procedures.some((p) => p.steps.some((step) => step.toolId));
+  const flowRefs = input.flows ? flowToolReferences(input.flows) : [];
+  const named = [...(input.procedures ?? []), ...flowRefs].some((p) =>
+    p.steps.some((step) => step.toolId),
+  );
   if (!named) return;
   const [latest] = await db
-    .select({ procedures: agentVersion.procedures })
+    .select({
+      procedures: agentVersion.procedures,
+      flows: agentVersion.flows,
+    })
     .from(agentVersion)
     .where(eq(agentVersion.agentId, agentId))
     .orderBy(desc(agentVersion.versionNumber))
@@ -1824,15 +2048,27 @@ async function assertProcedureToolsEnabled(
         eq(agentTool.kind, "http_action"),
       ),
     );
-  const missing = findUnavailableProcedureTools(
-    procedures,
-    new Set(enabled.map((row) => row.id)),
+  const enabledIds = new Set(enabled.map((row) => row.id));
+  const missingInProcedures = findUnavailableProcedureTools(
+    input.procedures ?? [],
+    enabledIds,
     latest?.procedures ?? [],
   );
-  if (missing.length > 0) {
+  if (missingInProcedures.length > 0) {
     throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
       code: "agent.procedure_tool_unavailable",
-      message: `Procedure steps name tools that are not enabled on this agent: ${missing.join(", ")}`,
+      message: `Procedure steps name tools that are not enabled on this agent: ${missingInProcedures.join(", ")}`,
+    });
+  }
+  const missingInFlows = findUnavailableProcedureTools(
+    flowRefs,
+    enabledIds,
+    flowToolReferences(latest?.flows ?? []),
+  );
+  if (missingInFlows.length > 0) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "agent.flow_tool_unavailable",
+      message: `Flow actions name tools that are not enabled on this agent: ${missingInFlows.join(", ")}`,
     });
   }
 }
