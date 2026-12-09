@@ -665,6 +665,39 @@ describe("Issue #522: Telegram channel", () => {
       expect(await telegramThread(orgB, chatId)).toBeNull();
     });
 
+    it("adds a message to the conversation another was merged into (issue #518)", async () => {
+      const chatId = nextChatId();
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      const kept = (await telegramThread(orgA, chatId))!.conversation;
+      // A conversation of the same chat merged into the first, with a newer
+      // message than it (merged while still in the continuity window).
+      const [merged] = await db
+        .insert(conversation)
+        .values({
+          workspaceId: orgA,
+          agentId: kept.agentId,
+          contactId: kept.contactId,
+          visitorId: kept.visitorId,
+          channel: "telegram",
+          status: "closed",
+          mergedIntoId: kept.id,
+          lastMessageAt: new Date(Date.now() + 60_000),
+        })
+        .returning();
+
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      expect(await visitorMessages(kept.id)).toHaveLength(2);
+      expect(await visitorMessages(merged!.id)).toHaveLength(0);
+    });
+
     it("routes each bot's updates to its own workspace only", async () => {
       const chatId = nextChatId();
       const updateId = nextUpdateId();
@@ -1252,3 +1285,15 @@ describe("Issue #522: Telegram channel", () => {
     });
   });
 });
+
+async function visitorMessages(conversationId: string) {
+  return db
+    .select({ id: message.id })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        eq(message.senderType, "visitor"),
+      ),
+    );
+}
