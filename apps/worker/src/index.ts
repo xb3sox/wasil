@@ -436,40 +436,29 @@ export async function startWorkerLoop(
     signal: controller.signal,
   };
   try {
-    const [
-      ingested,
-      sent,
-      emailed,
-      ,
-      webhooks,
-      ,
-      ,
-      analyzed,
-      automated,
-      ,
-      ,
-      ,
-      reported,
-    ] = await Promise.all([
-      runIngestionLoop(loopOptions),
-      runWhatsAppOutboxLoop(loopOptions),
-      runNoticeEmailLoop(loopOptions),
-      runBillingReconcileLoop(loopOptions),
-      runWebhookOutboxLoop(loopOptions),
-      runSourceScheduleLoop(loopOptions),
-      runRetentionSweepLoop(loopOptions),
-      runConversationAnalysisLoop(loopOptions),
-      runInboxAutomationLoop(loopOptions),
-      runSlaSweepLoop(loopOptions),
-      runCampaignLoop(loopOptions),
-      runTelegramOutboxLoop(loopOptions),
-      runWeeklyReportLoop(loopOptions),
-      // Last: the counts above are read by position.
-      runMetaOutboxLoop(loopOptions),
+    // Loops whose counts make up processedCount; the rest only run.
+    const [counted] = await Promise.all([
+      Promise.all([
+        runIngestionLoop(loopOptions),
+        runWhatsAppOutboxLoop(loopOptions),
+        runNoticeEmailLoop(loopOptions),
+        runWebhookOutboxLoop(loopOptions),
+        runConversationAnalysisLoop(loopOptions),
+        runInboxAutomationLoop(loopOptions),
+        runWeeklyReportLoop(loopOptions),
+      ]),
+      Promise.all([
+        runBillingReconcileLoop(loopOptions),
+        runSourceScheduleLoop(loopOptions),
+        runRetentionSweepLoop(loopOptions),
+        runSlaSweepLoop(loopOptions),
+        runCampaignLoop(loopOptions),
+        runTelegramOutboxLoop(loopOptions),
+        runMetaOutboxLoop(loopOptions),
+      ]),
     ]);
     return {
-      processedCount:
-        ingested + sent + emailed + webhooks + analyzed + automated + reported,
+      processedCount: counted.reduce((total, count) => total + count, 0),
       memoryExceeded,
     };
   } finally {
