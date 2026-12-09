@@ -134,7 +134,7 @@ export function OwnerAssistant({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-auto py-1.5 text-start whitespace-normal"
+                  className="h-auto max-w-full py-1.5 text-start whitespace-normal"
                   disabled={ask.isPending}
                   onClick={() => submit(t(`home.assistant.suggestions.${key}`))}
                 >
