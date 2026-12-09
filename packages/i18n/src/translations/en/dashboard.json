@@ -3553,5 +3553,131 @@
     "allDoneTitle": "Nice work — setup complete",
     "allDoneDesc": "Your AI agent is ready to serve your customers. Follow its performance from the dashboard.",
     "allDoneDismiss": "Hide this card"
+  },
+  "automation": {
+    "title": "Automation",
+    "description": "Rules handle repetitive inbox work by themselves. Macros run saved steps on a conversation in one click.",
+    "tabs": {
+      "rules": "Rules",
+      "macros": "Macros"
+    },
+    "loadError": "Unable to load automation",
+    "retry": "Try again",
+    "cancel": "Cancel",
+    "save": "Save",
+    "edit": "Edit",
+    "delete": "Delete",
+    "confirmDelete": "Delete “{{name}}”?",
+    "nameLabel": "Name",
+    "events": {
+      "conversation_created": "Conversation created",
+      "message_received": "Message received",
+      "conversation_updated": "Conversation updated"
+    },
+    "conditions": {
+      "title": "Conditions",
+      "hint": "Every condition must match. With none, the rule runs on every event.",
+      "add": "Add condition",
+      "remove": "Remove condition: {{name}}",
+      "channel": "Channel",
+      "label": "Label",
+      "priority": "Priority",
+      "text_contains": "Message contains",
+      "business_hours": "Business hours",
+      "textHint": "Separate words with commas. Arabic letter variants and diacritics are ignored.",
+      "within": "Within business hours",
+      "outside": "Outside business hours",
+      "noLabels": "No labels yet. Create one in the inbox first."
+    },
+    "actions": {
+      "title": "Actions",
+      "hint": "They run in this order.",
+      "add": "Add action",
+      "remove": "Remove action {{position}}: {{name}}",
+      "assign_team": "Assign to team",
+      "assign_user": "Assign to person",
+      "add_label": "Add label",
+      "set_priority": "Set priority",
+      "send_canned_reply": "Send canned reply",
+      "resolve": "Resolve",
+      "handoff": "Hand to a human",
+      "choose": "Choose…",
+      "nothingToPick": "Nothing to choose yet.",
+      "replyHint": "WhatsApp replies only go out within 24 hours of the customer's last message. Email replies are not sent yet."
+    },
+    "channels": {
+      "widget": "Website chat",
+      "hosted": "Hosted page",
+      "whatsapp": "WhatsApp",
+      "email": "Email",
+      "api": "API",
+      "playground": "Playground"
+    },
+    "priorities": {
+      "urgent": "Urgent",
+      "high": "High",
+      "normal": "Normal",
+      "low": "Low"
+    },
+    "rules": {
+      "new": "New rule",
+      "editTitle": "Edit rule",
+      "dialogDescription": "When the event happens and every condition matches, the actions run in order. A rule's own actions never trigger it again.",
+      "intro": "Rules run by themselves on new conversations, customer messages and conversation changes.",
+      "eventLabel": "When",
+      "enabled": "On",
+      "enabledLabel": "Turn “{{name}}” on or off",
+      "empty": "No rules yet.",
+      "emptyHint": "Create one to route, label or answer conversations automatically.",
+      "summary": "Conditions: {{conditions}} · Actions: {{actions}}",
+      "lastRun": "Last ran {{time}}",
+      "neverRan": "Not run yet",
+      "created": "Rule created",
+      "updated": "Rule updated",
+      "deleted": "Rule deleted"
+    },
+    "macros": {
+      "new": "New macro",
+      "editTitle": "Edit macro",
+      "dialogDescription": "Saved steps your team runs on a conversation from the thread or the command palette (Ctrl K).",
+      "intro": "Any teammate can run a macro on the open conversation from the thread or the command palette.",
+      "empty": "No macros yet.",
+      "emptyHint": "Create one to run several steps on a conversation in one click.",
+      "created": "Macro created",
+      "updated": "Macro updated",
+      "deleted": "Macro deleted",
+      "run": "Run a macro",
+      "loading": "Loading macros…",
+      "loadError": "Unable to load macros",
+      "emptyMenu": "No macros yet. Admins create them in Settings.",
+      "ran": "Macro done",
+      "ranPartial_one": "Macro done, but {{count}} step did not apply",
+      "ranPartial_other": "Macro done, but {{count}} steps did not apply"
+    },
+    "runs": {
+      "open": "Run log",
+      "title": "Run log: {{name}}",
+      "description": "What this rule did on recent events (kept for 30 days).",
+      "empty": "This rule has not run yet.",
+      "openConversation": "Open conversation",
+      "status": {
+        "succeeded": "Done",
+        "partial": "Partly done",
+        "failed": "Failed"
+      }
+    },
+    "skip": {
+      "teamGone": "the team was deleted",
+      "labelGone": "the label was deleted",
+      "cannedGone": "the canned reply was deleted",
+      "assigneeInvalid": "this person cannot take conversations",
+      "channelUnsupported": "this channel cannot receive it yet",
+      "windowClosed": "the 24-hour WhatsApp window has closed",
+      "optedOut": "the customer opted out",
+      "notHumanHandled": "take over the conversation first",
+      "invalidTransition": "not possible in the conversation's current state",
+      "failed": "something went wrong",
+      "other": "it could not apply"
+    }
   }
 }

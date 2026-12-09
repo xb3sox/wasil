@@ -13,7 +13,7 @@ import { HttpException } from "@workspace/shared/utils";
 import { recordAuditEvent } from "../audit/service";
 import { transitionConversation } from "../escalation/handoff";
 import { autoAssignInTeam } from "./assignment";
-import { assertAssignableMember, assertTeam } from "./service";
+import { assertAssignableMember, assertTeam } from "./guards";
 
 import type { AuditTx } from "../audit/service";
 import type { InboxActor } from "./service";

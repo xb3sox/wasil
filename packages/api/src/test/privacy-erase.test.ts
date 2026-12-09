@@ -35,6 +35,9 @@ import {
   apiKey,
   appointmentRequest,
   auditEvent,
+  automationEvent,
+  automationRule,
+  automationRuleRun,
   cannedResponse,
   channelConnection,
   chatwootBotConnection,
@@ -56,6 +59,7 @@ import {
   helpdeskConnection,
   helpdeskTicket,
   ingestionJob,
+  inboxMacro,
   invitation,
   label,
   lead,
@@ -193,6 +197,13 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   sla_policy: ERASED,
   conversation_sla: ERASED,
   sla_event: ERASED,
+  // Inbox automation (issue #479), no contact data: rules and macros cascade
+  // from the workspace; queued events and the run log also from their
+  // conversation (so a contact erase takes them too).
+  automation_rule: ERASED,
+  automation_event: ERASED,
+  automation_rule_run: ERASED,
+  inbox_macro: ERASED,
   notification: ERASED,
   notification_read: ERASED,
   channel_connection: ERASED,
@@ -392,6 +403,7 @@ interface BaseFixture {
   labelId: string;
   chunkId: string;
   toolId: string;
+  ruleId: string;
 }
 
 /**
@@ -823,6 +835,51 @@ async function seedWorkspace(
     })
     .returning();
   t(slaEvent, slaAlert!.id);
+  // Disabled: an enabled rule would queue events for the messages below.
+  const [rule] = await db
+    .insert(automationRule)
+    .values({
+      workspaceId,
+      name: `Tag ${tag}`,
+      event: "message_received",
+      actions: [{ type: "add_label", labelId: labelRow!.id }],
+      enabled: false,
+    })
+    .returning();
+  t(automationRule, rule!.id);
+  const [queuedEvent] = await db
+    .insert(automationEvent)
+    .values({
+      workspaceId,
+      conversationId,
+      messageId,
+      event: "message_received",
+    })
+    .returning();
+  t(automationEvent, queuedEvent!.id);
+  const [ruleRun] = await db
+    .insert(automationRuleRun)
+    .values({
+      workspaceId,
+      ruleId: rule!.id,
+      eventId: `evt-${tag}`,
+      rootEventId: `evt-${tag}`,
+      conversationId,
+      event: "message_received",
+      status: "succeeded",
+      results: [{ type: "add_label", outcome: "applied" }],
+    })
+    .returning();
+  t(automationRuleRun, ruleRun!.id);
+  const [macro] = await db
+    .insert(inboxMacro)
+    .values({
+      workspaceId,
+      name: `Close ${tag}`,
+      actions: [{ type: "resolve" }],
+    })
+    .returning();
+  t(inboxMacro, macro!.id);
 
   const [note] = await db
     .insert(notification)
@@ -1219,6 +1276,7 @@ async function seedWorkspace(
     labelId: labelRow!.id,
     chunkId: chunk!.id,
     toolId: tool!.id,
+    ruleId: rule!.id,
   };
 }
 
@@ -1566,6 +1624,32 @@ async function seedTargetContact(
     .values({ workspaceId, messageId: reply!.id })
     .returning();
   t(whatsappSendJob, sendJob!.id);
+
+  // Inbox automation (issue #479): a queued event and a rule run on the
+  // contact's conversation go with it.
+  const [queuedEvent] = await db
+    .insert(automationEvent)
+    .values({
+      workspaceId,
+      conversationId: conv1,
+      event: "conversation_created",
+    })
+    .returning();
+  t(automationEvent, queuedEvent!.id);
+  const [ruleRun] = await db
+    .insert(automationRuleRun)
+    .values({
+      workspaceId,
+      ruleId: fixture.ruleId,
+      eventId: `evt-target-${RUN_ID}`,
+      rootEventId: `evt-target-${RUN_ID}`,
+      conversationId: conv1,
+      event: "conversation_created",
+      status: "succeeded",
+      results: [{ type: "add_label", outcome: "applied" }],
+    })
+    .returning();
+  t(automationRuleRun, ruleRun!.id);
 
   const leadIds: string[] = [];
   for (const values of [

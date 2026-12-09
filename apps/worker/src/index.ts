@@ -8,6 +8,11 @@ import {
   analyzeDueConversations,
   isConversationAnalysisEnabled,
 } from "@workspace/api/conversation-analysis";
+import {
+  AUTOMATION_BATCH_SIZE,
+  processDueAutomationEvents,
+  pruneAutomationRunLog,
+} from "@workspace/api/inbox-automation";
 import { SLA_SWEEP_BATCH_SIZE, sweepSla } from "@workspace/api/inbox-sla";
 import {
   enqueueDueSourceResyncs,
@@ -36,6 +41,7 @@ import { logger } from "@workspace/shared/logger";
 import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-outbox";
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
 import type { AnalysisPassResult } from "@workspace/api/conversation-analysis";
+import type { AutomationPassOptions } from "@workspace/api/inbox-automation";
 import type { SlaSweepOptions } from "@workspace/api/inbox-sla";
 import type { SourceScheduleDependencies } from "@workspace/api/knowledge-schedule";
 import type { RetentionSweepDependencies } from "@workspace/api/privacy-retention";
@@ -65,14 +71,18 @@ const DEFAULT_WEBHOOK_INTERVAL_MS = 5_000;
 const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
 /** Ceiling for the pass interval while Moyasar rate-limits or errors. */
 const MAX_BILLING_RECONCILE_INTERVAL_MS = 60 * 60_000;
+/** One inbox SLA pass (alerts and outcomes, one batch) this often. */
+const DEFAULT_SLA_SWEEP_INTERVAL_MS = 30_000;
 /** One conversation analysis pass (a small batch) this often when idle. */
 const DEFAULT_CONVERSATION_ANALYSIS_INTERVAL_MS = 15_000;
 /** One scheduled re-sync tick (queues due website sources) this often. */
 const DEFAULT_SOURCE_SCHEDULE_INTERVAL_MS = 5 * 60_000;
 /** One conversation retention pass (one batch) this often. */
 const DEFAULT_RETENTION_SWEEP_INTERVAL_MS = 60 * 60_000;
-/** One inbox SLA pass (alerts and outcomes, one batch) this often. */
-const DEFAULT_SLA_SWEEP_INTERVAL_MS = 30_000;
+/** One inbox automation pass (a small batch of queued events) this often. */
+const DEFAULT_AUTOMATION_INTERVAL_MS = 2_000;
+/** Old rule runs are pruned this often (one batch per prune). */
+const AUTOMATION_PRUNE_INTERVAL_MS = 60 * 60_000;
 /** After SIGTERM (or memory pressure) in-flight work gets this long. */
 const DEFAULT_DRAIN_TIMEOUT_MS = 30_000;
 const DEFAULT_LIVENESS_INTERVAL_MS = 15_000;
@@ -348,6 +358,9 @@ export interface WorkerLoopOptions {
   retentionSweepIntervalMs?: number;
   /** Overrides for the conversation retention sweep; null turns it off. */
   retentionDeps?: RetentionSweepDependencies | null;
+  automationIntervalMs?: number;
+  /** Overrides for inbox automation rules; null turns them off. */
+  automationDeps?: Omit<AutomationPassOptions, "workspaceId"> | null;
   slaSweepIntervalMs?: number;
   /** Overrides for the inbox SLA sweep; null turns it off. */
   slaSweepDeps?: Omit<SlaSweepOptions, "workspaceId"> | null;
@@ -394,7 +407,7 @@ export async function startWorkerLoop(
     signal: controller.signal,
   };
   try {
-    const [ingested, sent, emailed, , webhooks, , , analyzed] =
+    const [ingested, sent, emailed, , webhooks, , , analyzed, automated] =
       await Promise.all([
         runIngestionLoop(loopOptions),
         runWhatsAppOutboxLoop(loopOptions),
@@ -404,10 +417,12 @@ export async function startWorkerLoop(
         runSourceScheduleLoop(loopOptions),
         runRetentionSweepLoop(loopOptions),
         runConversationAnalysisLoop(loopOptions),
+        runInboxAutomationLoop(loopOptions),
         runSlaSweepLoop(loopOptions),
       ]);
     return {
-      processedCount: ingested + sent + emailed + webhooks + analyzed,
+      processedCount:
+        ingested + sent + emailed + webhooks + analyzed + automated,
       memoryExceeded,
     };
   } finally {
@@ -788,6 +803,67 @@ export async function runRetentionSweepLoop(
   }
 
   return deleted;
+}
+
+/**
+ * Inbox automation rules (issue #479): each pass runs the workspace rules on
+ * a batch of queued events (conversation created or updated, visitor message
+ * received). A full batch runs the next pass at once. Several worker
+ * instances may run it: events are claimed with SKIP LOCKED and leased, and
+ * a rule's run log row makes a retried event a no-op for that rule.
+ */
+export async function runInboxAutomationLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.automationDeps === null) return 0;
+  const intervalMs =
+    options.automationIntervalMs ?? DEFAULT_AUTOMATION_INTERVAL_MS;
+  const batchSize = options.automationDeps?.batchSize ?? AUTOMATION_BATCH_SIZE;
+  let lastPruneAt = Number.NEGATIVE_INFINITY;
+  let processed = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let fullBatch = false;
+    if (Date.now() - lastPruneAt >= AUTOMATION_PRUNE_INTERVAL_MS) {
+      lastPruneAt = Date.now();
+      try {
+        const pruned = await pruneAutomationRunLog({
+          workspaceId: options.workspaceId,
+        });
+        if (pruned > 0) logger.info({ pruned }, "Automation run log pruned");
+      } catch (error) {
+        logger.error(
+          safeErrorSummary(error),
+          "Automation run log prune failed",
+        );
+      }
+    }
+    try {
+      const result = await processDueAutomationEvents({
+        ...options.automationDeps,
+        workspaceId: options.workspaceId,
+      });
+      processed += result.processed;
+      fullBatch = result.claimed >= batchSize;
+      if (result.claimed > 0) {
+        // Counts only: no ids or message text.
+        logger.info(result, "Inbox automation pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Inbox automation pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (!fullBatch) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return processed;
 }
 
 /**

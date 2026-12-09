@@ -1,6 +1,7 @@
 export * from "./agents";
 export * from "./appointments";
 export * from "./auth";
+export * from "./automation";
 export * from "./billing";
 export * from "./channels";
 export * from "./contacts";

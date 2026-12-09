@@ -39,6 +39,7 @@ import { telegramChannelRouter } from "../channels/telegram/router";
 import { contactsRouter } from "../contacts/router";
 import { chatwootBotRouter } from "../escalation/chatwoot-bot/router";
 import { helpdeskRouter } from "../escalation/helpdesk-router";
+import { automationRouter } from "../inbox/automation-router";
 import { inboxRouter } from "../inbox/router";
 import { slaRouter } from "../inbox/sla-router";
 import { sallaRouter } from "../integrations/salla/router";
@@ -256,6 +257,7 @@ export const organizationRouter = new Hono()
   .route("/:id/audit", auditRouter)
   .route("/:id/inbox", inboxRouter)
   .route("/:id/sla-policies", slaRouter)
+  .route("/:id/automation", automationRouter)
   .route("/:id/overview", overviewRouter)
   .route("/:id/privacy", privacyRouter)
   .route("/:id/leads", leadsRouter)
