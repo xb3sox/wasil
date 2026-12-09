@@ -21,6 +21,7 @@ import { onError } from "../../utils/on-error";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import { createChatwootEscalationAdapter } from "./chatwoot-adapter";
 import { HandoffTransitionError, transitionConversation } from "./handoff";
+import { helpdeskWebhookRouter } from "./helpdesk-webhook";
 
 const chatwootStatusSchema = z.enum(["open", "resolved", "pending", "snoozed"]);
 
@@ -214,6 +215,7 @@ export function createEscalationRouter(webhookSecret?: string) {
   return new Hono()
     .use(localize)
     .onError(onError)
+    .route("/webhooks/helpdesk", helpdeskWebhookRouter)
     .get("/unsubscribe/:conversationId", async (c) => {
       const conversationId = c.req.param("conversationId") ?? "";
       const token = c.req.query("token") ?? "";
