@@ -11,6 +11,9 @@
  *   event after a disconnect finds no owner and stores nothing.
  * - Disconnects (the dashboard, an uninstall, a shop redact) take the
  *   shop's lock too, and act only on the owner they find under it.
+ * - Webhooks never wait for the shop's lock: while a connect or a dashboard
+ *   disconnect (which calls Shopify under it) holds it, they get 503 and
+ *   Shopify retries them, so none holds a pooled connection meanwhile.
  *
  * Every path takes the shop's lock first, then the connection row, then the
  * vault rows, so none of them can deadlock another.
@@ -30,6 +33,7 @@ import {
   revokeShopifyAccess,
   SHOPIFY_ACCESS_TOKEN_SECRET,
   SHOPIFY_SHOP_DOMAIN_SECRET,
+  shopifyRetryLater,
 } from "./service";
 
 import type { AuditTx, RecordAuditEventInput } from "../../audit/service";
@@ -80,6 +84,24 @@ export interface DisconnectShopifyShopInput {
   topic: string;
   /** `X-Shopify-Triggered-At`; null when missing or unreadable. */
   triggeredAt: Date | null;
+}
+
+/**
+ * What a shop-level webhook did to the shop's owner. `kept`: the webhook is
+ * about an earlier install, so the owner keeps the shop, and what it stored
+ * since `authorizedAt` belongs to its current install.
+ */
+export type ShopifyShopDisconnect =
+  | { status: "disconnected"; workspaceId: string }
+  | { status: "kept"; workspaceId: string; authorizedAt: Date }
+  | { status: "not_connected" };
+
+/** The shop's owner, as a `shop/redact` found it before taking the lock. */
+interface ShopifyOwnerProbe {
+  workspaceId: string;
+  authorizedAt: Date;
+  /** Whether the app still answers for the owner's token. */
+  isInstalled: boolean;
 }
 
 export interface DisconnectShopifyWorkspaceInput {
@@ -236,21 +258,29 @@ export async function disconnectShopifyWorkspace(
 
 /**
  * Disconnects whichever workspace holds the shop, for a shop-level webhook
- * (an uninstall or a shop redact). Returns that workspace; null when none
- * does (so retries are no-ops), or when the webhook is not about the
- * owner's install:
+ * (an uninstall or a shop redact), unless the webhook is not about the
+ * owner's install (`kept`):
  * - triggered at or before the owner's authorization: a late delivery for
  *   an earlier install (e.g. the uninstall a disconnect queued, arriving
  *   after a reconnect, by this workspace or another);
- * - `shop/redact` (sent 48 hours after an uninstall) while the app still
- *   answers for the owner's token: the shop installed it again meanwhile.
+ * - `shop/redact` (sent 48 hours after an uninstall) unless Shopify says
+ *   the app is gone for the owner's token (401/404): the shop installed it
+ *   again meanwhile.
+ * `not_connected` when no workspace holds the shop, so retries are no-ops.
+ * Throws `shopifyRetryLater` (503) while the shop's lock is taken, or when
+ * Shopify cannot say whether the app is installed.
  */
 export async function disconnectShopifyShopOwner(
   input: DisconnectShopifyShopInput,
   deps: ShopifyHttpDeps = {},
-): Promise<string | null> {
+): Promise<ShopifyShopDisconnect> {
+  // Before any lock or transaction: the call to Shopify can take seconds.
+  const probe =
+    input.topic === "shop/redact"
+      ? await probeShopifyOwner(input.shop, deps)
+      : null;
   return db.transaction(async (tx) => {
-    await lockShopifyShop(tx, input.shop, "exclusive");
+    await tryLockShopifyShop(tx, input.shop, "exclusive");
     const [owner] = await tx
       .select({
         workspaceId: shopifyConnection.workspaceId,
@@ -259,25 +289,24 @@ export async function disconnectShopifyShopOwner(
       .from(shopifyConnection)
       .where(eq(shopifyConnection.shop, input.shop))
       .for("update");
-    if (!owner) return null;
-    if (
-      input.triggeredAt &&
-      input.triggeredAt.getTime() <= owner.authorizedAt.getTime()
-    ) {
-      return null;
-    }
-    if (
-      input.topic === "shop/redact" &&
-      (await isInstalledFor(tx, owner.workspaceId, input.shop, deps))
-    ) {
-      return null;
+    if (!owner) return { status: "not_connected" };
+    const isEarlierInstall =
+      (input.triggeredAt !== null &&
+        input.triggeredAt.getTime() <= owner.authorizedAt.getTime()) ||
+      (input.topic === "shop/redact" && !isProbedGone(probe, owner));
+    if (isEarlierInstall) {
+      return {
+        status: "kept",
+        workspaceId: owner.workspaceId,
+        authorizedAt: owner.authorizedAt,
+      };
     }
     await removeShopifyConnection(tx, {
       workspaceId: owner.workspaceId,
       shop: input.shop,
       audit: { actorType: "system", diff: { topic: input.topic } },
     });
-    return owner.workspaceId;
+    return { status: "disconnected", workspaceId: owner.workspaceId };
   });
 }
 
@@ -285,15 +314,15 @@ export async function disconnectShopifyShopOwner(
  * Runs `deliver` for the workspace connected to the shop, in one transaction
  * that holds its owner row (FOR SHARE) until `deliver`'s writes commit.
  * Returns that workspace; null, with nothing run, when none holds the shop.
+ * Throws `shopifyRetryLater` (503) while a connect or a disconnect of the
+ * shop holds its lock: Shopify's retry then reads the new owner.
  */
 export async function withShopifyShopOwner(
   shop: string,
   deliver: (tx: AuditTx, workspaceId: string) => Promise<unknown>,
 ): Promise<string | null> {
   return db.transaction(async (tx) => {
-    // Waits for a connect of the shop in progress, then reads its result:
-    // an event during a takeover goes to the new owner.
-    await lockShopifyShop(tx, shop, "shared");
+    await tryLockShopifyShop(tx, shop, "shared");
     const [owner] = await tx
       .select({ workspaceId: shopifyConnection.workspaceId })
       .from(shopifyConnection)
@@ -306,9 +335,9 @@ export async function withShopifyShopOwner(
 }
 
 /**
- * The shop's transaction lock: exclusive for a connect or a disconnect,
- * shared for an order event. Those of one shop that change its owner run one
- * at a time; events do not block each other.
+ * The shop's transaction lock, waited for: exclusive for a connect or a
+ * dashboard disconnect, so those of one shop run one at a time. Webhooks
+ * use `tryLockShopifyShop`.
  */
 async function lockShopifyShop(
   tx: AuditTx,
@@ -321,6 +350,31 @@ async function lockShopifyShop(
       ? sql`select pg_advisory_xact_lock(hashtext(${key}))`
       : sql`select pg_advisory_xact_lock_shared(hashtext(${key}))`,
   );
+}
+
+/**
+ * The shop's transaction lock for a webhook: exclusive for an uninstall or a
+ * shop redact, shared for an order event (events do not block each other).
+ * Taken only if it is free now; else throws `shopifyRetryLater` (503), so
+ * the webhook holds no connection while a connect or a dashboard
+ * disconnect (which calls Shopify under the lock) runs.
+ */
+async function tryLockShopifyShop(
+  tx: AuditTx,
+  shop: string,
+  mode: "exclusive" | "shared",
+): Promise<void> {
+  const key = `shopify-shop:${shop}`;
+  const [row] = await tx.execute<{ locked: boolean }>(
+    mode === "exclusive"
+      ? sql`select pg_try_advisory_xact_lock(hashtext(${key})) as locked`
+      : sql`select pg_try_advisory_xact_lock_shared(hashtext(${key})) as locked`,
+  );
+  if (!row?.locked) {
+    throw shopifyRetryLater(
+      "The Shopify shop is being connected or disconnected",
+    );
+  }
 }
 
 /**
@@ -375,25 +429,57 @@ async function recordDisconnected(
 }
 
 /**
- * Whether the app still answers for the workspace's stored token. False
- * when it has none or Shopify cannot be reached: a redact then goes ahead.
+ * The shop's owner and whether the app still answers for its token. Null
+ * when no workspace holds the shop. A token that is missing or cannot be
+ * decrypted counts as uninstalled, so the redact goes ahead. Throws
+ * `shopifyRetryLater` (503) when Shopify does not tell.
  */
-async function isInstalledFor(
-  tx: AuditTx,
-  workspaceId: string,
+async function probeShopifyOwner(
   shop: string,
   deps: ShopifyHttpDeps,
-): Promise<boolean> {
-  const accessToken = await readAccessToken(tx, workspaceId);
-  if (accessToken === null) return false;
-  return isShopifyAppInstalled({ shop, accessToken }, deps).catch(() => false);
+): Promise<ShopifyOwnerProbe | null> {
+  const [owner] = await db
+    .select({
+      workspaceId: shopifyConnection.workspaceId,
+      authorizedAt: shopifyConnection.authorizedAt,
+    })
+    .from(shopifyConnection)
+    .where(eq(shopifyConnection.shop, shop));
+  if (!owner) return null;
+  const accessToken = await readAccessToken(db, owner.workspaceId);
+  const isInstalled =
+    accessToken !== null &&
+    (await isShopifyAppInstalled({ shop, accessToken }, deps));
+  return { ...owner, isInstalled };
 }
 
+/**
+ * Whether the probe saw this very install gone: the same owner and
+ * authorization, and Shopify no longer answering for its token. An owner
+ * that connected or reconnected since is a newer install.
+ */
+function isProbedGone(
+  probe: ShopifyOwnerProbe | null,
+  owner: { workspaceId: string; authorizedAt: Date },
+): boolean {
+  return (
+    probe !== null &&
+    !probe.isInstalled &&
+    probe.workspaceId === owner.workspaceId &&
+    probe.authorizedAt.getTime() === owner.authorizedAt.getTime()
+  );
+}
+
+/**
+ * The workspace's Shopify token; null when it has none, or it cannot be
+ * decrypted (then there is nothing to revoke or ask Shopify with, and a
+ * disconnect or a redact still completes).
+ */
 async function readAccessToken(
-  tx: AuditTx,
+  reader: Pick<typeof db, "select">,
   workspaceId: string,
 ): Promise<string | null> {
-  const [row] = await tx
+  const [row] = await reader
     .select({ encryptedValue: workspaceSecret.encryptedValue })
     .from(workspaceSecret)
     .where(
@@ -402,13 +488,16 @@ async function readAccessToken(
         eq(workspaceSecret.name, SHOPIFY_ACCESS_TOKEN_SECRET),
       ),
     );
-  return row
-    ? decryptWorkspaceSecret(
-        workspaceId,
-        SHOPIFY_ACCESS_TOKEN_SECRET,
-        row.encryptedValue,
-      )
-    : null;
+  if (!row) return null;
+  try {
+    return decryptWorkspaceSecret(
+      workspaceId,
+      SHOPIFY_ACCESS_TOKEN_SECRET,
+      row.encryptedValue,
+    );
+  } catch {
+    return null;
+  }
 }
 
 async function upsertSecret(

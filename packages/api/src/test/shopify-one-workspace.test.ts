@@ -187,10 +187,14 @@ const uninstalledPayload = (shop: string) => ({
   myshopify_domain: shop,
 });
 
-/** A fake Shopify Admin API answering every request with `status`. */
+/**
+ * A fake Shopify Admin API answering every request with `status`, after
+ * `onRequest` (if any) has run.
+ */
 function fakeShopify(
   status: number | Error,
   body: unknown = {},
+  onRequest?: () => Promise<void>,
 ): { safeHttpDeps: SafeHttpDeps; calls: SafeHttpRequestDispatchInput[] } {
   const calls: SafeHttpRequestDispatchInput[] = [];
   return {
@@ -198,6 +202,7 @@ function fakeShopify(
     safeHttpDeps: {
       resolveDns: async () => [{ address: "23.227.38.65", family: 4 }],
       requestImpl: async (input) => {
+        await onRequest?.();
         calls.push(input);
         if (status instanceof Error) throw status;
         return {
@@ -229,15 +234,57 @@ function disconnectFromDashboard(ws: Workspace, shopify = fakeShopify(200)) {
   );
 }
 
-/** A transaction holding the shop's lock, as a connect of it does. */
-function holdShopLock(shop: string, release: Promise<void>, held: () => void) {
+/**
+ * A transaction holding the shop's lock, as a connect or a dashboard
+ * disconnect of it does. `held` gets its backend pid.
+ */
+function holdShopLock(
+  shop: string,
+  release: Promise<void>,
+  held: (pid: number) => void,
+) {
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`shopify-shop:${shop}`}))`,
     );
-    held();
+    const [row] = await tx.execute<{ pid: number }>(
+      sql`select pg_backend_pid() as pid`,
+    );
+    held(row?.pid ?? 0);
     await release;
   });
+}
+
+/** Whether nobody holds the shop's lock right now. */
+function isShopLockFree(shop: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.execute<{ locked: boolean }>(
+      sql`select pg_try_advisory_xact_lock(hashtext(${`shopify-shop:${shop}`})) as locked`,
+    );
+    return row?.locked ?? false;
+  });
+}
+
+/** How many sessions wait on a lock that `pid` holds. */
+async function blockedBy(pid: number): Promise<number> {
+  const [row] = await db.execute<{ n: number }>(
+    sql`select count(*)::int as n from pg_stat_activity
+        where ${pid}::int = any(pg_blocking_pids(pid))`,
+  );
+  return row?.n ?? 0;
+}
+
+/** The database clock, to the millisecond. */
+async function databaseNow(): Promise<Date> {
+  const [row] = await db.execute<{ ms: string }>(
+    sql`select floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text as ms`,
+  );
+  return new Date(Number(row?.ms));
+}
+
+/** The shop's send-log keys, per workspace. */
+async function shopSends(shop: string, workspaceIds: string[]) {
+  return Promise.all(workspaceIds.map((id) => sendsOf(id, shop)));
 }
 
 /** A transaction holding the workspace's connection row. */
@@ -510,7 +557,7 @@ describe("Issue #577: one workspace per Shopify shop", () => {
     expect(await sendsOf(a.id, shop)).toEqual([]);
   });
 
-  it("an order event that arrives during a takeover goes to the new owner", async () => {
+  it("an order event during a takeover gets 503; Shopify's retry goes to the new owner", async () => {
     const a = await workspace("swap-a");
     const b = await workspace("swap-b");
     const shop = shopOf("swap");
@@ -533,15 +580,18 @@ describe("Issue #577: one workspace per Shopify shop", () => {
     const takeover = connect(b, shop);
     expect(await isPending(takeover)).toBe(true);
 
-    // An order event now waits for the connect, then reads its result.
+    // An order event now finds the shop's lock taken: 503 at once, so
+    // Shopify retries it, and it reads no owner meanwhile.
     const order = newOrder();
-    const delivery = Promise.resolve(postWebhook("orders/create", shop, order));
-    expect(await isPending(delivery)).toBe(true);
+    expect((await postWebhook("orders/create", shop, order)).status).toBe(503);
     release.open();
     await holder;
     await expect(takeover).resolves.toEqual({ disconnected: 1 });
+    expect(await sendsOf(a.id, shop)).toEqual([]);
+    expect(await sendsOf(b.id, shop)).toEqual([]);
 
-    expect((await delivery).status).toBe(200);
+    // The retry, after the takeover, goes to the new owner.
+    expect((await postWebhook("orders/create", shop, order)).status).toBe(200);
     expect(await sendsOf(a.id, shop)).toEqual([]);
     expect(await sendsOf(b.id, shop)).toEqual([orderKey(shop, order.id)]);
   });
@@ -639,7 +689,10 @@ describe("Issue #577: one workspace per Shopify shop", () => {
     await connect(b, shop);
     const redact = { shop_id: 1, shop_domain: shop };
 
-    const installed = fakeShopify(200, { shop: { id: 1 } });
+    const lockFree: boolean[] = [];
+    const installed = fakeShopify(200, { shop: { id: 1 } }, async () => {
+      lockFree.push(await isShopLockFree(shop));
+    });
     const kept = await postWebhook("shop/redact", shop, redact, {
       store: createDbShopifyCredentialStore({
         safeHttpDeps: installed.safeHttpDeps,
@@ -655,6 +708,8 @@ describe("Issue #577: one workspace per Shopify shop", () => {
         `shpat_${b.id}`,
       ],
     ]);
+    // Asked before the webhook took the shop's lock.
+    expect(lockFree).toEqual([true]);
 
     // Once the token no longer answers, the redact disconnects it.
     const uninstalled = fakeShopify(401);
@@ -732,7 +787,7 @@ describe("Issue #577: one workspace per Shopify shop", () => {
     expect(await ownersOf(shop)).toEqual([]);
   });
 
-  it("an uninstall waits for a connect of the shop under way, then judges the new owner", async () => {
+  it("an uninstall during a takeover gets 503; its retry is judged against the new owner", async () => {
     const a = await workspace("wait-a");
     const b = await workspace("wait-b");
     const shop = shopOf("wait");
@@ -748,17 +803,18 @@ describe("Issue #577: one workspace per Shopify shop", () => {
     const takeover = connect(b, shop, authorizedAt);
     expect(await isPending(takeover)).toBe(true);
 
-    // The merchant uninstalls the app after authorizing B.
-    const uninstall = Promise.resolve(
+    // The merchant uninstalls the app after authorizing B. Sent during the
+    // connect, it is refused (503); Shopify retries it after.
+    const uninstall = () =>
       postWebhook("app/uninstalled", shop, uninstalledPayload(shop), {
         triggeredAt: new Date(authorizedAt.getTime() + 1000),
-      }),
-    );
-    expect(await isPending(uninstall)).toBe(true);
+      });
+    expect((await uninstall()).status).toBe(503);
     release.open();
     await holder;
     await expect(takeover).resolves.toEqual({ disconnected: 1 });
-    expect((await uninstall).status).toBe(200);
+    expect(await ownersOf(shop)).toEqual([b.id]);
+    expect((await uninstall()).status).toBe(200);
 
     expect(await ownersOf(shop)).toEqual([]);
     expect(await secretNames(b.id)).toEqual([OWNER_SECRET]);
@@ -836,5 +892,162 @@ describe("Issue #577: one workspace per Shopify shop", () => {
     const next = newOrder();
     await postWebhook("orders/create", shop, next);
     expect(await sendsOf(b.id, shop)).toEqual([orderKey(shop, next.id)]);
+  });
+
+  it("a webhook that finds the shop's lock taken gets 503 at once and leaves no connection waiting", async () => {
+    const a = await workspace("busy-a");
+    const shop = shopOf("busy");
+    await connect(a, shop);
+    const order = newOrder();
+
+    // A dashboard disconnect of the shop is calling Shopify: a test
+    // transaction holds the shop's lock meanwhile.
+    const held = gate();
+    const release = gate();
+    let holderPid = 0;
+    const holder = holdShopLock(shop, release.opened, (pid) => {
+      holderPid = pid;
+      held.open();
+    });
+    await held.opened;
+    try {
+      for (const [topic, payload] of [
+        ["orders/create", order],
+        ["app/uninstalled", uninstalledPayload(shop)],
+      ] as const) {
+        const response = Promise.resolve(postWebhook(topic, shop, payload));
+        expect(await isPending(response, 2000)).toBe(false);
+        expect((await response).status).toBe(503);
+      }
+      expect(await blockedBy(holderPid)).toBe(0);
+    } finally {
+      release.open();
+      await holder;
+    }
+
+    // Nothing was stored or removed; Shopify's retry is handled.
+    expect(await ownersOf(shop)).toEqual([a.id]);
+    expect(await sendsOf(a.id, shop)).toEqual([]);
+    expect((await postWebhook("orders/create", shop, order)).status).toBe(200);
+    expect(await sendsOf(a.id, shop)).toEqual([orderKey(shop, order.id)]);
+  });
+
+  it("a shop/redact skipped for a reinstalled owner erases only what is not its current install's", async () => {
+    const a = await workspace("scope-a");
+    const b = await workspace("scope-b");
+    const shop = shopOf("scope");
+    await connect(a, shop);
+    const first = newOrder();
+    await postWebhook("orders/create", shop, first);
+    await connect(b, shop);
+    const second = newOrder();
+    await postWebhook("orders/create", shop, second);
+    // B uninstalls the app and installs it again.
+    await disconnectFromDashboard(b);
+    await connect(b, shop, new Date((await databaseNow()).getTime() + 1));
+    const third = newOrder();
+    await postWebhook("orders/create", shop, third);
+    expect(await shopSends(shop, [a.id, b.id])).toEqual([
+      [orderKey(shop, first.id)],
+      [orderKey(shop, second.id), orderKey(shop, third.id)],
+    ]);
+
+    // The redact of the earlier install arrives; B's token still answers.
+    const installed = fakeShopify(200, { shop: { id: 1 } });
+    const response = await postWebhook(
+      "shop/redact",
+      shop,
+      { shop_id: 1, shop_domain: shop },
+      {
+        store: createDbShopifyCredentialStore({
+          safeHttpDeps: installed.safeHttpDeps,
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(await ownersOf(shop)).toEqual([b.id]);
+    // A's copy and B's earlier install's are erased; B's current one stays.
+    expect(await shopSends(shop, [a.id, b.id])).toEqual([
+      [],
+      [orderKey(shop, third.id)],
+    ]);
+  });
+
+  it("shop/redact gets 503 when Shopify cannot say whether the app is installed; 404 disconnects", async () => {
+    const b = await workspace("probe-b");
+    const shop = shopOf("probe");
+    await connect(b, shop);
+    const order = newOrder();
+    await postWebhook("orders/create", shop, order);
+    const redact = (answer: number | Error) =>
+      postWebhook(
+        "shop/redact",
+        shop,
+        { shop_id: 1, shop_domain: shop },
+        {
+          store: createDbShopifyCredentialStore({
+            safeHttpDeps: fakeShopify(answer).safeHttpDeps,
+          }),
+        },
+      );
+
+    for (const answer of [429, 500, 503, new Error("ETIMEDOUT")]) {
+      expect((await redact(answer)).status).toBe(503);
+    }
+    // Nothing disconnected or erased: Shopify retries the redact.
+    expect(await ownersOf(shop)).toEqual([b.id]);
+    expect(await secretNames(b.id)).toEqual(CONNECTED_SECRETS);
+    expect(await sendsOf(b.id, shop)).toEqual([orderKey(shop, order.id)]);
+
+    expect((await redact(404)).status).toBe(200);
+    expect(await ownersOf(shop)).toEqual([]);
+    expect(await sendsOf(b.id, shop)).toEqual([]);
+  });
+
+  it("an owner token that cannot be decrypted does not block a shop/redact or a dashboard disconnect", async () => {
+    const b = await workspace("undecrypt-b");
+    const c = await workspace("undecrypt-c");
+    const shop = shopOf("undecrypt");
+    const shopC = shopOf("undecrypt-c");
+    await connect(b, shop);
+    await connect(c, shopC);
+    const order = newOrder();
+    await postWebhook("orders/create", shop, order);
+    await db
+      .update(workspaceSecret)
+      .set({ encryptedValue: "v1:AAAA:AAAA:AAAA" })
+      .where(
+        and(
+          inArray(workspaceSecret.workspaceId, [b.id, c.id]),
+          eq(workspaceSecret.name, SHOPIFY_ACCESS_TOKEN_SECRET),
+        ),
+      );
+
+    // Taken as uninstalled: the redact disconnects and erases.
+    const shopify = fakeShopify(200);
+    const response = await postWebhook(
+      "shop/redact",
+      shop,
+      { shop_id: 1, shop_domain: shop },
+      {
+        store: createDbShopifyCredentialStore({
+          safeHttpDeps: shopify.safeHttpDeps,
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(shopify.calls).toEqual([]);
+    expect(await ownersOf(shop)).toEqual([]);
+    expect(await secretNames(b.id)).toEqual([OWNER_SECRET]);
+    expect(await sendsOf(b.id, shop)).toEqual([]);
+
+    // The dashboard disconnect removes it, with nothing to revoke.
+    const shopifyC = fakeShopify(200);
+    await expect(disconnectFromDashboard(c, shopifyC)).resolves.toEqual({
+      shop: shopC,
+      isRevoked: false,
+    });
+    expect(shopifyC.calls).toEqual([]);
+    expect(await ownersOf(shopC)).toEqual([]);
   });
 });

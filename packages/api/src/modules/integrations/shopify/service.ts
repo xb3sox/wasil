@@ -409,9 +409,20 @@ export async function revokeShopifyAccess(
 }
 
 /**
- * Whether the app is installed on the shop for this token: Shopify answers
- * `shop.json` (only the shop's id is asked for) with 200. Any other answer
- * (401 once the app is uninstalled) is false; a network failure throws.
+ * A 503 for a Shopify webhook that cannot be handled right now (the shop is
+ * locked, or Shopify cannot tell us what we need): Shopify sends it again.
+ */
+export function shopifyRetryLater(message: string): HttpException {
+  return new HttpException(HttpStatusCode.SERVICE_UNAVAILABLE, {
+    code: "shopify.retry_later",
+    message,
+  });
+}
+
+/**
+ * Whether the app is still installed on the shop for this token, asked with
+ * `shop.json` (only the shop's id). Only 401 and 404 mean it is not. A 429,
+ * a 5xx or no answer throws `shopifyRetryLater` (503): it does not tell.
  */
 export async function isShopifyAppInstalled(
   input: { shop: string; accessToken: string },
@@ -434,8 +445,14 @@ export async function isShopifyAppInstalled(
       maxBytes: MAX_RESPONSE_BYTES,
     },
     deps.safeHttpDeps,
-  );
-  return response.status === 200;
+  ).catch(() => {
+    throw shopifyRetryLater("Shopify could not be reached");
+  });
+  if (response.status === 401 || response.status === 404) return false;
+  if (response.status === 429 || response.status >= 500) {
+    throw shopifyRetryLater(`Shopify answered HTTP ${response.status}`);
+  }
+  return true;
 }
 
 function parseJson<T extends z.ZodType>(

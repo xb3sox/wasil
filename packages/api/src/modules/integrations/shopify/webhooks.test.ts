@@ -80,13 +80,13 @@ function memoryStore(
       },
       disconnectShop: async (input) => {
         const workspaceId = ownerOf(input.shop);
-        if (!workspaceId) return null;
+        if (!workspaceId) return { status: "not_connected" };
         const secrets = vault.get(workspaceId);
         for (const name of secrets?.keys() ?? []) {
           if (name.startsWith("integration:shopify:")) secrets?.delete(name);
         }
         removals.push({ workspaceId, ...input });
-        return workspaceId;
+        return { status: "disconnected", workspaceId };
       },
     },
   };
@@ -259,6 +259,36 @@ describe("Shopify mandatory webhooks", () => {
     expect(vault.get("org_a")?.has(SHOPIFY_ACCESS_TOKEN_SECRET)).toBe(false);
     expect(calls).toEqual([
       { kind: "erase", shop: SHOP, orderIds: null, topic: "shop/redact" },
+    ]);
+  });
+
+  it("keeps what the owner's current install stored when shop/redact leaves it connected", async () => {
+    const authorizedAt = new Date("2026-12-09T10:00:00.000Z");
+    const { store } = memoryStore();
+    const keptStore: ShopifyCredentialStore = {
+      ...store,
+      disconnectShop: async () => ({
+        status: "kept",
+        workspaceId: "org_a",
+        authorizedAt,
+      }),
+    };
+    const { orderData, calls } = memoryOrderData();
+    const body = JSON.stringify({ shop_id: 1, shop_domain: SHOP });
+    const response = await post(
+      buildApp(keptStore, SECRET, orderData),
+      "shop/redact",
+      body,
+    );
+    expect(response.status).toBe(200);
+    expect(calls).toEqual([
+      {
+        kind: "erase",
+        shop: SHOP,
+        orderIds: null,
+        topic: "shop/redact",
+        keep: { workspaceId: "org_a", since: authorizedAt },
+      },
     ]);
   });
 
@@ -534,7 +564,7 @@ describe("disconnectShopifyShop", () => {
     const { store, removals } = memoryStore();
     await expect(
       disconnectShopifyShop("evil.com", "app/uninstalled", store),
-    ).resolves.toBe(0);
+    ).resolves.toEqual({ status: "not_connected" });
     expect(removals).toEqual([]);
   });
 });

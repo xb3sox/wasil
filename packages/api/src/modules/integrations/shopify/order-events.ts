@@ -19,6 +19,7 @@ import {
 
 import type { AuditTx } from "../../audit/service";
 import type {
+  EventSendKeep,
   EventSendSelector,
   WhatsAppEventOutcome,
   WhatsAppEventValues,
@@ -228,11 +229,15 @@ export async function dispatchShopifyOrderEvent(
  * are filled into the text). The GDPR webhooks act on it.
  */
 export interface ShopifyOrderDataStore {
-  /** Erases it for these orders, or for every order of the shop (null). */
+  /**
+   * Erases it for these orders, or for every order of the shop (null), but
+   * not what `keep` names (only with every order).
+   */
   erase: (input: {
     shop: string;
     orderIds: readonly (number | string)[] | null;
     topic: string;
+    keep?: EventSendKeep;
   }) => Promise<number>;
   /** Tells each workspace holding it for these orders where it is. */
   report: (input: {
@@ -245,8 +250,9 @@ export interface ShopifyOrderDataStore {
 function orderEvents(
   shop: string,
   orderIds: readonly (number | string)[] | null,
+  keep?: EventSendKeep,
 ): EventSendSelector {
-  if (!orderIds) return { eventKeyPrefix: `shopify:${shop}:` };
+  if (!orderIds) return { eventKeyPrefix: `shopify:${shop}:`, keep };
   return {
     eventKeys: orderIds.flatMap((id) =>
       ORDER_TOPICS.map((topic) => shopifyOrderEventKey(shop, topic, id)),
@@ -255,8 +261,8 @@ function orderEvents(
 }
 
 export const dbShopifyOrderDataStore: ShopifyOrderDataStore = {
-  erase: async ({ shop, orderIds, topic }) => {
-    const erased = await eraseEventSends(orderEvents(shop, orderIds), {
+  erase: async ({ shop, orderIds, topic, keep }) => {
+    const erased = await eraseEventSends(orderEvents(shop, orderIds, keep), {
       action: "integration.shopify_data_erased",
       resourceType: "integration",
       resourceId: shop,
