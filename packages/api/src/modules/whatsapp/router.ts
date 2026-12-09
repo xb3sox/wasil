@@ -25,6 +25,14 @@ import { assertAgentInWorkspace } from "../chat/service";
 import { shopifyOrderTopicOf } from "../integrations/shopify/order-events";
 import { ensureShopifyOrderWebhooks } from "../integrations/shopify/router";
 import {
+  cancelCampaign,
+  createCampaign,
+  createCampaignSchema,
+  getCampaign,
+  listCampaigns,
+  messagingLimitSchema,
+} from "./campaigns";
+import {
   deleteEventTemplate,
   listEventSends,
   listEventTemplates,
@@ -94,6 +102,8 @@ const updateConnectionSchema = z
     regenerateVerifyToken: z.literal(true).optional(),
     sandbox: z.boolean().optional(),
     status: z.enum(["pending", "connected", "disabled"]).optional(),
+    /** Meta's messaging limit tier of this number; null = unlimited. */
+    messagingLimit: messagingLimitSchema.optional(),
   })
   .refine((v) => Object.values(v).some((field) => field !== undefined), {
     message: "Nothing to update",
@@ -181,6 +191,7 @@ function serializeConnection(row: ConnectionRow) {
     wabaId: row.wabaId,
     displayPhoneNumber: row.displayPhoneNumber,
     sandbox: row.sandbox,
+    messagingLimit: row.messagingLimit,
     hasAccessToken: row.accessTokenEncrypted !== null,
     hasAppSecret: row.appSecretEncrypted !== null,
     hasVerifyToken: row.verifyTokenHash !== null,
@@ -360,6 +371,9 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
                 : {}),
               ...(body.sandbox !== undefined ? { sandbox: body.sandbox } : {}),
               ...(body.status !== undefined ? { status: body.status } : {}),
+              ...(body.messagingLimit !== undefined
+                ? { messagingLimit: body.messagingLimit }
+                : {}),
               ...(newVerifyToken
                 ? { verifyTokenHash: hashVerifyToken(newVerifyToken) }
                 : {}),
@@ -410,11 +424,13 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
                   agentId: existing.agentId,
                   status: existing.status,
                   sandbox: existing.sandbox,
+                  messagingLimit: existing.messagingLimit,
                 },
                 to: {
                   agentId: row.agentId,
                   status: row.status,
                   sandbox: row.sandbox,
+                  messagingLimit: row.messagingLimit,
                 },
                 accessTokenRotated: Boolean(body.accessToken),
                 appSecretRotated: Boolean(body.appSecret),
@@ -483,6 +499,38 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
       );
       return c.json({ success: true });
     },
+  )
+  // Template campaigns to contact segments (issue #531): admins only.
+  .get("/campaigns", adminOnly, async (c) =>
+    c.json({ campaigns: await listCampaigns(c.req.param("id") ?? "") }),
+  )
+  .post(
+    "/campaigns",
+    adminOnly,
+    validate("json", createCampaignSchema),
+    async (c) =>
+      c.json(
+        {
+          campaign: await createCampaign(templateActor(c), c.req.valid("json")),
+        },
+        201,
+      ),
+  )
+  .get("/campaigns/:campaignId", adminOnly, async (c) =>
+    c.json({
+      campaign: await getCampaign(
+        c.req.param("id") ?? "",
+        c.req.param("campaignId"),
+      ),
+    }),
+  )
+  .post("/campaigns/:campaignId/cancel", adminOnly, async (c) =>
+    c.json({
+      campaign: await cancelCampaign(
+        templateActor(c),
+        c.req.param("campaignId"),
+      ),
+    }),
   )
   // Event templates (#532): admins map store and booking events.
   .get("/connections/:connectionId/event-templates", adminOnly, async (c) =>

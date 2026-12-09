@@ -62,6 +62,12 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
   tools?: ToolSet;
   /** Steps allowed with `tools`: tool rounds plus the final answer. */
   maxSteps?: number;
+  /**
+   * Tools whose result needs no answer (issue #510: `ShowChoices`): a step
+   * that wrote reply text and called only these ends the turn, without
+   * another model call.
+   */
+  finalTools?: readonly string[];
   onFinish?: (metrics: {
     /** The model that answered: `model`, or `fallbackModel` after a failure. */
     model: string;

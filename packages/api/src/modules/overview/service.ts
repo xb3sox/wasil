@@ -37,6 +37,7 @@ import {
 import { db } from "@workspace/db/server";
 
 import { getMonthlyMessageQuota } from "../billing/entitlements";
+import { getSlaReport } from "../inbox/sla";
 
 /**
  * Stored quota-exceeded notices are not AI replies (see
@@ -510,11 +511,12 @@ async function getActivity(
   agentId?: string,
 ) {
   const { from, until, keys, previousFrom } = window;
-  const [current, previous, csat, insights] = await Promise.all([
+  const [current, previous, csat, insights, sla] = await Promise.all([
     getPeriodNumbers(workspaceId, from, until, agentId),
     getPeriodNumbers(workspaceId, previousFrom, from, agentId),
     getCsat(workspaceId, from, until, agentId),
     getInsights(workspaceId, from, until, agentId),
+    getSlaReport(workspaceId, from, until, agentId),
   ]);
 
   const byDay = new Map<string, { conversations: number; handedOff: number }>();
@@ -549,6 +551,8 @@ async function getActivity(
     channels,
     csat,
     insights,
+    // Inbox SLA targets met and missed in the period (issue #521).
+    sla,
   };
 }
 
