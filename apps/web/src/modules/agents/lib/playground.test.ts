@@ -9,6 +9,7 @@ describe("AGENT_TABS", () => {
       "knowledge",
       "behaviour",
       "actions",
+      "evals",
       "deploy",
       "releases",
       "settings",

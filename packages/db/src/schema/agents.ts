@@ -171,6 +171,11 @@ export const agent = pgTable(
     countryAccess: jsonb().$type<AgentCountryAccess>(),
     visionEnabled: boolean().notNull().default(false),
     /**
+     * Owner setting (issue #511): publishing needs a passing simulated-
+     * customer run on the version being published.
+     */
+    blockPublishOnFailedEval: boolean().notNull().default(false),
+    /**
      * Web search tool (issue #509): used only when the server has a search
      * backend and the knowledge base has no answer.
      */
