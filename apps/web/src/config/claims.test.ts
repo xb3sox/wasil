@@ -62,11 +62,23 @@ const rendered = (locale: string, state: Claims) => {
   return renderable(locale, state).filter(([key]) => !replaced.has(key));
 };
 
-/** The "Social" section of `docs/BRAND.md`, which AI-drafted posts follow. */
+/** `docs/BRAND.md`, the copy rules AI-drafted posts follow. */
+const brandGuide = () =>
+  readFileSync(new URL("../../../../docs/BRAND.md", import.meta.url), "utf8");
+
+/** The "Social" section of `docs/BRAND.md`. */
 const brandSocialSection = () =>
-  readFileSync(new URL("../../../../docs/BRAND.md", import.meta.url), "utf8")
+  brandGuide()
     .split(/^## /m)
     .find((section) => /^\d+\. Social\b/.test(section)) ?? "";
+
+/**
+ * Wording that has the agent hand a conversation to the team by itself when
+ * it can't answer. It doesn't: the refusal is saved and logged as an
+ * unresolved question, and the customer asks for a person instead.
+ */
+const AUTO_HANDOFF =
+  /سأحو\u0651?لك|يحو\u0651?ل المحادثة|I'll connect you|hands? (?:the )?(?:conversation|chat) (?:over|to)/gi;
 
 const allOn = Object.fromEntries(FLAGS.map((flag) => [flag, true])) as Record<
   ClaimFlag,
@@ -87,6 +99,10 @@ describe("claims registry", () => {
   it("lists every claim in the social rules of BRAND.md", () => {
     const social = brandSocialSection();
     expect(FLAGS.filter((flag) => !social.includes(`\`${flag}\``))).toEqual([]);
+  });
+
+  it("never has the agent hand a chat over by itself in BRAND.md", () => {
+    expect(brandGuide().match(AUTO_HANDOFF)).toBeNull();
   });
 
   it("picks the Live variant only when the claim holds", () => {
