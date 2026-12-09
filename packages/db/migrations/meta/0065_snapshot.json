@@ -1,5 +1,5 @@
 {
-  "id": "99bd6e6a-b744-436f-b83c-47b8304cedc2",
+  "id": "875cd250-0217-41a5-a45d-f53b3a1fbce4",
   "prevId": "ef7d72c2-5436-4249-82c5-a69d5b3d1353",
   "version": "7",
   "dialect": "postgresql",
@@ -89,19 +89,12 @@
           "notNull": true,
           "default": false
         },
-        "web_search_enabled": {
-          "name": "web_search_enabled",
+        "follow_up_suggestions": {
+          "name": "follow_up_suggestions",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "web_search_domains": {
-          "name": "web_search_domains",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
         },
         "default_team_id": {
           "name": "default_team_id",
