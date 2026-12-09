@@ -12,6 +12,10 @@ import { PresenceLine, RowPresenceIcon } from "./presence-indicator";
 
 import type { InboxMessage } from "../lib/types";
 
+// The components' API and auth clients read the app env; render needs neither.
+vi.mock("~/lib/api/client", () => ({ api: {} }));
+vi.mock("~/lib/auth/client", () => ({ authClient: {} }));
+
 /**
  * Issue #517: the presence line, the reply collision notice and the bulk
  * bar, rendered with the real English and Arabic copy.
