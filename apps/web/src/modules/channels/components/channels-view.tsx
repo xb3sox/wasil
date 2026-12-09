@@ -27,6 +27,7 @@ import { useActiveOrganization } from "~/modules/organization/hooks/use-active-o
 
 import { channels } from "../lib/api";
 import { buildWebhookUrl, canManageChannels } from "../lib/state";
+import { ChatwootBotsCard } from "./chatwoot-bots-card";
 import { ConnectSheet } from "./connect-sheet";
 import { ModeBadge, StatusBadge } from "./connection-badges";
 import { ConnectionSheet } from "./connection-sheet";
@@ -214,6 +215,16 @@ function Channels({
       </SettingsCard>
 
       <EmailInboxesCard
+        organizationId={organizationId}
+        publicUrl={appConfig.url}
+        roleKnown={roleKnown}
+        canManage={canManage}
+        agents={agents}
+        agentsReady={!agentsPending}
+        nameOf={nameOf}
+      />
+
+      <ChatwootBotsCard
         organizationId={organizationId}
         publicUrl={appConfig.url}
         roleKnown={roleKnown}

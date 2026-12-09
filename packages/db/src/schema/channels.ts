@@ -300,6 +300,68 @@ export const emailChannelRelations = relations(emailChannel, ({ one }) => ({
   }),
 }));
 
+/**
+ * A workspace's Chatwoot Agent Bot (issue #525): the agent answers in every
+ * Chatwoot inbox the bot is connected to (Line, TikTok, SMS, ...). Chatwoot
+ * posts bot events to `/api/channels/chatwoot/bot/:token`; the token
+ * identifies the connection and is stored only as its SHA-256. The bot's
+ * access token (API calls back into Chatwoot) and its webhook signing secret
+ * are AES-GCM envelopes from the secrets vault, AAD bound to workspace +
+ * connection, like `channel_connection`.
+ */
+export const chatwootBotConnection = pgTable(
+  "chatwoot_bot_connection",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    status: channelConnectionStatusEnum().notNull().default("connected"),
+    // Chatwoot installation origin (https), e.g. https://app.chatwoot.com.
+    baseUrl: text().notNull(),
+    chatwootAccountId: text().notNull(),
+    inboundTokenHash: text().notNull(),
+    accessTokenEncrypted: text().notNull(),
+    // Chatwoot 4.13+ signs bot webhooks; older versions rely on the token.
+    webhookSecretEncrypted: text(),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex("chatwoot_bot_connection_inbound_token_hash_idx").on(
+      t.inboundTokenHash,
+    ),
+    // One bot per Chatwoot account within a workspace.
+    uniqueIndex("chatwoot_bot_connection_workspace_account_idx").on(
+      t.workspaceId,
+      t.baseUrl,
+      t.chatwootAccountId,
+    ),
+    index("chatwoot_bot_connection_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+export const chatwootBotConnectionRelations = relations(
+  chatwootBotConnection,
+  ({ one }) => ({
+    workspace: one(organization, {
+      fields: [chatwootBotConnection.workspaceId],
+      references: [organization.id],
+    }),
+    agent: one(agent, {
+      fields: [chatwootBotConnection.agentId],
+      references: [agent.id],
+    }),
+  }),
+);
+
 export const selectChannelConnectionSchema =
   createSelectSchema(channelConnection);
 

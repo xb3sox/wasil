@@ -35,6 +35,7 @@ import {
   auditEvent,
   cannedResponse,
   channelConnection,
+  chatwootBotConnection,
   chatwootMapping,
   contact,
   contactField,
@@ -172,6 +173,9 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   notification: ERASED,
   notification_read: ERASED,
   channel_connection: ERASED,
+  // A Chatwoot Agent Bot's credentials (issue #525), no contact data:
+  // cascades from the workspace (and its agent).
+  chatwoot_bot_connection: ERASED,
   whatsapp_send_job: ERASED,
   whatsapp_template: ERASED,
   whatsapp_opt_out: ERASED,
@@ -725,6 +729,20 @@ async function seedWorkspace(
     })
     .returning();
   t(channelConnection, connection!.id);
+
+  const [bot] = await db
+    .insert(chatwootBotConnection)
+    .values({
+      workspaceId,
+      agentId,
+      baseUrl: "https://chatwoot.invalid",
+      chatwootAccountId: "1",
+      inboundTokenHash: `bot-${tag}`,
+      accessTokenEncrypted: "not-a-real-ciphertext",
+      createdBy: ownerId,
+    })
+    .returning();
+  t(chatwootBotConnection, bot!.id);
 
   const [sendJob] = await db
     .insert(whatsappSendJob)
