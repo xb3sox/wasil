@@ -138,6 +138,8 @@ describe.each(["en", "ar"] as const)(
           locale,
           <MessageItem
             message={emailDraft}
+            organizationId="org"
+            channel="email"
             currentUserId="me"
             assigneeId={null}
             assigneeName={null}

@@ -11,6 +11,7 @@ import { NOTIFICATION_PAGE } from "./notifications";
 import type { InboxView } from "./state";
 import type { TranslationLanguage } from "./types";
 import type { InferRequestType } from "hono/client";
+import type { TelegramExtras } from "~/modules/channels/lib/telegram";
 
 const KEY = "inbox";
 const LIST_LIMIT = 25;
@@ -404,6 +405,7 @@ const mutations = {
       content,
       internal,
       translate = false,
+      extras,
       ...collision
     }: {
       organizationId: string;
@@ -412,6 +414,8 @@ const mutations = {
       internal: boolean;
       /** Send the reply in the customer's language (issue #516). */
       translate?: boolean;
+      /** Telegram only: an image link and buttons sent with the reply. */
+      extras?: TelegramExtras;
     } & CollisionCheck) => {
       const route =
         api.organizations[":id"].inbox.conversations[":conversationId"];
@@ -421,9 +425,12 @@ const mutations = {
         : unwrap(
             route.messages.$post({
               param,
-              json: translate
-                ? { content, ...collision, translate }
-                : { content, ...collision },
+              json: {
+                content,
+                ...extras,
+                ...collision,
+                ...(translate ? { translate } : {}),
+              },
             }),
           );
     },

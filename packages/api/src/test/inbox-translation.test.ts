@@ -1,3 +1,4 @@
+import { MockLanguageModelV4 } from "ai/test";
 /**
  * Issue #516: two-way auto-translate in the inbox. Real HTTP calls through
  * `appRouter` with Better Auth sessions. No paid provider: the platform
@@ -5,7 +6,7 @@
  * that "translates" deterministically and reports fixed usage, so cost
  * events, the spend cap and the feature switches are exercised end to end.
  */
-import { MockLanguageModelV4 } from "ai/test";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { auth } from "@workspace/auth/server";
@@ -17,6 +18,7 @@ import {
   message,
   messageTranslation,
   organization,
+  telegramChannel,
   user,
   workspaceAbuseConfig,
 } from "@workspace/db/schema";
@@ -24,12 +26,18 @@ import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import {
+  createFetchTelegramClient,
+  setTelegramClientForTest,
+} from "../modules/channels/telegram/client";
+import { telegramTokenAad } from "../modules/channels/telegram/secrets";
+import {
   languageLetters,
   normalizeLanguage,
   parseTranslationReply,
   splitForTranslation,
   TRANSLATION_CHUNK_CHARS,
 } from "../modules/inbox/translation";
+import { encryptWorkspaceSecret } from "../modules/tools/secrets-vault";
 
 type CallOptions = Parameters<MockLanguageModelV4["doGenerate"]>[0];
 
@@ -517,6 +525,123 @@ describe("Issue #516: two-way auto-translate", () => {
     );
     expect(plain.content).toBe("Thanks!");
     expect(fake.calls).toHaveLength(0);
+  });
+
+  it("pushes a translated reply to Telegram, its image and buttons as typed", async () => {
+    // The real Bot API client over a fake fetch answering with recorded
+    // responses (as in telegram-channel.test.ts).
+    const botApi: { method: string; body: Record<string, unknown> }[] = [];
+    setTelegramClientForTest(
+      createFetchTelegramClient(async (url, init) => {
+        const method = /^https:\/\/api\.telegram\.org\/bot[^/]+\/(\w+)$/.exec(
+          url,
+        )?.[1];
+        if (method !== "sendMessage" && method !== "sendPhoto") {
+          throw new Error(`Unexpected Bot API call in test: ${url}`);
+        }
+        botApi.push({
+          method,
+          body: JSON.parse(
+            typeof init?.body === "string" ? init.body : "{}",
+          ) as Record<string, unknown>,
+        });
+        const fixture = method === "sendPhoto" ? "send-photo" : "send-message";
+        return new Response(
+          readFileSync(
+            new URL(`./fixtures/telegram/${fixture}.json`, import.meta.url),
+          ),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+    try {
+      const channelId = `tg-translate-${RUN_ID}`;
+      const chatId = "512345678";
+      await db.insert(telegramChannel).values({
+        id: channelId,
+        workspaceId: orgA,
+        agentId: agentA,
+        botId: `7${Date.now()}`,
+        botTokenEncrypted: encryptWorkspaceSecret(
+          orgA,
+          telegramTokenAad(channelId),
+          `7123456789:AAH${"k".repeat(32)}`,
+        ),
+        webhookSecretHash: "unused",
+        status: "connected",
+      });
+      const [conv] = await db
+        .insert(conversation)
+        .values({
+          workspaceId: orgA,
+          agentId: agentA,
+          visitorId: `tg:${channelId}:${chatId}`,
+          channel: "telegram",
+          status: "human_handling",
+          handlingMode: "human",
+        })
+        .returning();
+      await db.insert(message).values({
+        conversationId: conv!.id,
+        senderType: "visitor",
+        content: "هل يمكنني الدفع نقدا؟",
+      });
+      const path = `${inbox(orgA)}/conversations/${conv!.id}/messages`;
+
+      const { message: text } = await json<{
+        message: { content: string; deliveryStatus: string };
+      }>(
+        call(staff, "POST", path, {
+          content: "Yes, cash on delivery works.",
+          buttons: ["Track my order"],
+          translate: true,
+        }),
+        201,
+      );
+      expect(text).toMatchObject({
+        content: "[ar] YES, CASH ON DELIVERY WORKS.",
+        deliveryStatus: "sent",
+      });
+      expect(botApi.at(-1)).toEqual({
+        method: "sendMessage",
+        body: {
+          chat_id: chatId,
+          text: "[ar] YES, CASH ON DELIVERY WORKS.",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "Track my order", callback_data: "b:0" }],
+            ],
+          },
+        },
+      });
+
+      const imageUrl = "https://example.com/receipt.png";
+      const { message: photo } = await json<{
+        message: { content: string; deliveryStatus: string };
+      }>(
+        call(staff, "POST", path, {
+          content: "Here is your receipt.",
+          imageUrl,
+          translate: true,
+        }),
+        201,
+      );
+      expect(photo).toMatchObject({
+        content: "[ar] HERE IS YOUR RECEIPT.",
+        deliveryStatus: "sent",
+      });
+      expect(botApi.at(-1)).toEqual({
+        method: "sendPhoto",
+        body: {
+          chat_id: chatId,
+          photo: imageUrl,
+          caption: "[ar] HERE IS YOUR RECEIPT.",
+        },
+      });
+      expect(botApi).toHaveLength(2);
+    } finally {
+      setTelegramClientForTest(null);
+    }
   });
 
   it("sends the reply as typed when the customer already writes in the staff language", async () => {

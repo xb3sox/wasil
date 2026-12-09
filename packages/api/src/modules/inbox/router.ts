@@ -17,6 +17,11 @@ import {
   validate,
 } from "../../middleware";
 import { extractRequestAuditMeta } from "../audit/service";
+import {
+  MAX_TELEGRAM_BUTTON_CHARS,
+  MAX_TELEGRAM_BUTTONS,
+} from "../channels/telegram/outbound";
+import { MAX_TELEGRAM_CAPTION_CHARS } from "../channels/telegram/parse";
 import { templateParameterSchema } from "../whatsapp/templates";
 import { applyBulkAction, BULK_MAX_CONVERSATIONS } from "./bulk";
 import { replyCollisionShape } from "./collision";
@@ -45,6 +50,7 @@ import {
   listNotifications,
   markConversationRead,
   markNotificationsRead,
+  pushChannelReply,
   removeConversationLabel,
   retryMessageSend,
   sendStaffReply,
@@ -93,9 +99,28 @@ const listMessagesQuerySchema = z.object({
 
 const readBodySchema = z.object({ throughMessageId: id });
 
-const messageBodySchema = z.object({
-  content: z.string().trim().min(1).max(4000),
-});
+const messageBodySchema = z
+  .object({
+    content: z.string().trim().min(1).max(4000),
+    // Telegram extras (refused on other channels): a photo Telegram fetches
+    // itself, captioned with the content, and inline keyboard buttons.
+    imageUrl: z
+      .url({ protocol: /^https$/ })
+      .max(2048)
+      .optional(),
+    buttons: z
+      .array(z.string().trim().min(1).max(MAX_TELEGRAM_BUTTON_CHARS))
+      .min(1)
+      .max(MAX_TELEGRAM_BUTTONS)
+      .optional(),
+  })
+  .refine(
+    (v) => !v.imageUrl || v.content.length <= MAX_TELEGRAM_CAPTION_CHARS,
+    {
+      message: `A photo caption is at most ${MAX_TELEGRAM_CAPTION_CHARS} characters`,
+      path: ["content"],
+    },
+  );
 
 /**
  * Issue #517: what the sender had seen, for the reply collision check.
@@ -305,18 +330,16 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
     member(),
     validate("json", replyBodySchema),
     async (c) => {
-      const { content, ...options } = c.req.valid("json");
-      return c.json(
-        {
-          message: await sendStaffReply(
-            actorOf(c),
-            c.req.param("conversationId"),
-            content,
-            options,
-          ),
-        },
-        201,
+      const actor = actorOf(c);
+      // Collision fields (issue #517) and `translate` (issue #516).
+      const { content, imageUrl, buttons, ...options } = c.req.valid("json");
+      const saved = await sendStaffReply(
+        actor,
+        c.req.param("conversationId"),
+        { content, imageUrl, buttons },
+        options,
       );
+      return c.json({ message: await pushChannelReply(actor, saved) }, 201);
     },
   )
   .post(
@@ -336,15 +359,16 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
     `${conversationPath}/messages/:messageId/retry`,
     member(),
     validate("json", retryBodySchema),
-    async (c) =>
-      c.json({
-        message: await retryMessageSend(
-          actorOf(c),
-          c.req.param("conversationId"),
-          c.req.param("messageId"),
-          c.req.valid("json"),
-        ),
-      }),
+    async (c) => {
+      const actor = actorOf(c);
+      const updated = await retryMessageSend(
+        actor,
+        c.req.param("conversationId"),
+        c.req.param("messageId"),
+        c.req.valid("json"),
+      );
+      return c.json({ message: await pushChannelReply(actor, updated) });
+    },
   )
   .post(
     `${conversationPath}/template-messages`,

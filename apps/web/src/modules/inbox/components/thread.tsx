@@ -27,7 +27,7 @@ import {
   threadMessagesQuery,
 } from "../lib/collision";
 import { dayKey, formatDayLabel } from "../lib/format";
-import { actionsFor, isReplyCollision } from "../lib/state";
+import { actionsFor, deliveryThreadOf, isReplyCollision } from "../lib/state";
 import { isTranslating } from "../lib/translation";
 import { useAutoTranslate } from "../lib/use-auto-translate";
 import { useConversationActions } from "../lib/use-conversation-actions";
@@ -43,6 +43,7 @@ import type { CollisionCheck } from "../lib/api";
 import type { ReplyBaseline } from "../lib/collision";
 import type { InboxMessage } from "../lib/types";
 import type { ComposerHandle } from "./composer";
+import type { TelegramExtras } from "~/modules/channels/lib/telegram";
 
 const STICK_TO_BOTTOM_PX = 96;
 
@@ -199,6 +200,8 @@ export function Thread({
     internal: boolean;
     /** Send in the customer's language (issue #516); still checked. */
     translate: boolean;
+    /** Telegram only: an image link and buttons sent with the reply. */
+    extras?: TelegramExtras;
     acceptCollision?: boolean;
   }) => {
     if (input.internal) {
@@ -379,6 +382,7 @@ export function Thread({
   }
 
   const busy = action.isPending || assign.isPending;
+  const delivery = deliveryThreadOf(conversation);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -480,10 +484,12 @@ export function Thread({
                   ) : null}
                   <MessageItem
                     message={message}
+                    organizationId={organizationId}
+                    channel={conversation.channel}
                     currentUserId={currentUserId}
                     assigneeId={conversation.assignee?.id}
                     assigneeName={conversation.assignee?.name}
-                    whatsapp={conversation.whatsapp}
+                    delivery={delivery}
                     retrying={
                       retry.isPending &&
                       retry.variables?.messageId === message.id
@@ -525,6 +531,7 @@ export function Thread({
         status={conversation.status}
         channel={conversation.channel}
         whatsapp={conversation.whatsapp}
+        telegram={conversation.channel === "telegram"}
         isSending={send.isPending}
         canTranslate={translating}
         templateComposer={

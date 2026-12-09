@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { useId, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
@@ -16,6 +17,10 @@ import { Textarea } from "@workspace/ui-web/textarea";
 import { ChatMessage } from "~/modules/agents/components/chat-message";
 import { ConfirmAction } from "~/modules/channels/components/confirm-action";
 import { emailReplyOf } from "~/modules/channels/lib/email";
+import {
+  telegramImagePath,
+  telegramPartsOf,
+} from "~/modules/channels/lib/telegram";
 
 import { formatClock } from "../lib/format";
 import {
@@ -23,23 +28,27 @@ import {
   failureReasonKey,
   retryActionFor,
   systemEventKey,
+  telegramFailureReasonKey,
 } from "../lib/state";
 import { languageName, translatedText } from "../lib/translation";
 import { CollisionNotice } from "./collision-notice";
 
-import type { WhatsAppThreadInfo } from "../lib/state";
+import type { DeliveryThreadInfo } from "../lib/state";
 import type { TranslatedText } from "../lib/translation";
 import type { InboxMessage } from "../lib/types";
 import type { EmailReply } from "~/modules/channels/lib/email";
+import type { TelegramMessageParts } from "~/modules/channels/lib/telegram";
 
 type MessageSource = NonNullable<InboxMessage["sources"]>[number];
 
 export function MessageItem({
   message,
+  organizationId,
+  channel,
   currentUserId,
   assigneeName,
   assigneeId,
-  whatsapp,
+  delivery,
   retrying = false,
   onRetry,
   approving = false,
@@ -48,10 +57,13 @@ export function MessageItem({
   onReviewCollision,
 }: {
   message: InboxMessage;
+  organizationId: string;
+  channel: string;
   currentUserId: string | undefined;
   assigneeId: string | null | undefined;
   assigneeName: string | null | undefined;
-  whatsapp?: WhatsAppThreadInfo | null;
+  /** Delivery rules of a push channel (WhatsApp, Telegram); none otherwise. */
+  delivery?: DeliveryThreadInfo | null;
   retrying?: boolean;
   onRetry?: (acceptDuplicateRisk: boolean) => void;
   approving?: boolean;
@@ -90,6 +102,8 @@ export function MessageItem({
   const isMe = !!currentUserId && message.senderRef === currentUserId;
   const emailReply = isAi ? emailReplyOf(message.metadata) : null;
   const translated = isNote ? null : translatedText(message, alternate);
+  const isTelegram = channel === "telegram";
+  const telegram = isTelegram ? telegramPartsOf(message.metadata) : null;
 
   const sender = isVisitor
     ? t("inbox.senders.visitor")
@@ -144,6 +158,13 @@ export function MessageItem({
             onToggle={() => setAlternate((on) => !on)}
           />
         ) : null}
+        {telegram ? (
+          <TelegramParts
+            parts={telegram}
+            isVisitor={isVisitor}
+            imageSrc={telegramImagePath(organizationId, message.id)}
+          />
+        ) : null}
         {isAi ? (
           <SourceChips
             sources={message.sources ?? []}
@@ -178,10 +199,11 @@ export function MessageItem({
             onReviewCollision={onReviewCollision}
           />
         ) : null}
-        {message.deliveryStatus === "failed" && whatsapp ? (
+        {message.deliveryStatus === "failed" && delivery ? (
           <FailureDetails
             message={message}
-            whatsapp={whatsapp}
+            delivery={delivery}
+            isTelegram={isTelegram}
             retrying={retrying}
             onRetry={onRetry}
           />
@@ -420,21 +442,26 @@ function SourceChips({
   );
 }
 
-/** Why a WhatsApp reply was not delivered, and a retry when it can help. */
+/** Why a WhatsApp or Telegram reply was not delivered, and a retry. */
 function FailureDetails({
   message,
-  whatsapp,
+  delivery,
+  isTelegram,
   retrying,
   onRetry,
 }: {
   message: InboxMessage;
-  whatsapp: WhatsAppThreadInfo;
+  delivery: DeliveryThreadInfo;
+  isTelegram: boolean;
   retrying: boolean;
   onRetry?: (acceptDuplicateRisk: boolean) => void;
 }) {
   const { t } = useTranslation("dashboard");
-  const reason = failureReasonKey(deliveryErrorCode(message.metadata));
-  const retry = onRetry ? retryActionFor(message, whatsapp) : "none";
+  const code = deliveryErrorCode(message.metadata);
+  const reason = isTelegram
+    ? t(`inbox.failure.telegram.reasons.${telegramFailureReasonKey(code)}`)
+    : t(`inbox.failure.reasons.${failureReasonKey(code)}`);
+  const retry = onRetry ? retryActionFor(message, delivery) : "none";
   const retryButton = (
     <Button type="button" size="xs" variant="outline" disabled={retrying}>
       <Icons.RotateCcw aria-hidden className="rtl:-scale-x-100" />
@@ -445,7 +472,7 @@ function FailureDetails({
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
       <p role="note" className="text-destructive">
-        {t(`inbox.failure.reasons.${reason}`)}
+        {reason}
       </p>
       {retry === "retry" ? (
         <Button
@@ -462,11 +489,100 @@ function FailureDetails({
         <ConfirmAction
           trigger={retryButton}
           title={t("inbox.failure.confirmTitle")}
-          description={t("inbox.failure.confirmDescription")}
+          description={t(
+            isTelegram
+              ? "inbox.failure.telegram.confirmDescription"
+              : "inbox.failure.confirmDescription",
+          )}
           confirmLabel={t("inbox.failure.confirmRetry")}
           pending={retrying}
           onConfirm={() => onRetry?.(true)}
         />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * What a Telegram message carries besides its text: the customer's photo
+ * (loaded through the API, never from Telegram), a button tap, or the image
+ * link and buttons a staff reply sent.
+ */
+function TelegramParts({
+  parts,
+  isVisitor,
+  imageSrc,
+}: {
+  parts: TelegramMessageParts;
+  isVisitor: boolean;
+  imageSrc: string;
+}) {
+  const { t } = useTranslation("dashboard");
+  if (isVisitor) {
+    return (
+      <>
+        {parts.hasInboundImage ? (
+          <a
+            href={imageSrc}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block w-fit"
+          >
+            {/* Same-origin bytes behind the session cookie: the optimizer
+                would fetch them without it, so serve them as they are. */}
+            <Image
+              src={imageSrc}
+              alt={t("inbox.telegram.imageAlt")}
+              width={320}
+              height={320}
+              unoptimized
+              className="h-auto max-h-64 w-auto max-w-full rounded-md border object-contain"
+            />
+          </a>
+        ) : null}
+        {parts.isButtonPress ? (
+          <p className="text-muted-foreground flex items-center gap-1 text-xs">
+            <Icons.MousePointerClick aria-hidden className="size-3.5" />
+            {t("inbox.telegram.buttonPress")}
+          </p>
+        ) : null}
+      </>
+    );
+  }
+  if (!parts.imageUrl && parts.buttons.length === 0) return null;
+  return (
+    <div className="flex flex-col items-end gap-1.5 text-xs">
+      {parts.imageUrl ? (
+        <p className="text-muted-foreground flex max-w-full items-center gap-1">
+          <Icons.ImageIcon aria-hidden className="size-3.5 shrink-0" />
+          <span className="sr-only">{t("inbox.telegram.imageSent")}</span>
+          <a
+            href={parts.imageUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            dir="ltr"
+            className="truncate underline-offset-4 hover:underline"
+          >
+            {parts.imageUrl}
+          </a>
+        </p>
+      ) : null}
+      {parts.buttons.length > 0 ? (
+        <ul
+          aria-label={t("inbox.telegram.buttonsSent")}
+          className="flex flex-wrap justify-end gap-1.5"
+        >
+          {parts.buttons.map((label, index) => (
+            <li
+              // Labels may repeat; their order is what Telegram shows.
+              key={`${index}-${label}`}
+              dir="auto"
+              className="rounded-md border px-2 py-0.5"
+            >
+              {label}
+            </li>
+          ))}
+        </ul>
       ) : null}
     </div>
   );

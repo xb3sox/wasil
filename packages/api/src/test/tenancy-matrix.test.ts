@@ -55,6 +55,7 @@ import {
   organization,
   outboxEvent,
   session,
+  telegramChannel,
   unresolvedInquiry,
   user,
   webhookEndpoint,
@@ -200,6 +201,10 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /channels/email/inboxes", "admin", 422],
   ["PATCH /channels/email/inboxes/:inboxId", "admin", 422],
   ["POST /channels/email/drafts/:messageId/approve", "member", 404],
+  ["GET /channels/telegram/bots", "admin", 200],
+  ["POST /channels/telegram/bots", "admin", 422],
+  ["DELETE /channels/telegram/bots/:channelId", "admin", 404],
+  ["GET /channels/telegram/messages/:messageId/image", "member", 404],
   ["GET /channels/chatwoot/bots", "admin", 200],
   ["POST /channels/chatwoot/bots", "admin", 422],
   ["PATCH /channels/chatwoot/bots/:botId", "admin", 422],
@@ -561,6 +566,9 @@ const IDOR_PARAMS: Record<
 > = {
   "POST /channels/email/drafts/:messageId/approve": (ids) => ({
     messageId: ids.draftMessageId ?? "",
+  }),
+  "GET /channels/telegram/messages/:messageId/image": (ids) => ({
+    messageId: ids.telegramImageMessageId ?? "",
   }),
   // A real event, so the call reaches B's connection.
   "PUT /whatsapp/connections/:connectionId/event-templates/:event": () => ({
@@ -1014,6 +1022,9 @@ async function seedChildren(
     templateId: generateId(),
     botId: generateId(),
     contactId: generateId(),
+    channelId: generateId(),
+    telegramConversationId: generateId(),
+    telegramImageMessageId: generateId(),
     scenarioId: generateId(),
     runId: generateId(),
     sourceContactId: generateId(),
@@ -1196,6 +1207,38 @@ async function seedChildren(
     category: "utility",
     bodyText: "Workspace B's template",
   });
+  await db.insert(telegramChannel).values({
+    id: ids.channelId,
+    workspaceId: workspace,
+    agentId,
+    botId: `tenancy-matrix-${RUN_ID}`,
+    botTokenEncrypted: "not-a-real-ciphertext",
+    webhookSecretHash: `tenancy-matrix-${RUN_ID}`,
+    status: "connected",
+  });
+  // A photo a customer sent B's bot.
+  await db.insert(conversation).values({
+    id: ids.telegramConversationId,
+    workspaceId: workspace,
+    agentId,
+    visitorId: `tg:${ids.channelId}:512345678`,
+    channel: "telegram",
+  });
+  await db.insert(message).values({
+    id: ids.telegramImageMessageId,
+    conversationId: ids.telegramConversationId,
+    senderType: "visitor",
+    content: "[image]",
+    metadata: {
+      channel: "telegram",
+      type: "image",
+      telegram: {
+        channelId: ids.channelId,
+        fileId: "tenancy-matrix-file",
+        mimeType: "image/jpeg",
+      },
+    },
+  });
   const [version] = await db
     .insert(agentVersion)
     .values({
@@ -1360,6 +1403,14 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(whatsappTemplate)
       .where(eq(whatsappTemplate.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(telegramChannel)
+      .where(eq(telegramChannel.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(message)
+      .where(eq(message.conversationId, ids.telegramConversationId ?? "")),
     db
       .select()
       .from(agentEvalScenario)

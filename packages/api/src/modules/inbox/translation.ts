@@ -873,6 +873,8 @@ export async function translateStaffReply(
   actor: InboxActor,
   conversationId: string,
   content: string,
+  /** Longest translation the channel takes (default: a text message). */
+  { maxLength = MAX_REPLY_LENGTH }: { maxLength?: number } = {},
 ): Promise<TranslatedReply | null> {
   const conv = await conversationAgent(actor.workspaceId, conversationId);
   const { gateway, language } = await requireTranslation(actor);
@@ -896,7 +898,7 @@ export async function translateStaffReply(
     agentId: conv.agentId,
     text: content,
     target,
-    maxLength: MAX_REPLY_LENGTH,
+    maxLength,
   });
   if (!result) throw translationFailed();
   if (result.sourceLanguage === target) return null;
