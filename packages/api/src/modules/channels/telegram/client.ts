@@ -11,6 +11,9 @@ import { NodeEnv } from "@workspace/shared/constants";
 
 import { env } from "../../../env";
 
+/** Telegram's own text limit; also caps forged oversized bodies. */
+export const MAX_TELEGRAM_TEXT_CHARS = 4096;
+
 const API_BASE = "https://api.telegram.org";
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_DESCRIPTION_CHARS = 200;

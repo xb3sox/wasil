@@ -18,8 +18,9 @@ import { conversation, message, telegramChannel } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
-import { getTelegramClient } from "./client";
-import { MAX_TELEGRAM_TEXT_CHARS } from "./parse";
+// Not from ./parse: that pulls the WhatsApp service (and its HTTP
+// middleware) into the worker bundle, which only needs the push.
+import { getTelegramClient, MAX_TELEGRAM_TEXT_CHARS } from "./client";
 import { decryptBotToken } from "./secrets";
 
 import type { TelegramClient, TelegramFailure, TelegramResult } from "./client";
@@ -169,7 +170,7 @@ export async function deliverPendingTelegramReplies(input: {
     inArray(message.senderType, ["agent", "human"]),
     eq(message.deliveryStatus, "pending"),
     // An appointment notice sent by email is the email outbox's to deliver.
-    sql`(${message.metadata} -> 'appointmentNotice' -> 'outcome' ->> 'deliveredTo') is distinct from 'email'`,
+    sql`coalesce(${message.metadata} -> 'appointmentNotice' -> 'outcome' ->> 'deliveredTo', '') <> 'email'`,
   );
 
   const staleBefore = new Date(Date.now() - STALE_CLAIM_MS).toISOString();

@@ -8,9 +8,8 @@
  * and messages from bots are ignored.
  */
 import { sanitizeInboundText } from "../../whatsapp/service";
+import { MAX_TELEGRAM_TEXT_CHARS } from "./client";
 
-/** Telegram's own text limit; also caps forged oversized bodies. */
-export const MAX_TELEGRAM_TEXT_CHARS = 4096;
 /** Telegram's caption limit (photo messages). */
 export const MAX_TELEGRAM_CAPTION_CHARS = 1024;
 const MAX_NAME_CHARS = 100;
