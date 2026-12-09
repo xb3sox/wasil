@@ -400,10 +400,10 @@ export async function startWorkerLoop(
         runNoticeEmailLoop(loopOptions),
         runBillingReconcileLoop(loopOptions),
         runWebhookOutboxLoop(loopOptions),
-        runTelegramOutboxLoop(loopOptions),
         runSourceScheduleLoop(loopOptions),
         runRetentionSweepLoop(loopOptions),
         runConversationAnalysisLoop(loopOptions),
+        runTelegramOutboxLoop(loopOptions),
       ]);
     return {
       processedCount: ingested + sent + emailed + webhooks + analyzed,
@@ -664,7 +664,11 @@ export async function runTelegramOutboxLoop(
   if (options.telegramOutbox === null) return 0;
   const sweep =
     options.telegramOutbox ??
-    (() => sweepTelegramOutbox({ workspaceId: options.workspaceId }));
+    (() =>
+      sweepTelegramOutbox({
+        workspaceId: options.workspaceId,
+        signal: options.signal,
+      }));
   const intervalMs =
     options.telegramOutboxIntervalMs ?? DEFAULT_TELEGRAM_OUTBOX_INTERVAL_MS;
   let swept = 0;

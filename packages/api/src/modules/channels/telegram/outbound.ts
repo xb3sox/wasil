@@ -227,6 +227,12 @@ function isNothingInFlight(conversationId: string) {
 }
 
 /** Serialises claims per conversation (the claim's checks see each other). */
+/**
+ * A claim older than STALE_CLAIM_MS, read on the database clock: claims are
+ * stamped by web and worker hosts, so one clock (issue #568).
+ */
+const staleClaim = sql`((${message.metadata} -> 'telegram' ->> 'sendingAt')::timestamptz) < clock_timestamp() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`;
+
 const claimLock = (conversationId: string) =>
   sql`select pg_advisory_xact_lock(hashtext(${`telegram-push:${conversationId}`}))`;
 
@@ -241,9 +247,8 @@ const SWEEP_BATCH = 50;
  * runs this on an interval. Returns the conversations pushed.
  */
 export async function sweepTelegramOutbox(
-  input: { workspaceId?: string } = {},
+  input: { workspaceId?: string; signal?: AbortSignal } = {},
 ): Promise<{ conversations: number }> {
-  const staleBefore = new Date(Date.now() - STALE_CLAIM_MS).toISOString();
   const due = await db
     .selectDistinct({
       workspaceId: conversation.workspaceId,
@@ -263,13 +268,23 @@ export async function sweepTelegramOutbox(
             unclaimed,
             sql`${message.createdAt} < ${dbClockUtc()} - make_interval(secs => ${SWEEP_UNCLAIMED_AFTER_MS / 1000})`,
           ),
-          sql`(${message.metadata} -> 'telegram' ->> 'sendingAt') < ${staleBefore}`,
+          staleClaim,
         ),
       ),
     )
     .limit(SWEEP_BATCH);
   for (const target of due) {
-    await deliverPendingTelegramReplies(target);
+    if (input.signal?.aborted) break;
+    try {
+      await deliverPendingTelegramReplies({ ...target, signal: input.signal });
+    } catch (error) {
+      // One chat's failure must not hold back the others.
+      // Error name only: no content or tokens.
+      logger.warn(
+        { errorName: error instanceof Error ? error.name : "unknown" },
+        "Telegram outbox sweep: push failed",
+      );
+    }
   }
   return { conversations: due.length };
 }
@@ -282,6 +297,8 @@ export async function sweepTelegramOutbox(
 export async function deliverPendingTelegramReplies(input: {
   workspaceId: string;
   conversationId: string;
+  /** Stops between replies (worker shutdown). */
+  signal?: AbortSignal;
 }): Promise<boolean> {
   const [conv] = await db
     .select({
@@ -301,7 +318,6 @@ export async function deliverPendingTelegramReplies(input: {
 
   const outbound = pendingReplyOf(message, conv.id);
 
-  const staleBefore = new Date(Date.now() - STALE_CLAIM_MS).toISOString();
   await db
     .update(message)
     .set({
@@ -318,12 +334,7 @@ export async function deliverPendingTelegramReplies(input: {
         ),
       ),
     })
-    .where(
-      and(
-        outbound,
-        sql`(${message.metadata} -> 'telegram' ->> 'sendingAt') < ${staleBefore}`,
-      ),
-    );
+    .where(and(outbound, staleClaim));
 
   const thread = THREAD_KEY.exec(conv.visitorId);
   const [channel] = thread
@@ -366,6 +377,7 @@ export async function deliverPendingTelegramReplies(input: {
   // One reply at a time, oldest first, read again after each send so a
   // reply added meanwhile goes out after the ones before it.
   for (let pushed = 0; pushed < MAX_REPLIES_PER_PUSH; pushed++) {
+    if (input.signal?.aborted) break;
     const [reply] = await db
       .select({
         id: message.id,
@@ -377,13 +389,12 @@ export async function deliverPendingTelegramReplies(input: {
       .orderBy(asc(message.createdAt), asc(message.id))
       .limit(1);
     if (!reply) break;
-    const sendingAt = new Date().toISOString();
     const claimed = await db.transaction(async (tx) => {
       await tx.execute(claimLock(conv.id));
       return tx
         .update(message)
         .set({
-          metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || jsonb_build_object('telegram', coalesce(${message.metadata} -> 'telegram', '{}'::jsonb) || jsonb_build_object('sendingAt', ${sendingAt}::text))`,
+          metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || jsonb_build_object('telegram', coalesce(${message.metadata} -> 'telegram', '{}'::jsonb) || jsonb_build_object('sendingAt', clock_timestamp()))`,
         })
         .where(
           and(
@@ -403,8 +414,9 @@ export async function deliverPendingTelegramReplies(input: {
       eq(message.id, reply.id),
       eq(message.deliveryStatus, "pending"),
     );
+    let result: TelegramResult<{ messageId: number }>;
     try {
-      await sendAndSettle(client, token, chatId, reply, settled);
+      result = await sendReply(client, token, chatId, reply);
     } catch (error) {
       // A claim left behind would hold back every newer reply: settle it
       // as unconfirmed (Telegram may have shown it), then stop.
@@ -428,23 +440,24 @@ export async function deliverPendingTelegramReplies(input: {
         .catch(() => undefined);
       throw error;
     }
+    // Telegram answered: record what it said (a failed write is tried once
+    // more, so a sent reply is never shown as unconfirmed).
+    await settleReply(reply.id, result, settled).catch(() =>
+      settleReply(reply.id, result, settled),
+    );
+    // Telegram may still show an unconfirmed reply later: a newer one sent
+    // now could arrive before it. The sweep sends the rest.
+    if (!result.ok && result.kind === "ambiguous") break;
   }
   return true;
 }
 
-/** Sends one claimed reply and settles it `sent` or `failed`. */
-async function sendAndSettle(
-  client: TelegramClient,
-  token: string,
-  chatId: string,
-  reply: {
-    id: string;
-    content: string;
-    metadata: Record<string, unknown> | null;
-  },
+/** Settles a claimed reply `sent` or `failed` from Telegram's answer. */
+async function settleReply(
+  replyId: string,
+  result: TelegramResult<{ messageId: number }>,
   settled: SQL | undefined,
 ): Promise<void> {
-  const result = await sendReply(client, token, chatId, reply);
   if (result.ok) {
     const sent = {
       messageId: result.value.messageId,
@@ -460,7 +473,7 @@ async function sendAndSettle(
     return;
   }
   logger.warn(
-    { messageId: reply.id, code: result.code, kind: result.kind },
+    { messageId: replyId, code: result.code, kind: result.kind },
     "Telegram reply could not be sent",
   );
   await db
