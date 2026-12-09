@@ -6,6 +6,7 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 
+import { formatClarifyScoreTable } from "./clarify-eval";
 import {
   buildExternalAnswersTemplate,
   externalAnswersSchema,
@@ -15,6 +16,7 @@ import {
   scoreArabicDialectRun,
 } from "./golden-arabic";
 
+import type { ClarifyBenchmarkReport } from "./clarify-eval";
 import type { ArabicBenchmarkReport } from "./golden-arabic";
 
 /**
@@ -80,6 +82,8 @@ async function main(): Promise<void> {
   }
 
   let report: ArabicBenchmarkReport;
+  // Clarifying questions (issue #622): pipeline runs only.
+  let clarify: ClarifyBenchmarkReport | null = null;
   if (options.answersPath) {
     const { dataset, chunks } = loadArabicDialectSet(datasetPath);
     const external = externalAnswersSchema.parse(
@@ -100,10 +104,15 @@ async function main(): Promise<void> {
   } else {
     // Loaded lazily: only the pipeline run needs the database.
     const { runArabicDialectBenchmark } = await import("./benchmark-runner");
-    report = await runArabicDialectBenchmark({ datasetPath });
+    const run = await runArabicDialectBenchmark({ datasetPath });
+    report = run;
+    clarify = run.clarify;
   }
 
-  const markdown = formatArabicScoreTable(report);
+  const markdown = [
+    formatArabicScoreTable(report),
+    ...(clarify ? [formatClarifyScoreTable(clarify)] : []),
+  ].join("\n");
   writeFile(resolve(repoRoot, options.reportOut), markdown);
   const stepSummaryPath = process.env.GITHUB_STEP_SUMMARY?.trim();
   if (stepSummaryPath) appendFileSync(stepSummaryPath, `${markdown}\n`, "utf8");

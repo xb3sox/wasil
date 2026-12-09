@@ -18,6 +18,12 @@ import {
   configuredEmbeddingOrigin,
   isChatLive,
 } from "../ai/provider";
+import {
+  isClarifyReply,
+  isWeakClarifyTurn,
+  weakTurnOverride,
+} from "../chat/clarify";
+import { parseDirectives } from "../chat/directives";
 import { createDefaultModelGateway } from "../chat/model-gateway";
 import { buildGroundedSystemPrompt } from "../chat/prompt-builder";
 import {
@@ -31,6 +37,7 @@ import {
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
 import { isRefusalText } from "./arabic-text";
+import { loadClarifySet, scoreClarifyRun } from "./clarify-eval";
 import {
   ARABIC_EVAL_REFUSAL_PHRASE,
   loadArabicDialectSet,
@@ -46,6 +53,10 @@ import type {
   EvaluationFixture,
   EvaluationScoreResult,
 } from "../core/contracts";
+import type {
+  ClarifyBenchmarkReport,
+  ClarifyCaseResponse,
+} from "./clarify-eval";
 import type {
   ArabicBenchmarkReport,
   ArabicCaseResponse,
@@ -778,14 +789,21 @@ export function formatRagasMarkdownReport(
 }
 
 /**
- * Runs the Saudi dialect set (golden-arabic.ts) through the production
- * retrieval, refusal and generation path in an ephemeral workspace, then
- * scores grounding, refusal and language match. Needs Postgres.
+ * Runs the Saudi dialect set (golden-arabic.ts) and the clarifying-question
+ * set (clarify-eval.ts, issue #622) through the production retrieval,
+ * refusal and generation path in an ephemeral workspace, with clarifying
+ * questions on (the agent default), then scores grounding, refusal,
+ * language match and clarify decisions. Needs Postgres.
  */
 export async function runArabicDialectBenchmark(
-  options: { datasetPath?: string; scoreThreshold?: number } = {},
-): Promise<ArabicBenchmarkReport> {
+  options: {
+    datasetPath?: string;
+    clarifyDatasetPath?: string;
+    scoreThreshold?: number;
+  } = {},
+): Promise<ArabicBenchmarkReport & { clarify: ClarifyBenchmarkReport }> {
   const { dataset, chunks } = loadArabicDialectSet(options.datasetPath);
+  const { dataset: clarifySet } = loadClarifySet(options.clarifyDatasetPath);
   const scoreThreshold = options.scoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD;
   const runId = generateId();
   const orgId = `org_eval_${runId}`;
@@ -851,29 +869,35 @@ export async function runArabicDialectBenchmark(
       })),
     );
 
-    const responses: ArabicCaseResponse[] = [];
-    for (const item of dataset.cases) {
+    // One customer message, as a first turn on an agent with clarifying
+    // questions on: grounded or loosely related sources reach the model.
+    const answerQuestion = async (question: string) => {
       const retrieval = await retrieveWorkspaceChunks({
         workspaceId: orgId,
         agentId,
-        query: item.question,
+        query: question,
         scoreThreshold,
       });
       const refusal = refusalGuard.evaluate({
-        query: item.question,
+        query: question,
         chunks: retrieval.chunks,
         refusalPhrase: ARABIC_EVAL_REFUSAL_PHRASE,
         minDenseScore: scoreThreshold,
       });
-
-      if (refusal.shouldRefuse) {
-        responses.push({
-          caseId: item.id,
-          answer: ARABIC_EVAL_REFUSAL_PHRASE,
-          refused: true,
-          citedChunkIds: [],
-        });
-        continue;
+      const weakTurn = isWeakClarifyTurn({
+        mode: "allowed",
+        refusalReason: refusal.reason,
+        chunkCount: retrieval.chunks.length,
+      });
+      if (refusal.shouldRefuse && !weakTurn) {
+        return {
+          response: {
+            answer: ARABIC_EVAL_REFUSAL_PHRASE,
+            refused: true,
+            citedChunkIds: [],
+          },
+          clarified: false,
+        };
       }
 
       const stream = await gateway.streamText({
@@ -888,39 +912,81 @@ export async function runArabicDialectBenchmark(
           refusalPhrase: ARABIC_EVAL_REFUSAL_PHRASE,
           chunks: retrieval.chunks,
           replyStyle: "mirror",
+          clarify: { mode: "allowed", weakContext: weakTurn },
         }),
-        messages: [{ role: "user", content: item.question }],
+        messages: [{ role: "user", content: question }],
       });
       let text = "";
       for await (const delta of stream.textStream) {
         text += delta;
       }
-      const answer = text.trim();
+      // As in chat: a weak turn may only ask or refuse.
+      const override = refusal.shouldRefuse
+        ? weakTurnOverride({
+            rawModelText: text,
+            refusalPhrase: ARABIC_EVAL_REFUSAL_PHRASE,
+          })
+        : null;
+      const parsed = parseDirectives(override ?? text, { timeZone: "UTC" });
+      const answer = parsed.visible.trim();
+      // Pattern-based so dialect-mirrored or quoted refusals still count.
+      const refused =
+        isRefusalText(answer, ARABIC_EVAL_REFUSAL_PHRASE) ||
+        answer === DEFAULT_REFUSAL_PHRASE;
       const citations = analyzeCitations(answer, retrieval.chunks.length);
-      responses.push({
-        caseId: item.id,
-        answer,
-        // Pattern-based so dialect-mirrored or quoted refusals still count.
-        refused:
-          isRefusalText(answer, ARABIC_EVAL_REFUSAL_PHRASE) ||
-          answer === DEFAULT_REFUSAL_PHRASE,
-        citedChunkIds: citations.validIndices.flatMap((n) => {
-          const id = chunkIdByContent.get(
-            retrieval.chunks[n - 1]?.content ?? "",
-          );
-          return id ? [id] : [];
+      return {
+        response: {
+          answer,
+          refused,
+          citedChunkIds: citations.validIndices.flatMap((n) => {
+            const id = chunkIdByContent.get(
+              retrieval.chunks[n - 1]?.content ?? "",
+            );
+            return id ? [id] : [];
+          }),
+          hasPhantomCitation: citations.hasPhantomCitation,
+        },
+        clarified: isClarifyReply({
+          mode: "allowed",
+          parsed,
+          isRefusal: refused,
+          visibleText: answer,
         }),
-        hasPhantomCitation: citations.hasPhantomCitation,
+      };
+    };
+
+    const responses: ArabicCaseResponse[] = [];
+    for (const item of dataset.cases) {
+      const { response } = await answerQuestion(item.question);
+      responses.push({ caseId: item.id, ...response });
+    }
+    const clarifyResponses: ClarifyCaseResponse[] = [];
+    for (const item of clarifySet.cases) {
+      const { response, clarified } = await answerQuestion(item.question);
+      clarifyResponses.push({
+        caseId: item.id,
+        answer: response.answer,
+        clarified,
       });
     }
 
-    return scoreArabicDialectRun({
-      system: "wasil",
-      generationMode: isChatLive() ? "live-openai" : "deterministic",
-      dataset,
-      chunks,
-      responses,
-    });
+    const generationMode = isChatLive() ? "live-openai" : "deterministic";
+    return {
+      ...scoreArabicDialectRun({
+        system: "wasil",
+        generationMode,
+        dataset,
+        chunks,
+        responses,
+      }),
+      clarify: scoreClarifyRun({
+        system: "wasil",
+        generationMode,
+        dataset: clarifySet,
+        responses: clarifyResponses,
+        refusalPhrase: ARABIC_EVAL_REFUSAL_PHRASE,
+      }),
+    };
   } finally {
     await db
       .delete(organization)
