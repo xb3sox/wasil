@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -78,6 +79,26 @@ export const messageDeliveryStatusEnum = pgEnum("message_delivery_status", [
 ]);
 
 export const feedbackRatingEnum = pgEnum("feedback_rating", ["up", "down"]);
+
+/** Conversation sentiment the analysis job extracts (issue #477). */
+export const CONVERSATION_SENTIMENTS = [
+  "positive",
+  "neutral",
+  "negative",
+] as const;
+
+export type ConversationSentiment = (typeof CONVERSATION_SENTIMENTS)[number];
+
+export const conversationSentimentEnum = pgEnum(
+  "conversation_sentiment",
+  CONVERSATION_SENTIMENTS,
+);
+
+/** A custom field's extracted value, kept with the field's name at the time. */
+export interface ConversationAnalysisFieldValue {
+  name: string;
+  value: string | number | null;
+}
 
 /**
  * The procedure a conversation follows (issue #476): which one, the step the
@@ -268,6 +289,8 @@ export const conversation = pgTable(
       t.lastMessageAt,
     ),
     index("conversation_contact_idx").on(t.contactId),
+    // The analysis job's scan for recently active conversations (#477).
+    index("conversation_last_message_idx").on(t.lastMessageAt),
     index("conversation_assigned_user_idx").on(t.assignedUserId),
     index("conversation_team_idx").on(t.teamId),
     // Target of tenant-qualified FKs (e.g. conversation_label).
@@ -340,6 +363,54 @@ export const messageSource = pgTable(
   (t) => [
     index("message_source_message_idx").on(t.messageId),
     index("message_source_chunk_idx").on(t.chunkId),
+  ],
+);
+
+/**
+ * Sentiment, intent, topic and custom fields of one conversation (issue
+ * #477), written by the worker's analysis job. `analyzedThrough` is the
+ * newest visitor or staff message the analysis read: a later visitor
+ * message (or staff reply, while a follow-up is needed) makes it due again.
+ * `nextAttemptAt` is the claim lease of a run in flight, or the backoff
+ * after a failed one; `attempts` counts failures of the current revision.
+ */
+export const conversationAnalysis = pgTable(
+  "conversation_analysis",
+  {
+    conversationId: text().primaryKey(),
+    // Denormalized tenant key; the composite FK keeps it the conversation's.
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    sentiment: conversationSentimentEnum(),
+    intent: text(),
+    topic: text(),
+    needsFollowUp: boolean().notNull().default(false),
+    fields: jsonb().$type<Record<string, ConversationAnalysisFieldValue>>(),
+    model: text(),
+    analyzedThrough: timestamp(),
+    analyzedAt: timestamp(),
+    attempts: integer().notNull().default(0),
+    nextAttemptAt: timestamp(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    foreignKey({
+      name: "conversation_analysis_conversation_workspace_fk",
+      columns: [t.conversationId, t.workspaceId],
+      foreignColumns: [conversation.id, conversation.workspaceId],
+    }).onDelete("cascade"),
+    index("conversation_analysis_workspace_sentiment_idx").on(
+      t.workspaceId,
+      t.sentiment,
+    ),
+    index("conversation_analysis_workspace_follow_up_idx")
+      .on(t.workspaceId)
+      .where(sql`${t.needsFollowUp}`),
   ],
 );
 
@@ -534,6 +605,16 @@ export const conversationRelations = relations(
   }),
 );
 
+export const conversationAnalysisRelations = relations(
+  conversationAnalysis,
+  ({ one }) => ({
+    conversation: one(conversation, {
+      fields: [conversationAnalysis.conversationId],
+      references: [conversation.id],
+    }),
+  }),
+);
+
 export const contactRelations = relations(contact, ({ many, one }) => ({
   workspace: one(organization, {
     fields: [contact.workspaceId],
@@ -597,6 +678,9 @@ export const selectMessageSchema = createSelectSchema(message);
 
 export const insertMessageSourceSchema = createInsertSchema(messageSource);
 export const selectMessageSourceSchema = createSelectSchema(messageSource);
+
+export const selectConversationAnalysisSchema =
+  createSelectSchema(conversationAnalysis);
 
 export const insertLeadSchema = createInsertSchema(lead);
 export const selectLeadSchema = createSelectSchema(lead);
