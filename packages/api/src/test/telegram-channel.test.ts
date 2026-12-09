@@ -25,8 +25,13 @@ import {
   agent,
   appointmentRequest,
   auditEvent,
+  automationEvent,
+  automationRule,
+  automationRuleRun,
+  cannedResponse,
   contact,
   conversation,
+  inboxMacro,
   message,
   organization,
   telegramChannel,
@@ -40,7 +45,15 @@ import {
   createFetchTelegramClient,
   setTelegramClientForTest,
 } from "../modules/channels/telegram/client";
+import {
+  deliverPendingTelegramReplies,
+  sweepTelegramOutbox,
+} from "../modules/channels/telegram/outbound";
 import { createTelegramWebhookRouter } from "../modules/channels/telegram/router";
+import {
+  processAutomationEvent,
+  processDueAutomationEvents,
+} from "../modules/inbox/automation-worker";
 import { decryptWorkspaceSecret } from "../modules/tools/secrets-vault";
 import { onError } from "../utils/on-error";
 
@@ -136,6 +149,9 @@ const telegram = {
   // Per-method queue of recorded answers that replace the default once.
   overrides: new Map<string, Array<{ status: number; body: Json }>>(),
   fileBytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]),
+  // Holds the next sendMessage until released; it reaches Telegram (is
+  // recorded) only then, like a slow request overtaken by a later one.
+  holdNext: null as { reached: () => void; release: Promise<void> } | null,
 };
 
 const DEFAULT_ANSWERS: Record<string, string> = {
@@ -178,6 +194,12 @@ async function botApi(url: string, init?: RequestInit): Promise<Response> {
   const body = JSON.parse(
     typeof init?.body === "string" ? init.body : "{}",
   ) as Json;
+  const hold = method === "sendMessage" ? telegram.holdNext : null;
+  if (hold) {
+    telegram.holdNext = null;
+    hold.reached();
+    await hold.release;
+  }
   telegram.requests.push({ token, method, body });
   const queued = telegram.overrides.get(method)?.shift();
   if (queued) return jsonResponse(queued.status, queued.body);
@@ -665,6 +687,39 @@ describe("Issue #522: Telegram channel", () => {
       expect(await telegramThread(orgB, chatId)).toBeNull();
     });
 
+    it("adds a message to the conversation another was merged into (issue #518)", async () => {
+      const chatId = nextChatId();
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      const kept = (await telegramThread(orgA, chatId))!.conversation;
+      // A conversation of the same chat merged into the first, with a newer
+      // message than it (merged while still in the continuity window).
+      const [merged] = await db
+        .insert(conversation)
+        .values({
+          workspaceId: orgA,
+          agentId: kept.agentId,
+          contactId: kept.contactId,
+          visitorId: kept.visitorId,
+          channel: "telegram",
+          status: "closed",
+          mergedIntoId: kept.id,
+          lastMessageAt: new Date(Date.now() + 60_000),
+        })
+        .returning();
+
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      expect(await visitorMessages(kept.id)).toHaveLength(2);
+      expect(await visitorMessages(merged!.id)).toHaveLength(0);
+    });
+
     it("routes each bot's updates to its own workspace only", async () => {
       const chatId = nextChatId();
       const updateId = nextUpdateId();
@@ -923,6 +978,112 @@ describe("Issue #522: Telegram channel", () => {
         .from(message)
         .where(eq(message.id, failed.message.id));
       expect(after!.metadata?.deliveryError).toBeUndefined();
+    });
+
+    it("delivers a macro's and a rule's canned reply to the chat once (issue #567)", async () => {
+      const chatId = nextChatId();
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      const conv = (await telegramThread(orgA, chatId))!.conversation;
+      await json(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/takeover`),
+        200,
+      );
+      const [canned] = await db
+        .insert(cannedResponse)
+        .values({
+          workspaceId: orgA,
+          title: `Ack ${chatId}`,
+          body: `On it (${chatId}).`,
+        })
+        .returning();
+      const actions = [
+        { type: "send_canned_reply" as const, cannedResponseId: canned!.id },
+      ];
+      const [macro] = await db
+        .insert(inboxMacro)
+        .values({ workspaceId: orgA, name: `Ack ${chatId}`, actions })
+        .returning();
+      const sentText = () =>
+        requestsOf("sendMessage").filter(
+          (r) =>
+            r.body.text === canned!.body && r.body.chat_id === String(chatId),
+        );
+
+      // Staff run the macro: the reply goes out once the run commits.
+      const run = await json<{ status: string }>(
+        call(
+          memberA,
+          "POST",
+          `/api/organizations/${orgA}/automation/macros/${macro!.id}/run`,
+          { conversationId: conv.id },
+        ),
+        200,
+      );
+      expect(run.status).toBe("succeeded");
+      expect(sentText()).toHaveLength(1);
+
+      // A rule the worker runs on the customer's next message does too.
+      await db
+        .delete(automationEvent)
+        .where(eq(automationEvent.workspaceId, orgA));
+      const [rule] = await db
+        .insert(automationRule)
+        .values({
+          workspaceId: orgA,
+          name: `Ack rule ${chatId}`,
+          event: "message_received",
+          actions,
+        })
+        .returning();
+      try {
+        await postUpdate(
+          botA.id,
+          recordedUpdate("update-text", { chatId }),
+          botA.secret,
+        );
+        const [queued] = await db
+          .select()
+          .from(automationEvent)
+          .where(
+            and(
+              eq(automationEvent.workspaceId, orgA),
+              eq(automationEvent.conversationId, conv.id),
+              eq(automationEvent.event, "message_received"),
+            ),
+          );
+        await processDueAutomationEvents({ workspaceId: orgA });
+        // A retried event (lease lost) does not reply again.
+        expect(await processAutomationEvent(queued!)).toBe(0);
+        const runs = await db
+          .select({ id: automationRuleRun.id })
+          .from(automationRuleRun)
+          .where(eq(automationRuleRun.ruleId, rule!.id));
+        expect(runs).toHaveLength(1);
+      } finally {
+        await db.delete(automationRule).where(eq(automationRule.id, rule!.id));
+      }
+      expect(sentText()).toHaveLength(2);
+      const replies = await db
+        .select({
+          senderType: message.senderType,
+          status: message.deliveryStatus,
+        })
+        .from(message)
+        .where(
+          and(
+            eq(message.conversationId, conv.id),
+            eq(message.content, canned!.body),
+          ),
+        )
+        .orderBy(asc(message.createdAt));
+      expect(replies).toEqual([
+        { senderType: "human", status: "sent" },
+        { senderType: "agent", status: "sent" },
+      ]);
     });
 
     it("sends a flow reply's quick replies as inline buttons (issue #494)", async () => {
@@ -1190,6 +1351,187 @@ describe("Issue #522: Telegram channel", () => {
       );
       expect(refused.code).toBe("message.telegram_only");
     });
+
+    /** Holds the next sendMessage; resolves `atSend` when it is reached. */
+    function holdNextSend() {
+      let reached!: () => void;
+      const atSend = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let release!: () => void;
+      telegram.holdNext = {
+        reached,
+        release: new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      };
+      return { atSend, release };
+    }
+
+    async function telegramChatWith(
+      replies: Array<Partial<typeof message.$inferInsert>>,
+    ) {
+      const chatId = nextChatId();
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      const conv = (await telegramThread(orgA, chatId))!.conversation;
+      const base = Date.now();
+      const rows = await db
+        .insert(message)
+        .values(
+          replies.map((reply, i) => ({
+            conversationId: conv.id,
+            senderType: "human" as const,
+            content: `reply ${i + 1}`,
+            deliveryStatus: "pending" as const,
+            createdAt: new Date(base + i),
+            ...reply,
+          })),
+        )
+        .returning({ id: message.id });
+      return { conv, ids: rows.map((r) => r.id) };
+    }
+
+    it("keeps replies in order when two pushes overlap (issue #568)", async () => {
+      const chatId = nextChatId();
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      const conv = (await telegramThread(orgA, chatId))!.conversation;
+      const base = Date.now();
+      await db.insert(message).values(
+        ["Your booking is confirmed.", "Your booking is cancelled."].map(
+          (content, i) => ({
+            conversationId: conv.id,
+            senderType: "human" as const,
+            content,
+            deliveryStatus: "pending" as const,
+            createdAt: new Date(base + i),
+          }),
+        ),
+      );
+
+      let reached!: () => void;
+      const atSend = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let release!: () => void;
+      telegram.holdNext = {
+        reached,
+        release: new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      };
+      const sendsBefore = requestsOf("sendMessage").length;
+      const target = { workspaceId: orgA, conversationId: conv.id };
+      // Push A claims the first reply and is slow to send it.
+      try {
+        const pushA = deliverPendingTelegramReplies(target);
+        await atSend;
+        // Push B starts meanwhile: it must not overtake A.
+        await deliverPendingTelegramReplies(target);
+        release();
+        await pushA;
+      } finally {
+        telegram.holdNext = null;
+        release();
+      }
+
+      const texts = requestsOf("sendMessage")
+        .slice(sendsBefore)
+        .map((r) => r.body.text);
+      expect(texts).toEqual([
+        "Your booking is confirmed.",
+        "Your booking is cancelled.",
+      ]);
+      const stored = await db
+        .select({ content: message.content, status: message.deliveryStatus })
+        .from(message)
+        .where(
+          and(
+            eq(message.conversationId, conv.id),
+            eq(message.senderType, "human"),
+          ),
+        )
+        .orderBy(asc(message.createdAt));
+      expect(stored.map((m) => m.status)).toEqual(["sent", "sent"]);
+    });
+
+    it("never sends a retried older reply alongside one in flight (issue #568)", async () => {
+      const { conv, ids } = await telegramChatWith([
+        { content: "Old reply", deliveryStatus: "failed" },
+        { content: "New reply" },
+      ]);
+      const hold = holdNextSend();
+      const sendsBefore = requestsOf("sendMessage").length;
+      const target = { workspaceId: orgA, conversationId: conv.id };
+      try {
+        // Push A is slow to send the new reply.
+        const pushA = deliverPendingTelegramReplies(target);
+        await hold.atSend;
+        // Staff retry the old one meanwhile; its push must wait for A.
+        await db
+          .update(message)
+          .set({ deliveryStatus: "pending" })
+          .where(eq(message.id, ids[0]!));
+        await deliverPendingTelegramReplies(target);
+        expect(requestsOf("sendMessage")).toHaveLength(sendsBefore);
+        hold.release();
+        await pushA;
+      } finally {
+        telegram.holdNext = null;
+        hold.release();
+      }
+      expect(
+        requestsOf("sendMessage")
+          .slice(sendsBefore)
+          .map((r) => r.body.text),
+      ).toEqual(["New reply", "Old reply"]);
+      expect((await staffReplies(conv.id)).map((m) => m.status)).toEqual([
+        "sent",
+        "sent",
+      ]);
+    });
+
+    it("the sweep sends replies no push is left to send (issue #568)", async () => {
+      // A push died mid-send 3 minutes ago, holding the first reply back;
+      // the second has waited a minute with no push.
+      const { conv } = await telegramChatWith([
+        {
+          content: "Interrupted",
+          metadata: {
+            telegram: {
+              sendingAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+            },
+          },
+          createdAt: new Date(Date.now() - 4 * 60_000),
+        },
+        { content: "Waiting", createdAt: new Date(Date.now() - 60_000) },
+      ]);
+      // A newer push stops at the interrupted claim (under 2 minutes it
+      // would still count as in flight; here it is stale and is failed).
+      const sendsBefore = requestsOf("sendMessage").length;
+      const swept = await sweepTelegramOutbox({ workspaceId: orgA });
+      expect(swept.conversations).toBeGreaterThanOrEqual(1);
+      expect(
+        requestsOf("sendMessage")
+          .slice(sendsBefore)
+          .map((r) => r.body.text),
+      ).toEqual(["Waiting"]);
+      const stored = await staffReplies(conv.id);
+      expect(stored.map((m) => m.status)).toEqual(["failed", "sent"]);
+      expect(stored[0]!.metadata).toMatchObject({
+        deliveryError: { code: "delivery_unconfirmed" },
+      });
+      // Nothing left: a second sweep finds no conversation of this chat.
+      const again = await sweepTelegramOutbox({ workspaceId: orgA });
+      expect(again.conversations).toBe(0);
+    });
   });
 
   describe("disconnecting", () => {
@@ -1252,3 +1594,32 @@ describe("Issue #522: Telegram channel", () => {
     });
   });
 });
+
+async function staffReplies(conversationId: string) {
+  return db
+    .select({
+      content: message.content,
+      status: message.deliveryStatus,
+      metadata: message.metadata,
+    })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        eq(message.senderType, "human"),
+      ),
+    )
+    .orderBy(asc(message.createdAt));
+}
+
+async function visitorMessages(conversationId: string) {
+  return db
+    .select({ id: message.id })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        eq(message.senderType, "visitor"),
+      ),
+    );
+}

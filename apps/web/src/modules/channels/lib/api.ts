@@ -3,6 +3,7 @@ import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { api } from "~/lib/api/client";
 import { unwrap } from "~/modules/common/records/errors";
 
+import type { CampaignBody, MessagingLimit } from "./campaigns";
 import type { EmailReplyMode } from "./email";
 import type { HelpdeskConnectBody } from "./helpdesk";
 import type { CreateConnectionBody } from "./state";
@@ -41,6 +42,15 @@ export type EventTemplate = InferResponseType<
   200
 >["eventTemplates"][number];
 
+const campaigns = () => api.organizations[":id"].whatsapp.campaigns;
+
+type CampaignsRoute =
+  (typeof api.organizations)[":id"]["whatsapp"]["campaigns"];
+export type Campaign = InferResponseType<
+  CampaignsRoute["$get"],
+  200
+>["campaigns"][number];
+
 const emailInboxes = () => api.organizations[":id"].channels.email.inboxes;
 
 type EmailInboxesRoute =
@@ -58,6 +68,26 @@ export type TelegramBot = InferResponseType<
   TelegramBotsRoute["$get"],
   200
 >["bots"][number];
+
+const metaChannel = () => api.organizations[":id"].channels.meta;
+
+type MetaPagesRoute =
+  (typeof api.organizations)[":id"]["channels"]["meta"]["pages"];
+export type MetaPage = InferResponseType<
+  MetaPagesRoute["$get"],
+  200
+>["pages"][number];
+
+type MetaSelectionRoute =
+  (typeof api.organizations)[":id"]["channels"]["meta"]["selections"][":selectionId"];
+export type MetaSelection = InferResponseType<
+  MetaSelectionRoute["$get"],
+  200
+>["selection"];
+export type MetaConnectOutcome = InferResponseType<
+  MetaSelectionRoute["$post"],
+  200
+>["outcome"];
 
 const chatwootBots = () => api.organizations[":id"].channels.chatwoot.bots;
 
@@ -106,6 +136,7 @@ export interface ConnectionPatch {
   accessToken?: string;
   appSecret?: string;
   regenerateVerifyToken?: true;
+  messagingLimit?: MessagingLimit | null;
 }
 
 const queries = {
@@ -125,6 +156,25 @@ const queries = {
       queryKey: [KEY, organizationId, "telegram-bots"],
       queryFn: () =>
         unwrap(telegramBots().$get({ param: { id: organizationId } })),
+    }),
+  metaPages: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "meta-pages"],
+      queryFn: () =>
+        unwrap(metaChannel().pages.$get({ param: { id: organizationId } })),
+    }),
+  // The Pages a Facebook sign-in returned, for the admin to tick.
+  metaSelection: (organizationId: string, selectionId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "meta-selection", selectionId],
+      queryFn: () =>
+        unwrap(
+          metaChannel().selections[":selectionId"].$get({
+            param: { id: organizationId, selectionId },
+          }),
+        ),
+      retry: false,
+      staleTime: Infinity,
     }),
   chatwootBots: (organizationId: string) =>
     queryOptions({
@@ -153,6 +203,14 @@ const queries = {
             param: { id: organizationId },
           }),
         ),
+    }),
+  campaigns: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "campaigns"],
+      // Delivery, read and reply counts move while a campaign runs.
+      refetchInterval: 30_000,
+      queryFn: () =>
+        unwrap(campaigns().$get({ param: { id: organizationId } })),
     }),
   helpdesk: (organizationId: string) =>
     queryOptions({
@@ -278,6 +336,108 @@ const mutations = {
         }),
       ),
   }),
+  // Messenger and Instagram (issue #107): the answer is Meta's sign-in URL.
+  startMetaOAuth: mutationOptions({
+    mutationKey: [KEY, "start-meta-oauth"],
+    mutationFn: ({
+      organizationId,
+      agentId,
+    }: {
+      organizationId: string;
+      agentId: string;
+    }) =>
+      unwrap(
+        metaChannel().oauth.start.$post({
+          param: { id: organizationId },
+          json: { agentId },
+        }),
+      ),
+  }),
+  // Connects only the ticked Pages; the selection is used once.
+  confirmMetaSelection: mutationOptions({
+    mutationKey: [KEY, "confirm-meta-selection"],
+    mutationFn: ({
+      organizationId,
+      selectionId,
+      pageIds,
+    }: {
+      organizationId: string;
+      selectionId: string;
+      pageIds: string[];
+    }) =>
+      unwrap(
+        metaChannel().selections[":selectionId"].$post({
+          param: { id: organizationId, selectionId },
+          json: { pageIds },
+        }),
+      ),
+  }),
+  discardMetaSelection: mutationOptions({
+    mutationKey: [KEY, "discard-meta-selection"],
+    mutationFn: ({
+      organizationId,
+      selectionId,
+    }: {
+      organizationId: string;
+      selectionId: string;
+    }) =>
+      unwrap(
+        metaChannel().selections[":selectionId"].$delete({
+          param: { id: organizationId, selectionId },
+        }),
+      ),
+  }),
+  disconnectMetaPage: mutationOptions({
+    mutationKey: [KEY, "disconnect-meta-page"],
+    mutationFn: ({
+      organizationId,
+      channelId,
+    }: {
+      organizationId: string;
+      channelId: string;
+    }) =>
+      unwrap(
+        metaChannel().pages[":channelId"].$delete({
+          param: { id: organizationId, channelId },
+        }),
+      ),
+  }),
+  createMetaTestPage: mutationOptions({
+    mutationKey: [KEY, "create-meta-test-page"],
+    mutationFn: ({
+      organizationId,
+      agentId,
+    }: {
+      organizationId: string;
+      agentId: string;
+    }) =>
+      unwrap(
+        metaChannel().simulator.pages.$post({
+          param: { id: organizationId },
+          json: { agentId },
+        }),
+      ),
+  }),
+  simulateMeta: mutationOptions({
+    mutationKey: [KEY, "simulate-meta"],
+    mutationFn: ({
+      organizationId,
+      channelId,
+      platform,
+      text,
+    }: {
+      organizationId: string;
+      channelId: string;
+      platform: "messenger" | "instagram";
+      text: string;
+    }) =>
+      unwrap(
+        metaChannel().simulate.$post({
+          param: { id: organizationId },
+          json: { channelId, platform, text: text.trim() },
+        }),
+      ),
+  }),
   // The bot token and secret go up once; the webhook token comes back once.
   createChatwootBot: mutationOptions({
     mutationKey: [KEY, "create-chatwoot-bot"],
@@ -346,6 +506,32 @@ const mutations = {
       unwrap(
         whatsapp()[":connectionId"]["event-templates"][":event"].$delete({
           param: { id: organizationId, connectionId, event },
+        }),
+      ),
+  }),
+  createCampaign: mutationOptions({
+    mutationKey: [KEY, "create-campaign"],
+    mutationFn: ({
+      organizationId,
+      body,
+    }: {
+      organizationId: string;
+      body: CampaignBody;
+    }) =>
+      unwrap(campaigns().$post({ param: { id: organizationId }, json: body })),
+  }),
+  cancelCampaign: mutationOptions({
+    mutationKey: [KEY, "cancel-campaign"],
+    mutationFn: ({
+      organizationId,
+      campaignId,
+    }: {
+      organizationId: string;
+      campaignId: string;
+    }) =>
+      unwrap(
+        campaigns()[":campaignId"].cancel.$post({
+          param: { id: organizationId, campaignId },
         }),
       ),
   }),

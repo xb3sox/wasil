@@ -57,6 +57,8 @@ import {
   lead,
   message,
   messageFeedback,
+  metaChannel,
+  metaOAuthSelection,
   organization,
   outboxEvent,
   session,
@@ -65,6 +67,7 @@ import {
   unresolvedInquiry,
   user,
   webhookEndpoint,
+  whatsappCampaign,
   whatsappEventTemplate,
   whatsappTemplate,
   workspaceAbuseConfig,
@@ -74,6 +77,7 @@ import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
+import { setMetaSimulatorEnabledForTest } from "../modules/channels/meta/config";
 import { setWhatsAppSimulatorEnabledForTest } from "../modules/whatsapp/router";
 
 // Billing routes past the guard would call the payment provider: stub the
@@ -135,6 +139,9 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /privacy/export", "owner", 200],
   ["GET /abuse-controls", "admin", 200],
   ["PATCH /abuse-controls", "owner", 200],
+  ["POST /assistant/chat", "admin", 422],
+  ["GET /assistant/report-settings", "admin", 200],
+  ["PUT /assistant/report-settings", "admin", 422],
   ["GET /audit", "admin", 200],
   ["GET /audit/verify", "admin", 200],
   ["GET /inbox/conversations", "member", 200],
@@ -220,7 +227,10 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /overview/performance", "member", 200],
   ["GET /overview/performance/export", "member", 200],
   // 503: the Salla app is not configured in tests (no real provider call).
+  ["GET /integrations/salla", "owner", 200],
   ["POST /integrations/salla/install", "owner", 503],
+  ["POST /integrations/salla/sync", "owner", 422],
+  ["GET /integrations/salla/events", "owner", 200],
   ["POST /integrations/salla/orders/lookup", "owner", 422],
   ["DELETE /integrations/salla", "owner", 200],
   ["POST /integrations/shopify/install", "owner", 422],
@@ -234,6 +244,14 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /channels/telegram/bots", "admin", 422],
   ["DELETE /channels/telegram/bots/:channelId", "admin", 404],
   ["GET /channels/telegram/messages/:messageId/image", "member", 404],
+  ["GET /channels/meta/pages", "admin", 200],
+  ["POST /channels/meta/oauth/start", "admin", 422],
+  ["DELETE /channels/meta/pages/:channelId", "admin", 404],
+  ["POST /channels/meta/simulator/pages", "admin", 422],
+  ["POST /channels/meta/simulate", "admin", 422],
+  ["GET /channels/meta/selections/:selectionId", "admin", 404],
+  ["POST /channels/meta/selections/:selectionId", "admin", 422],
+  ["DELETE /channels/meta/selections/:selectionId", "admin", 404],
   ["GET /channels/chatwoot/bots", "admin", 200],
   ["POST /channels/chatwoot/bots", "admin", 422],
   ["PATCH /channels/chatwoot/bots/:botId", "admin", 422],
@@ -295,6 +313,10 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     "admin",
     404,
   ],
+  ["GET /whatsapp/campaigns", "admin", 200],
+  ["POST /whatsapp/campaigns", "admin", 422],
+  ["GET /whatsapp/campaigns/:campaignId", "admin", 404],
+  ["POST /whatsapp/campaigns/:campaignId/cancel", "admin", 404],
   ["GET /whatsapp/connections/:connectionId/event-templates", "admin", 404],
   [
     "PUT /whatsapp/connections/:connectionId/event-templates/:event",
@@ -462,6 +484,7 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /inbox/conversations/:conversationId/notes": () => ({
     content: "cross-tenant note",
   }),
+  "POST /channels/meta/selections/:selectionId": () => ({ pageIds: [] }),
   "POST /inbox/conversations/:conversationId/read": (ids) => ({
     throughMessageId: ids.messageId,
   }),
@@ -617,6 +640,10 @@ const IDOR_PARAMS: Record<
   "GET /channels/telegram/messages/:messageId/image": (ids) => ({
     messageId: ids.telegramImageMessageId ?? "",
   }),
+  // `:channelId` is B's Telegram bot elsewhere; here B's Facebook Page.
+  "DELETE /channels/meta/pages/:channelId": (ids) => ({
+    channelId: ids.metaChannelId ?? "",
+  }),
   // A real event, so the call reaches B's connection.
   "PUT /whatsapp/connections/:connectionId/event-templates/:event": () => ({
     event: "order_created",
@@ -663,12 +690,14 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
       },
     });
 
-    // The simulator route only exists when the simulator is on.
+    // The simulator routes only exist when the simulator is on.
     setWhatsAppSimulatorEnabledForTest(true);
+    setMetaSimulatorEnabledForTest(true);
   }, 60_000);
 
   afterAll(async () => {
     setWhatsAppSimulatorEnabledForTest(null);
+    setMetaSimulatorEnabledForTest(null);
     if (orgIds.length > 0) {
       await db.delete(organization).where(inArray(organization.id, orgIds));
     }
@@ -1073,12 +1102,15 @@ async function seedChildren(
     channelId: generateId(),
     telegramConversationId: generateId(),
     telegramImageMessageId: generateId(),
+    metaChannelId: generateId(),
+    selectionId: generateId(),
     scenarioId: generateId(),
     runId: generateId(),
     sourceContactId: generateId(),
     noteId: generateId(),
     fieldId: generateId(),
     segmentId: generateId(),
+    campaignId: generateId(),
     policyId: generateId(),
     ruleId: generateId(),
     macroId: generateId(),
@@ -1280,6 +1312,25 @@ async function seedChildren(
     webhookSecretHash: `tenancy-matrix-${RUN_ID}`,
     status: "connected",
   });
+  await db.insert(metaChannel).values({
+    id: ids.metaChannelId,
+    workspaceId: workspace,
+    agentId,
+    pageId: `tenancy-matrix-${RUN_ID}`,
+    pageName: "B's Page",
+    pageTokenEncrypted: "not-a-real-ciphertext",
+    status: "connected",
+    sandbox: true,
+  });
+  // Pages B's owner is about to tick after a Facebook sign-in.
+  await db.insert(metaOAuthSelection).values({
+    id: ids.selectionId,
+    workspaceId: workspace,
+    userId: requireActor("otherOrgOwner").id,
+    agentId,
+    pagesEncrypted: "not-a-real-ciphertext",
+    expiresAt: new Date(Date.now() + 15 * 60_000),
+  });
   // A photo a customer sent B's bot.
   await db.insert(conversation).values({
     id: ids.telegramConversationId,
@@ -1351,6 +1402,17 @@ async function seedChildren(
     workspaceId: workspace,
     name: "B segment",
     filter: {},
+  });
+  await db.insert(whatsappCampaign).values({
+    id: ids.campaignId,
+    workspaceId: workspace,
+    name: "B campaign",
+    connectionId: ids.connectionId,
+    templateId: ids.templateId,
+    templateName: "b_template",
+    templateLanguage: "en",
+    segmentId: ids.segmentId,
+    scheduledAt: new Date(Date.now() + 86_400_000),
   });
   await db.insert(slaPolicy).values({
     id: ids.policyId,
@@ -1498,6 +1560,14 @@ async function snapshotChildren(): Promise<unknown[]> {
       .where(eq(message.conversationId, ids.telegramConversationId ?? "")),
     db
       .select()
+      .from(metaChannel)
+      .where(eq(metaChannel.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(metaOAuthSelection)
+      .where(eq(metaOAuthSelection.workspaceId, otherWorkspace)),
+    db
+      .select()
       .from(agentEvalScenario)
       .where(eq(agentEvalScenario.workspaceId, otherWorkspace)),
     db
@@ -1521,6 +1591,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(contactSegment)
       .where(eq(contactSegment.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(whatsappCampaign)
+      .where(eq(whatsappCampaign.workspaceId, otherWorkspace)),
     db
       .select()
       .from(slaPolicy)

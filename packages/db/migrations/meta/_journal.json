@@ -565,8 +565,43 @@
     {
       "idx": 80,
       "version": "7",
-      "when": 1796829527603,
-      "tag": "0080_shopify_one_workspace",
+      "when": 1796824568465,
+      "tag": "0080_whatsapp_campaigns",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796826527703,
+      "tag": "0081_weekly_report",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796839705494,
+      "tag": "0082_signup_attribution",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796842280500,
+      "tag": "0083_meta_channel",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796843360116,
+      "tag": "0084_salla_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1796851812578,
+      "tag": "0085_shopify_one_workspace",
       "breakpoints": true
     }
   ]

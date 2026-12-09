@@ -282,6 +282,10 @@ describe("Issue #519: staff and team performance reports", () => {
       csatRating: "down",
       csatAt: at("2030-06-10T09:00:00Z"),
     });
+    const c8 = await seedConversation({
+      channel: "whatsapp",
+      createdAt: at("2030-06-10T07:00:00Z"),
+    });
     const [cb] = await db
       .insert(conversation)
       .values({
@@ -357,6 +361,11 @@ describe("Issue #519: staff and team performance reports", () => {
       system(c7, escalate, "2030-06-10T08:01:00Z"),
       reply(c7, staff1, "2030-06-10T08:02:00Z"),
       system(c7, close, "2030-06-10T08:30:00Z", staff1),
+      // c8: a WhatsApp campaign (#531) the owner sent is not a reply.
+      {
+        ...reply(c8, owner, "2030-06-10T07:00:01Z"),
+        metadata: { campaignId: "campaign" },
+      },
       // Workspace B: staff-1 answers in 600 s and resolves in 3600 s.
       reply(cb!.id, staff1, "2030-06-10T12:10:00Z"),
       system(cb!.id, close, "2030-06-10T13:00:00Z", staff1),

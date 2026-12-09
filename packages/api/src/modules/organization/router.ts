@@ -32,9 +32,11 @@ import { getInvitationsInputSchema, getMembersInputSchema } from "../../schema";
 import { abuseControlsRouter } from "../abuse/router";
 import { agentsRouter } from "../agents/router";
 import { appointmentsRouter } from "../appointments/router";
+import { assistantRouter } from "../assistant/router";
 import { auditRouter } from "../audit/router";
 import { extractRequestAuditMeta } from "../audit/service";
 import { emailChannelRouter } from "../channels/email/router";
+import { metaChannelRouter } from "../channels/meta/router";
 import { telegramChannelRouter } from "../channels/telegram/router";
 import { contactsRouter } from "../contacts/router";
 import { chatwootBotRouter } from "../escalation/chatwoot-bot/router";
@@ -254,6 +256,7 @@ export const organizationRouter = new Hono()
       }),
   )
   .route("/:id/abuse-controls", abuseControlsRouter)
+  .route("/:id/assistant", assistantRouter)
   .route("/:id/audit", auditRouter)
   .route("/:id/inbox", inboxRouter)
   .route("/:id/sla-policies", slaRouter)
@@ -269,6 +272,7 @@ export const organizationRouter = new Hono()
   .route("/:id/whatsapp", whatsappRouter)
   .route("/:id/channels/email", emailChannelRouter)
   .route("/:id/channels/telegram", telegramChannelRouter)
+  .route("/:id/channels/meta", metaChannelRouter)
   .route("/:id/channels/chatwoot", chatwootBotRouter)
   .route("/:id/channels/helpdesk", helpdeskRouter)
   .route("/:id/webhooks", webhooksRouter)

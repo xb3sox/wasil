@@ -69,6 +69,8 @@ import {
   messageFeedback,
   messageSource,
   messageTranslation,
+  metaChannel,
+  metaOAuthSelection,
   notification,
   notificationRead,
   order,
@@ -77,7 +79,10 @@ import {
   paymentAttempt,
   paymentEvent,
   quotaNotice,
+  sallaResyncRequest,
+  sallaStoreEvent,
   shopifyConnection,
+  signupAttribution,
   slaEvent,
   slaPolicy,
   subscription,
@@ -92,6 +97,8 @@ import {
   user,
   webhookDelivery,
   webhookEndpoint,
+  whatsappCampaign,
+  whatsappCampaignRecipient,
   whatsappEventSend,
   whatsappEventTemplate,
   whatsappOptOut,
@@ -214,10 +221,18 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   whatsapp_send_job: ERASED,
   whatsapp_template: ERASED,
   whatsapp_opt_out: ERASED,
+  whatsapp_campaign: ERASED,
+  whatsapp_campaign_recipient: ERASED,
   whatsapp_event_template: ERASED,
   whatsapp_event_send: ERASED,
   email_channel: ERASED,
   telegram_channel: ERASED,
+  // A connected Facebook Page (issue #107): its encrypted Page token and
+  // public Page / Instagram account names; cascades from the workspace.
+  meta_channel: ERASED,
+  // Pages a Facebook sign-in returned, waiting 15 minutes for the admin to
+  // tick (issue #107): one vault envelope; cascades from the workspace.
+  meta_oauth_selection: ERASED,
   webhook_endpoint: ERASED,
   outbox_event: ERASED,
   api_key: ERASED,
@@ -233,8 +248,15 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   shopify_connection: ERASED,
   agent_tool: ERASED,
   tool_invocation: ERASED,
+  // Salla orders and abandoned carts: a customer's name, phone and email.
+  salla_store_event: ERASED,
+  // A synced store to read again (ids and a time, no contact data):
+  // cascades from the workspace and from its knowledge source.
+  salla_resync_request: ERASED,
   // No foreign key to the workspace: deleted explicitly.
   quota_notice: ERASED,
+  // Signup source (issue #564): cascades from the workspace.
+  signup_attribution: ERASED,
   // Deleted by the `delete_customers_on_organization_delete` trigger
   // (migration 0015); subscriptions and orders cascade from the customer.
   customer: ERASED,
@@ -403,6 +425,7 @@ interface BaseFixture {
   messageId: string;
   endpointId: string;
   connectionId: string;
+  campaignId: string;
   helpdeskConnectionId: string;
   labelId: string;
   chunkId: string;
@@ -653,6 +676,10 @@ async function seedWorkspace(
     })
     .returning();
   t(ingestionJob, job!.id);
+  await db
+    .insert(sallaResyncRequest)
+    .values({ sourceId: source!.id, workspaceId });
+  t(sallaResyncRequest, source!.id, "source_id");
   await db
     .insert(embeddingMigrationStage)
     .values({ jobId: job!.id, chunkId: chunk!.id, embedding: EMBEDDING });
@@ -982,6 +1009,34 @@ async function seedWorkspace(
     .returning();
   t(whatsappOptOut, optOut!.id);
 
+  const [campaign] = await db
+    .insert(whatsappCampaign)
+    .values({
+      workspaceId,
+      name: `Spring ${tag}`,
+      connectionId: connection!.id,
+      templateId: template!.id,
+      templateName: template!.name,
+      templateLanguage: template!.languageCode,
+      parameters: ["10%"],
+      segmentId: segment!.id,
+      scheduledAt: new Date(),
+      createdBy: ownerId,
+    })
+    .returning();
+  t(whatsappCampaign, campaign!.id);
+  const [campaignRecipient] = await db
+    .insert(whatsappCampaignRecipient)
+    .values({
+      workspaceId,
+      campaignId: campaign!.id,
+      contactId: baseContact!.id,
+      status: "queued",
+      messageId,
+    })
+    .returning();
+  t(whatsappCampaignRecipient, campaignRecipient!.id);
+
   const [inbox] = await db
     .insert(emailChannel)
     .values({
@@ -1005,6 +1060,30 @@ async function seedWorkspace(
     .returning();
   t(telegramChannel, telegramBot!.id);
 
+  const [metaPage] = await db
+    .insert(metaChannel)
+    .values({
+      workspaceId,
+      agentId,
+      pageId: `page-${tag}`,
+      pageName: `Page ${tag}`,
+      pageTokenEncrypted: "not-a-real-ciphertext",
+    })
+    .returning();
+  t(metaChannel, metaPage!.id);
+
+  const [selection] = await db
+    .insert(metaOAuthSelection)
+    .values({
+      workspaceId,
+      userId: ownerId,
+      agentId,
+      pagesEncrypted: "not-a-real-ciphertext",
+      expiresAt: new Date(Date.now() + 15 * 60_000),
+    })
+    .returning();
+  t(metaOAuthSelection, selection!.id);
+
   const [endpoint] = await db
     .insert(webhookEndpoint)
     .values({
@@ -1027,6 +1106,24 @@ async function seedWorkspace(
     })
     .returning();
   t(outboxEvent, event!.id);
+
+  const [storeEvent] = await db
+    .insert(sallaStoreEvent)
+    .values({
+      workspaceId,
+      type: "order_created",
+      merchantId: `merchant-${tag}`,
+      occurredAt: new Date(),
+      resourceId: `order-${tag}`,
+      total: 120,
+      currency: "SAR",
+      itemCount: 1,
+      customerName: `Shopper ${ws}`,
+      customerPhone: `9665${String(Math.random()).slice(2, 10)}`,
+      customerEmail: `shopper-${tag}@example.com`,
+    })
+    .returning();
+  t(sallaStoreEvent, storeEvent!.id);
 
   const [key] = await db
     .insert(apiKey)
@@ -1111,6 +1208,12 @@ async function seedWorkspace(
     .values({ workspaceId, period: "2026-12", threshold: 80 })
     .returning();
   t(quotaNotice, notice!.id);
+
+  const [signupSource] = await db
+    .insert(signupAttribution)
+    .values({ organizationId: workspaceId, heardFrom: "x" })
+    .returning();
+  t(signupAttribution, signupSource!.id);
 
   // Retained classes.
   const audit = await recordAuditEvent({
@@ -1282,6 +1385,7 @@ async function seedWorkspace(
     messageId,
     endpointId: endpoint!.id,
     connectionId: connection!.id,
+    campaignId: campaign!.id,
     helpdeskConnectionId: helpdesk!.id,
     labelId: labelRow!.id,
     chunkId: chunk!.id,
@@ -1308,7 +1412,8 @@ interface TargetFixture {
  * mapping, a WhatsApp send) and an unlinked widget chat of the same visitor,
  * leads and appointments linked by the contact or captured in its
  * conversations, notifications about them, a tool call, an outbound webhook
- * event, an unanswered question it asked last, and its opt-out.
+ * event, an unanswered question it asked last, its opt-out, and Salla
+ * store events with its phone or email.
  */
 async function seedTargetContact(
   workspaceId: string,
@@ -1783,6 +1888,19 @@ async function seedTargetContact(
     .returning();
   t(whatsappOptOut, optOut!.id);
 
+  // A campaign sent to the target: their recipient row goes with them, the
+  // campaign itself stays.
+  const [campaignRecipient] = await db
+    .insert(whatsappCampaignRecipient)
+    .values({
+      workspaceId,
+      campaignId: fixture.campaignId,
+      contactId,
+      status: "queued",
+    })
+    .returning();
+  t(whatsappCampaignRecipient, campaignRecipient!.id);
+
   const [eventSend] = await db
     .insert(whatsappEventSend)
     .values({
@@ -1796,6 +1914,60 @@ async function seedTargetContact(
     })
     .returning();
   t(whatsappEventSend, eventSend!.id);
+
+  // Matched by the contact's phone (stored canonical: country code and
+  // national number) or email, in its workspace only.
+  const targetDigits = TARGET.phone.replace(/\D/g, "");
+  const storeEvents = await db
+    .insert(sallaStoreEvent)
+    .values([
+      {
+        workspaceId,
+        type: "order_created",
+        merchantId: `merchant-target-${RUN_ID}`,
+        occurredAt: new Date(),
+        resourceId: `order-target-${RUN_ID}`,
+        customerName: TARGET.name,
+        customerPhone: targetDigits,
+      },
+      {
+        workspaceId,
+        type: "cart_abandoned",
+        merchantId: `merchant-target-${RUN_ID}`,
+        occurredAt: new Date(),
+        resourceId: `cart-target-${RUN_ID}`,
+        customerEmail: TARGET.email,
+        checkoutUrl: "https://shop.example.com/cart",
+      },
+    ])
+    .returning();
+  for (const row of storeEvents) t(sallaStoreEvent, row.id);
+  // Another country's number with the same national digits is someone else.
+  const [sameEnding] = await db
+    .insert(sallaStoreEvent)
+    .values({
+      workspaceId,
+      type: "order_created",
+      merchantId: `merchant-target-${RUN_ID}`,
+      occurredAt: new Date(),
+      resourceId: `order-other-country-${RUN_ID}`,
+      customerPhone: `66${targetDigits.slice(3)}`,
+    })
+    .returning();
+  track(base, sallaStoreEvent, "a", sameEnding!.id);
+  const [storeEventB] = await db
+    .insert(sallaStoreEvent)
+    .values({
+      workspaceId: otherWorkspaceId,
+      type: "order_created",
+      merchantId: `merchant-target-${RUN_ID}`,
+      occurredAt: new Date(),
+      resourceId: `order-target-${RUN_ID}`,
+      customerPhone: targetDigits,
+      customerEmail: TARGET.email,
+    })
+    .returning();
+  track(base, sallaStoreEvent, "b", storeEventB!.id);
 
   return {
     contactId,
@@ -1965,6 +2137,7 @@ describe("contact erase", () => {
         outboxEvents: 1,
         unresolvedInquiries: 1,
         segments: 2,
+        storeEvents: 2,
         storedObjects: 3,
       },
     });

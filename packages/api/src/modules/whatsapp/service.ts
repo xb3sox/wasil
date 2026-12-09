@@ -15,7 +15,7 @@
  */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
-import { and, desc, eq, inArray, ne, or, gt, sql } from "@workspace/db";
+import { and, desc, eq, inArray, ne, sql } from "@workspace/db";
 import {
   agent,
   channelConnection,
@@ -40,15 +40,19 @@ import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
 } from "../tools/secrets-vault";
+import { recordCampaignReply } from "./campaigns";
 import { CHOICES_SENT_AS_KEY } from "./graph-provider";
 import { applyOptKeyword, classifyOptKeyword } from "./opt-out";
 import { applyWhatsAppStatus } from "./outbox";
 import { whatsappSecretAad } from "./provider";
+import { findOrCreateWhatsAppThread } from "./thread";
 import { whatsappThreadKey } from "./window";
 
 import type { QuickReply } from "../chat/quick-replies";
 import type { WhatsAppStatusEvent } from "./outbox";
 import type { WhatsAppSecretName } from "./provider";
+
+export { THREAD_CONTINUITY_MS } from "./thread";
 
 type ConnectionRow = typeof channelConnection.$inferSelect;
 type RecordedVisitorMessage = Awaited<ReturnType<typeof recordVisitorMessage>>;
@@ -56,9 +60,9 @@ type RecordedVisitorMessage = Awaited<ReturnType<typeof recordVisitorMessage>>;
 /** Meta's own text body limit; also caps forged oversized bodies. */
 export const MAX_WHATSAPP_TEXT_CHARS = 4096;
 const MAX_PROFILE_NAME_CHARS = 100;
-/** A closed thread younger than this is continued (and reopened). */
-export const THREAD_CONTINUITY_MS = 24 * 60 * 60 * 1000;
 const WEBHOOK_REQUESTS_PER_CONNECTION_PER_MINUTE = 600;
+/** Distinct phone numbers one delivery may name (each a lookup and HMAC). */
+const MAX_PHONE_NUMBERS_PER_DELIVERY = 10;
 
 export interface InboundWhatsAppMessage {
   providerMessageId: string;
@@ -465,59 +469,18 @@ async function findOrCreateContact(
 export { whatsappThreadKey };
 
 /**
- * The contact's thread on this connection and its agent: the latest one that
- * is still open, or closed less than 24h ago (it reopens on ingest);
- * otherwise a new one. A conversation merged into another (#518) only takes
- * the message when no unmerged one qualifies, so a thread merged into an
- * open conversation keeps landing there. A transaction-scoped advisory lock
- * serialises concurrent deliveries from the same contact across instances.
+ * The contact's thread on this connection (see `findOrCreateWhatsAppThread`):
+ * a closed one younger than 24h, or holding a campaign message the contact
+ * has not answered yet, reopens on ingest.
  */
 async function findOrCreateConversation(
   conn: ConnectionRow,
   contactId: string,
 ): Promise<string> {
-  const threadKey = whatsappThreadKey(conn.id, contactId);
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${threadKey}))`);
-    const continuityStart = new Date(Date.now() - THREAD_CONTINUITY_MS);
-    const [open] = await tx
-      .select({ id: conversation.id })
-      .from(conversation)
-      .where(
-        and(
-          eq(conversation.workspaceId, conn.workspaceId),
-          eq(conversation.contactId, contactId),
-          eq(conversation.visitorId, threadKey),
-          eq(conversation.agentId, conn.agentId),
-          eq(conversation.channel, "whatsapp"),
-          or(
-            ne(conversation.status, "closed"),
-            gt(conversation.lastMessageAt, continuityStart),
-          ),
-        ),
-      )
-      .orderBy(
-        desc(sql`${conversation.mergedIntoId} is null`),
-        desc(conversation.lastMessageAt),
-      )
-      .limit(1);
-    if (open) return open.id;
-
-    const [created] = await tx
-      .insert(conversation)
-      .values({
-        workspaceId: conn.workspaceId,
-        agentId: conn.agentId,
-        contactId,
-        visitorId: threadKey,
-        channel: "whatsapp",
-        status: "active",
-        handlingMode: "ai",
-      })
-      .returning({ id: conversation.id });
-    if (!created) throw new Error("WhatsApp conversation could not be created");
-    return created.id;
-  });
+  const thread = await db.transaction((tx) =>
+    findOrCreateWhatsAppThread(tx, conn, contactId),
+  );
+  return thread.id;
 }
 
 /**
@@ -712,6 +675,12 @@ export async function storeInboundMessage(
       contactId,
       recorded.messageId,
     );
+    // Counts as a reply to the contact's latest campaign message, if any.
+    await recordCampaignReply({
+      workspaceId: conn.workspaceId,
+      connectionId: conn.id,
+      contactId,
+    });
     return {
       conversationId,
       recorded,
@@ -799,7 +768,16 @@ export async function receiveWhatsAppWebhook(input: {
   payload: unknown;
 }): Promise<WebhookReceipt> {
   const changes = parseWhatsAppPayload(input.payload);
-  const phoneNumberIds = [...new Set(changes.map((c) => c.phoneNumberId))];
+  const referenced = [...new Set(changes.map((c) => c.phoneNumberId))];
+  // Bounds what an unverified request costs (lookups and HMACs); changes
+  // for numbers past the cap are dropped like unknown ones.
+  const phoneNumberIds = referenced.slice(0, MAX_PHONE_NUMBERS_PER_DELIVERY);
+  if (referenced.length > phoneNumberIds.length) {
+    logger.warn(
+      { dropped: referenced.length - phoneNumberIds.length },
+      "WhatsApp delivery names too many phone numbers; the rest are dropped",
+    );
+  }
   const connections =
     phoneNumberIds.length > 0
       ? await db

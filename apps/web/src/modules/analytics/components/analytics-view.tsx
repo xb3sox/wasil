@@ -471,6 +471,8 @@ const CHANNEL_LABELS = {
   api: "inbox.channels.api",
   whatsapp: "inbox.channels.whatsapp",
   telegram: "inbox.channels.telegram",
+  messenger: "inbox.channels.messenger",
+  instagram: "inbox.channels.instagram",
   email: "inbox.channels.email",
   chatwoot: "inbox.channels.chatwoot",
   playground: "inbox.channels.playground",

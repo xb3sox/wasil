@@ -332,6 +332,15 @@ describe("failureReasonKey", () => {
     expect(failureReasonKey("Workspace monthly AI spend limit reached")).toBe(
       "spendCap",
     );
+    expect(failureReasonKey("Salla store is not connected")).toBe(
+      "sallaDisconnected",
+    );
+    expect(failureReasonKey("Salla store could not be read")).toBe(
+      "sallaUnreadable",
+    );
+    expect(
+      failureReasonKey("Salla store did not allow reading its products"),
+    ).toBe("sallaForbidden");
     expect(
       failureReasonKey(
         "Processing failed. Try again, or delete the source and add it again.",
@@ -385,13 +394,16 @@ describe("refresh schedule", () => {
     expect(toSyncSchedule("monthly")).toBe("manual");
   });
 
-  it("schedules only crawled websites", () => {
+  it("schedules only crawled websites and synced Salla stores", () => {
     const site = { type: "url", metadata: { seedUrl: "https://a.sa" } };
     expect(isSchedulableSource(site)).toBe(true);
     expect(isSchedulableSource({ ...site, storagePath: "k/a.pdf" })).toBe(
       false,
     );
     expect(isSchedulableSource({ type: "text", metadata: null })).toBe(false);
+    const store = { type: "url", metadata: { integration: "salla" } };
+    expect(isSchedulableSource(store)).toBe(true);
+    expect(isSchedulableSource({ ...store, type: "text" })).toBe(false);
   });
 
   it("never shows a past next refresh", () => {
