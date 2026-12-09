@@ -11,6 +11,15 @@ import {
   CardTitle,
 } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@workspace/ui-web/table";
 
 import { pathsConfig } from "~/config/paths";
 import { api } from "~/lib/api/server";
@@ -35,7 +44,34 @@ const FUNNEL_STEPS = [
   "payingWorkspaces",
 ] as const;
 
+const SPLIT_COLUMNS = [
+  "workspaces",
+  "live",
+  "activatedWithin24h",
+  "paying",
+] as const;
+
+const SPLITS = ["bySource", "byUtmSource", "byPartner"] as const;
+
+// Wrapping cells keep the split tables inside a 390px screen, no scrolling.
+const CELL = "px-2 text-xs whitespace-normal break-words sm:px-4 sm:text-sm";
+
+const splitRowsSchema = z.array(
+  z.object({
+    key: z.string().nullable(),
+    workspaces: z.number(),
+    live: z.number(),
+    activatedWithin24h: z.number(),
+    paying: z.number(),
+  }),
+);
+
 const adminFunnelSchema = z.object({
+  split: z.object({
+    bySource: splitRowsSchema,
+    byUtmSource: splitRowsSchema,
+    byPartner: splitRowsSchema,
+  }),
   workspaces: z.number(),
   withAgent: z.number(),
   withReadySource: z.number(),
@@ -47,7 +83,7 @@ const adminFunnelSchema = z.object({
 });
 
 export default async function AdminPage() {
-  const { t, i18n } = await getTranslation({ ns: ["common", "admin"] });
+  const { t, i18n } = await getTranslation({ ns: ["common", "admin", "auth"] });
 
   const adminSummarySchema = z.object({
     users: z.number(),
@@ -168,6 +204,73 @@ export default async function AdminPage() {
             </dd>
           </div>
         </dl>
+      </section>
+      <section
+        aria-labelledby="admin-sources-title"
+        data-testid="admin-sources"
+        className="flex w-full flex-col gap-3"
+      >
+        <div>
+          <h2 id="admin-sources-title" className="text-lg font-semibold">
+            {t("home.sources.title")}
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            {t("home.sources.description")}
+          </p>
+        </div>
+        {SPLITS.map((split) => (
+          <div key={split} className="rounded-lg border">
+            <Table className="table-fixed">
+              <TableCaption className="mt-0 caption-top p-3 text-start font-medium">
+                {t(`home.sources.${split}`)}
+              </TableCaption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className={CELL}>
+                    {t("home.sources.key")}
+                  </TableHead>
+                  {SPLIT_COLUMNS.map((column) => (
+                    <TableHead key={column} className={cn(CELL, "text-end")}>
+                      {t(`home.sources.${column}`)}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {funnel.split[split].length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={SPLIT_COLUMNS.length + 1}>
+                      {t("home.sources.empty")}
+                    </TableCell>
+                  </TableRow>
+                )}
+                {funnel.split[split].map((row) => (
+                  <TableRow key={row.key ?? ""}>
+                    <TableCell className={CELL}>
+                      {row.key === null ? (
+                        t("home.sources.none")
+                      ) : split === "bySource" ? (
+                        t(`auth:register.heardFrom.options.${row.key}`, {
+                          defaultValue: row.key,
+                        })
+                      ) : (
+                        <bdi dir="ltr">{row.key}</bdi>
+                      )}
+                    </TableCell>
+                    {SPLIT_COLUMNS.map((column) => (
+                      <TableCell
+                        key={column}
+                        className={cn(CELL, "text-end font-mono")}
+                      >
+                        {number.format(row[column])}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        ))}
       </section>
     </>
   );

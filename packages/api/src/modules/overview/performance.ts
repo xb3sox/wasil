@@ -15,7 +15,7 @@
  *
  * A team counts the conversations in its queue (their current team). A
  * staff reply is a `human` message sent by a user; automatic appointment
- * notices are not replies. Handoffs, resolves and reopens are the `system`
+ * notices and WhatsApp campaign messages (#531) are not replies. Handoffs, resolves and reopens are the `system`
  * messages the state machine writes with them, so every time comes from the
  * database clock. Playground conversations never count. Every query is
  * scoped by the workspace id from the route.
@@ -139,7 +139,8 @@ const textList = (values: readonly string[]) =>
 /** A staff reply: a user's `human` message, not an automatic notice. */
 const STAFF_REPLY = sql`m.sender_type = 'human'
   and m.sender_ref is not null
-  and (m.metadata -> 'appointmentNotice') is null`;
+  and (m.metadata -> 'appointmentNotice') is null
+  and (m.metadata -> 'campaignId') is null`;
 
 const HANDOFF_TEXTS = textList([
   SYSTEM_MESSAGES.escalate,

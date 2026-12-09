@@ -27,6 +27,7 @@ import { useActiveOrganization } from "~/modules/organization/hooks/use-active-o
 
 import { channels } from "../lib/api";
 import { buildWebhookUrl, canManageChannels } from "../lib/state";
+import { CampaignsCard } from "./campaigns-card";
 import { ChatwootBotsCard } from "./chatwoot-bots-card";
 import { ConnectSheet } from "./connect-sheet";
 import { ModeBadge, StatusBadge } from "./connection-badges";
@@ -216,6 +217,13 @@ function Channels({
           )}
         </SettingsCardContent>
       </SettingsCard>
+
+      {canManage && connections.length > 0 ? (
+        <CampaignsCard
+          organizationId={organizationId}
+          connections={connections}
+        />
+      ) : null}
 
       <EmailInboxesCard
         organizationId={organizationId}

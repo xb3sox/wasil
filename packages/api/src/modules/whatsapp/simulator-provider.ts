@@ -7,6 +7,7 @@
 import { generateId } from "@workspace/shared/utils";
 
 import type {
+  WhatsAppChoice,
   WhatsAppProvider,
   WhatsAppSendFailure,
   WhatsAppSendResult,
@@ -21,8 +22,10 @@ export interface SimulatedWhatsAppSend {
   /** The text, or the template's name for a template send. */
   text: string;
   template?: { name: string; languageCode: string; parameters: string[] };
-  /** The interactive message's choices (issue #494). */
-  buttons?: Array<{ id: string; label: string }>;
+  /** The interactive message's choices (issues #494, #510). */
+  buttons?: WhatsAppChoice[];
+  /** Sent as a list message (an AI list or cards, issue #510). */
+  asList?: true;
   callbackData: string;
   providerMessageId: string;
   at: Date;
@@ -47,7 +50,11 @@ export function createSimulatorProvider(): WhatsAppSimulator {
     template?: SimulatedWhatsAppSend["template"],
   ): Promise<WhatsAppSendResult> => {
     const buttons = input.buttons?.length
-      ? input.buttons.map(({ id, label }) => ({ id, label }))
+      ? input.buttons.map(({ id, label, description }) => ({
+          id,
+          label,
+          ...(description ? { description } : {}),
+        }))
       : undefined;
     const failure = failures.shift();
     if (failure) return Promise.resolve(failure);
@@ -58,6 +65,7 @@ export function createSimulatorProvider(): WhatsAppSimulator {
       text,
       ...(template ? { template } : {}),
       ...(buttons ? { buttons } : {}),
+      ...(buttons && input.asList ? { asList: true as const } : {}),
       callbackData: input.callbackData,
       providerMessageId,
       at: new Date(),

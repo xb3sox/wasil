@@ -19,7 +19,7 @@ import { localize } from "../../middleware";
 import { onError } from "../../utils/on-error";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import { deliverPendingChannelReplies } from "../channels/push";
-import { STORED_READ_CHANNELS } from "../inbox/service";
+import { STORED_READ_CHANNELS } from "../inbox/guards";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import { safeErrorInfo } from "../whatsapp/service";
 import {

@@ -168,6 +168,9 @@ describe("inbox state rules", () => {
     expect(
       errorKeyFor({ status: 409, code: "canned_response.title_conflict" }),
     ).toBe("errorCannedConflict");
+    expect(errorKeyFor({ status: 409, code: "sla.name_conflict" })).toBe(
+      "errorSlaConflict",
+    );
     expect(errorKeyFor({ status: 413, code: "inbox.export_too_large" })).toBe(
       "errorExportTooLarge",
     );

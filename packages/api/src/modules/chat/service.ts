@@ -109,6 +109,13 @@ import {
   wantsFollowUpSuggestions,
 } from "./follow-ups";
 import {
+  buildInteractiveToolSet,
+  interactiveReplyFor,
+  recordToolResults,
+  SHOW_CHOICES_TOOL,
+  wantsInteractiveChoices,
+} from "./interactive";
+import {
   createDefaultModelGateway,
   createStaticStreamResponse,
   isPricedModel,
@@ -134,6 +141,7 @@ import {
   findUnknownPromptVariables,
   interpolatePromptVariables,
 } from "./prompt-builder";
+import { INTERACTIVE_METADATA_KEY } from "./quick-replies";
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
@@ -150,6 +158,7 @@ import type {
 } from "../core/contracts";
 import type { ChatActionCall } from "./action-tools";
 import type { DirectiveAcknowledgements } from "./directives";
+import type { InteractiveReply } from "./quick-replies";
 import type { WebLookupCall, WebTurnSources } from "./web-tools";
 import type { SQL } from "@workspace/db";
 import type {
@@ -1355,6 +1364,8 @@ async function runGroundedChatTurn(
     input.foundAgent.followUpSuggestions,
     input.channel,
   );
+  // Tappable choices (issue #510): on channels where the customer can tap.
+  const interactiveOn = wantsInteractiveChoices(input.channel);
   // Procedures (issue #476): the model picks at most one per turn and
   // reports its steps through two tools; the tracker enforces the order.
   const procedures = activeVersion?.procedures ?? [];
@@ -1396,6 +1407,7 @@ async function runGroundedChatTurn(
         webAvailable && !hasGroundedChunks(chunks, calibratedThreshold),
       followUpSuggestions: followUpsOn,
       procedures: procedureTracker.view(),
+      interactiveChoices: interactiveOn,
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything
@@ -2092,6 +2104,9 @@ async function runGroundedChatTurn(
   // and listed on the reply (`message.metadata.toolCalls`).
   // Built before the takeover watcher starts, so nothing here can leak it.
   const actionCalls: ChatActionCall[] = [];
+  // What the tools returned this turn: a card's link must come from what the
+  // model read (issue #510).
+  const toolOutputs: string[] = [];
   const actionToolSet = {
     ...buildChatActionToolSet({
       tools: actionTools,
@@ -2121,7 +2136,23 @@ async function runGroundedChatTurn(
           onCall: (call) => webCalls.push(call),
         })
       : null;
-  const tools = web ? { ...actionToolSet, ...web.tools } : actionToolSet;
+  // The choices the model showed with its reply (issue #510), last wins.
+  let shownChoices: InteractiveReply | null = null;
+  const tools = {
+    ...recordToolResults(actionToolSet, (output) => {
+      toolOutputs.push(
+        typeof output === "string" ? output : (JSON.stringify(output) ?? ""),
+      );
+    }),
+    ...web?.tools,
+    ...buildInteractiveToolSet({
+      channel: input.channel,
+      grounding: () => [knowledgeText, ...toolOutputs].join("\n"),
+      onShow: (reply) => {
+        shownChoices = reply;
+      },
+    }),
+  };
   // After the whole reply, streamed or held (PR #546 review: never in place
   // of its last sentence).
   const replyFooter = web
@@ -2170,7 +2201,10 @@ async function runGroundedChatTurn(
       tools,
       maxSteps:
         CHAT_ACTION_MAX_STEPS +
-        (procedures.length > 0 ? PROCEDURE_EXTRA_STEPS : 0),
+        (procedures.length > 0 ? PROCEDURE_EXTRA_STEPS : 0) +
+        (interactiveOn ? 1 : 0),
+      // Choices shown with the reply text need no second model call.
+      finalTools: [SHOW_CHOICES_TOOL],
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's
       // prose (which could state a time the AI read wrongly). Turns with
@@ -2303,13 +2337,22 @@ async function runGroundedChatTurn(
           const cited = isModelRefusal
             ? []
             : extractCitedIndices(visibleText, promptChunks.length);
-          const followUps = followUpSuggestionsFor({
-            enabled: followUpsOn,
-            channel: input.channel,
+          const choices = interactiveReplyFor({
+            reply: shownChoices,
             isRefusal: isModelRefusal,
             visibleText,
             parsed: directives,
           });
+          // Choices replace the follow-up chips: one set of taps at a time.
+          const followUps = choices
+            ? []
+            : followUpSuggestionsFor({
+                enabled: followUpsOn,
+                channel: input.channel,
+                isRefusal: isModelRefusal,
+                visibleText,
+                parsed: directives,
+              });
 
           const procedureOutcome = procedureTracker.result();
           // A takeover/escalation/close that committed while this reply was
@@ -2336,6 +2379,7 @@ async function runGroundedChatTurn(
                   ...(followUps.length > 0
                     ? { [FOLLOW_UP_METADATA_KEY]: followUps }
                     : {}),
+                  ...(choices ? { [INTERACTIVE_METADATA_KEY]: choices } : {}),
                   ...(procedureOutcome.changed && procedureOutcome.state
                     ? {
                         procedure: {

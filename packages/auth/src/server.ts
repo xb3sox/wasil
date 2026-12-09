@@ -297,3 +297,4 @@ export {
   seedDefaultCannedResponses,
 } from "./lib/canned-defaults";
 export { CLIENT_IP_HEADER } from "./lib/rate-limit";
+export { eraseUserSignupAttribution } from "./lib/signup-attribution";

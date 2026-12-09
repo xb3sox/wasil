@@ -15,12 +15,17 @@
     "./knowledge-schedule": "./src/modules/knowledge/schedule.ts",
     "./whatsapp-outbox": "./src/modules/whatsapp/outbox.ts",
     "./meta-outbox": "./src/modules/channels/meta/outbound.ts",
+    "./telegram-outbox": "./src/modules/channels/telegram/outbound.ts",
+    "./whatsapp-campaigns": "./src/modules/whatsapp/campaigns.ts",
     "./webhook-outbox": "./src/modules/webhooks/outbox.ts",
     "./appointment-email-outbox": "./src/modules/appointments/notice-email.ts",
     "./billing-reconcile": "./src/modules/billing/reconcile.ts",
     "./billing-provider": "./src/modules/billing/provider.ts",
     "./conversation-analysis": "./src/modules/analysis/service.ts",
-    "./privacy-retention": "./src/modules/privacy/retention.ts"
+    "./privacy-retention": "./src/modules/privacy/retention.ts",
+    "./weekly-report": "./src/modules/assistant/weekly-report.ts",
+    "./inbox-automation": "./src/modules/inbox/automation-worker.ts",
+    "./inbox-sla": "./src/modules/inbox/sla.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",

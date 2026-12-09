@@ -8,6 +8,7 @@ import {
   getOrganizationsBlockingAccountDeletion,
   syncSubscriptionSeats,
 } from "../../lib/server";
+import { eraseUserSignupAttribution } from "../../lib/signup-attribution";
 import { DatabaseHooks } from "../types";
 
 const organizationIdsByDeletedUser = new WeakMap<object, string[]>();
@@ -34,6 +35,9 @@ export const deleteUser = {
         "You cannot delete your account because you have active subscriptions.",
       );
     }
+
+    // Before the delete: it sets the row's user to null (issue #564).
+    await eraseUserSignupAttribution(user.id);
 
     const memberships = await db
       .select({ organizationId: member.organizationId })

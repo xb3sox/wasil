@@ -191,6 +191,7 @@ export type InboxErrorKey =
   | "errorTemplate"
   | "errorLabelConflict"
   | "errorCannedConflict"
+  | "errorSlaConflict"
   | "errorExportTooLarge"
   | "errorTranslationOff"
   | "errorTranslationNoLanguage"
@@ -272,6 +273,7 @@ export function errorKeyFor(error: {
   if (error.code === "canned_response.title_conflict") {
     return "errorCannedConflict";
   }
+  if (error.code === "sla.name_conflict") return "errorSlaConflict";
   if (error.code === "inbox.export_too_large" || error.status === 413) {
     return "errorExportTooLarge";
   }

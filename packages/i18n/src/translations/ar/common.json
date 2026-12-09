@@ -85,7 +85,9 @@
       "placeholder": "ابحث في الصفحات والوكلاء...",
       "empty": "لا توجد نتائج مطابقة لبحثك.",
       "pages": "الصفحات",
-      "loadingAgents": "جارٍ تحميل الوكلاء..."
+      "loadingAgents": "جارٍ تحميل الوكلاء...",
+      "macros": "تنفيذ إجراء سريع على هذه المحادثة",
+      "loadingMacros": "جارٍ تحميل الإجراءات السريعة…"
     }
   },
   "home": "الرئيسية",
@@ -355,6 +357,7 @@
   "appointments": "المواعيد",
   "channels": "القنوات",
   "integrations": "التكاملات",
+  "automation": "الأتمتة",
   "appointmentNotice": {
     "confirmed": "تم تأكيد موعدك: {{time}} ({{zone}}).",
     "confirmedService": "تم تأكيد موعدك لـ{{service}}: {{time}} ({{zone}}).",
@@ -464,6 +467,22 @@
       "body": "تم تسجيل الدخول إلى حسابك من {{device}} في {{time}}. إن كان هذا منك، فلا حاجة لأي إجراء.",
       "note": "إن لم يكن هذا منك، أمّن حسابك الآن.",
       "cta": "أمّن حسابك"
+    },
+    "weeklyReport": {
+      "subject": "تقريرك الأسبوعي من واصل",
+      "preview": "{{conversations}} محادثة الأسبوع الماضي في {{workspace}}.",
+      "heading": "التقرير الأسبوعي: {{workspace}}",
+      "period": "{{period}}، بأيام التوقيت العالمي.",
+      "conversations": "المحادثات: {{count}} (الأسبوع الذي قبله: {{previous}})",
+      "resolutionRate": "نسبة الحل: {{rate}}",
+      "noResolutionRate": "نسبة الحل: لا محادثات هذا الأسبوع",
+      "handedOff": "المحوّلة إلى فريقك: {{count}}",
+      "unanswered": "أسئلة لم يستطع الوكيل الإجابة عنها: {{count}}",
+      "topicsHeading": "أبرز المواضيع",
+      "noTopics": "لا مواضيع محلّلة هذا الأسبوع.",
+      "cta": "افتح التحليلات",
+      "optOut": "وصلك هذا البريد لأنك مالك أو مشرف في {{workspace}}.",
+      "optOutLink": "أوقف التقرير الأسبوعي"
     }
   },
   "brand": "واصل AI",
