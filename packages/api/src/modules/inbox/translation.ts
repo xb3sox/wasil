@@ -4,11 +4,11 @@
  * customer receives the reply in theirs and both versions are stored in
  * `message_translation`.
  *
- * Every translation is one call through the platform model gateway, billed
- * as an AI cost event and stopped by the workspace spend cap and the plan's
- * monthly AI allowance. Nothing is translated while the workspace feature is
- * off (admins turn it on), for a member without a language, or without a
- * live model provider.
+ * Every translation goes through the platform model gateway (a long
+ * message piece by piece), each call billed as an AI cost event, and stops
+ * at the workspace spend cap and the plan's monthly AI allowance. Nothing
+ * is translated while the workspace feature is off (admins turn it on), for
+ * a member without a language, or without a live model provider.
  */
 import * as z from "zod";
 
@@ -68,11 +68,26 @@ export const translationLanguageSchema = z.enum(TRANSLATION_LANGUAGES);
 export const MAX_TRANSLATION_BATCH = 20;
 
 const TRANSLATION_TIMEOUT_MS = 20_000;
+/**
+ * Enough for one piece of a customer message or one staff reply in any
+ * script. Fixed, not sized down to the input: a reasoning model spends
+ * output tokens before it answers.
+ */
 const TRANSLATION_MAX_OUTPUT_TOKENS = 4096;
-/** Longest translation kept: a WhatsApp text message holds 4096. */
-const MAX_TRANSLATION_LENGTH = 4096;
+/** Longest translated staff reply: a WhatsApp text message holds 4096. */
+const MAX_REPLY_LENGTH = 4096;
+/**
+ * Longest piece of a customer message translated in one call. Longer
+ * messages (an email holds 20,000 characters) go piece by piece, so every
+ * call fits the output budget and the deadline.
+ */
+export const TRANSLATION_CHUNK_CHARS = 1500;
 /** Provider calls one request runs at once. */
 const TRANSLATION_CONCURRENCY = 4;
+/** The customer's latest messages looked at to tell their language. */
+const LANGUAGE_LOOKBACK = 20;
+/** Fewer letters ("ok", "no") say little about the customer's language. */
+const MIN_LANGUAGE_LETTERS = 4;
 
 export interface MessageTranslationView {
   /** The language of `content`: the reader's. */
@@ -320,8 +335,11 @@ export function normalizeLanguage(
   return code && /^[a-z]{2,3}$/.test(code) ? code : null;
 }
 
-/** The model's JSON reply, tolerating text around it; null if unusable. */
-export function parseTranslationReply(raw: string) {
+/**
+ * The model's JSON reply, tolerating text around it; null if unusable or
+ * longer than `maxLength` (a channel's limit, for staff replies).
+ */
+export function parseTranslationReply(raw: string, maxLength?: number) {
   const start = raw.indexOf("{");
   const end = raw.lastIndexOf("}");
   if (start === -1 || end <= start) return null;
@@ -334,7 +352,8 @@ export function parseTranslationReply(raw: string) {
   const parsed = modelReplySchema.safeParse(value);
   if (!parsed.success) return null;
   const translation = parsed.data.translation.trim();
-  if (!translation || translation.length > MAX_TRANSLATION_LENGTH) return null;
+  if (!translation) return null;
+  if (maxLength !== undefined && translation.length > maxLength) return null;
   return {
     translation,
     sourceLanguage: normalizeLanguage(parsed.data.sourceLanguage),
@@ -363,12 +382,104 @@ async function recordCost(
   }
 }
 
+/** A piece of a long message and the whitespace that followed it. */
+export interface TextPiece {
+  text: string;
+  separator: string;
+}
+
+/** Where a piece may end, best first: a paragraph, a line, a sentence, a word. */
+const PIECE_BREAKS = [
+  /(?=\n[^\S\n]*\n)/g,
+  /(?=\n)/g,
+  /[.!?؟۔।](?=\s)|[。！？]/g,
+  /(?=\s)/g,
+];
+
+function pieceEnd(text: string, max: number): number {
+  const span = text.slice(0, max + 1);
+  for (const pattern of PIECE_BREAKS) {
+    let end = 0;
+    for (const match of span.matchAll(pattern)) {
+      const at = match.index + match[0].length;
+      if (at <= max) end = at;
+    }
+    // A break in the first half would leave many small pieces.
+    if (end >= max / 2) return end;
+  }
+  // No break: cut there, but never inside a surrogate pair (an emoji).
+  const code = text.charCodeAt(max - 1);
+  return max > 1 && code >= 0xd800 && code <= 0xdbff ? max - 1 : max;
+}
+
+/**
+ * Splits a message into pieces of at most `max` characters, at the best
+ * break available. Joining each piece and its separator gives the trimmed
+ * message back.
+ */
+export function splitForTranslation(
+  text: string,
+  max: number = TRANSLATION_CHUNK_CHARS,
+): TextPiece[] {
+  const pieces: TextPiece[] = [];
+  let rest = text.trim();
+  while (rest.length > max) {
+    const end = pieceEnd(rest, max);
+    const piece = rest.slice(0, end).trimEnd();
+    const next = rest.length - rest.slice(end).trimStart().length;
+    pieces.push({ text: piece, separator: rest.slice(piece.length, next) });
+    rest = rest.slice(next);
+  }
+  if (rest) pieces.push({ text: rest, separator: "" });
+  return pieces;
+}
+
+/**
+ * How many letters a customer message offers to tell their language. None
+ * for a channel placeholder ("[image]", "[reaction] 👍", "[location] …",
+ * stored for WhatsApp media and the like), emoji or an order number.
+ */
+export function languageLetters(
+  content: string,
+  metadata: Record<string, unknown> | null,
+): number {
+  const type = metadata?.type;
+  if (
+    typeof type === "string" &&
+    (content === `[${type}]` || content.startsWith(`[${type}] `))
+  ) {
+    return 0;
+  }
+  return content.match(/\p{L}/gu)?.length ?? 0;
+}
+
+type Runner = <T>(task: () => Promise<T>) => Promise<T>;
+
+/** Runs tasks at most `size` at a time; a finished task hands its slot on. */
+function createLimiter(size: number): Runner {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async (task) => {
+    if (active < size) active += 1;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
+    }
+  };
+}
+
 interface TranslateInput {
   workspaceId: string;
   agentId: string;
   text: string;
   /** ISO 639-1 code of the language to translate into. */
   target: string;
+  /** Longest translation accepted (a channel's limit); none by default. */
+  maxLength?: number;
 }
 
 /** One billed model call; null when it failed or its reply is unusable. */
@@ -385,7 +496,7 @@ async function translateText(gateway: IModelGateway, input: TranslateInput) {
   if (!result) return null;
   await recordCost(input.workspaceId, input.agentId, result.usage);
   if (result.text === null) return null;
-  const parsed = parseTranslationReply(result.text);
+  const parsed = parseTranslationReply(result.text, input.maxLength);
   if (!parsed) {
     logger.warn(
       { workspaceId: input.workspaceId, model },
@@ -409,22 +520,68 @@ function isForeignKeyViolation(error: unknown): boolean {
 }
 
 /**
+ * Translates a customer message of any length, piece by piece (one billed
+ * call each, through `run`); null when a piece failed. Pieces not started
+ * yet are skipped after a failure.
+ */
+async function translateMessageText(
+  gateway: IModelGateway,
+  input: TranslateInput,
+  run: Runner,
+) {
+  const pieces = splitForTranslation(input.text);
+  let failed = false;
+  const results = await Promise.all(
+    pieces.map((piece) =>
+      run(async () => {
+        if (failed) return null;
+        const result = await translateText(gateway, {
+          ...input,
+          text: piece.text,
+        });
+        if (!result) failed = true;
+        return result;
+      }),
+    ),
+  );
+  const parts: string[] = [];
+  let sourceLanguage: string | null = null;
+  let model = aiConfig.utilityModel;
+  for (const [index, piece] of pieces.entries()) {
+    const result = results[index];
+    if (!result) return null;
+    parts.push(result.translation, piece.separator);
+    sourceLanguage ??= result.sourceLanguage;
+    model = result.model;
+  }
+  if (parts.length === 0) return null;
+  return { translation: parts.join(""), sourceLanguage, model };
+}
+
+/**
  * Translates a customer message into `language` and stores it. A row stored
  * meanwhile by another request wins (no duplicate); a message erased
  * meanwhile yields null.
  */
 async function translateAndStore(
   gateway: IModelGateway,
-  input: Omit<TranslateInput, "target"> & {
+  input: Omit<TranslateInput, "target" | "maxLength"> & {
     conversationId: string;
     messageId: string;
     language: string;
   },
+  run: Runner,
 ) {
-  const result = await translateText(gateway, {
-    ...input,
-    target: input.language,
-  });
+  const result = await translateMessageText(
+    gateway,
+    {
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      text: input.text,
+      target: input.language,
+    },
+    run,
+  );
   if (!result) return null;
   try {
     const [row] = await db
@@ -513,25 +670,28 @@ export async function translateMessages(
   const failedMessageIds: string[] = [];
   if (missing.length > 0) {
     await assertBudget(actor.workspaceId, conv.agentId);
-    for (let i = 0; i < missing.length; i += TRANSLATION_CONCURRENCY) {
-      const batch = missing.slice(i, i + TRANSLATION_CONCURRENCY);
-      const results = await Promise.all(
-        batch.map((row) =>
-          translateAndStore(gateway, {
+    // One limit for the whole request: a long message is several calls.
+    const run = createLimiter(TRANSLATION_CONCURRENCY);
+    const results = await Promise.all(
+      missing.map((row) =>
+        translateAndStore(
+          gateway,
+          {
             workspaceId: actor.workspaceId,
             agentId: conv.agentId,
             conversationId: conv.id,
             messageId: row.id,
             text: row.content,
             language,
-          }),
+          },
+          run,
         ),
-      );
-      for (const [index, result] of results.entries()) {
-        const row = batch[index]!;
-        if (result) byId.set(row.id, result);
-        else failedMessageIds.push(row.id);
-      }
+      ),
+    );
+    for (const [index, row] of missing.entries()) {
+      const result = results[index];
+      if (result) byId.set(row.id, result);
+      else failedMessageIds.push(row.id);
     }
   }
   return {
@@ -570,21 +730,31 @@ export async function messageTranslationsFor(input: {
   return new Map(rows.map(({ messageId, ...view }) => [messageId, view]));
 }
 
+interface CustomerLanguageInput {
+  workspaceId: string;
+  agentId: string;
+  conversationId: string;
+  staffLanguage: string;
+}
+
 /**
- * The customer's language: the detected language of their latest message,
- * translated now (into the staff language) when it never was.
+ * The customer's language: the detected language of their latest text
+ * message with a few letters (a shorter one, such as "ok", counts only when
+ * there is none). Media placeholders ("[image]", "[reaction] 👍"), emoji and
+ * numbers never count. That message is translated now (into the staff
+ * language) when it never was; a long one is only sampled. When that fails,
+ * an older message's known language is used; with none, 502.
  */
 async function customerLanguage(
   gateway: IModelGateway,
-  input: {
-    workspaceId: string;
-    agentId: string;
-    conversationId: string;
-    staffLanguage: string;
-  },
+  input: CustomerLanguageInput,
 ): Promise<string | null> {
-  const [latest] = await db
-    .select({ id: message.id, content: message.content })
+  const recent = await db
+    .select({
+      id: message.id,
+      content: message.content,
+      metadata: message.metadata,
+    })
     .from(message)
     .where(
       and(
@@ -593,10 +763,23 @@ async function customerLanguage(
       ),
     )
     .orderBy(desc(message.createdAt), desc(message.id))
-    .limit(1);
-  if (!latest) return null;
+    .limit(LANGUAGE_LOOKBACK);
+  const texts = recent
+    .map((row) => ({
+      ...row,
+      letters: languageLetters(row.content, row.metadata),
+    }))
+    .filter((row) => row.letters > 0);
+  // Newest first, messages with enough letters before short ones.
+  const ranked = [
+    ...texts.filter((row) => row.letters >= MIN_LANGUAGE_LETTERS),
+    ...texts.filter((row) => row.letters < MIN_LANGUAGE_LETTERS),
+  ];
+  const first = ranked[0];
+  if (!first) return null;
   const known = await db
     .select({
+      messageId: messageTranslation.messageId,
       language: messageTranslation.language,
       messageLanguage: messageTranslation.messageLanguage,
     })
@@ -604,24 +787,69 @@ async function customerLanguage(
     .where(
       and(
         eq(messageTranslation.workspaceId, input.workspaceId),
-        eq(messageTranslation.messageId, latest.id),
+        inArray(
+          messageTranslation.messageId,
+          ranked.map((row) => row.id),
+        ),
         eq(messageTranslation.isOriginal, false),
       ),
     );
-  const detected = known.find((row) => row.messageLanguage);
-  if (detected) return detected.messageLanguage;
-  // Already asked in this language and nothing was detected: unknown.
-  if (known.some((row) => row.language === input.staffLanguage)) return null;
-  const stored = await translateAndStore(gateway, {
-    workspaceId: input.workspaceId,
-    agentId: input.agentId,
-    conversationId: input.conversationId,
-    messageId: latest.id,
-    text: latest.content,
-    language: input.staffLanguage,
-  });
-  if (!stored) throw translationFailed();
-  return stored.messageLanguage;
+  const detected = new Map<string, string>();
+  for (const row of known) {
+    if (row.messageLanguage) detected.set(row.messageId, row.messageLanguage);
+  }
+  let failed = false;
+  // Asked already in this language and nothing was detected: not again.
+  const asked = known.some(
+    (row) => row.messageId === first.id && row.language === input.staffLanguage,
+  );
+  if (!detected.has(first.id) && !asked) {
+    const result = await detectLanguage(gateway, input, first);
+    if (!result) failed = true;
+    else if (result.language) detected.set(first.id, result.language);
+  }
+  for (const row of ranked) {
+    const language = detected.get(row.id);
+    if (language) return language;
+  }
+  if (failed) throw translationFailed();
+  return null;
+}
+
+/**
+ * Detects one customer message's language (one billed call): translated
+ * and stored when it fits one call, else from its first piece only (a
+ * reply does not wait on a long email). Null when the call failed.
+ */
+async function detectLanguage(
+  gateway: IModelGateway,
+  input: CustomerLanguageInput,
+  row: { id: string; content: string },
+): Promise<{ language: string | null } | null> {
+  const [head, ...more] = splitForTranslation(row.content);
+  if (!head) return { language: null };
+  if (more.length > 0) {
+    const sample = await translateText(gateway, {
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      text: head.text,
+      target: input.staffLanguage,
+    });
+    return sample ? { language: sample.sourceLanguage } : null;
+  }
+  const stored = await translateAndStore(
+    gateway,
+    {
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      conversationId: input.conversationId,
+      messageId: row.id,
+      text: row.content,
+      language: input.staffLanguage,
+    },
+    createLimiter(1),
+  );
+  return stored ? { language: stored.messageLanguage } : null;
 }
 
 /** A staff reply to send translated, and the text the staff member typed. */
@@ -668,6 +896,7 @@ export async function translateStaffReply(
     agentId: conv.agentId,
     text: content,
     target,
+    maxLength: MAX_REPLY_LENGTH,
   });
   if (!result) throw translationFailed();
   if (result.sourceLanguage === target) return null;

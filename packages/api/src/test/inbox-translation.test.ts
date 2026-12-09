@@ -24,8 +24,11 @@ import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import {
+  languageLetters,
   normalizeLanguage,
   parseTranslationReply,
+  splitForTranslation,
+  TRANSLATION_CHUNK_CHARS,
 } from "../modules/inbox/translation";
 
 type CallOptions = Parameters<MockLanguageModelV4["doGenerate"]>[0];
@@ -36,6 +39,8 @@ const fake = vi.hoisted(() => ({
   offline: false,
   /** The provider call fails (still billed: usage is estimated). */
   fail: false,
+  /** Only calls whose text contains this fail. */
+  failOn: null as string | null,
 }));
 
 const USAGE = {
@@ -92,7 +97,12 @@ vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
               new MockLanguageModelV4({
                 doGenerate: async (options: CallOptions) => {
                   const text = fakeTranslation(options);
-                  if (fake.fail) throw new Error("provider down");
+                  const prompt = fake.calls.at(-1)?.prompt ?? "";
+                  if (
+                    fake.fail ||
+                    (fake.failOn && prompt.includes(fake.failOn))
+                  )
+                    throw new Error("provider down");
                   return {
                     content: [{ type: "text", text }],
                     finishReason: { unified: "stop", raw: undefined },
@@ -104,6 +114,13 @@ vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
           ),
   };
 });
+
+/** A customer message longer than one call and than WhatsApp's 4096. */
+const PARAGRAPHS = [1, 2, 3, 4].map(
+  (n) =>
+    `الفقرة ${n}: ${"هذه رسالة طويلة عن طلبي الذي لم يصل بعد. ".repeat(30).trim()}`,
+);
+const LONG_MESSAGE = PARAGRAPHS.join("\n\n");
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -204,7 +221,11 @@ let agentB: string;
 
 async function seedThread(
   workspaceId: string,
-  texts: { senderType: "visitor" | "agent"; content: string }[],
+  texts: {
+    senderType: "visitor" | "agent";
+    content: string;
+    metadata?: Record<string, unknown>;
+  }[],
   status: "human_handling" | "active" = "human_handling",
 ) {
   const [conv] = await db
@@ -520,6 +541,184 @@ describe("Issue #516: two-way auto-translate", () => {
     expect(rows).toEqual([]);
   });
 
+  it("tells the customer's language from their text, not media placeholders or short replies", async () => {
+    const thread = await seedThread(orgA, [
+      { senderType: "visitor", content: "أين طلبي؟" },
+      { senderType: "visitor", content: "ok" },
+      {
+        senderType: "visitor",
+        content: "[image]",
+        metadata: { channel: "whatsapp", type: "image" },
+      },
+      {
+        senderType: "visitor",
+        content: "[reaction] 👍",
+        metadata: { channel: "whatsapp", type: "reaction", emoji: "👍" },
+      },
+      { senderType: "visitor", content: "12345 👍" },
+    ]);
+    const path = `${inbox(orgA)}/conversations/${thread.conversationId}`;
+    fake.calls.length = 0;
+    const { message: sent } = await json<{ message: { content: string } }>(
+      call(staff, "POST", `${path}/messages`, {
+        content: "It ships today.",
+        translate: true,
+      }),
+      201,
+    );
+    // Detected from the Arabic text (one call), then translated into it.
+    expect(fake.calls).toHaveLength(2);
+    expect(fake.calls[0]!.prompt).toContain("أين طلبي؟");
+    expect(fake.calls[1]!.system).toContain('language code "ar"');
+    expect(sent.content).toBe("[ar] IT SHIPS TODAY.");
+
+    // Once the thread is translated ("ok" and "[image]" read as English),
+    // they still do not outweigh the customer's text.
+    await json(
+      call(staff, "POST", `${path}/translations`, {
+        messageIds: thread.messageIds,
+      }),
+      200,
+    );
+    fake.calls.length = 0;
+    const { message: again } = await json<{ message: { content: string } }>(
+      call(staff, "POST", `${path}/messages`, {
+        content: "Anything else?",
+        translate: true,
+      }),
+      201,
+    );
+    expect(fake.calls).toHaveLength(1);
+    expect(again.content).toBe("[ar] ANYTHING ELSE?");
+  });
+
+  it("does not guess the customer's language from media or emoji alone", async () => {
+    const thread = await seedThread(orgA, [
+      {
+        senderType: "visitor",
+        content: "[image]",
+        metadata: { channel: "whatsapp", type: "image" },
+      },
+      { senderType: "visitor", content: "👍" },
+    ]);
+    fake.calls.length = 0;
+    const unknown = await json<{ code: string }>(
+      call(
+        staff,
+        "POST",
+        `${inbox(orgA)}/conversations/${thread.conversationId}/messages`,
+        { content: "Hello", translate: true },
+      ),
+      409,
+    );
+    expect(unknown.code).toBe("translation.customer_language_unknown");
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("translates long customer messages in full, piece by piece", async () => {
+    expect(LONG_MESSAGE.length).toBeGreaterThan(4096);
+    const thread = await seedThread(orgA, [
+      { senderType: "visitor", content: LONG_MESSAGE },
+    ]);
+    const path = `${inbox(orgA)}/conversations/${thread.conversationId}`;
+    const before = (await costEvents(orgA)).length;
+    fake.calls.length = 0;
+    const body = await json<{
+      translations: Translation[];
+      failedMessageIds: string[];
+    }>(
+      call(staff, "POST", `${path}/translations`, {
+        messageIds: thread.messageIds,
+      }),
+      200,
+    );
+    expect(body.failedMessageIds).toEqual([]);
+    expect(body.translations).toEqual([
+      expect.objectContaining({
+        messageLanguage: "ar",
+        content: PARAGRAPHS.map((p) => `[en] ${p}`).join("\n\n"),
+      }),
+    ]);
+    // One billed call per piece, each no longer than one call takes.
+    expect(fake.calls).toHaveLength(PARAGRAPHS.length);
+    for (const { prompt } of fake.calls) {
+      expect(prompt.length).toBeLessThanOrEqual(
+        TRANSLATION_CHUNK_CHARS + "<text>\n\n</text>".length,
+      );
+    }
+    expect(await costEvents(orgA)).toHaveLength(before + PARAGRAPHS.length);
+
+    // Its language is known now: a reply costs one call.
+    fake.calls.length = 0;
+    const { message: sent } = await json<{ message: { content: string } }>(
+      call(staff, "POST", `${path}/messages`, {
+        content: "We are on it.",
+        translate: true,
+      }),
+      201,
+    );
+    expect(fake.calls).toHaveLength(1);
+    expect(sent.content).toBe("[ar] WE ARE ON IT.");
+  });
+
+  it("tells the language of a long latest message from its first piece", async () => {
+    const thread = await seedThread(orgA, [
+      { senderType: "visitor", content: LONG_MESSAGE },
+    ]);
+    fake.calls.length = 0;
+    const { message: sent } = await json<{ message: { content: string } }>(
+      call(
+        staff,
+        "POST",
+        `${inbox(orgA)}/conversations/${thread.conversationId}/messages`,
+        { content: "We are on it.", translate: true },
+      ),
+      201,
+    );
+    expect(sent.content).toBe("[ar] WE ARE ON IT.");
+    expect(fake.calls).toHaveLength(2);
+    expect(fake.calls[0]!.prompt).toContain(PARAGRAPHS[0]);
+    expect(fake.calls[0]!.prompt).not.toContain(PARAGRAPHS[1]);
+    // A sample is not the message's translation: nothing is stored for it.
+    expect(
+      await db
+        .select()
+        .from(messageTranslation)
+        .where(eq(messageTranslation.messageId, thread.messageIds[0]!)),
+    ).toEqual([]);
+  });
+
+  it("falls back to an earlier known language when the latest message cannot be read", async () => {
+    const thread = await seedThread(orgA, [
+      { senderType: "visitor", content: "هل يصل الطلب اليوم؟" },
+      { senderType: "visitor", content: "رقم التتبع لا يعمل ###" },
+    ]);
+    const path = `${inbox(orgA)}/conversations/${thread.conversationId}`;
+    await json(
+      call(staff, "POST", `${path}/translations`, {
+        messageIds: [thread.messageIds[0]],
+      }),
+      200,
+    );
+    fake.failOn = "###";
+    fake.calls.length = 0;
+    try {
+      const { message: sent } = await json<{ message: { content: string } }>(
+        call(staff, "POST", `${path}/messages`, {
+          content: "Let me check.",
+          translate: true,
+        }),
+        201,
+      );
+      expect(sent.content).toBe("[ar] LET ME CHECK.");
+      // The latest message was tried once (and failed), then the reply.
+      expect(fake.calls).toHaveLength(2);
+      expect(fake.calls[0]!.prompt).toContain("###");
+    } finally {
+      fake.failOn = null;
+    }
+  });
+
   it("refuses a translated reply the inbox would refuse before calling the model", async () => {
     const thread = await seedThread(
       orgA,
@@ -783,10 +982,15 @@ describe("translation reply parsing", () => {
       "{not json}",
       '{"sourceLanguage":"en"}',
       '{"translation":"   "}',
-      JSON.stringify({ translation: "x".repeat(4097) }),
     ]) {
       expect(parseTranslationReply(raw)).toBeNull();
     }
+  });
+
+  it("caps a translation only at the limit given (a channel's)", () => {
+    const long = JSON.stringify({ translation: "x".repeat(4097) });
+    expect(parseTranslationReply(long, 4096)).toBeNull();
+    expect(parseTranslationReply(long)?.translation).toHaveLength(4097);
   });
 
   it("keeps only ISO language codes", () => {
@@ -794,5 +998,69 @@ describe("translation reply parsing", () => {
     expect(normalizeLanguage("fil")).toBe("fil");
     expect(normalizeLanguage("Arabic")).toBeNull();
     expect(normalizeLanguage(null)).toBeNull();
+  });
+});
+
+function rejoin(pieces: { text: string; separator: string }[]) {
+  return pieces.map((piece) => piece.text + piece.separator).join("");
+}
+
+describe("splitting long messages", () => {
+  it("keeps a short message whole", () => {
+    expect(splitForTranslation("  Hello there  ")).toEqual([
+      { text: "Hello there", separator: "" },
+    ]);
+  });
+
+  it("cuts at a paragraph, else a line, a sentence or a word", () => {
+    expect(splitForTranslation("aaaa bbbb\n\ncccc dddd", 12)).toEqual([
+      { text: "aaaa bbbb", separator: "\n\n" },
+      { text: "cccc dddd", separator: "" },
+    ]);
+    expect(splitForTranslation("aaaa bbbb\ncccc dddd", 12)).toEqual([
+      { text: "aaaa bbbb", separator: "\n" },
+      { text: "cccc dddd", separator: "" },
+    ]);
+    expect(splitForTranslation("One two. Three four five", 12)).toEqual([
+      { text: "One two.", separator: " " },
+      { text: "Three four", separator: " " },
+      { text: "five", separator: "" },
+    ]);
+  });
+
+  it("keeps every piece within one call and loses nothing", () => {
+    const pieces = splitForTranslation(LONG_MESSAGE);
+    expect(pieces.map((piece) => piece.text)).toEqual(PARAGRAPHS);
+    for (const piece of pieces) {
+      expect(piece.text.length).toBeLessThanOrEqual(TRANSLATION_CHUNK_CHARS);
+    }
+    expect(rejoin(pieces)).toBe(LONG_MESSAGE);
+
+    const words = "word ".repeat(2000).trim();
+    const cut = splitForTranslation(words);
+    expect(cut.length).toBeGreaterThan(1);
+    expect(rejoin(cut)).toBe(words);
+  });
+
+  it("cuts text without breaks between characters, not inside an emoji", () => {
+    const emoji = "😀".repeat(5);
+    const pieces = splitForTranslation(emoji, 3);
+    expect(pieces.map((piece) => piece.text)).toEqual(Array(5).fill("😀"));
+    expect(rejoin(pieces)).toBe(emoji);
+  });
+
+  it("counts no letters in media placeholders, emoji or numbers", () => {
+    expect(
+      languageLetters("[image]", { channel: "whatsapp", type: "image" }),
+    ).toBe(0);
+    expect(languageLetters("[reaction] 👍", { type: "reaction" })).toBe(0);
+    expect(
+      languageLetters("[location] Cairo Tower", { type: "location" }),
+    ).toBe(0);
+    expect(languageLetters("👍 #12345", null)).toBe(0);
+    expect(languageLetters("ok", null)).toBe(2);
+    expect(languageLetters("أين طلبي؟", null)).toBe(7);
+    // A caption is the customer's own text.
+    expect(languageLetters("صورة المنتج", { type: "image" })).toBe(10);
   });
 });
