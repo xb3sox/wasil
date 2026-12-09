@@ -65,6 +65,8 @@ import {
   taxCreditNote,
   taxInvoice,
   taxInvoiceLine,
+  team,
+  teamMember,
   toolInvocation,
   unresolvedInquiry,
   user,
@@ -128,6 +130,10 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   organization: ERASED,
   member: ERASED,
   invitation: ERASED,
+  // Staff routing groups (issue #478), no contact data: cascade from the
+  // workspace, and their members from the team.
+  team: ERASED,
+  team_member: ERASED,
   agent: ERASED,
   agent_version: ERASED,
   agent_release: ERASED,
@@ -367,6 +373,20 @@ async function seedWorkspace(
     inviterId: ownerId,
   });
   t(invitation, invitationId);
+
+  const teamId = generateId();
+  await db.insert(team).values({
+    id: teamId,
+    name: `Support ${tag}`,
+    organizationId: workspaceId,
+    createdAt: new Date(),
+  });
+  t(team, teamId);
+  const teamMemberId = generateId();
+  await db
+    .insert(teamMember)
+    .values({ id: teamMemberId, teamId, userId: ownerId });
+  t(teamMember, teamMemberId);
 
   const [agentRow] = await db
     .insert(agent)

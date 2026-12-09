@@ -14,6 +14,8 @@ export type InboxMessage = InferResponseType<
   200
 >["messages"][number];
 
+export type InboxTeams = InferResponseType<Inbox["teams"]["$get"], 200>;
+
 export type ConversationDetail = InferResponseType<
   ConversationRoute["$get"],
   200

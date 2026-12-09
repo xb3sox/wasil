@@ -19,7 +19,7 @@ import {
   createSelectSchema,
   createUpdateSchema,
 } from "../lib/zod";
-import { organization, user } from "./auth";
+import { organization, team, user } from "./auth";
 
 import type * as z from "zod";
 
@@ -116,6 +116,9 @@ export const agent = pgTable(
     promptVariables: jsonb().$type<Record<string, string>>(),
     preChatForm: jsonb().$type<AgentPreChatForm>(),
     visionEnabled: boolean().notNull().default(false),
+    // Team an AI handoff is routed to (issue #478). Same-workspace is also
+    // enforced by the hand-written composite FK agent_default_team_workspace_fk.
+    defaultTeamId: text().references(() => team.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()
@@ -124,6 +127,7 @@ export const agent = pgTable(
   (t) => [
     uniqueIndex("agent_workspace_slug_idx").on(t.workspaceId, t.slug),
     index("agent_workspace_status_idx").on(t.workspaceId, t.status),
+    index("agent_default_team_idx").on(t.defaultTeamId),
   ],
 );
 

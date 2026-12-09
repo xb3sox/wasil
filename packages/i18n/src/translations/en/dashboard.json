@@ -1469,6 +1469,19 @@
       "page": "p. {{page}}",
       "quoted": "Quoted passage"
     },
+    "teams": {
+      "filterLabel": "Filter by team",
+      "filterAll": "All teams",
+      "emptyFiltered": "No conversations in this view are in this team.",
+      "field": "Team",
+      "none": "No team",
+      "routed": "Sent to {{team}}",
+      "routedAssigned": "Sent to {{team}} and assigned to {{name}}",
+      "cleared": "Removed from its team",
+      "available": "Available for new conversations",
+      "availableOn": "You are available: new conversations in your teams can be assigned to you.",
+      "availableOff": "You are away: no new conversations are assigned to you."
+    },
     "procedure": {
       "label": "Procedure",
       "active": "{{name}}: step {{step}} of {{count}}",
