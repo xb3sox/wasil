@@ -177,6 +177,11 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PUT /inbox/availability", "member", 422],
   ["PATCH /inbox/staff/:userId", "admin", 422],
   ["PUT /inbox/agents/:agentId/default-team", "admin", 422],
+  // Auto-translate (issue #516): settings, and translating a thread.
+  ["GET /inbox/translation", "member", 200],
+  ["PUT /inbox/translation", "admin", 422],
+  ["PUT /inbox/translation/language", "member", 422],
+  ["POST /inbox/conversations/:conversationId/translations", "member", 422],
   ["POST /inbox/conversations/bulk", "member", 422],
   ["GET /inbox/presence", "member", 200],
   ["POST /inbox/presence", "member", 422],
@@ -531,6 +536,9 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /inbox/conversations/:conversationId/team": () => ({ teamId: null }),
   "PATCH /inbox/staff/:userId": () => ({ maxOpenConversations: 1 }),
   "PUT /inbox/agents/:agentId/default-team": () => ({ teamId: null }),
+  "POST /inbox/conversations/:conversationId/translations": (ids) => ({
+    messageIds: [ids.messageId],
+  }),
   "POST /agents/:agentId/tools/mcp/register": () => ({
     serverUrl: "https://tenancy-matrix.invalid/mcp",
     allowedHosts: ["tenancy-matrix.invalid"],

@@ -28,6 +28,7 @@ import { ConversationRow } from "./conversation-row";
 import { LabelChip } from "./label-chip";
 import { ManageLabelsDialog } from "./manage-labels-dialog";
 import { Notice } from "./notice";
+import { TranslationSettings } from "./translation-settings";
 
 import type { InboxView } from "../lib/state";
 
@@ -264,6 +265,10 @@ export function ConversationList({
         <AvailabilityToggle
           organizationId={organizationId}
           currentUserId={currentUserId}
+        />
+        <TranslationSettings
+          organizationId={organizationId}
+          canManage={canManage}
         />
         {labels.length > 0 || canManage ? (
           <div className="flex items-center gap-2">

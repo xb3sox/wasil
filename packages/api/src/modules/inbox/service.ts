@@ -42,6 +42,7 @@ import {
   deliverPendingTelegramReplies,
   resetTelegramDelivery,
 } from "../channels/telegram/outbound";
+import { MAX_TELEGRAM_CAPTION_CHARS } from "../channels/telegram/parse";
 import {
   enrichConversationMessages,
   VISITOR_VISIBLE_SENDER_TYPES,
@@ -57,12 +58,18 @@ import { getWhatsAppThreadState } from "../whatsapp/window";
 import { autoAssignInTeam, openConversationCount } from "./assignment";
 import { assertNoReplyCollision } from "./collision";
 import { toExportCsv, toExportJson } from "./export-format";
+import {
+  messageTranslationsFor,
+  storeReplyOriginal,
+  translateStaffReply,
+} from "./translation";
 
 import type { AuditTx } from "../audit/service";
 import type { TelegramReplyExtras } from "../channels/telegram/outbound";
 import type { HandoffEvent } from "../escalation/handoff";
 import type { WhatsAppPolicyCode } from "../whatsapp/outbox";
 import type { ReplyCollisionCheck } from "./collision";
+import type { TranslatedReply } from "./translation";
 
 type ConversationRow = typeof conversation.$inferSelect;
 type MessageRow = typeof message.$inferSelect;
@@ -765,10 +772,15 @@ async function assertConversation(
   return row;
 }
 
-/** Staff thread read: newest page first, returned oldest-to-newest. */
+/**
+ * Staff thread read: newest page first, returned oldest-to-newest. Each
+ * message carries the viewer's translation (issue #516), or null.
+ */
 export async function listConversationMessages(input: {
   workspaceId: string;
   conversationId: string;
+  /** The reading staff member: translations are in their language. */
+  viewerId: string;
   cursor?: string;
   limit: number;
 }) {
@@ -796,11 +808,26 @@ export async function listConversationMessages(input: {
       ? encodeCursor({ at: oldest.cursorAt, id: oldest.row.id })
       : null;
 
-  const messages = await enrichConversationMessages(
-    page.map((r) => r.row).reverse(),
-    { conversationId: input.conversationId, workspaceId: input.workspaceId },
-  );
-  return { messages, nextCursor };
+  const rowsInOrder = page.map((r) => r.row).reverse();
+  const [messages, translations] = await Promise.all([
+    enrichConversationMessages(rowsInOrder, {
+      conversationId: input.conversationId,
+      workspaceId: input.workspaceId,
+    }),
+    messageTranslationsFor({
+      workspaceId: input.workspaceId,
+      conversationId: input.conversationId,
+      userId: input.viewerId,
+      messageIds: rowsInOrder.map((row) => row.id),
+    }),
+  ]);
+  return {
+    messages: messages.map((m) => ({
+      ...m,
+      translation: translations.get(m.id) ?? null,
+    })),
+    nextCursor,
+  };
 }
 
 /**
@@ -1444,16 +1471,39 @@ async function ensureStaffMayReply(
       },
       tx,
     );
-  } else if (row.status !== "human_handling") {
-    throw new HttpException(HttpStatusCode.CONFLICT, {
-      code: "conversation.not_human_handled",
-      message: `Take over the conversation before replying (it is ${row.status})`,
-    });
+  } else {
+    assertStaffReplyStatus(row.status);
   }
+}
+
+function assertStaffReplyStatus(status: ConversationRow["status"]) {
+  if (status === "waiting" || status === "human_handling") return;
+  throw new HttpException(HttpStatusCode.CONFLICT, {
+    code: "conversation.not_human_handled",
+    message: `Take over the conversation before replying (it is ${status})`,
+  });
+}
+
+/** Images and buttons are Telegram extras: a 409 on any other channel. */
+function assertTelegramExtrasAllowed(
+  channel: ConversationRow["channel"],
+  hasExtras: boolean,
+) {
+  if (!hasExtras || channel === "telegram") return;
+  throw new HttpException(HttpStatusCode.CONFLICT, {
+    code: "message.telegram_only",
+    message: "Images and buttons can only be sent on Telegram",
+  });
 }
 
 export interface StaffReplyInput extends TelegramReplyExtras {
   content: string;
+}
+
+/** A staff reply's collision check (issue #517) and translation (issue #516). */
+export interface StaffReplyOptions extends ReplyCollisionCheck {
+  /** Send the text in the customer's language; extras stay as typed. */
+  translate?: boolean;
 }
 
 /**
@@ -1463,20 +1513,49 @@ export interface StaffReplyInput extends TelegramReplyExtras {
  * an external provider owns the handoff, or Chatwoot answers it. An image
  * link and buttons are Telegram extras (409 elsewhere), kept in
  * `metadata.telegram` for the push. Someone else's reply after the message
- * the sender had seen is a 409 too until they confirm (issue #517).
+ * the sender had seen is a 409 too until they confirm (issue #517). With
+ * `translate` (issue #516) the customer gets the text in their language and
+ * what was typed is kept too; the extras are sent as typed.
  */
 export async function sendStaffReply(
   actor: InboxActor,
   conversationId: string,
   input: StaffReplyInput,
-  collision: ReplyCollisionCheck = {},
+  options: StaffReplyOptions = {},
 ) {
   const { content, imageUrl, buttons } = input;
+  const { translate, ...collision } = options;
   const extras: TelegramReplyExtras = {
     ...(imageUrl ? { imageUrl } : {}),
     ...(buttons && buttons.length > 0 ? { buttons } : {}),
   };
   const hasExtras = Object.keys(extras).length > 0;
+  // The model call runs before the transaction: no row lock waits on it.
+  // A reply refused anyway is refused before that billed call; the
+  // transaction checks again under the row lock.
+  let translated: TranslatedReply | null = null;
+  if (translate) {
+    const current = await assertConversation(
+      db,
+      actor.workspaceId,
+      conversationId,
+    );
+    assertTelegramExtrasAllowed(current.channel, hasExtras);
+    await assertNoReplyCollision(
+      db,
+      { conversationId, userId: actor.userId },
+      collision,
+    );
+    if (current.channel === "chatwoot") throw chatwootManaged();
+    assertStaffReplyStatus(current.status);
+    // Only the text: a photo's caption keeps Telegram's caption limit.
+    translated = await translateStaffReply(
+      actor,
+      conversationId,
+      content,
+      imageUrl ? { maxLength: MAX_TELEGRAM_CAPTION_CHARS } : {},
+    );
+  }
   return db.transaction(async (tx) => {
     const row = await assertConversation(
       tx,
@@ -1484,12 +1563,7 @@ export async function sendStaffReply(
       conversationId,
       { lock: "no key update" },
     );
-    if (hasExtras && row.channel !== "telegram") {
-      throw new HttpException(HttpStatusCode.CONFLICT, {
-        code: "message.telegram_only",
-        message: "Images and buttons can only be sent on Telegram",
-      });
-    }
+    assertTelegramExtrasAllowed(row.channel, hasExtras);
     await assertNoReplyCollision(
       tx,
       { conversationId, userId: actor.userId },
@@ -1513,7 +1587,7 @@ export async function sendStaffReply(
         conversationId,
         senderType: "human",
         senderRef: actor.userId,
-        content,
+        content: translated?.content ?? content,
         deliveryStatus: STORED_READ_CHANNELS.has(row.channel)
           ? "sent"
           : "pending",
@@ -1522,6 +1596,14 @@ export async function sendStaffReply(
       })
       .returning();
     if (!saved) throw new Error("Failed to store staff reply");
+    if (translated) {
+      await storeReplyOriginal(tx, {
+        workspaceId: actor.workspaceId,
+        conversationId,
+        messageId: saved.id,
+        original: translated.original,
+      });
+    }
     if (row.channel === "whatsapp") {
       const queued = await sendWhatsAppMessage(tx, {
         workspaceId: actor.workspaceId,
@@ -1544,7 +1626,13 @@ export async function sendStaffReply(
       actor,
       "conversation.reply",
       conversationId,
-      { messageId: saved.id, deliveryStatus: saved.deliveryStatus },
+      {
+        messageId: saved.id,
+        deliveryStatus: saved.deliveryStatus,
+        ...(translated
+          ? { translatedTo: translated.original.messageLanguage }
+          : {}),
+      },
       tx,
     );
     return saved;

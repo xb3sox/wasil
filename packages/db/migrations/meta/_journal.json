@@ -533,6 +533,13 @@
       "when": 1796814346105,
       "tag": "0075_agent_flows",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796815593567,
+      "tag": "0076_inbox_translation",
+      "breakpoints": true
     }
   ]
 }

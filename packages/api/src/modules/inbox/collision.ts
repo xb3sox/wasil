@@ -10,6 +10,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import type { AuditTx } from "../audit/service";
+import type { db } from "@workspace/db/server";
 
 const id = z.string().trim().min(1).max(128);
 
@@ -45,10 +46,11 @@ export interface ReplyCollisionCheck {
  * staff (`human`) messages, including templates, and AI email drafts a
  * teammate approved: drafted after that message, or awaiting approval when
  * the sender saw them. Called under the conversation row lock every staff
- * send takes, so of two concurrent sends the second always sees the first.
+ * send takes, so of two concurrent sends the second always sees the first
+ * (a translated reply also checks before its model call, issue #516).
  */
 export async function assertNoReplyCollision(
-  tx: AuditTx,
+  tx: AuditTx | typeof db,
   input: { conversationId: string; userId: string },
   check: ReplyCollisionCheck,
 ) {
