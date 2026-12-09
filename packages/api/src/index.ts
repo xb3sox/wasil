@@ -31,6 +31,7 @@ import { shopifyWebhookRouter } from "./modules/integrations/shopify/webhooks";
 import { helpCenterRouter } from "./modules/knowledge/help-center-router";
 import { organizationRouter } from "./modules/organization/router";
 import { eraseWorkspaceForOwner } from "./modules/privacy/service";
+import { mcpRouter } from "./modules/public-api/mcp";
 import { publicV1Router } from "./modules/public-api/v1";
 import { userRouter } from "./modules/user/router";
 import {
@@ -133,6 +134,7 @@ const appRouter = new Hono()
   .route("/integrations/shopify", shopifyCallbackRouter)
   .route("/organizations", organizationRouter)
   .route("/user", userRouter)
+  .route("/v1/mcp", mcpRouter)
   .route("/v1", publicV1Router)
   .route("/whatsapp", whatsappWebhookRouter)
   .route("/widget", widgetRouter)
