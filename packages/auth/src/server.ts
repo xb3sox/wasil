@@ -285,4 +285,8 @@ export type Permissions = NonNullable<
 
 export * from "./hooks";
 export * from "./lib/server";
+export {
+  getDefaultCannedResponses,
+  seedDefaultCannedResponses,
+} from "./lib/canned-defaults";
 export { CLIENT_IP_HEADER } from "./lib/rate-limit";
