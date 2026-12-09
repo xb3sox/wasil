@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildChatwootBotWebhookUrl,
+  buildChatwootCredentialsPatch,
   validateChatwootBotDraft,
+  validateChatwootCredentialsDraft,
 } from "./chatwoot";
 import { channelsErrorKey } from "./state";
 
@@ -63,6 +65,34 @@ describe("Chatwoot Agent Bot helpers", () => {
         baseUrl: "https://user:pass@chatwoot.example.com",
       }),
     ).toEqual({ baseUrl: "invalid" });
+  });
+
+  it("replaces only the credentials typed in", () => {
+    const empty = { accessToken: "", webhookSecret: "" };
+    expect(validateChatwootCredentialsDraft(empty)).toEqual({
+      accessToken: "required",
+    });
+    expect(
+      validateChatwootCredentialsDraft({ ...empty, webhookSecret: "short" }),
+    ).toEqual({ webhookSecret: "secretShort" });
+    expect(
+      validateChatwootCredentialsDraft({
+        accessToken: " new-bot-token-1 ",
+        webhookSecret: "",
+      }),
+    ).toEqual({});
+    expect(
+      buildChatwootCredentialsPatch({
+        accessToken: " new-bot-token-1 ",
+        webhookSecret: "",
+      }),
+    ).toEqual({ accessToken: "new-bot-token-1" });
+    expect(
+      buildChatwootCredentialsPatch({
+        accessToken: "",
+        webhookSecret: "new-signing-secret",
+      }),
+    ).toEqual({ webhookSecret: "new-signing-secret" });
   });
 
   it("maps the bot API errors to their messages", () => {

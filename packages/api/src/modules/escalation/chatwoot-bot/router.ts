@@ -309,7 +309,8 @@ const updateBotSchema = z
     agentId: z.string().trim().min(1).max(128).optional(),
     status: z.enum(["connected", "disabled"]).optional(),
     accessToken: secretField.optional(),
-    webhookSecret: secretField.optional(),
+    // `null` removes the secret (Chatwoot before 4.13 does not sign).
+    webhookSecret: secretField.nullable().optional(),
     regenerateWebhookToken: z.literal(true).optional(),
   })
   .refine((v) => Object.values(v).some((field) => field !== undefined), {
@@ -483,7 +484,9 @@ export function createChatwootBotRouter() {
                       body.webhookSecret,
                     ),
                   }
-                : {}),
+                : body.webhookSecret === null
+                  ? { webhookSecretEncrypted: null }
+                  : {}),
             })
             .where(
               and(
@@ -510,6 +513,9 @@ export function createChatwootBotRouter() {
                 to: { agentId: row.agentId, status: row.status },
                 accessTokenRotated: Boolean(body.accessToken),
                 webhookSecretRotated: Boolean(body.webhookSecret),
+                webhookSecretRemoved:
+                  body.webhookSecret === null &&
+                  existing.webhookSecretEncrypted !== null,
                 webhookTokenRotated: Boolean(webhookToken),
               },
             },

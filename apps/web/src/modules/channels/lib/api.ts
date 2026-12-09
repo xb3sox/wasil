@@ -53,6 +53,11 @@ export interface ChatwootBotBody {
 export interface ChatwootBotPatch {
   agentId?: string;
   status?: "connected" | "disabled";
+  accessToken?: string;
+  /** `null` removes the saved secret (Chatwoot before 4.13 does not sign). */
+  webhookSecret?: string | null;
+  /** The response then carries the new webhook token, once. */
+  regenerateWebhookToken?: true;
 }
 
 export interface EmailInboxPatch {
@@ -194,6 +199,7 @@ const mutations = {
   }),
   updateChatwootBot: mutationOptions({
     mutationKey: [KEY, "update-chatwoot-bot"],
+    gcTime: 0,
     mutationFn: ({
       organizationId,
       botId,

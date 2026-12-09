@@ -373,6 +373,7 @@ export function Thread({
         canManage={canManage}
         handleRef={composerRef}
         status={conversation.status}
+        channel={conversation.channel}
         whatsapp={conversation.whatsapp}
         isSending={send.isPending}
         templateComposer={

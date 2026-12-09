@@ -696,6 +696,53 @@ describe("Issue #525: Chatwoot Agent Bot bridge", () => {
     });
   });
 
+  it("keeps takeovers and staff replies in Chatwoot", async () => {
+    const conv = await chatwootConversation(bot.id);
+    expect(conv).toMatchObject({ status: "active" });
+    const before = await messagesOf(conv!.id);
+    const inbox = `/api/organizations/${orgA}/inbox/conversations/${conv!.id}`;
+    const inboxCall = (path: string, body: unknown) =>
+      appRouter.request(`${ORIGIN}${inbox}${path}`, {
+        method: "POST",
+        headers: {
+          cookie: member.cookie,
+          origin: ORIGIN,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+
+    const takeover = await json<{ code: string }>(
+      inboxCall("/takeover", {}),
+      409,
+    );
+    expect(takeover.code).toBe("conversation.chatwoot_managed");
+    expect(await chatwootConversation(bot.id)).toMatchObject({
+      status: "active",
+      handlingMode: "ai",
+    });
+
+    // Even a human-handled one: the reply would never reach the customer.
+    await db
+      .update(conversation)
+      .set({ status: "human_handling", handlingMode: "human" })
+      .where(eq(conversation.id, conv!.id));
+    try {
+      const reply = await json<{ code: string }>(
+        inboxCall("/messages", { content: "Hello from the inbox" }),
+        409,
+      );
+      expect(reply.code).toBe("conversation.chatwoot_managed");
+    } finally {
+      await db
+        .update(conversation)
+        .set({ status: "active", handlingMode: "ai" })
+        .where(eq(conversation.id, conv!.id));
+    }
+    expect(await messagesOf(conv!.id)).toHaveLength(before.length);
+    expect(http.requests).toHaveLength(0);
+  });
+
   it("records a failed send without retrying it", async () => {
     http.failNextSend = true;
     await json(
@@ -755,5 +802,81 @@ describe("Issue #525: Chatwoot Agent Bot bridge", () => {
       "chatwoot_bot.created",
       "chatwoot_bot.disabled",
     ]);
+  });
+
+  it("recovers a bot: new webhook URL, access token and webhook secret", async () => {
+    const path = `${botsPath(orgA)}/${bot.id}`;
+    const NEW_ACCESS_TOKEN = `bot-token-new-${RUN_ID}-abcdefghijkl`;
+    const NEW_SECRET = `whsec-new-${RUN_ID}-0123456789abcdef`;
+
+    // A lost webhook URL: a new one replaces it, the old one stops working.
+    const rotated = await json<BotResponse>(
+      call(owner, "PATCH", path, { regenerateWebhookToken: true }),
+      200,
+    );
+    expect(rotated.webhookToken).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
+    expect(rotated.webhookToken).not.toBe(token);
+    const newToken = rotated.webhookToken;
+
+    // A mistyped token and an unsupported secret: replace one, remove the other.
+    const fixed = await json<BotResponse>(
+      call(owner, "PATCH", path, {
+        status: "connected",
+        accessToken: NEW_ACCESS_TOKEN,
+        webhookSecret: null,
+      }),
+      200,
+    );
+    expect(fixed.bot).toMatchObject({
+      status: "connected",
+      hasWebhookSecret: false,
+    });
+    expect(fixed).not.toHaveProperty("webhookToken");
+
+    const body = incoming({ id: 1901, content: "Hi", conversationId: 16 });
+    expect((await deliver(token, body, { secret: null })).status).toBe(404);
+    await json(deliver(newToken, body, { secret: null }), 200);
+    expect(sends()).toHaveLength(1);
+    expect(sends()[0]!.headers).toMatchObject({
+      api_access_token: NEW_ACCESS_TOKEN,
+    });
+
+    // A new secret: unsigned events are refused again.
+    const signed = await json<BotResponse>(
+      call(owner, "PATCH", path, { webhookSecret: NEW_SECRET }),
+      200,
+    );
+    expect(signed.bot.hasWebhookSecret).toBe(true);
+    const next = incoming({
+      id: 1902,
+      content: "Still there?",
+      conversationId: 16,
+    });
+    expect((await deliver(newToken, next, { secret: null })).status).toBe(401);
+    await json(deliver(newToken, next, { secret: NEW_SECRET }), 200);
+
+    // Only admins, and nothing secret in the audit trail.
+    await json(call(member, "PATCH", path, { webhookSecret: null }), 403);
+    const audits = await db
+      .select({ action: auditEvent.action, diff: auditEvent.diff })
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, orgA),
+          eq(auditEvent.resourceId, bot.id),
+          eq(auditEvent.action, "chatwoot_bot.updated"),
+        ),
+      );
+    expect(audits).toHaveLength(3);
+    expect(audits.map((a) => a.diff)).toContainEqual(
+      expect.objectContaining({
+        accessTokenRotated: true,
+        webhookSecretRemoved: true,
+      }),
+    );
+    const trail = JSON.stringify(audits);
+    for (const secret of [NEW_ACCESS_TOKEN, NEW_SECRET, newToken]) {
+      expect(trail).not.toContain(secret);
+    }
   });
 });

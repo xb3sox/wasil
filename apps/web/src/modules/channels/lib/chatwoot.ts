@@ -33,16 +33,32 @@ export const CHATWOOT_BOT_FIELDS = [
 
 const ACCOUNT_ID = /^\d{1,20}$/;
 
-function secretKind(value: string): ChatwootBotErrorKind | undefined {
+function secretKind(
+  value: string,
+): "secretShort" | "secretInvalid" | undefined {
   const problem = secretProblem(value);
   return problem === "secretShort" || problem === "secretInvalid"
     ? problem
     : undefined;
 }
 
+/** New credentials for a saved bot: an empty field keeps the saved one. */
+export interface ChatwootCredentialsDraft {
+  accessToken: string;
+  webhookSecret: string;
+}
+
+export type ChatwootCredentialsErrors = Partial<
+  Record<
+    keyof ChatwootCredentialsDraft,
+    Exclude<ChatwootBotErrorKind, "invalid">
+  >
+>;
+
 /**
  * The URL Chatwoot posts the bot's events to. The token is only known right
- * after the bot was saved (the API stores a hash), so this is shown once.
+ * after the bot was saved or the URL renewed (the API stores a hash), so
+ * this is shown once.
  */
 export function buildChatwootBotWebhookUrl(
   publicUrl: string,
@@ -89,4 +105,33 @@ export function validateChatwootBotDraft(
     if (!errors[field]) delete errors[field];
   }
   return errors;
+}
+
+/** At least one new credential; each follows the same rules as on create. */
+export function validateChatwootCredentialsDraft(
+  draft: ChatwootCredentialsDraft,
+): ChatwootCredentialsErrors {
+  const accessToken = draft.accessToken.trim();
+  const webhookSecret = draft.webhookSecret.trim();
+  if (!accessToken && !webhookSecret) return { accessToken: "required" };
+  const errors: ChatwootCredentialsErrors = {};
+  const accessTokenKind = accessToken ? secretKind(accessToken) : undefined;
+  if (accessTokenKind) errors.accessToken = accessTokenKind;
+  const webhookSecretKind = webhookSecret
+    ? secretKind(webhookSecret)
+    : undefined;
+  if (webhookSecretKind) errors.webhookSecret = webhookSecretKind;
+  return errors;
+}
+
+/** The bot update body: only the credentials typed in are replaced. */
+export function buildChatwootCredentialsPatch(
+  draft: ChatwootCredentialsDraft,
+): { accessToken?: string; webhookSecret?: string } {
+  const accessToken = draft.accessToken.trim();
+  const webhookSecret = draft.webhookSecret.trim();
+  return {
+    ...(accessToken ? { accessToken } : {}),
+    ...(webhookSecret ? { webhookSecret } : {}),
+  };
 }

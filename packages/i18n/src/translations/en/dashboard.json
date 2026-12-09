@@ -1168,6 +1168,7 @@
       "assignMe": "Conversation assigned to you"
     },
     "externalHint": "This conversation is handled in the external support inbox, so it cannot be changed here.",
+    "chatwootHint": "This conversation comes from Chatwoot. To reply or take it over, open it in Chatwoot.",
     "thread": {
       "label": "Messages",
       "loadOlder": "Load earlier messages",
@@ -1191,6 +1192,7 @@
       "blockedAi": "The AI is answering this conversation. Take over to reply.",
       "blockedClosed": "This conversation is resolved. Reopen it to reply.",
       "blockedExternal": "This conversation is handled in the external support inbox.",
+      "blockedChatwoot": "This conversation comes from Chatwoot. Reply or take it over in Chatwoot.",
       "blockedNoteOnly": "You can still leave an internal note.",
       "noteAdded": "Note added",
       "optedOut": "This customer opted out of WhatsApp messages from your business. You can still reply while they message you, but templates will not be sent."
@@ -1207,6 +1209,7 @@
     "errorForbidden": "You do not have permission to do that. Verify your email or ask a workspace admin.",
     "errorConflict": "The conversation changed in the meantime. It has been refreshed, try again.",
     "errorNotHumanHandled": "Take over the conversation before replying.",
+    "errorChatwoot": "This conversation is answered in Chatwoot. Reply or take it over there.",
     "errorNotFound": "This conversation no longer exists.",
     "errorInvalidAssignee": "That person cannot be assigned to this conversation.",
     "errorGeneric": "Something went wrong. Please try again.",
@@ -1756,7 +1759,7 @@
       "doneBody": "In Chatwoot, open the bot and set this as its webhook URL. Then pick the bot in the bot settings of each inbox it should answer.",
       "webhookUrl": "Bot webhook URL",
       "copyWebhookUrl": "Copy bot webhook URL",
-      "onceBody": "The URL contains a secret token. Copy it now: it cannot be shown again. To get a new one, add the bot again.",
+      "onceBody": "The URL contains a secret token. Copy it now: it cannot be shown again. If you lose it, create a new one from the bot in the list below.",
       "account": "Account {{id}}",
       "signed": "Signed events",
       "unsigned": "No webhook secret: events are checked by the URL token only",
@@ -1765,7 +1768,21 @@
       "disableFor": "Disable the Chatwoot bot for {{account}}",
       "enableFor": "Enable the Chatwoot bot for {{account}}",
       "disabledToast": "Chatwoot bot disabled",
-      "enabledToast": "Chatwoot bot enabled"
+      "enabledToast": "Chatwoot bot enabled",
+      "updateCredentials": "Update credentials",
+      "updateCredentialsFor": "Update credentials of the Chatwoot bot for {{account}}",
+      "credentialsBody": "Enter a new access token, a new webhook secret, or both. Empty fields keep the saved value.",
+      "saveCredentials": "Save credentials",
+      "credentialsSaved": "Credentials updated",
+      "removeSecret": "Remove webhook secret",
+      "removeSecretTitle": "Remove the webhook secret?",
+      "removeSecretBody": "Events are then checked by the webhook URL token only. Remove it only if your Chatwoot is older than 4.13 and cannot sign events.",
+      "secretRemoved": "Webhook secret removed",
+      "newWebhookUrl": "New webhook URL",
+      "newWebhookUrlFor": "New webhook URL for the Chatwoot bot for {{account}}",
+      "newWebhookUrlTitle": "Create a new webhook URL?",
+      "newWebhookUrlBody": "The current URL stops working right away. You will see the new one once: paste it into the bot in Chatwoot, or your agent stops answering.",
+      "newWebhookUrlCreated": "New webhook URL created"
     },
     "fields": {
       "agent": "Agent that answers",
