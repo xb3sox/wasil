@@ -5,6 +5,7 @@ import { and, eq, inArray, sql } from "@workspace/db";
 import { workspaceSecret } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
 
 import { env } from "../../../env";
@@ -18,6 +19,7 @@ import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
 } from "../../tools/secrets-vault";
+import { SHOPIFY_ORDER_TOPICS } from "./order-events";
 import {
   buildShopifyInstallUrl,
   createShopifyState,
@@ -27,6 +29,7 @@ import {
   revokeShopifyAccess,
   SHOPIFY_ACCESS_TOKEN_SECRET,
   SHOPIFY_SHOP_DOMAIN_SECRET,
+  subscribeShopifyOrderWebhooks,
   verifyShopifyCallbackHmac,
   verifyShopifyState,
 } from "./service";
@@ -35,6 +38,7 @@ import type { AuditTx } from "../../audit/service";
 import type { ShopifyOAuthState } from "./service";
 
 const CALLBACK_PATH = "/api/integrations/shopify/callback";
+const WEBHOOKS_PATH = "/api/integrations/shopify/webhooks";
 const SHOPIFY_SECRET_NAMES = [
   SHOPIFY_ACCESS_TOKEN_SECRET,
   SHOPIFY_SHOP_DOMAIN_SECRET,
@@ -217,6 +221,19 @@ export const shopifyCallbackRouter = new Hono().get(
         tx,
       );
     });
+
+    // Order events for WhatsApp templates (#532). Best effort: the store
+    // stays connected without them, and reconnecting subscribes again.
+    const topics = await subscribeShopifyOrderWebhooks({
+      shop: state.shop,
+      accessToken,
+      address: `${config.baseUrl}${WEBHOOKS_PATH}`,
+      topics: Object.keys(SHOPIFY_ORDER_TOPICS),
+    }).catch(() => []);
+    logger.info(
+      { subscribed: topics.length },
+      "Shopify order webhooks subscribed",
+    );
 
     return c.redirect(`${config.baseUrl}/dashboard?shopify=connected`, 302);
   },

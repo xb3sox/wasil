@@ -5,6 +5,7 @@ import { unwrap } from "~/modules/common/records/errors";
 
 import type { EmailReplyMode } from "./email";
 import type { CreateConnectionBody } from "./state";
+import type { WhatsAppEvent } from "@workspace/shared/constants";
 import type { InferResponseType } from "hono/client";
 
 const KEY = "channels";
@@ -23,6 +24,21 @@ export type StuckSend = InferResponseType<
   StuckSendsRoute["$get"],
   200
 >["sends"][number];
+
+type EventSendsRoute =
+  (typeof api.organizations)[":id"]["whatsapp"]["event-sends"];
+export type EventSend = InferResponseType<
+  EventSendsRoute["$get"],
+  200
+>["sends"][number];
+
+type EventTemplatesRoute = ReturnType<
+  typeof whatsapp
+>[":connectionId"]["event-templates"];
+export type EventTemplate = InferResponseType<
+  EventTemplatesRoute["$get"],
+  200
+>["eventTemplates"][number];
 
 const emailInboxes = () => api.organizations[":id"].channels.email.inboxes;
 
@@ -59,6 +75,28 @@ const queries = {
       queryKey: [KEY, organizationId, "email-inboxes"],
       queryFn: () =>
         unwrap(emailInboxes().$get({ param: { id: organizationId } })),
+    }),
+  eventTemplates: (organizationId: string, connectionId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "event-templates", connectionId],
+      queryFn: () =>
+        unwrap(
+          whatsapp()[":connectionId"]["event-templates"].$get({
+            param: { id: organizationId, connectionId },
+          }),
+        ),
+    }),
+  eventSends: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "event-sends"],
+      // New orders and bookings keep arriving; paused when hidden.
+      refetchInterval: 60_000,
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].whatsapp["event-sends"].$get({
+            param: { id: organizationId },
+          }),
+        ),
     }),
   stuckSends: (organizationId: string) =>
     queryOptions({
@@ -146,6 +184,43 @@ const mutations = {
         emailInboxes()[":inboxId"].$patch({
           param: { id: organizationId, inboxId },
           json: patch,
+        }),
+      ),
+  }),
+  saveEventTemplate: mutationOptions({
+    mutationKey: [KEY, "save-event-template"],
+    mutationFn: ({
+      organizationId,
+      connectionId,
+      event,
+      body,
+    }: {
+      organizationId: string;
+      connectionId: string;
+      event: WhatsAppEvent;
+      body: { templateId: string; variables: string[]; enabled: boolean };
+    }) =>
+      unwrap(
+        whatsapp()[":connectionId"]["event-templates"][":event"].$put({
+          param: { id: organizationId, connectionId, event },
+          json: body,
+        }),
+      ),
+  }),
+  removeEventTemplate: mutationOptions({
+    mutationKey: [KEY, "remove-event-template"],
+    mutationFn: ({
+      organizationId,
+      connectionId,
+      event,
+    }: {
+      organizationId: string;
+      connectionId: string;
+      event: WhatsAppEvent;
+    }) =>
+      unwrap(
+        whatsapp()[":connectionId"]["event-templates"][":event"].$delete({
+          param: { id: organizationId, connectionId, event },
         }),
       ),
   }),

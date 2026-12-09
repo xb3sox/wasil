@@ -13,10 +13,17 @@ import {
   INTEGRATION_SECRET_PREFIX,
 } from "../../tools/secrets-vault";
 import {
+  dispatchShopifyOrderEvent,
+  isShopifyOrderTopic,
+  parseShopifyOrder,
+} from "./order-events";
+import {
   normalizeShopDomain,
   SHOPIFY_SHOP_DOMAIN_SECRET,
   verifyShopifyWebhookHmac,
 } from "./service";
+
+import type { ShopifyOrderEvent } from "./order-events";
 
 /** Every vault row the Shopify integration owns for a workspace. */
 const SHOPIFY_SECRET_PATTERN = `${INTEGRATION_SECRET_PREFIX}shopify:%`;
@@ -25,8 +32,10 @@ const SHOPIFY_SECRET_PATTERN = `${INTEGRATION_SECRET_PREFIX}shopify:%`;
 const DISCONNECT_TOPICS = new Set(["app/uninstalled", "shop/redact"]);
 
 /**
- * GDPR topics about one customer. Order lookups are passed through and never
- * stored, so there is no customer data to return or erase.
+ * GDPR topics about one customer. Order lookups and order webhooks are
+ * passed through and never stored, so there is no Shopify customer record to
+ * return or erase (an order notice sent on WhatsApp is part of that
+ * customer's WhatsApp conversation, handled like any other message).
  */
 const CUSTOMER_TOPICS = new Set(["customers/data_request", "customers/redact"]);
 
@@ -43,6 +52,42 @@ export interface ShopifyCredentialStore {
 export interface ShopifyWebhookDeps {
   getClientSecret: () => string | undefined;
   store: ShopifyCredentialStore;
+  /** Sends a workspace's WhatsApp template for an order event (#532). */
+  dispatchOrderEvent?: (
+    workspaceId: string,
+    event: ShopifyOrderEvent,
+  ) => Promise<unknown>;
+}
+
+/**
+ * Hands an order event to every workspace connected to the shop. A failure
+ * throws (500) so Shopify retries; workspaces already handled skip the
+ * retry (each event is logged once per workspace). Returns how many
+ * workspaces it was handed to.
+ */
+export async function handleShopifyOrderEvent(
+  rawShop: string,
+  topic: string,
+  rawBody: Buffer,
+  deps: Required<Pick<ShopifyWebhookDeps, "store" | "dispatchOrderEvent">>,
+): Promise<number> {
+  if (!isShopifyOrderTopic(topic)) return 0;
+  let shop: string;
+  try {
+    shop = normalizeShopDomain(rawShop);
+  } catch {
+    return 0;
+  }
+  const order = parseShopifyOrder(rawBody);
+  if (!order) return 0;
+  const connected = await deps.store.listConnectedShops();
+  const workspaceIds = connected
+    .filter((entry) => entry.shop === shop)
+    .map((entry) => entry.workspaceId);
+  for (const workspaceId of workspaceIds) {
+    await deps.dispatchOrderEvent(workspaceId, { topic, shop, order });
+  }
+  return workspaceIds.length;
 }
 
 /**
@@ -142,10 +187,10 @@ function shopFromRequest(headerShop: string | undefined, rawBody: Buffer) {
 }
 
 /**
- * Shopify's mandatory webhooks (app/uninstalled and the GDPR topics), all on
- * one URL. Only a request signed with the app secret is acted on; anything
- * else gets 401. Signed requests always get 200, so Shopify does not retry
- * one that has already been handled.
+ * Shopify's mandatory webhooks (app/uninstalled and the GDPR topics) and the
+ * order topics subscribed on connect (#532), all on one URL. Only a request
+ * signed with the app secret is acted on; anything else gets 401. Signed
+ * requests get 200 once handled, so Shopify does not retry them.
  */
 export function createShopifyWebhookRouter(
   deps: ShopifyWebhookDeps = {
@@ -177,6 +222,18 @@ export function createShopifyWebhookRouter(
       logger.info({ topic, disconnected }, "Shopify webhook handled");
     } else if (CUSTOMER_TOPICS.has(topic)) {
       logger.info({ topic }, "Shopify customer webhook: no stored data");
+    } else if (isShopifyOrderTopic(topic)) {
+      const workspaces = await handleShopifyOrderEvent(
+        shopFromRequest(c.req.header("x-shopify-shop-domain"), rawBody),
+        topic,
+        rawBody,
+        {
+          store: deps.store,
+          dispatchOrderEvent:
+            deps.dispatchOrderEvent ?? dispatchShopifyOrderEvent,
+        },
+      );
+      logger.info({ topic, workspaces }, "Shopify order webhook handled");
     }
     return c.json({ received: true }, 200);
   });

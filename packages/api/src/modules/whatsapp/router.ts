@@ -23,6 +23,13 @@ import {
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import { assertAgentInWorkspace } from "../chat/service";
 import {
+  deleteEventTemplate,
+  listEventSends,
+  listEventTemplates,
+  upsertEventTemplate,
+  upsertEventTemplateSchema,
+} from "./event-templates";
+import {
   encryptConnectionSecret,
   hashVerifyToken,
   simulateInboundMessage,
@@ -474,6 +481,45 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
       );
       return c.json({ success: true });
     },
+  )
+  // Event templates (#532): admins map store and booking events.
+  .get("/connections/:connectionId/event-templates", adminOnly, async (c) =>
+    c.json({
+      eventTemplates: await listEventTemplates(
+        c.req.param("id") ?? "",
+        c.req.param("connectionId"),
+      ),
+    }),
+  )
+  .put(
+    "/connections/:connectionId/event-templates/:event",
+    adminOnly,
+    validate("json", upsertEventTemplateSchema),
+    async (c) =>
+      c.json({
+        eventTemplate: await upsertEventTemplate(
+          templateActor(c),
+          c.req.param("connectionId"),
+          c.req.param("event"),
+          c.req.valid("json"),
+        ),
+      }),
+  )
+  .delete(
+    "/connections/:connectionId/event-templates/:event",
+    adminOnly,
+    async (c) => {
+      await deleteEventTemplate(
+        templateActor(c),
+        c.req.param("connectionId"),
+        c.req.param("event"),
+      );
+      return c.json({ success: true });
+    },
+  )
+  // The send log of event templates, newest first.
+  .get("/event-sends", adminOnly, async (c) =>
+    c.json({ sends: await listEventSends(c.req.param("id") ?? "") }),
   )
   // Sends that did not complete; replayed through the inbox retry endpoint.
   .get("/stuck-sends", adminOnly, async (c) =>

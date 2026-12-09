@@ -51,6 +51,7 @@ import {
   unresolvedInquiry,
   user,
   webhookEndpoint,
+  whatsappEventTemplate,
   whatsappTemplate,
   workspaceAbuseConfig,
   workspaceSecret,
@@ -210,6 +211,18 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     "admin",
     404,
   ],
+  ["GET /whatsapp/connections/:connectionId/event-templates", "admin", 404],
+  [
+    "PUT /whatsapp/connections/:connectionId/event-templates/:event",
+    "admin",
+    422,
+  ],
+  [
+    "DELETE /whatsapp/connections/:connectionId/event-templates/:event",
+    "admin",
+    404,
+  ],
+  ["GET /whatsapp/event-sends", "admin", 200],
   ["GET /whatsapp/stuck-sends", "admin", 200],
   ["POST /whatsapp/simulate", "admin", 422],
   ["GET /agents", "member", 200],
@@ -387,6 +400,11 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "PATCH /whatsapp/connections/:connectionId/templates/:templateId": () => ({
     bodyText: "Hijacked template",
   }),
+  "PUT /whatsapp/connections/:connectionId/event-templates/:event": (ids) => ({
+    templateId: ids.templateId,
+    variables: [],
+    enabled: false,
+  }),
   "POST /agents/:agentId/domains": () => ({ domain: "hijack.example.com" }),
   "POST /agents/:agentId/inquiries/:inquiryId/resolve-qa": () => ({
     answer: "Hijacked answer",
@@ -445,6 +463,13 @@ const IDOR_PARAMS: Record<
 > = {
   "POST /channels/email/drafts/:messageId/approve": (ids) => ({
     messageId: ids.draftMessageId ?? "",
+  }),
+  // A real event, so the call reaches B's connection.
+  "PUT /whatsapp/connections/:connectionId/event-templates/:event": () => ({
+    event: "order_created",
+  }),
+  "DELETE /whatsapp/connections/:connectionId/event-templates/:event": () => ({
+    event: "order_created",
   }),
 };
 
@@ -1053,6 +1078,12 @@ async function seedChildren(
     category: "utility",
     bodyText: "Workspace B's template",
   });
+  await db.insert(whatsappEventTemplate).values({
+    workspaceId: workspace,
+    connectionId: ids.connectionId,
+    event: "order_created",
+    templateId: ids.templateId,
+  });
   return ids;
 }
 
@@ -1156,5 +1187,9 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(whatsappTemplate)
       .where(eq(whatsappTemplate.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(whatsappEventTemplate)
+      .where(eq(whatsappEventTemplate.workspaceId, otherWorkspace)),
   ]);
 }

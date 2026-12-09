@@ -31,6 +31,7 @@ import { ConnectSheet } from "./connect-sheet";
 import { ModeBadge, StatusBadge } from "./connection-badges";
 import { ConnectionSheet } from "./connection-sheet";
 import { EmailInboxesCard } from "./email-inboxes-card";
+import { EventSendsPanel } from "./event-sends-panel";
 import { SimulatorPanel } from "./simulator-panel";
 import { StuckSendsPanel } from "./stuck-sends-panel";
 
@@ -224,6 +225,14 @@ function Channels({
 
       {canManage && connections.length > 0 ? (
         <StuckSendsPanel
+          organizationId={organizationId}
+          organizationSlug={organizationSlug}
+          connections={connections}
+        />
+      ) : null}
+
+      {canManage && connections.length > 0 ? (
+        <EventSendsPanel
           organizationId={organizationId}
           organizationSlug={organizationSlug}
           connections={connections}
