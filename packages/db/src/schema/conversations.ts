@@ -43,6 +43,7 @@ export const conversationChannelEnum = pgEnum("conversation_channel", [
   "api",
   "whatsapp",
   "email",
+  "telegram",
 ]);
 
 // Who is answering the visitor: the AI agent or a staff member (built-in inbox).

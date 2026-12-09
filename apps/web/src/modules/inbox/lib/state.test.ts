@@ -5,6 +5,7 @@ import {
   composerModeFor,
   contactLabel,
   deliveryErrorCode,
+  deliveryThreadOf,
   errorKeyFor,
   failureReasonKey,
   handlingStateOf,
@@ -12,6 +13,8 @@ import {
   replyAccessFor,
   retryActionFor,
   systemEventKey,
+  TELEGRAM_THREAD,
+  telegramFailureReasonKey,
   threadActionLayout,
   viewCountLabel,
 } from "./state";
@@ -191,6 +194,30 @@ describe("WhatsApp composer and delivery rules", () => {
     expect(
       retryActionFor({ ...failed(null), deliveryStatus: "sent" }, open),
     ).toBe("none");
+  });
+
+  it("re-sends failed Telegram replies, with a confirmation when unconfirmed", () => {
+    const whatsapp = { connectionId: "c1", windowOpen: false, optedOut: true };
+    expect(deliveryThreadOf({ channel: "whatsapp", whatsapp })).toBe(whatsapp);
+    expect(deliveryThreadOf({ channel: "telegram", whatsapp: null })).toBe(
+      TELEGRAM_THREAD,
+    );
+    expect(deliveryThreadOf({ channel: "widget", whatsapp: null })).toBeNull();
+    expect(retryActionFor(failed("blocked"), TELEGRAM_THREAD)).toBe("retry");
+    expect(
+      retryActionFor(failed("delivery_unconfirmed"), TELEGRAM_THREAD),
+    ).toBe("confirm");
+    expect(telegramFailureReasonKey("blocked")).toBe("blocked");
+    expect(telegramFailureReasonKey("unauthorized")).toBe("credentials");
+    expect(telegramFailureReasonKey("channel_disconnected")).toBe("connection");
+    expect(telegramFailureReasonKey("rate_limited")).toBe("rateLimited");
+    expect(telegramFailureReasonKey("delivery_unconfirmed")).toBe(
+      "unconfirmed",
+    );
+    expect(telegramFailureReasonKey("bad_request")).toBe("rejected");
+    expect(telegramFailureReasonKey("provider_error")).toBe("generic");
+    expect(telegramFailureReasonKey("toString")).toBe("generic");
+    expect(telegramFailureReasonKey(null)).toBe("generic");
   });
 
   it("previews a template with the values typed so far", () => {

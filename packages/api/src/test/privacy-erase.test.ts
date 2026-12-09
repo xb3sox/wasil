@@ -65,6 +65,7 @@ import {
   taxCreditNote,
   taxInvoice,
   taxInvoiceLine,
+  telegramChannel,
   toolInvocation,
   unresolvedInquiry,
   user,
@@ -154,6 +155,7 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   whatsapp_template: ERASED,
   whatsapp_opt_out: ERASED,
   email_channel: ERASED,
+  telegram_channel: ERASED,
   webhook_endpoint: ERASED,
   outbox_event: ERASED,
   api_key: ERASED,
@@ -673,6 +675,18 @@ async function seedWorkspace(
     })
     .returning();
   t(emailChannel, inbox!.id);
+
+  const [bot] = await db
+    .insert(telegramChannel)
+    .values({
+      workspaceId,
+      agentId,
+      botId: `bot-${tag}`,
+      botTokenEncrypted: "not-a-real-ciphertext",
+      webhookSecretHash: `secret-${tag}`,
+    })
+    .returning();
+  t(telegramChannel, bot!.id);
 
   const [endpoint] = await db
     .insert(webhookEndpoint)

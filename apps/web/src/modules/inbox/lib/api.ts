@@ -9,6 +9,7 @@ import { api } from "~/lib/api/client";
 import { NOTIFICATION_PAGE } from "./notifications";
 
 import type { InboxView } from "./state";
+import type { TelegramExtras } from "~/modules/channels/lib/telegram";
 
 const KEY = "inbox";
 const LIST_LIMIT = 25;
@@ -283,18 +284,21 @@ const mutations = {
       conversationId,
       content,
       internal,
+      extras,
     }: {
       organizationId: string;
       conversationId: string;
       content: string;
       internal: boolean;
+      /** Telegram only: an image link and buttons sent with the reply. */
+      extras?: TelegramExtras;
     }) => {
       const route =
         api.organizations[":id"].inbox.conversations[":conversationId"];
       const param = conversationParam(organizationId, conversationId);
       return internal
         ? unwrap(route.notes.$post({ param, json: { content } }))
-        : unwrap(route.messages.$post({ param, json: { content } }));
+        : unwrap(route.messages.$post({ param, json: { content, ...extras } }));
     },
   }),
 };

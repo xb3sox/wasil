@@ -19,6 +19,7 @@ import {
   emailInboundRouter,
   redactInboundToken,
 } from "./modules/channels/email/router";
+import { telegramWebhookRouter } from "./modules/channels/telegram/router";
 import { escalationRouter } from "./modules/escalation/webhook";
 import { sallaPublicRouter } from "./modules/integrations/salla/router";
 import { shopifyCallbackRouter } from "./modules/integrations/shopify/router";
@@ -57,6 +58,7 @@ const appRouter = new Hono()
         c.req.path.startsWith("/api/widget/") ||
         c.req.path.startsWith("/api/whatsapp/") ||
         c.req.path.startsWith("/api/channels/email/inbound/") ||
+        c.req.path.startsWith("/api/channels/telegram/webhook/") ||
         // Bearer API keys, never cookies: nothing for CSRF to ride on.
         c.req.path.startsWith("/api/v1/"),
       csrf({
@@ -113,6 +115,7 @@ const appRouter = new Hono()
   .route("/auth", authRouter)
   .route("/billing", billingRouter)
   .route("/channels/email", emailInboundRouter)
+  .route("/channels/telegram", telegramWebhookRouter)
   .route("/escalation", escalationRouter)
   .route("/integrations/salla", sallaPublicRouter)
   .route("/integrations/shopify/webhooks", shopifyWebhookRouter)

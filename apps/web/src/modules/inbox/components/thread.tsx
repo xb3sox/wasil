@@ -20,7 +20,7 @@ import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { inbox, InboxApiError } from "../lib/api";
 import { dayKey, formatDayLabel } from "../lib/format";
-import { actionsFor } from "../lib/state";
+import { actionsFor, deliveryThreadOf } from "../lib/state";
 import { useConversationActions } from "../lib/use-conversation-actions";
 import { Composer } from "./composer";
 import { MessageItem } from "./message-item";
@@ -231,6 +231,7 @@ export function Thread({
   }
 
   const busy = action.isPending || assign.isPending;
+  const delivery = deliveryThreadOf(conversation);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -331,10 +332,12 @@ export function Thread({
                   ) : null}
                   <MessageItem
                     message={message}
+                    organizationId={organizationId}
+                    channel={conversation.channel}
                     currentUserId={currentUserId}
                     assigneeId={conversation.assignee?.id}
                     assigneeName={conversation.assignee?.name}
-                    whatsapp={conversation.whatsapp}
+                    delivery={delivery}
                     retrying={
                       retry.isPending &&
                       retry.variables?.messageId === message.id
@@ -374,6 +377,7 @@ export function Thread({
         handleRef={composerRef}
         status={conversation.status}
         whatsapp={conversation.whatsapp}
+        telegram={conversation.channel === "telegram"}
         isSending={send.isPending}
         templateComposer={
           conversation.whatsapp ? (
@@ -392,12 +396,13 @@ export function Thread({
             />
           ) : null
         }
-        onSend={({ content, internal }) =>
+        onSend={({ content, internal, extras }) =>
           send.mutateAsync({
             organizationId,
             conversationId,
             content,
             internal,
+            ...(extras ? { extras } : {}),
           })
         }
       />

@@ -33,6 +33,7 @@ import { ConnectionSheet } from "./connection-sheet";
 import { EmailInboxesCard } from "./email-inboxes-card";
 import { SimulatorPanel } from "./simulator-panel";
 import { StuckSendsPanel } from "./stuck-sends-panel";
+import { TelegramBotsCard } from "./telegram-bots-card";
 
 import type { Connection } from "../lib/api";
 
@@ -213,6 +214,16 @@ function Channels({
       </SettingsCard>
 
       <EmailInboxesCard
+        organizationId={organizationId}
+        publicUrl={appConfig.url}
+        roleKnown={roleKnown}
+        canManage={canManage}
+        agents={agents}
+        agentsReady={!agentsPending}
+        nameOf={nameOf}
+      />
+
+      <TelegramBotsCard
         organizationId={organizationId}
         publicUrl={appConfig.url}
         roleKnown={roleKnown}

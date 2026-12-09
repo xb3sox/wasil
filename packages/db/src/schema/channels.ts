@@ -300,6 +300,59 @@ export const emailChannelRelations = relations(emailChannel, ({ one }) => ({
   }),
 }));
 
+/**
+ * A workspace's Telegram bot (issue #522). The owner pastes the BotFather
+ * token; it is stored only as a secrets-vault envelope
+ * (`encryptWorkspaceSecret`, AAD bound to workspace + channel). Telegram
+ * posts updates to `/api/channels/telegram/webhook/:id` with the secret
+ * token given at `setWebhook`, stored only as its SHA-256. Disconnecting
+ * deletes the webhook at Telegram and this row (token and secret with it).
+ */
+export const telegramChannel = pgTable(
+  "telegram_channel",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    // Agent that answers inbound messages on this bot.
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    // Telegram's numeric id of the bot (from `getMe`).
+    botId: text().notNull(),
+    botUsername: text(),
+    botTokenEncrypted: text().notNull(),
+    webhookSecretHash: text().notNull(),
+    status: channelConnectionStatusEnum().notNull().default("pending"),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    // A bot has one webhook, so it belongs to exactly one workspace.
+    uniqueIndex("telegram_channel_bot_id_idx").on(t.botId),
+    index("telegram_channel_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+export const telegramChannelRelations = relations(
+  telegramChannel,
+  ({ one }) => ({
+    workspace: one(organization, {
+      fields: [telegramChannel.workspaceId],
+      references: [organization.id],
+    }),
+    agent: one(agent, {
+      fields: [telegramChannel.agentId],
+      references: [agent.id],
+    }),
+  }),
+);
+
 export const selectChannelConnectionSchema =
   createSelectSchema(channelConnection);
 

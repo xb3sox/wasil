@@ -216,6 +216,11 @@ export type ChannelsErrorKey =
   | "tokenTaken"
   | "addressTaken"
   | "invalidAddress"
+  | "telegramInvalidToken"
+  | "telegramBotTaken"
+  | "telegramWebhookFailed"
+  | "telegramUnreachable"
+  | "telegramNotConfigured"
   | "notFound"
   | "conflict"
   | "invalid"
@@ -240,6 +245,16 @@ export function channelsErrorKey(
       return "addressTaken";
     case "email.invalid_address":
       return "invalidAddress";
+    case "telegram.invalid_token":
+      return "telegramInvalidToken";
+    case "telegram.bot_taken":
+      return "telegramBotTaken";
+    case "telegram.webhook_failed":
+      return "telegramWebhookFailed";
+    case "telegram.unreachable":
+      return "telegramUnreachable";
+    case "telegram.not_configured":
+      return "telegramNotConfigured";
   }
   switch (error.status) {
     case 403:
@@ -348,10 +363,6 @@ export function stuckSendAction(send: {
         ...(send.isTemplate ? { whatsappTemplate: {} } : {}),
       },
     },
-    {
-      connectionId: send.connectionId ?? "",
-      windowOpen: send.windowOpen,
-      optedOut: send.optedOut,
-    },
+    { windowOpen: send.windowOpen, optedOut: send.optedOut },
   );
 }

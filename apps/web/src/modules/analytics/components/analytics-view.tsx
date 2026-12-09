@@ -413,6 +413,7 @@ const CHANNEL_LABELS = {
   hosted: "inbox.channels.hosted",
   api: "inbox.channels.api",
   whatsapp: "inbox.channels.whatsapp",
+  telegram: "inbox.channels.telegram",
   email: "inbox.channels.email",
   playground: "inbox.channels.playground",
 } as const;
