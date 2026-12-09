@@ -41,6 +41,7 @@ import {
   contactNote,
   contactSegment,
   conversation,
+  conversationAnalysis,
   conversationLabel,
   customer,
   dataSource,
@@ -150,6 +151,9 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   contact_note: ERASED,
   contact_segment: ERASED,
   conversation: ERASED,
+  // Extracted from the conversation's messages (issue #477): cascades from
+  // the workspace and from the conversation, so a contact erase takes it.
+  conversation_analysis: ERASED,
   message: ERASED,
   message_source: ERASED,
   message_attachment: ERASED,
@@ -478,6 +482,14 @@ async function seedWorkspace(
     .returning();
   const conversationId = conv!.id;
   t(conversation, conversationId);
+  await db.insert(conversationAnalysis).values({
+    conversationId,
+    workspaceId,
+    sentiment: "neutral",
+    intent: "question",
+    topic: "opening hours",
+  });
+  t(conversationAnalysis, conversationId, "conversation_id");
 
   const [msg] = await db
     .insert(message)
@@ -1110,6 +1122,14 @@ async function seedTargetContact(
     t(conversation, conv!.id);
   }
   const [conv1 = "", conv2 = ""] = conversationIds;
+  await db.insert(conversationAnalysis).values({
+    conversationId: conv1,
+    workspaceId,
+    sentiment: "negative",
+    intent: "complaint",
+    fields: { phone: { name: "Phone", value: TARGET.phone } },
+  });
+  t(conversationAnalysis, conv1, "conversation_id");
 
   // The same visitor's earlier widget chat, before they left their details:
   // never linked to the contact, but their own words.

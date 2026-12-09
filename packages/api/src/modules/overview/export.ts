@@ -4,12 +4,16 @@
  */
 import { csvCell } from "../inbox/export-format";
 
-import type { WorkspaceOverview } from "./service";
+import type { listAnalyzedConversations, WorkspaceOverview } from "./service";
+
+type AnalyzedConversation = Awaited<
+  ReturnType<typeof listAnalyzedConversations>
+>[number];
 
 type ReportInput = Pick<
   WorkspaceOverview,
-  "period" | "totals" | "previousTotals" | "csat" | "series"
-> & { agentName: string | null };
+  "period" | "totals" | "previousTotals" | "csat" | "series" | "insights"
+> & { agentName: string | null; conversations: AnalyzedConversation[] };
 
 const TOTALS = [
   ["conversations", "conversations"],
@@ -26,12 +30,25 @@ const row = (cells: (string | number | null)[]) =>
     .join(",");
 
 /**
- * Two tables, separated by a blank line: the period summary (metric, value,
- * the equal period before where there is one), then one row per UTC day.
- * CRLF line ends (RFC 4180).
+ * Custom field values as one JSON object keyed by the field's name, names
+ * in code point order (stored JSON keeps no order).
+ */
+function customFieldsCell(fields: AnalyzedConversation["fields"]) {
+  const entries = Object.values(fields ?? {})
+    .map((field) => [field.name, field.value] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return entries.length > 0 ? JSON.stringify(Object.fromEntries(entries)) : "";
+}
+
+/**
+ * Tables separated by a blank line: the period summary (metric, value, the
+ * equal period before where there is one), one row per UTC day, the top
+ * topics, and (issue #477) one row per analysed conversation with its
+ * sentiment, intent, topic, follow-up need and custom fields. CRLF line
+ * ends (RFC 4180).
  */
 export function toAnalyticsCsv(report: ReportInput): string {
-  const { period, totals, previousTotals, csat, series } = report;
+  const { period, totals, previousTotals, csat, series, insights } = report;
   const lines = [
     row(["metric", "value", "previous_period"]),
     row(["from", period.from.toISOString(), null]),
@@ -43,9 +60,44 @@ export function toAnalyticsCsv(report: ReportInput): string {
     ),
     row(["csat_up", csat.up, null]),
     row(["csat_down", csat.down, null]),
+    row(["analyzed", insights.sentiment.analyzed, null]),
+    row(["sentiment_positive", insights.sentiment.positive, null]),
+    row(["sentiment_neutral", insights.sentiment.neutral, null]),
+    row(["sentiment_negative", insights.sentiment.negative, null]),
+    row(["needs_follow_up", insights.followUp.count, null]),
     "",
     row(["date", "conversations", "handed_off"]),
     ...series.map((day) => row([day.date, day.conversations, day.handedOff])),
+    "",
+    row(["topic", "conversations"]),
+    ...insights.topics.map((topic) => row([topic.topic, topic.conversations])),
+    "",
+    row([
+      "conversation_id",
+      "created_at",
+      "channel",
+      "status",
+      "priority",
+      "sentiment",
+      "intent",
+      "topic",
+      "needs_follow_up",
+      "custom_fields",
+    ]),
+    ...report.conversations.map((item) =>
+      row([
+        item.id,
+        item.createdAt.toISOString(),
+        item.channel,
+        item.status,
+        item.priority,
+        item.sentiment,
+        item.intent,
+        item.topic,
+        item.needsFollowUp ? "yes" : "no",
+        customFieldsCell(item.fields),
+      ]),
+    ),
   ];
   return `${lines.join("\r\n")}\r\n`;
 }
