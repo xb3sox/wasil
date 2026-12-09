@@ -48,6 +48,8 @@ import {
   documentChunk,
   emailChannel,
   embeddingMigrationStage,
+  helpdeskConnection,
+  helpdeskTicket,
   ingestionJob,
   invitation,
   label,
@@ -160,6 +162,8 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   message_attachment: ERASED,
   message_feedback: ERASED,
   chatwoot_mapping: ERASED,
+  helpdesk_connection: ERASED,
+  helpdesk_ticket: ERASED,
   webhook_delivery: ERASED,
   lead: ERASED,
   unresolved_inquiry: ERASED,
@@ -358,6 +362,7 @@ interface BaseFixture {
   endpointId: string;
   connectionId: string;
   campaignId: string;
+  helpdeskConnectionId: string;
   labelId: string;
   chunkId: string;
   toolId: string;
@@ -612,6 +617,28 @@ async function seedWorkspace(
     })
     .returning();
   t(chatwootMapping, mapping!.id);
+
+  const [helpdesk] = await db
+    .insert(helpdeskConnection)
+    .values({
+      workspaceId,
+      provider: "zendesk",
+      accountId: `acme-${tag}`,
+      credentialsEncrypted: "not-a-real-ciphertext",
+    })
+    .returning();
+  t(helpdeskConnection, helpdesk!.id);
+
+  const [ticket] = await db
+    .insert(helpdeskTicket)
+    .values({
+      workspaceId,
+      connectionId: helpdesk!.id,
+      conversationId,
+      externalTicketId: `zd-${tag}`,
+    })
+    .returning();
+  t(helpdeskTicket, ticket!.id);
 
   const [delivery] = await db
     .insert(webhookDelivery)
@@ -1044,6 +1071,7 @@ async function seedWorkspace(
     endpointId: endpoint!.id,
     connectionId: connection!.id,
     campaignId: campaign!.id,
+    helpdeskConnectionId: helpdesk!.id,
     labelId: labelRow!.id,
     chunkId: chunk!.id,
     toolId: tool!.id,
@@ -1280,6 +1308,17 @@ async function seedTargetContact(
     })
     .returning();
   t(chatwootMapping, mapping!.id);
+
+  const [ticket] = await db
+    .insert(helpdeskTicket)
+    .values({
+      workspaceId,
+      connectionId: fixture.helpdeskConnectionId,
+      conversationId: conv1,
+      externalTicketId: `zd-target-${RUN_ID}`,
+    })
+    .returning();
+  t(helpdeskTicket, ticket!.id);
 
   await db.insert(conversationLabel).values({
     conversationId: conv1,

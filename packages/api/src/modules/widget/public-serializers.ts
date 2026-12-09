@@ -21,6 +21,8 @@ export interface PublicMessageSource {
   similarityScore: number;
   sourceName: string | null;
   pageNumber: number | null;
+  /** The source's help center page (no locale), while it is published. */
+  articlePath: string | null;
 }
 
 export interface PublicMessage {
@@ -64,6 +66,7 @@ export function serializePublicMessage(
       similarityScore: s.similarityScore,
       sourceName: s.sourceName,
       pageNumber: s.pageNumber,
+      articlePath: s.articlePath,
     })),
     suggestions:
       options.followUpSuggestions && m.senderType === "agent"

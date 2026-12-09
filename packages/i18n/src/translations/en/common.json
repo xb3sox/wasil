@@ -351,6 +351,7 @@
   },
   "workspace": "Workspace",
   "team": "Team",
+  "dataPrivacy": "Data & privacy",
   "typedConfirm": {
     "label": "To confirm, type",
     "hint": "The button unlocks once the text matches exactly. This cannot be undone.",

@@ -34,7 +34,9 @@ CREATE TABLE "whatsapp_campaign_recipient" (
 	"created_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+DROP INDEX "whatsapp_send_job_status_next_idx";--> statement-breakpoint
 ALTER TABLE "channel_connection" ADD COLUMN "messaging_limit" integer DEFAULT 250;--> statement-breakpoint
+ALTER TABLE "whatsapp_send_job" ADD COLUMN "bulk" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "whatsapp_campaign" ADD CONSTRAINT "whatsapp_campaign_workspace_id_organization_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "whatsapp_campaign" ADD CONSTRAINT "whatsapp_campaign_connection_id_channel_connection_id_fk" FOREIGN KEY ("connection_id") REFERENCES "public"."channel_connection"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "whatsapp_campaign" ADD CONSTRAINT "whatsapp_campaign_template_id_whatsapp_template_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."whatsapp_template"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
@@ -54,4 +56,5 @@ CREATE UNIQUE INDEX "whatsapp_campaign_recipient_campaign_contact_idx" ON "whats
 CREATE INDEX "whatsapp_campaign_recipient_campaign_status_idx" ON "whatsapp_campaign_recipient" USING btree ("campaign_id","status");--> statement-breakpoint
 CREATE INDEX "whatsapp_campaign_recipient_workspace_queued_idx" ON "whatsapp_campaign_recipient" USING btree ("workspace_id","queued_at");--> statement-breakpoint
 CREATE INDEX "whatsapp_campaign_recipient_contact_idx" ON "whatsapp_campaign_recipient" USING btree ("contact_id");--> statement-breakpoint
-CREATE INDEX "whatsapp_campaign_recipient_message_idx" ON "whatsapp_campaign_recipient" USING btree ("message_id");
+CREATE INDEX "whatsapp_campaign_recipient_message_idx" ON "whatsapp_campaign_recipient" USING btree ("message_id");--> statement-breakpoint
+CREATE INDEX "whatsapp_send_job_status_next_idx" ON "whatsapp_send_job" USING btree ("status","bulk","next_attempt_at");

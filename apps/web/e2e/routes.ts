@@ -144,6 +144,7 @@ export const dashboardRoutes = ({
   { name: "settings-billing", path: routes.settings.billing },
   { name: "settings-channels", path: routes.channels },
   { name: "settings-team", path: routes.members },
+  { name: "settings-privacy", path: routes.settings.privacy },
   {
     name: "join",
     path: `${pathsConfig.auth.join}?invitationId=e2e-missing-invitation`,
