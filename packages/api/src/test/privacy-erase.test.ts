@@ -70,6 +70,7 @@ import {
   paymentAttempt,
   paymentEvent,
   quotaNotice,
+  signupAttribution,
   subscription,
   taxCreditNote,
   taxInvoice,
@@ -202,6 +203,8 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   tool_invocation: ERASED,
   // No foreign key to the workspace: deleted explicitly.
   quota_notice: ERASED,
+  // Signup source (issue #564): cascades from the workspace.
+  signup_attribution: ERASED,
   // Deleted by the `delete_customers_on_organization_delete` trigger
   // (migration 0015); subscriptions and orders cascade from the customer.
   customer: ERASED,
@@ -945,6 +948,12 @@ async function seedWorkspace(
     .values({ workspaceId, period: "2026-12", threshold: 80 })
     .returning();
   t(quotaNotice, notice!.id);
+
+  const [signupSource] = await db
+    .insert(signupAttribution)
+    .values({ organizationId: workspaceId, heardFrom: "x" })
+    .returning();
+  t(signupAttribution, signupSource!.id);
 
   // Retained classes.
   const audit = await recordAuditEvent({
