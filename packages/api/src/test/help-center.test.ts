@@ -543,4 +543,92 @@ describe("help center: publishing and the public portal", () => {
       null,
     ]);
   });
+
+  it("purging a published item takes it off the help center and drops its text", async () => {
+    const purgedArticleId = await addInline(owner.cookie, wsA, {
+      name: "Warranty terms",
+      type: "text",
+      content: "Warranty covers purgedarticletoken defects for one year.",
+    });
+    const purgedFaqId = await addInline(owner.cookie, wsA, {
+      name: "Warranty FAQ",
+      type: "qa",
+      content: JSON.stringify([
+        { question: "Is purgedfaqtoken covered?", answer: "Yes, one year" },
+      ]),
+    });
+    for (const outcome of await drainIngestionJobs(wsA.orgId)) {
+      expect(outcome.status).toBe("ready");
+    }
+    for (const [id, slug] of [
+      [purgedArticleId, "warranty-terms"],
+      [purgedFaqId, "warranty-faq"],
+    ] as const) {
+      expect(
+        (await publish(owner.cookie, wsA, id, { published: true, slug }))
+          .status,
+      ).toBe(200);
+      expect((await publicGet(`/${wsA.slug}/articles/${slug}`)).status).toBe(
+        200,
+      );
+    }
+
+    for (const id of [purgedArticleId, purgedFaqId]) {
+      const purged = await call(
+        owner.cookie,
+        `/${wsA.orgId}/agents/${wsA.agentId}/sources/${id}/resync`,
+        { body: { purged: true } },
+      );
+      expect(purged.status).toBe(200);
+    }
+
+    // Neither page, the index nor search serves the purged content.
+    for (const slug of ["warranty-terms", "warranty-faq"]) {
+      expect((await publicGet(`/${wsA.slug}/articles/${slug}`)).status).toBe(
+        404,
+      );
+    }
+    const index = await publicGet(`/${wsA.slug}`);
+    expect(index.status).toBe(200);
+    const listed = indexSchema.parse(await index.json()).articles;
+    expect(listed.map((a) => a.slug)).not.toContain("warranty-terms");
+    expect(listed.map((a) => a.slug)).not.toContain("warranty-faq");
+    for (const q of ["purgedarticletoken", "purgedfaqtoken"]) {
+      const res = await publicGet(`/${wsA.slug}?${new URLSearchParams({ q })}`);
+      expect(indexSchema.parse(await res.json()).results).toEqual([]);
+    }
+
+    // The kept text is gone; the address stays reserved but hidden.
+    const rows = await db
+      .select({
+        id: dataSource.id,
+        articleBody: dataSource.articleBody,
+        publishedAt: dataSource.publishedAt,
+        publicSlug: dataSource.publicSlug,
+      })
+      .from(dataSource)
+      .where(inArray(dataSource.id, [purgedArticleId, purgedFaqId]))
+      .orderBy(asc(dataSource.name));
+    expect(rows).toEqual([
+      {
+        id: purgedFaqId,
+        articleBody: null,
+        publishedAt: null,
+        publicSlug: "warranty-faq",
+      },
+      {
+        id: purgedArticleId,
+        articleBody: null,
+        publishedAt: null,
+        publicSlug: "warranty-terms",
+      },
+    ]);
+
+    // An emptied item cannot be published again until it has content.
+    for (const id of [purgedArticleId, purgedFaqId]) {
+      expect(
+        (await publish(owner.cookie, wsA, id, { published: true })).status,
+      ).toBe(409);
+    }
+  }, 60_000);
 });

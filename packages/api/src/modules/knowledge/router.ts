@@ -1372,6 +1372,11 @@ export const knowledgeRouter = new Hono()
               totalTokens: 0,
               contentHash: `purged:${Date.now()}`,
               lastSyncedAt: new Date(),
+              // Purged content leaves the help center too (#520): the kept
+              // article text goes and the item is hidden. Its address stays
+              // reserved, so publishing new content restores the link.
+              articleBody: null,
+              publishedAt: null,
             })
             .where(eq(dataSource.id, source.id));
 
@@ -1384,6 +1389,7 @@ export const knowledgeRouter = new Hono()
               resourceType: "data_source",
               resourceId: source.id,
               ...extractRequestAuditMeta(c),
+              ...(source.publishedAt ? { diff: { unpublished: true } } : {}),
             },
             tx,
           );

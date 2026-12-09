@@ -52,13 +52,17 @@ const MAX_SEARCH_RESULTS = 20;
 const EXCERPT_CHARS = 240;
 const SLUG_INDEX = "data_source_workspace_public_slug_idx";
 
-/** A ready Q&A set, or a ready pasted article whose text is kept. */
+/**
+ * A ready Q&A set, or a ready pasted article whose text is kept, with
+ * indexed content (a purged item has none and shows nothing).
+ */
 export function isPublishableSource(source: {
   type: string;
   status: string;
+  totalChunks: number;
   hasArticleBody: boolean;
 }): boolean {
-  if (source.status !== "ready") return false;
+  if (source.status !== "ready" || source.totalChunks <= 0) return false;
   return (
     source.type === "qa" || (source.type === "text" && source.hasArticleBody)
   );
@@ -87,6 +91,7 @@ export function articleSlugFromName(name: string): string {
 const publishedItem: SQL = sql`(${dataSource.publishedAt} IS NOT NULL
   AND ${dataSource.publicSlug} IS NOT NULL
   AND ${dataSource.status} = 'ready'
+  AND ${dataSource.totalChunks} > 0
   AND (${dataSource.type} = 'qa'
     OR (${dataSource.type} = 'text' AND ${dataSource.articleBody} IS NOT NULL)))`;
 
@@ -150,6 +155,7 @@ export async function setSourcePublished(input: {
       name: dataSource.name,
       type: dataSource.type,
       status: dataSource.status,
+      totalChunks: dataSource.totalChunks,
       publicSlug: dataSource.publicSlug,
       publishedAt: dataSource.publishedAt,
       hasArticleBody: sql<boolean>`${dataSource.articleBody} is not null`,
