@@ -870,6 +870,18 @@ export async function markConversationRead(
 // Handling actions (state machine only)
 // ---------------------------------------------------------------------------
 
+/**
+ * A Chatwoot Agent Bot conversation (#525) is answered from Chatwoot: a
+ * staff reply here would never reach the customer, and only Chatwoot can
+ * give the conversation to a person (it toggles it `open` there).
+ */
+function chatwootManaged(): HttpException {
+  return new HttpException(HttpStatusCode.CONFLICT, {
+    code: "conversation.chatwoot_managed",
+    message:
+      "This conversation is handled in Chatwoot: reply or take it over there",
+  });
+}
 export type InboxHandoffEvent = Extract<
   HandoffEvent,
   "takeover" | "resume_ai" | "close" | "reopen"
@@ -890,6 +902,11 @@ export async function saveHandoffAction(
   conversationId: string,
   event: InboxHandoffEvent,
 ) {
+  if (event === "takeover") {
+    // The channel never changes, so no lock is needed for this check.
+    const row = await assertConversation(db, actor.workspaceId, conversationId);
+    if (row.channel === "chatwoot") throw chatwootManaged();
+  }
   await transitionConversation({
     workspaceId: actor.workspaceId,
     conversationId,
@@ -1320,8 +1337,13 @@ export async function dropLabelLink(
 async function ensureStaffMayReply(
   tx: AuditTx,
   actor: InboxActor,
-  row: { id: string; status: ConversationRow["status"] },
+  row: {
+    id: string;
+    status: ConversationRow["status"];
+    channel: ConversationRow["channel"];
+  },
 ) {
+  if (row.channel === "chatwoot") throw chatwootManaged();
   if (row.status === "waiting") {
     await transitionConversation(
       {
@@ -1345,8 +1367,9 @@ async function ensureStaffMayReply(
  * Stores a staff reply. Allowed only while a human handles the conversation;
  * a `waiting` conversation is taken over by the replying staff member first
  * (same transaction). Anything else is a 409: the AI owns it, it is resolved,
- * or an external provider owns the handoff. Someone else's reply after the
- * message the sender had seen is a 409 too until they confirm (issue #517).
+ * an external provider owns the handoff, or Chatwoot answers it. Someone
+ * else's reply after the message the sender had seen is a 409 too until
+ * they confirm (issue #517).
  */
 export async function sendStaffReply(
   actor: InboxActor,

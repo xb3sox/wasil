@@ -36,6 +36,7 @@ import { auditRouter } from "../audit/router";
 import { extractRequestAuditMeta } from "../audit/service";
 import { emailChannelRouter } from "../channels/email/router";
 import { contactsRouter } from "../contacts/router";
+import { chatwootBotRouter } from "../escalation/chatwoot-bot/router";
 import { helpdeskRouter } from "../escalation/helpdesk-router";
 import { automationRouter } from "../inbox/automation-router";
 import { inboxRouter } from "../inbox/router";
@@ -264,6 +265,7 @@ export const organizationRouter = new Hono()
   .route("/:id/integrations/shopify", shopifyRouter)
   .route("/:id/whatsapp", whatsappRouter)
   .route("/:id/channels/email", emailChannelRouter)
+  .route("/:id/channels/chatwoot", chatwootBotRouter)
   .route("/:id/channels/helpdesk", helpdeskRouter)
   .route("/:id/webhooks", webhooksRouter)
   .route("/:id/api-keys", apiKeysRouter)
