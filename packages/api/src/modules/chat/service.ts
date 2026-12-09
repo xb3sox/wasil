@@ -60,6 +60,10 @@ import {
   withAiTurnGuard,
 } from "../escalation/handoff";
 import {
+  storeEscalationNotice,
+  teammateWillReplyText,
+} from "../escalation/notice";
+import {
   answerOrderStatus,
   ORDER_LOOKUP_METADATA_KEY,
 } from "../integrations/salla/order-reply";
@@ -87,6 +91,11 @@ import {
   neutralizeDirectiveTokens,
   parseDirectives,
 } from "./directives";
+import {
+  FOLLOW_UP_METADATA_KEY,
+  followUpSuggestionsFor,
+  wantsFollowUpSuggestions,
+} from "./follow-ups";
 import {
   createDefaultModelGateway,
   createStaticStreamResponse,
@@ -250,11 +259,6 @@ export function createDefaultChatwootAdapter(availableAgents?: number) {
     accountId: env.CHATWOOT_ACCOUNT_ID,
     inboxId: env.CHATWOOT_INBOX_ID,
   });
-}
-
-async function teammateWillReplyText(locale?: string): Promise<string> {
-  const { t } = await getTranslation({ locale, ns: "common" });
-  return t("handoff.teammateWillReply");
 }
 
 /**
@@ -1190,6 +1194,12 @@ async function runGroundedChatTurn(
     );
     return [];
   });
+  // Follow-up suggestions (issue #101): asked for in the same generation,
+  // only where the visitor sees chips and the agent's toggle is on.
+  const followUpsOn = wantsFollowUpSuggestions(
+    input.foundAgent.followUpSuggestions,
+    input.channel,
+  );
   // Procedures (issue #476): the model picks at most one per turn and
   // reports its steps through two tools; the tracker enforces the order.
   const procedures = activeVersion?.procedures ?? [];
@@ -1227,6 +1237,7 @@ async function runGroundedChatTurn(
       directives: { timeZone, now },
       replyStyle: activeVersion?.replyStyle,
       hasActionTools: actionTools.length > 0,
+      followUpSuggestions: followUpsOn,
       procedures: procedureTracker.view(),
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
@@ -2057,6 +2068,13 @@ async function runGroundedChatTurn(
           const cited = isModelRefusal
             ? []
             : extractCitedIndices(visibleText, promptChunks.length);
+          const followUps = followUpSuggestionsFor({
+            enabled: followUpsOn,
+            channel: input.channel,
+            isRefusal: isModelRefusal,
+            visibleText,
+            parsed: directives,
+          });
 
           const procedureOutcome = procedureTracker.result();
           // A takeover/escalation/close that committed while this reply was
@@ -2076,6 +2094,9 @@ async function runGroundedChatTurn(
                   creditMultiplier: creditMultiplier(answeredModel),
                   estimatedCostUsd,
                   ...(actionCalls.length > 0 ? { toolCalls: actionCalls } : {}),
+                  ...(followUps.length > 0
+                    ? { [FOLLOW_UP_METADATA_KEY]: followUps }
+                    : {}),
                   ...(procedureOutcome.changed && procedureOutcome.state
                     ? {
                         procedure: {
@@ -2200,32 +2221,6 @@ async function runGroundedChatTurn(
   response.headers.set("X-Visitor-Token", visitorToken);
   response.headers.set("X-Retrieved-Chunks", String(retrieval.chunks.length));
   return response;
-}
-
-/**
- * Stores the visitor-facing escalation notice. On WhatsApp it goes through
- * the outbox in the same transaction (one message, one send job: a retried
- * request re-uses neither), elsewhere the visitor reads it from the thread.
- */
-async function storeEscalationNotice(
-  tx: AuditTx,
-  conv: { id: string; channel: string },
-  workspaceId: string,
-  content: string,
-) {
-  const onWhatsApp = conv.channel === "whatsapp";
-  const [saved] = await tx
-    .insert(message)
-    .values({
-      conversationId: conv.id,
-      senderType: "agent",
-      content,
-      ...(onWhatsApp ? { deliveryStatus: "pending" as const } : {}),
-    })
-    .returning({ id: message.id });
-  if (onWhatsApp && saved) {
-    await sendWhatsAppMessage(tx, { workspaceId, messageId: saved.id });
-  }
 }
 
 /**

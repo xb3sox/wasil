@@ -1,5 +1,5 @@
 {
-  "id": "93950931-75a8-4c2e-83e2-56e9672820c7",
+  "id": "875cd250-0217-41a5-a45d-f53b3a1fbce4",
   "prevId": "ef7d72c2-5436-4249-82c5-a69d5b3d1353",
   "version": "7",
   "dialect": "postgresql",
@@ -84,6 +84,13 @@
         },
         "vision_enabled": {
           "name": "vision_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "follow_up_suggestions": {
+          "name": "follow_up_suggestions",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -8107,24 +8114,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "article_body": {
-          "name": "article_body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "public_slug": {
-          "name": "public_slug",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "published_at": {
-          "name": "published_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -8178,28 +8167,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "data_source_workspace_public_slug_idx": {
-          "name": "data_source_workspace_public_slug_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "public_slug",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"data_source\".\"public_slug\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
