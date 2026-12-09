@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+import { HttpException } from "@workspace/shared/utils";
+
 import { htmlToText } from "../../channels/email/parse";
 import { safeHttpRequest } from "../../core/safe-http";
 import { getSallaAccessToken } from "./connection";
@@ -21,6 +23,8 @@ import type { SafeHttpDeps } from "../../core/safe-http";
 /** Stable failure messages; failure-reason.ts passes them on to the UI. */
 export const SALLA_CATALOG_FAILURE = {
   disconnected: "Salla store is not connected",
+  // 403: the app lacks `products.read` (e.g. installed before it was added).
+  forbidden: "Salla store did not allow reading its products",
   unreadable: "Salla store could not be read",
 } as const;
 
@@ -133,16 +137,19 @@ const productsPageSchema = z
       .object({
         currentPage: z.number().optional(),
         totalPages: z.number().optional(),
-        next: z.string().nullable().optional(),
+        next: z.string().nullable().optional().catch(null),
+        // Salla sends `links: []` when there is no next or previous page.
         links: z
           .object({ next: z.string().nullable().optional() })
           .loose()
           .nullable()
-          .optional(),
+          .optional()
+          .catch(null),
       })
       .loose()
       .nullable()
-      .optional(),
+      .optional()
+      .catch(null),
   })
   .loose();
 
@@ -173,8 +180,11 @@ async function getSalla(
   } catch (error) {
     throw new Error(SALLA_CATALOG_FAILURE.unreadable, { cause: error });
   }
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401) {
     throw new Error(SALLA_CATALOG_FAILURE.disconnected);
+  }
+  if (response.status === 403) {
+    throw new Error(SALLA_CATALOG_FAILURE.forbidden);
   }
   if (response.status !== 200) {
     throw new Error(SALLA_CATALOG_FAILURE.unreadable);
@@ -272,7 +282,8 @@ export async function fetchSallaCatalog(
         (pagination.currentPage ?? page) < (pagination.totalPages ?? 0)
       : body.data.length >= perPage;
     if (truncated || body.data.length === 0 || !hasNext) break;
-    if (products.length >= maxProducts) {
+    // More pages remain: the product cap or the page cap ends the read.
+    if (products.length >= maxProducts || page === maxPages) {
       truncated = true;
       break;
     }
@@ -351,7 +362,16 @@ export async function readSallaCatalogSource(
   try {
     accessToken = await getSallaAccessToken(workspaceId);
   } catch (error) {
-    throw new Error(SALLA_CATALOG_FAILURE.disconnected, { cause: error });
+    // Only missing tokens mean the store is gone; a refresh that failed
+    // (network, Salla down) is retried like any unreadable store.
+    const isDisconnected =
+      error instanceof HttpException && error.code === "salla.not_connected";
+    throw new Error(
+      isDisconnected
+        ? SALLA_CATALOG_FAILURE.disconnected
+        : SALLA_CATALOG_FAILURE.unreadable,
+      { cause: error },
+    );
   }
   const catalog = await fetchSallaCatalog(accessToken, deps);
   const buffer = Buffer.from(renderSallaCatalog(catalog), "utf8");

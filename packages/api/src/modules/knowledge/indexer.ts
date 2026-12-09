@@ -437,8 +437,9 @@ async function crawlSourceContent(
 
 /**
  * Reads a synced Salla store (#99) as one markdown document. A store that is
- * no longer connected fails without retries (reconnecting is the fix); any
- * other Salla error is retried like a website that did not answer.
+ * no longer connected, or that refuses the product read, fails without
+ * retries (reconnecting is the fix); any other Salla error is retried like a
+ * website that did not answer.
  */
 async function sallaCatalogContent(
   source: {
@@ -461,7 +462,8 @@ async function sallaCatalogContent(
     if (signal?.aborted) throw error;
     if (
       error instanceof Error &&
-      error.message === SALLA_CATALOG_FAILURE.disconnected
+      (error.message === SALLA_CATALOG_FAILURE.disconnected ||
+        error.message === SALLA_CATALOG_FAILURE.forbidden)
     ) {
       throw new IngestionRefusedError(error.message, { cause: error });
     }

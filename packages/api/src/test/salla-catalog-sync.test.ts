@@ -23,7 +23,7 @@ import type { SafeHttpDeps } from "../modules/core/safe-http";
  * the real worker code. Salla is a fake server behind the safe HTTP client:
  * each access token sees its own store, and every request is recorded.
  */
-const { WEBHOOK_SECRET, salla } = vi.hoisted(() => {
+const { WEBHOOK_SECRET, salla, premium } = vi.hoisted(() => {
   process.env.SALLA_CLIENT_ID = "salla-client-test";
   process.env.SALLA_CLIENT_SECRET = "salla-client-secret-for-tests";
   process.env.SALLA_WEBHOOK_SECRET = "salla-webhook-secret-for-tests";
@@ -33,7 +33,10 @@ const { WEBHOOK_SECRET, salla } = vi.hoisted(() => {
       requests: [] as { url: string; authorization: string }[],
       /** Every request answers this status instead of the store. */
       failWith: 0,
+      /** What the next OAuth install connects: its token and merchant. */
+      install: { accessToken: "", merchantId: "" },
     },
+    premium: new Set<string>(),
   };
 });
 
@@ -108,6 +111,21 @@ vi.mock("../modules/core/safe-http", async (importOriginal) => {
         bodyBuffer: Buffer.from(JSON.stringify(body)),
         pinnedAddress: "104.18.20.10",
       });
+      if (url.host === "accounts.salla.sa") {
+        if (url.pathname === "/oauth2/token") {
+          return answer(200, {
+            access_token: salla.install.accessToken,
+            refresh_token: `refresh-${salla.install.accessToken}`,
+            expires_in: 14 * 24 * 3600,
+          });
+        }
+        if (url.pathname === "/oauth2/user/info") {
+          return answer(200, {
+            data: { merchant: { id: Number(salla.install.merchantId) } },
+          });
+        }
+        return answer(404, {});
+      }
       if (url.host !== "api.salla.dev") return answer(404, {});
       if (salla.failWith) return answer(salla.failWith, { success: false });
       if (!store) return answer(401, { success: false });
@@ -119,11 +137,30 @@ vi.mock("../modules/core/safe-http", async (importOriginal) => {
           status: 200,
           success: true,
           data: store.products,
-          pagination: { currentPage: 1, totalPages: 1 },
+          pagination: {
+            count: store.products.length,
+            total: store.products.length,
+            perPage: 30,
+            currentPage: 1,
+            totalPages: 1,
+            links: [],
+          },
         });
       }
       return answer(404, {});
     },
+  };
+});
+
+vi.mock("@workspace/billing/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@workspace/billing/server")>();
+  return {
+    ...actual,
+    getCustomersWithPurchasesByReferenceId: async (workspaceId: string) =>
+      premium.has(workspaceId)
+        ? [{ entitlements: [{ id: "premium", active: true }] }]
+        : [],
   };
 });
 
@@ -302,6 +339,8 @@ beforeAll(async () => {
   ownerB = await signIn("owner-b");
   wsA = await createWorkspace(ownerA, "a");
   wsB = await createWorkspace(ownerB, "b");
+  // A can schedule re-syncs; B's plan re-syncs by hand only.
+  premium.add(wsA.orgId);
   await seedConnection(wsB.orgId, MERCHANT_B, "access-b");
 }, 60_000);
 
@@ -488,7 +527,8 @@ describe("Salla catalog sync", () => {
       expect(request.authorization).toBe("Bearer access-b");
     }
     const [sourceB] = await sallaSourcesOf(wsB.orgId);
-    expect(sourceB).toMatchObject({ status: "ready" });
+    // B's plan has no scheduled re-sync, so its store is re-read by hand.
+    expect(sourceB).toMatchObject({ status: "ready", syncSchedule: "manual" });
   });
 });
 
@@ -627,5 +667,75 @@ describe("Salla uninstall and disconnect", () => {
     expect(await eventsOf(wsB.orgId)).toEqual([]);
     const status = await (await call(ownerB, base(wsB.orgId))).json();
     expect(status).toMatchObject({ connected: false, sources: [] });
+  });
+});
+
+describe("reconnecting Salla", () => {
+  const connect = (owner: Actor, workspaceId: string) =>
+    call(
+      owner,
+      `/api/integrations/salla/callback?code=code-${RUN_ID}&state=${encodeURIComponent(
+        service.createSallaState(
+          { workspaceId, userId: owner.id },
+          "salla-client-secret-for-tests",
+        ),
+      )}`,
+    );
+
+  it("keeps the store's data on a reconnect, and drops it for another store", async () => {
+    const ws = await createWorkspace(ownerA, "c");
+    premium.add(ws.orgId);
+    const oldMerchant = `6${Date.now()}`;
+    const newMerchant = `5${Date.now()}`;
+    await seedConnection(ws.orgId, oldMerchant, "access-a");
+    const sync = await call(ownerA, `${base(ws.orgId)}/sync`, {
+      body: { agentId: ws.agentId },
+    });
+    expect(sync.status).toBe(202);
+    await drainIngestionJobs(ws.orgId);
+    expect((await postWebhook(orderCreated(oldMerchant, 901))).status).toBe(
+      200,
+    );
+    expect(await sallaSourcesOf(ws.orgId)).toHaveLength(1);
+    expect(await eventsOf(ws.orgId)).toHaveLength(1);
+
+    // The same store again (e.g. after a token problem): nothing is lost.
+    salla.install = { accessToken: "access-a", merchantId: oldMerchant };
+    const again = await connect(ownerA, ws.orgId);
+    expect(again.status).toBe(302);
+    expect(await sallaSourcesOf(ws.orgId)).toHaveLength(1);
+    expect(await eventsOf(ws.orgId)).toHaveLength(1);
+
+    // Another store: the old one's products and customers go with it.
+    salla.install = { accessToken: "access-b", merchantId: newMerchant };
+    const other = await connect(ownerA, ws.orgId);
+    expect(other.status).toBe(302);
+    expect(other.headers.get("location")).toBe(
+      `http://localhost:3000/dashboard/salla-sync-c-${RUN_ID}/settings/integrations?salla=connected`,
+    );
+    expect(await sallaSourcesOf(ws.orgId)).toEqual([]);
+    expect(await eventsOf(ws.orgId)).toEqual([]);
+    const names = (
+      await db
+        .select({ name: workspaceSecret.name })
+        .from(workspaceSecret)
+        .where(eq(workspaceSecret.workspaceId, ws.orgId))
+    ).map((row) => row.name);
+    expect(names).toContain(service.sallaMerchantMarker(newMerchant));
+    expect(names).not.toContain(service.sallaMerchantMarker(oldMerchant));
+    const [audit] = await db
+      .select({ diff: auditEvent.diff })
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, ws.orgId),
+          eq(auditEvent.action, "integration.salla_connected"),
+          eq(auditEvent.resourceId, newMerchant),
+        ),
+      );
+    expect(audit?.diff).toEqual({
+      merchantId: newMerchant,
+      replaced: { sources: 1, events: 1 },
+    });
   });
 });

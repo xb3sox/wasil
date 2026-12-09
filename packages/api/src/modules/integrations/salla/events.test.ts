@@ -92,6 +92,32 @@ describe("parseSallaStoreEvent", () => {
     expect(update).toMatchObject({ type: "cart_abandoned", resourceId: "77" });
   });
 
+  it("counts items sold by weight as whole items (the column is an integer)", () => {
+    const cart = parseSallaStoreEvent(
+      {
+        ...CART_ABANDONED,
+        data: {
+          ...CART_ABANDONED.data,
+          items: [{ quantity: 1.5 }, { quantity: 0.25 }, { quantity: 1e12 }],
+        },
+      },
+      NOW,
+    );
+    expect(cart?.itemCount).toBe(1_000_000);
+
+    const order = parseSallaStoreEvent(
+      {
+        ...ORDER_CREATED,
+        data: {
+          ...ORDER_CREATED.data,
+          items: [{ quantity: 1.5 }, { quantity: 0.25 }],
+        },
+      },
+      NOW,
+    );
+    expect(order?.itemCount).toBe(2);
+  });
+
   it("keeps only an https checkout link", () => {
     const cart = parseSallaStoreEvent(
       {

@@ -366,6 +366,7 @@ export type ReasonKey =
   | "storageQuota"
   | "spendCap"
   | "sallaDisconnected"
+  | "sallaForbidden"
   | "sallaUnreadable"
   | "generic";
 
@@ -378,6 +379,7 @@ const REASONS: readonly (readonly [RegExp, ReasonKey])[] = [
   [/^Workspace storage quota exceeded$/, "storageQuota"],
   [/^Workspace monthly AI spend limit reached$/, "spendCap"],
   [/^Salla store is not connected$/, "sallaDisconnected"],
+  [/^Salla store did not allow reading its products$/, "sallaForbidden"],
   [/^Salla store could not be read$/, "sallaUnreadable"],
   [/Invalid JSON document/, "invalidJson"],
   [/Invalid Q&A JSON format/, "invalidQa"],

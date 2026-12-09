@@ -18,6 +18,7 @@ import { extractRequestAuditMeta, recordAuditEvent } from "../../audit/service";
 import {
   getSallaAccessToken,
   getSallaConfig,
+  isConnectedToOtherStore,
   isSallaConfigured,
   lockWorkspaceTokens,
   removeSallaConnection,
@@ -126,7 +127,15 @@ export const sallaPublicRouter = new Hono()
 
       await db.transaction(async (tx) => {
         await lockWorkspaceTokens(tx, state.workspaceId);
-        // A reconnect to another store must not leave the old marker behind.
+        // A reconnect to another store must not leave the old marker, nor
+        // the old store's products and customers, behind.
+        const replaced = (await isConnectedToOtherStore(
+          tx,
+          state.workspaceId,
+          merchantId,
+        ))
+          ? await removeSallaConnection(tx, state.workspaceId)
+          : null;
         await deleteSallaSecrets(tx, state.workspaceId);
         await storeTokens(tx, state.workspaceId, tokens, userId);
         await upsertSecret(tx, {
@@ -150,7 +159,7 @@ export const sallaPublicRouter = new Hono()
             resourceType: "integration",
             resourceId: merchantId,
             ...extractRequestAuditMeta(c),
-            diff: { merchantId },
+            diff: replaced ? { merchantId, replaced } : { merchantId },
           },
           tx,
         );

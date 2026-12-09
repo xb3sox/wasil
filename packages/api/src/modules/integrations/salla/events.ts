@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-import { and, desc, eq, or, sql } from "@workspace/db";
+import { and, desc, eq, like, or, sql } from "@workspace/db";
 import { sallaStoreEvent } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
@@ -121,6 +121,18 @@ function cap(value: string | null | undefined, max = MAX_TEXT): string | null {
  * A phone as digits with its country code, so the same number written
  * `+966 55…`, `0096655…` or `55…` with code `+966` reads the same.
  */
+/** Most items one order or cart is counted with (the column is an integer). */
+const MAX_ITEM_COUNT = 1_000_000;
+
+/** Whole items: quantities sold by weight (1.5 kg) round, the sum is capped. */
+function countItems(items: { quantity?: number | null }[]): number {
+  const total = items.reduce((sum, item) => {
+    const quantity = item.quantity ?? 1;
+    return sum + (Number.isFinite(quantity) ? Math.max(0, quantity) : 0);
+  }, 0);
+  return Math.min(MAX_ITEM_COUNT, Math.round(total));
+}
+
 export function sallaPhoneDigits(
   mobile: string | number | null | undefined,
   mobileCode: string | null | undefined,
@@ -190,9 +202,7 @@ export function parseSallaStoreEvent(
         ? total.amount
         : null,
     currency: cap(total.currency ?? data.currency, 8),
-    itemCount: items
-      ? items.reduce((sum, item) => sum + Math.max(0, item.quantity ?? 1), 0)
-      : null,
+    itemCount: items ? countItems(items) : null,
     customerName: cap(name),
     customerPhone: sallaPhoneDigits(customer?.mobile, customer?.mobile_code),
     customerEmail: email?.includes("@") ? email : null,
@@ -269,18 +279,32 @@ export async function listSallaStoreEvents(
     .limit(options.limit ?? SALLA_EVENTS_PAGE_SIZE);
 }
 
+/** Shortest national number two phones are matched on by their ending. */
+const MIN_NATIONAL_DIGITS = 8;
+
 /**
- * The store events that name a contact: the same phone (as digits) or
- * email. Used by the contact erase; null when the contact has neither.
+ * The store events that name a contact: the same email, or the same phone
+ * written with or without its country code ("+966 55…", "055…", "96655…"
+ * all match: one number's national part ends the other). Used by the
+ * contact erase; null when the contact has neither.
  */
 export function sallaEventsOfContact(contact: {
   phone: string | null;
   email: string | null;
 }): SQL | null {
-  const phone = sallaPhoneDigits(contact.phone, null);
+  const digits = sallaPhoneDigits(contact.phone, null);
+  const national = digits?.replace(/^0+/, "") ?? "";
   const email = contact.email?.trim().toLowerCase() || null;
+  const stored = sql`ltrim(${sallaStoreEvent.customerPhone}, '0')`;
   const matches = [
-    phone ? eq(sallaStoreEvent.customerPhone, phone) : undefined,
+    digits ? eq(sallaStoreEvent.customerPhone, digits) : undefined,
+    // Digits only: no LIKE wildcards can come in.
+    national.length >= MIN_NATIONAL_DIGITS
+      ? like(sallaStoreEvent.customerPhone, `%${national}`)
+      : undefined,
+    digits
+      ? sql`(length(${stored}) >= ${MIN_NATIONAL_DIGITS} and ${digits} like ('%' || ${stored}))`
+      : undefined,
     email ? eq(sallaStoreEvent.customerEmail, email) : undefined,
   ].filter((condition): condition is SQL => condition !== undefined);
   return matches.length > 0 ? (or(...matches) ?? null) : null;

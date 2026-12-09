@@ -27,6 +27,7 @@ const SAFE_REASONS: readonly RegExp[] = [
   /^Workspace storage quota exceeded$/,
   // Synced Salla stores (SALLA_CATALOG_FAILURE in integrations/salla).
   /^Salla store is not connected$/,
+  /^Salla store did not allow reading its products$/,
   /^Salla store could not be read$/,
   // Refusals by the worker's workspace gates (INGEST_REFUSED in indexer.ts).
   /^Workspace monthly AI spend limit reached$/,

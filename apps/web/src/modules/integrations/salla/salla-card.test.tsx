@@ -67,6 +67,18 @@ const pathOf = (input: RequestInfo | URL | undefined) =>
 const bodyOf = (init: RequestInit | undefined): unknown =>
   typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
 
+/** Every media query matches: the confirmation opens as a desktop dialog. */
+const desktopMedia = (query: string): MediaQueryList => ({
+  matches: true,
+  media: query,
+  onchange: null,
+  addListener: () => undefined,
+  removeListener: () => undefined,
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+  dispatchEvent: () => true,
+});
+
 const findButton = (label: string, scope: ParentNode) =>
   [...scope.querySelectorAll("button")].find(
     (b) => b.textContent?.trim() === label,
@@ -117,17 +129,7 @@ describe("SallaCard", () => {
     state.search = "";
     state.role = "owner";
     vi.stubGlobal("fetch", fetchMock);
-    // Desktop: the confirmation opens as a dialog.
-    vi.stubGlobal(
-      "matchMedia",
-      (query: string) =>
-        ({
-          matches: true,
-          media: query,
-          addEventListener: () => undefined,
-          removeEventListener: () => undefined,
-        }) as unknown as MediaQueryList,
-    );
+    vi.stubGlobal("matchMedia", desktopMedia);
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);

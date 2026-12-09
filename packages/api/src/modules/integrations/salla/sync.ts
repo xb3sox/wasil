@@ -25,7 +25,10 @@ import { SALLA_SOURCE_INTEGRATION } from "./service";
  * it again daily on plans with scheduled re-sync.
  */
 
-/** How often a new synced store is read again (scheduled re-sync plans). */
+/**
+ * How often a new synced store is read again on plans with scheduled
+ * re-sync; on the others it is re-read by hand (as a website would be).
+ */
 export const SALLA_SYNC_SCHEDULE = "daily";
 /** Shown until the first reading names the source by the store's address. */
 const PLACEHOLDER_NAME = "Salla store";
@@ -155,7 +158,9 @@ export async function queueSallaCatalogSync(input: {
         status: "pending",
         ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
         contentHash,
-        syncSchedule: SALLA_SYNC_SCHEDULE,
+        syncSchedule: limits.allowScheduledResync
+          ? SALLA_SYNC_SCHEDULE
+          : "manual",
         metadata: {
           contentType: "text/markdown",
           integration: SALLA_SOURCE_INTEGRATION,

@@ -1334,6 +1334,7 @@
         "storageQuota": "Your workspace storage is full for this plan. Delete files you no longer need, or upgrade the plan.",
         "spendCap": "Your workspace reached its monthly AI spend limit. It resets at the start of next month (UTC); try again then.",
         "sallaDisconnected": "Your Salla store is not connected. Connect it again in Settings, Integrations, then sync.",
+        "sallaForbidden": "Salla did not allow reading your products. Check the app's permissions in Salla, reconnect the store, then sync.",
         "sallaUnreadable": "We couldn't read your Salla store. Try again in a few minutes.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
       },

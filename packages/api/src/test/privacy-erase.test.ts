@@ -1683,6 +1683,15 @@ async function seedTargetContact(
         customerEmail: TARGET.email,
         checkoutUrl: "https://shop.example.com/cart",
       },
+      {
+        // Salla sent the mobile without its country code.
+        workspaceId,
+        type: "order_created",
+        merchantId: `merchant-target-${RUN_ID}`,
+        occurredAt: new Date(),
+        resourceId: `order-target-local-${RUN_ID}`,
+        customerPhone: `0${targetDigits.slice(3)}`,
+      },
     ])
     .returning();
   for (const row of storeEvents) t(sallaStoreEvent, row.id);
@@ -1868,7 +1877,7 @@ describe("contact erase", () => {
         outboxEvents: 1,
         unresolvedInquiries: 1,
         segments: 2,
-        storeEvents: 2,
+        storeEvents: 3,
         storedObjects: 3,
       },
     });

@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { HttpException } from "@workspace/shared/utils";
 
 import {
   fetchSallaCatalog,
+  readSallaCatalogSource,
   renderSallaCatalog,
   SALLA_CATALOG_FAILURE,
 } from "./catalog";
@@ -10,6 +13,12 @@ import type {
   SafeHttpDeps,
   SafeHttpRequestDispatchInput,
 } from "../../core/safe-http";
+
+const token = vi.hoisted(() => ({
+  get: vi.fn<(workspaceId: string) => Promise<string>>(),
+}));
+
+vi.mock("./connection", () => ({ getSallaAccessToken: token.get }));
 
 /** A fake Salla API: answers by path, records every request. */
 function mockSalla(handler: (url: URL) => { status: number; body: unknown }): {
@@ -149,11 +158,74 @@ describe("fetchSallaCatalog", () => {
     expect(catalog.truncated).toBe(true);
   });
 
+  it("reads a single page whose pagination has no links (Salla sends [])", async () => {
+    const salla = mockSalla((url) =>
+      url.pathname.endsWith("/store/info")
+        ? { status: 200, body: STORE }
+        : {
+            status: 200,
+            body: {
+              data: [product(1), product(2)],
+              pagination: {
+                count: 2,
+                total: 2,
+                perPage: 30,
+                currentPage: 1,
+                totalPages: 1,
+                links: [],
+              },
+            },
+          },
+    );
+
+    const catalog = await fetchSallaCatalog("token-1", salla.deps);
+
+    expect(catalog.products.map((p) => p.id)).toEqual(["1", "2"]);
+    expect(catalog.truncated).toBe(false);
+  });
+
+  it("says the read was cut short when the page cap ends it", async () => {
+    // Every page is hidden products only: the cap ends the loop, not the
+    // product count.
+    const salla = mockSalla((url) =>
+      url.pathname.endsWith("/store/info")
+        ? { status: 200, body: STORE }
+        : {
+            status: 200,
+            body: {
+              data: [product(1, { status: "hidden" })],
+              pagination: { next: "https://api.salla.dev/admin/v2/products" },
+            },
+          },
+    );
+
+    const catalog = await fetchSallaCatalog("token-1", {
+      ...salla.deps,
+      maxProducts: 2,
+      perPage: 1,
+    });
+
+    expect(catalog.products).toEqual([]);
+    expect(catalog.truncated).toBe(true);
+  });
+
   it("reports a rejected token as a disconnected store", async () => {
     const salla = mockSalla(() => ({ status: 401, body: { success: false } }));
 
     await expect(fetchSallaCatalog("expired", salla.deps)).rejects.toThrow(
       SALLA_CATALOG_FAILURE.disconnected,
+    );
+  });
+
+  it("reports a refused product read (missing permission) on its own", async () => {
+    const salla = mockSalla((url) =>
+      url.pathname.endsWith("/store/info")
+        ? { status: 200, body: STORE }
+        : { status: 403, body: { success: false } },
+    );
+
+    await expect(fetchSallaCatalog("token-1", salla.deps)).rejects.toThrow(
+      SALLA_CATALOG_FAILURE.forbidden,
     );
   });
 
@@ -165,6 +237,26 @@ describe("fetchSallaCatalog", () => {
     );
 
     await expect(fetchSallaCatalog("token-1", salla.deps)).rejects.toThrow(
+      SALLA_CATALOG_FAILURE.unreadable,
+    );
+  });
+});
+
+describe("readSallaCatalogSource", () => {
+  it("calls a workspace with no Salla tokens disconnected", async () => {
+    token.get.mockRejectedValueOnce(
+      new HttpException(404, { code: "salla.not_connected" }),
+    );
+
+    await expect(readSallaCatalogSource("ws-1")).rejects.toThrow(
+      SALLA_CATALOG_FAILURE.disconnected,
+    );
+  });
+
+  it("retries a token refresh that failed for another reason", async () => {
+    token.get.mockRejectedValueOnce(new Error("socket hang up"));
+
+    await expect(readSallaCatalogSource("ws-1")).rejects.toThrow(
       SALLA_CATALOG_FAILURE.unreadable,
     );
   });

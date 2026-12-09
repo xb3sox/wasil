@@ -339,6 +339,9 @@ describe("failureReasonKey", () => {
       "sallaUnreadable",
     );
     expect(
+      failureReasonKey("Salla store did not allow reading its products"),
+    ).toBe("sallaForbidden");
+    expect(
       failureReasonKey(
         "Processing failed. Try again, or delete the source and add it again.",
       ),

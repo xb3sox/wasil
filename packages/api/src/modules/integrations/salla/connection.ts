@@ -21,6 +21,7 @@ import {
   SALLA_SECRET_PREFIX,
   SALLA_SOURCE_INTEGRATION,
   SALLA_TOKEN_EXPIRES_AT_SECRET,
+  sallaMerchantMarker,
 } from "./service";
 
 import type { AuditTx } from "../../audit/service";
@@ -31,29 +32,40 @@ import type { SallaTokens } from "./service";
  * the merchant id and the merchant marker webhooks are routed by.
  */
 
-export interface SallaAppConfig {
+export interface SallaClientCredentials {
   clientId: string;
   clientSecret: string;
+}
+
+export interface SallaAppConfig extends SallaClientCredentials {
   baseUrl: string;
 }
+
+const unconfigured = () =>
+  new HttpException(HttpStatusCode.SERVICE_UNAVAILABLE, {
+    code: "salla.unconfigured",
+    message: "Salla app credentials are not configured",
+  });
 
 /** Whether the Salla app credentials are set (the dashboard card says so). */
 export function isSallaConfigured(): boolean {
   return Boolean(env.SALLA_CLIENT_ID && env.SALLA_CLIENT_SECRET && env.URL);
 }
 
-export function getSallaConfig(): SallaAppConfig {
-  if (!env.SALLA_CLIENT_ID || !env.SALLA_CLIENT_SECRET || !env.URL) {
-    throw new HttpException(HttpStatusCode.SERVICE_UNAVAILABLE, {
-      code: "salla.unconfigured",
-      message: "Salla app credentials are not configured",
-    });
-  }
+/** What a token refresh needs (the worker has no public URL). */
+export function getSallaClientCredentials(): SallaClientCredentials {
+  if (!env.SALLA_CLIENT_ID || !env.SALLA_CLIENT_SECRET) throw unconfigured();
   return {
     clientId: env.SALLA_CLIENT_ID,
     clientSecret: env.SALLA_CLIENT_SECRET,
-    baseUrl: env.URL.replace(/\/+$/, ""),
   };
+}
+
+/** What an install needs: the credentials and the callback's base URL. */
+export function getSallaConfig(): SallaAppConfig {
+  const credentials = getSallaClientCredentials();
+  if (!env.URL) throw unconfigured();
+  return { ...credentials, baseUrl: env.URL.replace(/\/+$/, "") };
 }
 
 export async function upsertSecret(
@@ -194,11 +206,9 @@ export async function getSallaAccessToken(
     if (isFresh(locked.expiresAt)) {
       return locked.accessToken;
     }
-    const config = getSallaConfig();
     const tokens = await refreshSallaTokens({
       refreshToken: locked.refreshToken,
-      clientId: config.clientId,
-      clientSecret: config.clientSecret,
+      ...getSallaClientCredentials(),
     });
     await storeTokens(tx, workspaceId, tokens);
     return tokens.accessToken;
@@ -221,6 +231,29 @@ export const sallaSourceCondition = (workspaceId: string) =>
     eq(dataSource.workspaceId, workspaceId),
     sql`${dataSource.metadata}->>'integration' = ${SALLA_SOURCE_INTEGRATION}`,
   );
+
+/**
+ * Whether the workspace is connected to a store other than `merchantId`
+ * (by its merchant marker), whose catalog and events must not stay behind.
+ */
+export async function isConnectedToOtherStore(
+  tx: AuditTx,
+  workspaceId: string,
+  merchantId: string,
+): Promise<boolean> {
+  const markers = await tx
+    .select({ name: workspaceSecret.name })
+    .from(workspaceSecret)
+    .where(
+      and(
+        eq(workspaceSecret.workspaceId, workspaceId),
+        // The marker prefix holds no LIKE wildcards (`_`, `%`).
+        like(workspaceSecret.name, `${sallaMerchantMarker("")}%`),
+      ),
+    );
+  const current = sallaMerchantMarker(merchantId);
+  return markers.some((row) => row.name !== current);
+}
 
 export interface RemovedSallaData {
   sources: number;
