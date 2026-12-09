@@ -60,6 +60,7 @@ import {
   organization,
   outboxEvent,
   session,
+  slaPolicy,
   telegramChannel,
   unresolvedInquiry,
   user,
@@ -199,6 +200,10 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /inbox/conversations/bulk", "member", 422],
   ["GET /inbox/presence", "member", 200],
   ["POST /inbox/presence", "member", 422],
+  ["GET /sla-policies", "member", 200],
+  ["POST /sla-policies", "admin", 422],
+  ["PATCH /sla-policies/:policyId", "admin", 422],
+  ["DELETE /sla-policies/:policyId", "admin", 404],
   ["GET /automation/rules", "admin", 200],
   ["POST /automation/rules", "admin", 422],
   ["PATCH /automation/rules/:ruleId", "admin", 422],
@@ -570,6 +575,7 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /inbox/conversations/:conversationId/team": () => ({ teamId: null }),
   "PATCH /inbox/staff/:userId": () => ({ maxOpenConversations: 1 }),
   "PUT /inbox/agents/:agentId/default-team": () => ({ teamId: null }),
+  "PATCH /sla-policies/:policyId": () => ({ name: "Hijacked" }),
   "PATCH /automation/rules/:ruleId": () => ({ enabled: true }),
   "PATCH /automation/macros/:macroId": () => ({ name: "Hijacked" }),
   "POST /automation/macros/:macroId/run": (ids) => ({
@@ -1073,6 +1079,7 @@ async function seedChildren(
     noteId: generateId(),
     fieldId: generateId(),
     segmentId: generateId(),
+    policyId: generateId(),
     ruleId: generateId(),
     macroId: generateId(),
     versionId: generateId(),
@@ -1345,6 +1352,12 @@ async function seedChildren(
     name: "B segment",
     filter: {},
   });
+  await db.insert(slaPolicy).values({
+    id: ids.policyId,
+    workspaceId: workspace,
+    name: "B SLA",
+    firstResponseMinutes: 30,
+  });
   // Disabled, so B's own rows never queue automation events.
   await db.insert(automationRule).values({
     id: ids.ruleId,
@@ -1508,6 +1521,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(contactSegment)
       .where(eq(contactSegment.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(slaPolicy)
+      .where(eq(slaPolicy.workspaceId, otherWorkspace)),
     db
       .select()
       .from(automationRule)

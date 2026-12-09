@@ -49,6 +49,7 @@ import {
   conversation,
   conversationAnalysis,
   conversationLabel,
+  conversationSla,
   customer,
   customStatus,
   dataSource,
@@ -76,6 +77,8 @@ import {
   paymentAttempt,
   paymentEvent,
   quotaNotice,
+  slaEvent,
+  slaPolicy,
   subscription,
   taxCreditNote,
   taxInvoice,
@@ -189,6 +192,11 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   label: ERASED,
   conversation_label: ERASED,
   canned_response: ERASED,
+  // Inbox SLAs (issue #521): cycles and their alert events cascade with the
+  // conversation; policies with the workspace.
+  sla_policy: ERASED,
+  conversation_sla: ERASED,
+  sla_event: ERASED,
   // Inbox automation (issue #479), no contact data: rules and macros cascade
   // from the workspace; queued events and the run log also from their
   // conversation (so a contact erase takes them too).
@@ -797,6 +805,36 @@ async function seedWorkspace(
     .returning();
   t(cannedResponse, canned!.id);
 
+  const [policy] = await db
+    .insert(slaPolicy)
+    .values({ workspaceId, name: `SLA ${tag}`, firstResponseMinutes: 30 })
+    .returning();
+  t(slaPolicy, policy!.id);
+  const [cycle] = await db
+    .insert(conversationSla)
+    .values({
+      workspaceId,
+      conversationId,
+      policyId: policy!.id,
+      policyName: policy!.name,
+      firstResponseMinutes: 30,
+      businessHoursOnly: false,
+      startedAt: new Date(),
+    })
+    .returning();
+  t(conversationSla, cycle!.id);
+  const [slaAlert] = await db
+    .insert(slaEvent)
+    .values({
+      workspaceId,
+      conversationSlaId: cycle!.id,
+      target: "first_response",
+      kind: "near_breach",
+      targetStartedAt: cycle!.startedAt,
+      dueAt: new Date(),
+    })
+    .returning();
+  t(slaEvent, slaAlert!.id);
   // Disabled: an enabled rule would queue events for the messages below.
   const [rule] = await db
     .insert(automationRule)
@@ -1554,6 +1592,32 @@ async function seedTargetContact(
     workspaceId,
   });
   t(conversationLabel, conv1, "conversation_id");
+
+  // An SLA cycle of the conversation, with an alert, erased by cascade.
+  const [cycle] = await db
+    .insert(conversationSla)
+    .values({
+      workspaceId,
+      conversationId: conv1,
+      policyName: "Target SLA",
+      firstResponseMinutes: 30,
+      businessHoursOnly: false,
+      startedAt: new Date(),
+    })
+    .returning();
+  t(conversationSla, cycle!.id);
+  const [slaAlert] = await db
+    .insert(slaEvent)
+    .values({
+      workspaceId,
+      conversationSlaId: cycle!.id,
+      target: "first_response",
+      kind: "breached",
+      targetStartedAt: cycle!.startedAt,
+      dueAt: new Date(),
+    })
+    .returning();
+  t(slaEvent, slaAlert!.id);
 
   const [sendJob] = await db
     .insert(whatsappSendJob)

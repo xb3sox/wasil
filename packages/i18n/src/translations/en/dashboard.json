@@ -152,6 +152,14 @@
       "costPerReply": "AI cost per reply",
       "costPerReplyNote": "{{credits}} credits for {{replies}} completed AI replies; larger models use more credits. Static notices and interrupted replies are not included."
     },
+    "sla": {
+      "title": "SLA targets",
+      "firstResponse": "First response on time",
+      "nextResponse": "Next response on time",
+      "resolution": "Resolved on time",
+      "note": "{{met}} met, {{missed}} missed",
+      "none": "No SLA results yet"
+    },
     "chart": {
       "title": "Conversations and handoffs per day",
       "summary": "{{period}}: {{total}} conversations in total, {{handedOff}} handed to your team."
@@ -1875,6 +1883,7 @@
     "errorTemplate": "This template cannot be sent. Check it is approved and every value is filled.",
     "errorLabelConflict": "A label with this name already exists.",
     "errorCannedConflict": "A canned reply with this title already exists. Choose a different title.",
+    "errorSlaConflict": "An SLA policy with this name already exists.",
     "errorExportTooLarge": "This conversation is too large to export. Only conversations up to 5,000 messages and 5 MB of text can be exported.",
     "errorMergeContact": "Only conversations with the same customer can be merged.",
     "errorAlreadyMerged": "This conversation was already merged.",
@@ -1973,6 +1982,65 @@
       "emptyFiltered": "No conversations in this view have this label.",
       "more": "+{{count}} more labels"
     },
+    "sla": {
+      "manage": "SLA policies",
+      "manageTitle": "SLA policies",
+      "manageDescription": "Response and resolution targets for conversations waiting on your team. Time counts only during the agent's business hours unless you turn that off. When a conversation reaches your team, the first matching policy applies, lowest order first.",
+      "add": "Add policy",
+      "empty": "No SLA policies yet.",
+      "loadError": "Unable to load SLA policies",
+      "name": "Policy name",
+      "namePlaceholder": "For example: VIP customers",
+      "targetsLegend": "Targets, in minutes of business time",
+      "targetsHint": "Leave a target empty to skip it.",
+      "notTracked": "Not tracked",
+      "targets": {
+        "first_response": "First response",
+        "next_response": "Next response",
+        "resolution": "Resolution"
+      },
+      "businessHoursOnly": "Count business hours only",
+      "businessHoursHint": "Uses the agent's business hours and time zone. The clock pauses while you are closed.",
+      "businessHoursShort": "Business hours",
+      "allHoursShort": "Around the clock",
+      "rulesLegend": "Applies to",
+      "rulesHint": "Leave a group empty to match any value.",
+      "priority": "Priority",
+      "priorities": {
+        "urgent": "Urgent",
+        "high": "High",
+        "normal": "Normal",
+        "low": "Low"
+      },
+      "channel": "Channel",
+      "labels": "Labels",
+      "deletedLabel": "Deleted label",
+      "position": "Order",
+      "positionHint": "Lower numbers are checked first.",
+      "enabled": "Enabled",
+      "disabled": "Off",
+      "anyConversation": "Every conversation that reaches your team",
+      "create": "Add policy",
+      "save": "Save",
+      "edit": "Edit",
+      "delete": "Delete",
+      "confirmDelete": "Delete “{{name}}”? Clocks already running keep their targets.",
+      "created": "SLA policy created",
+      "updated": "SLA policy updated",
+      "deleted": "SLA policy deleted",
+      "errors": {
+        "name": "Enter a name of up to 80 characters.",
+        "minutes": "Targets must be whole minutes from 1 to 43,200 (30 days).",
+        "noTarget": "Set at least one target.",
+        "position": "Order must be a whole number from 0 to 1,000."
+      },
+      "left": "{{time}} left",
+      "overdue": "{{time}} overdue",
+      "status": "{{target}}: {{time}}",
+      "atRisk": "Due soon",
+      "paused": "Paused outside business hours",
+      "policy": "Policy: {{name}}"
+    },
     "canned": {
       "open": "Canned replies",
       "listLabel": "Canned replies",
@@ -2062,6 +2130,8 @@
         "lead": "New lead captured",
         "appointment": "New appointment request",
         "sendFailed": "A WhatsApp message could not be sent",
+        "slaAtRisk": "A conversation is close to missing its SLA",
+        "slaBreached": "A conversation missed its SLA",
         "system": "System notice"
       },
       "markOne": "Mark as read",

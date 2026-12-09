@@ -20,7 +20,8 @@
     "./billing-provider": "./src/modules/billing/provider.ts",
     "./conversation-analysis": "./src/modules/analysis/service.ts",
     "./privacy-retention": "./src/modules/privacy/retention.ts",
-    "./inbox-automation": "./src/modules/inbox/automation-worker.ts"
+    "./inbox-automation": "./src/modules/inbox/automation-worker.ts",
+    "./inbox-sla": "./src/modules/inbox/sla.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",
