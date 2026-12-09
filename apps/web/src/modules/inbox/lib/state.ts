@@ -128,14 +128,20 @@ export type ReplyAccess =
   | "blocked_ai"
   | "blocked_closed"
   | "blocked_external"
+  /** A child ticket (issue #518): the customer is answered on its parent. */
+  | "blocked_child"
   /** Chatwoot answers this conversation: reply there. */
   | "blocked_chatwoot";
 
 export function replyAccessFor(
   status: ConversationStatus,
-  channel?: string,
+  {
+    channel,
+    childTicket = false,
+  }: { channel?: string; childTicket?: boolean } = {},
 ): ReplyAccess {
   if (isChatwoot(channel)) return "blocked_chatwoot";
+  if (childTicket) return "blocked_child";
   switch (status) {
     case "human_handling":
       return "allowed";
@@ -186,7 +192,51 @@ export type InboxErrorKey =
   | "errorCannedConflict"
   | "errorSlaConflict"
   | "errorExportTooLarge"
+  | "errorTranslationOff"
+  | "errorTranslationNoLanguage"
+  | "errorTranslationUnknownLanguage"
+  | "errorTranslationFailed"
+  | "errorTranslationUnavailable"
+  | "errorSpendCap"
+  | "errorQuota"
+  | TicketErrorKey
   | "errorGeneric";
+
+/** Auto-translate (issue #516) failures, by API error code. */
+const TRANSLATION_ERROR_KEYS: Record<string, InboxErrorKey> = {
+  "translation.disabled": "errorTranslationOff",
+  "translation.no_language": "errorTranslationNoLanguage",
+  "translation.customer_language_unknown": "errorTranslationUnknownLanguage",
+  "translation.failed": "errorTranslationFailed",
+  "translation.unavailable": "errorTranslationUnavailable",
+  "abuse.spend_cap_exceeded": "errorSpendCap",
+  "billing.message_quota_exceeded": "errorQuota",
+};
+
+/** Merge, child ticket and custom status refusals (issue #518). */
+type TicketErrorKey =
+  | "errorMergeContact"
+  | "errorAlreadyMerged"
+  | "errorMergeChild"
+  | "errorMergeEscalated"
+  | "errorChildOfChild"
+  | "errorChildTicketReply"
+  | "errorStatusConflict"
+  | "errorStatusLimit";
+
+const TICKET_ERRORS: ReadonlyMap<string, TicketErrorKey> = new Map<
+  string,
+  TicketErrorKey
+>([
+  ["inbox.merge_contact_mismatch", "errorMergeContact"],
+  ["inbox.already_merged", "errorAlreadyMerged"],
+  ["inbox.merge_child_ticket", "errorMergeChild"],
+  ["inbox.merge_escalated", "errorMergeEscalated"],
+  ["inbox.child_of_child", "errorChildOfChild"],
+  ["conversation.child_ticket", "errorChildTicketReply"],
+  ["custom_status.name_conflict", "errorStatusConflict"],
+  ["custom_status.limit", "errorStatusLimit"],
+]);
 
 /**
  * Someone else replied after this user opened the thread (issue #517): the
@@ -201,11 +251,16 @@ export function errorKeyFor(error: {
   status?: number;
   code?: string;
 }): InboxErrorKey {
+  const ticketError = TICKET_ERRORS.get(error.code ?? "");
+  if (ticketError) return ticketError;
   if (error.code === "conversation.not_human_handled") {
     return "errorNotHumanHandled";
   }
   if (error.code === "conversation.chatwoot_managed") return "errorChatwoot";
   if (error.code === "inbox.invalid_assignee") return "errorInvalidAssignee";
+  if (error.code && Object.hasOwn(TRANSLATION_ERROR_KEYS, error.code)) {
+    return TRANSLATION_ERROR_KEYS[error.code] ?? "errorGeneric";
+  }
   if (error.code === "whatsapp.outside_service_window") {
     return "errorWindowClosed";
   }
@@ -243,7 +298,8 @@ export type SystemEventKey =
   | "resumeAi"
   | "resolve"
   | "reopen"
-  | "reopenStaff";
+  | "reopenStaff"
+  | "reopenMerged";
 
 /** System events are stored in English by the API; localize the known ones. */
 const SYSTEM_EVENTS: Record<string, SystemEventKey> = {
@@ -255,6 +311,8 @@ const SYSTEM_EVENTS: Record<string, SystemEventKey> = {
   "Conversation reopened by a new visitor message. AI replies resumed.":
     "reopen",
   "Conversation reopened by a teammate. AI replies resumed.": "reopenStaff",
+  "Merged conversation reopened by a new visitor message: waiting for a teammate. AI replies paused.":
+    "reopenMerged",
 };
 
 /**

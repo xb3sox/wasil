@@ -336,7 +336,11 @@ async function matchPolicy(
   if (policies.length === 0) return null;
 
   const [row] = await executor
-    .select({ priority: conversation.priority, channel: conversation.channel })
+    .select({
+      priority: conversation.priority,
+      channel: conversation.channel,
+      parentConversationId: conversation.parentConversationId,
+    })
     .from(conversation)
     .where(
       and(
@@ -345,8 +349,11 @@ async function matchPolicy(
       ),
     )
     .limit(1);
-  // Playground threads are internal tests: no SLA.
-  if (!row || row.channel === "playground") return null;
+  // Playground threads are internal tests, and a child ticket (#518) is
+  // internal work no one replies to the customer on: no SLA.
+  if (!row || row.channel === "playground" || row.parentConversationId) {
+    return null;
+  }
   const labels = await executor
     .select({ id: conversationLabel.labelId })
     .from(conversationLabel)
@@ -660,6 +667,7 @@ async function applyLateMatches(
           eq(conversation.workspaceId, workspaceId),
           inArray(conversation.status, [...SLA_QUEUE_STATUSES]),
           sql`${conversation.channel} <> 'playground'`,
+          isNull(conversation.parentConversationId),
           sql`not exists (select 1 from ${conversationSla} s
             where s.conversation_id = ${conversation.id} and s.ended_at is null)`,
         ),

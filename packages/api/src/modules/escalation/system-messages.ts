@@ -14,6 +14,8 @@ export const SYSTEM_MESSAGES: Record<HandoffEvent, string> = {
   resume_ai: "AI replies resumed.",
   close: "Conversation resolved.",
   reopen: "Conversation reopened by a new visitor message. AI replies resumed.",
+  reopen_merged:
+    "Merged conversation reopened by a new visitor message: waiting for a teammate. AI replies paused.",
 };
 
 /** A teammate reopening gets its own text, so the two causes stay distinguishable. */
@@ -26,6 +28,7 @@ export const STAFF_REOPEN_MESSAGE =
  */
 export const REOPEN_SYSTEM_MESSAGES: readonly string[] = [
   SYSTEM_MESSAGES.reopen,
+  SYSTEM_MESSAGES.reopen_merged,
   STAFF_REOPEN_MESSAGE,
 ];
 

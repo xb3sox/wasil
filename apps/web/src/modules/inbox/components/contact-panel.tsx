@@ -26,6 +26,10 @@ import { formatDateTime } from "../lib/format";
 import { contactLabel } from "../lib/state";
 import { ContactLeadStatus } from "./contact-lead-status";
 import { ConversationTeam } from "./conversation-team";
+import {
+  ConversationCustomStatus,
+  ConversationTickets,
+} from "./conversation-tickets";
 import { EraseContact } from "./erase-contact";
 import { ExportDialog } from "./export-dialog";
 import { Notice } from "./notice";
@@ -178,6 +182,13 @@ function ContactDetails({
             team={conversation.team}
           />
         </Field>
+        <Field label={t("inbox.tickets.status")}>
+          <ConversationCustomStatus
+            organizationId={organizationId}
+            conversationId={conversationId}
+            status={conversation.customStatus}
+          />
+        </Field>
         <Field label={t("inbox.contact.started")}>
           <time dateTime={conversation.createdAt}>
             {formatDateTime(conversation.createdAt, i18n.language)}
@@ -189,6 +200,12 @@ function ContactDetails({
           </time>
         </Field>
       </dl>
+
+      <ConversationTickets
+        organizationId={organizationId}
+        organizationSlug={organizationSlug}
+        conversation={conversation}
+      />
 
       {contact?.id ? (
         <Link

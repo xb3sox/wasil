@@ -149,6 +149,11 @@ export const organization = pgTable(
     // Days a conversation is kept after its last activity (issue #76); null
     // keeps it while the workspace is active. Enforced by the worker sweep.
     conversationRetentionDays: integer("conversation_retention_days"),
+    // Inbox auto-translate (issue #516): off until an admin turns it on,
+    // since every translation is a billed model call.
+    inboxTranslationEnabled: boolean("inbox_translation_enabled")
+      .notNull()
+      .default(false),
   },
   (t) => [
     check(
@@ -174,6 +179,9 @@ export const member = pgTable(
     // the most open conversations auto-assignment gives them (null: no cap).
     inboxOnline: boolean("inbox_online").default(false).notNull(),
     maxOpenConversations: integer("max_open_conversations"),
+    // The language this member reads and writes the inbox in (issue #516):
+    // an ISO 639-1 code; null leaves their inbox untranslated.
+    inboxLanguage: text("inbox_language"),
   },
   (table) => [
     index("member_organizationId_idx").on(table.organizationId),

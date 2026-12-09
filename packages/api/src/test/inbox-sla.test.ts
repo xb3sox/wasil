@@ -25,7 +25,7 @@ import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import { transitionConversation } from "../modules/escalation/handoff";
-import { attachSla, sweepSla } from "../modules/inbox/sla";
+import { attachSla, startSlaCycle, sweepSla } from "../modules/inbox/sla";
 
 import type { AgentBusinessHours } from "@workspace/db/schema";
 
@@ -704,6 +704,20 @@ describe("Issue #521: inbox SLA policies", () => {
     });
     // B's conversation matches B's policy but was not swept.
     expect(await cyclesOf(bWaiting.id)).toEqual([]);
+
+    // A child ticket (#518) is internal work no one answers the customer on:
+    // it matches the policy but never gets a cycle (no breach to alert).
+    const child = await seedConversation(orgA, {
+      status: "waiting",
+      priority: "urgent",
+      parentConversationId: waiting.id,
+    });
+    await sweepSla({ workspaceId: orgA, now, recheckMs: 0 });
+    expect(await cyclesOf(child.id)).toEqual([]);
+    await db.transaction((tx) =>
+      startSlaCycle(tx, { workspaceId: orgA, conversationId: child.id }),
+    );
+    expect(await cyclesOf(child.id)).toEqual([]);
   });
 
   it("reports count SLA met and missed in the period", async () => {
