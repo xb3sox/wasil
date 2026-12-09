@@ -1,0 +1,85 @@
+name: Project / Sync issues to board
+
+# Puts issues on the Project board so the owner does not add them by hand.
+# New, reopened or labelled issue -> added to the board; Status set to Todo only
+# when it has none (never overwrites Building/Review/Done). A manual run
+# backfills every open issue.
+#
+# Auth: GITHUB_TOKEN and GitHub Apps cannot write a user-owned Project, so this
+# needs a classic PAT with the `project` scope in PROJECT_WRITE_TOKEN (falls
+# back to PROJECT_READ_TOKEN, which works only if it was given write scope).
+# No token = the job says so and exits green.
+
+on:
+  issues:
+    types: [opened, reopened, labeled]
+  workflow_dispatch:
+
+permissions:
+  issues: read
+
+concurrency:
+  group: project-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: 📋 Sync to board
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 📋 Add issues and set Todo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_WRITE_TOKEN || secrets.PROJECT_READ_TOKEN }}
+          PROJECT_NUMBER: "16"
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          EVENT_NODE_ID: ${{ github.event.issue.node_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PROJECT_TOKEN:-}" ]; then
+            echo "ℹ️ No PROJECT_WRITE_TOKEN; nothing synced"; exit 0
+          fi
+          if [ -n "${EVENT_NODE_ID:-}" ]; then
+            ids="$EVENT_NODE_ID"
+          else
+            ids=""; page=1
+            while :; do
+              batch=$(gh api "repos/$REPO/issues?state=open&per_page=100&page=$page" \
+                --jq '.[] | select(.pull_request | not) | .node_id')
+              [ -n "$batch" ] || break
+              ids="$ids $batch"; page=$((page + 1))
+            done
+          fi
+          export GH_TOKEN="$PROJECT_TOKEN"
+          project=$(gh api graphql -f owner="$OWNER" -F num="$PROJECT_NUMBER" -f query='
+            query($owner: String!, $num: Int!) {
+              user(login: $owner) { projectV2(number: $num) {
+                id
+                field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } }
+              } } }' --jq '.data.user.projectV2')
+          project_id=$(jq -r '.id' <<<"$project")
+          field_id=$(jq -r '.field.id' <<<"$project")
+          todo_id=$(jq -r '.field.options[] | select(.name == "Todo") | .id' <<<"$project")
+          if [ -z "$field_id" ] || [ -z "$todo_id" ]; then
+            echo "::error::Board has no Status field with a Todo option"; exit 1
+          fi
+          added=0
+          for id in $ids; do
+            item=$(gh api graphql -f project="$project_id" -f content="$id" -f query='
+              mutation($project: ID!, $content: ID!) {
+                addProjectV2ItemById(input: { projectId: $project, contentId: $content }) {
+                  item { id fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } }
+                } }' --jq '.data.addProjectV2ItemById.item')
+            if [ "$(jq -r '.fieldValueByName.name // empty' <<<"$item")" = "" ]; then
+              gh api graphql -f project="$project_id" -f item="$(jq -r '.id' <<<"$item")" \
+                -f field="$field_id" -f option="$todo_id" -f query='
+                mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
+                  updateProjectV2ItemFieldValue(input: {
+                    projectId: $project, itemId: $item, fieldId: $field,
+                    value: { singleSelectOptionId: $option } }) { projectV2Item { id } } }' >/dev/null
+              added=$((added + 1))
+            fi
+          done
+          echo "✅ Synced; $added set to Todo"
