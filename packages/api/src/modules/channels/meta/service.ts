@@ -3,34 +3,44 @@
  * same signed-webhook model, 24-hour window and handoff state machine.
  *
  * Connect: an admin picks the answering agent and goes through Meta's OAuth
- * dialog, where they choose the Pages to grant. The callback exchanges the
- * code for a long-lived user token (never stored), reads each granted Page
- * with its token and linked Instagram account, stores the Page token as a
- * vault envelope and subscribes the Page to the app's webhook. A Page
- * connected to another workspace is left alone. Disconnect unsubscribes the
- * Page at Meta, then deletes the row and its token.
+ * dialog. The callback exchanges the code for a long-lived user token
+ * (never stored) and reads the granted Pages with their tokens and linked
+ * Instagram accounts; they wait, as one vault envelope, in a short-lived
+ * selection bound to the workspace and the admin. The admin then ticks the
+ * Pages to connect: only those are connected, so a Page disconnected here
+ * stays disconnected even while Meta still grants it. Each ticked Page is
+ * subscribed to the app's webhook first (a refusal writes nothing), then
+ * stored, its token a vault envelope, with its audit event. A Page connected
+ * to another workspace is left alone unless its token there is dead (the
+ * connecting admin just proved access with a fresh one): then it moves. An
+ * Instagram account follows Meta's fresh answer to the Page that now has
+ * it. Disconnect unsubscribes the Page at Meta, then deletes the row and its
+ * token.
  *
  * Inbound: one app-wide webhook, accepted only with a valid
- * `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the app secret).
- * Each DM is routed ONLY by its entry's Page id (Messenger) or Instagram
- * account id, each unique platform-wide, and stored once: its provider id is
- * `meta:<channel>:<mid>`, unique, so a redelivery stores and answers
- * nothing. Threads are one per (Page, platform, customer) and go through the
- * shared handoff state machine. Outbound replies are pushed by
- * `outbound.ts`, inside Meta's 24-hour window only.
+ * `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the app secret),
+ * checked before the body is read. Each DM is routed ONLY by its entry's
+ * Page id (Messenger) or Instagram account id, each unique platform-wide,
+ * and stored once: its provider id is `meta:<channel>:<mid>`, unique, so a
+ * redelivery stores and answers nothing. Threads are one per (Page,
+ * platform, customer) and go through the shared handoff state machine.
+ * Outbound replies are pushed by `outbound.ts`, inside Meta's 24-hour window
+ * only; a Page whose token Meta refuses is disabled until reconnected.
  *
  * Simulator (local and e2e, never production): sandbox Pages are created
  * without Meta, and simulated DMs run the same store-and-answer path.
  */
 import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import * as z from "zod";
 
-import { and, desc, eq, gt, ne, or, sql } from "@workspace/db";
+import { and, desc, eq, gt, inArray, lt, ne, or, sql } from "@workspace/db";
 import {
   agent,
   contact,
   conversation,
   message,
   metaChannel,
+  metaOAuthSelection,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
@@ -45,6 +55,10 @@ import {
 } from "../../chat/service";
 import { recordVisitorMessage } from "../../escalation/handoff";
 import {
+  decryptWorkspaceSecret,
+  encryptWorkspaceSecret,
+} from "../../tools/secrets-vault";
+import {
   safeErrorInfo,
   THREAD_CONTINUITY_MS,
   verifyMetaSignature,
@@ -54,8 +68,14 @@ import { getMetaClient } from "./client";
 import { getMetaAppConfig, metaRedirectUri } from "./config";
 import { deliverPendingMetaReplies } from "./outbound";
 import { parseMetaWebhook } from "./parse";
-import { decryptPageToken, encryptPageToken, metaThreadKey } from "./secrets";
+import {
+  decryptPageToken,
+  encryptPageToken,
+  metaSelectionAad,
+  metaThreadKey,
+} from "./secrets";
 
+import type { AuditTx } from "../../audit/service";
 import type { MetaClient, MetaPage } from "./client";
 import type { MetaAppConfig, MetaOAuthState } from "./config";
 import type { InboundMetaEvent } from "./parse";
@@ -64,6 +84,10 @@ import type { MetaChannelRow, MetaPlatform } from "./secrets";
 type RecordedVisitorMessage = Awaited<ReturnType<typeof recordVisitorMessage>>;
 
 const EVENTS_PER_CHANNEL_PER_MINUTE = 600;
+/** How long the Pages of a sign-in wait for the admin's selection. */
+const SELECTION_TTL_MS = 15 * 60 * 1000;
+/** Most Pages one sign-in returns (5 Graph pages of 100). */
+const MAX_SELECTION_PAGES = 500;
 
 export interface MetaActor {
   workspaceId: string;
@@ -90,6 +114,16 @@ function auditMeta(actor: MetaActor) {
   };
 }
 
+/** Another workspace's audit trail: no actor or request of this one. */
+function systemAudit(workspaceId: string) {
+  return {
+    workspaceId,
+    actorType: "system" as const,
+    actorId: null,
+    resourceType: "meta_channel",
+  };
+}
+
 function notFound(): HttpException {
   return new HttpException(HttpStatusCode.NOT_FOUND, {
     code: "error.not_found",
@@ -106,6 +140,7 @@ export function serializeMetaChannel(row: MetaChannelRow) {
   return {
     id: row.id,
     status: row.status,
+    disabledReason: row.disabledReason,
     agentId: row.agentId,
     pageId: row.pageId,
     pageName: row.pageName,
@@ -125,17 +160,23 @@ export function listMetaChannels(workspaceId: string) {
     .orderBy(desc(metaChannel.createdAt));
 }
 
-/** How a finished OAuth connect went, page by page. */
+/** How connecting the ticked Pages went, page by page. */
 export interface MetaConnectOutcome {
-  /** `failed`: Meta refused the code or could not be reached. */
-  status: "connected" | "none" | "failed";
+  status: "connected" | "none";
   connected: number;
   refreshed: number;
+  /** Connected without their Instagram account (linked elsewhere). */
+  messengerOnly: number;
   /** Pages connected to another workspace (left alone). */
   taken: number;
   /** Pages whose webhook subscription Meta refused (nothing kept). */
   failed: number;
 }
+
+/** What a finished Meta sign-in produced. */
+export type MetaSignInOutcome =
+  | { status: "select"; selectionId: string }
+  | { status: "none" | "failed" };
 
 function graphClient(): MetaClient {
   const client = getMetaClient();
@@ -144,142 +185,63 @@ function graphClient(): MetaClient {
   return client;
 }
 
-async function upsertGrantedPage(
-  client: MetaClient,
-  actor: MetaActor,
-  agentId: string,
-  page: MetaPage,
-): Promise<"connected" | "refreshed" | "taken" | "failed"> {
-  const [existing] = await db
-    .select()
-    .from(metaChannel)
-    .where(eq(metaChannel.pageId, page.id))
-    .limit(1);
-  if (existing && existing.workspaceId !== actor.workspaceId) return "taken";
+const metaIdSchema = z.string().regex(/^\d{1,32}$/);
 
-  const id = existing?.id ?? generateId();
-  // An Instagram account already linked to another Page row stays there:
-  // this Page connects for Messenger only.
-  const [igElsewhere] = page.instagram
-    ? await db
-        .select({ id: metaChannel.id })
-        .from(metaChannel)
-        .where(
-          and(
-            eq(metaChannel.instagramAccountId, page.instagram.id),
-            ne(metaChannel.id, id),
-          ),
-        )
-        .limit(1)
-    : [];
-  const instagram = igElsewhere ? null : page.instagram;
-  const fields = {
-    pageName: page.name,
-    instagramAccountId: instagram?.id ?? null,
-    instagramUsername: instagram?.username ?? null,
-    pageTokenEncrypted: encryptPageToken(
-      actor.workspaceId,
-      id,
-      page.accessToken,
-    ),
-  };
+const storedPagesSchema = z
+  .array(
+    z.object({
+      id: metaIdSchema,
+      name: z.string().max(200).nullable(),
+      accessToken: z.string().min(1).max(4096),
+      instagram: z
+        .object({ id: metaIdSchema, username: z.string().max(100).nullable() })
+        .nullable(),
+    }),
+  )
+  .max(MAX_SELECTION_PAGES);
+
+type SelectionRow = typeof metaOAuthSelection.$inferSelect;
+
+/** The selection's Pages with their tokens; null when unreadable. */
+function readSelectionPages(row: SelectionRow): MetaPage[] | null {
   try {
-    if (existing) {
-      // A reconnect refreshes the token and Instagram link; the agent stays.
-      await db
-        .update(metaChannel)
-        .set(fields)
-        .where(
-          and(
-            eq(metaChannel.id, id),
-            eq(metaChannel.workspaceId, actor.workspaceId),
-          ),
-        );
-    } else {
-      await db.insert(metaChannel).values({
-        id,
-        workspaceId: actor.workspaceId,
-        agentId,
-        pageId: page.id,
-        ...fields,
-        status: "pending",
-        createdBy: actor.userId,
-      });
-    }
-  } catch (error) {
-    // The Page (or its Instagram account) was connected elsewhere meanwhile.
-    if (isUniqueViolation(error)) return "taken";
-    throw error;
-  }
-
-  const subscribed = await client.subscribePage(page.id, page.accessToken);
-  if (!subscribed.ok) {
-    logger.warn(
-      { channelId: id, code: subscribed.code },
-      "Meta refused the Page webhook subscription",
-    );
-    if (!existing) {
-      await db.delete(metaChannel).where(eq(metaChannel.id, id));
-    }
-    return "failed";
-  }
-
-  await db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(metaChannel)
-      .set({ status: "connected" })
-      .where(
-        and(
-          eq(metaChannel.id, id),
-          eq(metaChannel.workspaceId, actor.workspaceId),
+    const parsed = storedPagesSchema.safeParse(
+      JSON.parse(
+        decryptWorkspaceSecret(
+          row.workspaceId,
+          metaSelectionAad(row.id),
+          row.pagesEncrypted,
         ),
-      )
-      .returning();
-    if (!row) throw new Error("Meta channel vanished while connecting");
-    await recordAuditEvent(
-      {
-        ...auditMeta(actor),
-        action: "meta.page_connected",
-        resourceId: row.id,
-        diff: {
-          agentId: row.agentId,
-          pageId: row.pageId,
-          pageName: row.pageName,
-          instagramAccountId: row.instagramAccountId,
-          instagramUsername: row.instagramUsername,
-          reconnected: Boolean(existing),
-        },
-      },
-      tx,
+      ),
     );
-  });
-  return existing ? "refreshed" : "connected";
+    return parsed.success ? parsed.data : null;
+  } catch {
+    logger.warn({ selectionId: row.id }, "Meta selection could not be read");
+    return null;
+  }
+}
+
+/** The actor's own live selection: bound to workspace and user. */
+function selectionOf(actor: MetaActor, selectionId: string) {
+  return and(
+    eq(metaOAuthSelection.id, selectionId),
+    eq(metaOAuthSelection.workspaceId, actor.workspaceId),
+    eq(metaOAuthSelection.userId, actor.userId),
+    gt(metaOAuthSelection.expiresAt, new Date()),
+  );
 }
 
 /**
- * Finishes Meta's OAuth dialog for `state`'s workspace: every Page the
- * owner granted is connected (or refreshed) with the chosen agent. The user
- * token is used here and dropped.
+ * Finishes Meta's OAuth dialog for `state`'s workspace: the granted Pages
+ * (with their tokens, encrypted) wait in a selection for the admin to tick.
+ * The user token is used here and dropped.
  */
-export async function completeMetaOAuth(
+export async function startMetaPageSelection(
   config: MetaAppConfig,
   state: MetaOAuthState,
-  input: { code: string; ipAddress?: string | null; userAgent?: string | null },
-): Promise<MetaConnectOutcome> {
-  const actor: MetaActor = {
-    workspaceId: state.workspaceId,
-    userId: state.userId,
-    ipAddress: input.ipAddress,
-    userAgent: input.userAgent,
-  };
-  await assertAgentInWorkspace(actor.workspaceId, state.agentId);
-  const outcome: MetaConnectOutcome = {
-    status: "failed",
-    connected: 0,
-    refreshed: 0,
-    taken: 0,
-    failed: 0,
-  };
+  input: { code: string },
+): Promise<MetaSignInOutcome> {
+  await assertAgentInWorkspace(state.workspaceId, state.agentId);
   const client = graphClient();
   const short = await client.exchangeCode({
     appId: config.appId,
@@ -297,17 +259,336 @@ export async function completeMetaOAuth(
   const pages = long.ok ? await client.listPages(long.value.accessToken) : long;
   if (!pages.ok) {
     logger.warn({ code: pages.code }, "Meta OAuth could not be completed");
-    return outcome;
+    return { status: "failed" };
   }
-  if (pages.value.length === 0) return { ...outcome, status: "none" };
+  if (pages.value.length === 0) return { status: "none" };
 
-  for (const page of pages.value) {
-    const result = await upsertGrantedPage(client, actor, state.agentId, page);
-    outcome[result] += 1;
-  }
+  const id = generateId();
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    // One selection per admin and workspace; expired ones go as well.
+    await tx
+      .delete(metaOAuthSelection)
+      .where(
+        or(
+          lt(metaOAuthSelection.expiresAt, now),
+          and(
+            eq(metaOAuthSelection.workspaceId, state.workspaceId),
+            eq(metaOAuthSelection.userId, state.userId),
+          ),
+        ),
+      );
+    await tx.insert(metaOAuthSelection).values({
+      id,
+      workspaceId: state.workspaceId,
+      userId: state.userId,
+      agentId: state.agentId,
+      pagesEncrypted: encryptWorkspaceSecret(
+        state.workspaceId,
+        metaSelectionAad(id),
+        JSON.stringify(pages.value.slice(0, MAX_SELECTION_PAGES)),
+      ),
+      expiresAt: new Date(now.getTime() + SELECTION_TTL_MS),
+    });
+  });
+  return { status: "select", selectionId: id };
+}
+
+/**
+ * The Pages of the actor's selection, never their tokens. Pages connected
+ * to this workspace come ticked; any other one (a Page disconnected here
+ * included) waits for the admin to tick it.
+ */
+export async function getMetaPageSelection(
+  actor: MetaActor,
+  selectionId: string,
+) {
+  const [row] = await db
+    .select()
+    .from(metaOAuthSelection)
+    .where(selectionOf(actor, selectionId))
+    .limit(1);
+  const pages = row ? readSelectionPages(row) : null;
+  if (!row || !pages) throw notFound();
+  const here = pages.length
+    ? await db
+        .select({ pageId: metaChannel.pageId })
+        .from(metaChannel)
+        .where(
+          and(
+            eq(metaChannel.workspaceId, actor.workspaceId),
+            inArray(
+              metaChannel.pageId,
+              pages.map((page) => page.id),
+            ),
+          ),
+        )
+    : [];
+  const connected = new Set(here.map((r) => r.pageId));
   return {
-    ...outcome,
-    status: outcome.connected + outcome.refreshed > 0 ? "connected" : "none",
+    id: row.id,
+    agentId: row.agentId,
+    expiresAt: row.expiresAt,
+    pages: pages.map((page) => ({
+      pageId: page.id,
+      pageName: page.name,
+      instagramAccountId: page.instagram?.id ?? null,
+      instagramUsername: page.instagram?.username ?? null,
+      connected: connected.has(page.id),
+    })),
+  };
+}
+
+/** Drops the actor's selection unused. */
+export async function discardMetaPageSelection(
+  actor: MetaActor,
+  selectionId: string,
+): Promise<void> {
+  const removed = await db
+    .delete(metaOAuthSelection)
+    .where(selectionOf(actor, selectionId))
+    .returning({ id: metaOAuthSelection.id });
+  if (removed.length === 0) throw notFound();
+}
+
+/**
+ * Connects ONLY the ticked Pages of the actor's selection with its agent.
+ * The selection is used once: deleted before anything is connected.
+ */
+export async function confirmMetaPageSelection(
+  actor: MetaActor,
+  selectionId: string,
+  pageIds: readonly string[],
+): Promise<MetaConnectOutcome> {
+  const [row] = await db
+    .delete(metaOAuthSelection)
+    .where(selectionOf(actor, selectionId))
+    .returning();
+  const pages = row ? readSelectionPages(row) : null;
+  if (!row || !pages) throw notFound();
+  await assertAgentInWorkspace(actor.workspaceId, row.agentId);
+
+  const ticked = new Set(pageIds);
+  const outcome: MetaConnectOutcome = {
+    status: "none",
+    connected: 0,
+    refreshed: 0,
+    messengerOnly: 0,
+    taken: 0,
+    failed: 0,
+  };
+  const client = graphClient();
+  for (const page of pages) {
+    if (!ticked.has(page.id)) continue;
+    const result = await connectGrantedPage(client, actor, row.agentId, page);
+    outcome[result.kind] += 1;
+    if (result.messengerOnly) outcome.messengerOnly += 1;
+  }
+  outcome.status =
+    outcome.connected + outcome.refreshed > 0 ? "connected" : "none";
+  return outcome;
+}
+
+interface GrantResult {
+  kind: "connected" | "refreshed" | "taken" | "failed";
+  /** Connected without the Page's Instagram account (linked elsewhere). */
+  messengerOnly: boolean;
+}
+
+const TAKEN: GrantResult = { kind: "taken", messengerOnly: false };
+
+/** True when Meta refuses the row's own Page token (revoked, Page lost). */
+async function hasDeadToken(row: MetaChannelRow): Promise<boolean> {
+  const token = decryptPageToken(row);
+  if (!token) return true;
+  const client = getMetaClient(row);
+  if ("ok" in client) return false;
+  const probe = await client.probePage(row.pageId, token);
+  return !probe.ok && probe.code === "unauthorized";
+}
+
+async function connectGrantedPage(
+  client: MetaClient,
+  actor: MetaActor,
+  agentId: string,
+  page: MetaPage,
+): Promise<GrantResult> {
+  const [holder] = await db
+    .select()
+    .from(metaChannel)
+    .where(eq(metaChannel.pageId, page.id))
+    .limit(1);
+  // Another workspace keeps its Page unless Meta refuses its token there.
+  let releasable: string | null = null;
+  if (holder && holder.workspaceId !== actor.workspaceId) {
+    if (!(await hasDeadToken(holder))) return TAKEN;
+    releasable = holder.id;
+  }
+
+  // Subscribed first: when Meta refuses, nothing is written.
+  const subscribed = await client.subscribePage(page.id, page.accessToken);
+  if (!subscribed.ok) {
+    logger.warn(
+      { code: subscribed.code },
+      "Meta refused the Page webhook subscription",
+    );
+    return { kind: "failed", messengerOnly: false };
+  }
+
+  for (const withInstagram of [true, false]) {
+    try {
+      return await db.transaction((tx) =>
+        writeGrantedPage(tx, actor, agentId, page, {
+          withInstagram,
+          releasable,
+        }),
+      );
+    } catch (error) {
+      // The Instagram account was linked to another Page meanwhile: the
+      // Page connects for Messenger only.
+      if (!isUniqueViolation(error)) throw error;
+    }
+  }
+  return TAKEN;
+}
+
+/** Stores one granted Page with its audit trail, in one transaction. */
+async function writeGrantedPage(
+  tx: AuditTx,
+  actor: MetaActor,
+  agentId: string,
+  page: MetaPage,
+  options: { withInstagram: boolean; releasable: string | null },
+): Promise<GrantResult> {
+  const instagram = options.withInstagram ? page.instagram : null;
+  // Serialises connects of this Page (and of its Instagram account).
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`meta-page:${page.id}`}))`,
+  );
+  if (instagram) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`meta-ig:${instagram.id}`}))`,
+    );
+  }
+  const [holder] = await tx
+    .select()
+    .from(metaChannel)
+    .where(eq(metaChannel.pageId, page.id))
+    .limit(1);
+  let moved = false;
+  if (holder && holder.workspaceId !== actor.workspaceId) {
+    // Only the row whose dead token was just seen moves.
+    if (holder.id !== options.releasable) return TAKEN;
+    await tx.delete(metaChannel).where(eq(metaChannel.id, holder.id));
+    await recordAuditEvent(
+      {
+        ...systemAudit(holder.workspaceId),
+        action: "meta.page_released",
+        resourceId: holder.id,
+        diff: { pageId: holder.pageId, reason: "token_revoked" },
+      },
+      tx,
+    );
+    moved = true;
+  }
+  const existing = holder && !moved ? holder : null;
+  const id = existing?.id ?? generateId();
+
+  // Meta's fresh answer links the Instagram account to this Page: it no
+  // longer routes to the Page it was linked to before.
+  let instagramMoved = false;
+  if (instagram) {
+    const [previous] = await tx
+      .select()
+      .from(metaChannel)
+      .where(
+        and(
+          eq(metaChannel.instagramAccountId, instagram.id),
+          ne(metaChannel.id, id),
+        ),
+      )
+      .limit(1);
+    if (previous) {
+      await tx
+        .update(metaChannel)
+        .set({ instagramAccountId: null, instagramUsername: null })
+        .where(eq(metaChannel.id, previous.id));
+      await recordAuditEvent(
+        {
+          ...(previous.workspaceId === actor.workspaceId
+            ? auditMeta(actor)
+            : systemAudit(previous.workspaceId)),
+          action: "meta.instagram_moved",
+          resourceId: previous.id,
+          diff: {
+            pageId: previous.pageId,
+            instagramAccountId: instagram.id,
+            reason: "linked_to_another_page",
+          },
+        },
+        tx,
+      );
+      instagramMoved = true;
+    }
+  }
+
+  const fields = {
+    pageName: page.name,
+    instagramAccountId: instagram?.id ?? null,
+    instagramUsername: instagram?.username ?? null,
+    pageTokenEncrypted: encryptPageToken(
+      actor.workspaceId,
+      id,
+      page.accessToken,
+    ),
+    status: "connected" as const,
+    disabledReason: null,
+  };
+  // A reconnect refreshes the token and Instagram link; the agent stays.
+  const [row] = existing
+    ? await tx
+        .update(metaChannel)
+        .set(fields)
+        .where(
+          and(
+            eq(metaChannel.id, id),
+            eq(metaChannel.workspaceId, actor.workspaceId),
+          ),
+        )
+        .returning()
+    : await tx
+        .insert(metaChannel)
+        .values({
+          id,
+          workspaceId: actor.workspaceId,
+          agentId,
+          pageId: page.id,
+          ...fields,
+          createdBy: actor.userId,
+        })
+        .returning();
+  if (!row) throw new Error("Meta channel could not be written");
+  await recordAuditEvent(
+    {
+      ...auditMeta(actor),
+      action: "meta.page_connected",
+      resourceId: row.id,
+      diff: {
+        agentId: row.agentId,
+        pageId: row.pageId,
+        pageName: row.pageName,
+        instagramAccountId: row.instagramAccountId,
+        instagramUsername: row.instagramUsername,
+        reconnected: Boolean(existing),
+        movedFromAnotherWorkspace: moved,
+        instagramMoved,
+      },
+    },
+    tx,
+  );
+  return {
+    kind: existing ? "refreshed" : "connected",
+    messengerOnly: page.instagram !== null && instagram === null,
   };
 }
 
@@ -468,13 +749,14 @@ async function findRoutedChannel(
 }
 
 /**
- * Verifies, routes and stores one webhook delivery. Unknown accounts are
- * acknowledged and dropped (Meta would otherwise retry them for days).
+ * Verifies, routes and stores one webhook delivery. The signature is
+ * checked over the raw bytes before they are parsed. Unknown accounts, and
+ * Pages over their per-minute limit, are acknowledged and dropped (Meta
+ * would otherwise retry the whole batch, every other Page's DMs included).
  */
 export async function receiveMetaWebhook(input: {
   rawBody: Buffer;
   signature: string;
-  payload: unknown;
 }): Promise<MetaWebhookReceipt> {
   const config = getMetaAppConfig();
   if (!config) {
@@ -489,11 +771,17 @@ export async function receiveMetaWebhook(input: {
       message: "Invalid or missing webhook signature",
     });
   }
+  let payload: unknown = null;
+  try {
+    payload = JSON.parse(input.rawBody.toString("utf8"));
+  } catch {
+    // Signed yet unreadable: nothing in it to store.
+  }
 
   const receipt: MetaWebhookReceipt = { turns: [], failed: 0 };
   const channels = new Map<string, MetaChannelRow | null>();
-  const limited = new Set<string>();
-  for (const event of parseMetaWebhook(input.payload)) {
+  const dropped = new Map<string, number>();
+  for (const event of parseMetaWebhook(payload)) {
     const routeKey = `${event.platform}:${event.accountId}`;
     if (!channels.has(routeKey)) {
       const found = await findRoutedChannel(event.platform, event.accountId);
@@ -506,20 +794,15 @@ export async function receiveMetaWebhook(input: {
             windowMs: 60_000,
           },
         ]);
-        if (!outcome.allowed) {
-          logger.warn({ channelId: found.id }, "Meta webhook rate limited");
-          limited.add(routeKey);
-        }
+        if (!outcome.allowed) dropped.set(found.id, 0);
       }
       channels.set(routeKey, found);
     }
     const channel = channels.get(routeKey);
     if (!channel) continue;
-    // Not stored now: the non-200 makes Meta redeliver the batch, and the
-    // DMs already stored from it still get their turns (a redelivery of
-    // them is a no-op).
-    if (limited.has(routeKey)) {
-      receipt.failed += 1;
+    const droppedSoFar = dropped.get(channel.id);
+    if (droppedSoFar !== undefined) {
+      dropped.set(channel.id, droppedSoFar + 1);
       continue;
     }
     try {
@@ -537,6 +820,13 @@ export async function receiveMetaWebhook(input: {
       );
       receipt.failed += 1;
     }
+  }
+  for (const [channelId, count] of dropped) {
+    // Counts only: no ids of the customers or content.
+    logger.warn(
+      { channelId, dropped: count },
+      "Meta webhook rate limited: the Page's DMs were dropped",
+    );
   }
   return receipt;
 }

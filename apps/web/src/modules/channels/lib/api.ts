@@ -68,6 +68,17 @@ export type MetaPage = InferResponseType<
   200
 >["pages"][number];
 
+type MetaSelectionRoute =
+  (typeof api.organizations)[":id"]["channels"]["meta"]["selections"][":selectionId"];
+export type MetaSelection = InferResponseType<
+  MetaSelectionRoute["$get"],
+  200
+>["selection"];
+export type MetaConnectOutcome = InferResponseType<
+  MetaSelectionRoute["$post"],
+  200
+>["outcome"];
+
 const chatwootBots = () => api.organizations[":id"].channels.chatwoot.bots;
 
 type ChatwootBotsRoute =
@@ -140,6 +151,19 @@ const queries = {
       queryKey: [KEY, organizationId, "meta-pages"],
       queryFn: () =>
         unwrap(metaChannel().pages.$get({ param: { id: organizationId } })),
+    }),
+  // The Pages a Facebook sign-in returned, for the admin to tick.
+  metaSelection: (organizationId: string, selectionId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "meta-selection", selectionId],
+      queryFn: () =>
+        unwrap(
+          metaChannel().selections[":selectionId"].$get({
+            param: { id: organizationId, selectionId },
+          }),
+        ),
+      retry: false,
+      staleTime: Infinity,
     }),
   chatwootBots: (organizationId: string) =>
     queryOptions({
@@ -307,6 +331,40 @@ const mutations = {
         metaChannel().oauth.start.$post({
           param: { id: organizationId },
           json: { agentId },
+        }),
+      ),
+  }),
+  // Connects only the ticked Pages; the selection is used once.
+  confirmMetaSelection: mutationOptions({
+    mutationKey: [KEY, "confirm-meta-selection"],
+    mutationFn: ({
+      organizationId,
+      selectionId,
+      pageIds,
+    }: {
+      organizationId: string;
+      selectionId: string;
+      pageIds: string[];
+    }) =>
+      unwrap(
+        metaChannel().selections[":selectionId"].$post({
+          param: { id: organizationId, selectionId },
+          json: { pageIds },
+        }),
+      ),
+  }),
+  discardMetaSelection: mutationOptions({
+    mutationKey: [KEY, "discard-meta-selection"],
+    mutationFn: ({
+      organizationId,
+      selectionId,
+    }: {
+      organizationId: string;
+      selectionId: string;
+    }) =>
+      unwrap(
+        metaChannel().selections[":selectionId"].$delete({
+          param: { id: organizationId, selectionId },
         }),
       ),
   }),

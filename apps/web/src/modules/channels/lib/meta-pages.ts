@@ -6,42 +6,37 @@
 /** Query params the API's OAuth callback adds when it sends the owner back. */
 export const META_OUTCOME_PARAMS = [
   "meta",
+  "selection",
   "connected",
   "taken",
   "failed",
 ] as const;
 
-const OUTCOME_STATUSES = ["connected", "none", "failed", "denied"] as const;
-export type MetaOutcomeStatus = (typeof OUTCOME_STATUSES)[number];
+/**
+ * How the last Facebook sign-in went: `select` sends the admin to tick the
+ * Pages to connect; the others end it.
+ */
+export type MetaSignInOutcome =
+  | { status: "select"; selectionId: string }
+  | { status: "none" | "failed" | "denied" };
 
-export interface MetaConnectOutcome {
-  status: MetaOutcomeStatus;
-  connected: number;
-  taken: number;
-  failed: number;
-}
-
-function countOf(value: string | null): number {
-  const n = Number(value);
-  return Number.isInteger(n) && n >= 0 && n <= 1000 ? n : 0;
-}
-
-function isOutcomeStatus(value: string | null): value is MetaOutcomeStatus {
-  return OUTCOME_STATUSES.some((status) => status === value);
-}
+const SELECTION_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** How the last Meta sign-in went, from the URL; null when there was none. */
-export function metaConnectOutcomeOf(
+export function metaSignInOutcomeOf(
   params: Pick<URLSearchParams, "get">,
-): MetaConnectOutcome | null {
+): MetaSignInOutcome | null {
   const status = params.get("meta");
-  if (!isOutcomeStatus(status)) return null;
-  return {
-    status,
-    connected: countOf(params.get("connected")),
-    taken: countOf(params.get("taken")),
-    failed: countOf(params.get("failed")),
-  };
+  if (status === "select") {
+    const selectionId = params.get("selection");
+    return selectionId && SELECTION_ID.test(selectionId)
+      ? { status, selectionId }
+      : null;
+  }
+  if (status === "none" || status === "failed" || status === "denied") {
+    return { status };
+  }
+  return null;
 }
 
 /** The same query without the OAuth outcome, once it has been shown. */
@@ -49,6 +44,24 @@ export function withoutMetaOutcome(query: string): string {
   const next = new URLSearchParams(query);
   for (const name of META_OUTCOME_PARAMS) next.delete(name);
   return next.toString();
+}
+
+/**
+ * Pages ticked when the selection opens: the ones connected to this
+ * workspace. A Page disconnected here stays unticked.
+ */
+export function initiallyTicked(
+  pages: readonly { pageId: string; connected: boolean }[],
+): string[] {
+  return pages.filter((page) => page.connected).map((page) => page.pageId);
+}
+
+/** Meta refused the Page's access: an admin has to sign in again. */
+export function needsReconnect(page: {
+  status: string;
+  disabledReason: string | null;
+}): boolean {
+  return page.status === "disabled" && page.disabledReason === "token_revoked";
 }
 
 /** Public profile links of a connected Page; none for a test Page. */

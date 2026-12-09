@@ -35,6 +35,15 @@ export const META_OAUTH_SCOPES = [
 export const META_CALLBACK_PATH = "/api/channels/meta/oauth/callback";
 const STATE_TTL_MS = 10 * 60 * 1000;
 
+/**
+ * The state's nonce also rides in this httpOnly cookie, scoped to the
+ * callback and cleared there: a state works once, in the browser that
+ * started the sign-in.
+ */
+export const META_OAUTH_NONCE_COOKIE = "meta_oauth_nonce";
+export const META_OAUTH_COOKIE_PATH = "/api/channels/meta/oauth";
+export const META_OAUTH_STATE_TTL_SECONDS = STATE_TTL_MS / 1000;
+
 let configTestOverride: MetaAppConfig | null | undefined;
 let simulatorTestOverride: boolean | null = null;
 
@@ -102,20 +111,36 @@ function sign(payload: string, secret: string): Buffer {
     .digest();
 }
 
+/** A signed state for Meta's dialog, and its nonce (the cookie's value). */
 export function createMetaOAuthState(
   input: { workspaceId: string; userId: string; agentId: string },
   secret: string,
   now: number = Date.now(),
-): string {
-  const state: MetaOAuthState = {
+): { state: string; nonce: string } {
+  const nonce = randomBytes(16).toString("base64url");
+  const content: MetaOAuthState = {
     ...input,
-    nonce: randomBytes(16).toString("base64url"),
+    nonce,
     expiresAt: now + STATE_TTL_MS,
   };
-  const payload = Buffer.from(JSON.stringify(state), "utf8").toString(
+  const payload = Buffer.from(JSON.stringify(content), "utf8").toString(
     "base64url",
   );
-  return `${payload}.${sign(payload, secret).toString("base64url")}`;
+  return {
+    state: `${payload}.${sign(payload, secret).toString("base64url")}`,
+    nonce,
+  };
+}
+
+/** The callback's cookie carries the state's nonce (constant-time). */
+export function metaOAuthNonceMatches(
+  state: MetaOAuthState,
+  cookie: string | undefined,
+): boolean {
+  if (!cookie) return false;
+  const left = Buffer.from(cookie, "utf8");
+  const right = Buffer.from(state.nonce, "utf8");
+  return left.length === right.length && timingSafeEqual(left, right);
 }
 
 /** The state's content; null when forged, malformed or expired. */

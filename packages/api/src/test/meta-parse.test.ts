@@ -12,6 +12,7 @@ import {
 } from "../modules/channels/meta/client";
 import {
   createMetaOAuthState,
+  metaOAuthNonceMatches,
   verifyMetaOAuthState,
 } from "../modules/channels/meta/config";
 import { splitMetaText } from "../modules/channels/meta/outbound";
@@ -74,6 +75,18 @@ describe("parseMetaWebhook", () => {
       content: "[image]",
       aiText: null,
       details: { attachments: ["image"] },
+    });
+  });
+
+  it("keeps a shared Instagram post as a shared post", () => {
+    // Meta sends shared posts as `ig_post` attachments since 2026-02-01.
+    const [post] = parseMetaWebhook(fixture("webhook-instagram-shared-post"));
+    expect(post).toMatchObject({
+      platform: "instagram",
+      type: "ig_post",
+      content: "[shared post]",
+      aiText: null,
+      details: { attachments: ["ig_post"] },
     });
   });
 
@@ -188,7 +201,7 @@ describe("OAuth state", () => {
 
   it("round-trips, and refuses a forged, re-signed or expired state", () => {
     const now = Date.now();
-    const state = createMetaOAuthState(input, SECRET, now);
+    const { state } = createMetaOAuthState(input, SECRET, now);
     expect(verifyMetaOAuthState(state, SECRET, now)).toMatchObject(input);
 
     const [, signature] = state.split(".");
@@ -208,6 +221,18 @@ describe("OAuth state", () => {
       null,
     );
     expect(verifyMetaOAuthState("garbage", SECRET, now)).toBe(null);
+  });
+
+  it("works only with the nonce cookie of the browser that started it", () => {
+    const { state, nonce } = createMetaOAuthState(input, SECRET);
+    const parsed = verifyMetaOAuthState(state, SECRET);
+    expect(parsed?.nonce).toBe(nonce);
+    expect(metaOAuthNonceMatches(parsed!, nonce)).toBe(true);
+    expect(metaOAuthNonceMatches(parsed!, undefined)).toBe(false);
+    expect(metaOAuthNonceMatches(parsed!, `${nonce}x`)).toBe(false);
+    expect(
+      metaOAuthNonceMatches(parsed!, createMetaOAuthState(input, SECRET).nonce),
+    ).toBe(false);
   });
 });
 

@@ -20,7 +20,7 @@ import {
 } from "vitest";
 
 import { auth } from "@workspace/auth/server";
-import { and, asc, eq, inArray } from "@workspace/db";
+import { and, asc, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   auditEvent,
@@ -28,13 +28,21 @@ import {
   conversation,
   message,
   metaChannel,
+  metaOAuthSelection,
   organization,
   user,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { logger } from "@workspace/shared/logger";
 
 import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
+import {
+  checkAndConsumeRateLimits,
+  memoryRateLimitStore,
+  resetRateLimiterStore,
+  setRateLimitStoreForTest,
+} from "../modules/abuse/rate-limiter";
 import {
   createFetchMetaClient,
   metaSimulator,
@@ -44,6 +52,10 @@ import {
   setMetaAppConfigForTest,
   setMetaSimulatorEnabledForTest,
 } from "../modules/channels/meta/config";
+import {
+  deliverPendingMetaReplies,
+  sweepMetaOutbox,
+} from "../modules/channels/meta/outbound";
 import { createMetaWebhookRouter } from "../modules/channels/meta/router";
 import { decryptWorkspaceSecret } from "../modules/tools/secrets-vault";
 import { computeMetaSignature } from "../modules/whatsapp/service";
@@ -134,6 +146,7 @@ type GraphRoute =
   | "code"
   | "extend"
   | "accounts"
+  | "page"
   | "subscribe"
   | "unsubscribe"
   | "send";
@@ -153,9 +166,15 @@ const graph = {
   overrides: new Map<GraphRoute, Array<{ status: number; body: Json }>>(),
   // What `/me/accounts` answers for the next OAuth connect.
   pages: [] as Json[],
+  // Holds the next send until released; it reaches Meta (is recorded) only
+  // then, like a slow request overtaken by a later one.
+  holdNext: null as { reached: () => void; release: Promise<void> } | null,
 };
 
-const DEFAULT_ANSWERS: Record<Exclude<GraphRoute, "accounts">, string> = {
+const DEFAULT_ANSWERS: Record<
+  Exclude<GraphRoute, "accounts" | "page">,
+  string
+> = {
   code: "oauth-access-token",
   extend: "oauth-long-lived-token",
   subscribe: "subscribed-apps",
@@ -191,6 +210,8 @@ async function graphApi(url: string, init?: RequestInit): Promise<Response> {
         : "code";
   } else if (path === "/me/accounts") {
     route = "accounts";
+  } else if (/^\/\d+$/.test(path) && method === "GET") {
+    route = "page";
   } else if (/^\/\d+\/subscribed_apps$/.test(path)) {
     route = method === "DELETE" ? "unsubscribe" : "subscribe";
   } else if (/^\/\d+\/messages$/.test(path)) {
@@ -199,6 +220,12 @@ async function graphApi(url: string, init?: RequestInit): Promise<Response> {
     throw new Error(`No recorded answer for ${method} ${path}`);
   }
   const headers = (init?.headers ?? {}) as Record<string, string>;
+  const hold = route === "send" ? graph.holdNext : null;
+  if (hold) {
+    graph.holdNext = null;
+    hold.reached();
+    await hold.release;
+  }
   graph.requests.push({
     route,
     method,
@@ -211,11 +238,16 @@ async function graphApi(url: string, init?: RequestInit): Promise<Response> {
   const queued = graph.overrides.get(route)?.shift();
   if (queued) return jsonResponse(queued.status, queued.body);
   if (route === "accounts") return jsonResponse(200, { data: graph.pages });
+  if (route === "page") {
+    return jsonResponse(200, { ...fixture("page-probe"), id: path.slice(1) });
+  }
   return jsonResponse(200, fixture(DEFAULT_ANSWERS[route]));
 }
 
 const requestsOf = (route: GraphRoute) =>
   graph.requests.filter((r) => r.route === route);
+
+const graphClient = createFetchMetaClient((url, init) => graphApi(url, init));
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -351,23 +383,49 @@ function accountsEntry(page: GrantedPage): Json {
   };
 }
 
+/** The nonce cookie each started sign-in set, by its state. */
+const nonces = new Map<string, string>();
+
 async function startOAuth(owner: Actor, orgId: string, agentId: string) {
-  const { url } = await json<{ url: string }>(
-    call(owner, "POST", metaPath(orgId, "/oauth/start"), { agentId }),
-    200,
+  const res = await call(owner, "POST", metaPath(orgId, "/oauth/start"), {
+    agentId,
+  });
+  const { url } = await json<{ url: string }>(res, 200);
+  const dialog = new URL(url);
+  const cookie = res.headers
+    .getSetCookie()
+    .find((entry) => entry.startsWith("meta_oauth_nonce="));
+  expect(cookie).toMatch(/HttpOnly/i);
+  expect(cookie).toMatch(/Path=\/api\/channels\/meta\/oauth/);
+  nonces.set(
+    dialog.searchParams.get("state")!,
+    cookie!.split(";")[0]!.slice("meta_oauth_nonce=".length),
   );
-  return new URL(url);
+  return dialog;
 }
 
-function callback(actor: Actor, query: Record<string, string>) {
+/** Meta's redirect back, with the browser's nonce cookie unless given. */
+function callback(
+  actor: Actor,
+  query: Record<string, string>,
+  options: { nonce?: string | null } = {},
+) {
+  const nonce =
+    options.nonce === undefined ? nonces.get(query.state ?? "") : options.nonce;
   return webhookApp.request(
     `${ORIGIN}/api/channels/meta/oauth/callback?${new URLSearchParams(query)}`,
-    { headers: { cookie: actor.cookie } },
+    {
+      headers: {
+        cookie: nonce
+          ? `${actor.cookie}; meta_oauth_nonce=${nonce}`
+          : actor.cookie,
+      },
+    },
   );
 }
 
 /** Goes through the dialog: Meta returns with a code for `pages`. */
-async function connectPages(
+async function signInWithPages(
   owner: Actor,
   orgId: string,
   agentId: string,
@@ -381,6 +439,83 @@ async function connectPages(
   });
   expect(res.status).toBe(302);
   return new URL(res.headers.get("location")!);
+}
+
+interface ConnectOutcome {
+  status: string;
+  connected: number;
+  refreshed: number;
+  messengerOnly: number;
+  taken: number;
+  failed: number;
+}
+
+function confirmSelection(
+  actor: Actor,
+  orgId: string,
+  selectionId: string,
+  pageIds: string[],
+) {
+  return json<{ outcome: ConnectOutcome }>(
+    call(actor, "POST", metaPath(orgId, `/selections/${selectionId}`), {
+      pageIds,
+    }),
+    200,
+  );
+}
+
+/** Signs in with `pages` and ticks `tick` (all of them by default). */
+async function connectPages(
+  owner: Actor,
+  orgId: string,
+  agentId: string,
+  pages: GrantedPage[],
+  tick: string[] = pages.map((page) => page.id),
+): Promise<ConnectOutcome> {
+  const back = await signInWithPages(owner, orgId, agentId, pages);
+  expect(back.searchParams.get("meta")).toBe("select");
+  const { outcome } = await confirmSelection(
+    owner,
+    orgId,
+    back.searchParams.get("selection")!,
+    tick,
+  );
+  return outcome;
+}
+
+async function disconnect(owner: Actor, orgId: string, pageId: string) {
+  const row = await channelOf(pageId);
+  await json(call(owner, "DELETE", metaPath(orgId, `/pages/${row!.id}`)), 200);
+}
+
+function auditsOf(workspaceId: string, action: string, resourceId: string) {
+  return db
+    .select()
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.workspaceId, workspaceId),
+        eq(auditEvent.action, action),
+        eq(auditEvent.resourceId, resourceId),
+      ),
+    );
+}
+
+function staffReplies(conversationId: string) {
+  return db
+    .select({
+      content: message.content,
+      status: message.deliveryStatus,
+      metadata: message.metadata,
+    })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        eq(message.senderType, "human"),
+      ),
+    )
+    .orderBy(asc(message.createdAt));
 }
 
 async function channelOf(pageId: string) {
@@ -466,6 +601,7 @@ async function metaThread(
 }
 
 let ownerA: Actor;
+let adminA: Actor;
 let memberA: Actor;
 let ownerB: Actor;
 let orgA: string;
@@ -490,14 +626,13 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       }
       return realFetch(input, init);
     });
-    setMetaClientForTest(
-      createFetchMetaClient((url, init) => graphApi(url, init)),
-    );
+    setMetaClientForTest(graphClient);
     setMetaAppConfigForTest(META_CONFIG);
     setMetaSimulatorEnabledForTest(false);
 
-    [ownerA, memberA, ownerB] = await Promise.all([
+    [ownerA, adminA, memberA, ownerB] = await Promise.all([
       signIn("owner-a"),
+      signIn("admin-a"),
       signIn("member-a"),
       signIn("owner-b"),
     ]);
@@ -506,6 +641,9 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
     orgB = await createOrg(ownerB, `meta-b-${RUN_ID}`);
     await auth.api.addMember({
       body: { userId: memberA.id, organizationId: orgA, role: "member" },
+    });
+    await auth.api.addMember({
+      body: { userId: adminA.id, organizationId: orgA, role: "admin" },
     });
     const agents = await db
       .insert(agent)
@@ -536,6 +674,7 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
   beforeEach(() => {
     spy.modelCalls.length = 0;
     graph.overrides.clear();
+    graph.holdNext = null;
     metaSimulator.reset();
   });
 
@@ -646,24 +785,188 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       expect(JSON.stringify(audit?.diff)).not.toContain(pageA.token);
     });
 
-    it("returns to the channels page with the outcome", async () => {
-      const page = grantedPage();
-      const back = await connectPages(ownerA, orgA, agentA, [page]);
+    it("returns to the channels page to tick the Pages, and connects only those", async () => {
+      const keep = grantedPage();
+      const skip = grantedPage();
+      const subscribesBefore = requestsOf("subscribe").length;
+      const back = await signInWithPages(ownerA, orgA, agentA, [keep, skip]);
       expect(back.pathname).toBe(`/dashboard/${slugA}/settings/channels`);
-      expect(Object.fromEntries(back.searchParams)).toEqual({
-        meta: "connected",
-        connected: "1",
-        taken: "0",
-        failed: "0",
+      expect(back.searchParams.get("meta")).toBe("select");
+      const selectionId = back.searchParams.get("selection")!;
+      // Nothing is connected or subscribed before the admin ticks.
+      expect(await channelOf(keep.id)).toBeUndefined();
+      expect(requestsOf("subscribe")).toHaveLength(subscribesBefore);
+
+      // Kept for 15 minutes, bound to the admin, no token in the clear.
+      const [stored] = await db
+        .select()
+        .from(metaOAuthSelection)
+        .where(eq(metaOAuthSelection.id, selectionId));
+      expect(stored).toMatchObject({
+        workspaceId: orgA,
+        userId: ownerA.id,
+        agentId: agentA,
       });
-      await json(
-        call(
-          ownerA,
-          "DELETE",
-          metaPath(orgA, `/pages/${(await channelOf(page.id))!.id}`),
-        ),
+      expect(stored!.pagesEncrypted).toMatch(/^v1:/);
+      expect(stored!.pagesEncrypted).not.toContain(keep.token);
+      const ttl = stored!.expiresAt.getTime() - Date.now();
+      expect(ttl).toBeGreaterThan(14 * 60_000);
+      expect(ttl).toBeLessThanOrEqual(15 * 60_000);
+
+      const { selection } = await json<{ selection: { pages: Json[] } }>(
+        call(ownerA, "GET", metaPath(orgA, `/selections/${selectionId}`)),
         200,
       );
+      expect(selection.pages).toEqual([
+        expect.objectContaining({
+          pageId: keep.id,
+          pageName: "مقهى واصل",
+          instagramUsername: "wasil.cafe",
+          connected: false,
+        }),
+        expect.objectContaining({ pageId: skip.id, connected: false }),
+      ]);
+      expect(JSON.stringify(selection)).not.toContain(keep.token);
+      // Another admin of the workspace, or a member, cannot use it.
+      await json(
+        call(adminA, "GET", metaPath(orgA, `/selections/${selectionId}`)),
+        404,
+      );
+      await json(
+        call(memberA, "GET", metaPath(orgA, `/selections/${selectionId}`)),
+        403,
+      );
+
+      const { outcome } = await confirmSelection(ownerA, orgA, selectionId, [
+        keep.id,
+      ]);
+      expect(outcome).toEqual({
+        status: "connected",
+        connected: 1,
+        refreshed: 0,
+        messengerOnly: 0,
+        taken: 0,
+        failed: 0,
+      });
+      expect(await channelOf(keep.id)).toMatchObject({ status: "connected" });
+      expect(await channelOf(skip.id)).toBeUndefined();
+      expect(
+        requestsOf("subscribe")
+          .slice(subscribesBefore)
+          .map((r) => r.path),
+      ).toEqual([`/${keep.id}/subscribed_apps`]);
+
+      // Used once: gone.
+      await json(
+        call(ownerA, "POST", metaPath(orgA, `/selections/${selectionId}`), {
+          pageIds: [skip.id],
+        }),
+        404,
+      );
+      expect(
+        await db
+          .select()
+          .from(metaOAuthSelection)
+          .where(eq(metaOAuthSelection.id, selectionId)),
+      ).toEqual([]);
+      await disconnect(ownerA, orgA, keep.id);
+    });
+
+    it("keeps a disconnected Page disconnected when Meta still grants it", async () => {
+      const page = grantedPage();
+      await connectPages(ownerA, orgA, agentA, [page]);
+      await disconnect(ownerA, orgA, page.id);
+
+      // The owner signs in again; Meta grants both Pages as before.
+      const back = await signInWithPages(ownerA, orgA, agentA, [pageA, page]);
+      const selectionId = back.searchParams.get("selection")!;
+      const { selection } = await json<{ selection: { pages: Json[] } }>(
+        call(ownerA, "GET", metaPath(orgA, `/selections/${selectionId}`)),
+        200,
+      );
+      // Connected here: ticked. Disconnected here: left unticked.
+      expect(selection.pages.map((p) => [p.pageId, p.connected])).toEqual([
+        [pageA.id, true],
+        [page.id, false],
+      ]);
+      const ticked = selection.pages
+        .filter((p) => p.connected === true)
+        .map((p) => String(p.pageId));
+      const { outcome } = await confirmSelection(
+        ownerA,
+        orgA,
+        selectionId,
+        ticked,
+      );
+      expect(outcome).toMatchObject({ refreshed: 1, connected: 0 });
+      expect(await channelOf(page.id)).toBeUndefined();
+    });
+
+    it("lets the admin drop a selection unused", async () => {
+      const page = grantedPage();
+      const back = await signInWithPages(ownerA, orgA, agentA, [page]);
+      const selectionId = back.searchParams.get("selection")!;
+      await json(
+        call(ownerA, "DELETE", metaPath(orgA, `/selections/${selectionId}`)),
+        200,
+      );
+      await json(
+        call(ownerA, "GET", metaPath(orgA, `/selections/${selectionId}`)),
+        404,
+      );
+      // An expired selection is gone too.
+      const again = await signInWithPages(ownerA, orgA, agentA, [page]);
+      const expiredId = again.searchParams.get("selection")!;
+      await db
+        .update(metaOAuthSelection)
+        .set({ expiresAt: new Date(Date.now() - 1000) })
+        .where(eq(metaOAuthSelection.id, expiredId));
+      await json(
+        call(ownerA, "POST", metaPath(orgA, `/selections/${expiredId}`), {
+          pageIds: [page.id],
+        }),
+        404,
+      );
+      expect(await channelOf(page.id)).toBeUndefined();
+    });
+
+    it("accepts a sign-in state once, in the browser that started it", async () => {
+      const page = grantedPage();
+      graph.pages = [accountsEntry(page)];
+      const dialog = await startOAuth(ownerA, orgA, agentA);
+      const state = dialog.searchParams.get("state")!;
+      const before = requestsOf("code").length;
+
+      // No nonce cookie (another browser), or someone else's.
+      const other = (await startOAuth(ownerA, orgA, agentA)).searchParams.get(
+        "state",
+      )!;
+      for (const nonce of [null, nonces.get(other)!]) {
+        const res = await callback(ownerA, { code: "c", state }, { nonce });
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as Json).code).toBe("meta.invalid_state");
+      }
+      expect(requestsOf("code")).toHaveLength(before);
+
+      // The right cookie works once, and the callback clears it.
+      const ok = await callback(ownerA, { code: "c", state });
+      expect(ok.status).toBe(302);
+      expect(
+        ok.headers
+          .getSetCookie()
+          .find((entry) => entry.startsWith("meta_oauth_nonce=")),
+      ).toMatch(/Max-Age=0/);
+      expect(
+        new URL(ok.headers.get("location")!).searchParams.get("meta"),
+      ).toBe("select");
+      // Replayed without the cleared cookie: refused, nothing exchanged.
+      const replay = await callback(
+        ownerA,
+        { code: "c", state },
+        { nonce: null },
+      );
+      expect(replay.status).toBe(400);
+      expect(requestsOf("code")).toHaveLength(before + 1);
     });
 
     it("refuses a forged, expired or someone else's state", async () => {
@@ -715,26 +1018,59 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       expect(await channelOf(page.id)).toBeUndefined();
     });
 
-    it("connects a Page for Messenger only when its Instagram account is linked elsewhere", async () => {
-      // B's new Page reports A's Instagram account (it was relinked in Meta).
-      const page = { ...grantedPage(), igId: pageA.igId };
-      const back = await connectPages(ownerB, orgB, agentB, [page]);
-      expect(back.searchParams.get("connected")).toBe("1");
+    it("moves an Instagram account to the Page Meta now links it to", async () => {
+      const before = grantedPage();
+      await connectPages(ownerA, orgA, agentA, [before]);
+      const oldRow = (await channelOf(before.id))!;
+      // The account was relinked in Meta to a Page that B connects now.
+      const page = { ...grantedPage(), igId: before.igId };
+      const outcome = await connectPages(ownerB, orgB, agentB, [page]);
+      expect(outcome).toMatchObject({ connected: 1, messengerOnly: 0 });
       expect(await channelOf(page.id)).toMatchObject({
         workspaceId: orgB,
+        instagramAccountId: before.igId,
+        instagramUsername: "wasil.cafe",
+      });
+      expect(await channelOf(before.id)).toMatchObject({
+        workspaceId: orgA,
+        status: "connected",
         instagramAccountId: null,
+        instagramUsername: null,
       });
-      expect(await channelOf(pageA.id)).toMatchObject({
-        instagramAccountId: pageA.igId,
+
+      // Both workspaces audit it; A's trail names nothing of B.
+      const [moved] = await auditsOf(orgA, "meta.instagram_moved", oldRow.id);
+      expect(moved).toMatchObject({
+        actorType: "system",
+        actorId: null,
+        diff: {
+          pageId: before.id,
+          instagramAccountId: before.igId,
+          reason: "linked_to_another_page",
+        },
       });
-      await json(
-        call(
-          ownerB,
-          "DELETE",
-          metaPath(orgB, `/pages/${(await channelOf(page.id))!.id}`),
-        ),
-        200,
+      expect(JSON.stringify(moved)).not.toContain(orgB);
+      expect(JSON.stringify(moved)).not.toContain(ownerB.id);
+      const newRow = (await channelOf(page.id))!;
+      const [connected] = await auditsOf(
+        orgB,
+        "meta.page_connected",
+        newRow.id,
       );
+      expect(connected?.diff).toMatchObject({ instagramMoved: true });
+
+      // The account's DMs now reach B only.
+      const senderId = metaId("12");
+      await postSigned(
+        recordedDm("webhook-instagram-text", {
+          accountId: before.igId,
+          senderId,
+        }),
+      );
+      expect(await metaThread(orgB, "instagram", senderId)).not.toBeNull();
+      expect(await metaThread(orgA, "instagram", senderId)).toBeNull();
+      await disconnect(ownerB, orgB, page.id);
+      await disconnect(ownerA, orgA, before.id);
     });
 
     it("returns to the channels page when the connect fails midway", async () => {
@@ -762,10 +1098,18 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       expect(await channelOf(page.id)).toBeUndefined();
     });
 
-    it("never moves a Page connected to another workspace", async () => {
-      const back = await connectPages(ownerB, orgB, agentB, [pageA]);
-      expect(back.searchParams.get("taken")).toBe("1");
-      expect(back.searchParams.get("meta")).toBe("none");
+    it("never moves a Page whose token still works in another workspace", async () => {
+      const subscribesBefore = requestsOf("subscribe").length;
+      const outcome = await connectPages(ownerB, orgB, agentB, [pageA]);
+      expect(outcome).toMatchObject({ status: "none", taken: 1 });
+      // A's own token was checked, and nothing was subscribed for B.
+      expect(requestsOf("page").at(-1)).toMatchObject({
+        method: "GET",
+        path: `/${pageA.id}`,
+        token: pageA.token,
+        query: { fields: "id" },
+      });
+      expect(requestsOf("subscribe")).toHaveLength(subscribesBefore);
       const row = await channelOf(pageA.id);
       expect(row).toMatchObject({ workspaceId: orgA, agentId: agentA });
       expect(
@@ -775,6 +1119,179 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
           row!.pageTokenEncrypted,
         ),
       ).toBe(pageA.token);
+    });
+
+    it("moves a Page whose token is dead in its old workspace", async () => {
+      const page = grantedPage();
+      await connectPages(ownerA, orgA, agentA, [page]);
+      const oldRow = (await channelOf(page.id))!;
+      // A lost the Page; B's admin connects it with a fresh token.
+      override("page", "error-invalid-token", 400);
+      const fresh = { ...page, token: `${page.token}fresh` };
+      const outcome = await connectPages(ownerB, orgB, agentB, [fresh]);
+      expect(outcome).toMatchObject({ connected: 1, taken: 0 });
+      expect(requestsOf("page").at(-1)).toMatchObject({
+        path: `/${page.id}`,
+        token: page.token,
+      });
+
+      const row = (await channelOf(page.id))!;
+      expect(row).toMatchObject({
+        workspaceId: orgB,
+        agentId: agentB,
+        status: "connected",
+      });
+      expect(row.id).not.toBe(oldRow.id);
+      expect(
+        decryptWorkspaceSecret(
+          orgB,
+          `meta:${row.id}:page_token`,
+          row.pageTokenEncrypted,
+        ),
+      ).toBe(fresh.token);
+      const listA = await json<{ pages: Json[] }>(
+        call(ownerA, "GET", metaPath(orgA, "/pages")),
+        200,
+      );
+      expect(listA.pages.map((p) => p.pageId)).not.toContain(page.id);
+
+      // Both workspaces audit it; A's trail names nothing of B.
+      const [released] = await auditsOf(orgA, "meta.page_released", oldRow.id);
+      expect(released).toMatchObject({
+        actorType: "system",
+        diff: { pageId: page.id, reason: "token_revoked" },
+      });
+      expect(JSON.stringify(released)).not.toContain(orgB);
+      expect(JSON.stringify(released)).not.toContain(ownerB.id);
+      const [connected] = await auditsOf(orgB, "meta.page_connected", row.id);
+      expect(connected?.diff).toMatchObject({
+        movedFromAnotherWorkspace: true,
+      });
+
+      // The Page's DMs now reach B.
+      const senderId = metaId("67");
+      await postSigned(
+        recordedDm("webhook-messenger-text", { accountId: page.id, senderId }),
+      );
+      expect(await metaThread(orgB, "messenger", senderId)).not.toBeNull();
+      expect(await metaThread(orgA, "messenger", senderId)).toBeNull();
+      await disconnect(ownerB, orgB, page.id);
+    });
+
+    it("writes nothing when Meta refuses a reconnect's subscription", async () => {
+      const page = grantedPage();
+      await connectPages(ownerA, orgA, agentA, [page]);
+      const before = (await channelOf(page.id))!;
+      const audits = await db
+        .select({ id: auditEvent.id })
+        .from(auditEvent)
+        .where(eq(auditEvent.resourceId, before.id));
+
+      override("subscribe", "error-invalid-token", 400);
+      const relinked = {
+        ...page,
+        token: `${page.token}new`,
+        igId: metaId("1784"),
+      };
+      const outcome = await connectPages(ownerA, orgA, agentA, [relinked]);
+      expect(outcome).toMatchObject({ status: "none", failed: 1 });
+      // Token and Instagram link untouched, no audit event either.
+      expect(await channelOf(page.id)).toEqual(before);
+      expect(
+        await db
+          .select({ id: auditEvent.id })
+          .from(auditEvent)
+          .where(eq(auditEvent.resourceId, before.id)),
+      ).toEqual(audits);
+      await disconnect(ownerA, orgA, page.id);
+    });
+
+    it("reports two admins connecting the same Page at once as connected and refreshed", async () => {
+      const page = grantedPage();
+      const byOwner = await signInWithPages(ownerA, orgA, agentA, [page]);
+      const byAdmin = await signInWithPages(adminA, orgA, agentA, [page]);
+      const outcomes = await Promise.all([
+        confirmSelection(ownerA, orgA, byOwner.searchParams.get("selection")!, [
+          page.id,
+        ]),
+        confirmSelection(adminA, orgA, byAdmin.searchParams.get("selection")!, [
+          page.id,
+        ]),
+      ]);
+      const kinds = outcomes
+        .map(({ outcome }) =>
+          outcome.connected
+            ? "connected"
+            : outcome.refreshed
+              ? "refreshed"
+              : "other",
+        )
+        .sort();
+      expect(kinds).toEqual(["connected", "refreshed"]);
+      expect(outcomes.every(({ outcome }) => outcome.taken === 0)).toBe(true);
+      await disconnect(ownerA, orgA, page.id);
+    });
+
+    it("connects a Page for Messenger only when its Instagram account is taken mid-connect", async () => {
+      const page = grantedPage();
+      const back = await signInWithPages(ownerA, orgA, agentA, [page]);
+      const clashPage = metaId("10");
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let inserted!: () => void;
+      const atInsert = new Promise<void>((resolve) => {
+        inserted = resolve;
+      });
+      // Another connect links the same Instagram account, not yet committed.
+      const clash = db.transaction(async (tx) => {
+        await tx.insert(metaChannel).values({
+          workspaceId: orgB,
+          agentId: agentB,
+          pageId: clashPage,
+          pageTokenEncrypted: "not-a-real-ciphertext",
+          instagramAccountId: page.igId,
+          status: "connected",
+        });
+        inserted();
+        await held;
+      });
+      try {
+        await atInsert;
+        const confirmed = confirmSelection(
+          ownerA,
+          orgA,
+          back.searchParams.get("selection")!,
+          [page.id],
+        );
+        // Wait until the connect is blocked on the account's unique index.
+        for (let i = 0; i < 100; i++) {
+          const [waiting] = await db.execute<{ n: number }>(
+            sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          if ((waiting?.n ?? 0) > 0) break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        release();
+        await clash;
+        const { outcome } = await confirmed;
+        expect(outcome).toMatchObject({
+          status: "connected",
+          connected: 1,
+          messengerOnly: 1,
+          taken: 0,
+        });
+        expect(await channelOf(page.id)).toMatchObject({
+          workspaceId: orgA,
+          instagramAccountId: null,
+        });
+      } finally {
+        release();
+        await clash.catch(() => undefined);
+        await db.delete(metaChannel).where(eq(metaChannel.pageId, clashPage));
+      }
+      await disconnect(ownerA, orgA, page.id);
     });
 
     it("answers 503 while the Meta app is not configured", async () => {
@@ -974,6 +1491,83 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       ]);
     });
 
+    it("checks the signature before reading the body", async () => {
+      const raw = "{not json";
+      // Unsigned garbage: refused like any unsigned delivery.
+      expect((await postSigned(null, { raw, signature: null })).status).toBe(
+        401,
+      );
+      expect(
+        (await postSigned(null, { raw, secret: `${APP_SECRET}x` })).status,
+      ).toBe(401);
+      // Signed by Meta yet unreadable: acknowledged, nothing stored.
+      expect((await postSigned(null, { raw })).status).toBe(200);
+    });
+
+    it("drops only the DMs of a Page over its limit, and acks the batch", async () => {
+      const busy = (await channelOf(pageA.id))!;
+      const senderId = metaId("67");
+      const batch = {
+        object: "page",
+        entry: [
+          ...(recordedDm("webhook-messenger-text", {
+            accountId: pageA.id,
+            senderId,
+          }).entry as Json[]),
+          ...(recordedDm("webhook-messenger-text", {
+            accountId: pageB.id,
+            senderId,
+          }).entry as Json[]),
+        ],
+      };
+      const warn = vi.spyOn(logger, "warn");
+      resetRateLimiterStore();
+      setRateLimitStoreForTest(memoryRateLimitStore);
+      try {
+        // A's Page used up its minute.
+        for (let i = 0; i < 600; i++) {
+          await checkAndConsumeRateLimits([
+            {
+              scope: "workspace",
+              key: `meta:webhook:${busy.id}`,
+              limit: 600,
+              windowMs: 60_000,
+            },
+          ]);
+        }
+        const res = await postSigned(batch);
+        expect(res.status).toBe(200);
+      } finally {
+        setRateLimitStoreForTest(null);
+        resetRateLimiterStore();
+      }
+      expect(await metaThread(orgA, "messenger", senderId)).toBeNull();
+      expect(
+        (await metaThread(orgB, "messenger", senderId))!.messages,
+      ).toHaveLength(2);
+      expect(warn).toHaveBeenCalledWith(
+        { channelId: busy.id, dropped: 1 },
+        expect.stringContaining("rate limited"),
+      );
+      warn.mockRestore();
+    });
+
+    it("keeps a shared Instagram post as a shared post", async () => {
+      const senderId = metaId("12");
+      await postSigned(
+        recordedDm("webhook-instagram-shared-post", {
+          accountId: pageA.igId,
+          senderId,
+        }),
+      );
+      const thread = await metaThread(orgA, "instagram", senderId);
+      expect(thread!.messages.at(-1)).toMatchObject({
+        senderType: "visitor",
+        content: "[shared post]",
+        metadata: { channel: "instagram", type: "ig_post" },
+      });
+    });
+
     it("ignores echoes, reads and deliveries", async () => {
       const senderId = metaId("67");
       const before = graph.requests.length;
@@ -1130,8 +1724,9 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
         },
       });
 
-      // A revoked Page token: the reply fails with the reason, then retries.
-      override("send", "error-invalid-token", 400);
+      // Meta throttles the Page: the reply fails with the reason, then
+      // retries.
+      override("send", "error-rate-limited", 400);
       const failed = await json<{ message: { id: string } & Json }>(
         call(memberA, "POST", `${inboxPath(orgA, conv.id)}/messages`, {
           content: "Still there?",
@@ -1145,9 +1740,9 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
         .where(eq(message.id, failed.message.id));
       expect(row!.metadata).toMatchObject({
         deliveryError: {
-          code: "unauthorized",
+          code: "rate_limited",
           source: "send",
-          providerCode: 190,
+          providerCode: 613,
         },
       });
       const retried = await json<{ message: Json }>(
@@ -1186,7 +1781,7 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       // Two Messenger parts (2000 characters each at most): the first goes
       // out, the second is refused.
       override("send", "send-message", 200);
-      override("send", "error-invalid-token", 400);
+      override("send", "error-rate-limited", 400);
       const sent = await json<{ message: { id: string } & Json }>(
         call(memberA, "POST", `${inboxPath(orgA, conv.id)}/messages`, {
           content: `${"word ".repeat(500)}end`,
@@ -1211,6 +1806,290 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
         409,
       );
       expect(refused.code).toBe("message.delivery_unconfirmed");
+    });
+
+    it("disables a Page whose token Meta refuses until it is reconnected", async () => {
+      const page = grantedPage();
+      await connectPages(ownerA, orgA, agentA, [page]);
+      const senderId = metaId("67");
+      await postSigned(
+        recordedDm("webhook-messenger-text", { accountId: page.id, senderId }),
+      );
+      const conv = (await metaThread(orgA, "messenger", senderId))!
+        .conversation;
+      await json(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/takeover`),
+        200,
+      );
+
+      override("send", "error-invalid-token", 400);
+      const failed = await json<{ message: { id: string } & Json }>(
+        call(memberA, "POST", `${inboxPath(orgA, conv.id)}/messages`, {
+          content: "Still there?",
+        }),
+        201,
+      );
+      expect(failed.message.deliveryStatus).toBe("failed");
+      const [stored] = await db
+        .select()
+        .from(message)
+        .where(eq(message.id, failed.message.id));
+      expect(stored!.metadata).toMatchObject({
+        deliveryError: { code: "unauthorized", providerCode: 190 },
+      });
+      const row = (await channelOf(page.id))!;
+      expect(row).toMatchObject({
+        status: "disabled",
+        disabledReason: "token_revoked",
+      });
+      const [disabled] = await auditsOf(orgA, "meta.page_disabled", row.id);
+      expect(disabled).toMatchObject({
+        actorType: "system",
+        diff: { pageId: page.id, reason: "token_revoked" },
+      });
+      const list = await json<{ pages: Json[] }>(
+        call(ownerA, "GET", metaPath(orgA, "/pages")),
+        200,
+      );
+      expect(list.pages.find((p) => p.pageId === page.id)).toMatchObject({
+        status: "disabled",
+        disabledReason: "token_revoked",
+      });
+
+      // Nothing routes to it or goes out through it any more.
+      const late = metaId("67");
+      expect(
+        (
+          await postSigned(
+            recordedDm("webhook-messenger-text", {
+              accountId: page.id,
+              senderId: late,
+            }),
+          )
+        ).status,
+      ).toBe(200);
+      expect(await metaThread(orgA, "messenger", late)).toBeNull();
+      const sendsBefore = requestsOf("send").length;
+      const blocked = await json<{ message: Json }>(
+        call(
+          memberA,
+          "POST",
+          `${inboxPath(orgA, conv.id)}/messages/${failed.message.id}/retry`,
+          {},
+        ),
+        200,
+      );
+      expect(blocked.message.deliveryStatus).toBe("failed");
+      expect(requestsOf("send")).toHaveLength(sendsBefore);
+
+      // The admin signs in again: the Page comes ticked and reconnects.
+      const back = await signInWithPages(ownerA, orgA, agentA, [page]);
+      const selectionId = back.searchParams.get("selection")!;
+      const { selection } = await json<{ selection: { pages: Json[] } }>(
+        call(ownerA, "GET", metaPath(orgA, `/selections/${selectionId}`)),
+        200,
+      );
+      expect(selection.pages).toEqual([
+        expect.objectContaining({ pageId: page.id, connected: true }),
+      ]);
+      const { outcome } = await confirmSelection(ownerA, orgA, selectionId, [
+        page.id,
+      ]);
+      expect(outcome).toMatchObject({ refreshed: 1 });
+      expect(await channelOf(page.id)).toMatchObject({
+        status: "connected",
+        disabledReason: null,
+      });
+      const retried = await json<{ message: Json }>(
+        call(
+          memberA,
+          "POST",
+          `${inboxPath(orgA, conv.id)}/messages/${failed.message.id}/retry`,
+          {},
+        ),
+        200,
+      );
+      expect(retried.message.deliveryStatus).toBe("sent");
+      await disconnect(ownerA, orgA, page.id);
+    });
+
+    /** A thread on A's Page (window open) with these pending replies. */
+    async function threadWith(
+      replies: Array<Partial<typeof message.$inferInsert>>,
+    ) {
+      const senderId = metaId("67");
+      await postSigned(
+        recordedDm("webhook-messenger-text", { accountId: pageA.id, senderId }),
+      );
+      const conv = (await metaThread(orgA, "messenger", senderId))!
+        .conversation;
+      const base = Date.now();
+      const rows = await db
+        .insert(message)
+        .values(
+          replies.map((reply, i) => ({
+            conversationId: conv.id,
+            senderType: "human" as const,
+            content: `reply ${i + 1}`,
+            deliveryStatus: "pending" as const,
+            createdAt: new Date(base + i),
+            ...reply,
+          })),
+        )
+        .returning({ id: message.id });
+      return { conv, senderId, ids: rows.map((r) => r.id) };
+    }
+
+    /** Holds the next send; resolves `atSend` when it is reached. */
+    function holdNextSend() {
+      let reached!: () => void;
+      const atSend = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let release!: () => void;
+      graph.holdNext = {
+        reached,
+        release: new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      };
+      return { atSend, release };
+    }
+
+    const sentTexts = (from: number, senderId: string) =>
+      requestsOf("send")
+        .slice(from)
+        .filter((r) => (r.body?.recipient as Json | undefined)?.id === senderId)
+        .map((r) => (r.body?.message as Json | undefined)?.text);
+
+    it("keeps replies in order when two pushes overlap", async () => {
+      const { conv, senderId } = await threadWith([
+        { content: "Your booking is confirmed." },
+        { content: "Your booking is cancelled." },
+      ]);
+      const hold = holdNextSend();
+      const sendsBefore = requestsOf("send").length;
+      const target = { workspaceId: orgA, conversationId: conv.id };
+      try {
+        // Push A claims the first reply and is slow to send it.
+        const pushA = deliverPendingMetaReplies(target);
+        await hold.atSend;
+        // Push B starts meanwhile: it must not overtake A.
+        await deliverPendingMetaReplies(target);
+        expect(sentTexts(sendsBefore, senderId)).toEqual([]);
+        hold.release();
+        await pushA;
+      } finally {
+        graph.holdNext = null;
+        hold.release();
+      }
+      expect(sentTexts(sendsBefore, senderId)).toEqual([
+        "Your booking is confirmed.",
+        "Your booking is cancelled.",
+      ]);
+      expect((await staffReplies(conv.id)).map((m) => m.status)).toEqual([
+        "sent",
+        "sent",
+      ]);
+    });
+
+    it("never sends a retried older reply alongside one in flight", async () => {
+      const { conv, senderId, ids } = await threadWith([
+        { content: "Old reply", deliveryStatus: "failed" },
+        { content: "New reply" },
+      ]);
+      const hold = holdNextSend();
+      const sendsBefore = requestsOf("send").length;
+      const target = { workspaceId: orgA, conversationId: conv.id };
+      try {
+        // Push A is slow to send the new reply.
+        const pushA = deliverPendingMetaReplies(target);
+        await hold.atSend;
+        // Staff retry the old one meanwhile; its push must wait for A.
+        await db
+          .update(message)
+          .set({ deliveryStatus: "pending" })
+          .where(eq(message.id, ids[0]!));
+        await deliverPendingMetaReplies(target);
+        expect(sentTexts(sendsBefore, senderId)).toEqual([]);
+        hold.release();
+        await pushA;
+      } finally {
+        graph.holdNext = null;
+        hold.release();
+      }
+      expect(sentTexts(sendsBefore, senderId)).toEqual([
+        "New reply",
+        "Old reply",
+      ]);
+      expect((await staffReplies(conv.id)).map((m) => m.status)).toEqual([
+        "sent",
+        "sent",
+      ]);
+    });
+
+    it("settles a reply whose send throws, and stops there", async () => {
+      const { conv, senderId } = await threadWith([
+        { content: "First" },
+        { content: "Second" },
+      ]);
+      const sendsBefore = requestsOf("send").length;
+      // The client throws (a bug, not a Meta answer) instead of answering.
+      setMetaClientForTest({
+        ...graphClient,
+        sendText: () => Promise.reject(new Error("boom")),
+      });
+      try {
+        await deliverPendingMetaReplies({
+          workspaceId: orgA,
+          conversationId: conv.id,
+        });
+      } finally {
+        setMetaClientForTest(graphClient);
+      }
+      const stored = await staffReplies(conv.id);
+      expect(stored.map((m) => m.status)).toEqual(["failed", "pending"]);
+      expect(stored[0]!.metadata).toMatchObject({
+        deliveryError: { code: "delivery_unconfirmed" },
+      });
+      expect(stored[1]!.metadata?.meta).toBeUndefined();
+      expect(sentTexts(sendsBefore, senderId)).toEqual([]);
+      // The next push sends the rest.
+      await deliverPendingMetaReplies({
+        workspaceId: orgA,
+        conversationId: conv.id,
+      });
+      expect(sentTexts(sendsBefore, senderId)).toEqual(["Second"]);
+    });
+
+    it("the sweep sends replies no push is left to send", async () => {
+      // A push died mid-send 3 minutes ago, holding the first reply back;
+      // the second has waited a minute with no push.
+      const { conv, senderId } = await threadWith([
+        {
+          content: "Interrupted",
+          metadata: {
+            meta: {
+              sendingAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+            },
+          },
+          createdAt: new Date(Date.now() - 4 * 60_000),
+        },
+        { content: "Waiting", createdAt: new Date(Date.now() - 60_000) },
+      ]);
+      const sendsBefore = requestsOf("send").length;
+      const swept = await sweepMetaOutbox({ workspaceId: orgA });
+      expect(swept.conversations).toBeGreaterThanOrEqual(1);
+      expect(sentTexts(sendsBefore, senderId)).toEqual(["Waiting"]);
+      const stored = await staffReplies(conv.id);
+      expect(stored.map((m) => m.status)).toEqual(["failed", "sent"]);
+      expect(stored[0]!.metadata).toMatchObject({
+        deliveryError: { code: "delivery_unconfirmed" },
+      });
+      // Nothing left for the sweep in this workspace.
+      expect((await sweepMetaOutbox({ workspaceId: orgA })).conversations).toBe(
+        0,
+      );
     });
 
     it("sends a flow reply's quick replies as Meta quick replies", async () => {

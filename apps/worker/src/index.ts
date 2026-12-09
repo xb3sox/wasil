@@ -12,6 +12,7 @@ import {
   enqueueDueSourceResyncs,
   insertActiveSourceJob,
 } from "@workspace/api/knowledge-schedule";
+import { sweepMetaOutbox } from "@workspace/api/meta-outbox";
 import {
   RETENTION_SWEEP_BATCH_SIZE,
   sweepExpiredConversations,
@@ -59,6 +60,8 @@ const DEFAULT_OUTBOX_SWEEP_INTERVAL_MS = 60_000;
 const DEFAULT_NOTICE_EMAIL_INTERVAL_MS = 15_000;
 /** One outbound webhook pass (a small batch of due deliveries) this often. */
 const DEFAULT_WEBHOOK_INTERVAL_MS = 5_000;
+/** One Messenger and Instagram outbox sweep (replies no push sends) this often. */
+const DEFAULT_META_OUTBOX_INTERVAL_MS = 30_000;
 /** One Moyasar reconciliation pass this often (each pass is one small batch). */
 const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
 /** Ceiling for the pass interval while Moyasar rate-limits or errors. */
@@ -344,6 +347,9 @@ export interface WorkerLoopOptions {
   retentionSweepIntervalMs?: number;
   /** Overrides for the conversation retention sweep; null turns it off. */
   retentionDeps?: RetentionSweepDependencies | null;
+  metaOutboxIntervalMs?: number;
+  /** One Messenger and Instagram outbox sweep; null turns it off. */
+  metaOutbox?: (() => Promise<{ conversations: number }>) | null;
   /** Called once when RSS exceeds maxRssMb; every loop then stops. */
   onMemoryPressure?: () => void;
 }
@@ -397,6 +403,8 @@ export async function startWorkerLoop(
         runSourceScheduleLoop(loopOptions),
         runRetentionSweepLoop(loopOptions),
         runConversationAnalysisLoop(loopOptions),
+        // Last: the counts above are read by position.
+        runMetaOutboxLoop(loopOptions),
       ]);
     return {
       processedCount: ingested + sent + emailed + webhooks + analyzed,
@@ -642,6 +650,53 @@ export async function runWebhookOutboxLoop(
   }
 
   return delivered;
+}
+
+/**
+ * Messenger and Instagram outbox (issue #107): replies wait in order behind
+ * the oldest pending one, so a push that died mid-send, or a reply whose
+ * push never ran, would hold the thread back. Each pass fails stale claims
+ * and sends what is left, in order. Several worker instances may run it:
+ * every send is claimed under a per-conversation lock.
+ */
+export async function runMetaOutboxLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.metaOutbox === null) return 0;
+  const sweep =
+    options.metaOutbox ??
+    (() =>
+      sweepMetaOutbox({
+        workspaceId: options.workspaceId,
+        signal: options.signal,
+      }));
+  const intervalMs =
+    options.metaOutboxIntervalMs ?? DEFAULT_META_OUTBOX_INTERVAL_MS;
+  let swept = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    try {
+      const result = await sweep();
+      swept += result.conversations;
+      if (result.conversations > 0) {
+        // Counts only: no ids or content.
+        logger.info(result, "Meta outbox swept");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Meta outbox sweep failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return swept;
 }
 
 /**

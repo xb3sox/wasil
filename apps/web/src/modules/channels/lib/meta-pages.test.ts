@@ -1,40 +1,59 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  metaConnectOutcomeOf,
+  initiallyTicked,
   metaPageLinks,
+  metaSignInOutcomeOf,
+  needsReconnect,
   withoutMetaOutcome,
 } from "./meta-pages";
 import { channelsErrorKey } from "./state";
 
 describe("meta pages helpers", () => {
-  it("reads the OAuth outcome the callback put in the URL", () => {
+  it("reads the sign-in outcome the callback put in the URL", () => {
     expect(
-      metaConnectOutcomeOf(
-        new URLSearchParams("meta=connected&connected=2&taken=1&failed=0"),
-      ),
-    ).toEqual({ status: "connected", connected: 2, taken: 1, failed: 0 });
-    expect(metaConnectOutcomeOf(new URLSearchParams("meta=denied"))).toEqual({
+      metaSignInOutcomeOf(new URLSearchParams("meta=select&selection=abc_12")),
+    ).toEqual({ status: "select", selectionId: "abc_12" });
+    expect(metaSignInOutcomeOf(new URLSearchParams("meta=denied"))).toEqual({
       status: "denied",
-      connected: 0,
-      taken: 0,
-      failed: 0,
     });
+    expect(metaSignInOutcomeOf(new URLSearchParams("meta=none"))).toEqual({
+      status: "none",
+    });
+    // No selection, or one that is not an id: nothing to show.
+    expect(metaSignInOutcomeOf(new URLSearchParams("meta=select"))).toBeNull();
     expect(
-      metaConnectOutcomeOf(new URLSearchParams("meta=pwned&connected=-4")),
+      metaSignInOutcomeOf(new URLSearchParams("meta=select&selection=../x")),
     ).toBeNull();
-    expect(metaConnectOutcomeOf(new URLSearchParams("connect=1"))).toBeNull();
-    expect(
-      metaConnectOutcomeOf(new URLSearchParams("meta=none&taken=1e9")),
-    ).toEqual({ status: "none", connected: 0, taken: 0, failed: 0 });
+    expect(metaSignInOutcomeOf(new URLSearchParams("meta=pwned"))).toBeNull();
+    expect(metaSignInOutcomeOf(new URLSearchParams("connect=1"))).toBeNull();
   });
 
   it("drops only the outcome params from the query", () => {
+    expect(withoutMetaOutcome("connect=abc&meta=select&selection=s1")).toBe(
+      "connect=abc",
+    );
+  });
+
+  it("ticks only the Pages connected here, so a disconnect sticks", () => {
     expect(
-      withoutMetaOutcome(
-        "connect=abc&meta=connected&connected=1&taken=0&failed=0",
-      ),
-    ).toBe("connect=abc");
+      initiallyTicked([
+        { pageId: "1", connected: true },
+        { pageId: "2", connected: false },
+      ]),
+    ).toEqual(["1"]);
+  });
+
+  it("asks for a reconnect only when Meta refused the Page's access", () => {
+    expect(
+      needsReconnect({ status: "disabled", disabledReason: "token_revoked" }),
+    ).toBe(true);
+    expect(needsReconnect({ status: "connected", disabledReason: null })).toBe(
+      false,
+    );
+    expect(needsReconnect({ status: "disabled", disabledReason: null })).toBe(
+      false,
+    );
   });
 
   it("links real Pages to Facebook and Instagram, never test Pages", () => {

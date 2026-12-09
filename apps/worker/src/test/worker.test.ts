@@ -32,6 +32,7 @@ import {
   reapStaleIngestionJobs,
   runBillingReconcileLoop,
   runConversationAnalysisLoop,
+  runMetaOutboxLoop,
   runWhatsAppOutboxTick,
   startWorkerLoop,
 } from "../index";
@@ -163,6 +164,7 @@ describe("@workspace/worker Background Ingestion Worker", () => {
     };
 
     const controller = new AbortController();
+    let metaPasses = 0;
     const loopResult = await startWorkerLoop({
       workspaceId: ORG_ID,
       pollIntervalMs: 10,
@@ -173,7 +175,14 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       billingReconcile: null,
       sourceScheduleDeps: null,
       retentionDeps: null,
+      metaOutboxIntervalMs: 1,
+      metaOutbox: async () => {
+        metaPasses += 1;
+        return { conversations: 3 };
+      },
     });
+    // The Meta outbox runs with the others and never shifts their counts.
+    expect(metaPasses).toBe(2);
     expect(loopResult.processedCount).toBe(1);
 
     const [completedJob] = await db
@@ -725,5 +734,28 @@ describe("conversation analysis loop (issue #477)", () => {
     });
     expect(calls).toBe(3);
     expect(analyzed).toBe(2);
+  });
+});
+
+describe("Meta outbox loop (issue #107)", () => {
+  it("is turned off with null", async () => {
+    expect(
+      await runMetaOutboxLoop({ metaOutbox: null, maxIterations: 2 }),
+    ).toBe(0);
+  });
+
+  it("counts swept conversations and keeps going after a failed pass", async () => {
+    let calls = 0;
+    const swept = await runMetaOutboxLoop({
+      maxIterations: 3,
+      metaOutboxIntervalMs: 1,
+      metaOutbox: async () => {
+        calls += 1;
+        if (calls === 2) throw new Error("db down");
+        return { conversations: calls === 1 ? 2 : 0 };
+      },
+    });
+    expect(calls).toBe(3);
+    expect(swept).toBe(2);
   });
 });

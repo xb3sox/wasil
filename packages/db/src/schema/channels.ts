@@ -540,6 +540,8 @@ export const metaChannel = pgTable(
     instagramUsername: text(),
     pageTokenEncrypted: text().notNull(),
     status: channelConnectionStatusEnum().notNull().default("pending"),
+    // Why a `disabled` Page stopped answering (`token_revoked`); null else.
+    disabledReason: text(),
     sandbox: boolean().notNull().default(false),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
@@ -555,6 +557,35 @@ export const metaChannel = pgTable(
       t.instagramAccountId,
     ),
     index("meta_channel_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+/**
+ * Pages a finished Meta sign-in returned, waiting for the admin to tick the
+ * ones to connect (issue #107). Short-lived, bound to the workspace and the
+ * user who signed in, deleted on use. The Pages, with their tokens, are one
+ * secrets-vault envelope: no plaintext token is stored.
+ */
+export const metaOAuthSelection = pgTable(
+  "meta_oauth_selection",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    pagesEncrypted: text().notNull(),
+    expiresAt: timestamp().notNull(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    index("meta_oauth_selection_workspace_idx").on(t.workspaceId),
+    index("meta_oauth_selection_expires_idx").on(t.expiresAt),
   ],
 );
 

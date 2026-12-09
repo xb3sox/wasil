@@ -57,8 +57,13 @@ function asId(value: unknown): string | null {
   return id && META_ID.test(id) ? id : null;
 }
 
+/** Placeholders read better than the raw kind for some attachments. */
+const PLACEHOLDER_LABELS: Record<string, string> = {
+  ig_post: "shared post",
+};
+
 function placeholder(type: string): string {
-  return `[${type}]`;
+  return `[${PLACEHOLDER_LABELS[type] ?? type}]`;
 }
 
 const ATTACHMENT_KINDS = new Set([
@@ -70,6 +75,8 @@ const ATTACHMENT_KINDS = new Set([
   "share",
   "story_mention",
   "ig_reel",
+  // A shared Instagram post (Meta sends these since 2026-02-01).
+  "ig_post",
   "reel",
   "sticker",
   "template",

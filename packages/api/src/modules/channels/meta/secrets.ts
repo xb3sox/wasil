@@ -19,6 +19,11 @@ export function metaPageTokenAad(channelId: string): string {
   return `meta:${channelId}:page_token`;
 }
 
+/** Vault AAD name of a sign-in's Pages awaiting selection. */
+export function metaSelectionAad(selectionId: string): string {
+  return `meta:selection:${selectionId}:pages`;
+}
+
 export function encryptPageToken(
   workspaceId: string,
   channelId: string,

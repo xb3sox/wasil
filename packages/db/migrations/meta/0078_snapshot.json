@@ -1,5 +1,5 @@
 {
-  "id": "bbb76339-51f5-4d42-813e-7d7e81e8d271",
+  "id": "ed11f26c-5458-447d-90c7-c66c183a8d79",
   "prevId": "9a8697be-01bc-4668-a26e-6138aba00afb",
   "version": "7",
   "dialect": "postgresql",
@@ -3614,6 +3614,12 @@
           "notNull": true,
           "default": "'pending'"
         },
+        "disabled_reason": {
+          "name": "disabled_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sandbox": {
           "name": "sandbox",
           "type": "boolean",
@@ -3727,6 +3733,133 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.meta_oauth_selection": {
+      "name": "meta_oauth_selection",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pages_encrypted": {
+          "name": "pages_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "meta_oauth_selection_workspace_idx": {
+          "name": "meta_oauth_selection_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "meta_oauth_selection_expires_idx": {
+          "name": "meta_oauth_selection_expires_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "meta_oauth_selection_workspace_id_organization_id_fk": {
+          "name": "meta_oauth_selection_workspace_id_organization_id_fk",
+          "tableFrom": "meta_oauth_selection",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "meta_oauth_selection_user_id_user_id_fk": {
+          "name": "meta_oauth_selection_user_id_user_id_fk",
+          "tableFrom": "meta_oauth_selection",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "meta_oauth_selection_agent_id_agent_id_fk": {
+          "name": "meta_oauth_selection_agent_id_agent_id_fk",
+          "tableFrom": "meta_oauth_selection",
+          "tableTo": "agent",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },

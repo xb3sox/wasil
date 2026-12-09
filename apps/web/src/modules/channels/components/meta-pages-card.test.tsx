@@ -37,6 +37,7 @@ const fetchMock = vi.fn<typeof fetch>();
 const PAGE = {
   id: "meta-1",
   status: "connected",
+  disabledReason: null,
   agentId: "agent-1",
   pageId: "104830228123456",
   pageName: "Wasil Cafe",
@@ -45,6 +46,37 @@ const PAGE = {
   sandbox: false,
   createdAt: "2026-12-01T00:00:00.000Z",
   updatedAt: "2026-12-01T00:00:00.000Z",
+};
+
+const SELECTION = {
+  id: "sel-1",
+  agentId: "agent-1",
+  expiresAt: "2026-12-09T12:15:00.000Z",
+  pages: [
+    {
+      pageId: "104830228123456",
+      pageName: "Wasil Cafe",
+      instagramAccountId: "17841400455012345",
+      instagramUsername: "wasil.cafe",
+      connected: true,
+    },
+    {
+      pageId: "104830228999999",
+      pageName: "Old branch",
+      instagramAccountId: null,
+      instagramUsername: null,
+      connected: false,
+    },
+  ],
+};
+
+const OUTCOME = {
+  status: "connected",
+  connected: 0,
+  refreshed: 1,
+  messengerOnly: 0,
+  taken: 0,
+  failed: 0,
 };
 
 function urlOf(input: Parameters<typeof fetch>[0]): string {
@@ -98,6 +130,11 @@ describe("MetaPagesCard", () => {
     simulatorEnabled: boolean;
   }) => {
     fetchMock.mockImplementation(async (input, init) => {
+      if (urlOf(input).endsWith("/selections/sel-1")) {
+        return methodOf(input, init) === "POST"
+          ? Response.json({ outcome: OUTCOME })
+          : Response.json({ selection: SELECTION });
+      }
       if (
         urlOf(input).endsWith("/simulate") &&
         methodOf(input, init) === "POST"
@@ -194,21 +231,59 @@ describe("MetaPagesCard", () => {
     ).toBe(false);
   });
 
-  it("shows how the Facebook sign-in went, and clears it on dismiss", async () => {
-    search = new URLSearchParams("meta=connected&connected=2&taken=1&failed=0");
+  it("connects only the Pages the admin ticks after Facebook sign-in", async () => {
+    search = new URLSearchParams("meta=select&selection=sel-1");
+    await render({
+      pages: [PAGE],
+      oauthConfigured: true,
+      simulatorEnabled: false,
+    });
+    await vi.waitFor(() => expect(host.textContent).toContain("Old branch"));
+    expect(host.textContent).toContain("channels.metaPages.selection.title");
+    const boxes = [...host.querySelectorAll('[role="checkbox"]')];
+    // Connected here: ticked. Disconnected or new: not ticked.
+    expect(boxes.map((box) => box.getAttribute("aria-checked"))).toEqual([
+      "true",
+      "false",
+    ]);
+
+    const confirm = [...host.querySelectorAll("button")].find(
+      (b) => b.textContent === "channels.metaPages.selection.confirm",
+    );
+    await act(async () => confirm?.click());
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain(
+        "channels.metaPages.outcome.connected",
+      ),
+    );
+    const post = fetchMock.mock.calls.find(
+      ([req, init]) =>
+        methodOf(req, init) === "POST" &&
+        urlOf(req).endsWith("/channels/meta/selections/sel-1"),
+    );
+    const [req, init] = post ?? [];
+    const body: unknown = JSON.parse(
+      req instanceof Request
+        ? await req.clone().text()
+        : typeof init?.body === "string"
+          ? init.body
+          : "",
+    );
+    expect(body).toEqual({ pageIds: ["104830228123456"] });
+    // The selection is used: it leaves the URL.
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace.mock.calls[0]?.[0]).not.toContain("selection=");
+  });
+
+  it("shows a failed sign-in, and clears it on dismiss", async () => {
+    search = new URLSearchParams("meta=failed");
     await render({
       pages: [PAGE],
       oauthConfigured: true,
       simulatorEnabled: false,
     });
     await vi.waitFor(() =>
-      expect(host.textContent).toContain(
-        "channels.metaPages.outcome.connected",
-      ),
-    );
-    expect(host.textContent).toContain("channels.metaPages.outcome.taken");
-    expect(host.textContent).not.toContain(
-      "channels.metaPages.outcome.failedPages",
+      expect(host.textContent).toContain("channels.metaPages.outcome.failed"),
     );
     const dismiss = [...host.querySelectorAll("button")].find(
       (b) => b.textContent === "channels.metaPages.outcome.dismiss",
@@ -216,6 +291,19 @@ describe("MetaPagesCard", () => {
     await act(async () => dismiss?.click());
     expect(replace).toHaveBeenCalledTimes(1);
     expect(replace.mock.calls[0]?.[0]).not.toContain("meta=");
+  });
+
+  it("asks for a reconnect when Meta refused a Page's access", async () => {
+    await render({
+      pages: [{ ...PAGE, status: "disabled", disabledReason: "token_revoked" }],
+      oauthConfigured: true,
+      simulatorEnabled: false,
+    });
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("channels.metaPages.reconnect.badge"),
+    );
+    expect(host.textContent).toContain("channels.metaPages.reconnect.body");
+    expect(host.textContent).not.toContain("channels.status.connected");
   });
 
   it("sends a test message to a test Page and shows the agent's reply", async () => {

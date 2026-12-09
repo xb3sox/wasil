@@ -76,6 +76,11 @@ export interface MetaClient {
   }): Promise<MetaResult<{ accessToken: string }>>;
   /** Pages the user granted, with their tokens and Instagram accounts. */
   listPages(userToken: string): Promise<MetaResult<MetaPage[]>>;
+  /**
+   * Reads the Page with its token: `unauthorized` means the token is dead
+   * (revoked, or the user lost the Page).
+   */
+  probePage(pageId: string, pageToken: string): Promise<MetaResult<true>>;
   /** Subscribes the app to the Page's message webhooks. */
   subscribePage(pageId: string, pageToken: string): Promise<MetaResult<true>>;
   unsubscribePage(pageId: string, pageToken: string): Promise<MetaResult<true>>;
@@ -305,6 +310,17 @@ export function createFetchMetaClient(
       }
       return { ok: true, value: pages };
     },
+    async probePage(pageId, pageToken) {
+      const result = await call(`/${encodeURIComponent(pageId)}`, {
+        method: "GET",
+        token: pageToken,
+        query: { fields: "id" },
+      });
+      if (!result.ok) return result;
+      return asString(asRecord(result.value)?.id) === pageId
+        ? { ok: true, value: true }
+        : metaFailure("ambiguous", "provider_unreadable", "No Page id");
+    },
     async subscribePage(pageId, pageToken) {
       return done(
         await call(`/${encodeURIComponent(pageId)}/subscribed_apps`, {
@@ -408,6 +424,7 @@ export function createSimulatorMetaClient(): MetaSimulator {
     exchangeCode: () => Promise.resolve(simulatorRefuses()),
     extendUserToken: () => Promise.resolve(simulatorRefuses()),
     listPages: () => Promise.resolve(simulatorRefuses()),
+    probePage: () => resolved(true as const),
     subscribePage: () => resolved(true as const),
     unsubscribePage: () => resolved(true as const),
     sendText(_pageToken, input) {

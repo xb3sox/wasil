@@ -8,6 +8,7 @@ import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Badge } from "@workspace/ui-web/badge";
 import { Button } from "@workspace/ui-web/button";
+import { Checkbox } from "@workspace/ui-web/checkbox";
 import { Icons } from "@workspace/ui-web/icons";
 import { Input } from "@workspace/ui-web/input";
 import { Label } from "@workspace/ui-web/label";
@@ -33,14 +34,16 @@ import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 
 import { channels } from "../lib/api";
 import {
-  metaConnectOutcomeOf,
+  initiallyTicked,
   metaPageLinks,
+  metaSignInOutcomeOf,
+  needsReconnect,
   withoutMetaOutcome,
 } from "../lib/meta-pages";
 import { useChannelsErrorText } from "../lib/use-channels-error";
 import { ConfirmAction } from "./confirm-action";
 
-import type { MetaPage } from "../lib/api";
+import type { MetaConnectOutcome, MetaPage, MetaSelection } from "../lib/api";
 
 interface AgentOption {
   id: string;
@@ -51,9 +54,9 @@ type Platform = "messenger" | "instagram";
 
 /**
  * Messenger and Instagram (issue #107): an admin picks the answering agent
- * and signs in with Facebook; every Page granted there (and its Instagram
- * professional account) is connected. The Page access never reaches the
- * browser. Until the deployment's Meta app is set up (and approved by Meta),
+ * and signs in with Facebook, then ticks the Pages to connect here (each
+ * with its Instagram professional account). The Page access never reaches
+ * the browser. Until the deployment's Meta app is set up (and approved by Meta),
  * the card says so; where the simulator is on, a test Page can be added and
  * messaged without Meta.
  */
@@ -99,7 +102,7 @@ export function MetaPagesCard({
           </p>
         ) : (
           <>
-            <ConnectOutcome />
+            <SignInOutcome organizationId={organizationId} />
             {query.data && !query.data.oauthConfigured ? (
               <Alert>
                 <Icons.TriangleAlert aria-hidden="true" />
@@ -159,56 +162,296 @@ export function MetaPagesCard({
   );
 }
 
-/** How the Facebook sign-in went, as the API's callback reported it. */
-function ConnectOutcome() {
-  const { t } = useTranslation("dashboard");
+/**
+ * How the Facebook sign-in went, as the API's callback reported it: the
+ * Pages to tick, or why there are none. Once the ticked Pages are
+ * connected, their outcome stays until dismissed.
+ */
+function SignInOutcome({ organizationId }: { organizationId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const outcome = metaConnectOutcomeOf(searchParams);
-  if (!outcome) return null;
+  const [result, setResult] = useState<MetaConnectOutcome | null>(null);
+  const outcome = metaSignInOutcomeOf(searchParams);
 
-  const dismiss = () => {
+  const clearUrl = () => {
     const query = withoutMetaOutcome(searchParams.toString());
     router.replace(query ? `?${query}` : window.location.pathname, {
       scroll: false,
     });
   };
-  const ok = outcome.status === "connected";
+
+  if (result) {
+    return <ConnectResult result={result} onDismiss={() => setResult(null)} />;
+  }
+  if (!outcome) return null;
+  if (outcome.status === "select") {
+    return (
+      <PageSelection
+        organizationId={organizationId}
+        selectionId={outcome.selectionId}
+        onConnected={(connected) => {
+          setResult(connected);
+          clearUrl();
+        }}
+        onClose={clearUrl}
+      />
+    );
+  }
+  return <OutcomeAlert status={outcome.status} onDismiss={clearUrl} />;
+}
+
+function OutcomeAlert({
+  status,
+  onDismiss,
+}: {
+  status: "none" | "failed" | "denied";
+  onDismiss: () => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  return (
+    <Alert variant={status === "failed" ? "destructive" : "default"}>
+      <Icons.TriangleAlert aria-hidden="true" />
+      <AlertTitle>{t(`channels.metaPages.outcome.${status}`)}</AlertTitle>
+      <DismissButton onDismiss={onDismiss} />
+    </Alert>
+  );
+}
+
+function DismissButton({ onDismiss }: { onDismiss: () => void }) {
+  const { t } = useTranslation("dashboard");
+  return (
+    <div className="col-start-2 mt-2">
+      <Button type="button" size="xs" variant="outline" onClick={onDismiss}>
+        {t("channels.metaPages.outcome.dismiss")}
+      </Button>
+    </div>
+  );
+}
+
+/** How connecting the ticked Pages went. */
+function ConnectResult({
+  result,
+  onDismiss,
+}: {
+  result: MetaConnectOutcome;
+  onDismiss: () => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  const ok = result.status === "connected";
+  const notes = [
+    ["messengerOnly", result.messengerOnly],
+    ["taken", result.taken],
+    ["failedPages", result.failed],
+  ] as const;
 
   return (
-    <Alert variant={ok ? "default" : "destructive"}>
+    <Alert variant={ok ? "default" : "destructive"} role="status">
       {ok ? (
         <Icons.BadgeCheck aria-hidden="true" />
       ) : (
         <Icons.TriangleAlert aria-hidden="true" />
       )}
       <AlertTitle>
-        {t(`channels.metaPages.outcome.${outcome.status}`, {
-          count: outcome.connected,
-        })}
+        {ok
+          ? t("channels.metaPages.outcome.connected", {
+              count: result.connected + result.refreshed,
+            })
+          : t("channels.metaPages.outcome.nothing")}
       </AlertTitle>
-      {outcome.taken > 0 || outcome.failed > 0 ? (
+      {notes.some(([, count]) => count > 0) ? (
         <AlertDescription>
-          {outcome.taken > 0 ? (
-            <p>
-              {t("channels.metaPages.outcome.taken", { count: outcome.taken })}
-            </p>
-          ) : null}
-          {outcome.failed > 0 ? (
-            <p>
-              {t("channels.metaPages.outcome.failedPages", {
-                count: outcome.failed,
-              })}
-            </p>
-          ) : null}
+          {notes.map(([key, count]) =>
+            count > 0 ? (
+              <p key={key}>
+                {t(`channels.metaPages.outcome.${key}`, { count })}
+              </p>
+            ) : null,
+          )}
         </AlertDescription>
       ) : null}
-      <div className="col-start-2 mt-2">
-        <Button type="button" size="xs" variant="outline" onClick={dismiss}>
-          {t("channels.metaPages.outcome.dismiss")}
+      <DismissButton onDismiss={onDismiss} />
+    </Alert>
+  );
+}
+
+/**
+ * The Pages Facebook granted, to tick: the ones connected here come ticked,
+ * any other one (a Page disconnected here included) waits for a tick.
+ */
+function PageSelection({
+  organizationId,
+  selectionId,
+  onConnected,
+  onClose,
+}: {
+  organizationId: string;
+  selectionId: string;
+  onConnected: (outcome: MetaConnectOutcome) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  const queryClient = useQueryClient();
+  const query = useQuery(
+    channels.queries.metaSelection(organizationId, selectionId),
+  );
+
+  if (query.isPending) {
+    return <Skeleton className="h-24 w-full" aria-hidden="true" />;
+  }
+  if (query.isError) {
+    return (
+      <Alert variant="destructive">
+        <Icons.TriangleAlert aria-hidden="true" />
+        <AlertTitle>{t("channels.metaPages.selection.expired")}</AlertTitle>
+        <DismissButton onDismiss={onClose} />
+      </Alert>
+    );
+  }
+  return (
+    <SelectionForm
+      organizationId={organizationId}
+      selection={query.data.selection}
+      onConnected={(outcome) => {
+        void queryClient.invalidateQueries({
+          queryKey: channels.queries.metaPages(organizationId).queryKey,
+        });
+        onConnected(outcome);
+      }}
+      onClose={onClose}
+    />
+  );
+}
+
+function SelectionForm({
+  organizationId,
+  selection,
+  onConnected,
+  onClose,
+}: {
+  organizationId: string;
+  selection: MetaSelection;
+  onConnected: (outcome: MetaConnectOutcome) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  const errorText = useChannelsErrorText();
+  const id = useId();
+  const [ticked, setTicked] = useState<readonly string[]>(() =>
+    initiallyTicked(selection.pages),
+  );
+  const [missing, setMissing] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const confirm = useMutation(channels.mutations.confirmMetaSelection);
+  const discard = useMutation(channels.mutations.discardMetaSelection);
+
+  const toggle = (pageId: string, checked: boolean) => {
+    setMissing(false);
+    setTicked((current) =>
+      checked
+        ? [...current.filter((value) => value !== pageId), pageId]
+        : current.filter((value) => value !== pageId),
+    );
+  };
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (ticked.length === 0) {
+      setMissing(true);
+      return;
+    }
+    setFailure(null);
+    confirm.mutate(
+      { organizationId, selectionId: selection.id, pageIds: [...ticked] },
+      {
+        onSuccess: (data) => onConnected(data.outcome),
+        onError: (error) => setFailure(errorText(error)),
+      },
+    );
+  };
+
+  const cancel = () => {
+    // Dropped at once (it would expire anyway): no Page is connected.
+    discard.mutate({ organizationId, selectionId: selection.id });
+    onClose();
+  };
+
+  return (
+    <form
+      onSubmit={submit}
+      noValidate
+      aria-labelledby={`${id}-title`}
+      className="flex flex-col gap-3 rounded-lg border p-4"
+    >
+      <div className="flex flex-col gap-1">
+        <h3 id={`${id}-title`} className="font-semibold">
+          {t("channels.metaPages.selection.title")}
+        </h3>
+        <p id={`${id}-hint`} className="text-muted-foreground text-sm">
+          {t("channels.metaPages.selection.hint")}
+        </p>
+      </div>
+      <ul
+        aria-label={t("channels.metaPages.selection.listLabel")}
+        aria-describedby={`${id}-hint`}
+        className="flex flex-col gap-2"
+      >
+        {selection.pages.map((page) => {
+          const boxId = `${id}-${page.pageId}`;
+          return (
+            <li key={page.pageId} className="flex items-start gap-3">
+              <Checkbox
+                id={boxId}
+                checked={ticked.includes(page.pageId)}
+                onCheckedChange={(checked) => toggle(page.pageId, checked)}
+                aria-invalid={missing ? true : undefined}
+              />
+              <label htmlFor={boxId} className="flex flex-col gap-0.5 text-sm">
+                <bdi className="font-medium">
+                  {page.pageName ?? t("channels.metaPages.unnamed")}
+                </bdi>
+                <span className="text-muted-foreground flex flex-wrap gap-x-2">
+                  {page.instagramUsername ? (
+                    <bdi dir="ltr">@{page.instagramUsername}</bdi>
+                  ) : null}
+                  {page.connected ? (
+                    <span>{t("channels.metaPages.selection.connected")}</span>
+                  ) : null}
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {missing ? (
+        <p role="alert" className="text-destructive text-sm">
+          {t("channels.metaPages.selection.noneTicked")}
+        </p>
+      ) : null}
+      {failure ? (
+        <p role="alert" className="text-destructive text-sm">
+          {failure}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={confirm.isPending}>
+          {confirm.isPending ? (
+            <Spinner aria-hidden="true" />
+          ) : (
+            <Icons.Plug aria-hidden="true" />
+          )}
+          {t("channels.metaPages.selection.confirm")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={confirm.isPending}
+          onClick={cancel}
+        >
+          {t("channels.metaPages.selection.cancel")}
         </Button>
       </div>
-    </Alert>
+    </form>
   );
 }
 
@@ -400,6 +643,7 @@ function PageRow({
   const errorText = useChannelsErrorText();
   const name = page.pageName ?? t("channels.metaPages.unnamed");
   const links = metaPageLinks(page);
+  const reconnect = needsReconnect(page);
   const disconnect = useMutation({
     ...channels.mutations.disconnectMetaPage,
     onSuccess: async (data) => {
@@ -435,13 +679,19 @@ function PageRow({
             ) : (
               <bdi className="font-medium">{name}</bdi>
             )}
-            <Badge
-              variant={page.status === "connected" ? "success" : "secondary"}
-            >
-              {page.status === "connected"
-                ? t("channels.status.connected")
-                : t("channels.metaPages.pending")}
-            </Badge>
+            {reconnect ? (
+              <Badge variant="destructive">
+                {t("channels.metaPages.reconnect.badge")}
+              </Badge>
+            ) : (
+              <Badge
+                variant={page.status === "connected" ? "success" : "secondary"}
+              >
+                {page.status === "connected"
+                  ? t("channels.status.connected")
+                  : t("channels.metaPages.pending")}
+              </Badge>
+            )}
             {page.sandbox ? (
               <Badge variant="outline">
                 {t("channels.metaPages.testPage")}
@@ -481,6 +731,11 @@ function PageRow({
             {t("channels.whatsapp.routedTo")}{" "}
             <bdi>{agentName ?? t("channels.whatsapp.unknownAgent")}</bdi>
           </p>
+          {reconnect ? (
+            <p className="text-destructive text-sm">
+              {t("channels.metaPages.reconnect.body")}
+            </p>
+          ) : null}
         </div>
         <ConfirmAction
           trigger={

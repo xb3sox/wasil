@@ -2765,7 +2765,7 @@
       "listLabel": "Facebook Pages",
       "empty": "No Facebook Page connected yet.",
       "formTitle": "Connect a Facebook Page",
-      "formHint": "Sign in with Facebook and choose the Pages to connect. Every Page you allow there is connected, with its Instagram account. Wasil keeps the Page access encrypted and never shows it.",
+      "formHint": "Sign in with Facebook, then tick here the Pages to connect. Each Page connects with its Instagram account. Wasil keeps the Page access encrypted and never shows it.",
       "agentRequired": "Choose the agent that answers.",
       "connect": "Continue with Facebook",
       "addTestPage": "Add a test Page",
@@ -2781,18 +2781,34 @@
       "openInstagram": "Open @{{username}} on Instagram",
       "disconnect": "Disconnect",
       "disconnectTitle": "Disconnect {{name}}?",
-      "disconnectBody": "Meta stops sending this Page's Messenger and Instagram messages to Wasil and the saved access is deleted. Past conversations stay in the inbox. If you sign in with Facebook again while the Page is still allowed there, it is connected again.",
+      "disconnectBody": "Meta stops sending this Page's Messenger and Instagram messages to Wasil and the saved access is deleted. Past conversations stay in the inbox. Signing in with Facebook again does not reconnect it unless you tick it.",
       "disconnected": "Page disconnected",
       "unsubscribeLeft": "Disconnected, but Meta could not be told to stop sending. Remove Wasil from the Page's business integrations in Facebook to be sure.",
       "routingHint": "Each Page and its Instagram account are answered by the agent you chose. A Page can be connected to one workspace only. Meta only lets you reply within 24 hours of the customer's last message.",
       "outcome": {
-        "connected": "Facebook sign-in finished. Pages connected: {{count}}.",
-        "none": "No Page was connected. Choose at least one Page in the Facebook window.",
+        "connected": "Pages connected: {{count}}.",
+        "none": "Facebook returned no Page. Choose at least one Page in the Facebook window.",
         "failed": "Meta did not let Wasil connect the chosen Pages. Try again.",
         "denied": "Facebook sign-in was cancelled.",
         "taken": "Already connected to another workspace: {{count}}.",
         "failedPages": "Could not be connected: {{count}}.",
+        "nothing": "No Page was connected.",
+        "messengerOnly": "Connected for Messenger only, because their Instagram account is linked to another Page: {{count}}.",
         "dismiss": "Dismiss"
+      },
+      "selection": {
+        "title": "Choose the Pages to connect",
+        "hint": "Pages already connected here are ticked. A Page you disconnected stays disconnected unless you tick it.",
+        "listLabel": "Pages from Facebook",
+        "connected": "Connected here",
+        "confirm": "Connect ticked Pages",
+        "cancel": "Cancel",
+        "expired": "This Facebook sign-in has expired. Continue with Facebook again.",
+        "noneTicked": "Tick at least one Page."
+      },
+      "reconnect": {
+        "badge": "Reconnect needed",
+        "body": "Meta no longer accepts this Page's access, so it stopped answering. Continue with Facebook and tick the Page to reconnect it."
       },
       "test": {
         "formLabel": "Send a test message to {{name}}",

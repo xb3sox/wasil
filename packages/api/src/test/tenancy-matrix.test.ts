@@ -54,6 +54,7 @@ import {
   message,
   messageFeedback,
   metaChannel,
+  metaOAuthSelection,
   organization,
   outboxEvent,
   session,
@@ -222,6 +223,9 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["DELETE /channels/meta/pages/:channelId", "admin", 404],
   ["POST /channels/meta/simulator/pages", "admin", 422],
   ["POST /channels/meta/simulate", "admin", 422],
+  ["GET /channels/meta/selections/:selectionId", "admin", 404],
+  ["POST /channels/meta/selections/:selectionId", "admin", 422],
+  ["DELETE /channels/meta/selections/:selectionId", "admin", 404],
   ["GET /channels/chatwoot/bots", "admin", 200],
   ["POST /channels/chatwoot/bots", "admin", 422],
   ["PATCH /channels/chatwoot/bots/:botId", "admin", 422],
@@ -450,6 +454,7 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /inbox/conversations/:conversationId/notes": () => ({
     content: "cross-tenant note",
   }),
+  "POST /channels/meta/selections/:selectionId": () => ({ pageIds: [] }),
   "POST /inbox/conversations/:conversationId/read": (ids) => ({
     throughMessageId: ids.messageId,
   }),
@@ -1062,6 +1067,7 @@ async function seedChildren(
     telegramConversationId: generateId(),
     telegramImageMessageId: generateId(),
     metaChannelId: generateId(),
+    selectionId: generateId(),
     scenarioId: generateId(),
     runId: generateId(),
     sourceContactId: generateId(),
@@ -1276,6 +1282,15 @@ async function seedChildren(
     status: "connected",
     sandbox: true,
   });
+  // Pages B's owner is about to tick after a Facebook sign-in.
+  await db.insert(metaOAuthSelection).values({
+    id: ids.selectionId,
+    workspaceId: workspace,
+    userId: requireActor("otherOrgOwner").id,
+    agentId,
+    pagesEncrypted: "not-a-real-ciphertext",
+    expiresAt: new Date(Date.now() + 15 * 60_000),
+  });
   // A photo a customer sent B's bot.
   await db.insert(conversation).values({
     id: ids.telegramConversationId,
@@ -1475,6 +1490,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(metaChannel)
       .where(eq(metaChannel.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(metaOAuthSelection)
+      .where(eq(metaOAuthSelection.workspaceId, otherWorkspace)),
     db
       .select()
       .from(agentEvalScenario)

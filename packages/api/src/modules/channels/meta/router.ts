@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import * as z from "zod";
 
 import { MemberRole } from "@workspace/auth";
@@ -31,19 +32,27 @@ import {
   createMetaOAuthState,
   getMetaAppConfig,
   isMetaSimulatorEnabled,
+  META_OAUTH_COOKIE_PATH,
+  META_OAUTH_NONCE_COOKIE,
+  META_OAUTH_STATE_TTL_SECONDS,
+  metaOAuthNonceMatches,
   verifyMetaOAuthState,
 } from "./config";
 import {
-  completeMetaOAuth,
+  confirmMetaPageSelection,
   connectSimulatedPage,
   disconnectMetaChannel,
+  discardMetaPageSelection,
+  getMetaPageSelection,
   listMetaChannels,
   receiveMetaWebhook,
   serializeMetaChannel,
   simulateMetaMessage,
+  startMetaPageSelection,
   verifyMetaWebhookSubscription,
 } from "./service";
 
+import type { MetaAppConfig } from "./config";
 import type { User } from "@workspace/auth";
 import type { Context, Next } from "hono";
 
@@ -76,6 +85,13 @@ function scheduleWithContext(c: Context, task: () => Promise<void>): boolean {
   return true;
 }
 
+function invalidState(message: string): HttpException {
+  return new HttpException(HttpStatusCode.BAD_REQUEST, {
+    code: "meta.invalid_state",
+    message,
+  });
+}
+
 function notConfigured(): HttpException {
   return new HttpException(HttpStatusCode.SERVICE_UNAVAILABLE, {
     code: "meta.not_configured",
@@ -106,13 +122,18 @@ function callbackState(c: Context) {
     ? verifyMetaOAuthState(parsed.data.state, config.appSecret)
     : null;
   if (!parsed.success || !state) {
-    throw new HttpException(HttpStatusCode.BAD_REQUEST, {
-      code: "meta.invalid_state",
-      message: "Meta sign-in state is invalid or expired",
-    });
+    throw invalidState("Meta sign-in state is invalid or expired");
   }
   return { config, state, query: parsed.data };
 }
+
+const nonceCookie = (config: MetaAppConfig) => ({
+  path: META_OAUTH_COOKIE_PATH,
+  secure: config.baseUrl.startsWith("https://"),
+  httpOnly: true,
+  // Meta's redirect back is a top-level navigation: Lax sends it.
+  sameSite: "Lax" as const,
+});
 
 /**
  * Browser redirect target registered as the Meta app's OAuth redirect URI.
@@ -134,6 +155,14 @@ const metaOAuthCallbackRouter = new Hono().get(
         message: "Meta sign-in was started by a different user",
       });
     }
+    // Single use, in the browser that started it: the nonce cookie goes.
+    const nonce = getCookie(c, META_OAUTH_NONCE_COOKIE);
+    deleteCookie(c, META_OAUTH_NONCE_COOKIE, nonceCookie(config));
+    if (!metaOAuthNonceMatches(state, nonce)) {
+      throw invalidState(
+        "Meta sign-in state was already used or not started here",
+      );
+    }
     const [org] = await db
       .select({ slug: organization.slug })
       .from(organization)
@@ -151,21 +180,17 @@ const metaOAuthCallbackRouter = new Hono().get(
     // The owner cancelled or declined the dialog.
     if (!query.code || query.error) return back({ meta: "denied" });
 
-    // A top-level navigation: any failure goes back to the Channels page.
-    const outcome = await completeMetaOAuth(config, state, {
+    // A top-level navigation: any failure goes back to the Channels page,
+    // where the admin ticks the Pages to connect.
+    const outcome = await startMetaPageSelection(config, state, {
       code: query.code,
-      ...extractRequestAuditMeta(c),
     }).catch((error: unknown) => {
       logger.error(safeErrorInfo(error), "Meta OAuth callback failed");
       return null;
     });
     if (!outcome) return back({ meta: "failed" });
-    return back({
-      meta: outcome.status,
-      connected: outcome.connected + outcome.refreshed,
-      taken: outcome.taken,
-      failed: outcome.failed,
-    });
+    if (outcome.status !== "select") return back({ meta: outcome.status });
+    return back({ meta: "select", selection: outcome.selectionId });
   },
 );
 
@@ -219,19 +244,12 @@ export function createMetaWebhookRouter(
           message: "Invalid or missing webhook signature",
         });
       }
-      // The HMAC covers the exact bytes Meta sent, never a re-serialization.
+      // The HMAC covers the exact bytes Meta sent, never a re-serialization;
+      // they are parsed only once it verifies.
       const rawBody = Buffer.from(await c.req.arrayBuffer());
-      let payload: unknown = null;
-      try {
-        payload = JSON.parse(rawBody.toString("utf8"));
-      } catch {
-        // Signed yet unreadable: verified below, then nothing is read.
-      }
-
       const receipt = await receiveMetaWebhook({
         rawBody,
         signature,
-        payload,
       }).catch((error: unknown) => {
         if (error instanceof HttpException) throw error;
         logger.error(safeErrorInfo(error), "Meta webhook failed");
@@ -279,6 +297,12 @@ export const metaWebhookRouter = createMetaWebhookRouter();
 const agentIdSchema = z.string().trim().min(1).max(128);
 
 const startSchema = z.object({ agentId: agentIdSchema });
+
+const selectionSchema = z.object({
+  pageIds: z
+    .array(z.string().regex(/^\d{1,32}$/, "Must be a numeric id"))
+    .max(500),
+});
 
 const simulatedPageSchema = z.object({
   agentId: agentIdSchema,
@@ -343,11 +367,41 @@ export const metaChannelRouter = new Hono<{ Variables: { user: User } }>()
     const workspaceId = c.req.param("id") ?? "";
     const { agentId } = c.req.valid("json");
     await assertAgentInWorkspace(workspaceId, agentId);
-    const state = createMetaOAuthState(
+    const { state, nonce } = createMetaOAuthState(
       { workspaceId, userId: c.var.user.id, agentId },
       config.appSecret,
     );
+    setCookie(c, META_OAUTH_NONCE_COOKIE, nonce, {
+      ...nonceCookie(config),
+      maxAge: META_OAUTH_STATE_TTL_SECONDS,
+    });
     return c.json({ url: buildMetaOAuthUrl(config, state) });
+  })
+  // The Pages a sign-in returned, for the admin who signed in to tick.
+  .get("/selections/:selectionId", adminOnly, async (c) =>
+    c.json({
+      selection: await getMetaPageSelection(
+        actorOf(c),
+        c.req.param("selectionId"),
+      ),
+    }),
+  )
+  .post(
+    "/selections/:selectionId",
+    adminOnly,
+    validate("json", selectionSchema),
+    async (c) =>
+      c.json({
+        outcome: await confirmMetaPageSelection(
+          actorOf(c),
+          c.req.param("selectionId"),
+          c.req.valid("json").pageIds,
+        ),
+      }),
+  )
+  .delete("/selections/:selectionId", adminOnly, async (c) => {
+    await discardMetaPageSelection(actorOf(c), c.req.param("selectionId"));
+    return c.json({ success: true });
   })
   .delete("/pages/:channelId", adminOnly, async (c) =>
     c.json({
