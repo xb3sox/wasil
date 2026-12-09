@@ -58,6 +58,7 @@ export function Composer({
   status,
   whatsapp,
   isSending,
+  canTranslate = false,
   onSend,
   templateComposer,
   handleRef,
@@ -68,8 +69,14 @@ export function Composer({
   status: ConversationStatus;
   whatsapp?: WhatsAppThreadInfo | null;
   isSending: boolean;
+  /** Auto-translate is on for this member (issue #516): offer it on replies. */
+  canTranslate?: boolean;
   /** Resolves when the message is stored, so the draft is only then cleared. */
-  onSend: (input: { content: string; internal: boolean }) => Promise<unknown>;
+  onSend: (input: {
+    content: string;
+    internal: boolean;
+    translate: boolean;
+  }) => Promise<unknown>;
   /** Shown instead of the reply box when the WhatsApp window has closed. */
   templateComposer?: React.ReactNode;
   handleRef?: React.Ref<ComposerHandle>;
@@ -78,6 +85,9 @@ export function Composer({
   // Separate drafts: a private note must never carry over into a public reply.
   const [drafts, setDrafts] = useState({ reply: "", note: "" });
   const [note, setNote] = useState(false);
+  // On by default once translation runs for this member; notes never are.
+  const [translateReply, setTranslateReply] = useState(true);
+  const translate = canTranslate && translateReply && !note;
   const mode = note ? "note" : "reply";
   const draft = drafts[mode];
   const hintId = useId();
@@ -206,12 +216,14 @@ export function Composer({
       ? `${t(`inbox.composer.${BLOCKED_KEY[access]}`)} ${t("inbox.composer.blockedNoteOnly")}`
       : access === "takeover"
         ? t("inbox.composer.takeoverHint")
-        : null;
+        : translate
+          ? t("inbox.translation.replyHint")
+          : null;
 
   const submit = async () => {
     if (!canSend) return;
     try {
-      await onSend({ content, internal: note });
+      await onSend({ content, internal: note, translate });
       // Clear only what was sent; the field is read-only while sending.
       setDrafts((d) => (d[mode] === draft ? { ...d, [mode]: "" } : d));
     } catch {
@@ -398,6 +410,23 @@ export function Composer({
                   <Icons.Slash aria-hidden />
                 </Button>
               )}
+              {canTranslate && !note ? (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={disabled || isSending}
+                  aria-pressed={translateReply}
+                  aria-label={t("inbox.translation.translateReply")}
+                  title={t("inbox.translation.translateReply")}
+                  onClick={() => setTranslateReply((on) => !on)}
+                >
+                  <Icons.Languages
+                    aria-hidden
+                    className={cn("size-4", translateReply && "text-primary")}
+                  />
+                </Button>
+              ) : null}
               <span className="min-w-0 flex-1" aria-hidden />
               {/* Overflow at 390 (#288): the admin actions that fold into one
                   menu below `sm`, so the action row itself never wraps. Wider

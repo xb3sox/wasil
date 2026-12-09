@@ -1301,6 +1301,13 @@
     "errorLabelConflict": "A label with this name already exists.",
     "errorCannedConflict": "A canned reply with this title already exists. Choose a different title.",
     "errorExportTooLarge": "This conversation is too large to export. Only conversations up to 5,000 messages and 5 MB of text can be exported.",
+    "errorTranslationOff": "Auto-translate is off for this workspace.",
+    "errorTranslationNoLanguage": "Choose your inbox language first.",
+    "errorTranslationUnknownLanguage": "The customer's language is not known yet. Send this reply without translation.",
+    "errorTranslationFailed": "The message could not be translated. Try again, or send it without translation.",
+    "errorTranslationUnavailable": "Translation is not available right now.",
+    "errorSpendCap": "This workspace reached its monthly AI spending limit. Translation resumes next month.",
+    "errorQuota": "This workspace used its monthly AI allowance. Upgrade the plan to keep translating.",
     "cancel": "Cancel",
     "contact": {
       "toggle": "Contact details",
@@ -1486,6 +1493,21 @@
       "label": "Procedure",
       "active": "{{name}}: step {{step}} of {{count}}",
       "completed": "{{name}}: completed"
+    },
+    "translation": {
+      "workspaceToggle": "Auto-translate conversations",
+      "turnedOn": "Auto-translate is on. Each member picks their language.",
+      "turnedOff": "Auto-translate is off. Nothing is translated.",
+      "languageLabel": "Your inbox language",
+      "off": "Don't translate",
+      "translateReply": "Send in the customer's language",
+      "replyHint": "Your reply is translated into the customer's language before it is sent. You keep what you typed.",
+      "translatedFrom": "Translated from {{language}}",
+      "translated": "Translated",
+      "sentIn": "Sent in {{language}}",
+      "sent": "Sent translated",
+      "showOriginal": "Show original",
+      "showTranslation": "Show translation"
     }
   },
   "records": {

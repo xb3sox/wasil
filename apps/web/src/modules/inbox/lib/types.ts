@@ -16,6 +16,15 @@ export type InboxMessage = InferResponseType<
 
 export type InboxTeams = InferResponseType<Inbox["teams"]["$get"], 200>;
 
+/** This member's auto-translate state (issue #516). */
+export type InboxTranslationSettings = InferResponseType<
+  Inbox["translation"]["$get"],
+  200
+>;
+
+/** A language a member can read and write the inbox in. */
+export type TranslationLanguage = InboxTranslationSettings["languages"][number];
+
 export type ConversationDetail = InferResponseType<
   ConversationRoute["$get"],
   200

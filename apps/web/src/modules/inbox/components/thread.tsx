@@ -21,6 +21,8 @@ import { TurboLink as Link } from "~/modules/common/turbo-link";
 import { inbox, InboxApiError } from "../lib/api";
 import { dayKey, formatDayLabel } from "../lib/format";
 import { actionsFor } from "../lib/state";
+import { isTranslating } from "../lib/translation";
+import { useAutoTranslate } from "../lib/use-auto-translate";
 import { useConversationActions } from "../lib/use-conversation-actions";
 import { Composer } from "./composer";
 import { MessageItem } from "./message-item";
@@ -111,6 +113,17 @@ export function Thread({
   }, [messagesQuery.data]);
 
   const conversation = conversationQuery.data?.conversation;
+
+  // Auto-translate (issue #516): customer messages arrive in the reader's
+  // language; replies can go out in the customer's.
+  const translationQuery = useQuery(inbox.queries.translation(organizationId));
+  const translating = isTranslating(translationQuery.data);
+  useAutoTranslate({
+    organizationId,
+    conversationId,
+    messages,
+    language: translating ? (translationQuery.data?.language ?? null) : null,
+  });
 
   // Keyboard shortcuts for the open conversation. Each one says what it did
   // (or why it did nothing) through the polite live region.
@@ -376,6 +389,7 @@ export function Thread({
         status={conversation.status}
         whatsapp={conversation.whatsapp}
         isSending={send.isPending}
+        canTranslate={translating}
         templateComposer={
           conversation.whatsapp ? (
             <TemplateComposer
@@ -393,12 +407,13 @@ export function Thread({
             />
           ) : null
         }
-        onSend={({ content, internal }) =>
+        onSend={({ content, internal, translate }) =>
           send.mutateAsync({
             organizationId,
             conversationId,
             content,
             internal,
+            translate,
           })
         }
       />

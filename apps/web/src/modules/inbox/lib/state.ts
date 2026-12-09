@@ -166,7 +166,25 @@ export type InboxErrorKey =
   | "errorLabelConflict"
   | "errorCannedConflict"
   | "errorExportTooLarge"
+  | "errorTranslationOff"
+  | "errorTranslationNoLanguage"
+  | "errorTranslationUnknownLanguage"
+  | "errorTranslationFailed"
+  | "errorTranslationUnavailable"
+  | "errorSpendCap"
+  | "errorQuota"
   | "errorGeneric";
+
+/** Auto-translate (issue #516) failures, by API error code. */
+const TRANSLATION_ERROR_KEYS: Record<string, InboxErrorKey> = {
+  "translation.disabled": "errorTranslationOff",
+  "translation.no_language": "errorTranslationNoLanguage",
+  "translation.customer_language_unknown": "errorTranslationUnknownLanguage",
+  "translation.failed": "errorTranslationFailed",
+  "translation.unavailable": "errorTranslationUnavailable",
+  "abuse.spend_cap_exceeded": "errorSpendCap",
+  "billing.message_quota_exceeded": "errorQuota",
+};
 
 /** Maps an API failure to a translation key in the `inbox.*` namespace. */
 export function errorKeyFor(error: {
@@ -177,6 +195,9 @@ export function errorKeyFor(error: {
     return "errorNotHumanHandled";
   }
   if (error.code === "inbox.invalid_assignee") return "errorInvalidAssignee";
+  if (error.code && Object.hasOwn(TRANSLATION_ERROR_KEYS, error.code)) {
+    return TRANSLATION_ERROR_KEYS[error.code] ?? "errorGeneric";
+  }
   if (error.code === "whatsapp.outside_service_window") {
     return "errorWindowClosed";
   }

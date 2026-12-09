@@ -51,10 +51,16 @@ import { findTemplate, renderTemplateBody } from "../whatsapp/templates";
 import { getWhatsAppThreadState } from "../whatsapp/window";
 import { autoAssignInTeam, openConversationCount } from "./assignment";
 import { toExportCsv, toExportJson } from "./export-format";
+import {
+  messageTranslationsFor,
+  storeReplyOriginal,
+  translateStaffReply,
+} from "./translation";
 
 import type { AuditTx } from "../audit/service";
 import type { HandoffEvent } from "../escalation/handoff";
 import type { WhatsAppPolicyCode } from "../whatsapp/outbox";
+import type { TranslatedReply } from "./translation";
 
 type ConversationRow = typeof conversation.$inferSelect;
 
@@ -756,10 +762,15 @@ async function assertConversation(
   return row;
 }
 
-/** Staff thread read: newest page first, returned oldest-to-newest. */
+/**
+ * Staff thread read: newest page first, returned oldest-to-newest. Each
+ * message carries the viewer's translation (issue #516), or null.
+ */
 export async function listConversationMessages(input: {
   workspaceId: string;
   conversationId: string;
+  /** The reading staff member: translations are in their language. */
+  viewerId: string;
   cursor?: string;
   limit: number;
 }) {
@@ -787,11 +798,26 @@ export async function listConversationMessages(input: {
       ? encodeCursor({ at: oldest.cursorAt, id: oldest.row.id })
       : null;
 
-  const messages = await enrichConversationMessages(
-    page.map((r) => r.row).reverse(),
-    { conversationId: input.conversationId, workspaceId: input.workspaceId },
-  );
-  return { messages, nextCursor };
+  const rowsInOrder = page.map((r) => r.row).reverse();
+  const [messages, translations] = await Promise.all([
+    enrichConversationMessages(rowsInOrder, {
+      conversationId: input.conversationId,
+      workspaceId: input.workspaceId,
+    }),
+    messageTranslationsFor({
+      workspaceId: input.workspaceId,
+      conversationId: input.conversationId,
+      userId: input.viewerId,
+      messageIds: rowsInOrder.map((row) => row.id),
+    }),
+  ]);
+  return {
+    messages: messages.map((m) => ({
+      ...m,
+      translation: translations.get(m.id) ?? null,
+    })),
+    nextCursor,
+  };
 }
 
 /**
@@ -1355,25 +1381,45 @@ async function ensureStaffMayReply(
       },
       tx,
     );
-  } else if (row.status !== "human_handling") {
-    throw new HttpException(HttpStatusCode.CONFLICT, {
-      code: "conversation.not_human_handled",
-      message: `Take over the conversation before replying (it is ${row.status})`,
-    });
+  } else {
+    assertStaffReplyStatus(row.status);
   }
+}
+
+function assertStaffReplyStatus(status: ConversationRow["status"]) {
+  if (status === "waiting" || status === "human_handling") return;
+  throw new HttpException(HttpStatusCode.CONFLICT, {
+    code: "conversation.not_human_handled",
+    message: `Take over the conversation before replying (it is ${status})`,
+  });
 }
 
 /**
  * Stores a staff reply. Allowed only while a human handles the conversation;
  * a `waiting` conversation is taken over by the replying staff member first
  * (same transaction). Anything else is a 409: the AI owns it, it is resolved,
- * or an external provider owns the handoff.
+ * or an external provider owns the handoff. With `translate` (issue #516)
+ * the customer gets it in their language and what was typed is kept too.
  */
 export async function sendStaffReply(
   actor: InboxActor,
   conversationId: string,
   content: string,
+  options: { translate?: boolean } = {},
 ) {
+  // The model call runs before the transaction: no row lock waits on it.
+  // A reply refused anyway is refused before that billed call; the
+  // transaction checks again under the row lock.
+  let translated: TranslatedReply | null = null;
+  if (options.translate) {
+    const current = await assertConversation(
+      db,
+      actor.workspaceId,
+      conversationId,
+    );
+    assertStaffReplyStatus(current.status);
+    translated = await translateStaffReply(actor, conversationId, content);
+  }
   return db.transaction(async (tx) => {
     const row = await assertConversation(
       tx,
@@ -1399,7 +1445,7 @@ export async function sendStaffReply(
         conversationId,
         senderType: "human",
         senderRef: actor.userId,
-        content,
+        content: translated?.content ?? content,
         deliveryStatus: STORED_READ_CHANNELS.has(row.channel)
           ? "sent"
           : "pending",
@@ -1407,6 +1453,14 @@ export async function sendStaffReply(
       })
       .returning();
     if (!saved) throw new Error("Failed to store staff reply");
+    if (translated) {
+      await storeReplyOriginal(tx, {
+        workspaceId: actor.workspaceId,
+        conversationId,
+        messageId: saved.id,
+        original: translated.original,
+      });
+    }
     if (row.channel === "whatsapp") {
       const queued = await sendWhatsAppMessage(tx, {
         workspaceId: actor.workspaceId,
@@ -1429,7 +1483,13 @@ export async function sendStaffReply(
       actor,
       "conversation.reply",
       conversationId,
-      { messageId: saved.id, deliveryStatus: saved.deliveryStatus },
+      {
+        messageId: saved.id,
+        deliveryStatus: saved.deliveryStatus,
+        ...(translated
+          ? { translatedTo: translated.original.messageLanguage }
+          : {}),
+      },
       tx,
     );
     return saved;

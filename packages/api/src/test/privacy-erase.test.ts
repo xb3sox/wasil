@@ -56,6 +56,7 @@ import {
   messageCredit,
   messageFeedback,
   messageSource,
+  messageTranslation,
   notification,
   notificationRead,
   order,
@@ -153,6 +154,9 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   message_source: ERASED,
   message_attachment: ERASED,
   message_feedback: ERASED,
+  // Inbox auto-translate (issue #516): a message in another language, so
+  // contact data; cascades with its message, conversation and workspace.
+  message_translation: ERASED,
   chatwoot_mapping: ERASED,
   webhook_delivery: ERASED,
   lead: ERASED,
@@ -583,6 +587,20 @@ async function seedWorkspace(
     .values({ workspaceId, agentId, conversationId, messageId, rating: "up" })
     .returning();
   t(messageFeedback, feedback!.id);
+
+  const [translationRow] = await db
+    .insert(messageTranslation)
+    .values({
+      workspaceId,
+      conversationId,
+      messageId,
+      language: "ar",
+      messageLanguage: "en",
+      content: "مرحبا",
+      model: "gpt-4o-mini",
+    })
+    .returning();
+  t(messageTranslation, translationRow!.id);
 
   const [mapping] = await db
     .insert(chatwootMapping)
@@ -1151,6 +1169,21 @@ async function seedTargetContact(
     .values({ conversationId: conv1, senderType: "agent", content: "Thanks" })
     .returning();
   t(message, reply!.id);
+
+  // Their words in a staff member's language (issue #516).
+  const [questionTranslation] = await db
+    .insert(messageTranslation)
+    .values({
+      workspaceId,
+      conversationId: conv1,
+      messageId: question!.id,
+      language: "ar",
+      messageLanguage: "en",
+      content: `رقمي هو ${TARGET.phone}`,
+      model: "gpt-4o-mini",
+    })
+    .returning();
+  t(messageTranslation, questionTranslation!.id);
 
   const [msgSource] = await db
     .insert(messageSource)
