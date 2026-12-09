@@ -85,7 +85,9 @@
       "placeholder": "ابحث في الصفحات والوكلاء...",
       "empty": "لا توجد نتائج مطابقة لبحثك.",
       "pages": "الصفحات",
-      "loadingAgents": "جارٍ تحميل الوكلاء..."
+      "loadingAgents": "جارٍ تحميل الوكلاء...",
+      "macros": "تنفيذ إجراء سريع على هذه المحادثة",
+      "loadingMacros": "جارٍ تحميل الإجراءات السريعة…"
     }
   },
   "home": "الرئيسية",
@@ -353,6 +355,7 @@
   "appointments": "المواعيد",
   "channels": "القنوات",
   "integrations": "التكاملات",
+  "automation": "الأتمتة",
   "appointmentNotice": {
     "confirmed": "تم تأكيد موعدك: {{time}} ({{zone}}).",
     "confirmedService": "تم تأكيد موعدك لـ{{service}}: {{time}} ({{zone}}).",

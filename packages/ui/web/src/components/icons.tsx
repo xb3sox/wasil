@@ -113,6 +113,7 @@ import {
   Building2,
   Briefcase,
   Store,
+  Zap,
 } from "lucide-react";
 
 import { Icons as GlobalIcons } from "@workspace/ui/assets";
@@ -233,6 +234,7 @@ export const Icons = {
   Building2,
   Briefcase,
   Store,
+  Zap,
 };
 
 export type Icon = (typeof Icons)[keyof typeof Icons];

@@ -19,6 +19,7 @@ import { TurboLink as Link } from "~/modules/common/turbo-link";
 import { actionsFor, contactLabel, threadActionLayout } from "../lib/state";
 import { CONTACT_PANEL_ID } from "./contact-panel";
 import { ChannelIcon, HandlingBadge } from "./conversation-meta";
+import { MacroMenu } from "./macro-menu";
 import { ThreadLabels } from "./thread-labels";
 
 import type { HandoffAction } from "../lib/api";
@@ -156,6 +157,10 @@ export function ThreadHeader({
             {procedure ? <ProcedureBadge procedure={procedure} /> : null}
           </div>
         </div>
+        <MacroMenu
+          organizationId={organizationId}
+          conversationId={conversation.id}
+        />
         {/* Wide screens toggle the inline panel; narrower ones open a sheet. */}
         <Button
           variant="ghost"

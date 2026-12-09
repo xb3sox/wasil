@@ -85,7 +85,9 @@
       "placeholder": "Search pages and agents...",
       "empty": "Nothing matches your search.",
       "pages": "Pages",
-      "loadingAgents": "Loading agents..."
+      "loadingAgents": "Loading agents...",
+      "macros": "Run a macro on this conversation",
+      "loadingMacros": "Loading macros…"
     }
   },
   "home": "Home",
@@ -337,6 +339,7 @@
   "appointments": "Appointments",
   "channels": "Channels",
   "integrations": "Integrations",
+  "automation": "Automation",
   "appointmentNotice": {
     "confirmed": "Your appointment is confirmed for {{time}} ({{zone}}).",
     "confirmedService": "Your appointment for {{service}} is confirmed for {{time}} ({{zone}}).",

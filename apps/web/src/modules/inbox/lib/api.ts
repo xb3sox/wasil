@@ -36,7 +36,7 @@ interface ApiResponse<T> {
  * Like `handle` from `@workspace/api/utils`, but keeps the status and error
  * code so the UI can show a translated message for 403/409/404.
  */
-async function unwrap<T>(request: Promise<ApiResponse<T>>): Promise<T> {
+export async function unwrap<T>(request: Promise<ApiResponse<T>>): Promise<T> {
   const res = await request;
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) {

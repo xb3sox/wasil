@@ -36,6 +36,7 @@ import { auditRouter } from "../audit/router";
 import { extractRequestAuditMeta } from "../audit/service";
 import { emailChannelRouter } from "../channels/email/router";
 import { contactsRouter } from "../contacts/router";
+import { automationRouter } from "../inbox/automation-router";
 import { inboxRouter } from "../inbox/router";
 import { sallaRouter } from "../integrations/salla/router";
 import { shopifyRouter } from "../integrations/shopify/router";
@@ -251,6 +252,7 @@ export const organizationRouter = new Hono()
   .route("/:id/abuse-controls", abuseControlsRouter)
   .route("/:id/audit", auditRouter)
   .route("/:id/inbox", inboxRouter)
+  .route("/:id/automation", automationRouter)
   .route("/:id/overview", overviewRouter)
   .route("/:id/privacy", privacyRouter)
   .route("/:id/leads", leadsRouter)
