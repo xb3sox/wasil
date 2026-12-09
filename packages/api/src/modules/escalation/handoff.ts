@@ -38,6 +38,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
+import { routeHandoff } from "../inbox/assignment";
 
 import type { AuditTx } from "../audit/service";
 
@@ -66,7 +67,8 @@ export const HANDOFF_TRANSITIONS = {
 
 export type HandoffEvent = keyof typeof HANDOFF_TRANSITIONS;
 
-const SYSTEM_MESSAGES: Record<HandoffEvent, string> = {
+/** The `system` message each transition writes (issue #519 reads them back). */
+export const SYSTEM_MESSAGES: Record<HandoffEvent, string> = {
   escalate: "Handoff requested: waiting for a teammate. AI replies paused.",
   external_escalate:
     "Handed off to the external support inbox. AI replies paused.",
@@ -79,6 +81,15 @@ const SYSTEM_MESSAGES: Record<HandoffEvent, string> = {
 /** A teammate reopening gets its own text, so the two causes stay distinguishable. */
 const STAFF_REOPEN_MESSAGE =
   "Conversation reopened by a teammate. AI replies resumed.";
+
+/**
+ * The `system` messages a reopen writes: what came before one belongs to an
+ * earlier episode of the conversation (issue #477's sentiment handoff).
+ */
+export const REOPEN_SYSTEM_MESSAGES: readonly string[] = [
+  SYSTEM_MESSAGES.reopen,
+  STAFF_REOPEN_MESSAGE,
+];
 
 export function handlingModeFor(status: ConversationStatus): HandlingMode {
   return status === "active" || status === "closed" ? "ai" : "human";
@@ -216,6 +227,14 @@ async function applyLockedTransition(
     },
     tx,
   );
+
+  // Built-in handoff (issue #478): route to the agent's default team.
+  if (input.event === "escalate") {
+    await routeHandoff(tx, {
+      workspaceId: input.workspaceId,
+      conversationId: input.conversationId,
+    });
+  }
 
   return { from, to };
 }

@@ -25,6 +25,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import {
   generateId,
+  helpCenterPath,
   HttpException,
   resolveTimeZone,
 } from "@workspace/shared/utils";
@@ -43,10 +44,12 @@ import {
   assertChatConfigured,
   assistantNotConfiguredError,
 } from "../ai/provider";
-import { checkWorkspaceChatQuota } from "../billing/entitlements";
+import {
+  checkWorkspaceChatQuota,
+  getWebLookupQuota,
+} from "../billing/entitlements";
 import { notifyQuotaThresholds } from "../billing/quota-notice";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
-import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
 import {
   aiMayAnswer,
@@ -59,19 +62,34 @@ import {
   withAiTurnGuard,
 } from "../escalation/handoff";
 import {
+  findHelpdeskForwardTarget,
+  openHandoff,
+  resolveWorkspaceEscalationProvider,
+} from "../escalation/helpdesk-service";
+import {
+  storeEscalationNotice,
+  teammateWillReplyText,
+} from "../escalation/notice";
+import {
   answerOrderStatus,
   ORDER_LOOKUP_METADATA_KEY,
 } from "../integrations/salla/order-reply";
+import { publishedSlugOf } from "../knowledge/help-center";
 import { upsertConversationLead } from "../leads/service";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
+import {
+  createDefaultWebSearchProvider,
+  webLookupCostUsd,
+} from "../tools/web-search";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import {
   buildChatActionToolSet,
   CHAT_ACTION_MAX_STEPS,
   loadChatActionTools,
+  loadConversationToolCalls,
 } from "./action-tools";
 import { downloadAttachmentFromStorage } from "./attachments";
 import {
@@ -85,12 +103,24 @@ import {
   parseDirectives,
 } from "./directives";
 import {
+  FOLLOW_UP_METADATA_KEY,
+  followUpSuggestionsFor,
+  wantsFollowUpSuggestions,
+} from "./follow-ups";
+import {
   createDefaultModelGateway,
   createStaticStreamResponse,
   isPricedModel,
   keepAlive,
+  resolveHeldReply,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
+import {
+  buildProcedureToolSet,
+  createProcedureTracker,
+  PROCEDURE_EXTRA_STEPS,
+  procedureCallWindow,
+} from "./procedures";
 import {
   estimatePromptTokens,
   fitPromptBudget,
@@ -106,7 +136,9 @@ import {
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
+  hasGroundedChunks,
 } from "./refusal-guard";
+import { buildWebToolSet, citedWebSources, webReplyFooter } from "./web-tools";
 
 import type { AuditTx } from "../audit/service";
 import type { VectorSearchResult } from "../core/contracts";
@@ -117,8 +149,12 @@ import type {
 } from "../core/contracts";
 import type { ChatActionCall } from "./action-tools";
 import type { DirectiveAcknowledgements } from "./directives";
+import type { WebLookupCall, WebTurnSources } from "./web-tools";
 import type { SQL } from "@workspace/db";
-import type { AgentBusinessHours } from "@workspace/db/schema";
+import type {
+  AgentBusinessHours,
+  ConversationProcedureState,
+} from "@workspace/db/schema";
 
 type AgentRow = typeof agent.$inferSelect;
 
@@ -181,6 +217,8 @@ export interface EnrichedCitationSource {
   similarityScore: number;
   sourceName: string | null;
   pageNumber: number | null;
+  /** The cited source's help center page, while it is published (#520). */
+  articlePath: string | null;
 }
 
 export interface EnrichedMessageAttachment {
@@ -236,11 +274,6 @@ export function createDefaultChatwootAdapter(availableAgents?: number) {
     accountId: env.CHATWOOT_ACCOUNT_ID,
     inboxId: env.CHATWOOT_INBOX_ID,
   });
-}
-
-async function teammateWillReplyText(locale?: string): Promise<string> {
-  const { t } = await getTranslation({ locale, ns: "common" });
-  return t("handoff.teammateWillReply");
 }
 
 /**
@@ -304,6 +337,27 @@ async function quotaNoticeText(input: {
     ns: "common",
   });
   return t("chatTurn.quotaReached");
+}
+
+/** The line that lists the web pages a reply used, in the reply's language. */
+async function webSourcesLabel(
+  agentLanguage: string | undefined,
+  requestLocale: string | undefined,
+): Promise<string> {
+  const { t } = await getTranslation({
+    locale: agentLanguage ?? requestLocale,
+    ns: "common",
+  });
+  return t("chatTurn.webSources");
+}
+
+/** The web pages the stored reply cites (`message.metadata.webSources`). */
+function webSourcesMetadata(
+  text: string,
+  sources: WebTurnSources,
+): { webSources?: Array<{ url: string; title: string }> } {
+  const cited = citedWebSources(text, sources);
+  return cited.length > 0 ? { webSources: cited } : {};
 }
 
 /** The reply already stored for a visitor message (`metadata.replyTo`). */
@@ -584,10 +638,13 @@ export async function enrichConversationMessages(
           similarityScore: messageSource.similarityScore,
           sourceName: dataSource.name,
           pageNumber: documentChunk.pageNumber,
+          articleSlug: publishedSlugOf(),
+          workspaceSlug: organization.slug,
         })
         .from(messageSource)
         .leftJoin(documentChunk, eq(documentChunk.id, messageSource.chunkId))
         .leftJoin(dataSource, eq(dataSource.id, documentChunk.sourceId))
+        .leftJoin(organization, eq(organization.id, dataSource.workspaceId))
         .where(inArray(messageSource.messageId, messageIds)),
       db
         .select()
@@ -605,6 +662,10 @@ export async function enrichConversationMessages(
         similarityScore: row.similarityScore,
         sourceName: row.sourceName,
         pageNumber: row.pageNumber,
+        articlePath:
+          row.articleSlug && row.workspaceSlug
+            ? helpCenterPath(row.workspaceSlug, row.articleSlug)
+            : null,
       });
       sourcesByMessageId.set(row.messageId, list);
     }
@@ -912,7 +973,14 @@ interface GroundedChatTurnInput {
   visitorId: string;
   visitorToken?: string;
   requireVisitorToken?: boolean;
-  channel: "playground" | "widget" | "hosted" | "api" | "whatsapp" | "email";
+  channel:
+    | "playground"
+    | "widget"
+    | "hosted"
+    | "api"
+    | "whatsapp"
+    | "email"
+    | "chatwoot";
   conversationId?: string;
   /**
    * Channel webhooks (WhatsApp) store the visitor message themselves, with
@@ -940,6 +1008,66 @@ interface GroundedChatTurnInput {
   onVisitorMessageStored?: (messageId: string) => void;
 }
 
+/**
+ * An escalated conversation whose handoff target is gone: resumes the AI
+ * (audited, system actor) and answers the stored visitor message as a retry
+ * turn would. A message that is no longer the latest, or a conversation a
+ * person took meanwhile, is a lost turn.
+ */
+async function resumeUnreachableHandoff(
+  input: GroundedChatTurnInput,
+  lease: AiTurnLease,
+  turn: {
+    conversationId: string;
+    visitorMessageId: string;
+    content: string;
+    lostTurn: () => Promise<Response>;
+  },
+): Promise<Response> {
+  try {
+    await transitionConversation({
+      workspaceId: input.workspaceId,
+      conversationId: turn.conversationId,
+      event: "resume_ai",
+      onlyFrom: ["escalated"],
+      actor: { type: "system" },
+      reason: "handoff_target_missing",
+    });
+  } catch (error) {
+    if (!(error instanceof HandoffTransitionError)) throw error;
+  }
+  let retry: Awaited<ReturnType<typeof beginVisitorRetryTurn>>;
+  try {
+    retry = await beginVisitorRetryTurn({
+      workspaceId: input.workspaceId,
+      conversationId: turn.conversationId,
+      visitorMessageId: turn.visitorMessageId,
+    });
+  } catch (error) {
+    // A later message is the latest turn now (`chat.retry_stale`).
+    if (error instanceof HttpException && error.status === 409) {
+      return turn.lostTurn();
+    }
+    throw error;
+  }
+  if (!retry.aiAnswers) return turn.lostTurn();
+  return runGroundedChatTurn(
+    {
+      ...input,
+      conversationId: turn.conversationId,
+      attachmentIds: undefined,
+      recordedVisitorMessage: {
+        messageId: turn.visitorMessageId,
+        status: retry.status,
+        aiAnswers: true,
+        startedAfterMessageId: retry.startedAfterMessageId,
+      },
+      messages: [{ role: "user", content: turn.content }],
+    },
+    lease,
+  );
+}
+
 async function runGroundedChatTurn(
   input: GroundedChatTurnInput,
   lease: AiTurnLease,
@@ -952,9 +1080,12 @@ async function runGroundedChatTurn(
 
   const recorded = input.recordedVisitorMessage;
   // Replies on provider channels are queued for the channel sender (email
-  // replies wait as drafts or are sent by the email channel, see #108).
+  // replies wait as drafts or are sent by the email channel, see #108;
+  // the Chatwoot bot bridge posts them after the turn, see #525).
   const agentReplyDelivery =
-    input.channel === "whatsapp" || input.channel === "email"
+    input.channel === "whatsapp" ||
+    input.channel === "email" ||
+    input.channel === "chatwoot"
       ? "pending"
       : "sent";
 
@@ -1016,6 +1147,8 @@ async function runGroundedChatTurn(
   // authoritative "does the AI answer" decision is `recordVisitorMessage`.
   let aiExpected = true;
   let matchedAttachments: Array<typeof messageAttachment.$inferSelect> = [];
+  // The procedure this conversation follows (issue #476), if any.
+  let storedProcedure: ConversationProcedureState | null = null;
 
   if (input.conversationId) {
     const [existingConv] = await db
@@ -1027,6 +1160,7 @@ async function runGroundedChatTurn(
         handlingMode: conversation.handlingMode,
         channel: conversation.channel,
         visitorId: conversation.visitorId,
+        metadata: conversation.metadata,
       })
       .from(conversation)
       .where(eq(conversation.id, input.conversationId))
@@ -1114,6 +1248,7 @@ async function runGroundedChatTurn(
 
     convId = existingConv.id;
     effectiveVisitorId = existingConv.visitorId;
+    storedProcedure = existingConv.metadata?.procedure ?? null;
     // A closed conversation reopens in AI mode on this message.
     aiExpected = recorded
       ? recorded.aiAnswers
@@ -1152,7 +1287,8 @@ async function runGroundedChatTurn(
     orgRow?.timeZone,
   );
   const now = input.currentTime ?? new Date();
-  // The agent's enabled HTTP actions, offered to the model as tools (#364).
+  // The agent's enabled HTTP actions (#364) and MCP tools (#45), offered to
+  // the model as tools.
   // A failed load (issue #45) answers without tools rather than failing.
   const actionTools = await loadChatActionTools({
     workspaceId: input.workspaceId,
@@ -1164,6 +1300,63 @@ async function runGroundedChatTurn(
     );
     return [];
   });
+  const calibratedThreshold = Math.max(
+    input.minScoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD,
+    DEFAULT_CALIBRATED_THRESHOLD,
+  );
+  // Web search (issue #509): only for an agent that has it on, on a server
+  // with a search backend, while the workspace has lookups left this month.
+  // It is offered only when the knowledge base has no grounded answer.
+  const webProvider = input.foundAgent.webSearchEnabled
+    ? createDefaultWebSearchProvider()
+    : null;
+  const webRemaining = webProvider
+    ? await getWebLookupQuota(input.workspaceId)
+        .then((quota) => quota.remaining)
+        .catch((error: unknown) => {
+          logger.error(
+            { error, workspaceId: input.workspaceId },
+            "Reading the web lookup quota failed",
+          );
+          return 0;
+        })
+    : 0;
+  const webAvailable = webProvider !== null && webRemaining > 0;
+  // Follow-up suggestions (issue #101): asked for in the same generation,
+  // only where the visitor sees chips and the agent's toggle is on.
+  const followUpsOn = wantsFollowUpSuggestions(
+    input.foundAgent.followUpSuggestions,
+    input.channel,
+  );
+  // Procedures (issue #476): the model picks at most one per turn and
+  // reports its steps through two tools; the tracker enforces the order.
+  const procedures = activeVersion?.procedures ?? [];
+  // A step tool that already ran in an earlier turn (the step was not
+  // reported, or that reply was discarded) is never called twice.
+  const callWindow = procedureCallWindow({
+    procedures,
+    stored: storedProcedure,
+    tools: actionTools,
+  });
+  const priorToolIds = callWindow
+    ? await loadConversationToolCalls({
+        workspaceId: input.workspaceId,
+        conversationId: convId,
+        ...callWindow,
+      }).catch((error: unknown) => {
+        logger.error(
+          { error, workspaceId: input.workspaceId, conversationId: convId },
+          "Loading earlier procedure tool calls failed",
+        );
+        return [];
+      })
+    : [];
+  const procedureTracker = createProcedureTracker({
+    procedures,
+    stored: storedProcedure,
+    tools: actionTools,
+    priorToolIds,
+  });
   const buildSystem = (chunks: VectorSearchResult[]) =>
     buildGroundedSystemPrompt({
       baseInstructions: interpolatedBaseInstructions,
@@ -1172,6 +1365,10 @@ async function runGroundedChatTurn(
       directives: { timeZone, now },
       replyStyle: activeVersion?.replyStyle,
       hasActionTools: actionTools.length > 0,
+      hasWebSearch:
+        webAvailable && !hasGroundedChunks(chunks, calibratedThreshold),
+      followUpSuggestions: followUpsOn,
+      procedures: procedureTracker.view(),
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything
@@ -1372,9 +1569,9 @@ async function runGroundedChatTurn(
         agentLanguage: input.foundAgent.branding?.language,
         requestLocale: input.locale,
       });
-      if (input.channel === "whatsapp") {
-        // A WhatsApp customer never sees the streamed response: the notice
-        // is stored and sent through the outbox like any agent reply, at
+      if (input.channel === "whatsapp" || input.channel === "chatwoot") {
+        // A WhatsApp / Chatwoot customer never sees the streamed response:
+        // the notice is stored and sent like any agent reply, at
         // most once per conversation per UTC month (the row lock in
         // withAiTurnGuard serialises concurrent turns).
         const stored = await withAiTurnGuard(aiTurn, async (tx) => {
@@ -1433,13 +1630,31 @@ async function runGroundedChatTurn(
         ),
       )
       .limit(1);
+    // Chatwoot, else the workspace helpdesk ticket (#524).
+    const target = mapping
+      ? {
+          adapter: input.chatwootAdapter ?? createDefaultChatwootAdapter(),
+          externalConversationId: mapping.chatwootConversationId,
+        }
+      : await findHelpdeskForwardTarget(input.workspaceId, convId);
+
+    // Nothing carries the message to a person (the helpdesk was turned off
+    // or removed meanwhile, or its credentials no longer open): the AI takes
+    // the conversation back and answers it, rather than acknowledging a
+    // forward that never happens.
+    if (!target) {
+      return resumeUnreachableHandoff(input, lease, {
+        conversationId: convId,
+        visitorMessageId: ingest.messageId,
+        content: latestUserMessage.content,
+        lostTurn,
+      });
+    }
 
     // The forward state lives on the visitor message (#400): claimed here,
     // marked forwarded only once the send succeeds and released if it fails,
     // so a retry forwards it at most once.
-    const forward = mapping
-      ? await claimChatwootForward(ingest.messageId)
-      : "claimed";
+    const forward = await claimChatwootForward(ingest.messageId);
 
     // Another request is still sending it: store nothing, so a later retry can
     // forward it (if that send fails) or find the reply it stores.
@@ -1456,8 +1671,8 @@ async function runGroundedChatTurn(
       }
     }
 
-    if (mapping && forward === "claimed") {
-      const adapter = input.chatwootAdapter ?? createDefaultChatwootAdapter();
+    if (forward === "claimed") {
+      const { adapter } = target;
       const downloadFn =
         input.downloadAttachmentBuffer ?? downloadAttachmentFromStorage;
 
@@ -1502,7 +1717,7 @@ async function runGroundedChatTurn(
 
         await adapter.sendMessage(
           input.workspaceId,
-          mapping.chatwootConversationId,
+          target.externalConversationId,
           latestUserMessage.content,
           escalationAttachments.length > 0 ? escalationAttachments : undefined,
         );
@@ -1632,11 +1847,6 @@ async function runGroundedChatTurn(
         })
       : latestUserMessage.content;
 
-  const calibratedThreshold = Math.max(
-    input.minScoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD,
-    DEFAULT_CALIBRATED_THRESHOLD,
-  );
-
   const retrieval = await retrieveWorkspaceChunks({
     workspaceId: input.workspaceId,
     agentId: input.foundAgent.id,
@@ -1727,8 +1937,19 @@ async function runGroundedChatTurn(
   // a turn without sources still reaches the model.
   const actionTurn =
     refusal.reason === "no_grounded_chunks" && actionTools.length > 0;
+  // So can the web, when the agent may search it (knowledge base first).
+  const webTurn = refusal.reason === "no_grounded_chunks" && webAvailable;
+  // So can a procedure step (asking the customer for details, issue #476).
+  const procedureTurn =
+    refusal.reason === "no_grounded_chunks" && procedures.length > 0;
 
-  if (refusal.shouldRefuse && !directiveTurn && !actionTurn) {
+  if (
+    refusal.shouldRefuse &&
+    !directiveTurn &&
+    !actionTurn &&
+    !webTurn &&
+    !procedureTurn
+  ) {
     const totalDurationMs = Date.now() - start;
     const stored = await withAiTurnGuard(aiTurn, async (tx) => {
       const [saved] = await tx
@@ -1819,13 +2040,48 @@ async function runGroundedChatTurn(
   // and listed on the reply (`message.metadata.toolCalls`).
   // Built before the takeover watcher starts, so nothing here can leak it.
   const actionCalls: ChatActionCall[] = [];
-  const tools = buildChatActionToolSet({
-    tools: actionTools,
-    workspaceId: input.workspaceId,
-    agentId: input.foundAgent.id,
-    conversationId: convId,
-    onCall: (call) => actionCalls.push(call),
-  });
+  const actionToolSet = {
+    ...buildChatActionToolSet({
+      tools: actionTools,
+      workspaceId: input.workspaceId,
+      agentId: input.foundAgent.id,
+      conversationId: convId,
+      onCall: (call) => {
+        actionCalls.push(call);
+        procedureTracker.recordToolCall(call);
+      },
+    }),
+    ...buildProcedureToolSet(procedureTracker),
+  };
+  // Web lookups are metered as they run and listed on the reply
+  // (`message.metadata.webLookups`); a reply that cites no page it used
+  // gets the sources line (issue #509).
+  const webCalls: WebLookupCall[] = [];
+  const web =
+    webTurn && webProvider
+      ? buildWebToolSet({
+          provider: webProvider,
+          workspaceId: input.workspaceId,
+          agentId: input.foundAgent.id,
+          domains: input.foundAgent.webSearchDomains,
+          remaining: webRemaining,
+          costUsdPerLookup: webLookupCostUsd(),
+          onCall: (call) => webCalls.push(call),
+        })
+      : null;
+  const tools = web ? { ...actionToolSet, ...web.tools } : actionToolSet;
+  // After the whole reply, streamed or held (PR #546 review: never in place
+  // of its last sentence).
+  const replyFooter = web
+    ? webReplyFooter({
+        sources: web.sources,
+        label: await webSourcesLabel(
+          input.foundAgent.branding?.language,
+          input.locale,
+        ),
+        refusalPhrase,
+      })
+    : undefined;
 
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
@@ -1858,8 +2114,11 @@ async function runGroundedChatTurn(
       timeoutMessage,
       errorMessage,
       resolveReply,
+      replyFooter,
       tools,
-      maxSteps: CHAT_ACTION_MAX_STEPS,
+      maxSteps:
+        CHAT_ACTION_MAX_STEPS +
+        (procedures.length > 0 ? PROCEDURE_EXTRA_STEPS : 0),
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's
       // prose (which could state a time the AI read wrongly). Turns with
@@ -1911,9 +2170,11 @@ async function runGroundedChatTurn(
           });
         },
       ),
-      // WhatsApp has no stream to carry the timeout notice: send it.
+      // WhatsApp / Chatwoot have no stream to carry the timeout notice.
       onTimeout: async () => {
-        if (input.channel !== "whatsapp") return;
+        if (input.channel !== "whatsapp" && input.channel !== "chatwoot") {
+          return;
+        }
         await withAiTurnGuard(aiTurn, async (tx) => {
           const [saved] = await tx
             .insert(message)
@@ -1974,8 +2235,7 @@ async function runGroundedChatTurn(
           const directives = parseDirectives(text, { timeZone });
           const visibleText = (
             streamedText ??
-            resolveReply(text, false) ??
-            directives.visible
+            resolveHeldReply(text, { resolveReply, replyFooter })
           ).trim();
           const normalizedText = visibleText;
           const isModelRefusal = normalizedText === refusalPhrase.trim();
@@ -1990,7 +2250,15 @@ async function runGroundedChatTurn(
           const cited = isModelRefusal
             ? []
             : extractCitedIndices(visibleText, promptChunks.length);
+          const followUps = followUpSuggestionsFor({
+            enabled: followUpsOn,
+            channel: input.channel,
+            isRefusal: isModelRefusal,
+            visibleText,
+            parsed: directives,
+          });
 
+          const procedureOutcome = procedureTracker.result();
           // A takeover/escalation/close that committed while this reply was
           // generating wins: the reply is discarded, never stored as an AI turn.
           // Spend was already recorded above - the tokens were consumed.
@@ -2008,6 +2276,22 @@ async function runGroundedChatTurn(
                   creditMultiplier: creditMultiplier(answeredModel),
                   estimatedCostUsd,
                   ...(actionCalls.length > 0 ? { toolCalls: actionCalls } : {}),
+                  ...(webCalls.length > 0 ? { webLookups: webCalls } : {}),
+                  ...(web && !isModelRefusal
+                    ? webSourcesMetadata(visibleText, web.sources())
+                    : {}),
+                  ...(followUps.length > 0
+                    ? { [FOLLOW_UP_METADATA_KEY]: followUps }
+                    : {}),
+                  ...(procedureOutcome.changed && procedureOutcome.state
+                    ? {
+                        procedure: {
+                          id: procedureOutcome.state.procedureId,
+                          step: procedureOutcome.state.step,
+                          status: procedureOutcome.state.status,
+                        },
+                      }
+                    : {}),
                 },
                 // An empty reply (the model sent nothing) has nothing to deliver.
                 deliveryStatus: visibleText ? agentReplyDelivery : "sent",
@@ -2019,6 +2303,17 @@ async function runGroundedChatTurn(
               })
               .returning({ id: message.id });
             if (visibleText) await queueChannelReply(tx, input, savedMsg?.id);
+
+            // The procedure and step move with the reply (issue #476);
+            // other metadata keys are kept.
+            if (procedureOutcome.changed) {
+              await tx
+                .update(conversation)
+                .set({
+                  metadata: sql`coalesce(${conversation.metadata}, '{}'::jsonb) || jsonb_build_object('procedure', ${JSON.stringify(procedureOutcome.state)}::jsonb)`,
+                })
+                .where(eq(conversation.id, convId));
+            }
 
             // Side effects commit with the message (once per message).
             if (savedMsg) {
@@ -2112,32 +2407,6 @@ async function runGroundedChatTurn(
   response.headers.set("X-Visitor-Token", visitorToken);
   response.headers.set("X-Retrieved-Chunks", String(retrieval.chunks.length));
   return response;
-}
-
-/**
- * Stores the visitor-facing escalation notice. On WhatsApp it goes through
- * the outbox in the same transaction (one message, one send job: a retried
- * request re-uses neither), elsewhere the visitor reads it from the thread.
- */
-async function storeEscalationNotice(
-  tx: AuditTx,
-  conv: { id: string; channel: string },
-  workspaceId: string,
-  content: string,
-) {
-  const onWhatsApp = conv.channel === "whatsapp";
-  const [saved] = await tx
-    .insert(message)
-    .values({
-      conversationId: conv.id,
-      senderType: "agent",
-      content,
-      ...(onWhatsApp ? { deliveryStatus: "pending" as const } : {}),
-    })
-    .returning({ id: message.id });
-  if (onWhatsApp && saved) {
-    await sendWhatsAppMessage(tx, { workspaceId, messageId: saved.id });
-  }
 }
 
 /**
@@ -2532,10 +2801,12 @@ export async function executeConversationEscalation(input: {
     };
   }
 
-  const adapter =
+  const provider =
     input.chatwootAdapter ??
-    createDefaultEscalationProvider(input.availableAgentsOverride);
-  const isBuiltin = adapter.kind === "builtin";
+    (await resolveWorkspaceEscalationProvider(
+      input.workspaceId,
+      input.availableAgentsOverride,
+    ));
 
   const [recentRows, unforwardedAttachments] = await Promise.all([
     db
@@ -2549,7 +2820,7 @@ export async function executeConversationEscalation(input: {
       )
       .orderBy(desc(message.createdAt), desc(message.id))
       .limit(5),
-    isBuiltin
+    provider.kind === "builtin"
       ? []
       : db
           .select()
@@ -2592,20 +2863,26 @@ export async function executeConversationEscalation(input: {
         )
       : [];
 
-  const handoff = await adapter.createHandoff({
-    workspaceId: input.workspaceId,
-    conversationId: conv.id,
-    customer: {
-      visitorId: conv.visitorId,
-      email: input.visitorEmail,
-      name: input.visitorName,
+  // A failing workspace helpdesk hands over to the deployment default.
+  const { provider: adapter, handoff } = await openHandoff(
+    provider,
+    {
+      workspaceId: input.workspaceId,
+      conversationId: conv.id,
+      customer: {
+        visitorId: conv.visitorId,
+        email: input.visitorEmail,
+        name: input.visitorName,
+      },
+      recentMessages,
+      ...(handoffAttachments.length > 0
+        ? { attachments: handoffAttachments }
+        : {}),
+      reason: input.reason,
     },
-    recentMessages,
-    ...(handoffAttachments.length > 0
-      ? { attachments: handoffAttachments }
-      : {}),
-    reason: input.reason,
-  });
+    input.availableAgentsOverride,
+  );
+  const isBuiltin = adapter.kind === "builtin";
 
   const isAvailable = handoff.available ?? handoff.status === "assigned";
   const onlineAgents = handoff.onlineAgents ?? (isAvailable ? 1 : 0);
@@ -2669,23 +2946,26 @@ export async function executeConversationEscalation(input: {
   const accountId = env.CHATWOOT_ACCOUNT_ID ?? "acct_default";
 
   await db.transaction(async (tx) => {
-    await tx
-      .insert(chatwootMapping)
-      .values({
-        workspaceId: input.workspaceId,
-        conversationId: conv.id,
-        chatwootAccountId: accountId,
-        chatwootInboxId: handoff.inboxId,
-        chatwootConversationId: handoff.externalConversationId,
-      })
-      .onConflictDoUpdate({
-        target: [chatwootMapping.conversationId],
-        set: {
+    // A helpdesk provider has already mapped its ticket (helpdesk_ticket).
+    if (adapter.kind !== "helpdesk") {
+      await tx
+        .insert(chatwootMapping)
+        .values({
+          workspaceId: input.workspaceId,
+          conversationId: conv.id,
           chatwootAccountId: accountId,
           chatwootInboxId: handoff.inboxId,
           chatwootConversationId: handoff.externalConversationId,
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: [chatwootMapping.conversationId],
+          set: {
+            chatwootAccountId: accountId,
+            chatwootInboxId: handoff.inboxId,
+            chatwootConversationId: handoff.externalConversationId,
+          },
+        });
+    }
 
     let alreadyEscalated = false;
     try {

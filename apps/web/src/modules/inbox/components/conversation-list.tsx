@@ -20,7 +20,10 @@ import { pathsConfig } from "~/config/paths";
 import { FilterChip } from "~/modules/common/layout/dashboard/filter-bar";
 
 import { inbox } from "../lib/api";
+import { selectionState, shownSelection, toggleSelected } from "../lib/bulk";
 import { INBOX_VIEWS, viewCountLabel } from "../lib/state";
+import { AvailabilityToggle } from "./availability-toggle";
+import { BulkBar } from "./bulk-bar";
 import { ConversationRow } from "./conversation-row";
 import { LabelChip } from "./label-chip";
 import { ManageLabelsDialog } from "./manage-labels-dialog";
@@ -53,17 +56,20 @@ function onListKeyDown(event: React.KeyboardEvent<HTMLUListElement>) {
 }
 
 const ALL_LABELS = "all";
+const ALL_TEAMS = "all";
 
 export function ConversationList({
   organizationId,
   organizationSlug,
   selectedId,
+  currentUserId,
   canManage,
   onOpenHelp,
 }: {
   organizationId: string;
   organizationSlug: string;
   selectedId: string | undefined;
+  currentUserId: string | undefined;
   canManage: boolean;
   onOpenHelp: () => void;
 }) {
@@ -73,7 +79,13 @@ export function ConversationList({
   const typed = searchInput.trim();
   const search = useDebouncedValue(typed, SEARCH_DEBOUNCE_MS);
   const [labelId, setLabelId] = useState(ALL_LABELS);
+  const [teamId, setTeamId] = useState(ALL_TEAMS);
   const [manageOpen, setManageOpen] = useState(false);
+  // Bulk selection (issue #517): checkboxes show while selecting.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const listRef = useRef<HTMLUListElement>(null);
 
   const labelsQuery = useQuery(inbox.queries.labels(organizationId));
@@ -87,6 +99,14 @@ export function ConversationList({
     labelId !== ALL_LABELS && labels.some((label) => label.id === labelId)
       ? labelId
       : undefined;
+  // Teams (issue #478): a removed team must not keep filtering either.
+  const teamsQuery = useQuery(inbox.queries.teams(organizationId));
+  const teams = teamsQuery.data?.teams ?? [];
+  const activeTeamId =
+    teamId !== ALL_TEAMS && teams.some((team) => team.id === teamId)
+      ? teamId
+      : undefined;
+  const isFiltered = Boolean(activeLabelId || activeTeamId);
 
   const query = useInfiniteQuery(
     inbox.queries.conversations({
@@ -94,6 +114,7 @@ export function ConversationList({
       view,
       search,
       labelId: activeLabelId,
+      teamId: activeTeamId,
     }),
   );
 
@@ -102,6 +123,16 @@ export function ConversationList({
     [query.data],
   );
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
+  const selectedIds = shownSelection(rowIds, selected);
+
+  // Another view or filter shows other conversations: start over.
+  const listKey = `${view}|${search}|${activeLabelId}|${activeTeamId}`;
+  const [selectionKey, setSelectionKey] = useState(listKey);
+  if (selectionKey !== listKey) {
+    setSelectionKey(listKey);
+    setSelected(new Set());
+  }
 
   // Going back from a thread (narrow screens) must not drop keyboard focus.
   const previousSelected = useRef<string | undefined>(undefined);
@@ -124,6 +155,7 @@ export function ConversationList({
       onClick={() => {
         setSearchInput("");
         setLabelId(ALL_LABELS);
+        setTeamId(ALL_TEAMS);
       }}
     >
       {t("records.clearFilters")}
@@ -152,6 +184,19 @@ export function ConversationList({
               maxLength={120}
             />
           </div>
+          <Button
+            variant={selecting ? "secondary" : "ghost"}
+            size="sm"
+            aria-pressed={selecting}
+            title={t("inbox.bulk.selectLabel")}
+            onClick={() => {
+              setSelecting((on) => !on);
+              setSelected(new Set());
+            }}
+          >
+            <Icons.CheckSquare aria-hidden />
+            {t("inbox.bulk.select")}
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -188,6 +233,38 @@ export function ConversationList({
             );
           })}
         </div>
+        {teams.length > 0 ? (
+          <Select
+            items={[
+              { value: ALL_TEAMS, label: t("inbox.teams.filterAll") },
+              ...teams.map((team) => ({ value: team.id, label: team.name })),
+            ]}
+            value={activeTeamId ?? ALL_TEAMS}
+            onValueChange={(next) => setTeamId(next ?? ALL_TEAMS)}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-full"
+              aria-label={t("inbox.teams.filterLabel")}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start">
+              <SelectItem value={ALL_TEAMS}>
+                {t("inbox.teams.filterAll")}
+              </SelectItem>
+              {teams.map((team) => (
+                <SelectItem key={team.id} value={team.id}>
+                  <span dir="auto">{team.name}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+        <AvailabilityToggle
+          organizationId={organizationId}
+          currentUserId={currentUserId}
+        />
         {labels.length > 0 || canManage ? (
           <div className="flex items-center gap-2">
             {labels.length > 0 ? (
@@ -236,6 +313,18 @@ export function ConversationList({
         ) : null}
       </div>
 
+      {selecting ? (
+        <BulkBar
+          organizationId={organizationId}
+          currentUserId={currentUserId}
+          selectedIds={selectedIds}
+          selection={selectionState(rowIds, selected)}
+          onToggleAll={(checked) =>
+            setSelected(checked ? new Set(rowIds) : new Set())
+          }
+          onDone={() => setSelected(new Set())}
+        />
+      ) : null}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
         {query.isError ? (
           <Notice
@@ -264,9 +353,11 @@ export function ConversationList({
               description={
                 activeLabelId
                   ? t("inbox.labels.emptyFiltered")
-                  : t(`inbox.empty.${view}`)
+                  : activeTeamId
+                    ? t("inbox.teams.emptyFiltered")
+                    : t(`inbox.empty.${view}`)
               }
-              action={activeLabelId ? clearFiltersButton : undefined}
+              action={isFiltered ? clearFiltersButton : undefined}
             />
           )
         ) : (
@@ -284,6 +375,15 @@ export function ConversationList({
                     .organization(organizationSlug)
                     .inbox.conversation(conversation.id)}
                   selected={conversation.id === selectedId}
+                  checked={selected.has(conversation.id)}
+                  onCheckedChange={
+                    selecting
+                      ? (checked) =>
+                          setSelected((current) =>
+                            toggleSelected(current, conversation.id, checked),
+                          )
+                      : undefined
+                  }
                 />
               ))}
             </ul>

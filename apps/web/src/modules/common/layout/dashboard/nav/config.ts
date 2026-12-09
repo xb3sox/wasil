@@ -18,6 +18,7 @@ export type NavId =
   | "inbox"
   | "agents"
   | "customers"
+  | "contacts"
   | "leads"
   | "appointments"
   | "channels"
@@ -25,7 +26,8 @@ export type NavId =
   | "settings"
   | "general"
   | "members"
-  | "billing";
+  | "billing"
+  | "privacy";
 
 type OrganizationPaths = ReturnType<typeof pathsConfig.dashboard.organization>;
 
@@ -69,6 +71,8 @@ export const NAV: readonly NavEntry[] = [
     icon: "TrendingUp",
     minRole: "member",
     href: (p) => p.analytics,
+    // Team performance (/analytics/team) keeps Analytics active.
+    exact: false,
   },
   {
     id: "inbox",
@@ -92,8 +96,16 @@ export const NAV: readonly NavEntry[] = [
     label: "customers",
     icon: "UserRound",
     minRole: "member",
-    href: (p) => p.leads,
+    href: (p) => p.contacts.index,
     children: [
+      {
+        id: "contacts",
+        label: "contacts",
+        icon: "UsersRound",
+        minRole: "member",
+        href: (p) => p.contacts.index,
+        exact: false,
+      },
       {
         id: "leads",
         label: "leads",
@@ -157,6 +169,15 @@ export const NAV: readonly NavEntry[] = [
         minRole: "member",
         href: (p) => p.settings.billing,
       },
+      {
+        id: "privacy",
+        label: "dataPrivacy",
+        icon: "Lock",
+        // Any member reads the retention window; the page disables what
+        // only the owner may do (export, changing retention).
+        minRole: "member",
+        href: (p) => p.settings.privacy,
+      },
     ],
   },
 ];
@@ -188,6 +209,6 @@ export const canAccessNav = (id: NavId, role: MemberRole) => {
   return entry ? canUseNav(entry.minRole, role) : false;
 };
 
-/** The settings sections (Workspace, Team, Channels, Integrations, Billing) the role may open. */
+/** The settings sections (Workspace, Team, Channels, Integrations, Billing, Data & privacy) the role may open. */
 export const getSettingsNav = (role: MemberRole): readonly NavEntry[] =>
   getVisibleNav(role).find((entry) => entry.id === "settings")?.children ?? [];

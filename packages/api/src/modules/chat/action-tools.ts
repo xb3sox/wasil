@@ -1,7 +1,7 @@
 import { tool } from "ai";
 
-import { and, eq } from "@workspace/db";
-import { agentTool } from "@workspace/db/schema";
+import { and, eq, gte, inArray } from "@workspace/db";
+import { agentTool, toolInvocation } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
@@ -17,7 +17,8 @@ import type { ToolSet } from "ai";
 
 /**
  * Issue #364: a chat turn may call the agent's enabled HTTP actions as
- * tools. Steps = tool rounds + the final answer.
+ * tools; issue #45: its enabled MCP tools too. Steps = tool rounds + the
+ * final answer.
  */
 export const CHAT_ACTION_MAX_STEPS = 4;
 
@@ -33,7 +34,7 @@ const MAX_RESULT_CHARS = 4000;
 
 export type ChatActionTool = Pick<
   SelectAgentTool,
-  "id" | "name" | "description" | "inputSchema"
+  "id" | "name" | "description" | "inputSchema" | "kind"
 >;
 
 /** One call, as logged on the reply (`message.metadata.toolCalls`). */
@@ -50,9 +51,10 @@ export interface ChatActionCall {
 type InvokeAgentTool = typeof invokeAgentTool;
 
 /**
- * The agent's enabled HTTP actions: the only tools a chat turn gets. A row
- * whose stored input schema cannot be built is skipped and logged (issue
- * #45): one malformed action never breaks the agent's turns.
+ * The agent's enabled tools, HTTP actions and MCP tools: the tools a chat
+ * turn gets (issue #45). A row whose stored input schema cannot be built
+ * is skipped and logged: one malformed action never breaks the agent's
+ * turns.
  */
 export async function loadChatActionTools(input: {
   workspaceId: string;
@@ -64,6 +66,7 @@ export async function loadChatActionTools(input: {
       name: agentTool.name,
       description: agentTool.description,
       inputSchema: agentTool.inputSchema,
+      kind: agentTool.kind,
     })
     .from(agentTool)
     .where(
@@ -71,7 +74,6 @@ export async function loadChatActionTools(input: {
         eq(agentTool.workspaceId, input.workspaceId),
         eq(agentTool.agentId, input.agentId),
         eq(agentTool.enabled, true),
-        eq(agentTool.kind, "http_action"),
       ),
     );
   return rows.filter((row) => {
@@ -86,6 +88,37 @@ export async function loadChatActionTools(input: {
       return false;
     }
   });
+}
+
+/**
+ * Which of `toolIds` were called on the conversation since `since` and
+ * count as run: executed, or approved or waiting for a teammate (issue
+ * #476). Failed, blocked and rejected calls do not count.
+ */
+export async function loadConversationToolCalls(input: {
+  workspaceId: string;
+  conversationId: string;
+  toolIds: readonly string[];
+  since: Date;
+}): Promise<string[]> {
+  if (input.toolIds.length === 0) return [];
+  const rows = await db
+    .selectDistinct({ toolId: toolInvocation.toolId })
+    .from(toolInvocation)
+    .where(
+      and(
+        eq(toolInvocation.workspaceId, input.workspaceId),
+        eq(toolInvocation.conversationId, input.conversationId),
+        inArray(toolInvocation.toolId, [...input.toolIds]),
+        inArray(toolInvocation.status, [
+          "executed",
+          "approved",
+          "pending_approval",
+        ]),
+        gte(toolInvocation.createdAt, input.since),
+      ),
+    );
+  return rows.map((row) => row.toolId);
 }
 
 /**
@@ -180,7 +213,8 @@ async function runChatAction(
       invocationId,
       httpStatus:
         typeof result.httpStatus === "number" ? result.httpStatus : undefined,
-      body: result.body,
+      // An MCP call's output is the server's `CallToolResult`.
+      body: action.kind === "mcp" ? result.result : result.body,
     };
   } catch (error) {
     const isHttp = error instanceof HttpException;

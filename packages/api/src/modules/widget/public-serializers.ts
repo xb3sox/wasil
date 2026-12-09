@@ -3,6 +3,11 @@
  * visitor. Every field is copied by name: a new database column or stream
  * part never reaches a visitor unless it is added here on purpose (#236).
  */
+import {
+  FOLLOW_UP_METADATA_KEY,
+  readFollowUpSuggestions,
+} from "../chat/follow-ups";
+
 import type { getEnrichedConversationMessages } from "../chat/service";
 
 type EnrichedMessage = Awaited<
@@ -16,6 +21,8 @@ export interface PublicMessageSource {
   similarityScore: number;
   sourceName: string | null;
   pageNumber: number | null;
+  /** The source's help center page (no locale), while it is published. */
+  articlePath: string | null;
 }
 
 export interface PublicMessage {
@@ -27,6 +34,11 @@ export interface PublicMessage {
   /** The visitor message this reply answers, when known. */
   replyTo: string | null;
   sources: PublicMessageSource[];
+  /**
+   * Up to 3 follow-up replies the visitor can tap after an AI answer (#101);
+   * empty on other messages and while the agent's toggle is off.
+   */
+  suggestions: string[];
 }
 
 export interface PublicConversationRead {
@@ -36,7 +48,10 @@ export interface PublicConversationRead {
   messages: PublicMessage[];
 }
 
-export function serializePublicMessage(m: EnrichedMessage): PublicMessage {
+export function serializePublicMessage(
+  m: EnrichedMessage,
+  options: { followUpSuggestions?: boolean } = {},
+): PublicMessage {
   return {
     id: m.id,
     senderType: m.senderType,
@@ -51,7 +66,12 @@ export function serializePublicMessage(m: EnrichedMessage): PublicMessage {
       similarityScore: s.similarityScore,
       sourceName: s.sourceName,
       pageNumber: s.pageNumber,
+      articlePath: s.articlePath,
     })),
+    suggestions:
+      options.followUpSuggestions && m.senderType === "agent"
+        ? readFollowUpSuggestions(m.metadata?.[FOLLOW_UP_METADATA_KEY])
+        : [],
   };
 }
 
@@ -62,13 +82,19 @@ export function serializePublicConversationRead(input: {
     csatRating: "up" | "down" | null;
   };
   messages: EnrichedMessage[];
+  /** The agent's follow-up toggle now: off hides stored suggestions too. */
+  followUpSuggestions?: boolean;
 }): PublicConversationRead {
   return {
     conversationId: input.conversation.id,
     status: input.conversation.status,
     // The visitor's own satisfaction answer, so a reload shows it selected.
     csat: input.conversation.csatRating ?? null,
-    messages: input.messages.map(serializePublicMessage),
+    messages: input.messages.map((m) =>
+      serializePublicMessage(m, {
+        followUpSuggestions: input.followUpSuggestions,
+      }),
+    ),
   };
 }
 

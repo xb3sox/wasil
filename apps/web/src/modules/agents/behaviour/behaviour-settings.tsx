@@ -11,14 +11,19 @@ import { useActiveOrganization } from "~/modules/organization/hooks/use-active-o
 import { usePermission } from "~/modules/organization/hooks/use-permission";
 import { organization } from "~/modules/organization/lib/api";
 
+import { AnalysisSettingsEditor } from "../analysis/analysis-settings-editor";
 import { agentBehaviourQuery, toBusinessHoursDraft } from "./behaviour";
 import { BusinessHoursEditor } from "./business-hours-editor";
+import { FollowUpsEditor } from "./follow-ups-editor";
+import { ProceduresEditor } from "./procedures-editor";
 import { PromptVariablesEditor } from "./prompt-variables-editor";
 import { StarterPromptsEditor } from "./starter-prompts-editor";
 
 /**
- * Starter questions, business hours and prompt variables (issue #101). Each
- * card saves on its own; editors remount on fresh data so a save resets them.
+ * Starter questions, follow-up replies, business hours and prompt variables
+ * (issue #101), procedures (issue #476) and conversation analysis (issue
+ * #477). Each card saves on its own; editors remount on fresh data so a save
+ * resets them.
  */
 export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
   const { t } = useTranslation("dashboard");
@@ -54,6 +59,9 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
     timeZoneQuery.data?.timeZone ?? DEFAULT_TIME_ZONE,
   );
   const variables = agent.promptVariables ?? null;
+  const followUps = agent.followUpSuggestions ?? false;
+  const procedures = latestVersion?.procedures ?? [];
+  const analysis = agent.analysisSettings ?? null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -62,6 +70,13 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
         orgId={orgId}
         agentId={agentId}
         saved={prompts}
+        canEdit={canEdit}
+      />
+      <FollowUpsEditor
+        key={String(followUps)}
+        orgId={orgId}
+        agentId={agentId}
+        saved={followUps}
         canEdit={canEdit}
       />
       <BusinessHoursEditor
@@ -77,6 +92,19 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
         agentId={agentId}
         saved={variables}
         instructions={latestVersion?.systemPrompt ?? ""}
+        canEdit={canEdit}
+      />
+      <ProceduresEditor
+        orgId={orgId}
+        agentId={agentId}
+        saved={procedures}
+        canEdit={canEdit}
+      />
+      <AnalysisSettingsEditor
+        key={JSON.stringify(analysis)}
+        orgId={orgId}
+        agentId={agentId}
+        saved={analysis}
         canEdit={canEdit}
       />
     </div>

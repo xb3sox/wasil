@@ -6,10 +6,12 @@
  */
 import { isHexColor, textOn, toTheme } from "./color";
 import { withDeadline } from "./deadline";
+import { fillFollowUps, followUpsOf, visibleFollowUps } from "./followups";
 import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
 import { checkPre, preErrorOf, preFieldsOf } from "./prechat";
+import { isCountryBlocked } from "./region";
 import {
   clearSession,
   getStore,
@@ -18,6 +20,7 @@ import {
   SESSION_TTL_MS,
   writeSession,
 } from "./session";
+import { sourceRefs } from "./sources";
 import { createSseParser } from "./sse";
 import { findAnswer, storedRetry } from "./turn";
 
@@ -25,6 +28,7 @@ import type { Handling } from "./handoff";
 import type { Lang, Strings } from "./i18n";
 import type { PreError, PreKey, PreValues } from "./prechat";
 import type { StoredSession } from "./session";
+import type { SourceRef } from "./sources";
 
 declare const __WIDGET_CSS__: string;
 
@@ -53,6 +57,7 @@ interface ServerMessage {
   content?: unknown;
   sources?: unknown;
   replyTo?: unknown;
+  suggestions?: unknown;
 }
 
 type Role = "user" | "assistant" | "human";
@@ -62,15 +67,17 @@ interface Msg {
   id?: string;
   role: Role;
   text: string;
-  sources?: string[];
+  sources?: SourceRef[];
   el?: HTMLElement;
   /** For a local user turn: the id the server stored it under. */
   storedId?: string;
   /** For a stored reply: the visitor message it answers. */
   replyTo?: string | null;
+  /** For a stored AI answer: follow-up replies to offer (issue #101). */
+  suggestions?: string[];
 }
 
-type ErrorKind = "network" | "rate" | "unavailable" | "generic";
+type ErrorKind = "network" | "rate" | "unavailable" | "region" | "generic";
 
 /** A history read that takes longer is abandoned, so the sync queue moves on. */
 const HISTORY_READ_TIMEOUT_MS = 10_000;
@@ -263,6 +270,8 @@ function boot() {
     let log: HTMLElement;
     let typing: HTMLElement;
     let chips: HTMLElement | null = null;
+    /** Follow-up replies under the newest AI answer (issue #101). */
+    let follow: HTMLElement;
     let errRow: HTMLElement;
     let errText: HTMLElement;
     let retryBtn: HTMLButtonElement;
@@ -401,6 +410,19 @@ function boot() {
       log.hidden = form;
       composer.hidden = form;
       if (chips) chips.hidden = form || messages.length > 0;
+      renderFollowUps();
+    }
+
+    function renderFollowUps() {
+      if (!built) return;
+      const list = needsPre()
+        ? []
+        : visibleFollowUps(messages.at(-1), { handling, busy });
+      fillFollowUps(document, follow, list, (text) => {
+        // The chip goes away with the turn: keep focus in the dialog.
+        input.focus();
+        void send(text);
+      });
     }
 
     function build() {
@@ -464,6 +486,9 @@ function boot() {
           chips.appendChild(chip);
         }
       }
+
+      follow = h("div", "chips", { role: "group", "aria-label": t.followUps });
+      follow.hidden = true;
 
       errRow = h("div", "err", { role: "alert" });
       errText = h("span");
@@ -535,7 +560,7 @@ function boot() {
       live = h("div", "sr", { "aria-live": "polite" });
       panel.append(head, banner, log);
       if (chips) panel.appendChild(chips);
-      panel.append(csatBox, errRow, humanBtn, composer, counter);
+      panel.append(follow, csatBox, errRow, humanBtn, composer, counter);
       if (branding.showPoweredBy !== false) {
         panel.appendChild(h("div", "foot", {}, t.powered));
       }
@@ -639,6 +664,7 @@ function boot() {
       for (const btn of rateBtns) {
         btn.setAttribute("aria-pressed", String(btn.dataset.r === csat));
       }
+      renderFollowUps();
     }
 
     /** `text`: the server's own (localized) words for the failure. */
@@ -670,14 +696,25 @@ function boot() {
         if (msg.role === "human") el.appendChild(h("span", "who", {}, t.team));
         el.appendChild(renderMarkdown(document, msg.text));
         if (msg.sources?.length) {
-          el.appendChild(
-            h(
-              "span",
-              "src",
-              { dir: "auto" },
-              `${t.sources} ${msg.sources.join(" · ")}`,
-            ),
-          );
+          const src = h("span", "src", { dir: "auto" }, `${t.sources} `);
+          msg.sources.forEach((source, index) => {
+            if (index > 0) src.append(" · ");
+            src.append(
+              source.url
+                ? h(
+                    "a",
+                    "",
+                    {
+                      href: source.url,
+                      target: "_blank",
+                      rel: "noopener noreferrer",
+                    },
+                    source.name,
+                  )
+                : source.name,
+            );
+          });
+          el.appendChild(src);
         }
       }
       scrollDown();
@@ -687,6 +724,7 @@ function boot() {
       messages.push(msg);
       if (chips) chips.hidden = true;
       render(msg);
+      renderFollowUps();
       return msg;
     }
 
@@ -711,6 +749,7 @@ function boot() {
       typing.hidden = !value;
       if (value) scrollDown();
       onInput();
+      renderFollowUps();
     }
 
     function saveSession(res: Response) {
@@ -868,18 +907,17 @@ function boot() {
               : m.senderType === "human"
                 ? "human"
                 : "assistant";
-          const sources = Array.isArray(m.sources)
-            ? [
-                ...new Set(
-                  (m.sources as { sourceName?: unknown }[])
-                    .map((s) => s.sourceName)
-                    .filter((s): s is string => typeof s === "string" && !!s),
-                ),
-              ]
-            : [];
+          const sources = sourceRefs(m.sources, `${host}/${lang}`);
           const replyTo = typeof m.replyTo === "string" ? m.replyTo : null;
           added.push(
-            add({ id: m.id, role, text: m.content, sources, replyTo }),
+            add({
+              id: m.id,
+              role,
+              text: m.content,
+              sources,
+              replyTo,
+              suggestions: followUpsOf(m.suggestions),
+            }),
           );
         }
         // New replies (e.g. staff) found by polling; not the restored history.
@@ -1113,6 +1151,13 @@ function boot() {
             showPreErrors(refused.errors);
             return;
           }
+        }
+        if (
+          res.status === 403 &&
+          isCountryBlocked(await res.json().catch(() => null))
+        ) {
+          fail("region", false);
+          return;
         }
         if (!res.ok || !res.body) {
           fail(

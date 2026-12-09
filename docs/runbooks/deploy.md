@@ -1,6 +1,6 @@
 # Deploy runbook (web + worker on a Docker host)
 
-ADR-011 runs Wasil on a single Docker host: a web container (Next.js + Hono API), a worker container, Postgres 18 with pgvector and S3-compatible storage. The host, region and domain are still an owner decision (#135), so this runbook is host-agnostic and **has not been run against a real staging host yet**. What has been run: both images build in CI (`CI / Docker images`, `.github/workflows/docker-images.yml`), and the same images were started locally against the local Postgres and S3 (see [Local dry run](#local-dry-run)).
+ADR-011 runs Wasil on a single Docker host: a web container (Next.js + Hono API), a worker container, Postgres 18 with **pgvector 0.8.0 or later** and S3-compatible storage. The host, region and domain are still an owner decision (#135), so this runbook is host-agnostic and **has not been run against a real staging host yet**. What has been run: both images build in CI (`CI / Docker images`, `.github/workflows/docker-images.yml`), and the same images were started locally against the local Postgres and S3 (see [Local dry run](#local-dry-run)).
 
 The launch gate (backups, alerts, load test, rollback drill) is [`go-live.md`](go-live.md); this page is only how to build, migrate, start and check a release.
 
@@ -38,6 +38,11 @@ docker build -f apps/web/Dockerfile -t wasil-web:$ENV_NAME-$SHA \
   --build-arg AI_CHAT_PROVIDER --build-arg AI_EMBEDDING_PROVIDER \
   --build-arg AI_CHAT_MODEL --build-arg AI_MODEL_PRICES \
   --build-arg NEXT_PUBLIC_POSTHOG_KEY --build-arg NEXT_PUBLIC_POSTHOG_HOST \
+  --build-arg ZATCA_SELLER_NAME_AR --build-arg ZATCA_SELLER_NAME_EN \
+  --build-arg ZATCA_SELLER_VAT_NUMBER --build-arg ZATCA_SELLER_CR_NUMBER \
+  --build-arg ZATCA_SELLER_ADDRESS_LINE_1 --build-arg ZATCA_SELLER_ADDRESS_LINE_2 \
+  --build-arg ZATCA_SELLER_CITY --build-arg ZATCA_SELLER_POSTAL_CODE \
+  --build-arg ZATCA_INVOICE_PREFIX \
   --secret id=DATABASE_URL,env=DATABASE_URL \
   --secret id=BETTER_AUTH_SECRET,env=BETTER_AUTH_SECRET \
   --secret id=SECRETS_ENCRYPTION_KEY,env=SECRETS_ENCRYPTION_KEY \
@@ -81,7 +86,7 @@ Generated from the presets the code reads (`packages/*/src/**/env.ts`, `apps/web
 | `MOYASAR_SECRET_KEY`, `MOYASAR_WEBHOOK_SECRET`                                                                                                                                  | x   | x   | x   | S    | yes           | Moyasar is the selected provider (#261); `sk_test_` on staging                                                                           |
 | `MOYASAR_PUBLISHABLE_KEY`                                                                                                                                                       | x   | x   |     |      | no            | `pk_test_` / `pk_live_`                                                                                                                  |
 | `MOYASAR_LOG_WEBHOOK_VERIFICATION_CODE`                                                                                                                                         |     | x   |     |      | no            | only while verifying the webhook (G22), then remove                                                                                      |
-| `ZATCA_SELLER_*`, `ZATCA_INVOICE_PREFIX`                                                                                                                                        |     | x   | x   |      | no            | invoicing stays off until the profile is complete (`docs/OPERATIONS.md` section 3)                                                       |
+| `ZATCA_SELLER_*`, `ZATCA_INVOICE_PREFIX`                                                                                                                                        | x   | x   | x   |      | if live key   | with a live key (`sk_live_`) the guard needs the profile; else invoicing stays off until complete (`docs/OPERATIONS.md` section 3)       |
 | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`                                                                                                                           | x   | x   |     |      | no            | error tracking (G8); a new key needs a new image                                                                                         |
 | `NEXT_PUBLIC_DEFAULT_LOCALE`, `NEXT_PUBLIC_THEME_MODE`, `NEXT_PUBLIC_THEME_COLOR`, `NEXT_PUBLIC_AUTH_*`, `NEXT_PUBLIC_GOOGLE_ONE_TAP_CLIENT_ID`, `NEXT_PUBLIC_C15T_BACKEND_URL` | x   | x   |     |      | no            | build-time defaults in `apps/web/env.config.ts`                                                                                          |
 | `PRODUCT_NAME`, `DEFAULT_LOCALE`                                                                                                                                                | x   | x   | x   |      | no            | defaults `Wasil`, `ar` (build args with the same defaults)                                                                               |
@@ -114,10 +119,13 @@ docker run --rm --env-file /etc/wasil/staging.env \
   wasil-worker-migrate:$SHA node /app/node_modules/drizzle-kit/bin.cjs migrate
 docker run --rm --env-file /etc/wasil/staging.env \
   wasil-worker-migrate:$SHA node --import tsx src/scripts/status.ts
-# Under "Pending migrations:" expect "(none)". The script exits 0 either way, so read the output.
+# Under "Pending migrations:" expect "(none)". Pending migrations still exit 0, so read the output.
+# Then "pgvector: <version> (minimum 0.8.0)"; it exits 1 when pgvector is missing or too old.
 ```
 
 The env file path is an example; use the host's secret mechanism.
+
+**pgvector version:** the database needs **pgvector 0.8.0 or later**. Retrieval sets `hnsw.iterative_scan`, which older versions reject, so every knowledge-backed chat turn would fail with a 500 (#463). The compose image (`pgvector/pgvector:pg18`) is recent enough; distribution packages (Ubuntu 24.04 ships 0.6.0) and some managed Postgres offers are not. `db:status` above and the worker start compare `extversion` from `pg_extension` with the minimum and stop with the fix in the message: upgrade pgvector on the server, then run `ALTER EXTENSION vector UPDATE;` in the app database. The web start does not check it. Do not start the new images until `db:status` exits 0.
 
 **Database roles:** migration `0016` runs `CREATE EXTENSION IF NOT EXISTS vector`, and `vector` is not a trusted extension, so on a fresh managed database where the app role is not a superuser, an administrator creates it once first (`CREATE EXTENSION IF NOT EXISTS vector;` in the app database). The migrating role must own the schema objects it alters (in practice: the app role, which created them). CI and the local dry run migrate as a superuser, so they do not prove this on a real host. Do **not** use the `CI / Publish db` workflow here: it always migrates the `Production` environment's `DATABASE_URL`. It is for production only (`go-live.md` [Migrations](go-live.md#migrations)); staging migrates with the command above against the staging database.
 
@@ -131,6 +139,7 @@ docker run -d --name wasil-worker --restart unless-stopped --stop-timeout 45 \
 ```
 
 - The web container listens on port 3000 inside; put the TLS proxy (Caddy, Traefik, the platform's router) in front and set `TRUSTED_PROXY_PROVIDER` to match it.
+- Per-agent widget country rules read the visitor country only from that proxy: `cloudflare` (`cf-ipcountry`, IP geolocation on) or `vercel` (`x-vercel-ip-country`). With `none` or `forwarded` the country is unknown, so rules are not applied (allowed and logged).
 - The worker has no port. Give it a stop grace period above its 30 s drain (`--stop-timeout 45`, compose `stop_grace_period: 45s`).
 - Run one worker per environment (job claims use `FOR UPDATE SKIP LOCKED`, so a second one is safe but not needed).
 - **Replacing a running release** (single host, short gap): `docker stop --time 45 wasil-worker && docker rm wasil-worker`, `docker stop wasil-web && docker rm wasil-web`, then the two `docker run` commands above with the new SHA. Without a gap: start the new web as `wasil-web-<sha>` on another host port (`-p 127.0.0.1:3001:3000`), wait until it is `healthy`, then run a database-backed check against it before any traffic moves (`curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H 'origin: <URL>' -d '{"email":"no-such-user@example.com","password":"not-a-real-password"}' http://127.0.0.1:3001/api/auth/sign-in/email` must print `401`, which means the database answered); switch the proxy upstream to it, and remove the old web container only after the public checks in step 4 pass; the worker is always stopped before the new one starts. Write down the live web container name and host port (and the previous SHA) in the deploy record: the checks below and a rollback use them (`wasil-web` and `3000` in the commands here are the stop-and-replace defaults).
@@ -140,7 +149,7 @@ docker run -d --name wasil-worker --restart unless-stopped --stop-timeout 45 \
 
 1. **Production-config guard:** a missing or unsafe setting shows up as `Invalid production configuration (N problems)` with the variable names (never values) in `docker logs`. The **worker** exits at start. The **web** server keeps running, but the guard runs on every request (from `env.config.ts` in the proxy), so every route, `/api/health` included, answers 500 and the container turns `unhealthy`. Fix the env and restart.
 2. **Web health:** `docker inspect --format '{{.State.Health.Status}}' <live web container>` is `healthy`, and from outside `curl -fsS https://<domain>/api/health` returns `{"status":"ok"}`. This is liveness only (it does not touch the database), so also check that `curl -fsS https://<domain>/api/ready` returns `{"status":"ok"}` (database readiness), load `https://<domain>/ar` and sign in once with a test account.
-3. **Worker:** `docker inspect --format '{{.State.Health.Status}}' wasil-worker` is `healthy` (heartbeat file, about 1 min after start), and `docker logs wasil-worker` shows `Starting Wasil background ingestion worker` with none of the alert lines from `go-live.md` [Worker](go-live.md#worker).
+3. **Worker:** `docker inspect --format '{{.State.Health.Status}}' wasil-worker` is `healthy` (heartbeat file, about 1 min after start), and `docker logs wasil-worker` shows `Starting Wasil background ingestion worker` (a pgvector older than 0.8.0 stops it before that line with `pgvector <version> is too old`) with none of the alert lines from `go-live.md` [Worker](go-live.md#worker).
 4. **Migrations:** the step 2 status output shows no pending migrations (G4 evidence).
 
 ## Rollback

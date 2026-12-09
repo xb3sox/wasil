@@ -4,7 +4,7 @@ import { cors } from "hono/cors";
 import { csrf } from "hono/csrf";
 import { logger as loggerMiddleware } from "hono/logger";
 
-import { auth } from "@workspace/auth/server";
+import { auth, registerWorkspaceEraser } from "@workspace/auth/server";
 import { logger } from "@workspace/shared/logger";
 import { matchesPattern } from "@workspace/shared/utils";
 
@@ -19,11 +19,17 @@ import {
   emailInboundRouter,
   redactInboundToken,
 } from "./modules/channels/email/router";
+import {
+  chatwootBotWebhookRouter,
+  redactChatwootBotToken,
+} from "./modules/escalation/chatwoot-bot/router";
 import { escalationRouter } from "./modules/escalation/webhook";
 import { sallaPublicRouter } from "./modules/integrations/salla/router";
 import { shopifyCallbackRouter } from "./modules/integrations/shopify/router";
 import { shopifyWebhookRouter } from "./modules/integrations/shopify/webhooks";
+import { helpCenterRouter } from "./modules/knowledge/help-center-router";
 import { organizationRouter } from "./modules/organization/router";
+import { eraseWorkspaceForOwner } from "./modules/privacy/service";
 import { publicV1Router } from "./modules/public-api/v1";
 import { userRouter } from "./modules/user/router";
 import {
@@ -37,6 +43,10 @@ import { onError } from "./utils/on-error";
 import { normalizeRequest } from "./utils/request";
 
 import type { Context } from "hono";
+
+// Issue #76: Better Auth's workspace delete erases files, rows and records
+// the surviving audit event through the API (refused if never registered).
+registerWorkspaceEraser(eraseWorkspaceForOwner);
 
 const appRouter = new Hono()
   .basePath("/api")
@@ -52,6 +62,7 @@ const appRouter = new Hono()
         c.req.path.startsWith("/api/widget/") ||
         c.req.path.startsWith("/api/whatsapp/") ||
         c.req.path.startsWith("/api/channels/email/inbound/") ||
+        c.req.path.startsWith("/api/channels/chatwoot/bot/") ||
         // Bearer API keys, never cookies: nothing for CSRF to ride on.
         c.req.path.startsWith("/api/v1/"),
       csrf({
@@ -95,7 +106,10 @@ const appRouter = new Hono()
   .use(requestBodyLimit)
   .use(
     loggerMiddleware((line, ...rest) =>
-      logger.info(redactInboundToken(redactWebhookSecrets(line)), ...rest),
+      logger.info(
+        redactChatwootBotToken(redactInboundToken(redactWebhookSecrets(line))),
+        ...rest,
+      ),
     ),
   )
   .use(delay)
@@ -108,7 +122,9 @@ const appRouter = new Hono()
   .route("/auth", authRouter)
   .route("/billing", billingRouter)
   .route("/channels/email", emailInboundRouter)
+  .route("/channels/chatwoot", chatwootBotWebhookRouter)
   .route("/escalation", escalationRouter)
+  .route("/help", helpCenterRouter)
   .route("/integrations/salla", sallaPublicRouter)
   .route("/integrations/shopify/webhooks", shopifyWebhookRouter)
   .route("/integrations/shopify", shopifyCallbackRouter)

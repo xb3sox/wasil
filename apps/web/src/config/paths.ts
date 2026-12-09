@@ -65,6 +65,8 @@ const pathsConfig = {
     organization: (slug: string) => ({
       index: `${DASHBOARD_PREFIX}/${slug}`,
       analytics: `${DASHBOARD_PREFIX}/${slug}/analytics`,
+      /** Per team member and per team numbers (issue #519). */
+      analyticsTeam: `${DASHBOARD_PREFIX}/${slug}/analytics/team`,
       agents: {
         index: `${DASHBOARD_PREFIX}/${slug}/agents`,
         new: `${DASHBOARD_PREFIX}/${slug}/agents/new`,
@@ -79,6 +81,9 @@ const pathsConfig = {
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/behaviour`,
         actions: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/actions`,
+        /** Simulated-customer tests (issue #511). */
+        evals: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/evals`,
         releases: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/releases`,
         settings: (agentId: string) =>
@@ -95,12 +100,18 @@ const pathsConfig = {
           `${DASHBOARD_PREFIX}/${slug}/inbox/${conversationId}`,
       },
       channels: `${DASHBOARD_PREFIX}/${slug}/settings/channels`,
+      contacts: {
+        index: `${DASHBOARD_PREFIX}/${slug}/contacts`,
+        contact: (contactId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/contacts/${contactId}`,
+      },
       leads: `${DASHBOARD_PREFIX}/${slug}/leads`,
       appointments: `${DASHBOARD_PREFIX}/${slug}/appointments`,
       settings: {
         index: `${DASHBOARD_PREFIX}/${slug}/settings`,
         billing: `${DASHBOARD_PREFIX}/${slug}/settings/billing`,
         integrations: `${DASHBOARD_PREFIX}/${slug}/settings/integrations`,
+        privacy: `${DASHBOARD_PREFIX}/${slug}/settings/privacy`,
       },
       members: `${DASHBOARD_PREFIX}/${slug}/settings/team`,
     }),

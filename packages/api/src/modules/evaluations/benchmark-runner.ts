@@ -13,7 +13,11 @@ import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 import { generateId } from "@workspace/shared/utils";
 
-import { aiConfig, isChatLive } from "../ai/provider";
+import {
+  aiConfig,
+  configuredEmbeddingOrigin,
+  isChatLive,
+} from "../ai/provider";
 import { createDefaultModelGateway } from "../chat/model-gateway";
 import { buildGroundedSystemPrompt } from "../chat/prompt-builder";
 import {
@@ -26,9 +30,9 @@ import {
   DEFAULT_CALIBRATED_THRESHOLD,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
+import { isRefusalText } from "./arabic-text";
 import {
   ARABIC_EVAL_REFUSAL_PHRASE,
-  isRefusalText,
   loadArabicDialectSet,
   scoreArabicDialectRun,
 } from "./golden-arabic";
@@ -238,6 +242,8 @@ export async function runGoldenSetBenchmark(
       contentHash: `ragas_${runId}`,
       embeddingModel: embedResult.model,
       embeddingDimensions: embedder.getDimensions(),
+      // Embedded by the configured provider, so retrieval accepts the origin.
+      ...configuredEmbeddingOrigin(),
       totalTokens,
       totalChunks: GOLDEN_HANDBOOK_SECTIONS.length,
       lastSyncedAt: new Date(),
@@ -822,6 +828,7 @@ export async function runArabicDialectBenchmark(
       contentHash: `ar_dialect_${runId}`,
       embeddingModel: embedResult.model,
       embeddingDimensions: embedder.getDimensions(),
+      ...configuredEmbeddingOrigin(),
       totalTokens: chunks.reduce(
         (sum, c) => sum + estimateTokens(c.content),
         0,

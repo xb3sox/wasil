@@ -27,6 +27,8 @@ import {
   message,
   notification,
   notificationRead,
+  team,
+  teamMember,
   user,
   whatsappSendJob,
 } from "@workspace/db/schema";
@@ -34,6 +36,7 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
+import { withoutRuleLabel } from "../analysis/settings";
 import { recordAuditEvent } from "../audit/service";
 import {
   enrichConversationMessages,
@@ -47,11 +50,14 @@ import {
 } from "../whatsapp/outbox";
 import { findTemplate, renderTemplateBody } from "../whatsapp/templates";
 import { getWhatsAppThreadState } from "../whatsapp/window";
+import { autoAssignInTeam, openConversationCount } from "./assignment";
+import { assertNoReplyCollision } from "./collision";
 import { toExportCsv, toExportJson } from "./export-format";
 
 import type { AuditTx } from "../audit/service";
 import type { HandoffEvent } from "../escalation/handoff";
 import type { WhatsAppPolicyCode } from "../whatsapp/outbox";
+import type { ReplyCollisionCheck } from "./collision";
 
 type ConversationRow = typeof conversation.$inferSelect;
 
@@ -80,7 +86,7 @@ function invalidCursor(): HttpException {
 /** `action` is `<resourceType>.<verb>`, e.g. `conversation.assign`. */
 function audit(
   actor: InboxActor,
-  action: `${"conversation" | "label" | "canned_response" | "notification"}.${string}`,
+  action: `${"conversation" | "label" | "canned_response" | "notification" | "member" | "agent"}.${string}`,
   resourceId: string,
   diff: Record<string, unknown>,
   tx?: AuditTx,
@@ -207,6 +213,7 @@ const conversationSummarySelect = {
     email: user.email,
     image: user.image,
   },
+  team: { id: team.id, name: team.name },
   lastMessageContent: sql<string | null>`${lastVisibleMessage("content")}`,
   lastMessageSenderType: sql<
     (typeof VISITOR_VISIBLE_SENDER_TYPES)[number] | null
@@ -231,7 +238,14 @@ function summaryQuery(workspaceId: string) {
         eq(contact.workspaceId, workspaceId),
       ),
     )
-    .leftJoin(user, eq(user.id, conversation.assignedUserId));
+    .leftJoin(user, eq(user.id, conversation.assignedUserId))
+    .leftJoin(
+      team,
+      and(
+        eq(team.id, conversation.teamId),
+        eq(team.organizationId, workspaceId),
+      ),
+    );
 }
 
 type SummaryRow = Awaited<ReturnType<typeof summaryQuery>>[number];
@@ -303,6 +317,7 @@ export interface ListConversationsInput {
   /** `me`, `unassigned`, or a user id. */
   assignee?: string;
   labelId?: string;
+  teamId?: string;
   channel?: ConversationRow["channel"];
   agentId?: string;
   unreadOnly?: boolean;
@@ -337,6 +352,7 @@ export async function listConversations(input: ListConversationsInput) {
       ? eq(conversation.handlingMode, input.handlingMode)
       : undefined,
     input.agentId ? eq(conversation.agentId, input.agentId) : undefined,
+    input.teamId ? eq(conversation.teamId, input.teamId) : undefined,
     input.unreadOnly ? sql`${conversation.unreadCount} > 0` : undefined,
     input.assignee === "me"
       ? eq(conversation.assignedUserId, input.userId)
@@ -599,15 +615,17 @@ export async function getConversation(
     .limit(1);
   const [summary] = await attachLabels(workspaceId, rows);
   if (!summary) throw notFound();
-  const [state, records] = await Promise.all([
+  const [state, records, procedure] = await Promise.all([
     summary.channel === "whatsapp"
       ? getWhatsAppThreadState(db, workspaceId, conversationId)
       : null,
     conversationRecords(workspaceId, conversationId),
+    conversationProcedure(workspaceId, conversationId),
   ]);
   return {
     ...summary,
     ...records,
+    procedure,
     whatsapp: state
       ? {
           connectionId: state.connectionId,
@@ -616,6 +634,36 @@ export async function getConversation(
           optedOut: state.optedOut,
         }
       : null,
+  };
+}
+
+/**
+ * The procedure the AI follows in this conversation (issue #476): name, step
+ * and status as of the last AI reply, or null.
+ */
+async function conversationProcedure(
+  workspaceId: string,
+  conversationId: string,
+) {
+  const [row] = await db
+    .select({ metadata: conversation.metadata })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.id, conversationId),
+        eq(conversation.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  const procedure = row?.metadata?.procedure;
+  if (!procedure) return null;
+  return {
+    id: procedure.procedureId,
+    name: procedure.name,
+    step: procedure.step,
+    stepCount: procedure.stepCount,
+    status: procedure.status,
+    updatedAt: procedure.updatedAt,
   };
 }
 
@@ -693,6 +741,7 @@ async function assertConversation(
       handlingMode: conversation.handlingMode,
       channel: conversation.channel,
       assignedUserId: conversation.assignedUserId,
+      teamId: conversation.teamId,
       pinned: conversation.pinned,
       priority: conversation.priority,
       unreadCount: conversation.unreadCount,
@@ -824,11 +873,43 @@ const INBOX_ONLY_FROM: Partial<
   close: ["active", "waiting", "human_handling"],
 };
 
+/**
+ * A Chatwoot Agent Bot conversation (#525) is answered from Chatwoot: a
+ * staff reply here would never reach the customer, and only Chatwoot can
+ * give the conversation to a person (it toggles it `open` there).
+ */
+function chatwootManaged(): HttpException {
+  return new HttpException(HttpStatusCode.CONFLICT, {
+    code: "conversation.chatwoot_managed",
+    message:
+      "This conversation is handled in Chatwoot: reply or take it over there",
+  });
+}
+export type InboxHandoffEvent = Extract<
+  HandoffEvent,
+  "takeover" | "resume_ai" | "close" | "reopen"
+>;
+
 export async function applyHandoffAction(
   actor: InboxActor,
   conversationId: string,
-  event: Extract<HandoffEvent, "takeover" | "resume_ai" | "close" | "reopen">,
+  event: InboxHandoffEvent,
 ) {
+  await saveHandoffAction(actor, conversationId, event);
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+/** The write behind `applyHandoffAction`, without the read back (bulk). */
+export async function saveHandoffAction(
+  actor: InboxActor,
+  conversationId: string,
+  event: InboxHandoffEvent,
+) {
+  if (event === "takeover") {
+    // The channel never changes, so no lock is needed for this check.
+    const row = await assertConversation(db, actor.workspaceId, conversationId);
+    if (row.channel === "chatwoot") throw chatwootManaged();
+  }
   await transitionConversation({
     workspaceId: actor.workspaceId,
     conversationId,
@@ -836,7 +917,6 @@ export async function applyHandoffAction(
     actor: { type: "user", id: actor.userId },
     onlyFrom: INBOX_ONLY_FROM[event],
   });
-  return getConversation(actor.workspaceId, conversationId);
 }
 
 // ---------------------------------------------------------------------------
@@ -847,7 +927,7 @@ export async function applyHandoffAction(
  * The assignee must be a verified member of this workspace. The member row is
  * share-locked so a concurrent removal waits until the assignment commits.
  */
-async function assertAssignableMember(
+export async function assertAssignableMember(
   tx: AuditTx,
   workspaceId: string,
   userId: string,
@@ -880,6 +960,16 @@ export async function assignConversation(
   conversationId: string,
   assigneeId: string | null,
 ) {
+  await saveAssignment(actor, conversationId, assigneeId);
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+/** The write behind `assignConversation`, without the read back (bulk). */
+export async function saveAssignment(
+  actor: InboxActor,
+  conversationId: string,
+  assigneeId: string | null,
+) {
   await db.transaction(async (tx) => {
     const row = await assertConversation(
       tx,
@@ -908,7 +998,276 @@ export async function assignConversation(
       tx,
     );
   });
+}
+
+// ---------------------------------------------------------------------------
+// Teams and automatic assignment (issue #478). Teams are Better Auth
+// organization teams: created, renamed and staffed through its endpoints.
+// ---------------------------------------------------------------------------
+
+/** Key-share locks the team so a concurrent removal waits for this change. */
+export async function assertTeam(
+  tx: AuditTx,
+  workspaceId: string,
+  teamId: string,
+) {
+  const [found] = await tx
+    .select({ id: team.id })
+    .from(team)
+    .where(and(eq(team.id, teamId), eq(team.organizationId, workspaceId)))
+    .limit(1)
+    .for("key share");
+  if (!found) throw notFound("Team");
+}
+
+/** Statuses whose unassigned conversations a team change auto-assigns. */
+const ROUTABLE_STATUSES = new Set<ConversationRow["status"]>([
+  "waiting",
+  "human_handling",
+]);
+
+/**
+ * Puts a conversation in a team's queue (or takes it out with null). One
+ * waiting for or handled by a human without an assignee is auto-assigned in
+ * the team.
+ */
+export async function setConversationTeam(
+  actor: InboxActor,
+  conversationId: string,
+  teamId: string | null,
+) {
+  await saveConversationTeam(actor, conversationId, teamId);
   return getConversation(actor.workspaceId, conversationId);
+}
+
+/** The write behind `setConversationTeam`, without the read back (bulk). */
+export async function saveConversationTeam(
+  actor: InboxActor,
+  conversationId: string,
+  teamId: string | null,
+) {
+  await db.transaction(async (tx) => {
+    const row = await assertConversation(
+      tx,
+      actor.workspaceId,
+      conversationId,
+      { lock: "no key update" },
+    );
+    if (teamId) await assertTeam(tx, actor.workspaceId, teamId);
+    if (row.teamId !== teamId) {
+      await tx
+        .update(conversation)
+        .set({ teamId })
+        .where(
+          and(
+            eq(conversation.id, conversationId),
+            eq(conversation.workspaceId, actor.workspaceId),
+          ),
+        );
+      await audit(
+        actor,
+        "conversation.team",
+        conversationId,
+        { from: row.teamId, to: teamId },
+        tx,
+      );
+    }
+    if (teamId && !row.assignedUserId && ROUTABLE_STATUSES.has(row.status)) {
+      await autoAssignInTeam(tx, {
+        workspaceId: actor.workspaceId,
+        conversationId,
+        teamId,
+        actor: { type: "user", id: actor.userId },
+      });
+    }
+  });
+}
+
+/**
+ * Teams (with their members), staff availability and load, and each agent's
+ * default team: everything the inbox filter and the teams settings need.
+ * Team members are listed only while they are members of this workspace.
+ */
+export async function getInboxTeams(workspaceId: string) {
+  const [teams, memberships, staff, agents] = await Promise.all([
+    db
+      .select({ id: team.id, name: team.name })
+      .from(team)
+      .where(eq(team.organizationId, workspaceId))
+      .orderBy(asc(team.name), asc(team.id)),
+    db
+      .select({ teamId: teamMember.teamId, userId: teamMember.userId })
+      .from(teamMember)
+      .innerJoin(
+        team,
+        and(
+          eq(team.id, teamMember.teamId),
+          eq(team.organizationId, workspaceId),
+        ),
+      )
+      .innerJoin(
+        member,
+        and(
+          eq(member.userId, teamMember.userId),
+          eq(member.organizationId, workspaceId),
+        ),
+      )
+      .orderBy(asc(teamMember.createdAt), asc(teamMember.id)),
+    db
+      .select({
+        userId: member.userId,
+        role: member.role,
+        name: user.name,
+        email: user.email,
+        image: user.image,
+        online: member.inboxOnline,
+        maxOpenConversations: member.maxOpenConversations,
+        openConversations: openConversationCount(workspaceId, member.userId),
+      })
+      .from(member)
+      .innerJoin(user, eq(user.id, member.userId))
+      .where(eq(member.organizationId, workspaceId))
+      .orderBy(asc(member.createdAt), asc(member.id)),
+    db
+      .select({
+        id: agent.id,
+        name: agent.name,
+        defaultTeamId: agent.defaultTeamId,
+      })
+      .from(agent)
+      .where(
+        and(eq(agent.workspaceId, workspaceId), ne(agent.status, "archived")),
+      )
+      .orderBy(asc(agent.name), asc(agent.id)),
+  ]);
+  return {
+    teams: teams.map((row) => ({
+      ...row,
+      memberIds: memberships
+        .filter((m) => m.teamId === row.id)
+        .map((m) => m.userId),
+    })),
+    staff,
+    agents,
+  };
+}
+
+function memberNotFound(): HttpException {
+  return notFound("Member");
+}
+
+/** The signed-in member's own availability for auto-assignment. */
+export async function setInboxAvailability(actor: InboxActor, online: boolean) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ online: member.inboxOnline })
+      .from(member)
+      .where(
+        and(
+          eq(member.organizationId, actor.workspaceId),
+          eq(member.userId, actor.userId),
+        ),
+      )
+      .limit(1)
+      .for("no key update");
+    if (!row) throw memberNotFound();
+    if (row.online !== online) {
+      await tx
+        .update(member)
+        .set({ inboxOnline: online })
+        .where(
+          and(
+            eq(member.organizationId, actor.workspaceId),
+            eq(member.userId, actor.userId),
+          ),
+        );
+      await audit(
+        actor,
+        "member.availability",
+        actor.userId,
+        { from: row.online, to: online },
+        tx,
+      );
+    }
+    return { online };
+  });
+}
+
+/** Admin: the most open conversations auto-assignment gives a member. */
+export async function setMemberCapacity(
+  actor: InboxActor,
+  userId: string,
+  maxOpenConversations: number | null,
+) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ max: member.maxOpenConversations })
+      .from(member)
+      .where(
+        and(
+          eq(member.organizationId, actor.workspaceId),
+          eq(member.userId, userId),
+        ),
+      )
+      .limit(1)
+      .for("no key update");
+    if (!row) throw memberNotFound();
+    if (row.max !== maxOpenConversations) {
+      await tx
+        .update(member)
+        .set({ maxOpenConversations })
+        .where(
+          and(
+            eq(member.organizationId, actor.workspaceId),
+            eq(member.userId, userId),
+          ),
+        );
+      await audit(
+        actor,
+        "member.capacity",
+        userId,
+        { from: row.max, to: maxOpenConversations },
+        tx,
+      );
+    }
+    return { userId, maxOpenConversations };
+  });
+}
+
+/** Admin: the team an agent's AI handoffs are routed to (null: none). */
+export async function setAgentDefaultTeam(
+  actor: InboxActor,
+  agentId: string,
+  teamId: string | null,
+) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ defaultTeamId: agent.defaultTeamId })
+      .from(agent)
+      .where(
+        and(eq(agent.id, agentId), eq(agent.workspaceId, actor.workspaceId)),
+      )
+      .limit(1)
+      .for("no key update");
+    if (!row) throw notFound("Agent");
+    if (teamId) await assertTeam(tx, actor.workspaceId, teamId);
+    if (row.defaultTeamId !== teamId) {
+      await tx
+        .update(agent)
+        .set({ defaultTeamId: teamId })
+        .where(
+          and(eq(agent.id, agentId), eq(agent.workspaceId, actor.workspaceId)),
+        );
+      await audit(
+        actor,
+        "agent.default_team",
+        agentId,
+        { from: row.defaultTeamId, to: teamId },
+        tx,
+      );
+    }
+    return { agentId, defaultTeamId: teamId };
+  });
 }
 
 export async function updateConversationFlags(
@@ -950,7 +1309,11 @@ export async function updateConversationFlags(
 }
 
 /** Share-locks the label so a concurrent delete waits for this change. */
-async function assertLabel(tx: AuditTx, workspaceId: string, labelId: string) {
+export async function assertLabel(
+  tx: AuditTx,
+  workspaceId: string,
+  labelId: string,
+) {
   const [found] = await tx
     .select({ id: label.id })
     .from(label)
@@ -961,6 +1324,16 @@ async function assertLabel(tx: AuditTx, workspaceId: string, labelId: string) {
 }
 
 export async function addConversationLabel(
+  actor: InboxActor,
+  conversationId: string,
+  labelId: string,
+) {
+  await saveLabelLink(actor, conversationId, labelId);
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+/** The write behind `addConversationLabel`, without the read back (bulk). */
+export async function saveLabelLink(
   actor: InboxActor,
   conversationId: string,
   labelId: string,
@@ -985,10 +1358,19 @@ export async function addConversationLabel(
       );
     }
   });
-  return getConversation(actor.workspaceId, conversationId);
 }
 
 export async function removeConversationLabel(
+  actor: InboxActor,
+  conversationId: string,
+  labelId: string,
+) {
+  await dropLabelLink(actor, conversationId, labelId);
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+/** The write behind `removeConversationLabel`, without the read back (bulk). */
+export async function dropLabelLink(
   actor: InboxActor,
   conversationId: string,
   labelId: string,
@@ -1016,7 +1398,6 @@ export async function removeConversationLabel(
       );
     }
   });
-  return getConversation(actor.workspaceId, conversationId);
 }
 
 // ---------------------------------------------------------------------------
@@ -1029,7 +1410,7 @@ export async function removeConversationLabel(
  * replies are stored `pending` (WhatsApp queues a send job; email has no
  * sender yet).
  */
-const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
+export const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
   "widget",
   "hosted",
   "playground",
@@ -1039,8 +1420,13 @@ const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
 async function ensureStaffMayReply(
   tx: AuditTx,
   actor: InboxActor,
-  row: { id: string; status: ConversationRow["status"] },
+  row: {
+    id: string;
+    status: ConversationRow["status"];
+    channel: ConversationRow["channel"];
+  },
 ) {
+  if (row.channel === "chatwoot") throw chatwootManaged();
   if (row.status === "waiting") {
     await transitionConversation(
       {
@@ -1064,12 +1450,15 @@ async function ensureStaffMayReply(
  * Stores a staff reply. Allowed only while a human handles the conversation;
  * a `waiting` conversation is taken over by the replying staff member first
  * (same transaction). Anything else is a 409: the AI owns it, it is resolved,
- * or an external provider owns the handoff.
+ * an external provider owns the handoff, or Chatwoot answers it. Someone
+ * else's reply after the message the sender had seen is a 409 too until
+ * they confirm (issue #517).
  */
 export async function sendStaffReply(
   actor: InboxActor,
   conversationId: string,
   content: string,
+  collision: ReplyCollisionCheck = {},
 ) {
   return db.transaction(async (tx) => {
     const row = await assertConversation(
@@ -1077,6 +1466,11 @@ export async function sendStaffReply(
       actor.workspaceId,
       conversationId,
       { lock: "no key update" },
+    );
+    await assertNoReplyCollision(
+      tx,
+      { conversationId, userId: actor.userId },
+      collision,
     );
     await ensureStaffMayReply(tx, actor, row);
     // Tell the caller before storing: outside the window only a template can
@@ -1242,11 +1636,13 @@ export async function retryMessageSend(
  * window. Same staff rule as a reply. The template must belong to the
  * thread's own connection; the stored message is the rendered text, the
  * template itself travels in `metadata.whatsappTemplate` to the outbox.
+ * Checked for a reply collision like a reply (issue #517).
  */
 export async function sendTemplateMessage(
   actor: InboxActor,
   conversationId: string,
   input: { templateId: string; parameters: string[] },
+  collision: ReplyCollisionCheck = {},
 ) {
   return db.transaction(async (tx) => {
     const row = await assertConversation(
@@ -1254,6 +1650,11 @@ export async function sendTemplateMessage(
       actor.workspaceId,
       conversationId,
       { lock: "no key update" },
+    );
+    await assertNoReplyCollision(
+      tx,
+      { conversationId, userId: actor.userId },
+      collision,
     );
     const state =
       row.channel === "whatsapp"
@@ -1442,8 +1843,41 @@ export function deleteLabel(actor: InboxActor, labelId: string) {
       )
       .returning({ id: label.id, name: label.name });
     if (!deleted) throw notFound("Label");
+    await removeRuleLabel(tx, actor.workspaceId, labelId);
     await audit(actor, "label.delete", labelId, { name: deleted.name }, tx);
   });
+}
+
+/**
+ * Issue #477: the agents' triage rules stop adding a deleted label (a rule
+ * left with nothing to do goes), so their analysis settings, which accept
+ * only existing labels, still save.
+ */
+async function removeRuleLabel(
+  tx: AuditTx,
+  workspaceId: string,
+  labelId: string,
+) {
+  const agents = await tx
+    .select({ id: agent.id, analysisSettings: agent.analysisSettings })
+    .from(agent)
+    .where(
+      and(
+        eq(agent.workspaceId, workspaceId),
+        sql`jsonb_path_exists(${agent.analysisSettings}, '$.rules[*].labelIds[*] ? (@ == $id)', jsonb_build_object('id', ${labelId}::text))`,
+      ),
+    )
+    .for("update");
+  for (const row of agents) {
+    const next = row.analysisSettings
+      ? withoutRuleLabel(row.analysisSettings, labelId)
+      : null;
+    if (!next) continue;
+    await tx
+      .update(agent)
+      .set({ analysisSettings: next })
+      .where(and(eq(agent.id, row.id), eq(agent.workspaceId, workspaceId)));
+  }
 }
 
 // ---------------------------------------------------------------------------

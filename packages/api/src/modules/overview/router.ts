@@ -5,10 +5,17 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { enforceAuth, enforceMembership, validate } from "../../middleware";
-import { analyticsCsvFilename, toAnalyticsCsv } from "./export";
+import {
+  analyticsCsvFilename,
+  performanceCsvFilename,
+  toAnalyticsCsv,
+  toPerformanceCsv,
+} from "./export";
+import { getStaffPerformance } from "./performance";
 import {
   getAgentStats,
   getWorkspaceOverview,
+  listAnalyzedConversations,
   listWorkspaceAgents,
   OVERVIEW_PERIODS,
 } from "./service";
@@ -19,6 +26,12 @@ const overviewQuerySchema = z.object({
   days: z.coerce.number().pipe(z.literal(OVERVIEW_PERIODS)).default(7),
   // Issue #105: one agent's numbers; omitted means the whole workspace.
   agentId: z.string().trim().min(1).max(200).optional(),
+});
+
+/** Issue #519: days in the workspace's time zone, both inclusive. */
+const performanceQuerySchema = z.object({
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
 });
 
 /** The filtered agent, when it is this workspace's; 404 otherwise. */
@@ -70,13 +83,23 @@ export const overviewRouter = new Hono<{ Variables: { user: User } }>()
         new Date(),
         filter?.id,
       );
+      const conversations = await listAnalyzedConversations(
+        workspaceId,
+        report.period.from,
+        report.period.until,
+        filter?.id,
+      );
       const filename = analyticsCsvFilename(
         days,
         report.period.until,
         filter?.id ?? null,
       );
       return c.body(
-        toAnalyticsCsv({ ...report, agentName: filter?.name ?? null }),
+        toAnalyticsCsv({
+          ...report,
+          agentName: filter?.name ?? null,
+          conversations,
+        }),
         200,
         {
           "content-type": "text/csv; charset=utf-8",
@@ -85,6 +108,40 @@ export const overviewRouter = new Hono<{ Variables: { user: User } }>()
           "x-content-type-options": "nosniff",
         },
       );
+    },
+  )
+  .get(
+    "/performance",
+    (c, next) =>
+      enforceMembership({ organizationId: c.req.param("id") ?? "" })(c, next),
+    validate("query", performanceQuerySchema),
+    async (c) => {
+      // Staff names and numbers: never stored by a shared cache.
+      c.header("cache-control", "private, no-store");
+      return c.json(
+        await getStaffPerformance(
+          c.req.param("id") ?? "",
+          c.req.valid("query"),
+        ),
+      );
+    },
+  )
+  .get(
+    "/performance/export",
+    (c, next) =>
+      enforceMembership({ organizationId: c.req.param("id") ?? "" })(c, next),
+    validate("query", performanceQuerySchema),
+    async (c) => {
+      const report = await getStaffPerformance(
+        c.req.param("id") ?? "",
+        c.req.valid("query"),
+      );
+      return c.body(toPerformanceCsv(report), 200, {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="${performanceCsvFilename(report.range)}"`,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      });
     },
   )
   .get(

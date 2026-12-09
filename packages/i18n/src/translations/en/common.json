@@ -204,6 +204,7 @@
   "other": "Other",
   "users": "Users",
   "customers": "Customers",
+  "contacts": "Contacts",
   "seeRoadmap": "See roadmap",
   "general": "General",
   "notifications": "Notifications",
@@ -302,6 +303,7 @@
     "forbidden": "You don't have permission to access this feature!",
     "twoFactorRequired": "This workspace requires two-factor authentication for owners and admins. Enable it at /dashboard/settings/security, then try again.",
     "assistantNotConfigured": "The assistant is not configured yet: no AI model is connected.",
+    "countryBlocked": "Chat is not available in your region.",
     "file": {
       "image": "Please select an image file.",
       "size": "File size must be less than {{size}}.",
@@ -324,7 +326,8 @@
   },
   "chatTurn": {
     "timedOut": "The assistant took too long to reply. Please send your message again.",
-    "quotaReached": "Sorry, we can't reply automatically right now. Please try again later."
+    "quotaReached": "Sorry, we can't reply automatically right now. Please try again later.",
+    "webSources": "Sources:"
   },
   "handoff": {
     "teammateWillReply": "Thanks! A teammate will reply here shortly.",
@@ -349,6 +352,7 @@
   },
   "workspace": "Workspace",
   "team": "Team",
+  "dataPrivacy": "Data & privacy",
   "typedConfirm": {
     "label": "To confirm, type",
     "hint": "The button unlocks once the text matches exactly. This cannot be undone.",

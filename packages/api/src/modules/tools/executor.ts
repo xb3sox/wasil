@@ -1,4 +1,4 @@
-import * as z from "zod";
+import { ProtocolError } from "@modelcontextprotocol/client";
 
 import { and, eq, inArray, sql } from "@workspace/db";
 import {
@@ -8,15 +8,15 @@ import {
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
-import { generateId, HttpException } from "@workspace/shared/utils";
+import { HttpException } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
-import { safeHttpRequest } from "../core/safe-http";
 import {
   executeHttpActionSandboxed,
   extractSecretNamesFromHttpConfig,
   httpActionTargetHost,
 } from "./http-action";
+import { withMcpClient } from "./mcp-client";
 import {
   buildRuntimeArgsSchema,
   hostMatchesAllowlist,
@@ -33,17 +33,6 @@ import type { SafeHttpDeps } from "../core/safe-http";
 import type { McpToolConfig, SelectAgentTool } from "@workspace/db/schema";
 
 const MCP_TOOL_NAME_REGEX = /^[a-zA-Z0-9._:/-]{1,128}$/;
-
-const jsonRpcResponseSchema = z.object({
-  jsonrpc: z.literal("2.0"),
-  result: z.unknown().optional(),
-  error: z
-    .object({
-      code: z.number().optional(),
-      message: z.string(),
-    })
-    .optional(),
-});
 
 export function validateMcpToolConfig(config: McpToolConfig): McpToolConfig {
   const normalizedHosts = validateAllowedHostsList(config.allowedHosts);
@@ -223,90 +212,41 @@ export async function executeMcpToolSandboxed(
     262_144,
   );
 
-  const headers: Record<string, string> = {
-    "content-type": "application/json",
-    accept: "application/json",
-  };
-  if (input.primarySecretValue) {
-    if (/[\r\n\0]/.test(input.primarySecretValue)) {
-      throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
-        code: "tool.invalid_headers",
-        message: "Primary secret contains forbidden control characters",
-      });
-    }
-    headers.authorization = `Bearer ${input.primarySecretValue}`;
-  }
-
-  const rpcPayload = JSON.stringify({
-    jsonrpc: "2.0",
-    id: generateId(),
-    method: "tools/call",
-    params: {
-      name: input.config.toolName,
-      arguments: input.args,
-    },
-  });
-
-  const response = await safeHttpRequest(
+  const result = await withMcpClient(
     {
-      url: input.config.serverUrl,
-      method: "POST",
-      headers,
-      body: rpcPayload,
-      requireHttps: true,
+      serverUrl: input.config.serverUrl,
       allowedHosts: input.config.allowedHosts,
-      maxRedirects: 0,
-      sameOriginOnly: true,
       timeoutMs,
       maxBytes,
+      primarySecretValue: input.primarySecretValue,
+      secretsToRedact: input.secretsToRedact,
     },
-    deps.safeHttpDeps,
+    async (client, requestOptions) => {
+      try {
+        return await client.callTool(
+          { name: input.config.toolName, arguments: input.args },
+          requestOptions(),
+        );
+      } catch (error) {
+        if (error instanceof ProtocolError) {
+          throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+            code: "mcp.tool_execution_error",
+            message: redactSecretValues(
+              error.message,
+              input.secretsToRedact,
+            ).slice(0, 300),
+          });
+        }
+        throw error;
+      }
+    },
+    deps,
   );
 
-  const rawText = response.bodyBuffer.toString("utf8");
-  const redactedText = redactSecretValues(rawText, input.secretsToRedact);
-
-  if (response.status < 200 || response.status >= 300) {
-    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
-      code: "mcp.remote_error",
-      message: `MCP server returned HTTP ${response.status}: ${redactedText.slice(0, 300)}`,
-    });
-  }
-
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(rawText);
-  } catch {
-    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
-      code: "mcp.invalid_response",
-      message: "MCP server returned non-JSON payload",
-    });
-  }
-
-  const rpc = jsonRpcResponseSchema.safeParse(parsedJson);
-  if (!rpc.success) {
-    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
-      code: "mcp.invalid_response",
-      message: "MCP server returned invalid JSON-RPC 2.0 envelope",
-    });
-  }
-
-  if (rpc.data.error) {
-    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
-      code: "mcp.tool_execution_error",
-      message: redactSecretValues(
-        rpc.data.error.message,
-        input.secretsToRedact,
-      ),
-    });
-  }
-
+  // The SDK only resolves on a 2xx answer.
   return {
-    status: response.status,
-    result: redactSecretValuesDeep(
-      rpc.data.result ?? null,
-      input.secretsToRedact,
-    ),
+    status: 200,
+    result: redactSecretValuesDeep(result, input.secretsToRedact),
   };
 }
 

@@ -115,6 +115,17 @@ vi.mock("@tanstack/react-query", () => ({
     if (queryKey[0] === "agent-action-calls") {
       return { ...settled, data: [CALL] };
     }
+    if (queryKey[0] === "agent-web-search") {
+      return {
+        ...settled,
+        data: {
+          enabled: true,
+          domains: ["example.com"],
+          available: true,
+          quota: { used: 3, limit: 50 },
+        },
+      };
+    }
     state.secretsEnabled.push(enabled !== false);
     if (enabled === false) {
       return { isPending: true, isError: false, error: null, data: undefined };

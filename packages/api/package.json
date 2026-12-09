@@ -17,10 +17,13 @@
     "./webhook-outbox": "./src/modules/webhooks/outbox.ts",
     "./appointment-email-outbox": "./src/modules/appointments/notice-email.ts",
     "./billing-reconcile": "./src/modules/billing/reconcile.ts",
-    "./billing-provider": "./src/modules/billing/provider.ts"
+    "./billing-provider": "./src/modules/billing/provider.ts",
+    "./conversation-analysis": "./src/modules/analysis/service.ts",
+    "./privacy-retention": "./src/modules/privacy/retention.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",
+    "embeddings:dimension": "tsx src/modules/knowledge/dimension-migration-cli.ts",
     "eval:ar": "tsx src/modules/evaluations/run-arabic-eval-cli.ts",
     "eval:ragas": "tsx src/modules/evaluations/run-benchmark-cli.ts",
     "test": "vitest run",
@@ -29,6 +32,7 @@
   "dependencies": {
     "@ai-sdk/openai": "4.0.35",
     "@hono/zod-validator": "0.8.0",
+    "@modelcontextprotocol/client": "2.4.0",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/exporter-trace-otlp-http": "0.301.2",
     "@opentelemetry/resources": "3.1.1",
@@ -44,12 +48,13 @@
     "@workspace/storage": "workspace:*",
     "ai": "7.0.57",
     "envin": "catalog:",
-    "hono": "4.13.7",
+    "hono": "4.13.23",
     "hono-status-monitor": "1.0.8",
     "unpdf": "2.2.1",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
     "@workspace/tsconfig": "workspace:*",
     "@workspace/vitest-config": "workspace:*",
     "tsx": "catalog:",
