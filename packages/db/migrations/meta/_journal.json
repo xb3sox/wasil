@@ -428,6 +428,13 @@
       "when": 1796780477000,
       "tag": "0060_embedding_origin",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796782609044,
+      "tag": "0061_helpdesk_connection",
+      "breakpoints": true
     }
   ]
 }

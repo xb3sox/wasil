@@ -1,0 +1,7 @@
+{
+  "freshdesk_webhook": {
+    "event": "status",
+    "ticket_id": "4512",
+    "status": "Resolved"
+  }
+}

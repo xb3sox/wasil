@@ -216,6 +216,7 @@ export type ChannelsErrorKey =
   | "tokenTaken"
   | "addressTaken"
   | "invalidAddress"
+  | "helpdeskAccount"
   | "notFound"
   | "conflict"
   | "invalid"
@@ -240,6 +241,8 @@ export function channelsErrorKey(
       return "addressTaken";
     case "email.invalid_address":
       return "invalidAddress";
+    case "helpdesk.invalid_account":
+      return "helpdeskAccount";
   }
   switch (error.status) {
     case 403:

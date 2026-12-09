@@ -46,7 +46,6 @@ import {
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { notifyQuotaThresholds } from "../billing/quota-notice";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
-import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
 import {
   aiMayAnswer,
@@ -58,6 +57,10 @@ import {
   watchAiTurn,
   withAiTurnGuard,
 } from "../escalation/handoff";
+import {
+  findHelpdeskForwardTarget,
+  resolveWorkspaceEscalationProvider,
+} from "../escalation/helpdesk-service";
 import {
   answerOrderStatus,
   ORDER_LOOKUP_METADATA_KEY,
@@ -1434,11 +1437,18 @@ async function runGroundedChatTurn(
         ),
       )
       .limit(1);
+    // Chatwoot, else the workspace helpdesk ticket (#524).
+    const target = mapping
+      ? {
+          adapter: input.chatwootAdapter ?? createDefaultChatwootAdapter(),
+          externalConversationId: mapping.chatwootConversationId,
+        }
+      : await findHelpdeskForwardTarget(input.workspaceId, convId);
 
     // The forward state lives on the visitor message (#400): claimed here,
     // marked forwarded only once the send succeeds and released if it fails,
     // so a retry forwards it at most once.
-    const forward = mapping
+    const forward = target
       ? await claimChatwootForward(ingest.messageId)
       : "claimed";
 
@@ -1457,8 +1467,8 @@ async function runGroundedChatTurn(
       }
     }
 
-    if (mapping && forward === "claimed") {
-      const adapter = input.chatwootAdapter ?? createDefaultChatwootAdapter();
+    if (target && forward === "claimed") {
+      const { adapter } = target;
       const downloadFn =
         input.downloadAttachmentBuffer ?? downloadAttachmentFromStorage;
 
@@ -1503,7 +1513,7 @@ async function runGroundedChatTurn(
 
         await adapter.sendMessage(
           input.workspaceId,
-          mapping.chatwootConversationId,
+          target.externalConversationId,
           latestUserMessage.content,
           escalationAttachments.length > 0 ? escalationAttachments : undefined,
         );
@@ -2535,7 +2545,10 @@ export async function executeConversationEscalation(input: {
 
   const adapter =
     input.chatwootAdapter ??
-    createDefaultEscalationProvider(input.availableAgentsOverride);
+    (await resolveWorkspaceEscalationProvider(
+      input.workspaceId,
+      input.availableAgentsOverride,
+    ));
   const isBuiltin = adapter.kind === "builtin";
 
   const [recentRows, unforwardedAttachments] = await Promise.all([
@@ -2670,23 +2683,26 @@ export async function executeConversationEscalation(input: {
   const accountId = env.CHATWOOT_ACCOUNT_ID ?? "acct_default";
 
   await db.transaction(async (tx) => {
-    await tx
-      .insert(chatwootMapping)
-      .values({
-        workspaceId: input.workspaceId,
-        conversationId: conv.id,
-        chatwootAccountId: accountId,
-        chatwootInboxId: handoff.inboxId,
-        chatwootConversationId: handoff.externalConversationId,
-      })
-      .onConflictDoUpdate({
-        target: [chatwootMapping.conversationId],
-        set: {
+    // A helpdesk provider has already mapped its ticket (helpdesk_ticket).
+    if (adapter.kind !== "helpdesk") {
+      await tx
+        .insert(chatwootMapping)
+        .values({
+          workspaceId: input.workspaceId,
+          conversationId: conv.id,
           chatwootAccountId: accountId,
           chatwootInboxId: handoff.inboxId,
           chatwootConversationId: handoff.externalConversationId,
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: [chatwootMapping.conversationId],
+          set: {
+            chatwootAccountId: accountId,
+            chatwootInboxId: handoff.inboxId,
+            chatwootConversationId: handoff.externalConversationId,
+          },
+        });
+    }
 
     let alreadyEscalated = false;
     try {
