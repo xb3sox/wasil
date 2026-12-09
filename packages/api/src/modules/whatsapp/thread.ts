@@ -105,7 +105,12 @@ export async function findOrCreateWhatsAppThread(
         ),
       ),
     )
-    .orderBy(desc(conversation.lastMessageAt))
+    // A conversation merged into another (#518) only takes the message when
+    // no unmerged one qualifies.
+    .orderBy(
+      desc(sql`${conversation.mergedIntoId} is null`),
+      desc(conversation.lastMessageAt),
+    )
     .limit(1);
   if (open) return { id: open.id, created: false };
 

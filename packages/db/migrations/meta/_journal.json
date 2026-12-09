@@ -537,8 +537,22 @@
     {
       "idx": 76,
       "version": "7",
-      "when": 1796816205842,
-      "tag": "0076_whatsapp_campaigns",
+      "when": 1796815593567,
+      "tag": "0076_inbox_translation",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796816906699,
+      "tag": "0077_inbox_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796818920110,
+      "tag": "0078_whatsapp_campaigns",
       "breakpoints": true
     }
   ]

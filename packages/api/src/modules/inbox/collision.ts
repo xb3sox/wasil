@@ -9,7 +9,10 @@ import { message } from "@workspace/db/schema";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
+import { mergedThreadIds } from "./thread";
+
 import type { AuditTx } from "../audit/service";
+import type { db } from "@workspace/db/server";
 
 const id = z.string().trim().min(1).max(128);
 
@@ -45,23 +48,27 @@ export interface ReplyCollisionCheck {
  * staff (`human`) messages, including templates, and AI email drafts a
  * teammate approved: drafted after that message, or awaiting approval when
  * the sender saw them. Called under the conversation row lock every staff
- * send takes, so of two concurrent sends the second always sees the first.
+ * send takes, so of two concurrent sends the second always sees the first
+ * (a translated reply also checks before its model call, issue #516).
  */
 export async function assertNoReplyCollision(
-  tx: AuditTx,
-  input: { conversationId: string; userId: string },
+  tx: AuditTx | typeof db,
+  input: { workspaceId: string; conversationId: string; userId: string },
   check: ReplyCollisionCheck,
 ) {
   const seenId = check.seenThroughMessageId;
   if (!seenId || check.acceptCollision) return;
+  // A merged thread (#518) is one thread: its messages are all on screen.
+  const threadIds = await mergedThreadIds(
+    tx,
+    input.workspaceId,
+    input.conversationId,
+  );
   const [seen] = await tx
     .select({ createdAt: sql<string>`${message.createdAt}::text` })
     .from(message)
     .where(
-      and(
-        eq(message.id, seenId),
-        eq(message.conversationId, input.conversationId),
-      ),
+      and(eq(message.id, seenId), inArray(message.conversationId, threadIds)),
     )
     .limit(1);
   if (!seen) {
@@ -78,7 +85,7 @@ export async function assertNoReplyCollision(
     .from(message)
     .where(
       and(
-        eq(message.conversationId, input.conversationId),
+        inArray(message.conversationId, threadIds),
         or(
           and(
             eq(message.senderType, "human"),
