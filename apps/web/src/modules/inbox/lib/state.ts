@@ -268,11 +268,30 @@ export function systemEventKey(
   return key === "reopen" && senderRef ? "reopenStaff" : key;
 }
 
-/** The WhatsApp part of a thread, as `GET /inbox/conversations/:id` returns it. */
-export interface WhatsAppThreadInfo {
-  connectionId: string;
+/** What decides whether a failed reply on a push channel may be re-sent. */
+export interface DeliveryThreadInfo {
   windowOpen: boolean;
   optedOut: boolean;
+}
+
+/** The WhatsApp part of a thread, as `GET /inbox/conversations/:id` returns it. */
+export interface WhatsAppThreadInfo extends DeliveryThreadInfo {
+  connectionId: string;
+}
+
+/** Telegram has no reply window and no opt-out: a failed reply can be re-sent. */
+export const TELEGRAM_THREAD: DeliveryThreadInfo = {
+  windowOpen: true,
+  optedOut: false,
+};
+
+/** The delivery rules of a thread, or null when its replies are not pushed. */
+export function deliveryThreadOf(conversation: {
+  channel: string;
+  whatsapp: WhatsAppThreadInfo | null;
+}): DeliveryThreadInfo | null {
+  if (conversation.whatsapp) return conversation.whatsapp;
+  return conversation.channel === "telegram" ? TELEGRAM_THREAD : null;
 }
 
 /**
@@ -314,6 +333,29 @@ export function failureReasonKey(
     : "generic";
 }
 
+const TELEGRAM_FAILURE_REASONS = {
+  blocked: "blocked",
+  unauthorized: "credentials",
+  channel_disconnected: "connection",
+  rate_limited: "rateLimited",
+  delivery_unconfirmed: "unconfirmed",
+  bad_request: "rejected",
+  empty_message: "rejected",
+} as const;
+
+export type TelegramFailureReasonKey =
+  | (typeof TELEGRAM_FAILURE_REASONS)[keyof typeof TELEGRAM_FAILURE_REASONS]
+  | "generic";
+
+/** Translation key (under `inbox.failure.telegram.reasons`) for a Telegram send. */
+export function telegramFailureReasonKey(
+  code: string | null | undefined,
+): TelegramFailureReasonKey {
+  return code && Object.hasOwn(TELEGRAM_FAILURE_REASONS, code)
+    ? TELEGRAM_FAILURE_REASONS[code as keyof typeof TELEGRAM_FAILURE_REASONS]
+    : "generic";
+}
+
 /** `metadata.deliveryError.code` of a stored message, if any. */
 export function deliveryErrorCode(metadata: unknown): string | null {
   const error = (metadata as { deliveryError?: { code?: unknown } } | null)
@@ -322,17 +364,17 @@ export function deliveryErrorCode(metadata: unknown): string | null {
 }
 
 /**
- * Retry for a failed WhatsApp reply: `confirm` when Meta never confirmed the
- * first send (it may have arrived: the API demands `acceptDuplicateRisk`),
- * none while the API would refuse it now (free-form text with the window
- * closed, a template to an opted-out contact).
+ * Retry for a failed WhatsApp or Telegram reply: `confirm` when the provider
+ * never confirmed the first send (it may have arrived: the API demands
+ * `acceptDuplicateRisk`), none while the API would refuse it now (free-form
+ * text with the window closed, a template to an opted-out contact).
  */
 export function retryActionFor(
   message: { senderType: string; deliveryStatus: string; metadata: unknown },
-  whatsapp: WhatsAppThreadInfo | null | undefined,
+  thread: DeliveryThreadInfo | null | undefined,
 ): "none" | "retry" | "confirm" {
   if (
-    !whatsapp ||
+    !thread ||
     message.deliveryStatus !== "failed" ||
     (message.senderType !== "agent" && message.senderType !== "human")
   )
@@ -343,7 +385,7 @@ export function retryActionFor(
     (message.metadata as { whatsappTemplate?: unknown } | null)
       ?.whatsappTemplate,
   );
-  if (isTemplate ? whatsapp.optedOut : !whatsapp.windowOpen) return "none";
+  if (isTemplate ? thread.optedOut : !thread.windowOpen) return "none";
   return deliveryErrorCode(message.metadata) === "delivery_unconfirmed"
     ? "confirm"
     : "retry";

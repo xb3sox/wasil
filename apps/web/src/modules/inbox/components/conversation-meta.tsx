@@ -12,6 +12,7 @@ type Channel =
   | "hosted"
   | "api"
   | "whatsapp"
+  | "telegram"
   | "email"
   | "chatwoot";
 
@@ -20,6 +21,7 @@ const CHANNEL_ICONS = {
   hosted: Icons.Globe2,
   api: Icons.Code,
   whatsapp: Icons.Phone,
+  telegram: Icons.Send,
   email: Icons.Mail,
   chatwoot: Icons.Inbox,
   playground: Icons.Atom,

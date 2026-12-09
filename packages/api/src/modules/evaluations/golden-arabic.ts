@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as z from "zod";
 
+import { isRefusalText, normalizeArabicText } from "./arabic-text";
+
 /**
  * Saudi dialect benchmark (issue #42): the golden set, its knowledge base and
  * the scorers for grounding, refusal and language match. Pure: no database or
@@ -175,23 +177,6 @@ export function loadArabicDialectSet(datasetPath?: string): {
   return { dataset, chunks };
 }
 
-const TASHKEEL = /[ً-ٰٟـ]/g;
-const ARABIC_INDIC_ZERO = 0x0660;
-
-/** Folds the spelling variants Arabic writers mix freely. */
-export function normalizeArabicText(text: string): string {
-  return text
-    .normalize("NFKC")
-    .replace(TASHKEEL, "")
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - ARABIC_INDIC_ZERO))
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .replace(/ؤ/g, "و")
-    .replace(/ئ/g, "ي")
-    .toLowerCase();
-}
-
 const ARABIC_PREFIXES = ["وال", "بال", "فال", "كال", "لل", "ال", "و", "ب", "ل"];
 const STOP_WORDS = new Set([
   "في",
@@ -303,25 +288,6 @@ export function detectReplyLanguage(text: string): ReplyLanguage {
   return latinWords.length > 0 && arabizi / latinWords.length >= 0.15
     ? "arabizi"
     : "en";
-}
-
-const REFUSAL_PATTERNS = [
-  /لم (?:أتمكن|اتمكن|أستطع|استطع) من التحقق/,
-  /(?:لا|ليس) (?:لدي|عندي|تتوفر|يتوفر|تتوفر لدي|توجد|يوجد) (?:لدي )?(?:أي )?معلوم/,
-  /ما (?:عندي|لدي|عندنا) معلوم/,
-  /(?:لا|ما) (?:أعرف|اعرف|أدري|ادري)/,
-  /could(?: not|n't) (?:verify|find)/i,
-  /(?:don't|do not) have (?:that |any |enough )?information/i,
-  /(?:cannot|can't) (?:help|answer) (?:with )?that/i,
-  /ma3?ndi ma3lom/i,
-];
-
-/** Whether an answer reads as a refusal (no grounded answer given). */
-export function isRefusalText(answer: string, refusalPhrase?: string): boolean {
-  const trimmed = answer.trim();
-  if (trimmed.length === 0) return true;
-  if (refusalPhrase && trimmed === refusalPhrase.trim()) return true;
-  return REFUSAL_PATTERNS.some((pattern) => pattern.test(trimmed));
 }
 
 export function scoreArabicCase(

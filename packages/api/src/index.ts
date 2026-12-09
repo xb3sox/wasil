@@ -19,6 +19,7 @@ import {
   emailInboundRouter,
   redactInboundToken,
 } from "./modules/channels/email/router";
+import { telegramWebhookRouter } from "./modules/channels/telegram/router";
 import {
   chatwootBotWebhookRouter,
   redactChatwootBotToken,
@@ -63,6 +64,7 @@ const appRouter = new Hono()
         c.req.path.startsWith("/api/whatsapp/") ||
         c.req.path.startsWith("/api/channels/email/inbound/") ||
         c.req.path.startsWith("/api/channels/chatwoot/bot/") ||
+        c.req.path.startsWith("/api/channels/telegram/webhook/") ||
         // Bearer API keys, never cookies: nothing for CSRF to ride on.
         c.req.path.startsWith("/api/v1/"),
       csrf({
@@ -123,6 +125,7 @@ const appRouter = new Hono()
   .route("/billing", billingRouter)
   .route("/channels/email", emailInboundRouter)
   .route("/channels/chatwoot", chatwootBotWebhookRouter)
+  .route("/channels/telegram", telegramWebhookRouter)
   .route("/escalation", escalationRouter)
   .route("/help", helpCenterRouter)
   .route("/integrations/salla", sallaPublicRouter)
