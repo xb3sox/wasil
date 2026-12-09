@@ -13,7 +13,8 @@ type Channel =
   | "api"
   | "whatsapp"
   | "telegram"
-  | "email";
+  | "email"
+  | "chatwoot";
 
 const CHANNEL_ICONS = {
   widget: Icons.MessageCircle,
@@ -22,6 +23,7 @@ const CHANNEL_ICONS = {
   whatsapp: Icons.Phone,
   telegram: Icons.Send,
   email: Icons.Mail,
+  chatwoot: Icons.Inbox,
   playground: Icons.Atom,
 } satisfies Record<Channel, React.ComponentType<{ className?: string }>>;
 

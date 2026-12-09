@@ -514,6 +514,7 @@ export function Thread({
         canManage={canManage}
         handleRef={composerRef}
         status={conversation.status}
+        channel={conversation.channel}
         whatsapp={conversation.whatsapp}
         telegram={conversation.channel === "telegram"}
         isSending={send.isPending}

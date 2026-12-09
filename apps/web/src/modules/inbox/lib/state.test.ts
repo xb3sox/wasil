@@ -62,6 +62,30 @@ describe("inbox state rules", () => {
     expect(replyAccessFor("escalated")).toBe("blocked_external");
   });
 
+  it("sends staff to Chatwoot for Chatwoot conversations", () => {
+    // Chatwoot hands them to a person; a reply here has no way out.
+    expect(actionsFor("active", "chatwoot")).toEqual({
+      takeover: false,
+      resumeAi: false,
+      resolve: true,
+      reopen: false,
+    });
+    expect(actionsFor("active", "whatsapp").takeover).toBe(true);
+    for (const status of [
+      "active",
+      "waiting",
+      "human_handling",
+      "escalated",
+      "closed",
+    ] as const) {
+      expect(replyAccessFor(status, "chatwoot")).toBe("blocked_chatwoot");
+    }
+    expect(replyAccessFor("active", "widget")).toBe("blocked_ai");
+    expect(
+      errorKeyFor({ status: 409, code: "conversation.chatwoot_managed" }),
+    ).toBe("errorChatwoot");
+  });
+
   it("maps status to the handling state shown on rows", () => {
     expect(handlingStateOf("active")).toBe("ai");
     expect(handlingStateOf("waiting")).toBe("waiting");

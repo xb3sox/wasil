@@ -44,6 +44,8 @@ export const conversationChannelEnum = pgEnum("conversation_channel", [
   "api",
   "whatsapp",
   "email",
+  // Any Chatwoot inbox, answered through a Chatwoot Agent Bot (issue #525).
+  "chatwoot",
   "telegram",
 ]);
 

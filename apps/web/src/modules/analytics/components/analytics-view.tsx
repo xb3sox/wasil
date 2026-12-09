@@ -420,6 +420,7 @@ const CHANNEL_LABELS = {
   whatsapp: "inbox.channels.whatsapp",
   telegram: "inbox.channels.telegram",
   email: "inbox.channels.email",
+  chatwoot: "inbox.channels.chatwoot",
   playground: "inbox.channels.playground",
 } as const;
 

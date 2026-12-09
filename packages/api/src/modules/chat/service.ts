@@ -958,7 +958,8 @@ interface GroundedChatTurnInput {
     | "api"
     | "whatsapp"
     | "email"
-    | "telegram";
+    | "telegram"
+    | "chatwoot";
   conversationId?: string;
   /**
    * Channel webhooks (WhatsApp) store the visitor message themselves, with
@@ -1058,9 +1059,12 @@ async function runGroundedChatTurn(
 
   const recorded = input.recordedVisitorMessage;
   // Replies on provider channels are queued for the channel sender (email
-  // replies wait as drafts or are sent by the email channel, see #108).
+  // replies wait as drafts or are sent by the email channel, see #108;
+  // the Chatwoot bot bridge posts them after the turn, see #525).
   const agentReplyDelivery =
-    isPushChannel(input.channel) || input.channel === "email"
+    isPushChannel(input.channel) ||
+    input.channel === "email" ||
+    input.channel === "chatwoot"
       ? "pending"
       : "sent";
 
@@ -1520,9 +1524,9 @@ async function runGroundedChatTurn(
         agentLanguage: input.foundAgent.branding?.language,
         requestLocale: input.locale,
       });
-      if (isPushChannel(input.channel)) {
-        // A WhatsApp customer never sees the streamed response: the notice
-        // is stored and sent through the outbox like any agent reply, at
+      if (isPushChannel(input.channel) || input.channel === "chatwoot") {
+        // A WhatsApp / Telegram / Chatwoot customer never sees the streamed
+        // response: the notice is stored and sent like any agent reply, at
         // most once per conversation per UTC month (the row lock in
         // withAiTurnGuard serialises concurrent turns).
         const stored = await withAiTurnGuard(aiTurn, async (tx) => {
@@ -2088,9 +2092,12 @@ async function runGroundedChatTurn(
           });
         },
       ),
-      // Push channels have no stream to carry the timeout notice: send it.
+      // Push channels and Chatwoot have no stream to carry the timeout
+      // notice: send it.
       onTimeout: async () => {
-        if (!isPushChannel(input.channel)) return;
+        if (!isPushChannel(input.channel) && input.channel !== "chatwoot") {
+          return;
+        }
         await withAiTurnGuard(aiTurn, async (tx) => {
           const [saved] = await tx
             .insert(message)
