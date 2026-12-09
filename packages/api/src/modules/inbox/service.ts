@@ -21,6 +21,7 @@ import {
   contact,
   conversation,
   conversationLabel,
+  customStatus,
   label,
   lead,
   member,
@@ -38,10 +39,7 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { withoutRuleLabel } from "../analysis/settings";
 import { recordAuditEvent } from "../audit/service";
-import {
-  enrichConversationMessages,
-  VISITOR_VISIBLE_SENDER_TYPES,
-} from "../chat/service";
+import { VISITOR_VISIBLE_SENDER_TYPES } from "../chat/service";
 import { transitionConversation } from "../escalation/handoff";
 import {
   checkWhatsAppSendPolicy,
@@ -52,6 +50,11 @@ import { findTemplate, renderTemplateBody } from "../whatsapp/templates";
 import { getWhatsAppThreadState } from "../whatsapp/window";
 import { autoAssignInTeam, openConversationCount } from "./assignment";
 import { toExportCsv, toExportJson } from "./export-format";
+import {
+  enrichThreadMessages,
+  threadConversationIds,
+  ticketLinks,
+} from "./thread";
 
 import type { AuditTx } from "../audit/service";
 import type { HandoffEvent } from "../escalation/handoff";
@@ -212,6 +215,14 @@ const conversationSummarySelect = {
     image: user.image,
   },
   team: { id: team.id, name: team.name },
+  // Issue #518: child ticket, merge and workspace-defined status.
+  parentConversationId: conversation.parentConversationId,
+  mergedIntoId: conversation.mergedIntoId,
+  customStatus: {
+    id: customStatus.id,
+    name: customStatus.name,
+    color: customStatus.color,
+  },
   lastMessageContent: sql<string | null>`${lastVisibleMessage("content")}`,
   lastMessageSenderType: sql<
     (typeof VISITOR_VISIBLE_SENDER_TYPES)[number] | null
@@ -242,6 +253,13 @@ function summaryQuery(workspaceId: string) {
       and(
         eq(team.id, conversation.teamId),
         eq(team.organizationId, workspaceId),
+      ),
+    )
+    .leftJoin(
+      customStatus,
+      and(
+        eq(customStatus.id, conversation.customStatusId),
+        eq(customStatus.workspaceId, workspaceId),
       ),
     );
 }
@@ -316,6 +334,8 @@ export interface ListConversationsInput {
   assignee?: string;
   labelId?: string;
   teamId?: string;
+  /** A workspace-defined status (issue #518). */
+  customStatusId?: string;
   channel?: ConversationRow["channel"];
   agentId?: string;
   unreadOnly?: boolean;
@@ -351,6 +371,9 @@ export async function listConversations(input: ListConversationsInput) {
       : undefined,
     input.agentId ? eq(conversation.agentId, input.agentId) : undefined,
     input.teamId ? eq(conversation.teamId, input.teamId) : undefined,
+    input.customStatusId
+      ? eq(conversation.customStatusId, input.customStatusId)
+      : undefined,
     input.unreadOnly ? sql`${conversation.unreadCount} > 0` : undefined,
     input.assignee === "me"
       ? eq(conversation.assignedUserId, input.userId)
@@ -520,8 +543,14 @@ export async function exportConversation(
         .limit(1);
       if (!head) throw notFound();
 
+      // With the conversations merged into it (issue #518).
+      const threadIds = await threadConversationIds(
+        tx,
+        actor.workspaceId,
+        conversationId,
+      );
       const scope = and(
-        eq(message.conversationId, conversationId),
+        inArray(message.conversationId, threadIds),
         options.includeNotes ? undefined : ne(message.senderType, "note"),
       );
       const [size] = await tx
@@ -613,16 +642,18 @@ export async function getConversation(
     .limit(1);
   const [summary] = await attachLabels(workspaceId, rows);
   if (!summary) throw notFound();
-  const [state, records, procedure] = await Promise.all([
+  const [state, records, procedure, links] = await Promise.all([
     summary.channel === "whatsapp"
       ? getWhatsAppThreadState(db, workspaceId, conversationId)
       : null,
     conversationRecords(workspaceId, conversationId),
     conversationProcedure(workspaceId, conversationId),
+    ticketLinks(workspaceId, conversationId),
   ]);
   return {
     ...summary,
     ...records,
+    ...links,
     procedure,
     whatsapp: state
       ? {
@@ -743,6 +774,7 @@ async function assertConversation(
       pinned: conversation.pinned,
       priority: conversation.priority,
       unreadCount: conversation.unreadCount,
+      parentConversationId: conversation.parentConversationId,
     })
     .from(conversation)
     .where(
@@ -757,7 +789,10 @@ async function assertConversation(
   return row;
 }
 
-/** Staff thread read: newest page first, returned oldest-to-newest. */
+/**
+ * Staff thread read: newest page first, returned oldest-to-newest. The
+ * thread includes the conversations merged into this one (issue #518).
+ */
 export async function listConversationMessages(input: {
   workspaceId: string;
   conversationId: string;
@@ -766,13 +801,18 @@ export async function listConversationMessages(input: {
 }) {
   await assertConversation(db, input.workspaceId, input.conversationId);
   const cursor = input.cursor ? decodeMessageCursor(input.cursor) : undefined;
+  const threadIds = await threadConversationIds(
+    db,
+    input.workspaceId,
+    input.conversationId,
+  );
 
   const rows = await db
     .select({ row: message, cursorAt: sql<string>`${message.createdAt}::text` })
     .from(message)
     .where(
       and(
-        eq(message.conversationId, input.conversationId),
+        inArray(message.conversationId, threadIds),
         cursor
           ? sql`(${message.createdAt}, ${message.id}) < (${cursor.at}::timestamp, ${cursor.id})`
           : undefined,
@@ -788,9 +828,9 @@ export async function listConversationMessages(input: {
       ? encodeCursor({ at: oldest.cursorAt, id: oldest.row.id })
       : null;
 
-  const messages = await enrichConversationMessages(
+  const messages = await enrichThreadMessages(
     page.map((r) => r.row).reverse(),
-    { conversationId: input.conversationId, workspaceId: input.workspaceId },
+    input.workspaceId,
   );
   return { messages, nextCursor };
 }
@@ -813,13 +853,19 @@ export async function markConversationRead(
       conversationId,
       { lock: "no key update" },
     );
+    // The thread the agent read, merged conversations included (#518).
+    const threadIds = await threadConversationIds(
+      tx,
+      actor.workspaceId,
+      conversationId,
+    );
     const [through] = await tx
       .select({ createdAt: sql<string>`${message.createdAt}::text` })
       .from(message)
       .where(
         and(
           eq(message.id, throughMessageId),
-          eq(message.conversationId, conversationId),
+          inArray(message.conversationId, threadIds),
         ),
       )
       .limit(1);
@@ -830,7 +876,7 @@ export async function markConversationRead(
       .from(message)
       .where(
         and(
-          eq(message.conversationId, conversationId),
+          inArray(message.conversationId, threadIds),
           eq(message.senderType, "visitor"),
           sql`(${message.createdAt}, ${message.id}) > (${through.createdAt}::timestamp, ${throughMessageId})`,
         ),
@@ -894,7 +940,7 @@ export async function applyHandoffAction(
  * The assignee must be a verified member of this workspace. The member row is
  * share-locked so a concurrent removal waits until the assignment commits.
  */
-async function assertAssignableMember(
+export async function assertAssignableMember(
   tx: AuditTx,
   workspaceId: string,
   userId: string,
@@ -964,7 +1010,11 @@ export async function assignConversation(
 // ---------------------------------------------------------------------------
 
 /** Key-share locks the team so a concurrent removal waits for this change. */
-async function assertTeam(tx: AuditTx, workspaceId: string, teamId: string) {
+export async function assertTeam(
+  tx: AuditTx,
+  workspaceId: string,
+  teamId: string,
+) {
   const [found] = await tx
     .select({ id: team.id })
     .from(team)
@@ -1339,12 +1389,25 @@ const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
   "playground",
 ]);
 
-/** Staff write rule shared by replies and template sends. */
+/**
+ * Staff write rule shared by replies and template sends. A child ticket
+ * (issue #518) is internal work: the customer is answered on its parent.
+ */
 async function ensureStaffMayReply(
   tx: AuditTx,
   actor: InboxActor,
-  row: { id: string; status: ConversationRow["status"] },
+  row: {
+    id: string;
+    status: ConversationRow["status"];
+    parentConversationId: string | null;
+  },
 ) {
+  if (row.parentConversationId) {
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "conversation.child_ticket",
+      message: "Reply to the customer from the parent conversation",
+    });
+  }
   if (row.status === "waiting") {
     await transitionConversation(
       {

@@ -115,9 +115,15 @@ export type ReplyAccess =
   /** AI answers; take over before replying. */
   | "blocked_ai"
   | "blocked_closed"
-  | "blocked_external";
+  | "blocked_external"
+  /** A child ticket (issue #518): the customer is answered on its parent. */
+  | "blocked_child";
 
-export function replyAccessFor(status: ConversationStatus): ReplyAccess {
+export function replyAccessFor(
+  status: ConversationStatus,
+  { childTicket = false }: { childTicket?: boolean } = {},
+): ReplyAccess {
+  if (childTicket) return "blocked_child";
   switch (status) {
     case "human_handling":
       return "allowed";
@@ -166,13 +172,41 @@ export type InboxErrorKey =
   | "errorLabelConflict"
   | "errorCannedConflict"
   | "errorExportTooLarge"
+  | TicketErrorKey
   | "errorGeneric";
+
+/** Merge, child ticket and custom status refusals (issue #518). */
+type TicketErrorKey =
+  | "errorMergeContact"
+  | "errorAlreadyMerged"
+  | "errorMergeChild"
+  | "errorMergeEscalated"
+  | "errorChildOfChild"
+  | "errorChildTicketReply"
+  | "errorStatusConflict"
+  | "errorStatusLimit";
+
+const TICKET_ERRORS: ReadonlyMap<string, TicketErrorKey> = new Map<
+  string,
+  TicketErrorKey
+>([
+  ["inbox.merge_contact_mismatch", "errorMergeContact"],
+  ["inbox.already_merged", "errorAlreadyMerged"],
+  ["inbox.merge_child_ticket", "errorMergeChild"],
+  ["inbox.merge_escalated", "errorMergeEscalated"],
+  ["inbox.child_of_child", "errorChildOfChild"],
+  ["conversation.child_ticket", "errorChildTicketReply"],
+  ["custom_status.name_conflict", "errorStatusConflict"],
+  ["custom_status.limit", "errorStatusLimit"],
+]);
 
 /** Maps an API failure to a translation key in the `inbox.*` namespace. */
 export function errorKeyFor(error: {
   status?: number;
   code?: string;
 }): InboxErrorKey {
+  const ticketError = TICKET_ERRORS.get(error.code ?? "");
+  if (ticketError) return ticketError;
   if (error.code === "conversation.not_human_handled") {
     return "errorNotHumanHandled";
   }

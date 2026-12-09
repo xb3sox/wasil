@@ -59,6 +59,47 @@ describe("inbox state rules", () => {
     expect(replyAccessFor("escalated")).toBe("blocked_external");
   });
 
+  it("keeps child tickets to internal notes (issue #518)", () => {
+    for (const status of [
+      "human_handling",
+      "waiting",
+      "active",
+      "closed",
+      "escalated",
+    ] as const) {
+      expect(replyAccessFor(status, { childTicket: true })).toBe(
+        "blocked_child",
+      );
+    }
+  });
+
+  it("maps merge, child ticket and status refusals (issue #518)", () => {
+    expect(
+      errorKeyFor({ status: 422, code: "inbox.merge_contact_mismatch" }),
+    ).toBe("errorMergeContact");
+    expect(errorKeyFor({ status: 409, code: "inbox.already_merged" })).toBe(
+      "errorAlreadyMerged",
+    );
+    expect(errorKeyFor({ status: 422, code: "inbox.merge_child_ticket" })).toBe(
+      "errorMergeChild",
+    );
+    expect(errorKeyFor({ status: 409, code: "inbox.merge_escalated" })).toBe(
+      "errorMergeEscalated",
+    );
+    expect(errorKeyFor({ status: 422, code: "inbox.child_of_child" })).toBe(
+      "errorChildOfChild",
+    );
+    expect(
+      errorKeyFor({ status: 409, code: "conversation.child_ticket" }),
+    ).toBe("errorChildTicketReply");
+    expect(
+      errorKeyFor({ status: 409, code: "custom_status.name_conflict" }),
+    ).toBe("errorStatusConflict");
+    expect(errorKeyFor({ status: 422, code: "custom_status.limit" })).toBe(
+      "errorStatusLimit",
+    );
+  });
+
   it("maps status to the handling state shown on rows", () => {
     expect(handlingStateOf("active")).toBe("ai");
     expect(handlingStateOf("waiting")).toBe("waiting");

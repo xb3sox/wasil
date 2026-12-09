@@ -43,6 +43,7 @@ const BLOCKED_KEY = {
   blocked_ai: "blockedAi",
   blocked_closed: "blockedClosed",
   blocked_external: "blockedExternal",
+  blocked_child: "blockedChild",
 } as const;
 
 /** What the keyboard shortcuts (`r`, `n`) can ask of the composer. */
@@ -56,6 +57,7 @@ export function Composer({
   organizationId,
   canManage,
   status,
+  childTicket = false,
   whatsapp,
   isSending,
   onSend,
@@ -66,6 +68,8 @@ export function Composer({
   /** Admins and owners may manage canned replies from the picker. */
   canManage: boolean;
   status: ConversationStatus;
+  /** A child ticket (issue #518) takes internal notes only. */
+  childTicket?: boolean;
   whatsapp?: WhatsAppThreadInfo | null;
   isSending: boolean;
   /** Resolves when the message is stored, so the draft is only then cleared. */
@@ -84,11 +88,12 @@ export function Composer({
   const listId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const access = replyAccessFor(status);
+  const access = replyAccessFor(status, { childTicket });
   const blocked =
     access === "blocked_ai" ||
     access === "blocked_closed" ||
-    access === "blocked_external";
+    access === "blocked_external" ||
+    access === "blocked_child";
   const disabled = !note && blocked;
   // Outside the WhatsApp 24h window only an approved template can be sent.
   const templateOnly =

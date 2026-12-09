@@ -25,6 +25,7 @@ import { AvailabilityToggle } from "./availability-toggle";
 import { ConversationRow } from "./conversation-row";
 import { LabelChip } from "./label-chip";
 import { ManageLabelsDialog } from "./manage-labels-dialog";
+import { ManageStatusesDialog } from "./manage-statuses-dialog";
 import { Notice } from "./notice";
 
 import type { InboxView } from "../lib/state";
@@ -55,6 +56,7 @@ function onListKeyDown(event: React.KeyboardEvent<HTMLUListElement>) {
 
 const ALL_LABELS = "all";
 const ALL_TEAMS = "all";
+const ALL_STATUSES = "all";
 
 export function ConversationList({
   organizationId,
@@ -78,7 +80,9 @@ export function ConversationList({
   const search = useDebouncedValue(typed, SEARCH_DEBOUNCE_MS);
   const [labelId, setLabelId] = useState(ALL_LABELS);
   const [teamId, setTeamId] = useState(ALL_TEAMS);
+  const [statusId, setStatusId] = useState(ALL_STATUSES);
   const [manageOpen, setManageOpen] = useState(false);
+  const [manageStatusesOpen, setManageStatusesOpen] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
 
   const labelsQuery = useQuery(inbox.queries.labels(organizationId));
@@ -99,7 +103,14 @@ export function ConversationList({
     teamId !== ALL_TEAMS && teams.some((team) => team.id === teamId)
       ? teamId
       : undefined;
-  const isFiltered = Boolean(activeLabelId || activeTeamId);
+  // Custom statuses (issue #518): a deleted one must not keep filtering.
+  const statusesQuery = useQuery(inbox.queries.customStatuses(organizationId));
+  const statuses = statusesQuery.data?.customStatuses ?? [];
+  const activeStatusId =
+    statusId !== ALL_STATUSES && statuses.some((row) => row.id === statusId)
+      ? statusId
+      : undefined;
+  const isFiltered = Boolean(activeLabelId || activeTeamId || activeStatusId);
 
   const query = useInfiniteQuery(
     inbox.queries.conversations({
@@ -108,6 +119,7 @@ export function ConversationList({
       search,
       labelId: activeLabelId,
       teamId: activeTeamId,
+      customStatusId: activeStatusId,
     }),
   );
 
@@ -139,6 +151,7 @@ export function ConversationList({
         setSearchInput("");
         setLabelId(ALL_LABELS);
         setTeamId(ALL_TEAMS);
+        setStatusId(ALL_STATUSES);
       }}
     >
       {t("records.clearFilters")}
@@ -231,6 +244,55 @@ export function ConversationList({
             </SelectContent>
           </Select>
         ) : null}
+        {statuses.length > 0 || canManage ? (
+          <div className="flex items-center gap-2">
+            {statuses.length > 0 ? (
+              <Select
+                items={[
+                  {
+                    value: ALL_STATUSES,
+                    label: t("inbox.tickets.statusFilterAll"),
+                  },
+                  ...statuses.map((row) => ({
+                    value: row.id,
+                    label: row.name,
+                  })),
+                ]}
+                value={activeStatusId ?? ALL_STATUSES}
+                onValueChange={(next) => setStatusId(next ?? ALL_STATUSES)}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="min-w-0 flex-1"
+                  aria-label={t("inbox.tickets.statusFilterLabel")}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  <SelectItem value={ALL_STATUSES}>
+                    {t("inbox.tickets.statusFilterAll")}
+                  </SelectItem>
+                  {statuses.map((row) => (
+                    <SelectItem key={row.id} value={row.id}>
+                      <LabelChip name={row.name} color={row.color} />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+            {canManage ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="shrink-0"
+                onClick={() => setManageStatusesOpen(true)}
+              >
+                <Icons.Settings2 aria-hidden />
+                {t("inbox.tickets.manageStatuses")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <AvailabilityToggle
           organizationId={organizationId}
           currentUserId={currentUserId}
@@ -313,7 +375,9 @@ export function ConversationList({
                   ? t("inbox.labels.emptyFiltered")
                   : activeTeamId
                     ? t("inbox.teams.emptyFiltered")
-                    : t(`inbox.empty.${view}`)
+                    : activeStatusId
+                      ? t("inbox.tickets.statusEmptyFiltered")
+                      : t(`inbox.empty.${view}`)
               }
               action={isFiltered ? clearFiltersButton : undefined}
             />
@@ -354,11 +418,18 @@ export function ConversationList({
         )}
       </div>
       {canManage ? (
-        <ManageLabelsDialog
-          organizationId={organizationId}
-          open={manageOpen}
-          onOpenChange={setManageOpen}
-        />
+        <>
+          <ManageLabelsDialog
+            organizationId={organizationId}
+            open={manageOpen}
+            onOpenChange={setManageOpen}
+          />
+          <ManageStatusesDialog
+            organizationId={organizationId}
+            open={manageStatusesOpen}
+            onOpenChange={setManageStatusesOpen}
+          />
+        </>
       ) : null}
     </div>
   );

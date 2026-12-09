@@ -44,6 +44,7 @@ import {
   conversationAnalysis,
   conversationLabel,
   customer,
+  customStatus,
   dataSource,
   documentChunk,
   emailChannel,
@@ -150,6 +151,9 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   contact_note: ERASED,
   contact_segment: ERASED,
   conversation: ERASED,
+  // Workspace-defined inbox statuses (issue #518), no contact data: cascade
+  // from the workspace; a conversation in one keeps it until erased.
+  custom_status: ERASED,
   // Extracted from the conversation's messages (issue #477): cascades from
   // the workspace and from the conversation, so a contact erase takes it.
   conversation_analysis: ERASED,
@@ -348,6 +352,7 @@ const objectsUnder = (prefixes: string[]) =>
 
 interface BaseFixture {
   agentId: string;
+  customStatusId: string;
   contactId: string;
   conversationId: string;
   messageId: string;
@@ -468,6 +473,12 @@ async function seedWorkspace(
     .returning();
   t(contactSegment, segment!.id);
 
+  const [status] = await db
+    .insert(customStatus)
+    .values({ workspaceId, name: `Awaiting payment ${tag}` })
+    .returning();
+  t(customStatus, status!.id);
+
   const [conv] = await db
     .insert(conversation)
     .values({
@@ -476,10 +487,27 @@ async function seedWorkspace(
       visitorId: `vis-${tag}`,
       channel: "whatsapp",
       contactId: baseContact!.id,
+      customStatusId: status!.id,
     })
     .returning();
   const conversationId = conv!.id;
   t(conversation, conversationId);
+  // A child ticket of the base contact's conversation (issue #518).
+  const [baseChild] = await db
+    .insert(conversation)
+    .values({
+      workspaceId,
+      agentId,
+      visitorId: `ticket:${conversationId}`,
+      channel: "whatsapp",
+      contactId: baseContact!.id,
+      parentConversationId: conversationId,
+      title: "Refund",
+      status: "waiting",
+      handlingMode: "human",
+    })
+    .returning();
+  t(conversation, baseChild!.id);
   await db.insert(conversationAnalysis).values({
     conversationId,
     workspaceId,
@@ -1005,6 +1033,7 @@ async function seedWorkspace(
 
   return {
     agentId,
+    customStatusId: status!.id,
     contactId: baseContact!.id,
     conversationId,
     messageId,
@@ -1102,7 +1131,15 @@ async function seedTargetContact(
   for (const channel of ["whatsapp", "widget"] as const) {
     const [conv] = await db
       .insert(conversation)
-      .values({ workspaceId, agentId, visitorId, channel, contactId })
+      .values({
+        workspaceId,
+        agentId,
+        visitorId,
+        channel,
+        contactId,
+        // A workspace status (A's base fixture): it stays after the erase.
+        customStatusId: fixture.customStatusId,
+      })
       .returning();
     conversationIds.push(conv!.id);
     t(conversation, conv!.id);
@@ -1155,6 +1192,47 @@ async function seedTargetContact(
       values.workspaceId === workspaceId ? "a" : "b",
       row!.id,
     );
+  }
+
+  // Issue #518: a child ticket of their conversation, a child ticket of
+  // their earlier anonymous chat (no contact link of its own) and a
+  // conversation merged into theirs all hold their data.
+  for (const values of [
+    {
+      visitorId: `ticket:${conv1}`,
+      channel: "whatsapp",
+      contactId,
+      parentConversationId: conv1,
+    },
+    {
+      visitorId: `ticket:${earlier!.id}`,
+      channel: "widget",
+      contactId: null,
+      parentConversationId: earlier!.id,
+    },
+    {
+      visitorId,
+      channel: "widget",
+      contactId,
+      mergedIntoId: conv1,
+      status: "closed",
+    },
+  ] as const) {
+    const [row] = await db
+      .insert(conversation)
+      .values({ workspaceId, agentId, title: "Follow up", ...values })
+      .returning();
+    conversationIds.push(row!.id);
+    t(conversation, row!.id);
+    const [note] = await db
+      .insert(message)
+      .values({
+        conversationId: row!.id,
+        senderType: "note",
+        content: `Call ${TARGET.name} on ${TARGET.phone}`,
+      })
+      .returning();
+    t(message, note!.id);
   }
 
   const [question] = await db
@@ -1542,7 +1620,7 @@ describe("contact erase", () => {
       contactId: targetA.contactId,
       alreadyErased: false,
       erased: {
-        conversations: 3,
+        conversations: 6,
         leads: 3,
         appointments: 2,
         notifications: 3,
@@ -1589,7 +1667,7 @@ describe("contact erase", () => {
       actorId: admin.id,
       resourceType: "contact",
       resourceId: targetA.contactId,
-      diff: expect.objectContaining({ conversations: 3, leads: 3 }),
+      diff: expect.objectContaining({ conversations: 6, leads: 3 }),
     });
     const serialized = JSON.stringify(events[0]);
     for (const value of Object.values(TARGET)) {

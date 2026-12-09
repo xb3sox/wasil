@@ -49,6 +49,16 @@ import {
   updateConversationFlags,
   updateLabel,
 } from "./service";
+import {
+  createChildTicket,
+  createCustomStatus,
+  deleteCustomStatus,
+  listCustomStatuses,
+  listMergeCandidates,
+  mergeConversations,
+  setConversationCustomStatus,
+  updateCustomStatus,
+} from "./tickets";
 
 import type { InboxActor } from "./service";
 import type { User } from "@workspace/auth";
@@ -62,6 +72,7 @@ const listConversationsQuerySchema = z.object({
   assignee: z.union([z.enum(["me", "unassigned"]), id]).optional(),
   labelId: id.optional(),
   teamId: id.optional(),
+  customStatusId: id.optional(),
   channel: z.enum(conversationChannelEnum.enumValues).optional(),
   agentId: id.optional(),
   unread: z.stringbool().optional(),
@@ -135,6 +146,28 @@ const updateCannedSchema = createCannedSchema
   .refine((v) => v.title !== undefined || v.body !== undefined, {
     message: "Nothing to update",
   });
+
+const createStatusSchema = z.object({
+  name: z.string().trim().min(1).max(50),
+  color: labelColor.optional(),
+});
+
+const updateStatusSchema = createStatusSchema
+  .partial()
+  .refine((v) => v.name !== undefined || v.color !== undefined, {
+    message: "Nothing to update",
+  });
+
+const customStatusBodySchema = z.object({ customStatusId: id.nullable() });
+
+const childTicketSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  note: z.string().trim().min(1).max(4000).optional(),
+  assigneeId: id.nullable().optional(),
+  teamId: id.nullable().optional(),
+});
+
+const mergeBodySchema = z.object({ sourceConversationId: id });
 
 const exportQuerySchema = z.object({
   format: z.enum(["json", "csv"]).default("json"),
@@ -420,6 +453,105 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
         ),
       }),
   )
+  .put(
+    `${conversationPath}/custom-status`,
+    member(),
+    validate("json", customStatusBodySchema),
+    async (c) => {
+      await setConversationCustomStatus(
+        actorOf(c),
+        c.req.param("conversationId"),
+        c.req.valid("json").customStatusId,
+      );
+      return c.json({
+        conversation: await getConversation(
+          c.req.param("id") ?? "",
+          c.req.param("conversationId"),
+        ),
+      });
+    },
+  )
+  .post(
+    `${conversationPath}/children`,
+    member(),
+    validate("json", childTicketSchema),
+    async (c) => {
+      const childId = await createChildTicket(
+        actorOf(c),
+        c.req.param("conversationId"),
+        c.req.valid("json"),
+      );
+      return c.json(
+        {
+          conversation: await getConversation(c.req.param("id") ?? "", childId),
+        },
+        201,
+      );
+    },
+  )
+  .get(`${conversationPath}/merge-candidates`, member(), async (c) =>
+    c.json({
+      conversations: await listMergeCandidates(
+        c.req.param("id") ?? "",
+        c.req.param("conversationId"),
+      ),
+    }),
+  )
+  .post(
+    `${conversationPath}/merge`,
+    member(),
+    validate("json", mergeBodySchema),
+    async (c) => {
+      await mergeConversations(
+        actorOf(c),
+        c.req.param("conversationId"),
+        c.req.valid("json").sourceConversationId,
+      );
+      return c.json({
+        conversation: await getConversation(
+          c.req.param("id") ?? "",
+          c.req.param("conversationId"),
+        ),
+      });
+    },
+  )
+  .get("/custom-statuses", member(), async (c) =>
+    c.json({
+      customStatuses: await listCustomStatuses(c.req.param("id") ?? ""),
+    }),
+  )
+  .post(
+    "/custom-statuses",
+    member(MemberRole.ADMIN),
+    validate("json", createStatusSchema),
+    async (c) =>
+      c.json(
+        {
+          customStatus: await createCustomStatus(
+            actorOf(c),
+            c.req.valid("json"),
+          ),
+        },
+        201,
+      ),
+  )
+  .patch(
+    "/custom-statuses/:statusId",
+    member(MemberRole.ADMIN),
+    validate("json", updateStatusSchema),
+    async (c) =>
+      c.json({
+        customStatus: await updateCustomStatus(
+          actorOf(c),
+          c.req.param("statusId"),
+          c.req.valid("json"),
+        ),
+      }),
+  )
+  .delete("/custom-statuses/:statusId", member(MemberRole.ADMIN), async (c) => {
+    await deleteCustomStatus(actorOf(c), c.req.param("statusId"));
+    return c.json({ success: true });
+  })
   .post(
     `${conversationPath}/labels`,
     member(),
