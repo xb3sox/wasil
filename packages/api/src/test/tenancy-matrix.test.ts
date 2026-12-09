@@ -45,6 +45,7 @@ import {
   contactSegment,
   conversation,
   conversationLabel,
+  customStatus,
   dataSource,
   emailChannel,
   ingestionJob,
@@ -55,6 +56,7 @@ import {
   organization,
   outboxEvent,
   session,
+  telegramChannel,
   unresolvedInquiry,
   user,
   webhookEndpoint,
@@ -160,6 +162,15 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     "member",
     404,
   ],
+  // Merge, child tickets and custom statuses (issue #518).
+  ["PUT /inbox/conversations/:conversationId/custom-status", "member", 422],
+  ["POST /inbox/conversations/:conversationId/children", "member", 422],
+  ["GET /inbox/conversations/:conversationId/merge-candidates", "member", 404],
+  ["POST /inbox/conversations/:conversationId/merge", "member", 422],
+  ["GET /inbox/custom-statuses", "member", 200],
+  ["POST /inbox/custom-statuses", "admin", 422],
+  ["PATCH /inbox/custom-statuses/:statusId", "admin", 422],
+  ["DELETE /inbox/custom-statuses/:statusId", "admin", 404],
   ["GET /inbox/labels", "member", 200],
   ["POST /inbox/labels", "admin", 422],
   ["PATCH /inbox/labels/:labelId", "admin", 422],
@@ -176,6 +187,11 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PUT /inbox/availability", "member", 422],
   ["PATCH /inbox/staff/:userId", "admin", 422],
   ["PUT /inbox/agents/:agentId/default-team", "admin", 422],
+  // Auto-translate (issue #516): settings, and translating a thread.
+  ["GET /inbox/translation", "member", 200],
+  ["PUT /inbox/translation", "admin", 422],
+  ["PUT /inbox/translation/language", "member", 422],
+  ["POST /inbox/conversations/:conversationId/translations", "member", 422],
   ["POST /inbox/conversations/bulk", "member", 422],
   ["GET /inbox/presence", "member", 200],
   ["POST /inbox/presence", "member", 422],
@@ -195,6 +211,10 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /channels/email/inboxes", "admin", 422],
   ["PATCH /channels/email/inboxes/:inboxId", "admin", 422],
   ["POST /channels/email/drafts/:messageId/approve", "member", 404],
+  ["GET /channels/telegram/bots", "admin", 200],
+  ["POST /channels/telegram/bots", "admin", 422],
+  ["DELETE /channels/telegram/bots/:channelId", "admin", 404],
+  ["GET /channels/telegram/messages/:messageId/image", "member", 404],
   ["GET /channels/chatwoot/bots", "admin", 200],
   ["POST /channels/chatwoot/bots", "admin", 422],
   ["PATCH /channels/chatwoot/bots/:botId", "admin", 422],
@@ -278,6 +298,8 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PATCH /agents/:agentId", "admin", 404],
   ["POST /agents/:agentId/releases", "owner", 404],
   ["DELETE /agents/:agentId", "owner", 404],
+  ["GET /agents/:agentId/versions", "member", 404],
+  ["POST /agents/:agentId/versions/:versionId/restore", "admin", 404],
   ["GET /agents/:agentId/domains", "member", 404],
   ["GET /agents/:agentId/widget-activity", "member", 404],
   ["POST /agents/:agentId/domains", "admin", 422],
@@ -430,6 +452,16 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
     labelId: ids.labelId,
   }),
   "PATCH /inbox/labels/:labelId": () => ({ name: "Hijacked" }),
+  "PUT /inbox/conversations/:conversationId/custom-status": (ids) => ({
+    customStatusId: ids.statusId,
+  }),
+  "POST /inbox/conversations/:conversationId/children": () => ({
+    title: "Hijacked ticket",
+  }),
+  "POST /inbox/conversations/:conversationId/merge": (ids) => ({
+    sourceConversationId: ids.draftConversationId,
+  }),
+  "PATCH /inbox/custom-statuses/:statusId": () => ({ name: "Hijacked" }),
   "PATCH /inbox/canned-responses/:cannedResponseId": () => ({
     title: "Hijacked",
   }),
@@ -524,6 +556,9 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /inbox/conversations/:conversationId/team": () => ({ teamId: null }),
   "PATCH /inbox/staff/:userId": () => ({ maxOpenConversations: 1 }),
   "PUT /inbox/agents/:agentId/default-team": () => ({ teamId: null }),
+  "POST /inbox/conversations/:conversationId/translations": (ids) => ({
+    messageIds: [ids.messageId],
+  }),
   "POST /agents/:agentId/tools/mcp/register": () => ({
     serverUrl: "https://tenancy-matrix.invalid/mcp",
     allowedHosts: ["tenancy-matrix.invalid"],
@@ -553,6 +588,9 @@ const IDOR_PARAMS: Record<
 > = {
   "POST /channels/email/drafts/:messageId/approve": (ids) => ({
     messageId: ids.draftMessageId ?? "",
+  }),
+  "GET /channels/telegram/messages/:messageId/image": (ids) => ({
+    messageId: ids.telegramImageMessageId ?? "",
   }),
   // A real event, so the call reaches B's connection.
   "PUT /whatsapp/connections/:connectionId/event-templates/:event": () => ({
@@ -988,6 +1026,7 @@ async function seedChildren(
     conversationId: generateId(),
     messageId: generateId(),
     labelId: generateId(),
+    statusId: generateId(),
     cannedResponseId: generateId(),
     secretId: generateId(),
     connectionId: generateId(),
@@ -1006,13 +1045,24 @@ async function seedChildren(
     templateId: generateId(),
     botId: generateId(),
     contactId: generateId(),
+    channelId: generateId(),
+    telegramConversationId: generateId(),
+    telegramImageMessageId: generateId(),
     scenarioId: generateId(),
     runId: generateId(),
     sourceContactId: generateId(),
     noteId: generateId(),
     fieldId: generateId(),
     segmentId: generateId(),
+    versionId: generateId(),
   };
+  await db.insert(agentVersion).values({
+    id: ids.versionId,
+    agentId,
+    versionNumber: 1,
+    systemPrompt: "Workspace B's prompt",
+    refusalPhrase: "B refusal",
+  });
   await db.insert(contact).values({
     id: ids.contactId,
     workspaceId: workspace,
@@ -1037,6 +1087,11 @@ async function seedChildren(
     id: ids.labelId,
     workspaceId: workspace,
     name: "B label",
+  });
+  await db.insert(customStatus).values({
+    id: ids.statusId,
+    workspaceId: workspace,
+    name: "B status",
   });
   await db.insert(cannedResponse).values({
     id: ids.cannedResponseId,
@@ -1188,15 +1243,38 @@ async function seedChildren(
     category: "utility",
     bodyText: "Workspace B's template",
   });
-  const [version] = await db
-    .insert(agentVersion)
-    .values({
-      agentId,
-      versionNumber: 1,
-      systemPrompt: "Workspace B's agent",
-      refusalPhrase: "I don't know.",
-    })
-    .returning({ id: agentVersion.id });
+  await db.insert(telegramChannel).values({
+    id: ids.channelId,
+    workspaceId: workspace,
+    agentId,
+    botId: `tenancy-matrix-${RUN_ID}`,
+    botTokenEncrypted: "not-a-real-ciphertext",
+    webhookSecretHash: `tenancy-matrix-${RUN_ID}`,
+    status: "connected",
+  });
+  // A photo a customer sent B's bot.
+  await db.insert(conversation).values({
+    id: ids.telegramConversationId,
+    workspaceId: workspace,
+    agentId,
+    visitorId: `tg:${ids.channelId}:512345678`,
+    channel: "telegram",
+  });
+  await db.insert(message).values({
+    id: ids.telegramImageMessageId,
+    conversationId: ids.telegramConversationId,
+    senderType: "visitor",
+    content: "[image]",
+    metadata: {
+      channel: "telegram",
+      type: "image",
+      telegram: {
+        channelId: ids.channelId,
+        fileId: "tenancy-matrix-file",
+        mimeType: "image/jpeg",
+      },
+    },
+  });
   await db.insert(agentEvalScenario).values({
     id: ids.scenarioId,
     workspaceId: workspace,
@@ -1211,7 +1289,8 @@ async function seedChildren(
     id: ids.runId,
     workspaceId: workspace,
     agentId,
-    versionId: version?.id ?? "",
+    // The agent version seeded above (flows, issue #494).
+    versionId: ids.versionId,
     status: "passed",
     simulator: "fake",
   });
@@ -1261,6 +1340,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .where(eq(agent.id, ids.agentId ?? "")),
     db
       .select()
+      .from(agentVersion)
+      .where(eq(agentVersion.agentId, ids.agentId ?? "")),
+    db
+      .select()
       .from(contact)
       .where(eq(contact.id, ids.contactId ?? "")),
     db
@@ -1283,6 +1366,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(label)
       .where(eq(label.id, ids.labelId ?? "")),
+    db
+      .select()
+      .from(customStatus)
+      .where(eq(customStatus.id, ids.statusId ?? "")),
     db
       .select()
       .from(cannedResponse)
@@ -1352,6 +1439,14 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(whatsappTemplate)
       .where(eq(whatsappTemplate.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(telegramChannel)
+      .where(eq(telegramChannel.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(message)
+      .where(eq(message.conversationId, ids.telegramConversationId ?? "")),
     db
       .select()
       .from(agentEvalScenario)

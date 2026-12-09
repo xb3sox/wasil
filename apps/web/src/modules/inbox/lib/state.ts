@@ -128,14 +128,20 @@ export type ReplyAccess =
   | "blocked_ai"
   | "blocked_closed"
   | "blocked_external"
+  /** A child ticket (issue #518): the customer is answered on its parent. */
+  | "blocked_child"
   /** Chatwoot answers this conversation: reply there. */
   | "blocked_chatwoot";
 
 export function replyAccessFor(
   status: ConversationStatus,
-  channel?: string,
+  {
+    channel,
+    childTicket = false,
+  }: { channel?: string; childTicket?: boolean } = {},
 ): ReplyAccess {
   if (isChatwoot(channel)) return "blocked_chatwoot";
+  if (childTicket) return "blocked_child";
   switch (status) {
     case "human_handling":
       return "allowed";
@@ -185,7 +191,51 @@ export type InboxErrorKey =
   | "errorLabelConflict"
   | "errorCannedConflict"
   | "errorExportTooLarge"
+  | "errorTranslationOff"
+  | "errorTranslationNoLanguage"
+  | "errorTranslationUnknownLanguage"
+  | "errorTranslationFailed"
+  | "errorTranslationUnavailable"
+  | "errorSpendCap"
+  | "errorQuota"
+  | TicketErrorKey
   | "errorGeneric";
+
+/** Auto-translate (issue #516) failures, by API error code. */
+const TRANSLATION_ERROR_KEYS: Record<string, InboxErrorKey> = {
+  "translation.disabled": "errorTranslationOff",
+  "translation.no_language": "errorTranslationNoLanguage",
+  "translation.customer_language_unknown": "errorTranslationUnknownLanguage",
+  "translation.failed": "errorTranslationFailed",
+  "translation.unavailable": "errorTranslationUnavailable",
+  "abuse.spend_cap_exceeded": "errorSpendCap",
+  "billing.message_quota_exceeded": "errorQuota",
+};
+
+/** Merge, child ticket and custom status refusals (issue #518). */
+type TicketErrorKey =
+  | "errorMergeContact"
+  | "errorAlreadyMerged"
+  | "errorMergeChild"
+  | "errorMergeEscalated"
+  | "errorChildOfChild"
+  | "errorChildTicketReply"
+  | "errorStatusConflict"
+  | "errorStatusLimit";
+
+const TICKET_ERRORS: ReadonlyMap<string, TicketErrorKey> = new Map<
+  string,
+  TicketErrorKey
+>([
+  ["inbox.merge_contact_mismatch", "errorMergeContact"],
+  ["inbox.already_merged", "errorAlreadyMerged"],
+  ["inbox.merge_child_ticket", "errorMergeChild"],
+  ["inbox.merge_escalated", "errorMergeEscalated"],
+  ["inbox.child_of_child", "errorChildOfChild"],
+  ["conversation.child_ticket", "errorChildTicketReply"],
+  ["custom_status.name_conflict", "errorStatusConflict"],
+  ["custom_status.limit", "errorStatusLimit"],
+]);
 
 /**
  * Someone else replied after this user opened the thread (issue #517): the
@@ -200,11 +250,16 @@ export function errorKeyFor(error: {
   status?: number;
   code?: string;
 }): InboxErrorKey {
+  const ticketError = TICKET_ERRORS.get(error.code ?? "");
+  if (ticketError) return ticketError;
   if (error.code === "conversation.not_human_handled") {
     return "errorNotHumanHandled";
   }
   if (error.code === "conversation.chatwoot_managed") return "errorChatwoot";
   if (error.code === "inbox.invalid_assignee") return "errorInvalidAssignee";
+  if (error.code && Object.hasOwn(TRANSLATION_ERROR_KEYS, error.code)) {
+    return TRANSLATION_ERROR_KEYS[error.code] ?? "errorGeneric";
+  }
   if (error.code === "whatsapp.outside_service_window") {
     return "errorWindowClosed";
   }
@@ -241,7 +296,8 @@ export type SystemEventKey =
   | "resumeAi"
   | "resolve"
   | "reopen"
-  | "reopenStaff";
+  | "reopenStaff"
+  | "reopenMerged";
 
 /** System events are stored in English by the API; localize the known ones. */
 const SYSTEM_EVENTS: Record<string, SystemEventKey> = {
@@ -253,6 +309,8 @@ const SYSTEM_EVENTS: Record<string, SystemEventKey> = {
   "Conversation reopened by a new visitor message. AI replies resumed.":
     "reopen",
   "Conversation reopened by a teammate. AI replies resumed.": "reopenStaff",
+  "Merged conversation reopened by a new visitor message: waiting for a teammate. AI replies paused.":
+    "reopenMerged",
 };
 
 /**
@@ -268,11 +326,30 @@ export function systemEventKey(
   return key === "reopen" && senderRef ? "reopenStaff" : key;
 }
 
-/** The WhatsApp part of a thread, as `GET /inbox/conversations/:id` returns it. */
-export interface WhatsAppThreadInfo {
-  connectionId: string;
+/** What decides whether a failed reply on a push channel may be re-sent. */
+export interface DeliveryThreadInfo {
   windowOpen: boolean;
   optedOut: boolean;
+}
+
+/** The WhatsApp part of a thread, as `GET /inbox/conversations/:id` returns it. */
+export interface WhatsAppThreadInfo extends DeliveryThreadInfo {
+  connectionId: string;
+}
+
+/** Telegram has no reply window and no opt-out: a failed reply can be re-sent. */
+export const TELEGRAM_THREAD: DeliveryThreadInfo = {
+  windowOpen: true,
+  optedOut: false,
+};
+
+/** The delivery rules of a thread, or null when its replies are not pushed. */
+export function deliveryThreadOf(conversation: {
+  channel: string;
+  whatsapp: WhatsAppThreadInfo | null;
+}): DeliveryThreadInfo | null {
+  if (conversation.whatsapp) return conversation.whatsapp;
+  return conversation.channel === "telegram" ? TELEGRAM_THREAD : null;
 }
 
 /**
@@ -314,6 +391,29 @@ export function failureReasonKey(
     : "generic";
 }
 
+const TELEGRAM_FAILURE_REASONS = {
+  blocked: "blocked",
+  unauthorized: "credentials",
+  channel_disconnected: "connection",
+  rate_limited: "rateLimited",
+  delivery_unconfirmed: "unconfirmed",
+  bad_request: "rejected",
+  empty_message: "rejected",
+} as const;
+
+export type TelegramFailureReasonKey =
+  | (typeof TELEGRAM_FAILURE_REASONS)[keyof typeof TELEGRAM_FAILURE_REASONS]
+  | "generic";
+
+/** Translation key (under `inbox.failure.telegram.reasons`) for a Telegram send. */
+export function telegramFailureReasonKey(
+  code: string | null | undefined,
+): TelegramFailureReasonKey {
+  return code && Object.hasOwn(TELEGRAM_FAILURE_REASONS, code)
+    ? TELEGRAM_FAILURE_REASONS[code as keyof typeof TELEGRAM_FAILURE_REASONS]
+    : "generic";
+}
+
 /** `metadata.deliveryError.code` of a stored message, if any. */
 export function deliveryErrorCode(metadata: unknown): string | null {
   const error = (metadata as { deliveryError?: { code?: unknown } } | null)
@@ -322,17 +422,17 @@ export function deliveryErrorCode(metadata: unknown): string | null {
 }
 
 /**
- * Retry for a failed WhatsApp reply: `confirm` when Meta never confirmed the
- * first send (it may have arrived: the API demands `acceptDuplicateRisk`),
- * none while the API would refuse it now (free-form text with the window
- * closed, a template to an opted-out contact).
+ * Retry for a failed WhatsApp or Telegram reply: `confirm` when the provider
+ * never confirmed the first send (it may have arrived: the API demands
+ * `acceptDuplicateRisk`), none while the API would refuse it now (free-form
+ * text with the window closed, a template to an opted-out contact).
  */
 export function retryActionFor(
   message: { senderType: string; deliveryStatus: string; metadata: unknown },
-  whatsapp: WhatsAppThreadInfo | null | undefined,
+  thread: DeliveryThreadInfo | null | undefined,
 ): "none" | "retry" | "confirm" {
   if (
-    !whatsapp ||
+    !thread ||
     message.deliveryStatus !== "failed" ||
     (message.senderType !== "agent" && message.senderType !== "human")
   )
@@ -343,7 +443,7 @@ export function retryActionFor(
     (message.metadata as { whatsappTemplate?: unknown } | null)
       ?.whatsappTemplate,
   );
-  if (isTemplate ? whatsapp.optedOut : !whatsapp.windowOpen) return "none";
+  if (isTemplate ? thread.optedOut : !thread.windowOpen) return "none";
   return deliveryErrorCode(message.metadata) === "delivery_unconfirmed"
     ? "confirm"
     : "retry";
