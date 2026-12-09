@@ -1492,6 +1492,7 @@
       "hosted": "Hosted page",
       "api": "API",
       "whatsapp": "WhatsApp",
+      "telegram": "Telegram",
       "email": "Email",
       "chatwoot": "Chatwoot",
       "playground": "Playground"
@@ -1589,6 +1590,18 @@
         "rateLimited": "Not sent: WhatsApp is limiting messages right now.",
         "stale": "Not sent: it was queued too long ago.",
         "generic": "WhatsApp could not deliver this message."
+      },
+      "telegram": {
+        "confirmDescription": "Telegram never confirmed this message, so the customer may already have it. Sending again could deliver it twice.",
+        "reasons": {
+          "blocked": "Not sent: the customer blocked the bot or never started it.",
+          "credentials": "Not sent: the bot token is no longer valid. Connect the bot again.",
+          "connection": "Not sent: the Telegram bot was disconnected.",
+          "rateLimited": "Not sent: Telegram is limiting messages right now. Try again shortly.",
+          "unconfirmed": "Telegram did not confirm delivery. Check before sending again.",
+          "rejected": "Not sent: Telegram rejected this message. Check the image link and buttons.",
+          "generic": "Telegram could not deliver this message."
+        }
       }
     },
     "emailDraft": {
@@ -1604,6 +1617,23 @@
       "cancel": "Cancel",
       "sent": "Email sent",
       "lastError": "The last send failed. Try again."
+    },
+    "telegram": {
+      "imageAlt": "Photo from the customer",
+      "imageSent": "Image",
+      "buttonsSent": "Buttons",
+      "buttonPress": "Tapped a button",
+      "extrasToggle": "Image and buttons",
+      "imageUrl": "Image link",
+      "imageUrlHint": "A public https link. Telegram downloads the image from it and your text becomes its caption.",
+      "buttons": "Buttons, one per line",
+      "buttonsHint": "Up to 8 buttons of 40 characters each. A tap comes back as a customer message.",
+      "errors": {
+        "imageUrl": "Enter a full https link to the image.",
+        "tooMany": "Use 8 buttons or fewer.",
+        "tooLong": "Keep each button to 40 characters or fewer.",
+        "caption": "With an image, the text can be at most 1024 characters."
+      }
     },
     "template": {
       "windowClosed": "The 24-hour reply window has closed. Send an approved template to reach the customer; free-form replies open again once they reply.",
@@ -2380,6 +2410,41 @@
       "unconfiguredBody": "This Wasil service cannot receive email yet, so emails sent to your inboxes are refused and not saved. Ask the team that runs your Wasil service to set up inbound email.",
       "routingHint": "Email reaches these inboxes only when Wasil's inbound email provider routes it here. A webhook from your own email provider account is refused."
     },
+    "telegram": {
+      "title": "Telegram",
+      "description": "Connect a Telegram bot so customers can message your agent there. Text, images and buttons show up in the inbox, where your team can take over.",
+      "restrictedBody": "Only owners and admins can see and manage Telegram bots. Ask an admin to connect one.",
+      "loadError": "Unable to load Telegram bots.",
+      "listLabel": "Telegram bots",
+      "empty": "No Telegram bot yet.",
+      "formTitle": "Connect a Telegram bot",
+      "fields": {
+        "botToken": "Bot token"
+      },
+      "botTokenHint": "Create a bot with BotFather in Telegram and paste the token it gives you. It is stored encrypted and never shown again.",
+      "errors": {
+        "agentId": {
+          "required": "Choose the agent that answers."
+        },
+        "botToken": {
+          "required": "Paste the bot token.",
+          "invalid": "This does not look like a bot token. Copy the whole token from BotFather."
+        }
+      },
+      "connect": "Connect bot",
+      "connected": "Telegram bot connected",
+      "pending": "Setting up",
+      "unnamed": "Unnamed bot",
+      "openBot": "Open {{name}} in Telegram",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect {{name}}?",
+      "disconnectBody": "Telegram stops sending this bot's messages to Wasil and the saved token is deleted. Past conversations stay in the inbox.",
+      "disconnected": "Telegram bot disconnected",
+      "webhookLeft": "Disconnected, but Telegram could not be told to stop sending. Revoke the token in BotFather to be sure.",
+      "unconfiguredTitle": "Telegram cannot reach this Wasil service yet",
+      "unconfiguredBody": "Telegram only delivers messages to a public https address. Ask the team that runs your Wasil service to set one up.",
+      "routingHint": "Each bot is answered by the agent you chose. A bot can be connected to one workspace only."
+    },
     "chatwoot": {
       "title": "Chatwoot",
       "description": "Connect an Agent Bot in your Chatwoot account so your agent answers in every Chatwoot inbox the bot is added to, like Line, TikTok or SMS. When the agent hands off, the conversation opens for your Chatwoot team.",
@@ -2788,6 +2853,11 @@
       "tokenTaken": "Choose a different verify token.",
       "addressTaken": "This support address is already connected.",
       "invalidAddress": "Enter a valid support email address.",
+      "telegramInvalidToken": "Telegram did not accept this token. Copy it again from BotFather.",
+      "telegramBotTaken": "This Telegram bot is already connected.",
+      "telegramWebhookFailed": "Telegram refused the delivery address. Check that this Wasil service has a public https address.",
+      "telegramUnreachable": "Could not reach Telegram. Try again in a minute.",
+      "telegramNotConfigured": "This Wasil service has no public address for Telegram yet.",
       "chatwootTaken": "A bot is already connected for this Chatwoot account.",
       "chatwootUrl": "Enter a public Chatwoot address that starts with https://.",
       "helpdeskAccount": "Enter your helpdesk subdomain, or your HubSpot Hub ID.",

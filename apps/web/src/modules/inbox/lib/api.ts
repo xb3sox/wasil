@@ -10,6 +10,7 @@ import { NOTIFICATION_PAGE } from "./notifications";
 
 import type { InboxView } from "./state";
 import type { InferRequestType } from "hono/client";
+import type { TelegramExtras } from "~/modules/channels/lib/telegram";
 
 const KEY = "inbox";
 const LIST_LIMIT = 25;
@@ -390,12 +391,15 @@ const mutations = {
       conversationId,
       content,
       internal,
+      extras,
       ...collision
     }: {
       organizationId: string;
       conversationId: string;
       content: string;
       internal: boolean;
+      /** Telegram only: an image link and buttons sent with the reply. */
+      extras?: TelegramExtras;
     } & CollisionCheck) => {
       const route =
         api.organizations[":id"].inbox.conversations[":conversationId"];
@@ -403,7 +407,10 @@ const mutations = {
       return internal
         ? unwrap(route.notes.$post({ param, json: { content } }))
         : unwrap(
-            route.messages.$post({ param, json: { content, ...collision } }),
+            route.messages.$post({
+              param,
+              json: { content, ...extras, ...collision },
+            }),
           );
     },
   }),

@@ -519,6 +519,13 @@
       "when": 1796804510128,
       "tag": "0073_agent_eval_scenarios",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796805509491,
+      "tag": "0074_telegram_channel",
+      "breakpoints": true
     }
   ]
 }
