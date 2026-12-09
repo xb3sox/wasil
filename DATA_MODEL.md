@@ -242,6 +242,7 @@ Individual turn in a conversation.
 _Indexes:_
 
 - `index("message_conversation_idx").on(table.conversationId)`
+- `index("message_conversation_created_id_idx").on(table.conversationId, table.createdAt, table.id)` (cursor reads of a conversation, issue #44)
 - `index("message_created_at_idx").on(table.createdAt)`
 
 #### `message_source`

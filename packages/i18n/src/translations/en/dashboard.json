@@ -414,6 +414,48 @@
         },
         "save": "Save variables",
         "saved": "Prompt variables saved"
+      },
+      "procedures": {
+        "title": "Procedures",
+        "description": "Step-by-step playbooks the agent follows when a conversation matches, for example a return request. Saved changes are a draft: publish the agent to make them live.",
+        "empty": "No procedures yet.",
+        "add": "Add procedure",
+        "editShort": "Edit",
+        "edit": "Edit {{name}}",
+        "delete": "Delete {{name}}",
+        "stepCount": "Steps: {{count}}",
+        "newTitle": "New procedure",
+        "editTitle": "Edit procedure",
+        "dialogDescription": "When a conversation matches the trigger, the agent follows these steps in order, one procedure at a time. A step can use one of the agent's enabled actions; write actions still wait for a teammate's approval.",
+        "nameLabel": "Name",
+        "namePlaceholder": "For example: Return request",
+        "triggerLabel": "When to use it",
+        "triggerPlaceholder": "For example: The customer wants to return or exchange an item.",
+        "triggerHint": "Describe the customer's request in a sentence or two.",
+        "stepsLegend": "Steps",
+        "stepLabel": "Step {{number}}",
+        "stepInstruction": "Step {{number}} instructions",
+        "stepPlaceholder": "For example: Ask for the order number.",
+        "stepsHint": "Up to {{max}} steps. Write each step as one thing the agent does or asks.",
+        "toolLabel": "Action for step {{number}}",
+        "noTool": "No action",
+        "toolUnavailable": "Unavailable action",
+        "addStep": "Add step",
+        "removeStep": "Remove step {{number}}",
+        "moveUp": "Move step {{number}} up",
+        "moveDown": "Move step {{number}} down",
+        "errors": {
+          "required": "This field is required.",
+          "tooLong": "Keep it to {{max}} characters or fewer.",
+          "noSteps": "Add at least one step.",
+          "toolUnavailable": "A step uses an action that is off or was deleted. Turn it on in Actions or pick another."
+        },
+        "cancel": "Cancel",
+        "save": "Save procedure",
+        "saved": "Procedure saved as a draft. Publish to make it live.",
+        "deleteTitle": "Delete this procedure?",
+        "deleteDescription": "The agent stops following it once you publish. Procedure:",
+        "deleteConfirm": "Delete"
       }
     },
     "deploy": {
@@ -458,6 +500,7 @@
       "domainRemoved": "Domain removed",
       "domainInvalid": "Enter a valid domain, such as www.example.com or *.example.com.",
       "domainExists": "This domain is already in the list.",
+      "domainLimit": "This agent has reached its domain limit. Remove a domain to add another.",
       "domainForbidden": "You do not have permission to change allowed domains.",
       "domainError": "Unable to update the domain list. Please try again.",
       "domainsReadOnly": "Only members who can edit agents can change this list.",
@@ -1438,6 +1481,11 @@
       "available": "Available for new conversations",
       "availableOn": "You are available: new conversations in your teams can be assigned to you.",
       "availableOff": "You are away: no new conversations are assigned to you."
+    },
+    "procedure": {
+      "label": "Procedure",
+      "active": "{{name}}: step {{step}} of {{count}}",
+      "completed": "{{name}}: completed"
     }
   },
   "records": {
@@ -1729,15 +1777,18 @@
       },
       "create": "Create inbox",
       "created": "Email inbox created",
-      "doneTitle": "Forward inbound email to this URL",
-      "doneBody": "Point your email provider's inbound parse webhook (for example SendGrid Inbound Parse) at this URL. Emails it receives appear in the inbox.",
+      "doneTitle": "Connect this inbox to inbound email",
+      "doneBody": "Send this URL to the team that runs your Wasil service. They route email for your support address to it through Wasil's inbound email provider. Deliveries from anywhere else, including your own email provider account, are refused.",
       "inboundUrl": "Inbound webhook URL",
       "copyInboundUrl": "Copy inbound webhook URL",
       "onceTitle": "Shown only once",
       "onceBody": "The URL contains a secret token. Copy it now: it cannot be shown again. To get a new one, create the inbox again.",
       "finish": "Done",
       "modeFor": "AI replies for {{address}}",
-      "modeSaved": "Reply mode updated"
+      "modeSaved": "Reply mode updated",
+      "unconfiguredTitle": "Inbound email is not set up yet",
+      "unconfiguredBody": "This Wasil service cannot receive email yet, so emails sent to your inboxes are refused and not saved. Ask the team that runs your Wasil service to set up inbound email.",
+      "routingHint": "Email reaches these inboxes only when Wasil's inbound email provider routes it here. A webhook from your own email provider account is refused."
     },
     "fields": {
       "agent": "Agent that answers",

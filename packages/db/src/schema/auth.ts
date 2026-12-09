@@ -1,5 +1,4 @@
-import { relations } from "drizzle-orm";
-import { sql } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   pgTable,
   text,
@@ -134,18 +133,30 @@ export const twoFactor = pgTable(
   ],
 );
 
-export const organization = pgTable("organization", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  slug: text("slug").notNull().unique(),
-  logo: text("logo"),
-  createdAt: timestamp("created_at").notNull(),
-  metadata: text("metadata"),
-  // Workspace IANA zone: the fallback for appointment times (issue #213).
-  timeZone: text("time_zone").notNull().default("Asia/Riyadh"),
-  // Owners/admins must have TOTP enabled for org-scoped routes (issue #151).
-  requireTwoFactor: boolean("require_two_factor").notNull().default(false),
-});
+export const organization = pgTable(
+  "organization",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    logo: text("logo"),
+    createdAt: timestamp("created_at").notNull(),
+    metadata: text("metadata"),
+    // Workspace IANA zone: the fallback for appointment times (issue #213).
+    timeZone: text("time_zone").notNull().default("Asia/Riyadh"),
+    // Owners/admins must have TOTP enabled for org-scoped routes (issue #151).
+    requireTwoFactor: boolean("require_two_factor").notNull().default(false),
+    // Days a conversation is kept after its last activity (issue #76); null
+    // keeps it while the workspace is active. Enforced by the worker sweep.
+    conversationRetentionDays: integer("conversation_retention_days"),
+  },
+  (t) => [
+    check(
+      "organization_conversation_retention_days_check",
+      sql`${t.conversationRetentionDays} is null or ${t.conversationRetentionDays} in (90, 180, 365)`,
+    ),
+  ],
+);
 
 export const member = pgTable(
   "member",

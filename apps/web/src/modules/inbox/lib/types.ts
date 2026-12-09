@@ -15,3 +15,13 @@ export type InboxMessage = InferResponseType<
 >["messages"][number];
 
 export type InboxTeams = InferResponseType<Inbox["teams"]["$get"], 200>;
+
+export type ConversationDetail = InferResponseType<
+  ConversationRoute["$get"],
+  200
+>["conversation"];
+
+/** The procedure the AI follows in the thread (issue #476). */
+export type ConversationProcedure = NonNullable<
+  ConversationDetail["procedure"]
+>;

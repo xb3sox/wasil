@@ -79,6 +79,30 @@ export const messageDeliveryStatusEnum = pgEnum("message_delivery_status", [
 
 export const feedbackRatingEnum = pgEnum("feedback_rating", ["up", "down"]);
 
+/**
+ * The procedure a conversation follows (issue #476): which one, the step the
+ * agent is on (1-based) and the name and step count when it was last
+ * updated, so the inbox can show it after the procedure is edited.
+ */
+export interface ConversationProcedureState {
+  procedureId: string;
+  name: string;
+  step: number;
+  stepCount: number;
+  status: "active" | "completed";
+  updatedAt: string;
+  /**
+   * When the turn in which `step` became current started (ISO): the step's
+   * tool called on the conversation since then counts as run, in later
+   * turns too, so it is never called twice. Absent: `updatedAt`.
+   */
+  stepSince?: string;
+}
+
+export interface ConversationMetadata {
+  procedure?: ConversationProcedureState | null;
+}
+
 export const unresolvedInquiryStatusEnum = pgEnum("unresolved_inquiry_status", [
   "open",
   "resolved",
@@ -182,6 +206,8 @@ export const conversation = pgTable(
     // one per conversation, the latest answer wins.
     csatRating: feedbackRatingEnum(),
     csatAt: timestamp(),
+    // AI-side conversation state, e.g. the procedure being followed (#476).
+    metadata: jsonb().$type<ConversationMetadata>(),
     lastMessageAt: timestamp().notNull().defaultNow(),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
@@ -219,6 +245,11 @@ export const conversation = pgTable(
     index("conversation_workspace_team_last_msg_idx").on(
       t.workspaceId,
       t.teamId,
+      t.lastMessageAt,
+    ),
+    // Retention sweep (issue #76): a workspace's oldest threads first.
+    index("conversation_workspace_last_msg_idx").on(
+      t.workspaceId,
       t.lastMessageAt,
     ),
     index("conversation_contact_idx").on(t.contactId),
@@ -260,6 +291,14 @@ export const message = pgTable(
   },
   (t) => [
     index("message_conversation_idx").on(t.conversationId),
+    // Conversation reads (issue #44): `conversation_id = ? ORDER BY
+    // created_at, id` with a `(created_at, id)` cursor and LIMIT walk this
+    // index in order instead of sorting the whole conversation.
+    index("message_conversation_created_id_idx").on(
+      t.conversationId,
+      t.createdAt,
+      t.id,
+    ),
     index("message_created_at_idx").on(t.createdAt),
     uniqueIndex("message_provider_message_id_idx").on(t.providerMessageId),
     // Outbox sweeper: finds undelivered messages without scanning history.
