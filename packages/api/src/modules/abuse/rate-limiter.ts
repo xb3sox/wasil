@@ -509,6 +509,24 @@ export function throwRateLimitExceeded(exceeded: RateLimitExceededInfo): never {
 export const GLOBAL_IP_LIMIT_PER_MINUTE = 300;
 
 /**
+ * Signed webhook deliveries per sender address and minute. Meta sends every
+ * customer's Messenger, Instagram and WhatsApp webhooks from one shared pool
+ * of addresses, each delivery authenticated by its HMAC signature: they get
+ * their own bucket, so one busy workspace never throttles the others.
+ */
+export const SIGNED_WEBHOOK_IP_LIMIT_PER_MINUTE = 6000;
+
+/** Webhook POSTs that are verified by an HMAC signature over the body. */
+const SIGNED_WEBHOOK_PATHS = new Set([
+  "/api/channels/meta/webhook",
+  "/api/whatsapp/webhook",
+]);
+
+export function isSignedWebhookRequest(c: Context): boolean {
+  return c.req.method === "POST" && SIGNED_WEBHOOK_PATHS.has(c.req.path);
+}
+
+/**
  * Applies the test-only IP_RATE_LIMIT_MULTIPLIER to the global per-IP limit.
  * It is ignored unless the app URL is local, so a stray value cannot relax a
  * real deployment.
@@ -534,7 +552,11 @@ export function scaleGlobalIpLimit(
 }
 
 export function createGlobalIpRateLimitMiddleware(
-  options: { limit?: number; windowMs?: number } = {},
+  options: {
+    limit?: number;
+    signedWebhookLimit?: number;
+    windowMs?: number;
+  } = {},
 ) {
   const limit =
     options.limit ??
@@ -543,6 +565,8 @@ export function createGlobalIpRateLimitMiddleware(
       env.IP_RATE_LIMIT_MULTIPLIER,
       env.URL,
     );
+  const signedWebhookLimit =
+    options.signedWebhookLimit ?? SIGNED_WEBHOOK_IP_LIMIT_PER_MINUTE;
   const windowMs = options.windowMs ?? 60_000;
 
   return createMiddleware(async (c, next) => {
@@ -554,12 +578,13 @@ export function createGlobalIpRateLimitMiddleware(
 
     // Fails open: a coarse flood guard in front of every route. The limiters
     // that protect auth, public chat and AI spend sit behind it and fail closed.
+    const signed = isSignedWebhookRequest(c);
     const outcome = await checkAndConsumeRateLimits(
       [
         {
           scope: "ip",
-          key: `global:ip:${ipKey}`,
-          limit,
+          key: signed ? `signed-webhook:ip:${ipKey}` : `global:ip:${ipKey}`,
+          limit: signed ? signedWebhookLimit : limit,
           windowMs,
         },
       ],

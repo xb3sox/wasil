@@ -19,6 +19,10 @@ import {
   emailInboundRouter,
   redactInboundToken,
 } from "./modules/channels/email/router";
+import {
+  metaWebhookRouter,
+  redactMetaOAuthCode,
+} from "./modules/channels/meta/router";
 import { telegramWebhookRouter } from "./modules/channels/telegram/router";
 import {
   chatwootBotWebhookRouter,
@@ -65,6 +69,7 @@ const appRouter = new Hono()
         c.req.path.startsWith("/api/channels/email/inbound/") ||
         c.req.path.startsWith("/api/channels/chatwoot/bot/") ||
         c.req.path.startsWith("/api/channels/telegram/webhook/") ||
+        c.req.path === "/api/channels/meta/webhook" ||
         // Bearer API keys, never cookies: nothing for CSRF to ride on.
         c.req.path.startsWith("/api/v1/"),
       csrf({
@@ -109,7 +114,11 @@ const appRouter = new Hono()
   .use(
     loggerMiddleware((line, ...rest) =>
       logger.info(
-        redactChatwootBotToken(redactInboundToken(redactWebhookSecrets(line))),
+        redactMetaOAuthCode(
+          redactChatwootBotToken(
+            redactInboundToken(redactWebhookSecrets(line)),
+          ),
+        ),
         ...rest,
       ),
     ),
@@ -126,6 +135,7 @@ const appRouter = new Hono()
   .route("/channels/email", emailInboundRouter)
   .route("/channels/chatwoot", chatwootBotWebhookRouter)
   .route("/channels/telegram", telegramWebhookRouter)
+  .route("/channels/meta", metaWebhookRouter)
   .route("/escalation", escalationRouter)
   .route("/help", helpCenterRouter)
   .route("/integrations/salla", sallaPublicRouter)

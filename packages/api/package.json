@@ -14,6 +14,7 @@
     "./worker": "./src/modules/knowledge/indexer.ts",
     "./knowledge-schedule": "./src/modules/knowledge/schedule.ts",
     "./whatsapp-outbox": "./src/modules/whatsapp/outbox.ts",
+    "./meta-outbox": "./src/modules/channels/meta/outbound.ts",
     "./telegram-outbox": "./src/modules/channels/telegram/outbound.ts",
     "./whatsapp-campaigns": "./src/modules/whatsapp/campaigns.ts",
     "./webhook-outbox": "./src/modules/webhooks/outbox.ts",

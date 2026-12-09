@@ -69,6 +69,8 @@ import {
   messageFeedback,
   messageSource,
   messageTranslation,
+  metaChannel,
+  metaOAuthSelection,
   notification,
   notificationRead,
   order,
@@ -222,6 +224,12 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   whatsapp_event_send: ERASED,
   email_channel: ERASED,
   telegram_channel: ERASED,
+  // A connected Facebook Page (issue #107): its encrypted Page token and
+  // public Page / Instagram account names; cascades from the workspace.
+  meta_channel: ERASED,
+  // Pages a Facebook sign-in returned, waiting 15 minutes for the admin to
+  // tick (issue #107): one vault envelope; cascades from the workspace.
+  meta_oauth_selection: ERASED,
   webhook_endpoint: ERASED,
   outbox_event: ERASED,
   api_key: ERASED,
@@ -1036,6 +1044,30 @@ async function seedWorkspace(
     })
     .returning();
   t(telegramChannel, telegramBot!.id);
+
+  const [metaPage] = await db
+    .insert(metaChannel)
+    .values({
+      workspaceId,
+      agentId,
+      pageId: `page-${tag}`,
+      pageName: `Page ${tag}`,
+      pageTokenEncrypted: "not-a-real-ciphertext",
+    })
+    .returning();
+  t(metaChannel, metaPage!.id);
+
+  const [selection] = await db
+    .insert(metaOAuthSelection)
+    .values({
+      workspaceId,
+      userId: ownerId,
+      agentId,
+      pagesEncrypted: "not-a-real-ciphertext",
+      expiresAt: new Date(Date.now() + 15 * 60_000),
+    })
+    .returning();
+  t(metaOAuthSelection, selection!.id);
 
   const [endpoint] = await db
     .insert(webhookEndpoint)

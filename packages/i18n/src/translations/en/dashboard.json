@@ -1766,6 +1766,8 @@
       "api": "API",
       "whatsapp": "WhatsApp",
       "telegram": "Telegram",
+      "messenger": "Messenger",
+      "instagram": "Instagram",
       "email": "Email",
       "chatwoot": "Chatwoot",
       "playground": "Playground"
@@ -1829,6 +1831,7 @@
       "blockedChild": "This is a child ticket. Reply to the customer from its parent conversation.",
       "blockedChatwoot": "This conversation comes from Chatwoot. Reply or take it over in Chatwoot.",
       "blockedNoteOnly": "You can still leave an internal note.",
+      "metaWindowClosed": "Meta's 24-hour reply window has closed. The customer has to message again before you can reply.",
       "noteAdded": "Note added",
       "optedOut": "This customer opted out of WhatsApp messages from your business. You can still reply while they message you, but templates will not be sent."
     },
@@ -1877,6 +1880,19 @@
           "rejected": "Not sent: Telegram rejected this message. Check the image link and buttons.",
           "generic": "Telegram could not deliver this message."
         }
+      },
+      "meta": {
+        "confirmDescription": "Meta never confirmed this message, so the customer may already have it. Sending again could deliver it twice.",
+        "reasons": {
+          "outsideWindow": "Not sent: the 24-hour reply window had closed. The customer has to message again first.",
+          "unavailable": "Not sent: this person cannot receive messages from the Page right now.",
+          "credentials": "Not sent: the Page access is no longer valid. Connect the Page again.",
+          "connection": "Not sent: the Page was disconnected.",
+          "rateLimited": "Not sent: Meta is limiting messages right now. Try again shortly.",
+          "unconfirmed": "Meta did not confirm delivery. Check before sending again.",
+          "rejected": "Not sent: Meta rejected this message.",
+          "generic": "Meta could not deliver this message."
+        }
       }
     },
     "emailDraft": {
@@ -1922,6 +1938,7 @@
       "sent": "Template queued for delivery"
     },
     "errorWindowClosed": "The 24-hour reply window has closed. Send an approved template instead.",
+    "errorMetaWindowClosed": "Meta's 24-hour reply window has closed. The customer has to message again before you can reply.",
     "errorOptedOut": "This customer opted out of WhatsApp messages from your business.",
     "errorTemplate": "This template cannot be sent. Check it is approved and every value is filled.",
     "errorLabelConflict": "A label with this name already exists.",
@@ -2936,6 +2953,69 @@
       "unconfiguredBody": "Telegram only delivers messages to a public https address. Ask the team that runs your Wasil service to set one up.",
       "routingHint": "Each bot is answered by the agent you chose. A bot can be connected to one workspace only."
     },
+    "metaPages": {
+      "title": "Facebook Messenger and Instagram",
+      "description": "Connect a Facebook Page and its Instagram professional account so customers can message your agent in their DMs. Conversations show up in the inbox, where your team can take over.",
+      "restrictedBody": "Only owners and admins can see and manage Facebook Pages. Ask an admin to connect one.",
+      "loadError": "Unable to load Facebook Pages.",
+      "listLabel": "Facebook Pages",
+      "empty": "No Facebook Page connected yet.",
+      "formTitle": "Connect a Facebook Page",
+      "formHint": "Sign in with Facebook, then tick here the Pages to connect. Each Page connects with its Instagram account. Wasil keeps the Page access encrypted and never shows it.",
+      "agentRequired": "Choose the agent that answers.",
+      "connect": "Continue with Facebook",
+      "addTestPage": "Add a test Page",
+      "testPageAdded": "Test Page added",
+      "unconfiguredTitle": "Messenger and Instagram are not available yet",
+      "unconfiguredBody": "The team that runs your Wasil service has to set up the Meta app, and Meta has to approve it, before Pages can be connected.",
+      "unnamed": "Unnamed Page",
+      "messenger": "Messenger",
+      "instagram": "Instagram",
+      "testPage": "Test Page",
+      "pending": "Setting up",
+      "openFacebook": "Open {{name}} on Facebook",
+      "openInstagram": "Open @{{username}} on Instagram",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect {{name}}?",
+      "disconnectBody": "Meta stops sending this Page's Messenger and Instagram messages to Wasil and the saved access is deleted. Past conversations stay in the inbox. Signing in with Facebook again does not reconnect it unless you tick it.",
+      "disconnected": "Page disconnected",
+      "unsubscribeLeft": "Disconnected, but Meta could not be told to stop sending. Remove Wasil from the Page's business integrations in Facebook to be sure.",
+      "routingHint": "Each Page and its Instagram account are answered by the agent you chose. A Page can be connected to one workspace only. Meta only lets you reply within 24 hours of the customer's last message.",
+      "outcome": {
+        "connected": "Pages connected: {{count}}.",
+        "none": "Facebook returned no Page. Choose at least one Page in the Facebook window.",
+        "failed": "Meta did not let Wasil connect the chosen Pages. Try again.",
+        "denied": "Facebook sign-in was cancelled.",
+        "taken": "Already connected to another workspace: {{count}}.",
+        "failedPages": "Could not be connected: {{count}}.",
+        "nothing": "No Page was connected.",
+        "messengerOnly": "Connected for Messenger only, because their Instagram account is linked to another Page: {{count}}.",
+        "dismiss": "Dismiss"
+      },
+      "selection": {
+        "title": "Choose the Pages to connect",
+        "hint": "Pages already connected here are ticked. A Page you disconnected stays disconnected unless you tick it.",
+        "listLabel": "Pages from Facebook",
+        "connected": "Connected here",
+        "confirm": "Connect ticked Pages",
+        "cancel": "Cancel",
+        "expired": "This Facebook sign-in has expired. Continue with Facebook again.",
+        "noneTicked": "Tick at least one Page."
+      },
+      "reconnect": {
+        "badge": "Reconnect needed",
+        "body": "Meta no longer accepts this Page's access, so it stopped answering. Continue with Facebook and tick the Page to reconnect it."
+      },
+      "test": {
+        "formLabel": "Send a test message to {{name}}",
+        "platform": "Channel",
+        "text": "Customer message",
+        "textRequired": "Write a message.",
+        "send": "Send",
+        "reply": "Agent reply",
+        "noReply": "No reply yet. The AI may be paused, or the message needs a teammate."
+      }
+    },
     "chatwoot": {
       "title": "Chatwoot",
       "description": "Connect an Agent Bot in your Chatwoot account so your agent answers in every Chatwoot inbox the bot is added to, like Line, TikTok or SMS. When the agent hands off, the conversation opens for your Chatwoot team.",
@@ -3361,6 +3441,8 @@
       "telegramWebhookFailed": "Telegram refused the delivery address. Check that this Wasil service has a public https address.",
       "telegramUnreachable": "Could not reach Telegram. Try again in a minute.",
       "telegramNotConfigured": "This Wasil service has no public address for Telegram yet.",
+      "metaNotConfigured": "Messenger and Instagram are not set up on this Wasil service yet.",
+      "metaInvalidState": "The Facebook sign-in expired or was started by someone else. Start again.",
       "chatwootTaken": "A bot is already connected for this Chatwoot account.",
       "chatwootUrl": "Enter a public Chatwoot address that starts with https://.",
       "helpdeskAccount": "Enter your helpdesk subdomain, or your HubSpot Hub ID.",
