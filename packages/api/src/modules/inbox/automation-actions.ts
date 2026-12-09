@@ -239,7 +239,8 @@ function canReply(channel: (typeof conversation.$inferSelect)["channel"]) {
 /**
  * After the actions' transaction commits: pushes a canned reply stored
  * `pending` for a Telegram chat (a network call, so never inside it). A
- * failed push leaves the reply pending for the next push; never throws.
+ * failed or missed push (a crash after commit) leaves the reply pending for
+ * the worker's Telegram outbox sweep (#568); never throws.
  */
 export async function pushAppliedReplies(
   workspaceId: string,

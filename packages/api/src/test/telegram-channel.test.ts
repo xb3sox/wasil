@@ -26,6 +26,7 @@ import {
   auditEvent,
   automationEvent,
   automationRule,
+  automationRuleRun,
   cannedResponse,
   contact,
   conversation,
@@ -44,7 +45,10 @@ import {
   setTelegramClientForTest,
 } from "../modules/channels/telegram/client";
 import { createTelegramWebhookRouter } from "../modules/channels/telegram/router";
-import { processDueAutomationEvents } from "../modules/inbox/automation-worker";
+import {
+  processAutomationEvent,
+  processDueAutomationEvents,
+} from "../modules/inbox/automation-worker";
 import { decryptWorkspaceSecret } from "../modules/tools/secrets-vault";
 import { onError } from "../utils/on-error";
 
@@ -994,8 +998,24 @@ describe("Issue #522: Telegram channel", () => {
           recordedUpdate("update-text", { chatId }),
           botA.secret,
         );
+        const [queued] = await db
+          .select()
+          .from(automationEvent)
+          .where(
+            and(
+              eq(automationEvent.workspaceId, orgA),
+              eq(automationEvent.conversationId, conv.id),
+              eq(automationEvent.event, "message_received"),
+            ),
+          );
         await processDueAutomationEvents({ workspaceId: orgA });
-        await processDueAutomationEvents({ workspaceId: orgA });
+        // A retried event (lease lost) does not reply again.
+        expect(await processAutomationEvent(queued!)).toBe(0);
+        const runs = await db
+          .select({ id: automationRuleRun.id })
+          .from(automationRuleRun)
+          .where(eq(automationRuleRun.ruleId, rule!.id));
+        expect(runs).toHaveLength(1);
       } finally {
         await db.delete(automationRule).where(eq(automationRule.id, rule!.id));
       }
