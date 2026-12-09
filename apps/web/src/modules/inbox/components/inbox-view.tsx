@@ -145,6 +145,7 @@ function InboxShell({
           organizationId={activeOrganization.id}
           organizationSlug={activeOrganization.slug}
           selectedId={selectedId}
+          currentUserId={session.data?.user.id}
           canManage={canManage}
           onOpenHelp={() => setHelpOpen(true)}
         />

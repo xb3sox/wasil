@@ -411,8 +411,57 @@
     {
       "idx": 58,
       "version": "7",
-      "when": 1796774712453,
-      "tag": "0058_whatsapp_event_templates",
+      "when": 1796740367146,
+      "tag": "0058_tax_credit_note",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796778472563,
+      "tag": "0059_message_conversation_cursor_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796780477000,
+      "tag": "0060_embedding_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796782414835,
+      "tag": "0061_conversation_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796784465192,
+      "tag": "0062_agent_procedures",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796786254839,
+      "tag": "0063_inbox_teams",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796787135083,
+      "tag": "0064_contacts",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796789257270,
+      "tag": "0065_whatsapp_event_templates",
       "breakpoints": true
     }
   ]

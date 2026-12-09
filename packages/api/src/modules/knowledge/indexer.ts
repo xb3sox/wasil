@@ -1,7 +1,17 @@
 import { createHash } from "node:crypto";
 import * as z from "zod";
 
-import { and, asc, desc, eq, gt, inArray, ne, sql } from "@workspace/db";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  ne,
+  sql,
+} from "@workspace/db";
 import {
   aiCostEvent,
   dataSource,
@@ -19,7 +29,9 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import {
+  configuredEmbeddingOrigin,
   expectedSourceEmbeddingModel,
+  isConfiguredEmbeddingOrigin,
   isEmbeddingLive,
   resolveSourceEmbeddingModel,
 } from "../ai/provider";
@@ -37,12 +49,14 @@ export { deleteFinishedMigrationStage } from "./embedding-migration";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { createUnpdfDocumentParser } from "./parser";
 
+import type { ConfiguredEmbeddingOrigin } from "../ai/provider";
 import type { StorageExecutor } from "../billing/storage-usage";
 import type {
   IDocumentParser,
   IEmbeddingProvider,
   IVectorStore,
 } from "../core/contracts";
+import type { SQL } from "@workspace/db";
 
 const MAX_ATTEMPTS = 3;
 /** First retry waits this long; each further retry doubles it. */
@@ -129,6 +143,16 @@ export async function agentEmbeddingModel(
     .orderBy(desc(dataSource.updatedAt))
     .limit(1);
   return latest?.embeddingModel;
+}
+
+/** Sources whose vectors came from this origin (isConfiguredEmbeddingOrigin in SQL). */
+function originCondition(origin: ConfiguredEmbeddingOrigin): SQL | undefined {
+  return and(
+    eq(dataSource.embeddingProvider, origin.embeddingProvider),
+    origin.embeddingEndpoint === null
+      ? isNull(dataSource.embeddingEndpoint)
+      : eq(dataSource.embeddingEndpoint, origin.embeddingEndpoint),
+  );
 }
 
 /** A website source is read by the worker from its seed URL. */
@@ -667,16 +691,19 @@ export async function processSourceIngestion(
         throw error;
       });
 
-    // Reuse only vectors from the configured embedding space (provenance).
+    // Reuse only vectors from the configured embedding space (provenance):
+    // its model, and the provider and endpoint that served it.
     const expectedModel = !deps.embedder
       ? expectedSourceEmbeddingModel(source.embeddingModel)
       : source.embeddingModel;
+    const origin = configuredEmbeddingOrigin();
 
     if (
       wasAlreadyReady &&
       parsed.contentHash === previousHash &&
       source.embeddingModel === expectedModel &&
-      source.embeddingDimensions === expectedDims
+      source.embeddingDimensions === expectedDims &&
+      (!!deps.embedder || isConfiguredEmbeddingOrigin(source))
     ) {
       await leasedTransaction(input, async (tx) => {
         await tx
@@ -730,6 +757,7 @@ export async function processSourceIngestion(
           eq(dataSource.status, "ready"),
           eq(dataSource.embeddingDimensions, expectedDims),
           eq(dataSource.embeddingModel, expectedModel),
+          deps.embedder ? undefined : originCondition(origin),
           ne(dataSource.id, source.id),
         ),
       )
@@ -794,6 +822,8 @@ export async function processSourceIngestion(
             contentHash: parsed.contentHash,
             embeddingModel: duplicate.embeddingModel,
             embeddingDimensions: duplicate.embeddingDimensions,
+            embeddingProvider: duplicate.embeddingProvider,
+            embeddingEndpoint: duplicate.embeddingEndpoint,
             totalChunks: existingChunks.length,
             totalTokens: duplicate.totalTokens,
             lastSyncedAt: new Date(),
@@ -963,6 +993,7 @@ export async function processSourceIngestion(
           contentHash: parsed.contentHash,
           embeddingModel: embeddingModelName,
           embeddingDimensions: expectedDims,
+          ...origin,
           totalChunks: insertedCount,
           totalTokens,
           lastSyncedAt: new Date(),

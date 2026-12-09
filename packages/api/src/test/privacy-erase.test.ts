@@ -37,6 +37,9 @@ import {
   channelConnection,
   chatwootMapping,
   contact,
+  contactField,
+  contactNote,
+  contactSegment,
   conversation,
   conversationLabel,
   customer,
@@ -62,8 +65,11 @@ import {
   paymentEvent,
   quotaNotice,
   subscription,
+  taxCreditNote,
   taxInvoice,
   taxInvoiceLine,
+  team,
+  teamMember,
   toolInvocation,
   unresolvedInquiry,
   user,
@@ -129,12 +135,21 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   organization: ERASED,
   member: ERASED,
   invitation: ERASED,
+  // Staff routing groups (issue #478), no contact data: cascade from the
+  // workspace, and their members from the team.
+  team: ERASED,
+  team_member: ERASED,
   agent: ERASED,
   agent_version: ERASED,
   agent_release: ERASED,
   allowed_domain: ERASED,
   agent_widget_embed: ERASED,
   contact: ERASED,
+  // Contacts (issue #480): field definitions and saved segments cascade from
+  // the workspace; staff notes from the workspace and from their contact.
+  contact_field: ERASED,
+  contact_note: ERASED,
+  contact_segment: ERASED,
   conversation: ERASED,
   message: ERASED,
   message_source: ERASED,
@@ -185,6 +200,7 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   message_credit: RETAINED,
   tax_invoice: RETAINED,
   tax_invoice_line: RETAINED,
+  tax_credit_note: RETAINED,
 };
 
 /** Not workspace-scoped: accounts and platform-wide state. */
@@ -197,6 +213,7 @@ const GLOBAL_TABLES = [
   "two_factor",
   "rate_limit_bucket",
   "tax_invoice_counter",
+  "tax_credit_note_counter",
 ];
 
 type Ws = "a" | "b";
@@ -369,6 +386,20 @@ async function seedWorkspace(
   });
   t(invitation, invitationId);
 
+  const teamId = generateId();
+  await db.insert(team).values({
+    id: teamId,
+    name: `Support ${tag}`,
+    organizationId: workspaceId,
+    createdAt: new Date(),
+  });
+  t(team, teamId);
+  const teamMemberId = generateId();
+  await db
+    .insert(teamMember)
+    .values({ id: teamMemberId, teamId, userId: ownerId });
+  t(teamMember, teamMemberId);
+
   const [agentRow] = await db
     .insert(agent)
     .values({ workspaceId, name: "Agent", slug: `agent-${tag}` })
@@ -410,6 +441,32 @@ async function seedWorkspace(
     })
     .returning();
   t(contact, baseContact!.id);
+
+  const [field] = await db
+    .insert(contactField)
+    .values({ workspaceId, key: "plan", label: "Plan" })
+    .returning();
+  t(contactField, field!.id);
+  const [contactNoteRow] = await db
+    .insert(contactNote)
+    .values({
+      workspaceId,
+      contactId: baseContact!.id,
+      authorUserId: ownerId,
+      body: "Prefers mornings",
+    })
+    .returning();
+  t(contactNote, contactNoteRow!.id);
+  const [segment] = await db
+    .insert(contactSegment)
+    .values({
+      workspaceId,
+      name: `Gold ${tag}`,
+      filter: { fields: [{ key: "plan", op: "eq", value: "gold" }] },
+      createdByUserId: ownerId,
+    })
+    .returning();
+  t(contactSegment, segment!.id);
 
   const [conv] = await db
     .insert(conversation)
@@ -932,6 +989,37 @@ async function seedWorkspace(
   });
   t(taxInvoice, invoiceId);
   t(taxInvoiceLine, lineId);
+  // A credit note for that invoice (append-only, like the invoice).
+  const [creditNote] = await db
+    .insert(taxCreditNote)
+    .values({
+      referenceId: workspaceId,
+      invoiceId,
+      invoiceNumber: `INV-${tag}`,
+      sellerVatNumber: `3${RUN_ID}${tag}`,
+      sequenceNumber: 1,
+      creditNoteNumber: `INV-CN-${tag}`,
+      reason: "refund",
+      seller: {
+        legalNameAr: "واصل",
+        legalNameEn: "Wasil",
+        vatNumber: `3${RUN_ID}${tag}`,
+        crNumber: null,
+        addressLines: [],
+      },
+      buyerName: "Buyer",
+      issuedAt: new Date(),
+      subtotal: 100,
+      vatAmount: 15,
+      total: 115,
+      vatRateBasisPoints: 1500,
+      qrBase64: "AA==",
+      sourcePaymentEventId: payment!.id,
+      provider: "moyasar",
+      providerPaymentId: `pay-${tag}`,
+    })
+    .returning();
+  t(taxCreditNote, creditNote!.id);
 
   return {
     agentId,
@@ -985,6 +1073,48 @@ async function seedTargetContact(
     .returning();
   const contactId = person!.id;
   t(contact, contactId);
+
+  const [personNote] = await db
+    .insert(contactNote)
+    .values({
+      workspaceId,
+      contactId,
+      authorUserId: ownerId,
+      body: `Asked to be called on ${TARGET.phone}`,
+    })
+    .returning();
+  t(contactNote, personNote!.id);
+  // Saved segments whose search term or a condition names the target, and
+  // one in workspace B that is never erased with them.
+  const targetSegments = await db
+    .insert(contactSegment)
+    .values([
+      {
+        workspaceId,
+        name: `Target search ${RUN_ID}`,
+        filter: { q: TARGET.phone },
+      },
+      {
+        workspaceId,
+        name: `Target email ${RUN_ID}`,
+        filter: {
+          fields: [
+            { key: "email", op: "eq", value: TARGET.email.toUpperCase() },
+          ],
+        },
+      },
+    ])
+    .returning();
+  for (const row of targetSegments) t(contactSegment, row.id);
+  const [segmentB] = await db
+    .insert(contactSegment)
+    .values({
+      workspaceId: other.workspaceId,
+      name: `Target search ${RUN_ID}`,
+      filter: { q: TARGET.phone },
+    })
+    .returning();
+  track(base, contactSegment, "b", segmentB!.id);
 
   const conversationIds: string[] = [];
   for (const channel of ["whatsapp", "widget"] as const) {
@@ -1443,6 +1573,7 @@ describe("contact erase", () => {
         toolInvocations: 1,
         outboxEvents: 1,
         unresolvedInquiries: 1,
+        segments: 2,
         storedObjects: 3,
       },
     });

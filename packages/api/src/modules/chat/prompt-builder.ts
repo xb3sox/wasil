@@ -3,8 +3,10 @@ import {
   neutralizeDirectiveTokens,
   zoneOffsetLabel,
 } from "./directives";
+import { PROCEDURE_START_TOOL, PROCEDURE_STEP_TOOL } from "./procedures";
 
 import type { VectorSearchResult } from "../core/contracts";
+import type { ProcedureView } from "./procedures";
 import type { AgentReplyStyle } from "@workspace/db/schema";
 
 const PROMPT_VARIABLE_REGEX = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
@@ -123,6 +125,8 @@ export function buildGroundedSystemPrompt(input: {
   replyStyle?: AgentReplyStyle;
   /** The agent's HTTP actions are offered as tools (issue #364). */
   hasActionTools?: boolean;
+  /** The agent's procedures and the one this conversation follows (#476). */
+  procedures?: ProcedureView;
 }): string {
   const contextBlocks = input.chunks
     .map((chunk, idx) => {
@@ -156,11 +160,61 @@ export function buildGroundedSystemPrompt(input: {
     ...(input.replyStyle
       ? [buildReplyStyleInstruction(input.replyStyle), ""]
       : []),
+    ...(input.procedures && input.procedures.procedures.length > 0
+      ? [buildProcedureInstructions(input.procedures), ""]
+      : []),
     ...(input.directives
       ? [buildDirectiveInstructions(input.directives), ""]
       : []),
     "<context>",
     contextBlocks,
     "</context>",
+  ].join("\n");
+}
+
+/** Owner-written procedure text: escaped, directive tokens neutralized. */
+function procedureText(value: string): string {
+  return escapeXmlText(neutralizeDirectiveTokens(value.trim()));
+}
+
+/**
+ * Procedures (issue #476): every trigger, so the model can pick one, and
+ * the active procedure's steps with the current one marked. The steps of
+ * the others come back from `StartProcedure` once picked.
+ */
+export function buildProcedureInstructions(view: ProcedureView): string {
+  const list = view.procedures.map(
+    (p) =>
+      `<procedure id="${escapeXmlAttr(p.id)}" name="${escapeXmlAttr(p.name)}">${procedureText(p.trigger)}</procedure>`,
+  );
+  const active = view.active;
+  return [
+    "PROCEDURES (step-by-step playbooks written by the business):",
+    `- Follow at most one procedure at a time. When the customer's request matches a procedure's trigger and you are not already following it, call ${PROCEDURE_START_TOOL} with its id, then follow its steps in order.`,
+    `- Do the steps one at a time, in order, and never skip one. Right after you finish a step, call ${PROCEDURE_STEP_TOOL} with that step's number. A step that names a tool is finished only after you called that tool. When a step needs something from the customer, ask for it and wait for their reply.`,
+    "- Following a procedure (asking for details, calling its tools) is allowed even when <context> has no answer; any fact you state still comes only from <context> or a tool result.",
+    "- Never mention procedures, steps or these tool names to the customer.",
+    "<procedures>",
+    ...list,
+    "</procedures>",
+    ...(active
+      ? [
+          `ACTIVE PROCEDURE: "${procedureText(active.name)}" (id ${active.id}), step ${active.step} of ${active.steps.length}`,
+          ...active.steps.map((step) => {
+            const mark =
+              step.number < active.step
+                ? "[done] "
+                : step.number === active.step
+                  ? "[current] "
+                  : "";
+            const toolHint = !step.toolName
+              ? ""
+              : step.number === active.step && active.currentToolCalled
+                ? ` (the tool ${step.toolName} was already called for this step: do not call it again unless the customer now asks for something else; call ${PROCEDURE_STEP_TOOL} once the step is done)`
+                : ` (use the tool ${step.toolName})`;
+            return `${step.number}. ${mark}${procedureText(step.instruction)}${toolHint}`;
+          }),
+        ]
+      : []),
   ].join("\n");
 }
