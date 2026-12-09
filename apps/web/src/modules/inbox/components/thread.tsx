@@ -511,6 +511,7 @@ export function Thread({
         handleRef={composerRef}
         status={conversation.status}
         childTicket={conversation.parentConversationId !== null}
+        channel={conversation.channel}
         whatsapp={conversation.whatsapp}
         isSending={send.isPending}
         templateComposer={

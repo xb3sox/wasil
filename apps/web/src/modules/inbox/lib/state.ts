@@ -49,9 +49,21 @@ export interface ConversationActions {
   reopen: boolean;
 }
 
-export function actionsFor(status: ConversationStatus): ConversationActions {
+/**
+ * Chatwoot Agent Bot threads (#525) are taken over and answered in Chatwoot:
+ * the API refuses a takeover or a reply here (`conversation.chatwoot_managed`).
+ */
+function isChatwoot(channel: string | undefined): boolean {
+  return channel === "chatwoot";
+}
+
+export function actionsFor(
+  status: ConversationStatus,
+  channel?: string,
+): ConversationActions {
   return {
-    takeover: status === "active" || status === "waiting",
+    takeover:
+      !isChatwoot(channel) && (status === "active" || status === "waiting"),
     resumeAi: status === "waiting" || status === "human_handling",
     resolve:
       status === "active" ||
@@ -117,12 +129,18 @@ export type ReplyAccess =
   | "blocked_closed"
   | "blocked_external"
   /** A child ticket (issue #518): the customer is answered on its parent. */
-  | "blocked_child";
+  | "blocked_child"
+  /** Chatwoot answers this conversation: reply there. */
+  | "blocked_chatwoot";
 
 export function replyAccessFor(
   status: ConversationStatus,
-  { childTicket = false }: { childTicket?: boolean } = {},
+  {
+    channel,
+    childTicket = false,
+  }: { channel?: string; childTicket?: boolean } = {},
 ): ReplyAccess {
+  if (isChatwoot(channel)) return "blocked_chatwoot";
   if (childTicket) return "blocked_child";
   switch (status) {
     case "human_handling":
@@ -164,6 +182,7 @@ export type InboxErrorKey =
   | "errorForbidden"
   | "errorConflict"
   | "errorNotHumanHandled"
+  | "errorChatwoot"
   | "errorNotFound"
   | "errorInvalidAssignee"
   | "errorWindowClosed"
@@ -218,6 +237,7 @@ export function errorKeyFor(error: {
   if (error.code === "conversation.not_human_handled") {
     return "errorNotHumanHandled";
   }
+  if (error.code === "conversation.chatwoot_managed") return "errorChatwoot";
   if (error.code === "inbox.invalid_assignee") return "errorInvalidAssignee";
   if (error.code === "whatsapp.outside_service_window") {
     return "errorWindowClosed";
