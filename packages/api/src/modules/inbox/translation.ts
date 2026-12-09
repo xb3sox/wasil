@@ -31,6 +31,7 @@ import { aiConfig } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { createDefaultModelGateway } from "../chat/model-gateway";
+import { threadConversationIds } from "./thread";
 
 import type { AuditTx } from "../audit/service";
 import type { IModelGateway, TextGenerationUsage } from "../core/contracts";
@@ -624,10 +625,11 @@ const toView = ({
 }: MessageTranslationView & { messageId: string }) => ({ messageId, ...view });
 
 /**
- * Translates the named customer messages of a conversation into the
- * actor's language. Already translated ones are returned as stored (no new
- * call); others in the request, AI and staff messages, and ids of other
- * conversations are ignored. Translations that failed are listed, so the
+ * Translates the named customer messages of a conversation's thread (with
+ * the conversations merged into it, #518) into the actor's language.
+ * Already translated ones are returned as stored (no new call); others in
+ * the request, AI and staff messages, and ids of other conversations are
+ * ignored. Translations that failed are listed, so the
  * inbox can keep showing the original.
  */
 export async function translateMessages(
@@ -638,12 +640,17 @@ export async function translateMessages(
   // Another workspace's conversation is not found, whatever the settings.
   const conv = await conversationAgent(actor.workspaceId, conversationId);
   const { gateway, language } = await requireTranslation(actor);
+  const threadIds = await threadConversationIds(db, actor.workspaceId, conv.id);
   const rows = await db
-    .select({ id: message.id, content: message.content })
+    .select({
+      id: message.id,
+      content: message.content,
+      conversationId: message.conversationId,
+    })
     .from(message)
     .where(
       and(
-        eq(message.conversationId, conv.id),
+        inArray(message.conversationId, threadIds),
         inArray(message.id, [...new Set(messageIds)]),
         eq(message.senderType, "visitor"),
       ),
@@ -657,7 +664,7 @@ export async function translateMessages(
     .where(
       and(
         eq(messageTranslation.workspaceId, actor.workspaceId),
-        eq(messageTranslation.conversationId, conv.id),
+        inArray(messageTranslation.conversationId, threadIds),
         inArray(
           messageTranslation.messageId,
           rows.map((row) => row.id),
@@ -679,7 +686,7 @@ export async function translateMessages(
           {
             workspaceId: actor.workspaceId,
             agentId: conv.agentId,
-            conversationId: conv.id,
+            conversationId: row.conversationId,
             messageId: row.id,
             text: row.content,
             language,
@@ -709,7 +716,8 @@ export async function translateMessages(
  */
 export async function messageTranslationsFor(input: {
   workspaceId: string;
-  conversationId: string;
+  /** The thread: the conversation and those merged into it (#518). */
+  conversationIds: string[];
   userId: string;
   messageIds: string[];
 }): Promise<Map<string, MessageTranslationView>> {
@@ -722,7 +730,7 @@ export async function messageTranslationsFor(input: {
     .where(
       and(
         eq(messageTranslation.workspaceId, input.workspaceId),
-        eq(messageTranslation.conversationId, input.conversationId),
+        inArray(messageTranslation.conversationId, input.conversationIds),
         inArray(messageTranslation.messageId, input.messageIds),
         eq(messageTranslation.language, state.language),
       ),
@@ -749,16 +757,23 @@ async function customerLanguage(
   gateway: IModelGateway,
   input: CustomerLanguageInput,
 ): Promise<string | null> {
+  // A merged thread (#518): the customer may have written only before it.
+  const threadIds = await threadConversationIds(
+    db,
+    input.workspaceId,
+    input.conversationId,
+  );
   const recent = await db
     .select({
       id: message.id,
       content: message.content,
       metadata: message.metadata,
+      conversationId: message.conversationId,
     })
     .from(message)
     .where(
       and(
-        eq(message.conversationId, input.conversationId),
+        inArray(message.conversationId, threadIds),
         eq(message.senderType, "visitor"),
       ),
     )
@@ -824,7 +839,7 @@ async function customerLanguage(
 async function detectLanguage(
   gateway: IModelGateway,
   input: CustomerLanguageInput,
-  row: { id: string; content: string },
+  row: { id: string; content: string; conversationId: string },
 ): Promise<{ language: string | null } | null> {
   const [head, ...more] = splitForTranslation(row.content);
   if (!head) return { language: null };
@@ -842,7 +857,7 @@ async function detectLanguage(
     {
       workspaceId: input.workspaceId,
       agentId: input.agentId,
-      conversationId: input.conversationId,
+      conversationId: row.conversationId,
       messageId: row.id,
       text: row.content,
       language: input.staffLanguage,

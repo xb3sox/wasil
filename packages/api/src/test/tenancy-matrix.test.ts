@@ -45,6 +45,7 @@ import {
   contactSegment,
   conversation,
   conversationLabel,
+  customStatus,
   dataSource,
   emailChannel,
   ingestionJob,
@@ -161,6 +162,15 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     "member",
     404,
   ],
+  // Merge, child tickets and custom statuses (issue #518).
+  ["PUT /inbox/conversations/:conversationId/custom-status", "member", 422],
+  ["POST /inbox/conversations/:conversationId/children", "member", 422],
+  ["GET /inbox/conversations/:conversationId/merge-candidates", "member", 404],
+  ["POST /inbox/conversations/:conversationId/merge", "member", 422],
+  ["GET /inbox/custom-statuses", "member", 200],
+  ["POST /inbox/custom-statuses", "admin", 422],
+  ["PATCH /inbox/custom-statuses/:statusId", "admin", 422],
+  ["DELETE /inbox/custom-statuses/:statusId", "admin", 404],
   ["GET /inbox/labels", "member", 200],
   ["POST /inbox/labels", "admin", 422],
   ["PATCH /inbox/labels/:labelId", "admin", 422],
@@ -442,6 +452,16 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
     labelId: ids.labelId,
   }),
   "PATCH /inbox/labels/:labelId": () => ({ name: "Hijacked" }),
+  "PUT /inbox/conversations/:conversationId/custom-status": (ids) => ({
+    customStatusId: ids.statusId,
+  }),
+  "POST /inbox/conversations/:conversationId/children": () => ({
+    title: "Hijacked ticket",
+  }),
+  "POST /inbox/conversations/:conversationId/merge": (ids) => ({
+    sourceConversationId: ids.draftConversationId,
+  }),
+  "PATCH /inbox/custom-statuses/:statusId": () => ({ name: "Hijacked" }),
   "PATCH /inbox/canned-responses/:cannedResponseId": () => ({
     title: "Hijacked",
   }),
@@ -1006,6 +1026,7 @@ async function seedChildren(
     conversationId: generateId(),
     messageId: generateId(),
     labelId: generateId(),
+    statusId: generateId(),
     cannedResponseId: generateId(),
     secretId: generateId(),
     connectionId: generateId(),
@@ -1066,6 +1087,11 @@ async function seedChildren(
     id: ids.labelId,
     workspaceId: workspace,
     name: "B label",
+  });
+  await db.insert(customStatus).values({
+    id: ids.statusId,
+    workspaceId: workspace,
+    name: "B status",
   });
   await db.insert(cannedResponse).values({
     id: ids.cannedResponseId,
@@ -1340,6 +1366,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(label)
       .where(eq(label.id, ids.labelId ?? "")),
+    db
+      .select()
+      .from(customStatus)
+      .where(eq(customStatus.id, ids.statusId ?? "")),
     db
       .select()
       .from(cannedResponse)

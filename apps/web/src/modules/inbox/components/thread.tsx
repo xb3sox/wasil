@@ -497,7 +497,9 @@ export function Thread({
                     onRetry={(acceptDuplicateRisk) =>
                       retry.mutate({
                         organizationId,
-                        conversationId,
+                        // A merged conversation's message is retried on its
+                        // own conversation (issue #518).
+                        conversationId: message.conversationId,
                         messageId: message.id,
                         acceptDuplicateRisk,
                       })
@@ -529,6 +531,7 @@ export function Thread({
         canManage={canManage}
         handleRef={composerRef}
         status={conversation.status}
+        childTicket={conversation.parentConversationId !== null}
         channel={conversation.channel}
         whatsapp={conversation.whatsapp}
         telegram={conversation.channel === "telegram"}

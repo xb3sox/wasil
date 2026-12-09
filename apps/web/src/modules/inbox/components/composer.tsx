@@ -58,6 +58,7 @@ const BLOCKED_KEY = {
   blocked_ai: "blockedAi",
   blocked_closed: "blockedClosed",
   blocked_external: "blockedExternal",
+  blocked_child: "blockedChild",
   blocked_chatwoot: "blockedChatwoot",
 } as const;
 
@@ -72,6 +73,7 @@ export function Composer({
   organizationId,
   canManage,
   status,
+  childTicket = false,
   channel,
   whatsapp,
   telegram = false,
@@ -88,6 +90,8 @@ export function Composer({
   /** Admins and owners may manage canned replies from the picker. */
   canManage: boolean;
   status: ConversationStatus;
+  /** A child ticket (issue #518) takes internal notes only. */
+  childTicket?: boolean;
   /** The thread's channel: Chatwoot threads are answered in Chatwoot. */
   channel?: string;
   whatsapp?: WhatsAppThreadInfo | null;
@@ -132,11 +136,12 @@ export function Composer({
   const [extrasErrors, setExtrasErrors] = useState<TelegramExtrasErrors>({});
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const access = replyAccessFor(status, channel);
+  const access = replyAccessFor(status, { channel, childTicket });
   const blocked =
     access === "blocked_ai" ||
     access === "blocked_closed" ||
     access === "blocked_external" ||
+    access === "blocked_child" ||
     access === "blocked_chatwoot";
   const disabled = !note && blocked;
   // Outside the WhatsApp 24h window only an approved template can be sent.

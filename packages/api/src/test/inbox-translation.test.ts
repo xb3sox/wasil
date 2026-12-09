@@ -890,6 +890,77 @@ describe("Issue #516: two-way auto-translate", () => {
     expect(await costEvents(orgA)).toHaveLength(before);
   });
 
+  it("refuses a translated reply on a child ticket (issue #518) before calling the model", async () => {
+    const parent = await seedThread(orgA, [
+      { senderType: "visitor", content: "مرحبا" },
+    ]);
+    const child = await seedThread(orgA, [
+      { senderType: "visitor", content: "مرحبا، هل أنتم هنا؟" },
+    ]);
+    await db
+      .update(conversation)
+      .set({ parentConversationId: parent.conversationId })
+      .where(eq(conversation.id, child.conversationId));
+    fake.calls.length = 0;
+    const before = (await costEvents(orgA)).length;
+    const refused = await json<{ code: string }>(
+      call(
+        staff,
+        "POST",
+        `${inbox(orgA)}/conversations/${child.conversationId}/messages`,
+        { content: "Yes, how can I help?", translate: true },
+      ),
+      409,
+    );
+    expect(refused.code).toBe("conversation.child_ticket");
+    expect(fake.calls).toHaveLength(0);
+    expect(await costEvents(orgA)).toHaveLength(before);
+  });
+
+  it("translates a merged thread (issue #518): the merged-in customer messages too", async () => {
+    const target = await seedThread(orgA, [
+      { senderType: "agent", content: "Hello" },
+    ]);
+    const source = await seedThread(orgA, [
+      { senderType: "visitor", content: "أين طلبي رقم ٤٥؟" },
+    ]);
+    await db
+      .update(conversation)
+      .set({ mergedIntoId: target.conversationId, status: "closed" })
+      .where(eq(conversation.id, source.conversationId));
+    const path = `${inbox(orgA)}/conversations/${target.conversationId}`;
+    fake.calls.length = 0;
+
+    const body = await json<{
+      translations: (Translation & { messageId: string })[];
+    }>(
+      call(staff, "POST", `${path}/translations`, {
+        messageIds: source.messageIds,
+      }),
+      200,
+    );
+    expect(body.translations.map((t) => t.messageId)).toEqual(
+      source.messageIds,
+    );
+    const shown = await threadMessages(staff, orgA, target.conversationId);
+    expect(
+      shown.find((m) => m.id === source.messageIds[0])?.translation,
+    ).toMatchObject({ language: "en", content: "[en] أين طلبي رقم ٤٥؟" });
+
+    // The customer wrote only before the merge: their language still counts.
+    fake.calls.length = 0;
+    const { message: sent } = await json<{ message: { content: string } }>(
+      call(staff, "POST", `${path}/messages`, {
+        content: "It ships today.",
+        translate: true,
+      }),
+      201,
+    );
+    // Known from the merged-in message: only the reply is a model call.
+    expect(sent.content).toBe("[ar] IT SHIPS TODAY.");
+    expect(fake.calls).toHaveLength(1);
+  });
+
   it("checks a translated reply for a reply collision (issue #517) before calling the model", async () => {
     const thread = await seedThread(orgA, [
       { senderType: "visitor", content: "هل يمكنني تغيير العنوان؟" },
