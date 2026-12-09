@@ -178,6 +178,7 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       billingReconcile: null,
       sourceScheduleDeps: null,
       retentionDeps: null,
+      slaSweepDeps: null,
     });
     expect(loopResult.processedCount).toBe(1);
 
