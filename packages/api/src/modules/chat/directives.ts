@@ -7,6 +7,7 @@
  *   [[LEAD]] name | phone | email
  *   [[APPT]] service | 2026-12-02T16:00:00+03:00 | the visitor's own words for the time | notes
  *   [[ESCALATE]]   or   [[ESCALATE:CUSTOMER_REQUEST]]
+ *   [[SUGGEST]] follow-up | follow-up | follow-up   (issue #101, see follow-ups.ts)
  *
  * A complete directive token swallows the rest of its line (the payload never
  * reaches the visitor). Any other complete `[[...]]` pair drops only the
@@ -21,7 +22,8 @@
  * of the turn, then dropped it all).
  */
 
-export const DIRECTIVE_TOKEN_RE = /^\[\[(LEAD|APPT|ESCALATE(?::[A-Z_]+)?)\]\]$/;
+export const DIRECTIVE_TOKEN_RE =
+  /^\[\[(LEAD|APPT|SUGGEST|ESCALATE(?::[A-Z_]+)?)\]\]$/;
 
 /** Longest bracket token the scanner waits for before giving up. */
 const MAX_TOKEN_LENGTH = 64;
@@ -34,7 +36,7 @@ export const ESCALATION_REASONS = [
 ] as const;
 export type EscalationReasonKey = (typeof ESCALATION_REASONS)[number];
 
-const DIRECTIVE_KEYWORDS = ["LEAD", "APPT", "ESCALATE"];
+const DIRECTIVE_KEYWORDS = ["LEAD", "APPT", "ESCALATE", "SUGGEST"];
 
 /**
  * Bracket content that is (or was cut off while becoming) a directive:
@@ -183,7 +185,7 @@ export function scrubDirectives(text: string): string {
  * working directive.
  */
 export function neutralizeDirectiveTokens(text: string): string {
-  return text.replace(/\[\[(LEAD|APPT|ESCALATE)/g, "〔$1");
+  return text.replace(/\[\[(LEAD|APPT|ESCALATE|SUGGEST)/g, "〔$1");
 }
 
 // ---------------------------------------------------------------------------
@@ -211,6 +213,8 @@ export interface ParsedDirectives {
   lead?: LeadDirective;
   appointment?: AppointmentDirective;
   escalate?: { reason: EscalationReasonKey };
+  /** The raw `[[SUGGEST]]` payload; `parseFollowUpSuggestions` cleans it. */
+  followUps?: string;
 }
 
 const ARABIC_DIGITS = /[٠-٩۰-۹]/g;
@@ -512,6 +516,8 @@ export function parseDirectives(
     } else if (kind === "APPT") {
       const appt = parseAppointment(payload, options.timeZone);
       if (appt) result.appointment = appt;
+    } else if (kind === "SUGGEST") {
+      result.followUps = payload;
     } else {
       const key = kind.split(":")[1] as EscalationReasonKey | undefined;
       result.escalate = {

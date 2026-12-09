@@ -14,6 +14,7 @@ interface BehaviourPatch {
   suggestedPrompts?: string[];
   businessHours?: BusinessHoursPatch;
   promptVariables?: Record<string, string>;
+  followUpSuggestions?: boolean;
   /** The whole list; saved on a new version (issue #476). */
   procedures?: ProcedurePayload[];
   analysisSettings?: AnalysisSettingsPatch;

@@ -1,5 +1,5 @@
 {
-  "id": "64f181bf-1171-4c33-9c23-218a73b9a30b",
+  "id": "875cd250-0217-41a5-a45d-f53b3a1fbce4",
   "prevId": "ef7d72c2-5436-4249-82c5-a69d5b3d1353",
   "version": "7",
   "dialect": "postgresql",
@@ -89,11 +89,12 @@
           "notNull": true,
           "default": false
         },
-        "analysis_settings": {
-          "name": "analysis_settings",
-          "type": "jsonb",
+        "follow_up_suggestions": {
+          "name": "follow_up_suggestions",
+          "type": "boolean",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": false
         },
         "default_team_id": {
           "name": "default_team_id",
@@ -4986,21 +4987,6 @@
           "method": "btree",
           "with": {}
         },
-        "conversation_last_message_idx": {
-          "name": "conversation_last_message_idx",
-          "columns": [
-            {
-              "expression": "last_message_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "conversation_assigned_user_idx": {
           "name": "conversation_assigned_user_idx",
           "columns": [
@@ -5110,175 +5096,6 @@
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.conversation_analysis": {
-      "name": "conversation_analysis",
-      "schema": "",
-      "columns": {
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sentiment": {
-          "name": "sentiment",
-          "type": "conversation_sentiment",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "intent": {
-          "name": "intent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "topic": {
-          "name": "topic",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "needs_follow_up": {
-          "name": "needs_follow_up",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "fields": {
-          "name": "fields",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "analyzed_through": {
-          "name": "analyzed_through",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "analyzed_at": {
-          "name": "analyzed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "conversation_analysis_workspace_sentiment_idx": {
-          "name": "conversation_analysis_workspace_sentiment_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sentiment",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_analysis_workspace_follow_up_idx": {
-          "name": "conversation_analysis_workspace_follow_up_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"conversation_analysis\".\"needs_follow_up\"",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "conversation_analysis_workspace_id_organization_id_fk": {
-          "name": "conversation_analysis_workspace_id_organization_id_fk",
-          "tableFrom": "conversation_analysis",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "conversation_analysis_conversation_workspace_fk": {
-          "name": "conversation_analysis_conversation_workspace_fk",
-          "tableFrom": "conversation_analysis",
-          "tableTo": "conversation",
-          "columnsFrom": [
-            "conversation_id",
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id",
-            "workspace_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -10087,15 +9904,6 @@
         "high",
         "normal",
         "low"
-      ]
-    },
-    "public.conversation_sentiment": {
-      "name": "conversation_sentiment",
-      "schema": "public",
-      "values": [
-        "positive",
-        "neutral",
-        "negative"
       ]
     },
     "public.conversation_status": {
