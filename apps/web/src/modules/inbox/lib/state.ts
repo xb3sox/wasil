@@ -49,9 +49,21 @@ export interface ConversationActions {
   reopen: boolean;
 }
 
-export function actionsFor(status: ConversationStatus): ConversationActions {
+/**
+ * Chatwoot Agent Bot threads (#525) are taken over and answered in Chatwoot:
+ * the API refuses a takeover or a reply here (`conversation.chatwoot_managed`).
+ */
+function isChatwoot(channel: string | undefined): boolean {
+  return channel === "chatwoot";
+}
+
+export function actionsFor(
+  status: ConversationStatus,
+  channel?: string,
+): ConversationActions {
   return {
-    takeover: status === "active" || status === "waiting",
+    takeover:
+      !isChatwoot(channel) && (status === "active" || status === "waiting"),
     resumeAi: status === "waiting" || status === "human_handling",
     resolve:
       status === "active" ||
@@ -115,9 +127,15 @@ export type ReplyAccess =
   /** AI answers; take over before replying. */
   | "blocked_ai"
   | "blocked_closed"
-  | "blocked_external";
+  | "blocked_external"
+  /** Chatwoot answers this conversation: reply there. */
+  | "blocked_chatwoot";
 
-export function replyAccessFor(status: ConversationStatus): ReplyAccess {
+export function replyAccessFor(
+  status: ConversationStatus,
+  channel?: string,
+): ReplyAccess {
+  if (isChatwoot(channel)) return "blocked_chatwoot";
   switch (status) {
     case "human_handling":
       return "allowed";
@@ -158,6 +176,7 @@ export type InboxErrorKey =
   | "errorForbidden"
   | "errorConflict"
   | "errorNotHumanHandled"
+  | "errorChatwoot"
   | "errorNotFound"
   | "errorInvalidAssignee"
   | "errorWindowClosed"
@@ -202,6 +221,7 @@ export function errorKeyFor(error: {
   if (error.code === "conversation.not_human_handled") {
     return "errorNotHumanHandled";
   }
+  if (error.code === "conversation.chatwoot_managed") return "errorChatwoot";
   if (error.code === "inbox.invalid_assignee") return "errorInvalidAssignee";
   if (error.code && Object.hasOwn(TRANSLATION_ERROR_KEYS, error.code)) {
     return TRANSLATION_ERROR_KEYS[error.code] ?? "errorGeneric";

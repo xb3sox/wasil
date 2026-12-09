@@ -44,6 +44,7 @@ const BLOCKED_KEY = {
   blocked_ai: "blockedAi",
   blocked_closed: "blockedClosed",
   blocked_external: "blockedExternal",
+  blocked_chatwoot: "blockedChatwoot",
 } as const;
 
 /** What the keyboard shortcuts (`r`, `n`) can ask of the composer. */
@@ -57,6 +58,7 @@ export function Composer({
   organizationId,
   canManage,
   status,
+  channel,
   whatsapp,
   isSending,
   canTranslate = false,
@@ -71,6 +73,8 @@ export function Composer({
   /** Admins and owners may manage canned replies from the picker. */
   canManage: boolean;
   status: ConversationStatus;
+  /** The thread's channel: Chatwoot threads are answered in Chatwoot. */
+  channel?: string;
   whatsapp?: WhatsAppThreadInfo | null;
   isSending: boolean;
   /** Auto-translate is on for this member (issue #516): offer it on replies. */
@@ -104,11 +108,12 @@ export function Composer({
   const listId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const access = replyAccessFor(status);
+  const access = replyAccessFor(status, channel);
   const blocked =
     access === "blocked_ai" ||
     access === "blocked_closed" ||
-    access === "blocked_external";
+    access === "blocked_external" ||
+    access === "blocked_chatwoot";
   const disabled = !note && blocked;
   // Outside the WhatsApp 24h window only an approved template can be sent.
   const templateOnly =

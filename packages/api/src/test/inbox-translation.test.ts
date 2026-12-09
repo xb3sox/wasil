@@ -741,6 +741,30 @@ describe("Issue #516: two-way auto-translate", () => {
     expect(await costEvents(orgA)).toHaveLength(before);
   });
 
+  it("refuses a translated reply on a Chatwoot conversation before calling the model", async () => {
+    const thread = await seedThread(orgA, [
+      { senderType: "visitor", content: "مرحبا، هل أنتم هنا؟" },
+    ]);
+    await db
+      .update(conversation)
+      .set({ channel: "chatwoot" })
+      .where(eq(conversation.id, thread.conversationId));
+    fake.calls.length = 0;
+    const before = (await costEvents(orgA)).length;
+    const refused = await json<{ code: string }>(
+      call(
+        staff,
+        "POST",
+        `${inbox(orgA)}/conversations/${thread.conversationId}/messages`,
+        { content: "Yes, how can I help?", translate: true },
+      ),
+      409,
+    );
+    expect(refused.code).toBe("conversation.chatwoot_managed");
+    expect(fake.calls).toHaveLength(0);
+    expect(await costEvents(orgA)).toHaveLength(before);
+  });
+
   it("checks a translated reply for a reply collision (issue #517) before calling the model", async () => {
     const thread = await seedThread(orgA, [
       { senderType: "visitor", content: "هل يمكنني تغيير العنوان؟" },

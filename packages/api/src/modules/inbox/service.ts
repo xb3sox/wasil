@@ -899,6 +899,18 @@ const INBOX_ONLY_FROM: Partial<
   close: ["active", "waiting", "human_handling"],
 };
 
+/**
+ * A Chatwoot Agent Bot conversation (#525) is answered from Chatwoot: a
+ * staff reply here would never reach the customer, and only Chatwoot can
+ * give the conversation to a person (it toggles it `open` there).
+ */
+function chatwootManaged(): HttpException {
+  return new HttpException(HttpStatusCode.CONFLICT, {
+    code: "conversation.chatwoot_managed",
+    message:
+      "This conversation is handled in Chatwoot: reply or take it over there",
+  });
+}
 export type InboxHandoffEvent = Extract<
   HandoffEvent,
   "takeover" | "resume_ai" | "close" | "reopen"
@@ -919,6 +931,11 @@ export async function saveHandoffAction(
   conversationId: string,
   event: InboxHandoffEvent,
 ) {
+  if (event === "takeover") {
+    // The channel never changes, so no lock is needed for this check.
+    const row = await assertConversation(db, actor.workspaceId, conversationId);
+    if (row.channel === "chatwoot") throw chatwootManaged();
+  }
   await transitionConversation({
     workspaceId: actor.workspaceId,
     conversationId,
@@ -1429,8 +1446,13 @@ export const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
 async function ensureStaffMayReply(
   tx: AuditTx,
   actor: InboxActor,
-  row: { id: string; status: ConversationRow["status"] },
+  row: {
+    id: string;
+    status: ConversationRow["status"];
+    channel: ConversationRow["channel"];
+  },
 ) {
+  if (row.channel === "chatwoot") throw chatwootManaged();
   if (row.status === "waiting") {
     await transitionConversation(
       {
@@ -1465,10 +1487,10 @@ export interface StaffReplyOptions extends ReplyCollisionCheck {
  * Stores a staff reply. Allowed only while a human handles the conversation;
  * a `waiting` conversation is taken over by the replying staff member first
  * (same transaction). Anything else is a 409: the AI owns it, it is resolved,
- * or an external provider owns the handoff. Someone else's reply after the
- * message the sender had seen is a 409 too until they confirm (issue #517).
- * With `translate` (issue #516) the customer gets it in their language and
- * what was typed is kept too.
+ * an external provider owns the handoff, or Chatwoot answers it. Someone
+ * else's reply after the message the sender had seen is a 409 too until
+ * they confirm (issue #517). With `translate` (issue #516) the customer gets
+ * it in their language and what was typed is kept too.
  */
 export async function sendStaffReply(
   actor: InboxActor,
@@ -1492,6 +1514,7 @@ export async function sendStaffReply(
       { conversationId, userId: actor.userId },
       collision,
     );
+    if (current.channel === "chatwoot") throw chatwootManaged();
     assertStaffReplyStatus(current.status);
     translated = await translateStaffReply(actor, conversationId, content);
   }

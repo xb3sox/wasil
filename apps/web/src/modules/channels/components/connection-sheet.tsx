@@ -42,6 +42,7 @@ import {
 import { useChannelsErrorText } from "../lib/use-channels-error";
 import { ConfirmAction } from "./confirm-action";
 import { ModeBadge, StatusBadge } from "./connection-badges";
+import { EventTemplatesSection } from "./event-templates-section";
 import { MetaSetup } from "./meta-setup";
 import { SecretInput } from "./secret-input";
 
@@ -397,6 +398,11 @@ function ManageForm({
             </Button>
           </div>
         </section>
+
+        <EventTemplatesSection
+          organizationId={organizationId}
+          connectionId={connection.id}
+        />
 
         <section className="flex flex-col gap-3" aria-labelledby="manage-mode">
           <h3 id="manage-mode" className="font-semibold">
