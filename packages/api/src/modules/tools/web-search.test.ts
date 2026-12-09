@@ -252,17 +252,29 @@ describe("SearXNG adapter", () => {
     ).rejects.toMatchObject({ code: "ssrf.host_not_allowlisted" });
   });
 
-  it("hands a checked URL to Crawl4AI, never a private one", async () => {
+  it("fetches the page through safe HTTP and hands Crawl4AI only its HTML (PR #546 review)", async () => {
+    const fetched: string[] = [];
     const { provider, requests } = searxng(
       () =>
         Response.json({ markdown: "# Price list\nTea: 5 SAR", success: true }),
       {
         readerUrl: "http://crawl4ai:11235",
         safeHttpDeps: {
-          resolveDns: async (host) =>
-            host === "internal.example.com"
-              ? [{ address: "192.168.1.10", family: 4 }]
-              : PUBLIC_IP,
+          resolveDns: async () => PUBLIC_IP,
+          requestImpl: async (req) => {
+            fetched.push(req.url.toString());
+            return req.url.pathname === "/notes.txt"
+              ? {
+                  status: 200,
+                  headers: { "content-type": "text/plain" },
+                  bodyBuffer: Buffer.from("Tea: 5 SAR\n"),
+                }
+              : {
+                  status: 200,
+                  headers: { "content-type": "text/html" },
+                  bodyBuffer: Buffer.from("<h1>Price list</h1><p>Tea</p>"),
+                };
+          },
         },
       },
     );
@@ -273,17 +285,70 @@ describe("SearXNG adapter", () => {
       title: "Price list",
       text: "# Price list\nTea: 5 SAR",
     });
+    expect(fetched).toEqual(["https://example.com/prices"]);
     expect(requests[0]?.url.href).toBe("http://crawl4ai:11235/md");
     const body = requests[0]?.init?.body;
-    expect(JSON.parse(typeof body === "string" ? body : "{}")).toMatchObject({
-      url: "https://example.com/prices",
+    // The HTML safe HTTP fetched, never a URL Crawl4AI would fetch itself.
+    expect(JSON.parse(typeof body === "string" ? body : "{}")).toEqual({
+      url: "raw:<h1>Price list</h1><p>Tea</p>",
+      f: "fit",
     });
+    // Plain text needs no conversion.
+    await expect(
+      provider.readPage({ url: "https://example.com/notes.txt", domains: [] }),
+    ).resolves.toEqual({
+      url: "https://example.com/notes.txt",
+      title: "",
+      text: "Tea: 5 SAR",
+    });
+    expect(requests).toHaveLength(1);
+  });
+
+  it("with Crawl4AI, a redirect off the allow-list or a private address is refused before it is asked", async () => {
+    const fetched: string[] = [];
+    const { provider, requests } = searxng(
+      () => Response.json({ markdown: "Leaked", success: true }),
+      {
+        readerUrl: "http://crawl4ai:11235",
+        safeHttpDeps: {
+          resolveDns: async (host) =>
+            host === "internal.example.com"
+              ? [{ address: "192.168.1.10", family: 4 }]
+              : PUBLIC_IP,
+          requestImpl: async (req) => {
+            fetched.push(req.url.toString());
+            return {
+              status: 302,
+              headers: {
+                location:
+                  req.url.pathname === "/out"
+                    ? "https://evil.com/"
+                    : "https://internal.example.com/",
+              },
+              bodyBuffer: Buffer.from(""),
+            };
+          },
+        },
+      },
+    );
+    // An open redirect on an allow-listed site.
     await expect(
       provider.readPage({
-        url: "https://internal.example.com/",
-        domains: [],
+        url: "https://docs.example.com/out",
+        domains: ["example.com"],
       }),
+    ).rejects.toMatchObject({ code: "ssrf.host_not_allowlisted" });
+    // A redirect to a private address, and a private address itself.
+    await expect(
+      provider.readPage({ url: "https://example.com/in", domains: [] }),
     ).rejects.toMatchObject({ code: "ssrf.blocked_private_ip" });
-    expect(requests).toHaveLength(1);
+    await expect(
+      provider.readPage({ url: "https://internal.example.com/", domains: [] }),
+    ).rejects.toMatchObject({ code: "ssrf.blocked_private_ip" });
+    expect(fetched).toEqual([
+      "https://docs.example.com/out",
+      "https://example.com/in",
+    ]);
+    expect(requests).toEqual([]);
   });
 });

@@ -6,10 +6,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { env } from "../../env";
-import {
-  resolveAndValidatePublicUrl,
-  safeHttpRequest,
-} from "../core/safe-http";
+import { safeHttpRequest } from "../core/safe-http";
 import { extractTitleAndTextFromHtml } from "../knowledge/crawler";
 
 import type {
@@ -195,17 +192,19 @@ type FetchImpl = (input: URL, init?: RequestInit) => Promise<Response>;
 export interface SearxngProviderConfig {
   /** SearXNG base URL (operator-run; its JSON format must be enabled). */
   searchUrl: string;
-  /** Crawl4AI base URL; without it pages are read directly (safe HTTP). */
+  /**
+   * Crawl4AI base URL: it turns the fetched HTML into markdown (it never
+   * fetches a page). Without it the HTML is converted here.
+   */
   readerUrl?: string;
   fetchImpl?: FetchImpl;
   safeHttpDeps?: SafeHttpDeps;
 }
 
 /**
- * SearXNG for search; pages through Crawl4AI when configured, else read
- * directly with `safeHttpRequest` (DNS pinned, private addresses refused,
- * each redirect re-checked against the allow-list). Either way the page's
- * address is checked to be public before it is fetched.
+ * SearXNG for search. Pages are always fetched with `safeHttpRequest` (DNS
+ * pinned, private addresses refused, each redirect re-checked against the
+ * allow-list); Crawl4AI, when configured, only converts the HTML.
  */
 export function createSearxngProvider(
   config: SearxngProviderConfig,
@@ -247,41 +246,13 @@ export function createSearxngProvider(
     return hits;
   }
 
-  async function readWithCrawl4ai(
-    readerUrl: string,
+  /**
+   * The page itself, always through `safeHttpRequest`: DNS pinned, private
+   * addresses refused, each redirect re-checked against the allow-list.
+   */
+  async function fetchPage(
     input: WebPageRequest,
-  ): Promise<WebPageContent> {
-    await resolveAndValidatePublicUrl(
-      input.url,
-      { allowedHosts: allowedHostPatterns(input.domains) },
-      { resolveDns: config.safeHttpDeps?.resolveDns },
-    );
-    const res = await fetchImpl(new URL("md", withTrailingSlash(readerUrl)), {
-      method: "POST",
-      headers: {
-        accept: "application/json",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ url: input.url, f: "fit" }),
-      signal: withTimeout(input.signal),
-    });
-    if (!res.ok) {
-      throw upstreamError(
-        "web.page_unavailable",
-        `Page reader answered ${res.status}`,
-      );
-    }
-    const body = crawl4aiResponseSchema.parse(
-      JSON.parse(await readBoundedText(res, MAX_PAGE_BYTES)),
-    );
-    if (body.success === false) {
-      throw upstreamError("web.page_unavailable", "Page reader failed");
-    }
-    const heading = /^#{1,3}\s+(.+)$/m.exec(body.markdown)?.[1]?.trim();
-    return { url: input.url, title: heading ?? "", text: body.markdown.trim() };
-  }
-
-  async function readDirectly(input: WebPageRequest): Promise<WebPageContent> {
+  ): Promise<{ kind: "html" | "text"; body: string }> {
     const res = await safeHttpRequest(
       {
         url: input.url,
@@ -307,11 +278,10 @@ export function createSearxngProvider(
     const mime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
     const body = res.bodyBuffer.toString("utf8");
     if (mime === "text/html" || mime === "application/xhtml+xml") {
-      const { title, textContent } = extractTitleAndTextFromHtml(body);
-      return { url: input.url, title, text: textContent };
+      return { kind: "html", body };
     }
     if (mime === "text/plain" || mime === "text/markdown") {
-      return { url: input.url, title: "", text: body.trim() };
+      return { kind: "text", body };
     }
     throw new HttpException(HttpStatusCode.UNSUPPORTED_MEDIA_TYPE, {
       code: "web.unsupported_content",
@@ -319,14 +289,63 @@ export function createSearxngProvider(
     });
   }
 
+  /**
+   * Crawl4AI only converts HTML already fetched (`raw:`): given a URL it
+   * would follow redirects (off the allow-list, to private addresses) and
+   * resolve DNS again, with none of the checks above (PR #546 review).
+   */
+  async function toMarkdownWithCrawl4ai(
+    readerUrl: string,
+    html: string,
+    signal: AbortSignal | undefined,
+  ): Promise<{ title: string; text: string }> {
+    const res = await fetchImpl(new URL("md", withTrailingSlash(readerUrl)), {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ url: `raw:${html}`, f: "fit" }),
+      signal: withTimeout(signal),
+    });
+    if (!res.ok) {
+      throw upstreamError(
+        "web.page_unavailable",
+        `Page reader answered ${res.status}`,
+      );
+    }
+    const body = crawl4aiResponseSchema.parse(
+      JSON.parse(await readBoundedText(res, MAX_PAGE_BYTES)),
+    );
+    if (body.success === false) {
+      throw upstreamError("web.page_unavailable", "Page reader failed");
+    }
+    const heading = /^#{1,3}\s+(.+)$/m.exec(body.markdown)?.[1]?.trim();
+    return { title: heading ?? "", text: body.markdown.trim() };
+  }
+
+  async function readPage(input: WebPageRequest): Promise<WebPageContent> {
+    const page = await fetchPage(input);
+    if (page.kind === "text") {
+      return { url: input.url, title: "", text: page.body.trim() };
+    }
+    if (config.readerUrl) {
+      const converted = await toMarkdownWithCrawl4ai(
+        config.readerUrl,
+        page.body,
+        input.signal,
+      );
+      return { url: input.url, ...converted };
+    }
+    const { title, textContent } = extractTitleAndTextFromHtml(page.body);
+    return { url: input.url, title, text: textContent };
+  }
+
   return {
     searchBackend: "searxng",
     readerBackend: config.readerUrl ? "crawl4ai" : "direct",
     search,
-    readPage: (input) =>
-      config.readerUrl
-        ? readWithCrawl4ai(config.readerUrl, input)
-        : readDirectly(input),
+    readPage,
   };
 }
 

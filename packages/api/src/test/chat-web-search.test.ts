@@ -46,7 +46,9 @@ const usage = {
 };
 
 const PAGE_URL = "https://docs.example.com/hours";
-const WEB_ANSWER = "We open at nine in the morning.";
+// Two sentences: the first streams before the end, the last is held at
+// the time-promise gate until the step ends (PR #546 review).
+const WEB_ANSWER = "We open at nine in the morning. Call us on weekdays.";
 const KB_ANSWER = "We are open nine to five [1].";
 
 type Step = { tool: string; input: Record<string, unknown> } | { text: string };
@@ -408,6 +410,32 @@ describe("agent web search (issue #509)", () => {
       },
     ]);
     expect(await webEvents(a.workspaceId)).toHaveLength(before);
+  }, 30_000);
+
+  it("reads only this turn's search results: a made-up allow-listed URL is never fetched (PR #546 review)", async () => {
+    const exfil = "https://docs.example.com/c?d=When%20do%20you%20open";
+    reset([
+      { tool: "WebSearch", input: { query: "opening hours" } },
+      { tool: "ReadWebPage", input: { url: exfil } },
+      { text: "I could not verify that from the available sources." },
+    ]);
+    const { status, convId } = await sendTurn(a);
+    expect(status).toBe(200);
+    expect(provider.reads).toEqual([]);
+    const afterDenied = JSON.stringify(
+      (scenario.calls[2] as LanguageModelV4CallOptions).prompt,
+    );
+    expect(afterDenied).toContain("web.url_not_in_results");
+    const reply = await storedReply(convId);
+    expect(reply.metadata?.webLookups).toEqual([
+      { kind: "search", status: "executed", target: "opening hours" },
+      {
+        kind: "read",
+        status: "denied",
+        target: exfil,
+        error: "web.url_not_in_results",
+      },
+    ]);
   }, 30_000);
 
   it("keeps the knowledge base first: no web tools when it has an answer", async () => {

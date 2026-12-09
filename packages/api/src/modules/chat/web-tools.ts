@@ -8,7 +8,7 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { WEB_LOOKUP_MODEL_PREFIX } from "../billing/entitlements";
 import { parseAllowedWebUrl } from "../tools/web-search";
-import { neutralizeDirectiveTokens, scrubDirectives } from "./directives";
+import { neutralizeDirectiveTokens } from "./directives";
 
 import type { IWebSearchProvider } from "../core/contracts";
 
@@ -72,9 +72,10 @@ async function insertWebLookupUsage(usage: WebLookupUsage): Promise<void> {
 }
 
 /**
- * AI SDK tools for a chat turn: `WebSearch`, and `ReadWebPage` for a page.
- * Results outside the agent's allow-list never reach the model; a page URL
- * outside it (or not public) is refused before any request. Each lookup
+ * AI SDK tools for a chat turn: `WebSearch`, and `ReadWebPage` for one of
+ * its results. Results outside the agent's allow-list never reach the
+ * model; a page URL outside it (or not public), or not among this turn's
+ * search results, is refused before any request. Each lookup
  * that reaches the backend is metered; lookups past the turn limit or the
  * workspace's monthly quota (`remaining`) are denied without running.
  * Failures are returned to the model as results, never thrown.
@@ -197,7 +198,7 @@ export function buildWebToolSet(input: {
     }),
     [WEB_READ_TOOL]: tool({
       description:
-        "Read one web page (for example a WebSearch result) to answer from it. Cite its URL.",
+        "Read one page that WebSearch returned this turn, to answer from it. Cite its URL.",
       inputSchema: z.object({
         url: z.string().trim().min(1).max(2048).describe("The page URL"),
       }),
@@ -218,6 +219,15 @@ export function buildWebToolSet(input: {
           );
         }
         const base = { kind: "read" as const, target: allowed.href };
+        // Only a page this turn's search returned (PR #546 review): a URL
+        // the model was steered to write (by a page it read, say) could
+        // carry the conversation out in its query string.
+        if (!found.has(allowed.href)) {
+          return report(
+            { ...base, status: "denied", error: "web.url_not_in_results" },
+            { status: "denied", error: "web.url_not_in_results" },
+          );
+        }
         const denied = reserve();
         if (denied) {
           return report(
@@ -308,36 +318,24 @@ export function webCitationFooter(input: {
   return [input.label, ...listed.map((source) => `- ${source.url}`)].join("\n");
 }
 
-type ReplyResolver = (rawModelText: string, streamed: boolean) => string | null;
-
 /**
- * Wraps the turn's reply resolver (the gateway calls it once, at the end of
- * the generation) so a web answer that cites no page gets the sources line:
- * appended after streamed text, or as part of the reply when it was held.
- * An acknowledgement that replaces held text is left alone.
+ * The turn's reply footer (`StreamGenerationInput.replyFooter`): the
+ * sources line after a web answer that cites no page itself. The gateway
+ * adds it after the whole reply, streamed or held; an acknowledgement that
+ * replaced a held reply gets none.
  */
-export function withWebCitations(
-  resolve: ReplyResolver,
-  input: {
-    sources: () => WebTurnSources;
-    label: string;
-    refusalPhrase: string;
-  },
-): ReplyResolver {
-  return (raw, streamed) => {
-    const decided = resolve(raw, streamed);
-    if (decided !== null && !streamed) return decided;
-    const visibleText = scrubDirectives(raw).trim();
-    const footer = webCitationFooter({
-      visibleText,
+export function webReplyFooter(input: {
+  sources: () => WebTurnSources;
+  label: string;
+  refusalPhrase: string;
+}): (rawModelText: string, replyText: string) => string | null {
+  return (_raw, replyText) =>
+    webCitationFooter({
+      visibleText: replyText,
       sources: input.sources(),
       label: input.label,
       refusalPhrase: input.refusalPhrase,
     });
-    if (!footer) return decided;
-    if (decided !== null) return `${decided}\n\n${footer}`;
-    return streamed ? footer : `${visibleText}\n\n${footer}`;
-  };
 }
 
 function citesUrl(text: string, url: string): boolean {

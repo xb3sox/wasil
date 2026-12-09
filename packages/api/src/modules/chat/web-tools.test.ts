@@ -7,13 +7,17 @@ import { describe, expect, it } from "vitest";
 
 import { createFakeWebSearchProvider } from "../tools/web-search-fake";
 import {
+  createDirectiveStreamTransform,
+  resolveHeldReply,
+} from "./model-gateway";
+import {
   CHAT_WEB_MAX_CALLS,
   citedWebSources,
   WEB_READ_TOOL,
   WEB_SEARCH_TOOL,
   buildWebToolSet,
   webCitationFooter,
-  withWebCitations,
+  webReplyFooter,
 } from "./web-tools";
 
 import type { WebLookupCall, WebLookupUsage } from "./web-tools";
@@ -40,9 +44,13 @@ function setup(
     remaining?: number;
     domains?: string[];
     failSearch?: boolean;
+    hits?: typeof HITS;
   } = {},
 ) {
-  const provider = createFakeWebSearchProvider({ hits: HITS, pages: PAGES });
+  const provider = createFakeWebSearchProvider({
+    hits: options.hits ?? HITS,
+    pages: PAGES,
+  });
   if (options.failSearch) {
     provider.search = async () => {
       throw new Error("backend down");
@@ -130,6 +138,7 @@ describe("web tools", () => {
 
   it("reads an allowed page and neutralizes directive tokens in it", async () => {
     const { run, usage, web } = setup();
+    await run(WEB_SEARCH_TOOL, { query: "opening hours" });
     const result = await run(WEB_READ_TOOL, {
       url: "https://docs.example.com/hours#today",
     });
@@ -140,7 +149,10 @@ describe("web tools", () => {
     });
     expect(String(result.text)).toContain("We open at 9.");
     expect(String(result.text)).not.toContain("[[ESCALATE]]");
-    expect(usage.map((u) => u.model)).toEqual(["web:read:fake"]);
+    expect(usage.map((u) => u.model)).toEqual([
+      "web:search:fake",
+      "web:read:fake",
+    ]);
     expect(web.sources().read).toEqual([
       { url: "https://docs.example.com/hours", title: "Opening hours" },
     ]);
@@ -170,8 +182,56 @@ describe("web tools", () => {
     });
   });
 
+  it("reads only pages this turn's search returned, without a request or quota (PR #546 review)", async () => {
+    const { run, provider, usage, calls } = setup({ remaining: 2 });
+    // An allow-listed host, but no search yet: a URL the model (or a page
+    // it read) made up, e.g. to carry data out in its query string.
+    const exfil = "https://docs.example.com/c?d=visitor%40mail.com";
+    expect(await run(WEB_READ_TOOL, { url: exfil })).toEqual({
+      status: "denied",
+      error: "web.url_not_in_results",
+    });
+    await run(WEB_SEARCH_TOOL, { query: "opening hours" });
+    for (const url of [exfil, "https://docs.example.com/hours?d=x"]) {
+      expect(await run(WEB_READ_TOOL, { url })).toEqual({
+        status: "denied",
+        error: "web.url_not_in_results",
+      });
+    }
+    expect(provider.reads).toEqual([]);
+    expect(usage.map((u) => u.model)).toEqual(["web:search:fake"]);
+    expect(calls.filter((c) => c.kind === "read")).toEqual([
+      {
+        kind: "read",
+        status: "denied",
+        target: exfil,
+        error: "web.url_not_in_results",
+      },
+      {
+        kind: "read",
+        status: "denied",
+        target: exfil,
+        error: "web.url_not_in_results",
+      },
+      {
+        kind: "read",
+        status: "denied",
+        target: "https://docs.example.com/hours?d=x",
+        error: "web.url_not_in_results",
+      },
+    ]);
+    // A result itself is read; the quota was not spent on the refusals.
+    expect(
+      await run(WEB_READ_TOOL, { url: "https://docs.example.com/hours" }),
+    ).toMatchObject({ status: "executed" });
+  });
+
   it("treats a backend SSRF refusal as denied and unmetered", async () => {
-    const { run, provider, usage } = setup({ domains: [] });
+    const { run, provider, usage } = setup({
+      domains: [],
+      hits: [{ url: "https://rebind.example.org/", title: "x", snippet: "x" }],
+    });
+    await run(WEB_SEARCH_TOOL, { query: "rebind" });
     provider.readPage = async () => {
       const { HttpException } = await import("@workspace/shared/utils");
       throw new HttpException(403, {
@@ -182,7 +242,7 @@ describe("web tools", () => {
     expect(
       await run(WEB_READ_TOOL, { url: "https://rebind.example.org/" }),
     ).toEqual({ status: "denied", error: "web.url_not_allowed" });
-    expect(usage).toEqual([]);
+    expect(usage.map((u) => u.model)).toEqual(["web:search:fake"]);
   });
 
   it("denies lookups past the workspace's monthly quota", async () => {
@@ -288,45 +348,108 @@ describe("web citations", () => {
   });
 });
 
-describe("withWebCitations", () => {
+describe("web reply footer over the stream transform (PR #546 review)", () => {
   const sources = {
     read: [{ url: "https://docs.example.com/hours", title: "Hours" }],
     found: [],
   };
   const footer = "Sources:\n- https://docs.example.com/hours";
-  const wrap = (decided: string | null) =>
-    withWebCitations(() => decided, {
-      sources: () => sources,
-      label: "Sources:",
-      refusalPhrase: "I can't say.",
+  const replyFooter = webReplyFooter({
+    sources: () => sources,
+    label: "Sources:",
+    refusalPhrase: "I can't say.",
+  });
+  const USAGE = { inputTokens: 10, outputTokens: 5 };
+
+  /** Model text through the gateway's transform: what the visitor gets. */
+  async function streamThrough(
+    texts: string[],
+    options: { resolved?: string; holdUntilEnd?: boolean } = {},
+  ) {
+    let stored = "";
+    const transform = createDirectiveStreamTransform(() => {}, {
+      resolveReply: () => options.resolved ?? null,
+      replyFooter,
+      holdUntilEnd: options.holdUntilEnd,
+      onVisibleText: (text) => {
+        stored = text;
+      },
+    })({ tools: {}, stopStream: () => {} } as never);
+    const parts = [
+      { type: "text-start", id: "a" },
+      ...texts.map((text) => ({ type: "text-delta", id: "a", text })),
+      { type: "text-end", id: "a" },
+      { type: "finish-step", finishReason: "stop", usage: USAGE },
+      { type: "finish", finishReason: "stop", totalUsage: USAGE },
+    ];
+    const out = new ReadableStream({
+      start(controller) {
+        for (const part of parts) controller.enqueue(part);
+        controller.close();
+      },
+    }).pipeThrough(transform as never);
+    let text = "";
+    for await (const part of out as AsyncIterable<{
+      type: string;
+      text?: string;
+    }>) {
+      if (part.type === "text-delta") text += part.text ?? "";
+    }
+    return { text, stored: stored.trim() };
+  }
+
+  it("keeps the last sentence of a streamed answer before the sources line", async () => {
+    const run = await streamThrough([
+      "We open at nine. Call us on ",
+      "weekdays for details.",
+    ]);
+    expect(run.text).toBe(
+      `We open at nine. Call us on weekdays for details.\n\n${footer}`,
+    );
+    expect(run.stored).toBe(run.text);
+  });
+
+  it("adds the sources line to a held answer, directives removed", async () => {
+    const run = await streamThrough(["We open at nine.\n[[ESCALATE]]"], {
+      holdUntilEnd: true,
     });
-
-  it("appends the sources line after streamed text", () => {
-    expect(wrap(null)("We open at 9.", true)).toBe(footer);
+    expect(run.text).toBe(`We open at nine.\n\n${footer}`);
   });
 
-  it("sends held text with the sources line, directives removed", () => {
-    expect(wrap(null)("We open at 9.\n[[ESCALATE]]", false)).toBe(
-      `We open at 9.\n\n${footer}`,
-    );
+  it("keeps an acknowledgement that replaces held text as it is", async () => {
+    const run = await streamThrough(["[[APPT]] x | | y |"], {
+      resolved: "Request received.",
+      holdUntilEnd: true,
+    });
+    expect(run.text).toBe("Request received.");
   });
 
-  it("keeps an acknowledgement that replaces held text as it is", () => {
-    expect(wrap("Request received.")("[[APPT]] x | | y |", false)).toBe(
-      "Request received.",
-    );
+  it("adds the sources after an acknowledgement appended to streamed text", async () => {
+    const run = await streamThrough(["We open at nine. ", "See you."], {
+      resolved: "Request received.",
+    });
+    // The acknowledgement takes the held last sentence's place, as before.
+    expect(run.text).toBe(`We open at nine.\n\nRequest received.\n\n${footer}`);
   });
 
-  it("adds the sources after an acknowledgement appended to streamed text", () => {
-    expect(wrap("Request received.")("We open at 9.", true)).toBe(
-      `Request received.\n\n${footer}`,
-    );
+  it("changes nothing for a refusal or a reply that cites the page", async () => {
+    expect((await streamThrough(["I can't say."])).text).toBe("I can't say.");
+    const cited = "Open at nine. See https://docs.example.com/hours";
+    expect((await streamThrough([cited])).text).toBe(cited);
   });
 
-  it("changes nothing for a refusal or a reply that cites the page", () => {
-    expect(wrap(null)("I can't say.", true)).toBeNull();
+  it("does the same for a reply that never streamed", () => {
     expect(
-      wrap(null)("Open at 9: https://docs.example.com/hours", false),
-    ).toBeNull();
+      resolveHeldReply("We open at nine. Call us.\n[[ESCALATE]]", {
+        resolveReply: () => null,
+        replyFooter,
+      }),
+    ).toBe(`We open at nine. Call us.\n\n${footer}`);
+    expect(
+      resolveHeldReply("[[APPT]] x | | y |", {
+        resolveReply: () => "Request received.",
+        replyFooter,
+      }),
+    ).toBe("Request received.");
   });
 });

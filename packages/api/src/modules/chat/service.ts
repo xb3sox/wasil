@@ -96,6 +96,7 @@ import {
   createStaticStreamResponse,
   isPricedModel,
   keepAlive,
+  resolveHeldReply,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
 import {
@@ -115,11 +116,7 @@ import {
   DEFAULT_REFUSAL_PHRASE,
   hasGroundedChunks,
 } from "./refusal-guard";
-import {
-  buildWebToolSet,
-  citedWebSources,
-  withWebCitations,
-} from "./web-tools";
+import { buildWebToolSet, citedWebSources, webReplyFooter } from "./web-tools";
 
 import type { AuditTx } from "../audit/service";
 import type { VectorSearchResult } from "../core/contracts";
@@ -1854,7 +1851,7 @@ async function runGroundedChatTurn(
   // Directive turns get a translated acknowledgement (directive-only replies,
   // and every appointment request instead of the model's prose), streamed
   // and stored alike: the gateway reports what it streamed.
-  const baseResolveReply = createReplyResolver({
+  const resolveReply = createReplyResolver({
     acknowledgements: await directiveAcknowledgements(
       input.foundAgent.branding?.language,
       input.locale,
@@ -1900,8 +1897,10 @@ async function runGroundedChatTurn(
         })
       : null;
   const tools = web ? { ...actionToolSet, ...web.tools } : actionToolSet;
-  const resolveReply = web
-    ? withWebCitations(baseResolveReply, {
+  // After the whole reply, streamed or held (PR #546 review: never in place
+  // of its last sentence).
+  const replyFooter = web
+    ? webReplyFooter({
         sources: web.sources,
         label: await webSourcesLabel(
           input.foundAgent.branding?.language,
@@ -1909,7 +1908,7 @@ async function runGroundedChatTurn(
         ),
         refusalPhrase,
       })
-    : baseResolveReply;
+    : undefined;
 
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
@@ -1942,6 +1941,7 @@ async function runGroundedChatTurn(
       timeoutMessage,
       errorMessage,
       resolveReply,
+      replyFooter,
       tools,
       maxSteps: CHAT_ACTION_MAX_STEPS,
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
@@ -2058,8 +2058,7 @@ async function runGroundedChatTurn(
           const directives = parseDirectives(text, { timeZone });
           const visibleText = (
             streamedText ??
-            resolveReply(text, false) ??
-            directives.visible
+            resolveHeldReply(text, { resolveReply, replyFooter })
           ).trim();
           const normalizedText = visibleText;
           const isModelRefusal = normalizedText === refusalPhrase.trim();
