@@ -52,7 +52,7 @@ import {
   isSallaProductEventName,
   listSallaSources,
   queueSallaCatalogSync,
-  queueSallaProductResync,
+  requestSallaProductResync,
 } from "./sync";
 
 const CALLBACK_PATH = "/api/integrations/salla/callback";
@@ -259,7 +259,8 @@ export const sallaPublicRouter = new Hono()
 
       if (isProductEvent) {
         // A product hidden, deleted or changed: the synced catalog is read
-        // again shortly (once per burst of changes). Plan, spend and storage
+        // again shortly (once per burst of changes): the webhook only asks
+        // (see requestSallaProductResync). Plan, spend and storage
         // are checked first, on the pool, never inside the transaction.
         const allowed = new Set<string>();
         for (const owner of await findSallaMerchantOwners(db, merchantId)) {
@@ -267,7 +268,7 @@ export const sallaPublicRouter = new Hono()
             allowed.add(owner.workspaceId);
           }
         }
-        const queued =
+        const requested =
           allowed.size === 0
             ? 0
             : await db.transaction(async (tx) => {
@@ -278,11 +279,14 @@ export const sallaPublicRouter = new Hono()
                 for (const owner of owners) {
                   // One that connected the store since has nothing synced.
                   if (!allowed.has(owner.workspaceId)) continue;
-                  count += await queueSallaProductResync(tx, owner.workspaceId);
+                  count += await requestSallaProductResync(
+                    tx,
+                    owner.workspaceId,
+                  );
                 }
                 return count;
               });
-        logger.info({ event, queued }, "Salla product webhook handled");
+        logger.info({ event, requested }, "Salla product webhook handled");
         return c.json({ ok: true });
       }
 

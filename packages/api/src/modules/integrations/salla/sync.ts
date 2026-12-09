@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 
 import { and, desc, eq, inArray, sql } from "@workspace/db";
-import { agent, dataSource, ingestionJob } from "@workspace/db/schema";
+import {
+  agent,
+  dataSource,
+  ingestionJob,
+  sallaResyncRequest,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
@@ -15,14 +20,11 @@ import {
 } from "../../billing/entitlements";
 import { agentEmbeddingModel } from "../../knowledge/indexer";
 import {
-  hasRoomForSourceRun,
+  hasRoomForProductResync,
   insertActiveSourceJob,
 } from "../../knowledge/schedule";
 import { isSallaConnected, sallaSourceCondition } from "./connection";
-import {
-  SALLA_PRODUCT_RESYNC_DELAY_MS,
-  SALLA_SOURCE_INTEGRATION,
-} from "./service";
+import { SALLA_SOURCE_INTEGRATION } from "./service";
 
 import type { AuditTx } from "../../audit/service";
 
@@ -230,12 +232,11 @@ export function isSallaProductEventName(event: string): boolean {
 }
 
 /**
- * Whether a product change may queue re-reads of the workspace's synced
- * stores: on every plan (a hidden product must not stay in the agent's
- * answers), within the spend cap and storage, as a manual sync. Checked on
- * the pool before the webhook's transaction opens: these checks take
- * connections of their own, and a burst of deliveries each holding one
- * while waiting for another would exhaust the pool.
+ * Whether a product change may ask for re-reads of the workspace's synced
+ * stores (see hasRoomForProductResync). Checked on the pool before the
+ * webhook's transaction opens: these checks take connections of their own,
+ * and a burst of deliveries each holding one while waiting for another
+ * would exhaust the pool.
  */
 export async function canQueueSallaProductResync(
   workspaceId: string,
@@ -246,105 +247,33 @@ export async function canQueueSallaProductResync(
     .where(sallaSourceCondition(workspaceId))
     .limit(1);
   if (!source) return false;
-  const { limits } = await resolveWorkspaceEntitlements(workspaceId);
-  return hasRoomForSourceRun(workspaceId, limits);
+  return hasRoomForProductResync(workspaceId);
 }
 
 /**
- * After Salla reports a product change (hidden, deleted or edited): queues
+ * After Salla reports a product change (hidden, deleted or edited): asks for
  * a re-read of the workspace's synced stores, so the agent stops offering
- * what the store no longer sells. A source with a run still queued is left
- * as is: that run reads the change. A run already reading the store may
- * have read it before the change, so it gets a follow-up run, queued once
- * it ended (`followUpRequested`, see the indexer). Runs in the webhook's
- * transaction, which holds the store's marker, once
- * `canQueueSallaProductResync` allowed it. Returns how many runs it queued
- * or asked for.
+ * what the store no longer sells. Only the request is written, one row per
+ * source keeping the first change not read yet; the scheduler tick turns it
+ * into a run (drainSallaResyncRequests). So a webhook never reads or waits
+ * on a run's job or source rows. Runs in the webhook's transaction, which
+ * holds the store's marker, once `canQueueSallaProductResync` allowed it.
+ * Returns how many sources it asked for.
  */
-export async function queueSallaProductResync(
+export async function requestSallaProductResync(
   tx: AuditTx,
   workspaceId: string,
 ): Promise<number> {
   const sources = await tx
-    .select({
-      id: dataSource.id,
-      status: dataSource.status,
-      contentHash: dataSource.contentHash,
-    })
+    .select({ id: dataSource.id })
     .from(dataSource)
     .where(sallaSourceCondition(workspaceId));
   if (sources.length === 0) return 0;
-  const sourceIds = sources.map((source) => source.id);
-
-  // Running reads first, locked in one order. One that ended meanwhile no
-  // longer matches, and its source counts as idle below.
-  const running = await tx
-    .select({ id: ingestionJob.id, sourceId: ingestionJob.sourceId })
-    .from(ingestionJob)
-    .where(
-      and(
-        inArray(ingestionJob.sourceId, sourceIds),
-        eq(ingestionJob.status, "processing"),
-      ),
-    )
-    .orderBy(ingestionJob.id)
-    .for("update");
-  if (running.length > 0) {
-    await tx
-      .update(ingestionJob)
-      .set({ followUpRequested: true })
-      .where(
-        inArray(
-          ingestionJob.id,
-          running.map((job) => job.id),
-        ),
-      );
-  }
-  const waiting = await tx
-    .select({ sourceId: ingestionJob.sourceId })
-    .from(ingestionJob)
-    .where(
-      and(
-        inArray(ingestionJob.sourceId, sourceIds),
-        eq(ingestionJob.status, "queued"),
-      ),
-    );
-  const busy = new Set([...running, ...waiting].map((job) => job.sourceId));
-
-  const nextAttemptAt = new Date(Date.now() + SALLA_PRODUCT_RESYNC_DELAY_MS);
-  let queued = running.length;
-  for (const source of sources) {
-    if (busy.has(source.id)) continue;
-    const job = await insertActiveSourceJob(tx, {
-      workspaceId,
-      sourceId: source.id,
-      type: "crawl",
-      idempotencyKey: `${source.id}:${source.contentHash}`,
-      nextAttemptAt,
-    });
-    // A run was queued since the check above: it reads the change.
-    if (!job) continue;
-    // A ready source keeps serving its chunks until the new run replaces them.
-    if (source.status !== "ready") {
-      await tx
-        .update(dataSource)
-        .set({ status: "pending" })
-        .where(eq(dataSource.id, source.id));
-    }
-    await recordAuditEvent(
-      {
-        workspaceId,
-        actorType: "webhook",
-        action: "knowledge.job_enqueued",
-        resourceType: "data_source",
-        resourceId: source.id,
-        diff: { jobId: job.id, trigger: "salla_product" },
-      },
-      tx,
-    );
-    queued += 1;
-  }
-  return queued;
+  await tx
+    .insert(sallaResyncRequest)
+    .values(sources.map((source) => ({ sourceId: source.id, workspaceId })))
+    .onConflictDoNothing({ target: sallaResyncRequest.sourceId });
+  return sources.length;
 }
 
 /** The workspace's synced stores, one per agent, for the dashboard card. */

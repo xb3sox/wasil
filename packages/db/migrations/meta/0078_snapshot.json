@@ -9239,6 +9239,65 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.salla_resync_request": {
+      "name": "salla_resync_request",
+      "schema": "",
+      "columns": {
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "salla_resync_request_source_id_data_source_id_fk": {
+          "name": "salla_resync_request_source_id_data_source_id_fk",
+          "tableFrom": "salla_resync_request",
+          "tableTo": "data_source",
+          "columnsFrom": [
+            "source_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "salla_resync_request_workspace_id_organization_id_fk": {
+          "name": "salla_resync_request_workspace_id_organization_id_fk",
+          "tableFrom": "salla_resync_request",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.salla_store_event": {
       "name": "salla_store_event",
       "schema": "",
@@ -10773,13 +10832,6 @@
           "type": "timestamp",
           "primaryKey": false,
           "notNull": false
-        },
-        "follow_up_requested": {
-          "name": "follow_up_requested",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "completed_at": {
           "name": "completed_at",

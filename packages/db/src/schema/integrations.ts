@@ -13,6 +13,7 @@ import {
 import { generateId } from "@workspace/shared/utils";
 
 import { organization, user } from "./auth";
+import { dataSource } from "./knowledge";
 
 /**
  * Outbound webhooks and the public API (issue #75).
@@ -176,6 +177,25 @@ export const sallaStoreEvent = pgTable(
     ),
   ],
 );
+
+/**
+ * A synced Salla store to read again (issue #99): Salla reported a product
+ * change. One row per knowledge source. The product webhook only writes
+ * this row, never a job; the scheduler tick (and the end of a run of the
+ * source) turns it into a run, and a run deletes it right before it reads
+ * the store, so a row still here was asked for after the last read.
+ * `requestedAt` is the first change not read yet: the run waits a little
+ * after it, so a burst of changes is read once.
+ */
+export const sallaResyncRequest = pgTable("salla_resync_request", {
+  sourceId: text()
+    .primaryKey()
+    .references(() => dataSource.id, { onDelete: "cascade" }),
+  workspaceId: text()
+    .notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  requestedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
 
 export type SelectWebhookEndpoint = typeof webhookEndpoint.$inferSelect;
 export type SelectOutboxEvent = typeof outboxEvent.$inferSelect;

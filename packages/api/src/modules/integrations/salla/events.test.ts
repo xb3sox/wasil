@@ -136,6 +136,10 @@ describe("parseSallaStoreEvent", () => {
     expect(withTotal(999_999_999_999.995)).toBeNull();
     expect(withTotal(-999_999_999_999.996)).toBeNull();
     expect(withTotal(1e12)).toBeNull();
+    // Kept as sent: Postgres rounds its decimal text (1.01, 0.15), where
+    // floating-point cents would give 1.00 and 0.14.
+    expect(withTotal(1.005)).toBe(1.005);
+    expect(withTotal(0.145)).toBe(0.145);
     expect(withTotal(-1e15)).toBeNull();
   });
 

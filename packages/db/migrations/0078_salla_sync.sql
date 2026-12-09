@@ -1,4 +1,10 @@
 CREATE TYPE "public"."salla_store_event_type" AS ENUM('order_created', 'cart_abandoned');--> statement-breakpoint
+CREATE TABLE "salla_resync_request" (
+	"source_id" text PRIMARY KEY NOT NULL,
+	"workspace_id" text NOT NULL,
+	"requested_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "salla_store_event" (
 	"id" text PRIMARY KEY NOT NULL,
 	"workspace_id" text NOT NULL,
@@ -19,7 +25,8 @@ CREATE TABLE "salla_store_event" (
 	"updated_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
-ALTER TABLE "ingestion_job" ADD COLUMN "follow_up_requested" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "salla_resync_request" ADD CONSTRAINT "salla_resync_request_source_id_data_source_id_fk" FOREIGN KEY ("source_id") REFERENCES "public"."data_source"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "salla_resync_request" ADD CONSTRAINT "salla_resync_request_workspace_id_organization_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "salla_store_event" ADD CONSTRAINT "salla_store_event_workspace_id_organization_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "salla_store_event_workspace_resource_idx" ON "salla_store_event" USING btree ("workspace_id","type","resource_id");--> statement-breakpoint
 CREATE INDEX "salla_store_event_workspace_occurred_idx" ON "salla_store_event" USING btree ("workspace_id","occurred_at");--> statement-breakpoint

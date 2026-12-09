@@ -72,6 +72,7 @@ import {
   paymentAttempt,
   paymentEvent,
   quotaNotice,
+  sallaResyncRequest,
   sallaStoreEvent,
   subscription,
   taxCreditNote,
@@ -213,6 +214,9 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   tool_invocation: ERASED,
   // Salla orders and abandoned carts: a customer's name, phone and email.
   salla_store_event: ERASED,
+  // A synced store to read again (ids and a time, no contact data):
+  // cascades from the workspace and from its knowledge source.
+  salla_resync_request: ERASED,
   // No foreign key to the workspace: deleted explicitly.
   quota_notice: ERASED,
   // Deleted by the `delete_customers_on_organization_delete` trigger
@@ -632,6 +636,10 @@ async function seedWorkspace(
     })
     .returning();
   t(ingestionJob, job!.id);
+  await db
+    .insert(sallaResyncRequest)
+    .values({ sourceId: source!.id, workspaceId });
+  t(sallaResyncRequest, source!.id, "source_id");
   await db
     .insert(embeddingMigrationStage)
     .values({ jobId: job!.id, chunkId: chunk!.id, embedding: EMBEDDING });

@@ -11,6 +11,7 @@ import {
   documentChunk,
   ingestionJob,
   organization,
+  sallaResyncRequest,
   sallaStoreEvent,
   user,
   workspaceSecret,
@@ -200,7 +201,7 @@ const { encryptWorkspaceSecret } =
 const service = await import("../modules/integrations/salla/service");
 const { lockWorkspaceTokens, removeSallaConnection } =
   await import("../modules/integrations/salla/connection");
-const { enqueueDueSourceResyncs, nextSyncAt } =
+const { drainSallaResyncRequests, enqueueDueSourceResyncs, nextSyncAt } =
   await import("../modules/knowledge/schedule");
 const { publicFailureReason } =
   await import("../modules/knowledge/failure-reason");
@@ -444,6 +445,19 @@ const productEvent = (event: string, merchant: string) => ({
   data: { id: 1, name: "Rose box" },
 });
 
+const resyncRequestsOf = (sourceId: string) =>
+  db
+    .select()
+    .from(sallaResyncRequest)
+    .where(eq(sallaResyncRequest.sourceId, sourceId));
+
+/** Lets a delayed run start now. */
+const startNow = (jobId: string) =>
+  db
+    .update(ingestionJob)
+    .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+    .where(eq(ingestionJob.id, jobId));
+
 const eventsOf = (workspaceId: string) =>
   db
     .select()
@@ -668,16 +682,21 @@ describe("Salla catalog sync", () => {
           (await postWebhook(productEvent(event, MERCHANT_A))).status,
         ).toBe(200);
       }
-      // One run for the burst, a little later.
+      // The webhooks only ask (one request for the burst); never a job.
+      expect(await resyncRequestsOf(sourceA)).toHaveLength(1);
+      expect(await activeJobsOf(sourceA)).toEqual([]);
+
+      // The scheduler tick queues one run, a little later.
+      expect(
+        await drainSallaResyncRequests({ workspaceId: wsA.orgId }),
+      ).toEqual({ queued: 1, dropped: 0 });
       const active = await activeJobsOf(sourceA);
       expect(active).toHaveLength(1);
       expect(active[0]!.nextAttemptAt!.getTime()).toBeGreaterThan(Date.now());
+      expect(await resyncRequestsOf(sourceA)).toEqual([]);
       expect(await drainIngestionJobs(wsA.orgId)).toEqual([]);
 
-      await db
-        .update(ingestionJob)
-        .set({ nextAttemptAt: new Date(Date.now() - 1000) })
-        .where(eq(ingestionJob.id, active[0]!.id));
+      await startNow(active[0]!.id);
       expect(await drainIngestionJobs(wsA.orgId)).toMatchObject([
         { sourceId: sourceA, status: "ready" },
       ]);
@@ -685,10 +704,11 @@ describe("Salla catalog sync", () => {
       expect(text).not.toContain("Rose box");
       expect(text).toContain("Tulip vase");
 
-      // Another store's product changes queue nothing here.
+      // Another store's product changes ask nothing here.
       expect(
         (await postWebhook(productEvent("product.updated", MERCHANT_B))).status,
       ).toBe(200);
+      expect(await resyncRequestsOf(sourceA)).toEqual([]);
       expect(await activeJobsOf(sourceA)).toEqual([]);
     } finally {
       store.products = original;
@@ -729,10 +749,8 @@ describe("Salla catalog sync", () => {
       const [followUp] = await activeJobsOf(sourceA);
       expect(followUp).toMatchObject({ status: "queued" });
       expect(followUp!.nextAttemptAt!.getTime()).toBeGreaterThan(Date.now());
-      await db
-        .update(ingestionJob)
-        .set({ nextAttemptAt: new Date(Date.now() - 1000) })
-        .where(eq(ingestionJob.id, followUp!.id));
+      expect(await resyncRequestsOf(sourceA)).toEqual([]);
+      await startNow(followUp!.id);
       expect(await drainIngestionJobs(wsA.orgId)).toMatchObject([
         { sourceId: sourceA, status: "ready" },
       ]);
@@ -746,28 +764,163 @@ describe("Salla catalog sync", () => {
     }
   });
 
-  it("answers a burst of product webhooks without exhausting the database pool", async () => {
-    // More deliveries at once than the pool has connections.
-    const burst = Array.from({ length: 25 }, async () =>
-      postWebhook(productEvent("product.updated", MERCHANT_A)),
-    );
-    const answered = await Promise.race([
-      Promise.all(burst),
-      sleep(15_000, null),
-    ]);
-    expect(answered).not.toBeNull();
-    for (const res of answered ?? []) expect(res.status).toBe(200);
-
-    const active = await activeJobsOf(sourceA);
-    expect(active).toHaveLength(1);
+  it("answers a burst of product webhooks at once while a run holds its rows", async () => {
+    const res = await call(ownerA, `${base(wsA.orgId)}/sync`, {
+      body: { agentId: wsA.agentId },
+    });
+    expect(res.status).toBe(202);
+    const [job] = await activeJobsOf(sourceA);
+    // A worker runs it, and its result transaction keeps the job and source
+    // rows locked while the chunks are rewritten.
+    const claimed = {
+      status: "processing" as const,
+      attempts: 1,
+      startedAt: new Date(),
+      heartbeatAt: new Date(),
+    };
     await db
       .update(ingestionJob)
-      .set({ nextAttemptAt: new Date(Date.now() - 1000) })
-      .where(eq(ingestionJob.id, active[0]!.id));
+      .set(claimed)
+      .where(eq(ingestionJob.id, job!.id));
+    const locked = gate();
+    const release = gate();
+    const result = db.transaction(async (tx) => {
+      await tx
+        .update(ingestionJob)
+        .set({ heartbeatAt: new Date() })
+        .where(eq(ingestionJob.id, job!.id));
+      await tx
+        .update(dataSource)
+        .set({ updatedAt: new Date() })
+        .where(eq(dataSource.id, sourceA));
+      locked.open();
+      await release.opened;
+    });
+    await locked.opened;
+    try {
+      // More deliveries at once than the pool has connections.
+      const burst = Array.from({ length: 25 }, async () =>
+        postWebhook(productEvent("product.updated", MERCHANT_A)),
+      );
+      const answered = await Promise.race([
+        Promise.all(burst),
+        sleep(5000, null),
+      ]);
+      expect(answered).not.toBeNull();
+      for (const delivery of answered ?? []) {
+        expect(delivery.status).toBe(200);
+      }
+      expect(await resyncRequestsOf(sourceA)).toHaveLength(1);
+    } finally {
+      release.open();
+      await result;
+    }
+
+    // That worker died; the run is handed back and read again, after the
+    // changes: it covers them.
+    await db
+      .update(ingestionJob)
+      .set({
+        status: "queued",
+        attempts: 0,
+        startedAt: null,
+        heartbeatAt: null,
+      })
+      .where(eq(ingestionJob.id, job!.id));
     expect(await drainIngestionJobs(wsA.orgId)).toMatchObject([
       { sourceId: sourceA, status: "ready" },
     ]);
+    expect(await resyncRequestsOf(sourceA)).toEqual([]);
+    expect(await activeJobsOf(sourceA)).toEqual([]);
   }, 30_000);
+
+  it("drops a request that a later read of the store covers", async () => {
+    expect(
+      (await postWebhook(productEvent("product.updated", MERCHANT_A))).status,
+    ).toBe(200);
+    expect(await resyncRequestsOf(sourceA)).toHaveLength(1);
+    // A sync started after the change reads it.
+    const res = await call(ownerA, `${base(wsA.orgId)}/sync`, {
+      body: { agentId: wsA.agentId },
+    });
+    expect(res.status).toBe(202);
+    expect(await drainIngestionJobs(wsA.orgId)).toMatchObject([
+      { sourceId: sourceA, status: "ready" },
+    ]);
+    expect(await resyncRequestsOf(sourceA)).toEqual([]);
+    expect(await drainSallaResyncRequests({ workspaceId: wsA.orgId })).toEqual({
+      queued: 0,
+      dropped: 0,
+    });
+    expect(await activeJobsOf(sourceA)).toEqual([]);
+  });
+
+  it("keeps a request through a crash, for the scheduler tick", async () => {
+    // A run ended and the worker died before it looked at the requests:
+    // the request is still there, with no run.
+    await db.insert(sallaResyncRequest).values({
+      sourceId: sourceA,
+      workspaceId: wsA.orgId,
+      requestedAt: new Date(Date.now() - 10 * 60 * 1000),
+    });
+    expect(await activeJobsOf(sourceA)).toEqual([]);
+
+    expect(await drainSallaResyncRequests({ workspaceId: wsA.orgId })).toEqual({
+      queued: 1,
+      dropped: 0,
+    });
+    // Asked long enough ago: the run starts at once.
+    const [job] = await activeJobsOf(sourceA);
+    expect(job).toMatchObject({ status: "queued", nextAttemptAt: null });
+    expect(await resyncRequestsOf(sourceA)).toEqual([]);
+    expect(await drainIngestionJobs(wsA.orgId)).toMatchObject([
+      { sourceId: sourceA, status: "ready" },
+    ]);
+  });
+
+  it("leaves a request alone while its source has a run", async () => {
+    const res = await call(ownerA, `${base(wsA.orgId)}/sync`, {
+      body: { agentId: wsA.agentId },
+    });
+    expect(res.status).toBe(202);
+    await db.insert(sallaResyncRequest).values({
+      sourceId: sourceA,
+      workspaceId: wsA.orgId,
+    });
+    expect(await drainSallaResyncRequests({ workspaceId: wsA.orgId })).toEqual({
+      queued: 0,
+      dropped: 0,
+    });
+    expect(await resyncRequestsOf(sourceA)).toHaveLength(1);
+    expect(await activeJobsOf(sourceA)).toHaveLength(1);
+    // That run reads the store after the request: it covers it.
+    expect(await drainIngestionJobs(wsA.orgId)).toMatchObject([
+      { sourceId: sourceA, status: "ready" },
+    ]);
+    expect(await resyncRequestsOf(sourceA)).toEqual([]);
+    expect(await activeJobsOf(sourceA)).toEqual([]);
+  });
+
+  it("queues no run over the plan, spend or storage limit", async () => {
+    await db.insert(sallaResyncRequest).values({
+      sourceId: sourceA,
+      workspaceId: wsA.orgId,
+    });
+    const asked: string[] = [];
+    expect(
+      await drainSallaResyncRequests({
+        workspaceId: wsA.orgId,
+        isWorkspaceAllowed: async (workspaceId) => {
+          asked.push(workspaceId);
+          return false;
+        },
+      }),
+    ).toEqual({ queued: 0, dropped: 1 });
+    expect(asked).toEqual([wsA.orgId]);
+    expect(await activeJobsOf(sourceA)).toEqual([]);
+    // Dropped, as the webhook drops a change over the limit.
+    expect(await resyncRequestsOf(sourceA)).toEqual([]);
+  });
 
   it("fails without retries when Salla no longer accepts the token", async () => {
     salla.failWith = 401;
@@ -951,6 +1104,25 @@ describe("Salla store webhooks", () => {
 
     expect((await delivery).status).toBe(200);
     expect(await eventsOf(ws.orgId)).toEqual([]);
+  });
+
+  it("stores a total rounded to cents from the amount as Salla sent it", async () => {
+    const merchant = `22${Date.now()}`;
+    const ws = await createWorkspace(ownerA, "tt");
+    await seedConnection(ws.orgId, merchant, "access-a");
+    const at = new Date();
+    for (const [id, total] of [
+      [41, 1.005],
+      [42, 0.145],
+    ] as const) {
+      expect(
+        (await postWebhook(cartAbandoned(merchant, id, { at, total }))).status,
+      ).toBe(200);
+    }
+    const totals = Object.fromEntries(
+      (await eventsOf(ws.orgId)).map((row) => [row.resourceId, row.total]),
+    );
+    expect(totals).toEqual({ "41": 1.01, "42": 0.15 });
   });
 
   it("keeps an order that arrives while its workspace reconnects the store", async () => {

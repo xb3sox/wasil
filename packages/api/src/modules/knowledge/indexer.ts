@@ -6,6 +6,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   gt,
   inArray,
   isNull,
@@ -18,6 +19,7 @@ import {
   dbClockUtc,
   documentChunk,
   ingestionJob,
+  sallaResyncRequest,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import {
@@ -42,10 +44,7 @@ import {
   isMeteredEmbedding,
 } from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
-import {
-  SALLA_PRODUCT_RESYNC_DELAY_MS,
-  SALLA_SOURCE_INTEGRATION,
-} from "../integrations/salla/service";
+import { SALLA_SOURCE_INTEGRATION } from "../integrations/salla/service";
 import { crawlWebsite } from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
 
@@ -439,6 +438,36 @@ async function crawlSourceContent(
 }
 
 /**
+ * Right before a run reads a synced Salla store: the product changes asked
+ * for until now are read by it, so their request goes (see
+ * drainSallaResyncRequests). Only while this attempt holds its lease.
+ */
+async function clearSallaResyncRequest(
+  sourceId: string,
+  lease: AttemptLease,
+): Promise<void> {
+  await db.delete(sallaResyncRequest).where(
+    and(
+      eq(sallaResyncRequest.sourceId, sourceId),
+      lease.jobId && lease.leaseAttempt !== undefined
+        ? exists(
+            db
+              .select({ id: ingestionJob.id })
+              .from(ingestionJob)
+              .where(
+                and(
+                  eq(ingestionJob.id, lease.jobId),
+                  eq(ingestionJob.status, "processing"),
+                  eq(ingestionJob.attempts, lease.leaseAttempt),
+                ),
+              ),
+          )
+        : undefined,
+    ),
+  );
+}
+
+/**
  * Reads a synced Salla store (#99) as one markdown document. A store that is
  * no longer connected, or that refuses the product read, fails without
  * retries (reconnecting is the fix); any other Salla error is retried like a
@@ -745,6 +774,7 @@ export async function processSourceIngestion(
         metadata: { ...effectiveSource.metadata, ...crawled.metadata },
       };
     } else if (!fileBuffer && isSallaCatalogSource(source)) {
+      await clearSallaResyncRequest(source.id, input);
       const synced = await sallaCatalogContent(source, input.signal);
       fileBuffer = synced.buffer;
       checkedBytes = synced.buffer.byteLength;
@@ -1303,8 +1333,6 @@ export async function claimAndProcessNextJob(
         startedAt: now,
         heartbeatAt: now,
         nextAttemptAt: null,
-        // This attempt reads the source afresh, changes included.
-        followUpRequested: false,
       })
       .where(eq(ingestionJob.id, job.id));
 
@@ -1444,93 +1472,25 @@ export async function claimAndProcessNextJob(
   } finally {
     clearTimeout(deadlineTimer);
     clearInterval(heartbeat);
-    await queueRequestedFollowUp(claimed.id).catch((error: unknown) => {
-      logger.error(
-        {
-          jobId: claimed.id,
-          errorName: error instanceof Error ? error.name : "Error",
-        },
-        "Queueing a follow-up ingestion run failed",
-      );
-    });
+    if (claimed.source_id) await drainResyncRequestOf(claimed.source_id);
   }
 }
 
 /**
- * The source changed while this run read it (`followUpRequested`, set by a
- * Salla product webhook): once the run ended, a new one reads it again a
- * little later, as the webhook queues one for an idle source. A run handed
- * back for a retry reads the change itself; its claim clears the request.
+ * A product change Salla reported while this run read the store waits in
+ * `salla_resync_request`: once the run ended it is queued now, instead of
+ * on the next scheduler tick (which would pick it up all the same).
  */
-async function queueRequestedFollowUp(jobId: string): Promise<void> {
-  await db.transaction(async (tx) => {
-    // Job, then source: the order every run locks them in.
-    const [job] = await tx
-      .select({
-        workspaceId: ingestionJob.workspaceId,
-        sourceId: ingestionJob.sourceId,
-        type: ingestionJob.type,
-      })
-      .from(ingestionJob)
-      .where(
-        and(
-          eq(ingestionJob.id, jobId),
-          eq(ingestionJob.followUpRequested, true),
-          inArray(ingestionJob.status, ["completed", "failed"]),
-        ),
-      )
-      .for("update");
-    if (!job?.sourceId) return;
-    await tx
-      .update(ingestionJob)
-      .set({ followUpRequested: false })
-      .where(eq(ingestionJob.id, jobId));
-    const [source] = await tx
-      .select({
-        status: dataSource.status,
-        contentHash: dataSource.contentHash,
-      })
-      .from(dataSource)
-      .where(eq(dataSource.id, job.sourceId))
-      .for("update");
-    if (!source) return;
-    const [followUp] = await tx
-      .insert(ingestionJob)
-      .values({
-        workspaceId: job.workspaceId,
-        sourceId: job.sourceId,
-        type: job.type,
-        idempotencyKey: `${job.sourceId}:${source.contentHash}`,
-        status: "queued",
-        attempts: 0,
-        nextAttemptAt: new Date(Date.now() + SALLA_PRODUCT_RESYNC_DELAY_MS),
-      })
-      .onConflictDoNothing({
-        target: ingestionJob.sourceId,
-        where: sql`status in ('queued', 'processing')`,
-      })
-      .returning({ id: ingestionJob.id });
-    // Another run was queued meanwhile: it reads the change.
-    if (!followUp) return;
-    // A ready source keeps serving its chunks until the new run replaces them.
-    if (source.status !== "ready") {
-      await tx
-        .update(dataSource)
-        .set({ status: "pending" })
-        .where(eq(dataSource.id, job.sourceId));
-    }
-    await recordAuditEvent(
-      {
-        workspaceId: job.workspaceId,
-        actorType: "system",
-        action: "knowledge.job_enqueued",
-        resourceType: "data_source",
-        resourceId: job.sourceId,
-        diff: { jobId: followUp.id, trigger: "salla_product" },
-      },
-      tx,
+async function drainResyncRequestOf(sourceId: string): Promise<void> {
+  try {
+    const { drainSallaResyncRequests } = await import("./schedule");
+    await drainSallaResyncRequests({ sourceId });
+  } catch (error) {
+    logger.error(
+      { sourceId, errorName: error instanceof Error ? error.name : "Error" },
+      "Queueing a Salla re-sync after a run failed",
     );
-  });
+  }
 }
 
 /** Runs one claimed job by its type. */

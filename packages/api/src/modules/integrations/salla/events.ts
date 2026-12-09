@@ -121,19 +121,24 @@ function cap(value: string | null | undefined, max = MAX_TEXT): string | null {
 
 /** Most items one order or cart is counted with (the column is an integer). */
 const MAX_ITEM_COUNT = 1_000_000;
-/** `total` is numeric(14, 2): its absolute value in cents stays below 10^14. */
-const MAX_TOTAL_CENTS = 1e14;
+/** `total` is numeric(14, 2): its absolute value stays below 10^12. */
+const MAX_TOTAL = 1e12;
+/** Below this, rounding to cents cannot reach 10^12. */
+const LAST_SAFE_TOTAL = 999_999_999_999.99;
 
 /**
- * The amount rounded to cents, as the column stores it (half away from
- * zero), or null when the column cannot hold it: 999999999999.995 rounds
- * to 10^12.
+ * The amount as Salla sent it, or null when the column cannot hold it.
+ * Postgres rounds its decimal text to cents (half away from zero), so only
+ * 999999999999.99… can round up to 10^12; that is decided on the same text
+ * (floating-point cents would round 1.005 down to 1.00).
  */
 function storableTotal(amount: number | null): number | null {
   if (amount === null || !Number.isFinite(amount)) return null;
-  const cents = Math.round(Math.abs(amount) * 100);
-  if (cents >= MAX_TOTAL_CENTS) return null;
-  return (Math.sign(amount) * cents) / 100;
+  const size = Math.abs(amount);
+  if (size >= MAX_TOTAL) return null;
+  if (size < LAST_SAFE_TOTAL) return amount;
+  const thousandths = String(size).split(".")[1]?.[2] ?? "0";
+  return thousandths < "5" ? amount : null;
 }
 
 /** Whole items: quantities sold by weight (1.5 kg) round, the sum is capped. */
