@@ -1,6 +1,11 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
-import type { EscalationHandoffInput } from "../core/contracts";
+import { logger } from "@workspace/shared/logger";
+
+import type {
+  EscalationAttachment,
+  EscalationHandoffInput,
+} from "../core/contracts";
 import type * as z from "zod";
 
 /** Shared plumbing of the Zendesk, HubSpot and Freshdesk adapters (#524). */
@@ -41,35 +46,63 @@ interface HelpdeskRequest {
   url: string;
   method: "GET" | "POST" | "PUT";
   headers: Record<string, string>;
+  /** A JSON body. */
   body?: unknown;
+  /** A multipart body (files); fetch sets its content type. */
+  form?: FormData;
+  /** One raw file as the body (Zendesk uploads). */
+  file?: Blob;
 }
 
 /**
  * One JSON call to a helpdesk API. Redirects are refused, so a token never
  * follows a response to another host. Throws on a non-2xx answer with the
- * status only (vendor bodies can echo request data).
+ * status only (vendor bodies can echo request data); `helpdeskErrorStatus`
+ * reads it back.
  */
 export async function helpdeskRequest<T>(
   input: HelpdeskRequest,
   schema: z.ZodType<T>,
 ): Promise<T> {
+  const json =
+    input.body === undefined ? undefined : JSON.stringify(input.body);
+  const contentType = input.file
+    ? input.file.type || "application/octet-stream"
+    : json === undefined
+      ? undefined
+      : "application/json";
   const res = await input.fetchFn(input.url, {
     method: input.method,
     headers: {
       accept: "application/json",
-      ...(input.body === undefined
-        ? {}
-        : { "content-type": "application/json" }),
+      ...(contentType ? { "content-type": contentType } : {}),
       ...input.headers,
     },
-    body: input.body === undefined ? undefined : JSON.stringify(input.body),
+    body: input.form ?? input.file ?? json,
     redirect: "error",
     signal: AbortSignal.timeout(HELPDESK_TIMEOUT_MS),
   });
   if (!res.ok) {
-    throw new Error(`${input.vendor}: ${input.action} failed (${res.status})`);
+    throw helpdeskHttpError(input.vendor, input.action, res.status);
   }
   return schema.parse(await res.json());
+}
+
+/** A refused helpdesk call: the message names the status, never a body. */
+export function helpdeskHttpError(
+  vendor: string,
+  action: string,
+  status: number,
+): Error & { status: number } {
+  return Object.assign(new Error(`${vendor}: ${action} failed (${status})`), {
+    status,
+  });
+}
+
+/** The vendor's HTTP status of a failed helpdesk call; undefined when it never answered. */
+export function helpdeskErrorStatus(error: unknown): number | undefined {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" ? status : undefined;
 }
 
 /** Constant-time string comparison that does not leak the length. */
@@ -93,6 +126,50 @@ export function isFreshTimestamp(timestampMs: number, nowMs: number): boolean {
     Number.isFinite(timestampMs) &&
     Math.abs(nowMs - timestampMs) <= HELPDESK_WEBHOOK_MAX_SKEW_MS
   );
+}
+
+/** An attachment whose bytes are at hand, so it can go up as a file. */
+export type FileAttachment = EscalationAttachment & { buffer: Buffer };
+
+export function fileBlob(att: FileAttachment): Blob {
+  return new Blob([new Uint8Array(att.buffer)], { type: att.mimeType });
+}
+
+/**
+ * Uploads each attachment whose bytes are at hand, one at a time, so the
+ * agent gets the file itself: a presigned link expires within the hour,
+ * long before a queued ticket is opened. A file the vendor refuses stays a
+ * link in the text rather than failing the handoff.
+ */
+export async function uploadAttachments<T>(
+  vendor: string,
+  attachments: readonly EscalationAttachment[] | undefined,
+  upload: (att: FileAttachment) => Promise<T>,
+): Promise<{ uploaded: T[]; attached: ReadonlySet<EscalationAttachment> }> {
+  const uploaded: T[] = [];
+  const attached = new Set<EscalationAttachment>();
+  for (const att of attachments ?? []) {
+    if (!Buffer.isBuffer(att.buffer)) continue;
+    try {
+      uploaded.push(await upload({ ...att, buffer: att.buffer }));
+      attached.add(att);
+    } catch (error) {
+      logger.warn(
+        { vendor, status: helpdeskErrorStatus(error) ?? null },
+        "Helpdesk attachment upload failed; it stays a link",
+      );
+    }
+  }
+  return { uploaded, attached };
+}
+
+/** One attachment line: the file is on the ticket, else its link. */
+function attachmentLine(
+  att: { filename: string; downloadUrl?: string },
+  attached: ReadonlySet<unknown>,
+): string {
+  if (attached.has(att)) return `${att.filename} (attached)`;
+  return att.downloadUrl ? `${att.filename}: ${att.downloadUrl}` : att.filename;
 }
 
 /** The visitor's id in a helpdesk, scoped so workspaces never share one. */
@@ -122,9 +199,13 @@ export function ticketSubject(input: EscalationHandoffInput): string {
 
 /**
  * The plain-text body of a handoff ticket: why the AI handed off, who the
- * customer is, the conversation so far and links to the visitor's files.
+ * customer is, the conversation so far and the visitor's files (`attached`
+ * ones are on the ticket, the others are links).
  */
-export function buildHandoffTranscript(input: EscalationHandoffInput): string {
+export function buildHandoffTranscript(
+  input: EscalationHandoffInput,
+  attached: ReadonlySet<unknown> = new Set(),
+): string {
   const contact = [
     input.customer.name?.trim(),
     input.customer.email ? `<${input.customer.email}>` : undefined,
@@ -151,9 +232,7 @@ export function buildHandoffTranscript(input: EscalationHandoffInput): string {
   if (input.attachments && input.attachments.length > 0) {
     lines.push("", "Attachments:");
     for (const att of input.attachments) {
-      lines.push(
-        att.downloadUrl ? `${att.filename}: ${att.downloadUrl}` : att.filename,
-      );
+      lines.push(attachmentLine(att, attached));
     }
   }
   return lines.join("\n");
@@ -163,10 +242,9 @@ export function buildHandoffTranscript(input: EscalationHandoffInput): string {
 export function customerNote(
   message: string,
   attachments?: ReadonlyArray<{ filename: string; downloadUrl?: string }>,
+  attached: ReadonlySet<unknown> = new Set(),
 ): string {
-  const links = (attachments ?? []).map((att) =>
-    att.downloadUrl ? `${att.filename}: ${att.downloadUrl}` : att.filename,
-  );
+  const links = (attachments ?? []).map((att) => attachmentLine(att, attached));
   return [
     "Customer wrote (via the AI assistant chat):",
     message,

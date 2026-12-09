@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-import { and, desc, eq, inArray } from "@workspace/db";
+import { and, asc, desc, eq, inArray, isNull } from "@workspace/db";
 import {
   chatwootMapping,
   conversation,
@@ -16,11 +16,28 @@ import {
   encryptWorkspaceSecret,
 } from "../tools/secrets-vault";
 import { createDefaultEscalationProvider } from "./builtin-adapter";
-import { createFreshdeskEscalationAdapter } from "./freshdesk-adapter";
-import { createHubspotEscalationAdapter } from "./hubspot-adapter";
-import { createZendeskEscalationAdapter } from "./zendesk-adapter";
+import {
+  createFreshdeskEscalationAdapter,
+  verifyFreshdeskCredentials,
+} from "./freshdesk-adapter";
+import { HandoffTransitionError, transitionConversation } from "./handoff";
+import { helpdeskErrorStatus } from "./helpdesk-common";
+import {
+  createHubspotEscalationAdapter,
+  verifyHubspotCredentials,
+} from "./hubspot-adapter";
+import {
+  createZendeskEscalationAdapter,
+  verifyZendeskCredentials,
+} from "./zendesk-adapter";
 
-import type { IEscalationProvider } from "../core/contracts";
+import type { AuditTx } from "../audit/service";
+import type {
+  EscalationHandoffInput,
+  EscalationHandoffOutput,
+  IEscalationProvider,
+} from "../core/contracts";
+import type { HandoffActor } from "./handoff";
 import type { HelpdeskAdapterOptions } from "./helpdesk-common";
 import type {
   HelpdeskProvider,
@@ -156,6 +173,38 @@ export function createHelpdeskAdapter(
   }
 }
 
+/**
+ * One authenticated read with the entered credentials, before they are
+ * saved: throws the vendor's refusal (see `helpdeskErrorStatus`).
+ */
+export async function verifyHelpdeskCredentials(
+  row: Pick<SelectHelpdeskConnection, "provider" | "accountId">,
+  credentials: HelpdeskCredentials,
+  options: HelpdeskAdapterOptions = {},
+): Promise<void> {
+  switch (row.provider) {
+    case "zendesk":
+      return verifyZendeskCredentials(
+        {
+          subdomain: row.accountId,
+          email: credentials.email ?? "",
+          apiToken: credentials.apiToken,
+        },
+        options,
+      );
+    case "hubspot":
+      return verifyHubspotCredentials(
+        { accessToken: credentials.apiToken },
+        options,
+      );
+    case "freshdesk":
+      return verifyFreshdeskCredentials(
+        { domain: row.accountId, apiKey: credentials.apiToken },
+        options,
+      );
+  }
+}
+
 const TRANSCRIPT_SENDERS = ["visitor", "agent", "human"] as const;
 const TRANSCRIPT_LIMIT = 50;
 
@@ -285,6 +334,38 @@ export async function resolveWorkspaceEscalationProvider(
 }
 
 /**
+ * Opens the handoff with `provider`. A workspace helpdesk that fails (a
+ * revoked or mistyped token, an outage) must not leave the visitor without
+ * a person: the deployment default (env Chatwoot or the built-in inbox)
+ * takes the handoff instead. Returns the provider that took it.
+ */
+export async function openHandoff(
+  provider: IEscalationProvider,
+  input: EscalationHandoffInput,
+  availableAgents?: number,
+): Promise<{
+  provider: IEscalationProvider;
+  handoff: EscalationHandoffOutput;
+}> {
+  try {
+    return { provider, handoff: await provider.createHandoff(input) };
+  } catch (error) {
+    if (provider.kind !== "helpdesk") throw error;
+    logger.warn(
+      {
+        action: "escalation.helpdesk_handoff_failed",
+        workspaceId: input.workspaceId,
+        conversationId: input.conversationId,
+        status: helpdeskErrorStatus(error) ?? null,
+      },
+      "Helpdesk handoff failed; the default provider takes it",
+    );
+    const fallback = createDefaultEscalationProvider(availableAgents);
+    return { provider: fallback, handoff: await fallback.createHandoff(input) };
+  }
+}
+
+/**
  * The connection's provider, or undefined when its credentials no longer
  * open (e.g. after a vault key rotation): the handoff then goes to the
  * default provider instead of failing, until an admin reconnects.
@@ -332,4 +413,99 @@ export async function findHelpdeskForwardTarget(
   const adapter = found ? openHelpdeskProvider(found.connection) : undefined;
   if (!found || !adapter) return undefined;
   return { adapter, externalConversationId: found.ticket.externalTicketId };
+}
+
+/**
+ * Hands a connection's open handoffs back to the AI when the connection is
+ * turned off, removed or replaced, in the caller's transaction (one audited
+ * `resume_ai` per conversation): nothing would forward the visitor's
+ * messages to the ticket or bring its replies back. A conversation handed to
+ * Chatwoot since keeps it. The released tickets' mappings are dropped, so a
+ * later webhook of such a ticket cannot take the conversation back.
+ * Returns the released conversation ids.
+ */
+export async function releaseHelpdeskHandoffs(
+  tx: AuditTx,
+  input: {
+    workspaceId: string;
+    connectionId: string;
+    actor: HandoffActor;
+    reason: string;
+  },
+): Promise<string[]> {
+  const open = await tx
+    .select({ conversationId: helpdeskTicket.conversationId })
+    .from(helpdeskTicket)
+    .innerJoin(
+      conversation,
+      and(
+        eq(conversation.id, helpdeskTicket.conversationId),
+        eq(conversation.workspaceId, input.workspaceId),
+      ),
+    )
+    .leftJoin(
+      chatwootMapping,
+      and(
+        eq(chatwootMapping.conversationId, helpdeskTicket.conversationId),
+        eq(chatwootMapping.workspaceId, input.workspaceId),
+      ),
+    )
+    .where(
+      and(
+        eq(helpdeskTicket.workspaceId, input.workspaceId),
+        eq(helpdeskTicket.connectionId, input.connectionId),
+        eq(conversation.status, "escalated"),
+        isNull(chatwootMapping.id),
+      ),
+    )
+    .orderBy(asc(helpdeskTicket.conversationId));
+  if (open.length === 0) return [];
+  const ids = open.map((row) => row.conversationId);
+
+  // Every row lock before the first audit write (whose chain lock is held to
+  // commit), in one order: the lock order of a single transition.
+  await tx
+    .select({ id: conversation.id })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.workspaceId, input.workspaceId),
+        inArray(conversation.id, ids),
+      ),
+    )
+    .orderBy(asc(conversation.id))
+    .for("update");
+
+  const released: string[] = [];
+  for (const conversationId of ids) {
+    try {
+      await transitionConversation(
+        {
+          workspaceId: input.workspaceId,
+          conversationId,
+          event: "resume_ai",
+          onlyFrom: ["escalated"],
+          actor: input.actor,
+          reason: input.reason,
+        },
+        tx,
+      );
+      released.push(conversationId);
+    } catch (error) {
+      // Moved on meanwhile (resolved, handed back): nothing to release.
+      if (!(error instanceof HandoffTransitionError)) throw error;
+    }
+  }
+  if (released.length > 0) {
+    await tx
+      .delete(helpdeskTicket)
+      .where(
+        and(
+          eq(helpdeskTicket.workspaceId, input.workspaceId),
+          eq(helpdeskTicket.connectionId, input.connectionId),
+          inArray(helpdeskTicket.conversationId, released),
+        ),
+      );
+  }
+  return released;
 }

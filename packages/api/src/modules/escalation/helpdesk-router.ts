@@ -6,6 +6,7 @@ import { eq } from "@workspace/db";
 import { helpdeskConnection } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import { HttpException, generateId } from "@workspace/shared/utils";
 
 import {
@@ -15,10 +16,13 @@ import {
   validate,
 } from "../../middleware";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
+import { helpdeskErrorStatus } from "./helpdesk-common";
 import {
   decryptHelpdeskCredentials,
   encryptHelpdeskCredentials,
   normalizeHelpdeskAccountId,
+  releaseHelpdeskHandoffs,
+  verifyHelpdeskCredentials,
 } from "./helpdesk-service";
 import { helpdeskWebhookPath } from "./helpdesk-webhook";
 
@@ -78,6 +82,37 @@ function rethrowConflict(error: unknown): never {
   throw new HttpException(HttpStatusCode.CONFLICT, {
     code: "helpdesk.conflict",
     message: "The helpdesk connection changed meanwhile. Try again.",
+  });
+}
+
+/**
+ * The vendor refused the entered credentials (422, the admin fixes them) or
+ * could not be asked (502, retryable). Nothing is saved either way.
+ */
+function credentialsNotVerified(
+  provider: SelectHelpdeskConnection["provider"],
+  error: unknown,
+): never {
+  const status = helpdeskErrorStatus(error);
+  if (status === 401 || status === 403) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "helpdesk.invalid_credentials",
+      message: "The helpdesk refused these credentials",
+    });
+  }
+  if (status === 404) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "helpdesk.invalid_account",
+      message: "No helpdesk account was found at this address",
+    });
+  }
+  logger.warn(
+    { action: "helpdesk.verify_failed", provider, status: status ?? null },
+    "Helpdesk credentials could not be checked",
+  );
+  throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+    code: "helpdesk.unreachable",
+    message: "Could not reach the helpdesk to check the credentials",
   });
 }
 
@@ -160,6 +195,11 @@ export const helpdeskRouter = new Hono<{ Variables: { user: User } }>()
       ...("email" in body ? { email: body.email } : {}),
       ...(body.webhookSecret ? { webhookSecret: body.webhookSecret } : {}),
     };
+    // A mistyped or revoked token is refused now, not at the first handoff.
+    await verifyHelpdeskCredentials(
+      { provider: body.provider, accountId: normalizedAccountId },
+      entered,
+    ).catch((error: unknown) => credentialsNotVerified(body.provider, error));
 
     const saved = await db
       .transaction(async (tx) => {
@@ -172,6 +212,16 @@ export const helpdeskRouter = new Hono<{ Variables: { user: User } }>()
         const keep =
           existing?.provider === body.provider &&
           existing.accountId === normalizedAccountId;
+        // Another helpdesk: the old one's open handoffs go back to the AI.
+        const released =
+          existing && !keep
+            ? await releaseHelpdeskHandoffs(tx, {
+                workspaceId,
+                connectionId: existing.id,
+                actor: { type: "user", id: userId },
+                reason: "helpdesk_replaced",
+              })
+            : [];
         if (existing && !keep) {
           await tx
             .delete(helpdeskConnection)
@@ -222,6 +272,7 @@ export const helpdeskRouter = new Hono<{ Variables: { user: User } }>()
               accountId: row.accountId,
               webhookSecret: Boolean(credentials.webhookSecret),
               replaced: existing && !keep ? existing.provider : null,
+              releasedConversations: released.length,
             },
           },
           tx,
@@ -242,6 +293,15 @@ export const helpdeskRouter = new Hono<{ Variables: { user: User } }>()
         .where(eq(helpdeskConnection.workspaceId, workspaceId))
         .returning();
       if (!row) throw notFound();
+      // Turned off: its open handoffs go back to the AI.
+      const released = body.enabled
+        ? []
+        : await releaseHelpdeskHandoffs(tx, {
+            workspaceId,
+            connectionId: row.id,
+            actor: { type: "user", id: userId },
+            reason: "helpdesk_disabled",
+          });
       await recordAuditEvent(
         {
           workspaceId,
@@ -251,7 +311,10 @@ export const helpdeskRouter = new Hono<{ Variables: { user: User } }>()
           resourceType: "helpdesk_connection",
           resourceId: row.id,
           ...extractRequestAuditMeta(c),
-          diff: { enabled: body.enabled },
+          diff: {
+            enabled: body.enabled,
+            releasedConversations: released.length,
+          },
         },
         tx,
       );
@@ -264,13 +327,25 @@ export const helpdeskRouter = new Hono<{ Variables: { user: User } }>()
     const userId = c.var.user.id;
     await db.transaction(async (tx) => {
       const [row] = await tx
-        .delete(helpdeskConnection)
-        .where(eq(helpdeskConnection.workspaceId, workspaceId))
-        .returning({
+        .select({
           id: helpdeskConnection.id,
           provider: helpdeskConnection.provider,
-        });
+        })
+        .from(helpdeskConnection)
+        .where(eq(helpdeskConnection.workspaceId, workspaceId))
+        .limit(1)
+        .for("update");
       if (!row) throw notFound();
+      // Its open handoffs go back to the AI before the tickets are dropped.
+      const released = await releaseHelpdeskHandoffs(tx, {
+        workspaceId,
+        connectionId: row.id,
+        actor: { type: "user", id: userId },
+        reason: "helpdesk_disconnected",
+      });
+      await tx
+        .delete(helpdeskConnection)
+        .where(eq(helpdeskConnection.id, row.id));
       await recordAuditEvent(
         {
           workspaceId,
@@ -280,7 +355,10 @@ export const helpdeskRouter = new Hono<{ Variables: { user: User } }>()
           resourceType: "helpdesk_connection",
           resourceId: row.id,
           ...extractRequestAuditMeta(c),
-          diff: { provider: row.provider },
+          diff: {
+            provider: row.provider,
+            releasedConversations: released.length,
+          },
         },
         tx,
       );

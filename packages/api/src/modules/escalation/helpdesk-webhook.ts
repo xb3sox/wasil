@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 
-import { and, eq } from "@workspace/db";
+import { and, eq, sql } from "@workspace/db";
 import {
   chatwootMapping,
   conversation,
@@ -18,6 +18,8 @@ import { env } from "../../env";
 import { localize } from "../../middleware";
 import { onError } from "../../utils/on-error";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
+import { STORED_READ_CHANNELS } from "../inbox/service";
+import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import {
   FRESHDESK_SECRET_HEADER,
   parseFreshdeskWebhook,
@@ -172,7 +174,7 @@ async function applyEvent(
     // Lock order shared with the handoff state machine: the conversation
     // row first, then the audit chain (see the Chatwoot webhook).
     const [locked] = await tx
-      .select({ id: conversation.id })
+      .select({ id: conversation.id, channel: conversation.channel })
       .from(conversation)
       .where(
         and(
@@ -202,11 +204,39 @@ async function applyEvent(
     );
 
     if (event.type === "agent_reply") {
-      await tx.insert(message).values({
-        conversationId: ticket.conversationId,
-        senderType: "human",
-        content: event.body,
-      });
+      // Delivered like a staff reply from the inbox: widget and hosted
+      // visitors read stored replies; other channels need their sender, so
+      // the reply waits `pending` (WhatsApp queues its send job here).
+      const [saved] = await tx
+        .insert(message)
+        .values({
+          conversationId: ticket.conversationId,
+          senderType: "human",
+          content: event.body,
+          deliveryStatus: STORED_READ_CHANNELS.has(locked.channel)
+            ? "sent"
+            : "pending",
+          createdAt: sql`clock_timestamp()`,
+        })
+        .returning({ id: message.id });
+      if (!saved) throw new Error("Failed to store helpdesk reply");
+      if (locked.channel === "whatsapp") {
+        // Outside the 24h window the reply is stored `failed` with the
+        // reason (staff are notified) instead of queued.
+        await sendWhatsAppMessage(tx, {
+          workspaceId: row.workspaceId,
+          messageId: saved.id,
+        });
+      }
+      await tx
+        .update(conversation)
+        .set({ lastMessageAt: sql`clock_timestamp()` })
+        .where(
+          and(
+            eq(conversation.id, ticket.conversationId),
+            eq(conversation.workspaceId, row.workspaceId),
+          ),
+        );
       return "applied";
     }
 

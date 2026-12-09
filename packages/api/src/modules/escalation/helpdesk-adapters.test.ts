@@ -61,6 +61,26 @@ const ANONYMOUS: EscalationHandoffInput = {
   attachments: undefined,
 };
 
+/** The handoff with the visitor's file bytes at hand (as the chat sends it). */
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1]);
+const WITH_FILE: EscalationHandoffInput = {
+  ...INPUT,
+  attachments: [{ ...INPUT.attachments![0]!, buffer: PNG }],
+};
+const PRESIGNED = "https://files.invalid/receipt.png";
+
+/** A recorded multipart field: a file's name, type and bytes, or a value. */
+async function formField(body: unknown, name: string) {
+  expect(body).toBeInstanceOf(FormData);
+  const value = (body as FormData).get(name);
+  if (!(value instanceof File)) return value;
+  return {
+    name: value.name,
+    type: value.type,
+    bytes: Buffer.from(await value.arrayBuffer()),
+  };
+}
+
 const basic = (credentials: string) =>
   `Basic ${Buffer.from(credentials).toString("base64")}`;
 
@@ -200,6 +220,95 @@ describe("Zendesk adapter", () => {
         },
       },
     });
+  });
+
+  it("uploads the visitor's files to the ticket instead of expiring links", async () => {
+    const http = fakeHelpdeskHttp([
+      {
+        method: "POST",
+        url: "https://acme.zendesk.com/api/v2/uploads.json?filename=receipt.png",
+        status: 201,
+        fixture: "zendesk-upload-created",
+      },
+      {
+        method: "POST",
+        url: "https://acme.zendesk.com/api/v2/tickets.json",
+        status: 201,
+        fixture: "zendesk-ticket-created",
+      },
+      {
+        method: "PUT",
+        url: "https://acme.zendesk.com/api/v2/tickets/35436.json",
+        fixture: "zendesk-ticket-updated",
+      },
+    ]);
+    const adapter = createZendeskEscalationAdapter(config, http);
+    await adapter.createHandoff(WITH_FILE);
+
+    const [upload, ticket] = http.requests;
+    expect(upload?.headers).toMatchObject({
+      "content-type": "image/png",
+      authorization: basic("agent@acme.test/token:zd-token-123"),
+    });
+    expect(upload?.body).toBeInstanceOf(Blob);
+    expect(Buffer.from(await (upload!.body as Blob).arrayBuffer())).toEqual(
+      PNG,
+    );
+    const comment = (
+      ticket!.body as {
+        ticket: { comment: { body: string; uploads: string[] } };
+      }
+    ).ticket.comment;
+    expect(comment.uploads).toEqual(["6bk3gql82em5nmf"]);
+    expect(comment.body).toContain("receipt.png (attached)");
+    expect(comment.body).not.toContain(PRESIGNED);
+
+    // A follow-up's files go up the same way.
+    await adapter.sendMessage(
+      "ws_524",
+      "35436",
+      "Here is another one",
+      WITH_FILE.attachments,
+    );
+    expect(http.requests.map((r) => r.method)).toEqual([
+      "POST",
+      "POST",
+      "POST",
+      "PUT",
+    ]);
+    expect(http.requests[3]?.body).toEqual({
+      ticket: {
+        comment: {
+          body: "Customer wrote (via the AI assistant chat):\nHere is another one\n\nAttachments:\nreceipt.png (attached)",
+          public: false,
+          uploads: ["6bk3gql82em5nmf"],
+        },
+      },
+    });
+  });
+
+  it("keeps the link of a file Zendesk refuses, and still opens the ticket", async () => {
+    const http = fakeHelpdeskHttp([
+      {
+        method: "POST",
+        url: "https://acme.zendesk.com/api/v2/uploads.json?filename=receipt.png",
+        status: 413,
+      },
+      {
+        method: "POST",
+        url: "https://acme.zendesk.com/api/v2/tickets.json",
+        status: 201,
+        fixture: "zendesk-ticket-created",
+      },
+    ]);
+    await createZendeskEscalationAdapter(config, http).createHandoff(WITH_FILE);
+    const comment = (
+      http.requests[1]!.body as {
+        ticket: { comment: { body: string; uploads?: string[] } };
+      }
+    ).ticket.comment;
+    expect(comment.uploads).toBeUndefined();
+    expect(comment.body).toContain(`receipt.png: ${PRESIGNED}`);
   });
 
   it("fails on an error status without echoing the vendor body", async () => {
@@ -446,6 +555,79 @@ describe("HubSpot adapter", () => {
     });
   });
 
+  it("puts the visitor's files in the file manager and attaches them to a note", async () => {
+    const http = fakeHelpdeskHttp([
+      {
+        method: "POST",
+        url: "https://api.hubapi.com/crm/v3/objects/contacts/search",
+        fixture: "hubspot-contact-search-found",
+      },
+      {
+        method: "POST",
+        url: "https://api.hubapi.com/files/v3/files",
+        status: 201,
+        fixture: "hubspot-file-created",
+      },
+      {
+        method: "POST",
+        url: "https://api.hubapi.com/crm/v3/objects/tickets",
+        status: 201,
+        fixture: "hubspot-ticket-created",
+      },
+      {
+        method: "POST",
+        url: "https://api.hubapi.com/crm/v3/objects/notes",
+        status: 201,
+        fixture: "hubspot-note-created",
+      },
+    ]);
+    const adapter = createHubspotEscalationAdapter(config, {
+      ...http,
+      now: () => Date.parse("2025-01-15T06:20:00Z"),
+    });
+    await adapter.createHandoff(WITH_FILE);
+
+    expect(http.requests.map((r) => r.url)).toEqual([
+      "https://api.hubapi.com/crm/v3/objects/contacts/search",
+      "https://api.hubapi.com/files/v3/files",
+      "https://api.hubapi.com/crm/v3/objects/tickets",
+      "https://api.hubapi.com/crm/v3/objects/notes",
+    ]);
+    const upload = http.requests[1]!;
+    expect(upload.headers.authorization).toBe("Bearer pat-na1-123");
+    expect(await formField(upload.body, "file")).toEqual({
+      name: "receipt.png",
+      type: "image/png",
+      bytes: PNG,
+    });
+    expect(await formField(upload.body, "options")).toBe(
+      JSON.stringify({ access: "PRIVATE" }),
+    );
+    const ticket = http.requests[2]?.body as {
+      properties: { content: string };
+    };
+    expect(ticket.properties.content).toContain("receipt.png (attached)");
+    expect(ticket.properties.content).not.toContain(PRESIGNED);
+    expect(http.requests[3]?.body).toMatchObject({
+      properties: { hs_attachment_ids: "184503125331" },
+      associations: [{ to: { id: "9901234" } }],
+    });
+
+    await adapter.sendMessage(
+      "ws_524",
+      "9901234",
+      "Another photo",
+      WITH_FILE.attachments,
+    );
+    expect(http.requests[5]?.body).toMatchObject({
+      properties: {
+        hs_note_body:
+          "Customer wrote (via the AI assistant chat):\nAnother photo\n\nAttachments:\nreceipt.png (attached)",
+        hs_attachment_ids: "184503125331",
+      },
+    });
+  });
+
   it("verifies HubSpot's own v3 signature example", () => {
     // The worked example from HubSpot's request-validation docs.
     const uri = "https://webhook.site/335453f5-94b3-49d9-b684-a55354d4b8df";
@@ -531,6 +713,17 @@ describe("HubSpot adapter", () => {
   });
 });
 
+/** The delivery id of a canned Freshdesk reply stamped `modifiedOn`. */
+function replyDeliveryId(modifiedOn: string | undefined) {
+  const body = {
+    event: "reply",
+    ticket_id: "4512",
+    ...(modifiedOn ? { modified_on: modifiedOn } : {}),
+    body: "Are you still there?",
+  };
+  return parseFreshdeskWebhook(body, JSON.stringify(body))?.[0]?.deliveryId;
+}
+
 describe("Freshdesk adapter", () => {
   const config = {
     domain: "acme",
@@ -604,6 +797,73 @@ describe("Freshdesk adapter", () => {
     });
   });
 
+  it("sends the visitor's files as private notes, links only if refused", async () => {
+    const notes = "https://acme.freshdesk.com/api/v2/tickets/4512/notes";
+    const http = fakeHelpdeskHttp([
+      {
+        method: "POST",
+        url: "https://acme.freshdesk.com/api/v2/tickets",
+        status: 201,
+        fixture: "freshdesk-ticket-created",
+      },
+      {
+        method: "POST",
+        url: notes,
+        status: 201,
+        fixture: "freshdesk-note-created",
+      },
+    ]);
+    const adapter = createFreshdeskEscalationAdapter(config, http);
+    await adapter.createHandoff(WITH_FILE);
+
+    const ticket = http.requests[0]?.body as { description: string };
+    expect(ticket.description).toContain("receipt.png (attached)");
+    expect(ticket.description).not.toContain(PRESIGNED);
+    const note = http.requests[1]!;
+    expect(note.url).toBe(notes);
+    expect(note.headers.authorization).toBe(basic("fd-api-key:X"));
+    expect(await formField(note.body, "private")).toBe("true");
+    expect(await formField(note.body, "attachments[]")).toEqual({
+      name: "receipt.png",
+      type: "image/png",
+      bytes: PNG,
+    });
+
+    // A follow-up with a file: one note carrying the text and the file.
+    await adapter.sendMessage(
+      "ws_524",
+      "4512",
+      "One more",
+      WITH_FILE.attachments,
+    );
+    expect(http.requests).toHaveLength(3);
+    expect(await formField(http.requests[2]!.body, "body")).toBe(
+      "Customer wrote (via the AI assistant chat):<br>One more<br><br>Attachments:<br>receipt.png (attached)",
+    );
+
+    // Files refused: the message still goes, with the link.
+    const refusing = fakeHelpdeskHttp([
+      {
+        method: "POST",
+        url: notes,
+        status: 201,
+        fixture: "freshdesk-note-created",
+      },
+    ]);
+    let calls = 0;
+    const firstRefused = (async (url: RequestInfo | URL, init?: RequestInit) =>
+      calls++ === 0
+        ? new Response("{}", { status: 413 })
+        : refusing.fetchImpl(url, init)) as typeof fetch;
+    await createFreshdeskEscalationAdapter(config, {
+      fetchImpl: firstRefused,
+    }).sendMessage("ws_524", "4512", "One more", WITH_FILE.attachments);
+    expect(refusing.requests[0]?.body).toEqual({
+      body: `Customer wrote (via the AI assistant chat):<br>One more<br><br>Attachments:<br>receipt.png: ${PRESIGNED}`,
+      private: true,
+    });
+  });
+
   it("accepts only the shared secret header", () => {
     const adapter = createFreshdeskEscalationAdapter(config);
     expect(adapter.verifyWebhookSignature(config.webhookSecret, "{}")).toBe(
@@ -634,10 +894,21 @@ describe("Freshdesk adapter", () => {
     ]);
     expect(
       parseFreshdeskWebhook(
-        { event: "status", ticket_id: 1, status: "Open" },
+        { event: "status", ticket_id: 1, modified_on: "now", status: "Open" },
         "{}",
       ),
     ).toEqual([]);
     expect(parseFreshdeskWebhook({ ticket_id: 1 }, "{}")).toBeNull();
+  });
+
+  it("tells a repeated reply text from a retried delivery", () => {
+    const at = replyDeliveryId;
+    const first = at("Wed, 15 Jan, 2025 at 9:20 AM");
+    // A retry carries the same rendered body: the same delivery.
+    expect(at("Wed, 15 Jan, 2025 at 9:20 AM")).toBe(first);
+    // The same canned text sent again later is a new delivery.
+    expect(at("Wed, 15 Jan, 2025 at 9:35 AM")).not.toBe(first);
+    // A rule body without the stamp is refused, never silently deduplicated.
+    expect(at(undefined)).toBeUndefined();
   });
 });

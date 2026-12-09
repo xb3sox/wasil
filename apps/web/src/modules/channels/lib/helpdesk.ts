@@ -9,9 +9,9 @@ export const FRESHDESK_SECRET_HEADER = "X-Wasil-Webhook-Secret";
 /** The JSON bodies of the two Freshdesk automation rules. */
 export const FRESHDESK_RULE_BODIES = {
   reply:
-    '{"event":"reply","ticket_id":"{{ticket.id}}","body":"{{ticket.latest_public_comment}}"}',
+    '{"event":"reply","ticket_id":"{{ticket.id}}","modified_on":"{{ticket.modified_on}}","body":"{{ticket.latest_public_comment}}"}',
   status:
-    '{"event":"status","ticket_id":"{{ticket.id}}","status":"{{ticket.status}}"}',
+    '{"event":"status","ticket_id":"{{ticket.id}}","modified_on":"{{ticket.modified_on}}","status":"{{ticket.status}}"}',
 } as const;
 
 export interface HelpdeskDraft {

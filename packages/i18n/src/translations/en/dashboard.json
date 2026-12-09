@@ -1743,7 +1743,7 @@
       "account": "Account:",
       "connectTitle": "Connect a helpdesk",
       "updateTitle": "Update the helpdesk connection",
-      "replaceHint": "Enter the API token again to save. Choosing another helpdesk or account replaces this connection: its webhook URL changes and open tickets stop syncing.",
+      "replaceHint": "Enter the API token again to save. Choosing another helpdesk or account replaces this connection: its webhook URL changes, open tickets stop syncing and their conversations go back to the AI.",
       "fields": {
         "provider": "Helpdesk",
         "accountId": {
@@ -1772,7 +1772,7 @@
         "email": "The Zendesk agent the API token belongs to. Tickets are opened as this agent.",
         "apiToken": {
           "zendesk": "From Zendesk Admin Center: Apps and integrations, APIs. Stored encrypted and never shown again.",
-          "hubspot": "From a HubSpot private app that can read and write tickets and contacts. Stored encrypted and never shown again.",
+          "hubspot": "From a HubSpot private app that can read and write tickets, contacts and files. Stored encrypted and never shown again.",
           "freshdesk": "From Freshdesk: Profile settings, View API key. Stored encrypted and never shown again."
         },
         "webhookSecret": {
@@ -1809,10 +1809,10 @@
       "disable": "Turn off",
       "enabledToast": "Handoffs go to the helpdesk again",
       "disabledToast": "Helpdesk handoff turned off",
-      "disabledBody": "Turned off: handoffs stay in the Wasil inbox and the helpdesk's webhooks are refused.",
+      "disabledBody": "Turned off: handoffs stay in the Wasil inbox, conversations still with the helpdesk went back to the AI and the helpdesk's webhooks are refused.",
       "disconnect": "Disconnect",
       "disconnectTitle": "Disconnect {{provider}}?",
-      "disconnectBody": "The saved credentials and the links to open tickets are deleted. Tickets stay in the helpdesk, but their replies no longer reach these conversations. Handoffs go to the Wasil inbox.",
+      "disconnectBody": "The saved credentials and the links to open tickets are deleted, and conversations still with the helpdesk go back to the AI. Tickets stay in the helpdesk, but their replies no longer reach these conversations. Handoffs go to the Wasil inbox.",
       "disconnectedToast": "Helpdesk disconnected",
       "unreadableTitle": "The saved credentials cannot be read",
       "unreadableBody": "Handoffs go to the Wasil inbox until you update the credentials.",
@@ -2016,6 +2016,8 @@
       "addressTaken": "This support address is already connected.",
       "invalidAddress": "Enter a valid support email address.",
       "helpdeskAccount": "Enter your helpdesk subdomain, or your HubSpot Hub ID.",
+      "helpdeskCredentials": "The helpdesk refused these credentials. Check the account, email and token.",
+      "helpdeskUnreachable": "Could not reach the helpdesk to check these credentials. Try again in a moment.",
       "notFound": "That agent or connection no longer exists.",
       "conflict": "That conflicts with an existing connection.",
       "invalid": "Some values are not valid. Check the fields and try again.",

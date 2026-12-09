@@ -9,6 +9,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -27,6 +28,7 @@ import {
   message,
   organization,
   user,
+  whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
@@ -168,6 +170,25 @@ const helpdeskPath = (orgId: string) =>
 const webhookUrl = (connectionId: string) =>
   `${ORIGIN}/api/escalation/webhooks/helpdesk/${connectionId}`;
 
+/** The credential checks a connect (PUT) makes, all accepted. */
+const VERIFY_ROUTES: FakeRoute[] = [
+  {
+    method: "GET",
+    url: /^https:\/\/[a-z0-9-]+\.zendesk\.com\/api\/v2\/users\/me\.json$/,
+    fixture: "zendesk-user-me",
+  },
+  {
+    method: "POST",
+    url: "https://api.hubapi.com/crm/v3/objects/tickets/search",
+    fixture: "hubspot-ticket-search-empty",
+  },
+  {
+    method: "GET",
+    url: /^https:\/\/[a-z0-9-]+\.freshdesk\.com\/api\/v2\/agents\/me$/,
+    fixture: "freshdesk-agent-me",
+  },
+];
+
 /** Routes helpdesk API calls of the code under test to recorded fixtures. */
 function useFakeHelpdesk(routes: FakeRoute[]) {
   const http = fakeHelpdeskHttp(routes);
@@ -185,6 +206,19 @@ function postWebhook(
     headers: { "content-type": "application/json", ...headers },
     body: raw,
   });
+}
+
+/** A recorded Zendesk event, re-addressed to another ticket as a new event. */
+function zendeskEvent(fixture: string, ticketId: string): string {
+  const event = JSON.parse(helpdeskFixtureText(fixture)) as {
+    id: string;
+    subject: string;
+    detail: { id: string };
+  };
+  event.id = crypto.randomUUID();
+  event.subject = `zen:ticket:${ticketId}`;
+  event.detail.id = ticketId;
+  return JSON.stringify(event);
 }
 
 function zendeskHeaders(secret: string, raw: string, at = new Date()) {
@@ -232,6 +266,39 @@ async function seedConversation(
     });
   }
   return conv!;
+}
+
+/** An open handoff: an escalated conversation mapped to a ticket. */
+async function seedHandoff(
+  workspaceId: string,
+  agentId: string,
+  connectionId: string,
+  externalTicketId: string,
+) {
+  const conv = await seedConversation(workspaceId, agentId, ["Help please"]);
+  await db
+    .update(conversation)
+    .set({ status: "escalated", handlingMode: "human" })
+    .where(eq(conversation.id, conv.id));
+  await db.insert(helpdeskTicket).values({
+    workspaceId,
+    connectionId,
+    conversationId: conv.id,
+    externalTicketId,
+  });
+  return conv;
+}
+
+async function resumeAudits(conversationId: string) {
+  return db
+    .select()
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.resourceId, conversationId),
+        eq(auditEvent.action, "conversation.resume_ai"),
+      ),
+    );
 }
 
 async function readConversation(id: string) {
@@ -316,6 +383,11 @@ describe("Issue #524: helpdesk handoffs", () => {
       .then((rows) => [rows[0]!, rows[1]!]);
   }, 60_000);
 
+  beforeEach(() => {
+    // Connecting checks the credentials; a test's own fake replaces this.
+    useFakeHelpdesk(VERIFY_ROUTES);
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -357,6 +429,43 @@ describe("Issue #524: helpdesk handoffs", () => {
         422,
       );
       expect(data.code).toBe("helpdesk.invalid_account");
+    });
+
+    it("refuses credentials the helpdesk rejects, and saves nothing", async () => {
+      const body = {
+        provider: "zendesk",
+        accountId: "acme-a",
+        email: "agent@acme.test",
+        apiToken: ZD_TOKEN,
+      };
+      const meUrl = "https://acme-a.zendesk.com/api/v2/users/me.json";
+      for (const route of [
+        { status: 401, body: { error: "Couldn't authenticate you" } },
+        { status: 200, fixture: "zendesk-user-me-anonymous" },
+      ]) {
+        const http = useFakeHelpdesk([{ method: "GET", url: meUrl, ...route }]);
+        const { data } = await json<{ code: string }>(
+          call(owner, "PUT", helpdeskPath(orgA), body),
+          422,
+        );
+        expect(data.code).toBe("helpdesk.invalid_credentials");
+        expect(http.requests[0]?.headers.authorization).toBe(
+          `Basic ${Buffer.from(`agent@acme.test/token:${ZD_TOKEN}`).toString("base64")}`,
+        );
+      }
+      // The vendor is down: retryable, not "wrong credentials".
+      useFakeHelpdesk([{ method: "GET", url: meUrl, status: 503 }]);
+      const { data } = await json<{ code: string }>(
+        call(owner, "PUT", helpdeskPath(orgA), body),
+        502,
+      );
+      expect(data.code).toBe("helpdesk.unreachable");
+
+      const { data: view } = await json<{ connection: null }>(
+        call(owner, "GET", helpdeskPath(orgA)),
+        200,
+      );
+      expect(view.connection).toBeNull();
     });
 
     it("stores the credentials encrypted and never returns them", async () => {
@@ -567,6 +676,57 @@ describe("Issue #524: helpdesk handoffs", () => {
       expect(await humanMessages(convA.id)).toHaveLength(1);
     });
 
+    it("sends an agent reply on a WhatsApp or email conversation through its channel", async () => {
+      for (const [channel, ticketId] of [
+        ["whatsapp", "7001"],
+        ["email", "7002"],
+      ] as const) {
+        const [conv] = await db
+          .insert(conversation)
+          .values({
+            workspaceId: orgA,
+            agentId: agentA.id,
+            visitorId: `vis-${channel}-${RUN_ID}`,
+            channel,
+            status: "escalated",
+            handlingMode: "human",
+            lastMessageAt: new Date(Date.now() - 60_000),
+          })
+          .returning();
+        await db.insert(helpdeskTicket).values({
+          workspaceId: orgA,
+          connectionId: connectionA.id,
+          conversationId: conv!.id,
+          externalTicketId: ticketId,
+        });
+        const raw = zendeskEvent("zendesk-event-comment-added-staff", ticketId);
+        await json(
+          postWebhook(connectionA.id, raw, zendeskHeaders(ZD_SECRET_A, raw)),
+          200,
+        );
+
+        const [reply] = await db
+          .select()
+          .from(message)
+          .where(
+            and(
+              eq(message.conversationId, conv!.id),
+              eq(message.senderType, "human"),
+            ),
+          );
+        // Not `sent`: the channel's sender still has to deliver it.
+        expect(reply?.deliveryStatus).toBe("pending");
+        const jobs = await db
+          .select()
+          .from(whatsappSendJob)
+          .where(eq(whatsappSendJob.messageId, reply!.id));
+        expect(jobs).toHaveLength(channel === "whatsapp" ? 1 : 0);
+        expect(
+          (await readConversation(conv!.id)).lastMessageAt.getTime(),
+        ).toBeGreaterThan(conv!.lastMessageAt.getTime());
+      }
+    });
+
     it("refuses an unsigned, mis-signed or replayed-late delivery", async () => {
       const raw = helpdeskFixtureText("zendesk-event-status-solved");
       await json(postWebhook(connectionA.id, raw, {}), 401);
@@ -610,6 +770,33 @@ describe("Issue #524: helpdesk handoffs", () => {
       );
       conv = await readConversation(convA.id);
       expect(conv.status).toBe("escalated");
+    });
+
+    it("a helpdesk that refuses the handoff leaves it to the built-in inbox", async () => {
+      // A token revoked since it was saved.
+      const conv = await seedConversation(orgA, agentA.id, TRANSCRIPT);
+      const http = useFakeHelpdesk([
+        {
+          method: "POST",
+          url: "https://acme-a.zendesk.com/api/v2/tickets.json",
+          status: 401,
+          body: { error: "Couldn't authenticate you" },
+        },
+      ]);
+      const result = await executeConversationEscalation({
+        workspaceId: orgA,
+        agentId: agentA.id,
+        conversationId: conv.id,
+        reason: "user_request",
+        locale: "en",
+      });
+      expect(http.requests).toHaveLength(1);
+      expect(result.status).toBe("escalated");
+      expect(await ticketOf(conv.id)).toBeUndefined();
+      expect(await readConversation(conv.id)).toMatchObject({
+        status: "waiting",
+        handlingMode: "human",
+      });
     });
   });
 
@@ -660,6 +847,7 @@ describe("Issue #524: helpdesk handoffs", () => {
     });
 
     it("HubSpot: a closed ticket resumes the AI", async () => {
+      const open = await seedHandoff(orgB, agentB.id, connectionB.id, "8801");
       const { data } = await json<{ connection: ConnectionView }>(
         call(outsider, "PUT", helpdeskPath(orgB), {
           provider: "hubspot",
@@ -677,6 +865,12 @@ describe("Issue #524: helpdesk handoffs", () => {
           .from(helpdeskConnection)
           .where(eq(helpdeskConnection.id, connectionB.id)),
       ).toEqual([]);
+      // The replaced helpdesk's open handoff went back to the AI.
+      expect(await readConversation(open.id)).toMatchObject({
+        status: "active",
+        handlingMode: "ai",
+      });
+      expect(await resumeAudits(open.id)).toHaveLength(1);
       const hubspot = data.connection;
 
       const conv = await seedConversation(orgB, agentB.id, TRANSCRIPT);
@@ -776,10 +970,70 @@ describe("Issue #524: helpdesk handoffs", () => {
       expect(await humanMessages(conv.id)).toEqual([
         "Hi Sara,\nyour refund is on its way & should arrive in 3 days.",
       ]);
+
+      // Freshdesk retries the same rendered body: deduplicated. The same
+      // canned text sent again later (a new modified_on) is a new reply.
+      const retry = await json<{ deduplicated: number }>(
+        postWebhook(freshdesk.id, raw, { "x-wasil-webhook-secret": FD_SECRET }),
+        200,
+      );
+      expect(retry.data.deduplicated).toBe(1);
+      const again = raw.replace("at 9:20 AM", "at 9:35 AM");
+      expect(again).not.toBe(raw);
+      await json(
+        postWebhook(freshdesk.id, again, {
+          "x-wasil-webhook-secret": FD_SECRET,
+        }),
+        200,
+      );
+      expect(await humanMessages(conv.id)).toEqual([
+        "Hi Sara,\nyour refund is on its way & should arrive in 3 days.",
+        "Hi Sara,\nyour refund is on its way & should arrive in 3 days.",
+      ]);
     });
   });
 
   describe("disabled and removed", () => {
+    it("turning the helpdesk off hands its open handoffs back to the AI", async () => {
+      expect((await readConversation(convA.id)).status).toBe("escalated");
+      // Handed to Chatwoot since: Chatwoot keeps it.
+      const toChatwoot = await seedHandoff(
+        orgA,
+        agentA.id,
+        connectionA.id,
+        "9901",
+      );
+      await db.insert(chatwootMapping).values({
+        workspaceId: orgA,
+        conversationId: toChatwoot.id,
+        chatwootAccountId: "1",
+        chatwootInboxId: "1",
+        chatwootConversationId: `cw-${RUN_ID}`,
+      });
+
+      await json(
+        call(owner, "PATCH", helpdeskPath(orgA), { enabled: false }),
+        200,
+      );
+
+      expect(await readConversation(convA.id)).toMatchObject({
+        status: "active",
+        handlingMode: "ai",
+      });
+      expect(await ticketOf(convA.id)).toBeUndefined();
+      const resumed = (await resumeAudits(convA.id)).find(
+        (row) => row.diff?.reason === "helpdesk_disabled",
+      );
+      expect(resumed).toMatchObject({ actorType: "user", actorId: owner.id });
+
+      expect((await readConversation(toChatwoot.id)).status).toBe("escalated");
+      expect(await ticketOf(toChatwoot.id)).toBeDefined();
+      await json(
+        call(owner, "PATCH", helpdeskPath(orgA), { enabled: true }),
+        200,
+      );
+    });
+
     it("a disabled helpdesk takes no handoffs and refuses webhooks", async () => {
       const { data } = await json<{ connection: ConnectionView }>(
         call(owner, "PATCH", helpdeskPath(orgA), { enabled: false }),
@@ -806,6 +1060,46 @@ describe("Issue #524: helpdesk handoffs", () => {
       expect(http.requests).toEqual([]);
       expect(await ticketOf(conv.id)).toBeUndefined();
       expect((await readConversation(conv.id)).status).toBe("waiting");
+    });
+
+    it("a message on a handoff whose helpdesk is off is answered by the AI, not acknowledged", async () => {
+      // Handed off while the helpdesk was being turned off.
+      const conv = await seedHandoff(orgA, agentA.id, connectionA.id, "9902");
+      const http = useFakeHelpdesk([]);
+      const res = await executeGroundedChatTurn({
+        foundAgent: agentA,
+        workspaceId: orgA,
+        visitorId: "",
+        channel: "widget",
+        conversationId: conv.id,
+        messages: [{ role: "user", content: "Is anyone there?" }],
+        locale: "en",
+      });
+      const text = await res.text();
+      expect(res.headers.get("X-Escalated")).toBeNull();
+      expect(text).not.toContain("sent to our human support team");
+      expect(http.requests).toEqual([]);
+      // The AI's own (grounded) answer to the message is stored.
+      const rows = await db
+        .select()
+        .from(message)
+        .where(eq(message.conversationId, conv.id))
+        .orderBy(asc(message.createdAt));
+      const visitor = rows.find((row) => row.content === "Is anyone there?");
+      const reply = rows.find(
+        (row) =>
+          row.senderType === "agent" && row.metadata?.replyTo === visitor?.id,
+      );
+      expect(reply?.content).toBeTruthy();
+      expect(text).toContain(reply!.content);
+      expect(await readConversation(conv.id)).toMatchObject({
+        status: "active",
+        handlingMode: "ai",
+      });
+      const [resumed] = await resumeAudits(conv.id);
+      expect(resumed?.diff).toMatchObject({
+        reason: "handoff_target_missing",
+      });
     });
 
     it("unreadable credentials fall back to the built-in inbox", async () => {
@@ -837,7 +1131,11 @@ describe("Issue #524: helpdesk handoffs", () => {
     });
 
     it("disconnecting removes the connection and its ticket mappings", async () => {
+      const open = await seedHandoff(orgA, agentA.id, connectionA.id, "9903");
       await json(call(owner, "DELETE", helpdeskPath(orgA)), 200);
+      // Its open handoff went back to the AI.
+      expect((await readConversation(open.id)).status).toBe("active");
+      expect(await resumeAudits(open.id)).toHaveLength(1);
       await json(call(owner, "DELETE", helpdeskPath(orgA)), 404);
       expect(await ticketOf(convA.id)).toBeUndefined();
       const { data } = await json<{ connection: null }>(

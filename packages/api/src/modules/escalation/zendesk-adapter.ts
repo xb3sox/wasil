@@ -7,15 +7,19 @@ import {
 import {
   buildHandoffTranscript,
   customerNote,
+  fileBlob,
+  helpdeskHttpError,
   helpdeskRequest,
   hmacBase64,
   isFreshTimestamp,
   safeEqual,
   scopedVisitorId,
   ticketSubject,
+  uploadAttachments,
 } from "./helpdesk-common";
 
 import type {
+  EscalationAttachment,
   EscalationHandoffInput,
   IEscalationProvider,
 } from "../core/contracts";
@@ -44,7 +48,44 @@ const userSearchSchema = z.object({
   users: z.array(z.object({ id: idSchema })),
 });
 const ticketResponseSchema = z.object({ ticket: z.object({ id: idSchema }) });
+const meResponseSchema = z.object({
+  user: z.object({ id: idSchema.nullable().optional() }),
+});
+
+function zendeskAuthHeaders(config: ZendeskConfig): Record<string, string> {
+  return {
+    authorization: `Basic ${Buffer.from(`${config.email}/token:${config.apiToken}`).toString("base64")}`,
+  };
+}
+
+/**
+ * Checks the API token with one authenticated read (`/users/me`). Zendesk
+ * answers bad credentials with 401, or with the anonymous user (no id):
+ * both throw a 401 error.
+ */
+export async function verifyZendeskCredentials(
+  config: Pick<ZendeskConfig, "subdomain" | "email" | "apiToken">,
+  options: HelpdeskAdapterOptions = {},
+): Promise<void> {
+  const me = await helpdeskRequest(
+    {
+      fetchFn: options.fetchImpl ?? fetch,
+      vendor: VENDOR,
+      action: "verify credentials",
+      url: `https://${config.subdomain}.zendesk.com/api/v2/users/me.json`,
+      method: "GET",
+      headers: zendeskAuthHeaders(config),
+    },
+    meResponseSchema,
+  );
+  if (me.user.id == null) {
+    throw helpdeskHttpError(VENDOR, "verify credentials", 401);
+  }
+}
 const anyResponseSchema = z.unknown();
+const uploadResponseSchema = z.object({
+  upload: z.object({ token: z.string().min(1) }),
+});
 
 /**
  * Zendesk handoff: the visitor becomes the ticket's requester (matched by
@@ -60,9 +101,7 @@ export function createZendeskEscalationAdapter(
   const fetchFn = options.fetchImpl ?? fetch;
   const now = options.now ?? Date.now;
   const baseUrl = `https://${config.subdomain}.zendesk.com/api/v2`;
-  const headers = {
-    authorization: `Basic ${Buffer.from(`${config.email}/token:${config.apiToken}`).toString("base64")}`,
-  };
+  const headers = zendeskAuthHeaders(config);
   const call = <T>(
     action: string,
     path: string,
@@ -111,6 +150,24 @@ export function createZendeskEscalationAdapter(
     return created.user.id;
   };
 
+  /** Each visitor file as a Zendesk upload, for a comment's `uploads`. */
+  const uploadFiles = (attachments?: readonly EscalationAttachment[]) =>
+    uploadAttachments(VENDOR, attachments, async (att) => {
+      const res = await helpdeskRequest(
+        {
+          fetchFn,
+          vendor: VENDOR,
+          action: "upload attachment",
+          url: `${baseUrl}/uploads.json?filename=${encodeURIComponent(att.filename)}`,
+          method: "POST",
+          headers,
+          file: fileBlob(att),
+        },
+        uploadResponseSchema,
+      );
+      return res.upload.token;
+    });
+
   return {
     kind: "helpdesk",
     // A ticket queue, not live chat: the handoff is always queued.
@@ -133,6 +190,7 @@ export function createZendeskEscalationAdapter(
             },
           }
         : { requester_id: Number(await findOrCreateVisitor(parsed)) };
+      const files = await uploadFiles(parsed.attachments);
 
       const created = await call(
         "create ticket",
@@ -142,7 +200,11 @@ export function createZendeskEscalationAdapter(
         {
           ticket: {
             subject: ticketSubject(parsed),
-            comment: { body: buildHandoffTranscript(parsed), public: false },
+            comment: {
+              body: buildHandoffTranscript(parsed, files.attached),
+              public: false,
+              ...(files.uploaded.length > 0 ? { uploads: files.uploaded } : {}),
+            },
             external_id: parsed.conversationId,
             tags: ["wasil_handoff"],
             ...requester,
@@ -161,6 +223,7 @@ export function createZendeskEscalationAdapter(
 
     async sendMessage(workspaceId, ticketId, message, attachments) {
       assertWorkspaceId(workspaceId);
+      const files = await uploadFiles(attachments);
       await call(
         "add note",
         `/tickets/${encodeURIComponent(ticketId)}.json`,
@@ -169,8 +232,9 @@ export function createZendeskEscalationAdapter(
         {
           ticket: {
             comment: {
-              body: customerNote(message, attachments),
+              body: customerNote(message, attachments, files.attached),
               public: false,
+              ...(files.uploaded.length > 0 ? { uploads: files.uploaded } : {}),
             },
           },
         },

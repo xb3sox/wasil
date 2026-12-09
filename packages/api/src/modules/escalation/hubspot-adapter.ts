@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+import { logger } from "@workspace/shared/logger";
+
 import {
   assertWorkspaceId,
   escalationHandoffInputSchema,
@@ -7,14 +9,20 @@ import {
 import {
   buildHandoffTranscript,
   customerNote,
+  fileBlob,
+  helpdeskErrorStatus,
   helpdeskRequest,
   hmacBase64,
   isFreshTimestamp,
   safeEqual,
   ticketSubject,
+  uploadAttachments,
 } from "./helpdesk-common";
 
-import type { IEscalationProvider } from "../core/contracts";
+import type {
+  EscalationAttachment,
+  IEscalationProvider,
+} from "../core/contracts";
 import type {
   HelpdeskAdapterOptions,
   HelpdeskWebhookEvent,
@@ -23,7 +31,7 @@ import type {
 export interface HubspotConfig {
   /** The Hub ID; webhook events of any other portal are ignored. */
   portalId: string;
-  /** Private app access token (tickets, contacts and notes scopes). */
+  /** Private app access token (tickets, contacts, notes and files scopes). */
   accessToken: string;
   /** The app's client secret, which signs its webhooks. */
   clientSecret?: string;
@@ -46,10 +54,34 @@ const NOTE_TO_TICKET = 228;
 const DEFAULT_PIPELINE = "0";
 const NEW_STAGE = "1";
 const CLOSED_STAGE = "4";
+/** File manager folder for the visitors' files (private access). */
+const FILES_FOLDER = "/wasil-handoffs";
 
 const idSchema = z.union([z.string(), z.number()]).transform(String);
 const objectSchema = z.object({ id: idSchema });
 const searchSchema = z.object({ results: z.array(objectSchema) });
+
+/**
+ * Checks the access token and its tickets scope with one authenticated
+ * read (a ticket search for one result).
+ */
+export async function verifyHubspotCredentials(
+  config: Pick<HubspotConfig, "accessToken">,
+  options: HelpdeskAdapterOptions = {},
+): Promise<void> {
+  await helpdeskRequest(
+    {
+      fetchFn: options.fetchImpl ?? fetch,
+      vendor: VENDOR,
+      action: "verify credentials",
+      url: `${BASE_URL}/crm/v3/objects/tickets/search`,
+      method: "POST",
+      headers: { authorization: `Bearer ${config.accessToken}` },
+      body: { limit: 1, properties: ["subject"] },
+    },
+    searchSchema,
+  );
+}
 
 /**
  * HubSpot handoff: the visitor's contact is found or created by email and
@@ -113,6 +145,49 @@ export function createHubspotEscalationAdapter(
     return created.id;
   };
 
+  /** Each visitor file in the file manager (private), for a note. */
+  const uploadFiles = (attachments?: readonly EscalationAttachment[]) =>
+    uploadAttachments(VENDOR, attachments, async (att) => {
+      const form = new FormData();
+      form.append("file", fileBlob(att), att.filename);
+      form.append("folderPath", FILES_FOLDER);
+      form.append("options", JSON.stringify({ access: "PRIVATE" }));
+      const file = await helpdeskRequest(
+        {
+          fetchFn,
+          vendor: VENDOR,
+          action: "upload attachment",
+          url: `${BASE_URL}/files/v3/files`,
+          method: "POST",
+          headers,
+          form,
+        },
+        objectSchema,
+      );
+      return file.id;
+    });
+
+  /** A note on the ticket, with the uploaded files attached. */
+  const addNote = (ticketId: string, body: string, fileIds: string[]) =>
+    post("add note", "/crm/v3/objects/notes", objectSchema, {
+      properties: {
+        hs_note_body: body,
+        hs_timestamp: new Date(now()).toISOString(),
+        ...(fileIds.length > 0 ? { hs_attachment_ids: fileIds.join(";") } : {}),
+      },
+      associations: [
+        {
+          to: { id: ticketId },
+          types: [
+            {
+              associationCategory: "HUBSPOT_DEFINED",
+              associationTypeId: NOTE_TO_TICKET,
+            },
+          ],
+        },
+      ],
+    });
+
   return {
     kind: "helpdesk",
     checkAvailability: async (workspaceId) => {
@@ -132,6 +207,7 @@ export function createHubspotEscalationAdapter(
             parsed.customer.name?.trim() || undefined,
           )
         : undefined;
+      const files = await uploadFiles(parsed.attachments);
 
       const ticket = await post(
         "create ticket",
@@ -140,7 +216,7 @@ export function createHubspotEscalationAdapter(
         {
           properties: {
             subject: ticketSubject(parsed),
-            content: buildHandoffTranscript(parsed),
+            content: buildHandoffTranscript(parsed, files.attached),
             hs_pipeline: DEFAULT_PIPELINE,
             hs_pipeline_stage: NEW_STAGE,
           },
@@ -159,6 +235,20 @@ export function createHubspotEscalationAdapter(
             : [],
         },
       );
+      // Tickets take files through a note. The ticket exists already: a
+      // failed note is logged, not a failed handoff.
+      if (files.uploaded.length > 0) {
+        await addNote(
+          ticket.id,
+          "Files the customer shared in the chat.",
+          files.uploaded,
+        ).catch((error: unknown) => {
+          logger.warn(
+            { vendor: VENDOR, status: helpdeskErrorStatus(error) ?? null },
+            "Attaching the handoff files to the ticket failed",
+          );
+        });
+      }
 
       return {
         externalConversationId: ticket.id,
@@ -171,23 +261,12 @@ export function createHubspotEscalationAdapter(
 
     async sendMessage(workspaceId, ticketId, message, attachments) {
       assertWorkspaceId(workspaceId);
-      await post("add note", "/crm/v3/objects/notes", objectSchema, {
-        properties: {
-          hs_note_body: customerNote(message, attachments),
-          hs_timestamp: new Date(now()).toISOString(),
-        },
-        associations: [
-          {
-            to: { id: ticketId },
-            types: [
-              {
-                associationCategory: "HUBSPOT_DEFINED",
-                associationTypeId: NOTE_TO_TICKET,
-              },
-            ],
-          },
-        ],
-      });
+      const files = await uploadFiles(attachments);
+      await addNote(
+        ticketId,
+        customerNote(message, attachments, files.attached),
+        files.uploaded,
+      );
     },
 
     /**
