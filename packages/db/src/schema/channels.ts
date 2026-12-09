@@ -57,6 +57,11 @@ export const channelConnection = pgTable(
     appSecretEncrypted: text(),
     // Test number / simulator use: never a production customer line.
     sandbox: boolean().notNull().default(false),
+    // Meta's messaging limit (issue #531): unique customers the business may
+    // message first (templates) per rolling 24h: 250, 2000, 10000, 100000;
+    // null = unlimited. Campaigns never queue past it. Meta's lowest tier
+    // by default, raised by the owner to match their account.
+    messagingLimit: integer().default(250),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()

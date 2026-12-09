@@ -2,6 +2,7 @@ export * from "./agents";
 export * from "./appointments";
 export * from "./auth";
 export * from "./billing";
+export * from "./campaigns";
 export * from "./channels";
 export * from "./contacts";
 export * from "./conversations";

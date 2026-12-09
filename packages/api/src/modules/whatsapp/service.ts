@@ -15,7 +15,7 @@
  */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
-import { and, desc, eq, inArray, ne, or, gt, sql } from "@workspace/db";
+import { and, desc, eq, inArray, ne, sql } from "@workspace/db";
 import {
   agent,
   channelConnection,
@@ -38,12 +38,16 @@ import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
 } from "../tools/secrets-vault";
+import { recordCampaignReply } from "./campaigns";
 import { applyOptKeyword, classifyOptKeyword } from "./opt-out";
 import { applyWhatsAppStatus } from "./outbox";
 import { whatsappSecretAad } from "./provider";
+import { findOrCreateWhatsAppThread, whatsappThreadKey } from "./thread";
 
 import type { WhatsAppStatusEvent } from "./outbox";
 import type { WhatsAppSecretName } from "./provider";
+
+export { THREAD_CONTINUITY_MS, whatsappThreadKey } from "./thread";
 
 type ConnectionRow = typeof channelConnection.$inferSelect;
 type RecordedVisitorMessage = Awaited<ReturnType<typeof recordVisitorMessage>>;
@@ -51,8 +55,6 @@ type RecordedVisitorMessage = Awaited<ReturnType<typeof recordVisitorMessage>>;
 /** Meta's own text body limit; also caps forged oversized bodies. */
 export const MAX_WHATSAPP_TEXT_CHARS = 4096;
 const MAX_PROFILE_NAME_CHARS = 100;
-/** A closed thread younger than this is continued (and reopened). */
-export const THREAD_CONTINUITY_MS = 24 * 60 * 60 * 1000;
 const WEBHOOK_REQUESTS_PER_CONNECTION_PER_MINUTE = 600;
 
 export interface InboundWhatsAppMessage {
@@ -455,62 +457,17 @@ async function findOrCreateContact(
 }
 
 /**
- * Thread key: one WhatsApp thread per (connection, contact), so two business
- * numbers of one workspace never share history or handoff state.
- */
-export function whatsappThreadKey(connectionId: string, contactId: string) {
-  return `wa:${connectionId}:${contactId}`;
-}
-
-/**
- * The contact's thread on this connection and its agent: the latest one that
- * is still open, or closed less than 24h ago (it reopens on ingest);
- * otherwise a new one. A transaction-scoped advisory lock serialises
- * concurrent deliveries from the same contact across instances.
+ * The contact's thread on this connection (see `findOrCreateWhatsAppThread`):
+ * a closed one younger than 24h reopens on ingest.
  */
 async function findOrCreateConversation(
   conn: ConnectionRow,
   contactId: string,
 ): Promise<string> {
-  const threadKey = whatsappThreadKey(conn.id, contactId);
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${threadKey}))`);
-    const continuityStart = new Date(Date.now() - THREAD_CONTINUITY_MS);
-    const [open] = await tx
-      .select({ id: conversation.id })
-      .from(conversation)
-      .where(
-        and(
-          eq(conversation.workspaceId, conn.workspaceId),
-          eq(conversation.contactId, contactId),
-          eq(conversation.visitorId, threadKey),
-          eq(conversation.agentId, conn.agentId),
-          eq(conversation.channel, "whatsapp"),
-          or(
-            ne(conversation.status, "closed"),
-            gt(conversation.lastMessageAt, continuityStart),
-          ),
-        ),
-      )
-      .orderBy(desc(conversation.lastMessageAt))
-      .limit(1);
-    if (open) return open.id;
-
-    const [created] = await tx
-      .insert(conversation)
-      .values({
-        workspaceId: conn.workspaceId,
-        agentId: conn.agentId,
-        contactId,
-        visitorId: threadKey,
-        channel: "whatsapp",
-        status: "active",
-        handlingMode: "ai",
-      })
-      .returning({ id: conversation.id });
-    if (!created) throw new Error("WhatsApp conversation could not be created");
-    return created.id;
-  });
+  const thread = await db.transaction((tx) =>
+    findOrCreateWhatsAppThread(tx, conn, contactId),
+  );
+  return thread.id;
 }
 
 /**
@@ -617,6 +574,12 @@ export async function storeInboundMessage(
       contactId,
       recorded.messageId,
     );
+    // Counts as a reply to the contact's latest campaign message, if any.
+    await recordCampaignReply({
+      workspaceId: conn.workspaceId,
+      connectionId: conn.id,
+      contactId,
+    });
     return {
       conversationId,
       recorded,

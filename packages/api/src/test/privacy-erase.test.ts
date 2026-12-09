@@ -76,6 +76,8 @@ import {
   user,
   webhookDelivery,
   webhookEndpoint,
+  whatsappCampaign,
+  whatsappCampaignRecipient,
   whatsappOptOut,
   whatsappSendJob,
   whatsappTemplate,
@@ -171,6 +173,8 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   whatsapp_send_job: ERASED,
   whatsapp_template: ERASED,
   whatsapp_opt_out: ERASED,
+  whatsapp_campaign: ERASED,
+  whatsapp_campaign_recipient: ERASED,
   email_channel: ERASED,
   webhook_endpoint: ERASED,
   outbox_event: ERASED,
@@ -353,6 +357,7 @@ interface BaseFixture {
   messageId: string;
   endpointId: string;
   connectionId: string;
+  campaignId: string;
   labelId: string;
   chunkId: string;
   toolId: string;
@@ -729,6 +734,34 @@ async function seedWorkspace(
     .returning();
   t(whatsappOptOut, optOut!.id);
 
+  const [campaign] = await db
+    .insert(whatsappCampaign)
+    .values({
+      workspaceId,
+      name: `Spring ${tag}`,
+      connectionId: connection!.id,
+      templateId: template!.id,
+      templateName: template!.name,
+      templateLanguage: template!.languageCode,
+      parameters: ["10%"],
+      segmentId: segment!.id,
+      scheduledAt: new Date(),
+      createdBy: ownerId,
+    })
+    .returning();
+  t(whatsappCampaign, campaign!.id);
+  const [campaignRecipient] = await db
+    .insert(whatsappCampaignRecipient)
+    .values({
+      workspaceId,
+      campaignId: campaign!.id,
+      contactId: baseContact!.id,
+      status: "queued",
+      messageId,
+    })
+    .returning();
+  t(whatsappCampaignRecipient, campaignRecipient!.id);
+
   const [inbox] = await db
     .insert(emailChannel)
     .values({
@@ -1010,6 +1043,7 @@ async function seedWorkspace(
     messageId,
     endpointId: endpoint!.id,
     connectionId: connection!.id,
+    campaignId: campaign!.id,
     labelId: labelRow!.id,
     chunkId: chunk!.id,
     toolId: tool!.id,
@@ -1381,6 +1415,19 @@ async function seedTargetContact(
     })
     .returning();
   t(whatsappOptOut, optOut!.id);
+
+  // A campaign sent to the target: their recipient row goes with them, the
+  // campaign itself stays.
+  const [campaignRecipient] = await db
+    .insert(whatsappCampaignRecipient)
+    .values({
+      workspaceId,
+      campaignId: fixture.campaignId,
+      contactId,
+      status: "queued",
+    })
+    .returning();
+  t(whatsappCampaignRecipient, campaignRecipient!.id);
 
   return {
     contactId,
