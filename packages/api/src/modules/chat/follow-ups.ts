@@ -51,25 +51,35 @@ function cleanSuggestion(raw: string): string {
 }
 
 /**
- * The `[[SUGGEST]]` payload as at most three short suggestions: cleaned,
- * de-duplicated (case-insensitive), without links, contact details or
- * copied placeholders. A clicked chip is sent as the visitor's own message,
- * so nothing in it may pass for details the visitor never gave.
+ * Text a tap sends as the visitor's own message (a follow-up chip, or an AI
+ * choice, issue #510), cleaned; null when it is blank, too long, or has a
+ * link, contact details, a copied placeholder or a directive. Nothing in it
+ * may pass for details the visitor never gave.
+ */
+export function cleanTapText(raw: string, maxChars: number): string | null {
+  const text = cleanSuggestion(raw);
+  if (
+    !text ||
+    text.length > maxChars ||
+    UNSAFE_RE.test(text) ||
+    isPromptExampleValue(text) ||
+    containsContactDetails(text)
+  ) {
+    return null;
+  }
+  return text;
+}
+
+/**
+ * The `[[SUGGEST]]` payload as at most three short suggestions: cleaned
+ * (`cleanTapText`) and de-duplicated (case-insensitive).
  */
 export function parseFollowUpSuggestions(payload: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of payload.split("|")) {
-    const text = cleanSuggestion(raw);
-    if (
-      !text ||
-      text.length > FOLLOW_UP_SUGGESTION_MAX_CHARS ||
-      UNSAFE_RE.test(text) ||
-      isPromptExampleValue(text) ||
-      containsContactDetails(text)
-    ) {
-      continue;
-    }
+    const text = cleanTapText(raw, FOLLOW_UP_SUGGESTION_MAX_CHARS);
+    if (!text) continue;
     const key = text.toLocaleLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);

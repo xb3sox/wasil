@@ -152,6 +152,14 @@
       "costPerReply": "AI cost per reply",
       "costPerReplyNote": "{{credits}} credits for {{replies}} completed AI replies; larger models use more credits. Static notices and interrupted replies are not included."
     },
+    "sla": {
+      "title": "SLA targets",
+      "firstResponse": "First response on time",
+      "nextResponse": "Next response on time",
+      "resolution": "Resolved on time",
+      "note": "{{met}} met, {{missed}} missed",
+      "none": "No SLA results yet"
+    },
     "chart": {
       "title": "Conversations and handoffs per day",
       "summary": "{{period}}: {{total}} conversations in total, {{handedOff}} handed to your team."
@@ -332,6 +340,7 @@
     "hostedEmpty": "Ask a question to get started.",
     "hostedQuickReplies": "Quick replies",
     "hostedFollowUps": "Suggested replies",
+    "hostedChoiceView": "View details",
     "hostedMessageLabel": "Support message",
     "hostedMessagePlaceholder": "Write a message...",
     "hostedMessageTooLong": "Message is too long. The limit is {{max}} characters.",
@@ -1875,6 +1884,7 @@
     "errorTemplate": "This template cannot be sent. Check it is approved and every value is filled.",
     "errorLabelConflict": "A label with this name already exists.",
     "errorCannedConflict": "A canned reply with this title already exists. Choose a different title.",
+    "errorSlaConflict": "An SLA policy with this name already exists.",
     "errorExportTooLarge": "This conversation is too large to export. Only conversations up to 5,000 messages and 5 MB of text can be exported.",
     "errorMergeContact": "Only conversations with the same customer can be merged.",
     "errorAlreadyMerged": "This conversation was already merged.",
@@ -1973,6 +1983,65 @@
       "emptyFiltered": "No conversations in this view have this label.",
       "more": "+{{count}} more labels"
     },
+    "sla": {
+      "manage": "SLA policies",
+      "manageTitle": "SLA policies",
+      "manageDescription": "Response and resolution targets for conversations waiting on your team. Time counts only during the agent's business hours unless you turn that off. When a conversation reaches your team, the first matching policy applies, lowest order first.",
+      "add": "Add policy",
+      "empty": "No SLA policies yet.",
+      "loadError": "Unable to load SLA policies",
+      "name": "Policy name",
+      "namePlaceholder": "For example: VIP customers",
+      "targetsLegend": "Targets, in minutes of business time",
+      "targetsHint": "Leave a target empty to skip it.",
+      "notTracked": "Not tracked",
+      "targets": {
+        "first_response": "First response",
+        "next_response": "Next response",
+        "resolution": "Resolution"
+      },
+      "businessHoursOnly": "Count business hours only",
+      "businessHoursHint": "Uses the agent's business hours and time zone. The clock pauses while you are closed.",
+      "businessHoursShort": "Business hours",
+      "allHoursShort": "Around the clock",
+      "rulesLegend": "Applies to",
+      "rulesHint": "Leave a group empty to match any value.",
+      "priority": "Priority",
+      "priorities": {
+        "urgent": "Urgent",
+        "high": "High",
+        "normal": "Normal",
+        "low": "Low"
+      },
+      "channel": "Channel",
+      "labels": "Labels",
+      "deletedLabel": "Deleted label",
+      "position": "Order",
+      "positionHint": "Lower numbers are checked first.",
+      "enabled": "Enabled",
+      "disabled": "Off",
+      "anyConversation": "Every conversation that reaches your team",
+      "create": "Add policy",
+      "save": "Save",
+      "edit": "Edit",
+      "delete": "Delete",
+      "confirmDelete": "Delete “{{name}}”? Clocks already running keep their targets.",
+      "created": "SLA policy created",
+      "updated": "SLA policy updated",
+      "deleted": "SLA policy deleted",
+      "errors": {
+        "name": "Enter a name of up to 80 characters.",
+        "minutes": "Targets must be whole minutes from 1 to 43,200 (30 days).",
+        "noTarget": "Set at least one target.",
+        "position": "Order must be a whole number from 0 to 1,000."
+      },
+      "left": "{{time}} left",
+      "overdue": "{{time}} overdue",
+      "status": "{{target}}: {{time}}",
+      "atRisk": "Due soon",
+      "paused": "Paused outside business hours",
+      "policy": "Policy: {{name}}"
+    },
     "canned": {
       "open": "Canned replies",
       "listLabel": "Canned replies",
@@ -2062,6 +2131,8 @@
         "lead": "New lead captured",
         "appointment": "New appointment request",
         "sendFailed": "A WhatsApp message could not be sent",
+        "slaAtRisk": "A conversation is close to missing its SLA",
+        "slaBreached": "A conversation missed its SLA",
         "system": "System notice"
       },
       "markOne": "Mark as read",
@@ -2580,6 +2651,7 @@
       "notice": {
         "widget": "The customer will see a message in the chat.",
         "whatsapp": "The customer gets a WhatsApp message if the 24-hour reply window is open.",
+        "telegram": "The customer gets a Telegram message.",
         "other": "The customer is emailed if we have their address and email sending is set up; otherwise let them know yourself."
       },
       "timeTaken": "Another appointment with this agent is already confirmed at this time. Pick another time, or go ahead if both can run at once.",
@@ -2602,11 +2674,13 @@
       "deliveredTo": {
         "widget": "The customer will see it in the chat.",
         "whatsapp": "The customer is being told on WhatsApp.",
+        "telegram": "The customer is being told on Telegram.",
         "email": "The customer was emailed."
       },
       "alreadyTold": "The customer was already told about this.",
       "pending": {
         "whatsapp": "The WhatsApp message to the customer is still being sent.",
+        "telegram": "The Telegram message to the customer is still being sent.",
         "email": "The email to the customer is still being sent."
       },
       "notReached": {
@@ -2704,6 +2778,86 @@
       "unconfiguredTitle": "Inbound email is not set up yet",
       "unconfiguredBody": "This Wasil service cannot receive email yet, so emails sent to your inboxes are refused and not saved. Ask the team that runs your Wasil service to set up inbound email.",
       "routingHint": "Email reaches these inboxes only when Wasil's inbound email provider routes it here. A webhook from your own email provider account is refused."
+    },
+    "campaigns": {
+      "title": "Campaigns",
+      "description": "Send an approved WhatsApp template to a contact segment, now or at a set time.",
+      "new": "New campaign",
+      "formTitle": "New campaign",
+      "rules": "Only contacts with a phone number receive it; contacts who opted out on this number are skipped. Sends are paced per number and pause at your messaging limit, then continue. Replies arrive in the inbox.",
+      "fields": {
+        "name": "Campaign name",
+        "number": "WhatsApp number",
+        "numberPlaceholder": "Choose a number",
+        "template": "Approved template",
+        "templatePlaceholder": "Choose a template",
+        "noTemplates": "This number has no approved templates yet.",
+        "segment": "Contact segment",
+        "segmentPlaceholder": "Choose a segment",
+        "noSegments": "No saved segments yet. Save one in Contacts first.",
+        "when": "When to send",
+        "now": "Send now",
+        "later": "Schedule",
+        "date": "Send date",
+        "datePlaceholder": "Pick a date",
+        "time": "Send time",
+        "timeZone": "Time zone: {{zone}}"
+      },
+      "formErrors": {
+        "name": "Enter a campaign name.",
+        "connectionId": "Choose a WhatsApp number.",
+        "templateId": "Choose an approved template.",
+        "segmentId": "Choose a contact segment.",
+        "parameters": "Fill in every template value.",
+        "scheduledAt": "Pick a send date and time.",
+        "scheduledAtPast": "Pick a time in the future."
+      },
+      "sendNow": "Send now",
+      "schedule": "Schedule campaign",
+      "startedNow": "Campaign started. Messages go out over the next minutes.",
+      "scheduled": "Campaign scheduled",
+      "loadError": "Campaigns could not be loaded.",
+      "empty": "No campaigns yet.",
+      "listLabel": "Campaigns",
+      "status": {
+        "scheduled": "Scheduled",
+        "running": "Sending",
+        "completed": "Sent",
+        "cancelled": "Cancelled",
+        "failed": "Stopped"
+      },
+      "reasons": {
+        "messagingLimit": "Waiting: the 24-hour messaging limit is reached. Sending continues as it frees up.",
+        "templateUnavailable": "Stopped: the template is no longer approved.",
+        "connectionDisabled": "Stopped: the WhatsApp number is disabled.",
+        "segmentDeleted": "Stopped: the segment was deleted.",
+        "other": "Stopped."
+      },
+      "sendsAt": "Sends {{time}}",
+      "startedAt": "Started {{time}}",
+      "segmentDeleted": "Deleted segment",
+      "stats": {
+        "recipients": "Recipients",
+        "sent": "Sent",
+        "delivered": "Delivered",
+        "read": "Read",
+        "replied": "Replied",
+        "failed": "Failed",
+        "optedOut": "Opted out"
+      },
+      "cancel": "Cancel campaign",
+      "cancelFor": "Cancel campaign {{name}}",
+      "cancelTitle": "Cancel this campaign?",
+      "cancelBody": "Contacts not messaged yet will not get it. Messages already queued still go out.",
+      "cancelled": "Campaign cancelled",
+      "errors": {
+        "timePast": "Pick a send time in the future.",
+        "timeTooFar": "Pick a send time within the next 90 days.",
+        "templateNotApproved": "This template is not approved.",
+        "templateParameters": "Fill in every template value.",
+        "connectionDisabled": "This WhatsApp number is disabled.",
+        "notCancellable": "This campaign has already finished."
+      }
     },
     "telegram": {
       "title": "Telegram",
@@ -3012,7 +3166,19 @@
       "disabled": "Connection disabled",
       "enable": "Enable",
       "enabled": "Connection enabled. It shows Connected again once Meta verifies the webhook.",
-      "noDelete": "Connections cannot be deleted yet. Disable one to stop it."
+      "noDelete": "Connections cannot be deleted yet. Disable one to stop it.",
+      "limitTitle": "Messaging limit",
+      "limitBody": "Meta limits how many different customers your business can message first, with a template, in 24 hours. Pick your account's current tier: campaigns pause there and continue as the 24 hours roll on.",
+      "limitLabel": "Current tier",
+      "limits": {
+        "250": "250 customers per 24 hours",
+        "2000": "2,000 customers per 24 hours",
+        "10000": "10,000 customers per 24 hours",
+        "100000": "100,000 customers per 24 hours",
+        "unlimited": "Unlimited"
+      },
+      "saveLimit": "Save limit",
+      "limitSaved": "Messaging limit updated"
     },
     "stuck": {
       "title": "Failed or stuck WhatsApp sends",
@@ -3483,5 +3649,131 @@
     "allDoneTitle": "Nice work — setup complete",
     "allDoneDesc": "Your AI agent is ready to serve your customers. Follow its performance from the dashboard.",
     "allDoneDismiss": "Hide this card"
+  },
+  "automation": {
+    "title": "Automation",
+    "description": "Rules handle repetitive inbox work by themselves. Macros run saved steps on a conversation in one click.",
+    "tabs": {
+      "rules": "Rules",
+      "macros": "Macros"
+    },
+    "loadError": "Unable to load automation",
+    "retry": "Try again",
+    "cancel": "Cancel",
+    "save": "Save",
+    "edit": "Edit",
+    "delete": "Delete",
+    "confirmDelete": "Delete “{{name}}”?",
+    "nameLabel": "Name",
+    "events": {
+      "conversation_created": "Conversation created",
+      "message_received": "Message received",
+      "conversation_updated": "Conversation updated"
+    },
+    "conditions": {
+      "title": "Conditions",
+      "hint": "Every condition must match. With none, the rule runs on every event.",
+      "add": "Add condition",
+      "remove": "Remove condition: {{name}}",
+      "channel": "Channel",
+      "label": "Label",
+      "priority": "Priority",
+      "text_contains": "Message contains",
+      "business_hours": "Business hours",
+      "textHint": "Separate words with commas. Arabic letter variants and diacritics are ignored.",
+      "within": "Within business hours",
+      "outside": "Outside business hours",
+      "noLabels": "No labels yet. Create one in the inbox first."
+    },
+    "actions": {
+      "title": "Actions",
+      "hint": "They run in this order.",
+      "add": "Add action",
+      "remove": "Remove action {{position}}: {{name}}",
+      "assign_team": "Assign to team",
+      "assign_user": "Assign to person",
+      "add_label": "Add label",
+      "set_priority": "Set priority",
+      "send_canned_reply": "Send canned reply",
+      "resolve": "Resolve",
+      "handoff": "Hand to a human",
+      "choose": "Choose…",
+      "nothingToPick": "Nothing to choose yet.",
+      "replyHint": "WhatsApp replies only go out within 24 hours of the customer's last message. Email replies are not sent yet."
+    },
+    "channels": {
+      "widget": "Website chat",
+      "hosted": "Hosted page",
+      "whatsapp": "WhatsApp",
+      "email": "Email",
+      "api": "API",
+      "playground": "Playground"
+    },
+    "priorities": {
+      "urgent": "Urgent",
+      "high": "High",
+      "normal": "Normal",
+      "low": "Low"
+    },
+    "rules": {
+      "new": "New rule",
+      "editTitle": "Edit rule",
+      "dialogDescription": "When the event happens and every condition matches, the actions run in order. A rule's own actions never trigger it again.",
+      "intro": "Rules run by themselves on new conversations, customer messages and conversation changes.",
+      "eventLabel": "When",
+      "enabled": "On",
+      "enabledLabel": "Turn “{{name}}” on or off",
+      "empty": "No rules yet.",
+      "emptyHint": "Create one to route, label or answer conversations automatically.",
+      "summary": "Conditions: {{conditions}} · Actions: {{actions}}",
+      "lastRun": "Last ran {{time}}",
+      "neverRan": "Not run yet",
+      "created": "Rule created",
+      "updated": "Rule updated",
+      "deleted": "Rule deleted"
+    },
+    "macros": {
+      "new": "New macro",
+      "editTitle": "Edit macro",
+      "dialogDescription": "Saved steps your team runs on a conversation from the thread or the command palette (Ctrl K).",
+      "intro": "Any teammate can run a macro on the open conversation from the thread or the command palette.",
+      "empty": "No macros yet.",
+      "emptyHint": "Create one to run several steps on a conversation in one click.",
+      "created": "Macro created",
+      "updated": "Macro updated",
+      "deleted": "Macro deleted",
+      "run": "Run a macro",
+      "loading": "Loading macros…",
+      "loadError": "Unable to load macros",
+      "emptyMenu": "No macros yet. Admins create them in Settings.",
+      "ran": "Macro done",
+      "ranPartial_one": "Macro done, but {{count}} step did not apply",
+      "ranPartial_other": "Macro done, but {{count}} steps did not apply"
+    },
+    "runs": {
+      "open": "Run log",
+      "title": "Run log: {{name}}",
+      "description": "What this rule did on recent events (kept for 30 days).",
+      "empty": "This rule has not run yet.",
+      "openConversation": "Open conversation",
+      "status": {
+        "succeeded": "Done",
+        "partial": "Partly done",
+        "failed": "Failed"
+      }
+    },
+    "skip": {
+      "teamGone": "the team was deleted",
+      "labelGone": "the label was deleted",
+      "cannedGone": "the canned reply was deleted",
+      "assigneeInvalid": "this person cannot take conversations",
+      "channelUnsupported": "this channel cannot receive it yet",
+      "windowClosed": "the 24-hour WhatsApp window has closed",
+      "optedOut": "the customer opted out",
+      "notHumanHandled": "take over the conversation first",
+      "invalidTransition": "not possible in the conversation's current state",
+      "failed": "something went wrong",
+      "other": "it could not apply"
+    }
   }
 }

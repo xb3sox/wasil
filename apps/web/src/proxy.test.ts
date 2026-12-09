@@ -30,6 +30,8 @@ const loadProxy = async (cspReportOnly = false) => {
 };
 
 const nonceOf = (csp: string | null) => /'nonce-([^']+)'/.exec(csp ?? "")?.[1];
+const imgSrc = (csp: string | null) =>
+  /(?:^|; )img-src ([^;]*)/.exec(csp ?? "")?.[1]?.split(" ") ?? [];
 
 afterEach(() => {
   vi.doUnmock("../env.config");
@@ -165,6 +167,24 @@ describe("proxy", () => {
     expect(chat.headers.get("x-middleware-override-headers")).not.toContain(
       "x-hosted-chat-agent",
     );
+  });
+
+  it("allows remote https images on the hosted chat page only", async () => {
+    // Product cards show the business's own images (issue #510).
+    const proxy = await loadProxy();
+    getHostedChatFrame.mockResolvedValue({ agentId: "agent-3", domains: [] });
+    const chat = await proxy(
+      new NextRequest("http://localhost/en/chat/acme/support"),
+    );
+    expect(imgSrc(chat.headers.get("content-security-policy"))).toContain(
+      "https:",
+    );
+    for (const path of ["/en/auth/login", "/en/dashboard", "/fr/chat/x"]) {
+      const other = await proxy(new NextRequest(`http://localhost${path}`));
+      expect(
+        imgSrc(other.headers.get("content-security-policy")),
+      ).not.toContain("https:");
+    }
   });
 
   it("does not look up a path that does not decode", async () => {

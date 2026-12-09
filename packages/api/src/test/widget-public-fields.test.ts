@@ -37,6 +37,8 @@ const MESSAGE_KEYS = [
   "content",
   "createdAt",
   "id",
+  // An AI reply's list or cards (issue #510).
+  "interactive",
   "replyTo",
   "senderType",
   "sources",
@@ -128,6 +130,79 @@ describe("public serializers", () => {
     const json = JSON.stringify(out);
     expect(json).not.toContain("staff_user_1");
     expect(json).not.toContain("internal");
+  });
+
+  it("an AI reply's choices: buttons for every client, cards for new ones", () => {
+    const base: Omit<Parameters<typeof serializePublicMessage>[0], "metadata"> =
+      {
+        id: "msg_2",
+        conversationId: "conv_1",
+        senderType: "agent",
+        senderRef: null,
+        content: "Here are two lamps.",
+        deliveryStatus: "sent",
+        providerMessageId: null,
+        isRefusal: false,
+        promptTokens: 1,
+        completionTokens: 1,
+        latencyMs: 1,
+        deliveryAttempts: 0,
+        nextAttemptAt: null,
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+        sources: [],
+        attachments: [],
+      };
+    const out = serializePublicMessage({
+      ...base,
+      metadata: {
+        interactive: {
+          type: "cards",
+          items: [
+            {
+              id: "c1",
+              label: "Desk lamp",
+              price: "120 SAR",
+              imageUrl: "https://cdn.example.com/lamp.png",
+              url: "https://shop.example.com/p/lamp",
+              note: "internal",
+            },
+            { id: "c2", label: "Floor lamp", description: "Tall" },
+          ],
+          internal: true,
+        },
+      },
+    });
+    // An older client still shows the choices as quick replies.
+    expect(out.buttons).toEqual([
+      { id: "c1", label: "Desk lamp" },
+      { id: "c2", label: "Floor lamp" },
+    ]);
+    expect(out.interactive).toEqual({
+      type: "cards",
+      items: [
+        {
+          id: "c1",
+          label: "Desk lamp",
+          price: "120 SAR",
+          imageUrl: "https://cdn.example.com/lamp.png",
+          url: "https://shop.example.com/p/lamp",
+        },
+        { id: "c2", label: "Floor lamp", description: "Tall" },
+      ],
+    });
+    expect(JSON.stringify(out)).not.toContain("internal");
+    // Plain buttons need nothing more than the quick replies.
+    const buttons = serializePublicMessage({
+      ...base,
+      metadata: {
+        interactive: { type: "buttons", items: [{ id: "c1", label: "Yes" }] },
+      },
+    });
+    expect(buttons.buttons).toEqual([{ id: "c1", label: "Yes" }]);
+    expect(buttons.interactive).toBeNull();
+    expect(
+      serializePublicMessage({ ...base, metadata: null }).interactive,
+    ).toBeNull();
   });
 
   it("an upload echoes no hash, model summary or forwarding state", () => {

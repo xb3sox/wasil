@@ -24,6 +24,7 @@ import {
   groupNotifications,
   notificationHref,
   notificationKind,
+  notificationShowsBody,
   unreadCount,
 } from "../lib/notifications";
 import { useInboxMutations } from "../lib/use-inbox-mutations";
@@ -204,8 +205,9 @@ function NotificationRow({
   const kind = notificationKind(item);
   const unread = !item.readAt;
   // Stored bodies of handoffs and failed sends are technical English; only
-  // the customer name or service of a lead or appointment is worth showing.
-  const detail = kind === "lead" || kind === "appointment" ? item.body : null;
+  // the customer name or service of a lead or appointment, or an SLA alert's
+  // policy name, is worth showing.
+  const detail = notificationShowsBody(kind) ? item.body : null;
   const content = (
     <>
       <span
