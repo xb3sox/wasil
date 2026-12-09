@@ -4,6 +4,7 @@ import { api } from "~/lib/api/client";
 import { unwrap } from "~/modules/common/records/errors";
 
 import type { EmailReplyMode } from "./email";
+import type { HelpdeskConnectBody } from "./helpdesk";
 import type { CreateConnectionBody } from "./state";
 import type { WhatsAppEvent } from "@workspace/shared/constants";
 import type { InferResponseType } from "hono/client";
@@ -48,6 +49,13 @@ export type EmailInbox = InferResponseType<
   EmailInboxesRoute["$get"],
   200
 >["inboxes"][number];
+
+const helpdesk = () => api.organizations[":id"].channels.helpdesk;
+
+type HelpdeskRoute = (typeof api.organizations)[":id"]["channels"]["helpdesk"];
+export type HelpdeskConnection = NonNullable<
+  InferResponseType<HelpdeskRoute["$get"], 200>["connection"]
+>;
 
 export interface EmailInboxPatch {
   agentId?: string;
@@ -97,6 +105,11 @@ const queries = {
             param: { id: organizationId },
           }),
         ),
+    }),
+  helpdesk: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "helpdesk"],
+      queryFn: () => unwrap(helpdesk().$get({ param: { id: organizationId } })),
     }),
   stuckSends: (organizationId: string) =>
     queryOptions({
@@ -223,6 +236,36 @@ const mutations = {
           param: { id: organizationId, connectionId, event },
         }),
       ),
+  }),
+  connectHelpdesk: mutationOptions({
+    mutationKey: [KEY, "connect-helpdesk"],
+    gcTime: 0,
+    mutationFn: ({
+      organizationId,
+      body,
+    }: {
+      organizationId: string;
+      body: HelpdeskConnectBody;
+    }) =>
+      unwrap(helpdesk().$put({ param: { id: organizationId }, json: body })),
+  }),
+  setHelpdeskEnabled: mutationOptions({
+    mutationKey: [KEY, "set-helpdesk-enabled"],
+    mutationFn: ({
+      organizationId,
+      enabled,
+    }: {
+      organizationId: string;
+      enabled: boolean;
+    }) =>
+      unwrap(
+        helpdesk().$patch({ param: { id: organizationId }, json: { enabled } }),
+      ),
+  }),
+  disconnectHelpdesk: mutationOptions({
+    mutationKey: [KEY, "disconnect-helpdesk"],
+    mutationFn: ({ organizationId }: { organizationId: string }) =>
+      unwrap(helpdesk().$delete({ param: { id: organizationId } })),
   }),
   simulate: mutationOptions({
     mutationKey: [KEY, "simulate"],
