@@ -38,6 +38,11 @@ docker build -f apps/web/Dockerfile -t wasil-web:$ENV_NAME-$SHA \
   --build-arg AI_CHAT_PROVIDER --build-arg AI_EMBEDDING_PROVIDER \
   --build-arg AI_CHAT_MODEL --build-arg AI_MODEL_PRICES \
   --build-arg NEXT_PUBLIC_POSTHOG_KEY --build-arg NEXT_PUBLIC_POSTHOG_HOST \
+  --build-arg ZATCA_SELLER_NAME_AR --build-arg ZATCA_SELLER_NAME_EN \
+  --build-arg ZATCA_SELLER_VAT_NUMBER --build-arg ZATCA_SELLER_CR_NUMBER \
+  --build-arg ZATCA_SELLER_ADDRESS_LINE_1 --build-arg ZATCA_SELLER_ADDRESS_LINE_2 \
+  --build-arg ZATCA_SELLER_CITY --build-arg ZATCA_SELLER_POSTAL_CODE \
+  --build-arg ZATCA_INVOICE_PREFIX \
   --secret id=DATABASE_URL,env=DATABASE_URL \
   --secret id=BETTER_AUTH_SECRET,env=BETTER_AUTH_SECRET \
   --secret id=SECRETS_ENCRYPTION_KEY,env=SECRETS_ENCRYPTION_KEY \
@@ -81,7 +86,7 @@ Generated from the presets the code reads (`packages/*/src/**/env.ts`, `apps/web
 | `MOYASAR_SECRET_KEY`, `MOYASAR_WEBHOOK_SECRET`                                                                                                                                  | x   | x   | x   | S    | yes           | Moyasar is the selected provider (#261); `sk_test_` on staging                                                                           |
 | `MOYASAR_PUBLISHABLE_KEY`                                                                                                                                                       | x   | x   |     |      | no            | `pk_test_` / `pk_live_`                                                                                                                  |
 | `MOYASAR_LOG_WEBHOOK_VERIFICATION_CODE`                                                                                                                                         |     | x   |     |      | no            | only while verifying the webhook (G22), then remove                                                                                      |
-| `ZATCA_SELLER_*`, `ZATCA_INVOICE_PREFIX`                                                                                                                                        |     | x   | x   |      | no            | invoicing stays off until the profile is complete (`docs/OPERATIONS.md` section 3)                                                       |
+| `ZATCA_SELLER_*`, `ZATCA_INVOICE_PREFIX`                                                                                                                                        | x   | x   | x   |      | if live key   | with a live key (`sk_live_`) the guard needs the profile; else invoicing stays off until complete (`docs/OPERATIONS.md` section 3)       |
 | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`                                                                                                                           | x   | x   |     |      | no            | error tracking (G8); a new key needs a new image                                                                                         |
 | `NEXT_PUBLIC_DEFAULT_LOCALE`, `NEXT_PUBLIC_THEME_MODE`, `NEXT_PUBLIC_THEME_COLOR`, `NEXT_PUBLIC_AUTH_*`, `NEXT_PUBLIC_GOOGLE_ONE_TAP_CLIENT_ID`, `NEXT_PUBLIC_C15T_BACKEND_URL` | x   | x   |     |      | no            | build-time defaults in `apps/web/env.config.ts`                                                                                          |
 | `PRODUCT_NAME`, `DEFAULT_LOCALE`                                                                                                                                                | x   | x   | x   |      | no            | defaults `Wasil`, `ar` (build args with the same defaults)                                                                               |

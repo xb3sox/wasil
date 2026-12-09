@@ -12,6 +12,7 @@ import { HttpException } from "@workspace/shared/utils";
 
 import {
   aiConfig,
+  configuredEmbeddingOrigin,
   isEmbeddingLive,
   OFFLINE_EMBEDDING_MODEL,
   resolveSourceEmbeddingModel,
@@ -356,13 +357,15 @@ export async function migrateAgentEmbeddings(
     const swapped = rows.length;
 
     // Every source moves, so one still waiting to be read (pending, failed)
-    // is read with the target model, not the one it was created with.
+    // is read with the target model, not the one it was created with. The
+    // vectors now come from the configured provider and endpoint.
     if (agentSources.length > 0) {
       await tx
         .update(dataSource)
         .set({
           embeddingModel: input.targetModel,
           embeddingDimensions: input.targetDimensions,
+          ...configuredEmbeddingOrigin(),
         })
         .where(agentSourcesCond);
     }
