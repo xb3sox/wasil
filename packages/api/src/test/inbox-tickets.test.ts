@@ -25,6 +25,7 @@ import {
 import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
+import { storeInboundMessage } from "../modules/whatsapp/service";
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -170,6 +171,7 @@ let contactA: string;
 let otherContactA: string;
 let contactB: string;
 let connectionA: string;
+let connectionRowA: typeof channelConnection.$inferSelect;
 
 async function seedConversation(
   workspaceId: string,
@@ -282,6 +284,7 @@ describe("Issue #518: merge, child tickets and custom statuses", () => {
       })
       .returning();
     connectionA = connection!.id;
+    connectionRowA = connection!;
   }, 60_000);
 
   afterAll(async () => {
@@ -971,5 +974,124 @@ describe("Issue #518: merge, child tickets and custom statuses", () => {
       ).toBe("inbox.merge_escalated");
       expect((await readRow(escalated.id)).mergedIntoId).toBeNull();
     });
+
+    it("a customer message on a merged conversation waits for a teammate, never the AI", async () => {
+      // Staff handle a WhatsApp conversation and merge it into the same
+      // customer's email conversation.
+      const phone = `+9665${RUN_ID}4`;
+      const [customer] = await db
+        .insert(contact)
+        .values({ workspaceId: orgA, name: "Laila", phone })
+        .returning();
+      const target = await seedConversation(orgA, {
+        channel: "email",
+        contactId: customer!.id,
+      });
+      const source = await seedConversation(orgA, {
+        channel: "whatsapp",
+        visitorId: `wa:${connectionA}:${customer!.id}`,
+        contactId: customer!.id,
+        assignedUserId: staff.id,
+      });
+      await json(
+        call(staff, "POST", `${conv(orgA, target.id)}/merge`, {
+          sourceConversationId: source.id,
+        }),
+        200,
+      );
+
+      // The customer writes again on WhatsApp.
+      const stored = await storeInboundMessage(
+        connectionRowA,
+        whatsappText(phone, "Still there?"),
+      );
+      expect(stored?.conversationId).toBe(source.id);
+      expect(stored?.recorded).toMatchObject({
+        status: "waiting",
+        aiAnswers: false,
+      });
+
+      // The merged conversation reopens for staff (AI paused, still merged,
+      // still assigned); the target, whose thread shows it, counts it unread.
+      expect(await readRow(source.id)).toMatchObject({
+        status: "waiting",
+        handlingMode: "human",
+        mergedIntoId: target.id,
+        assignedUserId: staff.id,
+        unreadCount: 1,
+      });
+      expect((await readRow(target.id)).unreadCount).toBe(1);
+      const messages = await thread(staff, orgA, target.id);
+      expect(messages.at(-1)).toMatchObject({
+        id: stored?.recorded.messageId,
+        conversationId: source.id,
+        senderType: "visitor",
+      });
+      const system = messages.filter(
+        (m) => m.conversationId === source.id && m.senderType === "system",
+      );
+      expect(system.at(-1)?.content).toBe(
+        "Merged conversation reopened by a new visitor message: waiting for a teammate. AI replies paused.",
+      );
+      expect(
+        (await auditActions(orgA, source.id)).map((a) => a.action),
+      ).toContain("conversation.reopen_merged");
+    });
+
+    it("WhatsApp messages go to the open conversation a thread was merged into", async () => {
+      // Two open conversations on one WhatsApp thread (the older one was
+      // reopened by staff); the newer one is merged into the older one.
+      const phone = `+9665${RUN_ID}5`;
+      const [customer] = await db
+        .insert(contact)
+        .values({ workspaceId: orgA, name: "Faisal", phone })
+        .returning();
+      const visitorId = `wa:${connectionA}:${customer!.id}`;
+      const target = await seedConversation(orgA, {
+        channel: "whatsapp",
+        visitorId,
+        contactId: customer!.id,
+        lastMessageAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+      });
+      const source = await seedConversation(orgA, {
+        channel: "whatsapp",
+        visitorId,
+        contactId: customer!.id,
+      });
+      await json(
+        call(staff, "POST", `${conv(orgA, target.id)}/merge`, {
+          sourceConversationId: source.id,
+        }),
+        200,
+      );
+
+      const stored = await storeInboundMessage(
+        connectionRowA,
+        whatsappText(phone, "Any news?"),
+      );
+      expect(stored?.conversationId).toBe(target.id);
+      expect(stored?.recorded).toMatchObject({
+        status: "human_handling",
+        aiAnswers: false,
+      });
+      expect(await readRow(source.id)).toMatchObject({
+        status: "closed",
+        mergedIntoId: target.id,
+        unreadCount: 0,
+      });
+      expect((await readRow(target.id)).unreadCount).toBe(1);
+    });
   });
 });
+
+function whatsappText(from: string, text: string) {
+  return {
+    providerMessageId: `wamid.${crypto.randomUUID()}`,
+    from,
+    profileName: null,
+    type: "text",
+    content: text,
+    aiText: text,
+    metadata: { type: "text" },
+  };
+}

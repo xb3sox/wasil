@@ -1044,6 +1044,7 @@ async function runGroundedChatTurn(
         channel: conversation.channel,
         visitorId: conversation.visitorId,
         metadata: conversation.metadata,
+        mergedIntoId: conversation.mergedIntoId,
       })
       .from(conversation)
       .where(eq(conversation.id, input.conversationId))
@@ -1132,10 +1133,12 @@ async function runGroundedChatTurn(
     convId = existingConv.id;
     effectiveVisitorId = existingConv.visitorId;
     storedProcedure = existingConv.metadata?.procedure ?? null;
-    // A closed conversation reopens in AI mode on this message.
+    // A closed conversation reopens in AI mode on this message (a merged
+    // one waits for staff, #518).
     aiExpected = recorded
       ? recorded.aiAnswers
-      : existingConv.status === "closed" || aiMayAnswer(existingConv);
+      : (existingConv.status === "closed" && !existingConv.mergedIntoId) ||
+        aiMayAnswer(existingConv);
   } else {
     convId = generateId();
     effectiveVisitorId = input.visitorId || `vis_${generateId()}`;

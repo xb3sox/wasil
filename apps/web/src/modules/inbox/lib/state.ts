@@ -247,7 +247,8 @@ export type SystemEventKey =
   | "resumeAi"
   | "resolve"
   | "reopen"
-  | "reopenStaff";
+  | "reopenStaff"
+  | "reopenMerged";
 
 /** System events are stored in English by the API; localize the known ones. */
 const SYSTEM_EVENTS: Record<string, SystemEventKey> = {
@@ -259,6 +260,8 @@ const SYSTEM_EVENTS: Record<string, SystemEventKey> = {
   "Conversation reopened by a new visitor message. AI replies resumed.":
     "reopen",
   "Conversation reopened by a teammate. AI replies resumed.": "reopenStaff",
+  "Merged conversation reopened by a new visitor message: waiting for a teammate. AI replies paused.":
+    "reopenMerged",
 };
 
 /**

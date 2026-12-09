@@ -465,8 +465,10 @@ export function whatsappThreadKey(connectionId: string, contactId: string) {
 /**
  * The contact's thread on this connection and its agent: the latest one that
  * is still open, or closed less than 24h ago (it reopens on ingest);
- * otherwise a new one. A transaction-scoped advisory lock serialises
- * concurrent deliveries from the same contact across instances.
+ * otherwise a new one. A conversation merged into another (#518) only takes
+ * the message when no unmerged one qualifies, so a thread merged into an
+ * open conversation keeps landing there. A transaction-scoped advisory lock
+ * serialises concurrent deliveries from the same contact across instances.
  */
 async function findOrCreateConversation(
   conn: ConnectionRow,
@@ -492,7 +494,10 @@ async function findOrCreateConversation(
           ),
         ),
       )
-      .orderBy(desc(conversation.lastMessageAt))
+      .orderBy(
+        desc(sql`${conversation.mergedIntoId} is null`),
+        desc(conversation.lastMessageAt),
+      )
       .limit(1);
     if (open) return open.id;
 

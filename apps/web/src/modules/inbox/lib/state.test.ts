@@ -152,6 +152,13 @@ describe("inbox state rules", () => {
     expect(systemEventKey(visitorText, "user_1")).toBe("reopenStaff");
     expect(systemEventKey(staffText, "user_1")).toBe("reopenStaff");
     expect(systemEventKey("AI replies resumed.", "user_1")).toBe("resumeAi");
+    // A merged conversation reopened by the customer waits for staff (#518).
+    expect(
+      systemEventKey(
+        "Merged conversation reopened by a new visitor message: waiting for a teammate. AI replies paused.",
+        null,
+      ),
+    ).toBe("reopenMerged");
     expect(systemEventKey("something else", null)).toBeUndefined();
   });
 });
