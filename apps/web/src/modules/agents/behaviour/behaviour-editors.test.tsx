@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toBusinessHoursDraft } from "./behaviour";
 import { BusinessHoursEditor } from "./business-hours-editor";
+import { FollowUpsEditor } from "./follow-ups-editor";
 import { PromptVariablesEditor } from "./prompt-variables-editor";
 import { StarterPromptsEditor } from "./starter-prompts-editor";
 
@@ -184,6 +185,31 @@ describe("agent behaviour editors", () => {
 
     expect(sentBody()).toEqual({ promptVariables: {} });
     expect(host.textContent).toContain("agents.behaviour.variables.inUse");
+  });
+
+  it("turns suggested follow-up replies on (issue #101)", async () => {
+    await render(
+      <FollowUpsEditor orgId="org-1" agentId="agent-1" saved={false} canEdit />,
+    );
+    const toggle = host.querySelector<HTMLElement>("[role=switch]");
+    expect(toggle?.getAttribute("aria-checked")).toBe("false");
+    // Labelled by its visible label, described by its hint.
+    expect(toggle?.getAttribute("aria-describedby")).toBe(
+      "behaviour-follow-ups-on-hint",
+    );
+    await act(async () => toggle?.click());
+    expect(toggle?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => button("agents.behaviour.followUps.save").click());
+
+    expect(sentBody()).toEqual({ followUpSuggestions: true });
+  });
+
+  it("sends nothing when the follow-up toggle is unchanged", async () => {
+    await render(
+      <FollowUpsEditor orgId="org-1" agentId="agent-1" saved canEdit />,
+    );
+    await act(async () => button("agents.behaviour.followUps.save").click());
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("shows no save button to members who cannot edit", async () => {
