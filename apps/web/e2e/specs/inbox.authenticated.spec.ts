@@ -7,6 +7,7 @@ import {
   seedOversizedConversation,
 } from "../helpers/database";
 import { watchPageHealth } from "../helpers/page-health";
+import { translator } from "../helpers/translations";
 import { postInbox, withWorkspace } from "../helpers/workspace";
 
 const CONTACT = {
@@ -14,6 +15,12 @@ const CONTACT = {
   phone: "+966501234567",
   email: "huda@example.com",
 };
+
+// Every new workspace starts with these Arabic saved replies (#64).
+const tAr = translator("ar");
+const SEEDED_REPLIES = ["greeting", "details", "followUp", "thanks"].map(
+  (key) => tAr(`inbox.canned.defaults.${key}Title`),
+);
 
 test("inbox thread: contact panel, labels, canned reply, shortcuts and a phone-width sheet", async ({
   page,
@@ -131,10 +138,16 @@ test("inbox thread: contact panel, labels, canned reply, shortcuts and a phone-w
         sends.push(request.url());
       }
     });
-    // The toolbar button browses the replies without touching the draft...
+    // The toolbar button browses the replies without touching the draft:
+    // the two added above plus the seeded defaults...
     const draftText = "We are open daily from 9 to 5.";
     await page.getByRole("button", { name: "Canned replies" }).click();
-    await expect(page.getByRole("option")).toHaveCount(2);
+    await expect(page.getByRole("option")).toHaveCount(
+      2 + SEEDED_REPLIES.length,
+    );
+    for (const title of ["Opening hours", "Refund policy", ...SEEDED_REPLIES]) {
+      await expect(page.getByRole("option", { name: title })).toBeVisible();
+    }
     await page.keyboard.press("Escape");
     await expect(page.getByRole("option")).toHaveCount(0);
     await expect(reply).toHaveValue(draftText);
