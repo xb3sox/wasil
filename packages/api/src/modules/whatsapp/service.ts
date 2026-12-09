@@ -41,6 +41,7 @@ import {
 import { applyOptKeyword, classifyOptKeyword } from "./opt-out";
 import { applyWhatsAppStatus } from "./outbox";
 import { whatsappSecretAad } from "./provider";
+import { whatsappThreadKey } from "./window";
 
 import type { WhatsAppStatusEvent } from "./outbox";
 import type { WhatsAppSecretName } from "./provider";
@@ -454,13 +455,7 @@ async function findOrCreateContact(
   return row.id;
 }
 
-/**
- * Thread key: one WhatsApp thread per (connection, contact), so two business
- * numbers of one workspace never share history or handoff state.
- */
-export function whatsappThreadKey(connectionId: string, contactId: string) {
-  return `wa:${connectionId}:${contactId}`;
-}
+export { whatsappThreadKey };
 
 /**
  * The contact's thread on this connection and its agent: the latest one that
