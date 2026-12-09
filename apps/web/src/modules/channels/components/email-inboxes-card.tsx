@@ -28,6 +28,7 @@ import {
   SettingsCardHeader,
   SettingsCardTitle,
 } from "~/modules/common/layout/dashboard/settings-card";
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 
 import { channels } from "../lib/api";
 import {
@@ -65,7 +66,9 @@ const MODE_HINT = {
 /**
  * Email inboxes: admins add a support address, see its inbound webhook URL
  * once (the API keeps only a hash of its token), and choose whether AI
- * replies wait as drafts for approval or are sent right away.
+ * replies wait as drafts for approval or are sent right away. Only the
+ * deployment's inbound provider can deliver to that URL, so the card warns
+ * when the deployment has none.
  */
 export function EmailInboxesCard({
   organizationId,
@@ -109,6 +112,15 @@ export function EmailInboxesCard({
           </p>
         ) : (
           <>
+            {query.data?.inboundConfigured === false ? (
+              <Alert variant="destructive">
+                <Icons.TriangleAlert aria-hidden="true" />
+                <AlertTitle>{t("channels.email.unconfiguredTitle")}</AlertTitle>
+                <AlertDescription>
+                  {t("channels.email.unconfiguredBody")}
+                </AlertDescription>
+              </Alert>
+            ) : null}
             {inboundUrl ? (
               <InboundUrl url={inboundUrl} onDone={() => setInboundUrl(null)} />
             ) : (
@@ -125,36 +137,34 @@ export function EmailInboxesCard({
             {query.isPending ? (
               <Skeleton className="h-16 w-full" aria-hidden="true" />
             ) : query.isError ? (
-              <div className="border-destructive/30 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-                <p className="text-destructive text-sm">
-                  {t("channels.email.loadError")}
-                </p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void query.refetch()}
-                >
-                  {t("channels.retry")}
-                </Button>
-              </div>
+              <LoadErrorRow
+                title={t("channels.email.loadError")}
+                retryLabel={t("channels.retry")}
+                onRetry={() => void query.refetch()}
+              />
             ) : inboxes.length === 0 ? (
               <p className="text-muted-foreground text-sm">
                 {t("channels.email.empty")}
               </p>
             ) : (
-              <ul
-                aria-label={t("channels.email.listLabel")}
-                className="flex flex-col gap-2"
-              >
-                {inboxes.map((inbox) => (
-                  <InboxRow
-                    key={inbox.id}
-                    organizationId={organizationId}
-                    inbox={inbox}
-                    agentName={nameOf(inbox.agentId)}
-                  />
-                ))}
-              </ul>
+              <>
+                <ul
+                  aria-label={t("channels.email.listLabel")}
+                  className="flex flex-col gap-2"
+                >
+                  {inboxes.map((inbox) => (
+                    <InboxRow
+                      key={inbox.id}
+                      organizationId={organizationId}
+                      inbox={inbox}
+                      agentName={nameOf(inbox.agentId)}
+                    />
+                  ))}
+                </ul>
+                <p className="text-muted-foreground text-xs">
+                  {t("channels.email.routingHint")}
+                </p>
+              </>
             )}
           </>
         )}

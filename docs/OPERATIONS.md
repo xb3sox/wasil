@@ -76,6 +76,8 @@ All AI interactions and vector retrieval operations emit OpenTelemetry (OTEL) st
 
 **Off by default.** Invoicing runs only when the platform seller profile is
 complete. While it is off, payments work as before and nothing is generated.
+A live payment key needs it: the production check refuses `sk_live_`/`rk_live_`
+while a required variable below is missing or invalid (section 4).
 The super-admin home page (`/admin`) shows whether invoicing is on and which
 variables are missing; the API and worker also log one warning line.
 
@@ -114,16 +116,37 @@ How it works:
 - **QR**: Base64 of the 5-tag TLV (seller name in Arabic, VAT number, issue
   time `YYYY-MM-DDTHH:mm:ssZ`, total with VAT, VAT total), checked against
   ZATCA's published example. Rendered as an SVG image on the invoice page.
+- **Credit notes** (#144): every refund or void of an invoiced payment gets a
+  credit note (`tax_credit_note`) in the same transaction as its
+  `payment_event` (type `refunded` or `voided`) row, pointing at the invoice
+  it credits; the invoice itself is never edited. Its own gapless series per
+  seller VAT number (`tax_credit_note_counter`, same locking as invoices),
+  numbered `<prefix>-CN-000001`. A refund credits its own amount, a void the
+  rest of the invoice; all credit notes of an invoice add up to at most the
+  invoice, and a full reversal to exactly its net, VAT and total. Seller and
+  buyer are copied from the invoice; it has its own QR (same 5 tags, its own
+  time and amounts). Append-only (trigger `tax_credit_note_append_only`).
+  Written only while invoicing is on, and only for a payment that has an
+  invoice (a payment voided before capture has none). Not shown in the app
+  yet: query `tax_credit_note`.
 - **Viewing**: Billing settings > Invoices (workspace owners and admins). The
   invoice page is printable; "print to PDF" from the browser is the PDF path
   for now.
 
-Not built (follow-ups): credit notes for refunds and voids (#144); phase 2
-Fatoora integration (XML, cryptographic stamp, reporting/clearance) behind the
-`getFatooraReporter` seam in `zatca/phase2.ts`; a generated PDF file; buyer VAT
-number and address fields on the workspace; standard (B2B) tax invoices.
+**Live billing guard.** `packages/api/src/modules/billing/zatca/readiness.ts`
+lists the ZATCA flows live billing needs and whether each is built; the
+production check refuses a live payment key (`sk_live_`/`rk_live_`) while a
+required one is a stub, or while the seller profile is incomplete so invoicing
+is off (section 4). Required and built: simplified invoices and credit notes.
+Phase 2 is not required: the owner moved it post-launch (#144, 2026-12-06).
+
+Not built (follow-ups): phase 2 Fatoora integration (XML, cryptographic
+stamp, reporting/clearance) behind the `getFatooraReporter` seam in
+`zatca/phase2.ts`; credit notes in the billing UI; a generated PDF file; buyer
+VAT number and address fields on the workspace; standard (B2B) tax invoices.
 ZATCA allows a simplified invoice for a B2B sale only below SAR 1,000, so
-business customers paying more need a standard tax invoice (#144 decision).
+business customers paying more need a standard tax invoice (post-launch with
+phase 2 by the owner's #144 decision).
 
 ## 4. Production configuration
 
@@ -149,7 +172,7 @@ The two templates (`.env.example`, `apps/web/.env.example`) document every varia
 
 Optional integrations (Chatwoot, OpenTelemetry, Sentry, analytics, OAuth providers) are validated by their own presets only when set.
 
-**Billing provider (Moyasar)**: the billing webhook is served at `/api/billing/webhook/<provider>`, so with Moyasar selected it is `<URL>/api/billing/webhook/moyasar` (there is no Stripe webhook route). Register it on the Moyasar dashboard with the `MOYASAR_WEBHOOK_SECRET` value as the secret token and the `payment_paid`, `payment_failed`, `payment_refunded` and `payment_voided` events. Set the Moyasar keys on the web app **and** the worker: the worker runs payment reconciliation only while Moyasar is selected and `MOYASAR_SECRET_KEY` is set. Test keys (`sk_test_`) run the same code against Moyasar's test environment. Seat sync and usage metering are no-ops with Moyasar (flat plans only).
+**Billing provider (Moyasar)**: the billing webhook is served at `/api/billing/webhook/<provider>`, so with Moyasar selected it is `<URL>/api/billing/webhook/moyasar` (there is no Stripe webhook route). Register it on the Moyasar dashboard with the `MOYASAR_WEBHOOK_SECRET` value as the secret token and the `payment_paid`, `payment_failed`, `payment_refunded` and `payment_voided` events. Set the Moyasar keys on the web app **and** the worker: the worker runs payment reconciliation only while Moyasar is selected and `MOYASAR_SECRET_KEY` is set. Test keys (`sk_test_`) run the same code against Moyasar's test environment. A live secret key (`sk_live_`) is refused while a ZATCA flow required for launch is still a stub or the ZATCA seller profile is incomplete (section 3); the web build checks this too, so pass the `ZATCA_SELLER_*` build args (`docs/runbooks/deploy.md`). Seat sync and usage metering are no-ops with Moyasar (flat plans only).
 
 **Running a production build on a developer machine or in CI** (the E2E job does this against `http://localhost:3000`): set `ALLOW_LOCAL_PRODUCTION=true`. It relaxes only the https/non-localhost URL rule and the rate-limit-multiplier rule, and only while `URL` itself is a localhost URL, so it has no effect on a public deployment. CI and the E2E harness (`apps/web/playwright.config.ts`, `.github/workflows/tests.yml`) supply explicit, public, non-secret test values for the secrets the templates intentionally do not ship; those values are accepted only for such a local run.
 

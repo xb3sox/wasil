@@ -1,5 +1,5 @@
 {
-  "id": "d8c7c6b4-943d-446a-ac94-5a72961edaa9",
+  "id": "67c3d3ba-33fa-4f89-91c4-6e98460c5f69",
   "prevId": "a9b77fa0-709b-401c-ae7c-4275dea975f9",
   "version": "7",
   "dialect": "postgresql",
@@ -1258,12 +1258,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "conversation_retention_days": {
-          "name": "conversation_retention_days",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -1279,12 +1273,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "organization_conversation_retention_days_check": {
-          "name": "organization_conversation_retention_days_check",
-          "value": "\"organization\".\"conversation_retention_days\" is null or \"organization\".\"conversation_retention_days\" in (90, 180, 365)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.passkey": {
@@ -4184,27 +4173,6 @@
           "method": "btree",
           "with": {}
         },
-        "conversation_workspace_last_msg_idx": {
-          "name": "conversation_workspace_last_msg_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "last_message_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "conversation_contact_idx": {
           "name": "conversation_contact_idx",
           "columns": [
@@ -6538,6 +6506,265 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.tax_credit_note": {
+      "name": "tax_credit_note",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "reference_id": {
+          "name": "reference_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invoice_id": {
+          "name": "invoice_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invoice_number": {
+          "name": "invoice_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seller_vat_number": {
+          "name": "seller_vat_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sequence_number": {
+          "name": "sequence_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credit_note_number": {
+          "name": "credit_note_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seller": {
+          "name": "seller",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "buyer_name": {
+          "name": "buyer_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issued_at": {
+          "name": "issued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'SAR'"
+        },
+        "subtotal": {
+          "name": "subtotal",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vat_amount": {
+          "name": "vat_amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total": {
+          "name": "total",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vat_rate_basis_points": {
+          "name": "vat_rate_basis_points",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "qr_base64": {
+          "name": "qr_base64",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_payment_event_id": {
+          "name": "source_payment_event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_payment_id": {
+          "name": "provider_payment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "tax_credit_note_reference_idx": {
+          "name": "tax_credit_note_reference_idx",
+          "columns": [
+            {
+              "expression": "reference_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "issued_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tax_credit_note_invoice_idx": {
+          "name": "tax_credit_note_invoice_idx",
+          "columns": [
+            {
+              "expression": "invoice_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "tax_credit_note_invoice_id_tax_invoice_id_fk": {
+          "name": "tax_credit_note_invoice_id_tax_invoice_id_fk",
+          "tableFrom": "tax_credit_note",
+          "tableTo": "tax_invoice",
+          "columnsFrom": [
+            "invoice_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tax_credit_note_sellerVatNumber_sequenceNumber_unique": {
+          "name": "tax_credit_note_sellerVatNumber_sequenceNumber_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "seller_vat_number",
+            "sequence_number"
+          ]
+        },
+        "tax_credit_note_sourcePaymentEventId_unique": {
+          "name": "tax_credit_note_sourcePaymentEventId_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "source_payment_event_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "tax_credit_note_sequence_positive": {
+          "name": "tax_credit_note_sequence_positive",
+          "value": "\"tax_credit_note\".\"sequence_number\" > 0"
+        },
+        "tax_credit_note_reason": {
+          "name": "tax_credit_note_reason",
+          "value": "\"tax_credit_note\".\"reason\" IN ('refund', 'void')"
+        },
+        "tax_credit_note_amounts": {
+          "name": "tax_credit_note_amounts",
+          "value": "\"tax_credit_note\".\"subtotal\" >= 0 AND \"tax_credit_note\".\"vat_amount\" >= 0 AND \"tax_credit_note\".\"total\" > 0 AND \"tax_credit_note\".\"subtotal\" + \"tax_credit_note\".\"vat_amount\" = \"tax_credit_note\".\"total\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.tax_credit_note_counter": {
+      "name": "tax_credit_note_counter",
+      "schema": "",
+      "columns": {
+        "seller_vat_number": {
+          "name": "seller_vat_number",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "last_number": {
+          "name": "last_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "tax_credit_note_counter_nonnegative": {
+          "name": "tax_credit_note_counter_nonnegative",
+          "value": "\"tax_credit_note_counter\".\"last_number\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.tax_invoice": {
