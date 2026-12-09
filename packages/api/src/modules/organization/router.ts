@@ -40,6 +40,7 @@ import { sallaRouter } from "../integrations/salla/router";
 import { shopifyRouter } from "../integrations/shopify/router";
 import { leadsRouter } from "../leads/router";
 import { overviewRouter } from "../overview/router";
+import { privacyRouter } from "../privacy/router";
 import { apiKeysRouter } from "../public-api/api-keys";
 import { secretsRouter } from "../tools/router";
 import { webhooksRouter } from "../webhooks/router";
@@ -252,6 +253,7 @@ export const organizationRouter = new Hono()
   .route("/:id/overview", overviewRouter)
   .route("/:id/leads", leadsRouter)
   .route("/:id/appointments", appointmentsRouter)
+  .route("/:id/privacy", privacyRouter)
   .route("/:id/secrets", secretsRouter)
   .route("/:id/integrations/salla", sallaRouter)
   .route("/:id/integrations/shopify", shopifyRouter)

@@ -1,5 +1,6 @@
 import { createOpenAI } from "@ai-sdk/openai";
 
+import { EMBEDDING_VECTOR_DIMENSIONS } from "@workspace/db/schema";
 import { HttpStatusCode, NodeEnv } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
@@ -33,8 +34,11 @@ export const OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1";
 export const DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";
 /** The model id the offline deterministic embedder reports. */
 export const OFFLINE_EMBEDDING_MODEL = "deterministic-test-1536";
-/** `document_chunk.embedding` is `vector(1536)`; changing it is a data migration. */
-export const STORED_EMBEDDING_DIMENSIONS = 1536;
+/**
+ * Size of `document_chunk.embedding`; changing it is a data migration
+ * (docs/runbooks/embedding-dimension-migration.md).
+ */
+export const STORED_EMBEDDING_DIMENSIONS = EMBEDDING_VECTOR_DIMENSIONS;
 
 /** OpenAI embedding models that can be stored (migrations may pick these). */
 const OPENAI_EMBEDDING_MODELS = new Set([
@@ -152,7 +156,7 @@ export function validateAiConfig(config: AiConfig): string[] {
     errors.push(
       `AI_EMBEDDING_DIMENSIONS=${String(config.embeddingDimensions)} does not match the stored vector column (vector(${STORED_EMBEDDING_DIMENSIONS})). ` +
         `Use an embedding model that returns ${STORED_EMBEDDING_DIMENSIONS} dimensions, or AI_EMBEDDING_PROVIDER=offline. ` +
-        "Changing the stored dimension is a data migration (new column size and re-embedding every chunk).",
+        "Changing the stored dimension is a data migration: docs/runbooks/embedding-dimension-migration.md.",
     );
   }
   return errors;
@@ -257,6 +261,59 @@ export function isSourceEmbeddingCompatible(
   return (
     !!sourceModel &&
     sourceModel === expectedSourceEmbeddingModel(sourceModel, config)
+  );
+}
+
+/**
+ * Where vectors were embedded, stored next to the model name (issue #199):
+ * the same model name served by another endpoint (another Ollama box, a
+ * gateway) is another embedding space.
+ */
+export interface EmbeddingOrigin {
+  /** "openai" (any OpenAI-compatible API) or "offline" (lexical); null: unknown. */
+  embeddingProvider: string | null;
+  /** The API host for "openai", null offline. Never a key or path. */
+  embeddingEndpoint: string | null;
+}
+
+/** The host (and port) of an API base URL: no credentials, path or query. */
+export function embeddingEndpointHost(baseURL: string): string {
+  try {
+    return new URL(baseURL).host;
+  } catch {
+    return baseURL.trim().toLowerCase();
+  }
+}
+
+/** The origin of vectors the configured embedding provider writes. */
+export interface ConfiguredEmbeddingOrigin extends EmbeddingOrigin {
+  embeddingProvider: "openai" | "offline";
+}
+
+/** The origin new vectors get from the configured embedding provider. */
+export function configuredEmbeddingOrigin(
+  config: AiConfig = aiConfig,
+): ConfiguredEmbeddingOrigin {
+  return isEmbeddingLive(config)
+    ? {
+        embeddingProvider: "openai",
+        embeddingEndpoint: embeddingEndpointHost(config.baseURL),
+      }
+    : { embeddingProvider: "offline", embeddingEndpoint: null };
+}
+
+/**
+ * Stored vectors can be reused or queried only when they came from the
+ * configured provider and endpoint. An unknown origin (null) never matches.
+ */
+export function isConfiguredEmbeddingOrigin(
+  stored: EmbeddingOrigin,
+  config: AiConfig = aiConfig,
+): boolean {
+  const expected = configuredEmbeddingOrigin(config);
+  return (
+    stored.embeddingProvider === expected.embeddingProvider &&
+    stored.embeddingEndpoint === expected.embeddingEndpoint
   );
 }
 
