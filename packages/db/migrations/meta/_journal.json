@@ -449,6 +449,13 @@
       "when": 1796786254839,
       "tag": "0063_inbox_teams",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796787135083,
+      "tag": "0064_contacts",
+      "breakpoints": true
     }
   ]
 }
