@@ -233,6 +233,12 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /integrations/salla/events", "owner", 200],
   ["POST /integrations/salla/orders/lookup", "owner", 422],
   ["DELETE /integrations/salla", "owner", 200],
+  // 503: the Zid app is not configured in tests (no real provider call).
+  ["GET /integrations/zid", "owner", 200],
+  ["POST /integrations/zid/install", "owner", 503],
+  ["POST /integrations/zid/sync", "owner", 422],
+  ["POST /integrations/zid/orders/lookup", "owner", 422],
+  ["DELETE /integrations/zid", "owner", 200],
   ["POST /integrations/shopify/install", "owner", 422],
   ["POST /integrations/shopify/orders/lookup", "owner", 422],
   ["DELETE /integrations/shopify", "owner", 404],
