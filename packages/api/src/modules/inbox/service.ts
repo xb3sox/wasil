@@ -57,6 +57,14 @@ import { autoAssignInTeam, openConversationCount } from "./assignment";
 import { assertNoReplyCollision } from "./collision";
 import { toExportCsv, toExportJson } from "./export-format";
 import {
+  assertAssignableMember,
+  assertLabel,
+  assertTeam,
+  INBOX_ONLY_FROM,
+  ROUTABLE_STATUSES,
+  STORED_READ_CHANNELS,
+} from "./guards";
+import {
   enrichThreadMessages,
   threadConversationIds,
   ticketLinks,
@@ -937,17 +945,6 @@ export async function markConversationRead(
 // ---------------------------------------------------------------------------
 
 /**
- * `escalated` belongs to the external provider (Chatwoot): its thread stays
- * open there, so the built-in inbox may not resume or resolve it locally.
- */
-const INBOX_ONLY_FROM: Partial<
-  Record<HandoffEvent, readonly ConversationRow["status"][]>
-> = {
-  resume_ai: ["waiting", "human_handling"],
-  close: ["active", "waiting", "human_handling"],
-};
-
-/**
  * A Chatwoot Agent Bot conversation (#525) is answered from Chatwoot: a
  * staff reply here would never reach the customer, and only Chatwoot can
  * give the conversation to a person (it toggles it `open` there).
@@ -996,38 +993,6 @@ export async function saveHandoffAction(
 // ---------------------------------------------------------------------------
 // Metadata actions
 // ---------------------------------------------------------------------------
-
-/**
- * The assignee must be a verified member of this workspace. The member row is
- * share-locked so a concurrent removal waits until the assignment commits.
- */
-export async function assertAssignableMember(
-  tx: AuditTx,
-  workspaceId: string,
-  userId: string,
-) {
-  const [row] = await tx
-    .select({ id: member.id })
-    .from(member)
-    .innerJoin(user, eq(user.id, member.userId))
-    .where(
-      and(
-        eq(member.organizationId, workspaceId),
-        eq(member.userId, userId),
-        eq(user.emailVerified, true),
-        sql`coalesce(${user.isAnonymous}, false) = false`,
-        sql`coalesce(${user.banned}, false) = false`,
-      ),
-    )
-    .limit(1)
-    .for("share");
-  if (!row) {
-    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
-      code: "inbox.invalid_assignee",
-      message: "Assignee must be a verified member of this workspace",
-    });
-  }
-}
 
 export async function assignConversation(
   actor: InboxActor,
@@ -1078,27 +1043,6 @@ export async function saveAssignment(
 // Teams and automatic assignment (issue #478). Teams are Better Auth
 // organization teams: created, renamed and staffed through its endpoints.
 // ---------------------------------------------------------------------------
-
-/** Key-share locks the team so a concurrent removal waits for this change. */
-export async function assertTeam(
-  tx: AuditTx,
-  workspaceId: string,
-  teamId: string,
-) {
-  const [found] = await tx
-    .select({ id: team.id })
-    .from(team)
-    .where(and(eq(team.id, teamId), eq(team.organizationId, workspaceId)))
-    .limit(1)
-    .for("key share");
-  if (!found) throw notFound("Team");
-}
-
-/** Statuses whose unassigned conversations a team change auto-assigns. */
-const ROUTABLE_STATUSES = new Set<ConversationRow["status"]>([
-  "waiting",
-  "human_handling",
-]);
 
 /**
  * Puts a conversation in a team's queue (or takes it out with null). One
@@ -1382,21 +1326,6 @@ export async function updateConversationFlags(
   return getConversation(actor.workspaceId, conversationId);
 }
 
-/** Share-locks the label so a concurrent delete waits for this change. */
-export async function assertLabel(
-  tx: AuditTx,
-  workspaceId: string,
-  labelId: string,
-) {
-  const [found] = await tx
-    .select({ id: label.id })
-    .from(label)
-    .where(and(eq(label.id, labelId), eq(label.workspaceId, workspaceId)))
-    .limit(1)
-    .for("share");
-  if (!found) throw notFound("Label");
-}
-
 export async function addConversationLabel(
   actor: InboxActor,
   conversationId: string,
@@ -1477,18 +1406,6 @@ export async function dropLabelLink(
 // ---------------------------------------------------------------------------
 // Staff reply and internal note
 // ---------------------------------------------------------------------------
-
-/**
- * Channels whose visitor reads stored messages directly (the widget/hosted
- * message read returns `human` rows). Others need an outbound sender: their
- * replies are stored `pending` (WhatsApp queues a send job; Telegram pushes
- * after the transaction, see `pushChannelReply`; email has no sender yet).
- */
-export const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
-  "widget",
-  "hosted",
-  "playground",
-]);
 
 /**
  * Staff write rule shared by replies and template sends. A child ticket

@@ -36,6 +36,9 @@ import {
   allowedDomain,
   apiKey,
   appointmentRequest,
+  automationEvent,
+  automationRule,
+  automationRuleRun,
   cannedResponse,
   channelConnection,
   chatwootBotConnection,
@@ -48,6 +51,7 @@ import {
   customStatus,
   dataSource,
   emailChannel,
+  inboxMacro,
   ingestionJob,
   label,
   lead,
@@ -195,6 +199,16 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /inbox/conversations/bulk", "member", 422],
   ["GET /inbox/presence", "member", 200],
   ["POST /inbox/presence", "member", 422],
+  ["GET /automation/rules", "admin", 200],
+  ["POST /automation/rules", "admin", 422],
+  ["PATCH /automation/rules/:ruleId", "admin", 422],
+  ["DELETE /automation/rules/:ruleId", "admin", 404],
+  ["GET /automation/rules/:ruleId/runs", "admin", 404],
+  ["GET /automation/macros", "member", 200],
+  ["POST /automation/macros", "admin", 422],
+  ["PATCH /automation/macros/:macroId", "admin", 422],
+  ["DELETE /automation/macros/:macroId", "admin", 404],
+  ["POST /automation/macros/:macroId/run", "member", 422],
   ["GET /overview", "member", 200],
   ["GET /overview/export", "member", 200],
   ["GET /overview/agents", "member", 200],
@@ -556,6 +570,11 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /inbox/conversations/:conversationId/team": () => ({ teamId: null }),
   "PATCH /inbox/staff/:userId": () => ({ maxOpenConversations: 1 }),
   "PUT /inbox/agents/:agentId/default-team": () => ({ teamId: null }),
+  "PATCH /automation/rules/:ruleId": () => ({ enabled: true }),
+  "PATCH /automation/macros/:macroId": () => ({ name: "Hijacked" }),
+  "POST /automation/macros/:macroId/run": (ids) => ({
+    conversationId: ids.conversationId,
+  }),
   "POST /inbox/conversations/:conversationId/translations": (ids) => ({
     messageIds: [ids.messageId],
   }),
@@ -1054,6 +1073,8 @@ async function seedChildren(
     noteId: generateId(),
     fieldId: generateId(),
     segmentId: generateId(),
+    ruleId: generateId(),
+    macroId: generateId(),
     versionId: generateId(),
   };
   await db.insert(agentVersion).values({
@@ -1324,6 +1345,21 @@ async function seedChildren(
     name: "B segment",
     filter: {},
   });
+  // Disabled, so B's own rows never queue automation events.
+  await db.insert(automationRule).values({
+    id: ids.ruleId,
+    workspaceId: workspace,
+    name: "B rule",
+    event: "conversation_created",
+    actions: [{ type: "resolve" }],
+    enabled: false,
+  });
+  await db.insert(inboxMacro).values({
+    id: ids.macroId,
+    workspaceId: workspace,
+    name: "B macro",
+    actions: [{ type: "resolve" }],
+  });
   return ids;
 }
 
@@ -1472,5 +1508,21 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(contactSegment)
       .where(eq(contactSegment.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(automationRule)
+      .where(eq(automationRule.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(inboxMacro)
+      .where(eq(inboxMacro.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(automationEvent)
+      .where(eq(automationEvent.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(automationRuleRun)
+      .where(eq(automationRuleRun.workspaceId, otherWorkspace)),
   ]);
 }
