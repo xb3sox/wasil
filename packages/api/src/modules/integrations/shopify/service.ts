@@ -328,6 +328,54 @@ export async function lookupShopifyOrder(
 }
 
 /**
+ * Subscribes the shop's order webhooks (#532) to `address`, the app's
+ * signed webhook URL. Returns the topics now subscribed: created, or
+ * already subscribed to this address (Shopify answers 422 "has already been
+ * taken"). Any other answer (e.g. the app lacks protected customer data
+ * access for order topics) leaves that topic out.
+ */
+export async function subscribeShopifyOrderWebhooks(
+  input: {
+    shop: string;
+    accessToken: string;
+    address: string;
+    topics: readonly string[];
+  },
+  deps: { safeHttpDeps?: SafeHttpDeps } = {},
+): Promise<string[]> {
+  const shop = normalizeShopDomain(input.shop);
+  const subscribed: string[] = [];
+  for (const topic of input.topics) {
+    const response = await safeHttpRequest(
+      {
+        url: `https://${shop}/admin/api/${SHOPIFY_API_VERSION}/webhooks.json`,
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+          "x-shopify-access-token": input.accessToken,
+        },
+        body: JSON.stringify({
+          webhook: { topic, address: input.address, format: "json" },
+        }),
+        requireHttps: true,
+        allowedHosts: [shop],
+        maxRedirects: 0,
+        sameOriginOnly: true,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        maxBytes: MAX_RESPONSE_BYTES,
+      },
+      deps.safeHttpDeps,
+    );
+    const alreadySubscribed =
+      response.status === 422 &&
+      /already been taken/i.test(response.bodyBuffer.toString("utf8"));
+    if (response.status === 201 || alreadySubscribed) subscribed.push(topic);
+  }
+  return subscribed;
+}
+
+/**
  * Revokes the app's access token (uninstalls the app from the shop). Returns
  * true when Shopify confirms or the token is already invalid.
  */
