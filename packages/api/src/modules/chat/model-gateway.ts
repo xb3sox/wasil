@@ -20,6 +20,7 @@ import {
 import {
   assertWorkspaceId,
   streamGenerationInputSchema,
+  textGenerationInputSchema,
 } from "../core/contracts";
 import {
   completeSentencesLength,
@@ -35,6 +36,9 @@ import type {
   IModelGateway,
   StreamGenerationInput,
   StreamGenerationOutput,
+  TextGenerationInput,
+  TextGenerationOutput,
+  TextGenerationUsage,
 } from "../core/contracts";
 import type {
   FinishReason,
@@ -987,6 +991,62 @@ export function createVercelModelGateway(
           return metrics;
         },
       };
+    },
+    async generateText(
+      input: TextGenerationInput,
+    ): Promise<TextGenerationOutput> {
+      const parsed = textGenerationInputSchema.parse(input);
+      assertWorkspaceId(parsed.workspaceId);
+      const timeout = AbortSignal.timeout(parsed.timeoutMs);
+      const estimatedPrompt = () =>
+        estimateTokens(`${parsed.system}\n${parsed.prompt}`);
+      const usageOf = (
+        status: TextGenerationUsage["status"],
+        promptTokens: number,
+        completionTokens: number,
+      ): TextGenerationUsage => ({
+        model: parsed.model,
+        status,
+        promptTokens,
+        completionTokens,
+        estimatedCostUsd: calculateCost(
+          parsed.model,
+          promptTokens,
+          completionTokens,
+        ),
+      });
+      try {
+        const res = await generateText({
+          model: resolveModel(parsed.model),
+          system: parsed.system,
+          prompt: parsed.prompt,
+          maxOutputTokens: parsed.maxOutputTokens,
+          abortSignal: timeout,
+        });
+        return {
+          text: res.text,
+          // Not reported (some compatible endpoints): estimated, as for chat.
+          usage: usageOf(
+            "completed",
+            res.usage.inputTokens ?? estimatedPrompt(),
+            res.usage.outputTokens ?? estimateTokens(res.text),
+          ),
+        };
+      } catch (error) {
+        // Timed out or failed: the provider may still bill the prompt.
+        logger.warn(
+          { error, model: parsed.model },
+          "Text generation did not complete",
+        );
+        return {
+          text: null,
+          usage: usageOf(
+            timeout.aborted ? "aborted" : "errored",
+            estimatedPrompt(),
+            0,
+          ),
+        };
+      }
     },
   };
 }
