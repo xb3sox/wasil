@@ -172,7 +172,7 @@ function decodeHtmlEntities(text: string): string {
     });
 }
 
-function extractTitleAndTextFromHtml(html: string): {
+export function extractTitleAndTextFromHtml(html: string): {
   title: string;
   textContent: string;
 } {

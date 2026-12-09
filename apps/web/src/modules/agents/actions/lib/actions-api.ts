@@ -223,3 +223,40 @@ export async function updateSecretHosts(
     z.object({ secret: secretSchema }),
   );
 }
+
+/** The agent's web search (issue #509): settings, server support, month's usage. */
+export const webSearchSchema = z.object({
+  enabled: z.boolean(),
+  /** Allowed sites (ASCII, subdomains included); empty: any public site. */
+  domains: z.array(z.string()),
+  /** The server has a search backend; off, the toggle does nothing. */
+  available: z.boolean(),
+  quota: z.object({ used: z.number(), limit: z.number() }),
+});
+
+export type WebSearchSettings = z.infer<typeof webSearchSchema>;
+
+export const MAX_WEB_SEARCH_DOMAINS = 20;
+
+export const webSearchKey = (orgId: string, agentId: string) =>
+  ["agent-web-search", orgId, agentId] as const;
+
+export function fetchWebSearch(orgId: string, agentId: string) {
+  return send(
+    `${toolsBase(orgId, agentId)}/web-search`,
+    { credentials: "include" },
+    webSearchSchema,
+  );
+}
+
+export function saveWebSearch(
+  orgId: string,
+  agentId: string,
+  settings: { enabled: boolean; domains: string[] },
+) {
+  return send(
+    `${toolsBase(orgId, agentId)}/web-search`,
+    { ...json, method: "PUT", body: JSON.stringify(settings) },
+    webSearchSchema,
+  );
+}

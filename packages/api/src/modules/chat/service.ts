@@ -43,7 +43,10 @@ import {
   assertChatConfigured,
   assistantNotConfiguredError,
 } from "../ai/provider";
-import { checkWorkspaceChatQuota } from "../billing/entitlements";
+import {
+  checkWorkspaceChatQuota,
+  getWebLookupQuota,
+} from "../billing/entitlements";
 import { notifyQuotaThresholds } from "../billing/quota-notice";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
 import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
@@ -67,6 +70,10 @@ import {
   DEFAULT_CALIBRATED_THRESHOLD,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
+import {
+  createDefaultWebSearchProvider,
+  webLookupCostUsd,
+} from "../tools/web-search";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import {
   buildChatActionToolSet,
@@ -106,7 +113,13 @@ import {
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
+  hasGroundedChunks,
 } from "./refusal-guard";
+import {
+  buildWebToolSet,
+  citedWebSources,
+  withWebCitations,
+} from "./web-tools";
 
 import type { AuditTx } from "../audit/service";
 import type { VectorSearchResult } from "../core/contracts";
@@ -117,6 +130,7 @@ import type {
 } from "../core/contracts";
 import type { ChatActionCall } from "./action-tools";
 import type { DirectiveAcknowledgements } from "./directives";
+import type { WebLookupCall, WebTurnSources } from "./web-tools";
 import type { SQL } from "@workspace/db";
 import type { AgentBusinessHours } from "@workspace/db/schema";
 
@@ -304,6 +318,27 @@ async function quotaNoticeText(input: {
     ns: "common",
   });
   return t("chatTurn.quotaReached");
+}
+
+/** The line that lists the web pages a reply used, in the reply's language. */
+async function webSourcesLabel(
+  agentLanguage: string | undefined,
+  requestLocale: string | undefined,
+): Promise<string> {
+  const { t } = await getTranslation({
+    locale: agentLanguage ?? requestLocale,
+    ns: "common",
+  });
+  return t("chatTurn.webSources");
+}
+
+/** The web pages the stored reply cites (`message.metadata.webSources`). */
+function webSourcesMetadata(
+  text: string,
+  sources: WebTurnSources,
+): { webSources?: Array<{ url: string; title: string }> } {
+  const cited = citedWebSources(text, sources);
+  return cited.length > 0 ? { webSources: cited } : {};
 }
 
 /** The reply already stored for a visitor message (`metadata.replyTo`). */
@@ -1164,6 +1199,28 @@ async function runGroundedChatTurn(
     );
     return [];
   });
+  const calibratedThreshold = Math.max(
+    input.minScoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD,
+    DEFAULT_CALIBRATED_THRESHOLD,
+  );
+  // Web search (issue #509): only for an agent that has it on, on a server
+  // with a search backend, while the workspace has lookups left this month.
+  // It is offered only when the knowledge base has no grounded answer.
+  const webProvider = input.foundAgent.webSearchEnabled
+    ? createDefaultWebSearchProvider()
+    : null;
+  const webRemaining = webProvider
+    ? await getWebLookupQuota(input.workspaceId)
+        .then((quota) => quota.remaining)
+        .catch((error: unknown) => {
+          logger.error(
+            { error, workspaceId: input.workspaceId },
+            "Reading the web lookup quota failed",
+          );
+          return 0;
+        })
+    : 0;
+  const webAvailable = webProvider !== null && webRemaining > 0;
   const buildSystem = (chunks: VectorSearchResult[]) =>
     buildGroundedSystemPrompt({
       baseInstructions: interpolatedBaseInstructions,
@@ -1172,6 +1229,8 @@ async function runGroundedChatTurn(
       directives: { timeZone, now },
       replyStyle: activeVersion?.replyStyle,
       hasActionTools: actionTools.length > 0,
+      hasWebSearch:
+        webAvailable && !hasGroundedChunks(chunks, calibratedThreshold),
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything
@@ -1632,11 +1691,6 @@ async function runGroundedChatTurn(
         })
       : latestUserMessage.content;
 
-  const calibratedThreshold = Math.max(
-    input.minScoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD,
-    DEFAULT_CALIBRATED_THRESHOLD,
-  );
-
   const retrieval = await retrieveWorkspaceChunks({
     workspaceId: input.workspaceId,
     agentId: input.foundAgent.id,
@@ -1727,8 +1781,10 @@ async function runGroundedChatTurn(
   // a turn without sources still reaches the model.
   const actionTurn =
     refusal.reason === "no_grounded_chunks" && actionTools.length > 0;
+  // So can the web, when the agent may search it (knowledge base first).
+  const webTurn = refusal.reason === "no_grounded_chunks" && webAvailable;
 
-  if (refusal.shouldRefuse && !directiveTurn && !actionTurn) {
+  if (refusal.shouldRefuse && !directiveTurn && !actionTurn && !webTurn) {
     const totalDurationMs = Date.now() - start;
     const stored = await withAiTurnGuard(aiTurn, async (tx) => {
       const [saved] = await tx
@@ -1797,7 +1853,7 @@ async function runGroundedChatTurn(
   // Directive turns get a translated acknowledgement (directive-only replies,
   // and every appointment request instead of the model's prose), streamed
   // and stored alike: the gateway reports what it streamed.
-  const resolveReply = createReplyResolver({
+  const baseResolveReply = createReplyResolver({
     acknowledgements: await directiveAcknowledgements(
       input.foundAgent.branding?.language,
       input.locale,
@@ -1819,13 +1875,40 @@ async function runGroundedChatTurn(
   // and listed on the reply (`message.metadata.toolCalls`).
   // Built before the takeover watcher starts, so nothing here can leak it.
   const actionCalls: ChatActionCall[] = [];
-  const tools = buildChatActionToolSet({
+  const actionToolSet = buildChatActionToolSet({
     tools: actionTools,
     workspaceId: input.workspaceId,
     agentId: input.foundAgent.id,
     conversationId: convId,
     onCall: (call) => actionCalls.push(call),
   });
+  // Web lookups are metered as they run and listed on the reply
+  // (`message.metadata.webLookups`); a reply that cites no page it used
+  // gets the sources line (issue #509).
+  const webCalls: WebLookupCall[] = [];
+  const web =
+    webTurn && webProvider
+      ? buildWebToolSet({
+          provider: webProvider,
+          workspaceId: input.workspaceId,
+          agentId: input.foundAgent.id,
+          domains: input.foundAgent.webSearchDomains,
+          remaining: webRemaining,
+          costUsdPerLookup: webLookupCostUsd(),
+          onCall: (call) => webCalls.push(call),
+        })
+      : null;
+  const tools = web ? { ...actionToolSet, ...web.tools } : actionToolSet;
+  const resolveReply = web
+    ? withWebCitations(baseResolveReply, {
+        sources: web.sources,
+        label: await webSourcesLabel(
+          input.foundAgent.branding?.language,
+          input.locale,
+        ),
+        refusalPhrase,
+      })
+    : baseResolveReply;
 
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
@@ -2008,6 +2091,10 @@ async function runGroundedChatTurn(
                   creditMultiplier: creditMultiplier(answeredModel),
                   estimatedCostUsd,
                   ...(actionCalls.length > 0 ? { toolCalls: actionCalls } : {}),
+                  ...(webCalls.length > 0 ? { webLookups: webCalls } : {}),
+                  ...(web && !isModelRefusal
+                    ? webSourcesMetadata(visibleText, web.sources())
+                    : {}),
                 },
                 // An empty reply (the model sent nothing) has nothing to deliver.
                 deliveryStatus: visibleText ? agentReplyDelivery : "sent",

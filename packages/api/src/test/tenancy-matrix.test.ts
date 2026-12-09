@@ -267,6 +267,8 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     422,
   ],
   ["GET /agents/:agentId/tools", "member", 404],
+  ["GET /agents/:agentId/tools/web-search", "member", 404],
+  ["PUT /agents/:agentId/tools/web-search", "owner", 422],
   ["POST /agents/:agentId/tools", "owner", 422],
   ["POST /agents/:agentId/tools/mcp/register", "owner", 422],
   ["GET /agents/:agentId/tools/invocations", "member", 404],
@@ -428,6 +430,10 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
       urlTemplate: "https://tenancy-matrix.invalid/",
       allowedHosts: ["tenancy-matrix.invalid"],
     },
+  }),
+  "PUT /agents/:agentId/tools/web-search": () => ({
+    enabled: true,
+    domains: ["tenancy-matrix.example"],
   }),
   "POST /agents/:agentId/tools/mcp/register": () => ({
     serverUrl: "https://tenancy-matrix.invalid/mcp",
