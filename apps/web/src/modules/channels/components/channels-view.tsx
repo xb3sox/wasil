@@ -31,6 +31,7 @@ import { ConnectSheet } from "./connect-sheet";
 import { ModeBadge, StatusBadge } from "./connection-badges";
 import { ConnectionSheet } from "./connection-sheet";
 import { EmailInboxesCard } from "./email-inboxes-card";
+import { HelpdeskCard } from "./helpdesk-card";
 import { SimulatorPanel } from "./simulator-panel";
 import { StuckSendsPanel } from "./stuck-sends-panel";
 
@@ -220,6 +221,13 @@ function Channels({
         agents={agents}
         agentsReady={!agentsPending}
         nameOf={nameOf}
+      />
+
+      <HelpdeskCard
+        organizationId={organizationId}
+        publicUrl={appConfig.url}
+        roleKnown={roleKnown}
+        canManage={canManage}
       />
 
       {canManage && connections.length > 0 ? (
