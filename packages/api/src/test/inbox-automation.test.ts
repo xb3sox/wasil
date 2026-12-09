@@ -1014,6 +1014,24 @@ describe("Issue #479: inbox automation rules and macros", () => {
       outcome: "skipped",
       code: "conversation.not_human_handled",
     });
+
+    // A child ticket (#518) is internal: no reply to the customer from it.
+    const parent = await seedConversation(orgA);
+    const child = await seedConversation(orgA, {
+      parentConversationId: parent.id,
+      status: "human_handling",
+    });
+    const onChild = await json<{ status: string; results: unknown[] }>(
+      call(staff, "POST", `${automation(orgA)}/macros/${macro.id}/run`, {
+        conversationId: child.id,
+      }),
+      200,
+    );
+    expect(onChild.results.at(-1)).toEqual({
+      type: "send_canned_reply",
+      outcome: "skipped",
+      code: "conversation.child_ticket",
+    });
   });
 
   it("tenancy: rules, events and macros stay in their workspace", async () => {

@@ -506,7 +506,11 @@ export async function sendEmailReply(
         .for("no key update");
       await assertNoReplyCollision(
         tx,
-        { conversationId: row.conversationId, userId: approvedBy },
+        {
+          workspaceId: input.workspaceId,
+          conversationId: row.conversationId,
+          userId: approvedBy,
+        },
         input.collision ?? {},
       );
     }

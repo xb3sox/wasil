@@ -2,6 +2,7 @@ import Image from "next/image";
 import { useId, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
+import { cn } from "@workspace/ui";
 import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 import { Marker, MarkerContent, MarkerIcon } from "@workspace/ui-web/marker";
@@ -29,9 +30,11 @@ import {
   systemEventKey,
   telegramFailureReasonKey,
 } from "../lib/state";
+import { languageName, translatedText } from "../lib/translation";
 import { CollisionNotice } from "./collision-notice";
 
 import type { DeliveryThreadInfo } from "../lib/state";
+import type { TranslatedText } from "../lib/translation";
 import type { InboxMessage } from "../lib/types";
 import type { EmailReply } from "~/modules/channels/lib/email";
 import type { TelegramMessageParts } from "~/modules/channels/lib/telegram";
@@ -72,6 +75,8 @@ export function MessageItem({
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const [openSource, setOpenSource] = useState<MessageSource | null>(null);
+  // Translated messages (issue #516): the other version is one click away.
+  const [alternate, setAlternate] = useState(false);
   const time = formatClock(message.createdAt, i18n.language);
 
   if (message.senderType === "system") {
@@ -96,6 +101,7 @@ export function MessageItem({
   const isAi = message.senderType === "agent";
   const isMe = !!currentUserId && message.senderRef === currentUserId;
   const emailReply = isAi ? emailReplyOf(message.metadata) : null;
+  const translated = isNote ? null : translatedText(message, alternate);
   const isTelegram = channel === "telegram";
   const telegram = isTelegram ? telegramPartsOf(message.metadata) : null;
 
@@ -124,7 +130,7 @@ export function MessageItem({
           </span>
         </MessageHeader>
         <ChatMessage
-          text={message.content}
+          text={translated?.text ?? message.content}
           align={isVisitor ? "start" : "end"}
           variant={
             isVisitor
@@ -144,6 +150,14 @@ export function MessageItem({
               : undefined
           }
         />
+        {translated ? (
+          <TranslationToggle
+            translated={translated}
+            alternate={alternate}
+            align={isVisitor ? "start" : "end"}
+            onToggle={() => setAlternate((on) => !on)}
+          />
+        ) : null}
         {telegram ? (
           <TelegramParts
             parts={telegram}
@@ -309,6 +323,58 @@ function EmailDraftActions({
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Under a translated message (issue #516): which language it came from or
+ * went out in, and one click to the other version.
+ */
+function TranslationToggle({
+  translated,
+  alternate,
+  align,
+  onToggle,
+}: {
+  translated: TranslatedText;
+  alternate: boolean;
+  align: "start" | "end";
+  onToggle: () => void;
+}) {
+  const { t, i18n } = useTranslation("dashboard");
+  const language = translated.messageLanguage
+    ? languageName(translated.messageLanguage, i18n.language)
+    : null;
+  const caption =
+    translated.kind === "sent"
+      ? language
+        ? t("inbox.translation.sentIn", { language })
+        : t("inbox.translation.sent")
+      : language
+        ? t("inbox.translation.translatedFrom", { language })
+        : t("inbox.translation.translated");
+  return (
+    <div
+      className={cn(
+        "text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs",
+        align === "end" && "justify-end",
+      )}
+    >
+      <Icons.Languages aria-hidden className="size-3.5" />
+      <span>{caption}</span>
+      <Button
+        type="button"
+        size="xs"
+        variant="link"
+        className="px-1"
+        aria-pressed={alternate}
+        onClick={onToggle}
+      >
+        {translated.showsOriginal
+          ? t("inbox.translation.showTranslation")
+          : t("inbox.translation.showOriginal")}
+      </Button>
     </div>
   );
 }

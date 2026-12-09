@@ -105,6 +105,7 @@ async function current(ctx: ActionContext) {
     .select({
       status: conversation.status,
       channel: conversation.channel,
+      parentConversationId: conversation.parentConversationId,
       priority: conversation.priority,
       assignedUserId: conversation.assignedUserId,
       teamId: conversation.teamId,
@@ -230,7 +231,8 @@ function canReply(channel: (typeof conversation.$inferSelect)["channel"]) {
 /**
  * A rule's reply is an automated agent message; a macro's is the staff
  * member's own reply, so it follows the staff reply rule (a `waiting`
- * conversation is taken over first, an AI-handled one is refused). WhatsApp
+ * conversation is taken over first, an AI-handled one is refused). Never on
+ * a child ticket (#518). WhatsApp
  * free-form text only goes out inside the 24-hour service window.
  */
 async function sendCannedReply(
@@ -251,6 +253,8 @@ async function sendCannedReply(
 
   const row = await current(ctx);
   if (!canReply(row.channel)) throw skip("automation.channel_unsupported");
+  // A child ticket (#518) is internal: the customer is answered on its parent.
+  if (row.parentConversationId) throw skip("conversation.child_ticket");
   const { source } = ctx;
   if (source.kind === "macro") {
     if (row.status === "waiting") {
