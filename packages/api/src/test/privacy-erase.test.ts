@@ -62,6 +62,7 @@ import {
   paymentEvent,
   quotaNotice,
   subscription,
+  taxCreditNote,
   taxInvoice,
   taxInvoiceLine,
   toolInvocation,
@@ -181,6 +182,7 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   message_credit: RETAINED,
   tax_invoice: RETAINED,
   tax_invoice_line: RETAINED,
+  tax_credit_note: RETAINED,
 };
 
 /** Not workspace-scoped: accounts and platform-wide state. */
@@ -193,6 +195,7 @@ const GLOBAL_TABLES = [
   "two_factor",
   "rate_limit_bucket",
   "tax_invoice_counter",
+  "tax_credit_note_counter",
 ];
 
 type Ws = "a" | "b";
@@ -902,6 +905,37 @@ async function seedWorkspace(
   });
   t(taxInvoice, invoiceId);
   t(taxInvoiceLine, lineId);
+  // A credit note for that invoice (append-only, like the invoice).
+  const [creditNote] = await db
+    .insert(taxCreditNote)
+    .values({
+      referenceId: workspaceId,
+      invoiceId,
+      invoiceNumber: `INV-${tag}`,
+      sellerVatNumber: `3${RUN_ID}${tag}`,
+      sequenceNumber: 1,
+      creditNoteNumber: `INV-CN-${tag}`,
+      reason: "refund",
+      seller: {
+        legalNameAr: "واصل",
+        legalNameEn: "Wasil",
+        vatNumber: `3${RUN_ID}${tag}`,
+        crNumber: null,
+        addressLines: [],
+      },
+      buyerName: "Buyer",
+      issuedAt: new Date(),
+      subtotal: 100,
+      vatAmount: 15,
+      total: 115,
+      vatRateBasisPoints: 1500,
+      qrBase64: "AA==",
+      sourcePaymentEventId: payment!.id,
+      provider: "moyasar",
+      providerPaymentId: `pay-${tag}`,
+    })
+    .returning();
+  t(taxCreditNote, creditNote!.id);
 
   return {
     agentId,
