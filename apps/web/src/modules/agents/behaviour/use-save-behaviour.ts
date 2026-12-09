@@ -7,11 +7,14 @@ import { toast } from "@workspace/ui-web/toast";
 import { toApiError } from "../lib/api-error";
 
 import type { BusinessHoursPatch } from "./behaviour";
+import type { ProcedurePayload } from "./procedures";
 
 interface BehaviourPatch {
   suggestedPrompts?: string[];
   businessHours?: BusinessHoursPatch;
   promptVariables?: Record<string, string>;
+  /** The whole list; saved on a new version (issue #476). */
+  procedures?: ProcedurePayload[];
 }
 
 /**

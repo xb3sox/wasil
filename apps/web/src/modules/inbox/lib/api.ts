@@ -55,6 +55,7 @@ interface ListParams {
   userId: string;
   search: string;
   labelId?: string;
+  teamId?: string;
 }
 
 /** Maps a saved-view chip to the inbox API's filters. */
@@ -84,9 +85,18 @@ const queries = {
     view,
     search,
     labelId,
+    teamId,
   }: Omit<ListParams, "userId"> & { organizationId: string }) =>
     infiniteQueryOptions({
-      queryKey: [KEY, organizationId, "conversations", view, search, labelId],
+      queryKey: [
+        KEY,
+        organizationId,
+        "conversations",
+        view,
+        search,
+        labelId,
+        teamId,
+      ],
       initialPageParam: undefined as string | undefined,
       queryFn: ({ pageParam }) =>
         unwrap(
@@ -96,6 +106,7 @@ const queries = {
               ...viewQuery(view),
               ...(search ? { q: search } : {}),
               ...(labelId ? { labelId } : {}),
+              ...(teamId ? { teamId } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
               limit: String(LIST_LIMIT),
             },
@@ -161,6 +172,18 @@ const queries = {
           }),
         ),
       staleTime: 60_000,
+    }),
+  /** Teams, staff availability and agent routing (issue #478). */
+  teams: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "teams"],
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].inbox.teams.$get({
+            param: { id: organizationId },
+          }),
+        ),
+      staleTime: 30_000,
     }),
   cannedResponses: (organizationId: string) =>
     queryOptions({
@@ -253,6 +276,78 @@ const mutations = {
         ].assign.$post({
           param: conversationParam(organizationId, conversationId),
           json: { userId },
+        }),
+      ),
+  }),
+  setTeam: mutationOptions({
+    mutationKey: [KEY, "set-team"],
+    mutationFn: ({
+      organizationId,
+      conversationId,
+      teamId,
+    }: {
+      organizationId: string;
+      conversationId: string;
+      teamId: string | null;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.conversations[
+          ":conversationId"
+        ].team.$post({
+          param: conversationParam(organizationId, conversationId),
+          json: { teamId },
+        }),
+      ),
+  }),
+  setAvailability: mutationOptions({
+    mutationKey: [KEY, "availability"],
+    mutationFn: ({
+      organizationId,
+      online,
+    }: {
+      organizationId: string;
+      online: boolean;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.availability.$put({
+          param: { id: organizationId },
+          json: { online },
+        }),
+      ),
+  }),
+  setCapacity: mutationOptions({
+    mutationKey: [KEY, "capacity"],
+    mutationFn: ({
+      organizationId,
+      userId,
+      maxOpenConversations,
+    }: {
+      organizationId: string;
+      userId: string;
+      maxOpenConversations: number | null;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.staff[":userId"].$patch({
+          param: { id: organizationId, userId },
+          json: { maxOpenConversations },
+        }),
+      ),
+  }),
+  setAgentDefaultTeam: mutationOptions({
+    mutationKey: [KEY, "agent-default-team"],
+    mutationFn: ({
+      organizationId,
+      agentId,
+      teamId,
+    }: {
+      organizationId: string;
+      agentId: string;
+      teamId: string | null;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.agents[":agentId"]["default-team"].$put({
+          param: { id: organizationId, agentId },
+          json: { teamId },
         }),
       ),
   }),

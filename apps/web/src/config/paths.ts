@@ -95,6 +95,11 @@ const pathsConfig = {
           `${DASHBOARD_PREFIX}/${slug}/inbox/${conversationId}`,
       },
       channels: `${DASHBOARD_PREFIX}/${slug}/settings/channels`,
+      contacts: {
+        index: `${DASHBOARD_PREFIX}/${slug}/contacts`,
+        contact: (contactId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/contacts/${contactId}`,
+      },
       leads: `${DASHBOARD_PREFIX}/${slug}/leads`,
       appointments: `${DASHBOARD_PREFIX}/${slug}/appointments`,
       settings: {

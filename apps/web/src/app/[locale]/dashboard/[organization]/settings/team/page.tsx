@@ -14,6 +14,7 @@ import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-head
 import { InvitationsDataTable } from "~/modules/organization/invitations/data-table/invitations-data-table";
 import { MembersDataTable } from "~/modules/organization/members/data-table/members-data-table";
 import { InviteMember } from "~/modules/organization/members/invite-member";
+import { TeamsPanel } from "~/modules/organization/teams/teams-panel";
 
 export const generateMetadata = getMetadata({
   title: "organization:members.title",
@@ -51,6 +52,7 @@ export default async function MembersPage({
           <TabsTrigger value="invitations">
             {t("invitations.title")}
           </TabsTrigger>
+          <TabsTrigger value="teams">{t("teams.title")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="members">
@@ -58,6 +60,9 @@ export default async function MembersPage({
         </TabsContent>
         <TabsContent value="invitations">
           <InvitationsDataTable organizationId={activeOrganization.id} />
+        </TabsContent>
+        <TabsContent value="teams">
+          <TeamsPanel organizationId={activeOrganization.id} />
         </TabsContent>
       </Tabs>
     </>
