@@ -55,6 +55,8 @@ const MAX_PROFILE_NAME_CHARS = 100;
 /** A closed thread younger than this is continued (and reopened). */
 export const THREAD_CONTINUITY_MS = 24 * 60 * 60 * 1000;
 const WEBHOOK_REQUESTS_PER_CONNECTION_PER_MINUTE = 600;
+/** Distinct phone numbers one delivery may name (each a lookup and HMAC). */
+const MAX_PHONE_NUMBERS_PER_DELIVERY = 10;
 
 export interface InboundWhatsAppMessage {
   providerMessageId: string;
@@ -702,11 +704,18 @@ export async function receiveWhatsAppWebhook(input: {
   rawBody: Buffer;
   signature: string;
   payload: unknown;
-  /** Called once a referenced connection verified the signature. */
-  onVerified?: () => void;
 }): Promise<WebhookReceipt> {
   const changes = parseWhatsAppPayload(input.payload);
-  const phoneNumberIds = [...new Set(changes.map((c) => c.phoneNumberId))];
+  const referenced = [...new Set(changes.map((c) => c.phoneNumberId))];
+  // Bounds what an unverified request costs (lookups and HMACs); changes
+  // for numbers past the cap are dropped like unknown ones.
+  const phoneNumberIds = referenced.slice(0, MAX_PHONE_NUMBERS_PER_DELIVERY);
+  if (referenced.length > phoneNumberIds.length) {
+    logger.warn(
+      { dropped: referenced.length - phoneNumberIds.length },
+      "WhatsApp delivery names too many phone numbers; the rest are dropped",
+    );
+  }
   const connections =
     phoneNumberIds.length > 0
       ? await db
@@ -742,7 +751,6 @@ export async function receiveWhatsAppWebhook(input: {
     }
   }
   if (verified.size === 0) throw invalidSignature();
-  input.onVerified?.();
 
   const unconfiguredIds = new Set(
     connections

@@ -37,13 +37,6 @@ import { logger } from "@workspace/shared/logger";
 
 import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
-import {
-  createGlobalIpRateLimitMiddleware,
-  memoryRateLimitStore,
-  resetRateLimiterStore,
-  setRateLimitStoreForTest,
-  setTrustedProxyProviderForTest,
-} from "../modules/abuse/rate-limiter";
 import { transitionConversation } from "../modules/escalation/handoff";
 import { checkWhatsAppSendPolicy } from "../modules/whatsapp/outbox";
 import {
@@ -721,55 +714,25 @@ describe("Issue #65: WhatsApp inbound webhook", () => {
       }
     });
 
-    it("keeps forged deliveries on the strict per-IP limit, never valid ones (issue #107)", async () => {
-      const guarded = new Hono<{ Variables: { locale: string } }>()
-        .basePath("/api")
-        .use(
-          createGlobalIpRateLimitMiddleware({
-            limit: 2,
-            signedWebhookLimit: 50,
-          }),
-        )
-        .route(
-          "/whatsapp",
-          createWhatsAppWebhookRouter({
-            schedule: (task) => pendingTurns.push(task()),
-          }),
-        )
-        .onError(onError);
-      const send = (raw: string, secret: string) =>
-        guarded.request(`${ORIGIN}/api/whatsapp/webhook`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-forwarded-for": "173.252.127.10",
-            "x-hub-signature-256": sign(raw, secret),
-          },
-          body: raw,
-        });
-      resetRateLimiterStore();
-      setRateLimitStoreForTest(memoryRateLimitStore);
-      setTrustedProxyProviderForTest("forwarded");
-      try {
-        const statuses: number[] = [];
-        for (let i = 0; i < 3; i++) {
-          const raw = payload(
-            change(connA.phoneNumberId, [{ from: `96650000011${i}` }]),
-          );
-          statuses.push((await send(raw, SECRET_A)).status);
-        }
-        const raw = payload(
-          change(connA.phoneNumberId, [{ from: "966500000119" }]),
-        );
-        for (let i = 0; i < 3; i++)
-          statuses.push((await send(raw, "forged")).status);
-        await flushTurns();
-        expect(statuses).toEqual([200, 200, 200, 401, 401, 429]);
-      } finally {
-        setRateLimitStoreForTest(null);
-        setTrustedProxyProviderForTest(null);
-        resetRateLimiterStore();
-      }
+    it("looks up and verifies at most 10 phone numbers per delivery (issue #107)", async () => {
+      const filler = Array.from({ length: 10 }, () =>
+        change(phoneNumberId(), [{ from: "966500000106" }]),
+      );
+      // A's number comes 11th: it is never looked up, so nothing verifies.
+      const late = payload(
+        ...filler,
+        change(connA.phoneNumberId, [{ from: "966500000106" }]),
+      );
+      expect((await postWebhook(late, sign(late, SECRET_A))).status).toBe(401);
+      await flushTurns();
+      expect(await contactsOf(orgA, "+966500000106")).toHaveLength(0);
+
+      const early = payload(
+        change(connA.phoneNumberId, [{ from: "966500000107" }]),
+        ...filler,
+      );
+      expect((await postSigned(early, SECRET_A)).status).toBe(200);
+      expect(await contactsOf(orgA, "+966500000107")).toHaveLength(1);
     });
 
     it("rejects a payload over 1MB with 413", async () => {

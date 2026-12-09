@@ -39,11 +39,9 @@ import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
 import {
   checkAndConsumeRateLimits,
-  createGlobalIpRateLimitMiddleware,
   memoryRateLimitStore,
   resetRateLimiterStore,
   setRateLimitStoreForTest,
-  setTrustedProxyProviderForTest,
 } from "../modules/abuse/rate-limiter";
 import {
   createFetchMetaClient,
@@ -1573,6 +1571,30 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       expect((await postSigned(null, { raw })).status).toBe(200);
     });
 
+    it("caps the body before it is read or verified (413)", async () => {
+      const raw = JSON.stringify({
+        object: "page",
+        pad: "x".repeat(2 * 1024 * 1024),
+      });
+      expect((await postSigned(null, { raw })).status).toBe(413);
+      // Same cap on the production app router.
+      const viaApp = await appRouter.request(
+        `${ORIGIN}/api/channels/meta/webhook`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-hub-signature-256": computeMetaSignature(
+              Buffer.from(raw),
+              APP_SECRET,
+            ),
+          },
+          body: raw,
+        },
+      );
+      expect(viaApp.status).toBe(413);
+    });
+
     it("drops only the DMs of a Page over its limit, and acks the batch", async () => {
       const busy = (await channelOf(pageA.id))!;
       const senderId = metaId("67");
@@ -1619,58 +1641,6 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
         expect.stringContaining("rate limited"),
       );
       warn.mockRestore();
-    });
-
-    it("keeps forged deliveries on the strict per-IP limit, never valid ones", async () => {
-      const guarded = new Hono<{ Variables: { locale: string } }>()
-        .basePath("/api")
-        .use(
-          createGlobalIpRateLimitMiddleware({
-            limit: 2,
-            signedWebhookLimit: 50,
-          }),
-        )
-        .route(
-          "/channels/meta",
-          createMetaWebhookRouter({
-            schedule: (task) => pendingTurns.push(task()),
-          }),
-        )
-        .onError(onError);
-      const raw = JSON.stringify(
-        recordedDm("webhook-messenger-text", {
-          accountId: metaId("99"),
-          senderId: metaId("98"),
-        }),
-      );
-      const send = (secret: string) =>
-        guarded.request(`${ORIGIN}/api/channels/meta/webhook`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-forwarded-for": "173.252.127.9",
-            "x-hub-signature-256": computeMetaSignature(
-              Buffer.from(raw),
-              secret,
-            ),
-          },
-          body: raw,
-        });
-      resetRateLimiterStore();
-      setRateLimitStoreForTest(memoryRateLimitStore);
-      setTrustedProxyProviderForTest("forwarded");
-      try {
-        const statuses: number[] = [];
-        for (let i = 0; i < 3; i++)
-          statuses.push((await send(APP_SECRET)).status);
-        for (let i = 0; i < 3; i++)
-          statuses.push((await send("forged")).status);
-        expect(statuses).toEqual([200, 200, 200, 401, 401, 429]);
-      } finally {
-        setRateLimitStoreForTest(null);
-        setTrustedProxyProviderForTest(null);
-        resetRateLimiterStore();
-      }
     });
 
     it("keeps a shared Instagram post as a shared post", async () => {
@@ -2069,6 +2039,49 @@ describe("Issue #107: Messenger and Instagram DMs", () => {
       expect(await auditsOf(orgA, "meta.page_disabled", row.id)).toHaveLength(
         0,
       );
+      await disconnect(ownerA, orgA, page.id);
+    });
+
+    it("fails the rest when another push disabled the Page first", async () => {
+      const page = grantedPage();
+      await connectPages(ownerA, orgA, agentA, [page]);
+      const senderId = metaId("67");
+      await postSigned(
+        recordedDm("webhook-messenger-text", { accountId: page.id, senderId }),
+      );
+      const conv = (await metaThread(orgA, "messenger", senderId))!
+        .conversation;
+      const base = Date.now();
+      await db.insert(message).values(
+        ["First", "Second"].map((content, i) => ({
+          conversationId: conv.id,
+          senderType: "human" as const,
+          content,
+          deliveryStatus: "pending" as const,
+          createdAt: new Date(base + i),
+        })),
+      );
+
+      override("send", "error-invalid-token", 400);
+      const hold = holdNextSend();
+      const push = deliverPendingMetaReplies({
+        workspaceId: orgA,
+        conversationId: conv.id,
+      });
+      await hold.atSend;
+      // Another push got the same refusal and disabled the Page meanwhile.
+      await db
+        .update(metaChannel)
+        .set({ status: "disabled", disabledReason: "token_revoked" })
+        .where(eq(metaChannel.pageId, page.id));
+      hold.release();
+      await push;
+
+      const stored = await staffReplies(conv.id);
+      expect(stored.map((m) => m.status)).toEqual(["failed", "failed"]);
+      expect(stored[1]!.metadata).toMatchObject({
+        deliveryError: { code: "channel_disconnected" },
+      });
       await disconnect(ownerA, orgA, page.id);
     });
 

@@ -771,8 +771,6 @@ async function findRoutedChannel(
 export async function receiveMetaWebhook(input: {
   rawBody: Buffer;
   signature: string;
-  /** Called once the signature over the raw body has verified. */
-  onVerified?: () => void;
 }): Promise<MetaWebhookReceipt> {
   const config = getMetaAppConfig();
   if (!config) {
@@ -787,7 +785,6 @@ export async function receiveMetaWebhook(input: {
       message: "Invalid or missing webhook signature",
     });
   }
-  input.onVerified?.();
   let payload: unknown = null;
   try {
     payload = JSON.parse(input.rawBody.toString("utf8"));

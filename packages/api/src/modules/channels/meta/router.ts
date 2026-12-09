@@ -21,7 +21,6 @@ import { onError } from "../../../utils/on-error";
 import {
   checkAndConsumeRateLimits,
   extractClientIpFromContext,
-  markSignedWebhookVerified,
   rateLimitIpKey,
   throwRateLimitExceeded,
 } from "../../abuse/rate-limiter";
@@ -251,7 +250,6 @@ export function createMetaWebhookRouter(
       const receipt = await receiveMetaWebhook({
         rawBody,
         signature,
-        onVerified: () => markSignedWebhookVerified(c),
       }).catch((error: unknown) => {
         if (error instanceof HttpException) throw error;
         logger.error(safeErrorInfo(error), "Meta webhook failed");

@@ -1,4 +1,4 @@
-import { and, eq, gt, sql, TransactionRollbackError } from "drizzle-orm";
+import { sql, TransactionRollbackError } from "drizzle-orm";
 
 import { logger } from "@workspace/shared/logger";
 
@@ -185,30 +185,4 @@ export async function consumeRateLimitBuckets(
   }
 
   return states;
-}
-
-/**
- * Gives back one hit, recorded at `nowMs`, in every bucket: a request that
- * turned out to belong to another bucket (a webhook whose signature verified)
- * stops counting here. Never below zero.
- */
-export async function refundRateLimitBuckets(
-  database: RateLimitDatabase,
-  buckets: RateLimitBucketInput[],
-  nowMs = Date.now(),
-): Promise<void> {
-  for (const bucket of buckets) {
-    const windowStartMs = Math.floor(nowMs / bucket.windowMs) * bucket.windowMs;
-    await database
-      .update(rateLimitBucket)
-      .set({ count: sql`${rateLimitBucket.count} - 1` })
-      .where(
-        and(
-          eq(rateLimitBucket.scope, bucket.scope),
-          eq(rateLimitBucket.key, bucket.key),
-          eq(rateLimitBucket.windowStartMs, windowStartMs),
-          gt(rateLimitBucket.count, 0),
-        ),
-      );
-  }
 }

@@ -308,7 +308,8 @@ export async function sweepMetaOutbox(
  * A Page whose token Meta refused: no DM routes to it and nothing is sent
  * through it until an admin reconnects it. Audited once, by the system.
  * Only while the refused token is still the stored one: a Page reconnected
- * meanwhile (a fresh token) stays connected. True when it was disabled.
+ * meanwhile (a fresh token) stays connected. True when the Page no longer
+ * answers (disabled here or by another push, or gone): its replies fail.
  */
 export async function disableMetaChannel(
   channel: {
@@ -332,7 +333,18 @@ export async function disableMetaChannel(
         ),
       )
       .returning({ id: metaChannel.id });
-    if (!row) return false;
+    if (!row) {
+      const [current] = await tx
+        .select({ status: metaChannel.status })
+        .from(metaChannel)
+        .where(
+          and(
+            eq(metaChannel.id, channel.id),
+            eq(metaChannel.workspaceId, channel.workspaceId),
+          ),
+        );
+      return !current || current.status === "disabled";
+    }
     await recordAuditEvent(
       {
         workspaceId: channel.workspaceId,
@@ -506,8 +518,9 @@ export async function deliverPendingMetaReplies(input: {
     );
     if (result.ok) continue;
     if (result.code === "unauthorized") {
-      // A dead token: the Page stops answering until it is reconnected. A
-      // reconnect since this push read the token sends the rest instead.
+      // A dead token: the Page stops answering until it is reconnected, and
+      // the rest fail. A reconnect since this push read the token sends them
+      // instead.
       if (await disableMetaChannel(channel, META_TOKEN_REVOKED)) {
         await failAll(disconnected);
       }

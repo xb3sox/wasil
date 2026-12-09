@@ -89,26 +89,6 @@ describe("Postgres rate-limit store", () => {
     expect(denied?.headers["X-RateLimit-Limit"]).toBe("4");
   });
 
-  it("gives back a refunded hit, never below zero", async () => {
-    const store = createPostgresRateLimitStore();
-    const spec = bucket("refund", 2);
-    const nowMs = futureWindowStart();
-
-    expect((await store.consume([spec], nowMs)).allowed).toBe(true);
-    expect((await store.consume([spec], nowMs + 1)).allowed).toBe(true);
-    expect((await store.consume([spec], nowMs + 2)).allowed).toBe(false);
-    await store.refund?.([spec], nowMs + 1);
-    expect((await store.consume([spec], nowMs + 3)).allowed).toBe(true);
-
-    const fresh = bucket("refund-empty", 1);
-    await store.refund?.([fresh], nowMs);
-    await store.consume([fresh], nowMs);
-    await store.refund?.([fresh], nowMs);
-    await store.refund?.([fresh], nowMs);
-    expect((await store.consume([fresh], nowMs)).allowed).toBe(true);
-    expect((await store.consume([fresh], nowMs)).allowed).toBe(false);
-  });
-
   it("starts a fresh count when the window expires", async () => {
     const store = createPostgresRateLimitStore();
     const spec = bucket("expiry", 2);
