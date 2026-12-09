@@ -2523,6 +2523,75 @@
         "queued": "Waiting to be sent."
       }
     },
+    "events": {
+      "title": "Automatic messages",
+      "description": "Send an approved template on its own when an order is placed or shipped in your Shopify store, or when a customer books an appointment. Only customers who have already messaged this number receive it, and customers who opted out are skipped.",
+      "loadError": "Unable to load automatic messages.",
+      "noTemplates": "Add the templates approved in Meta for this number first, then choose one for each event.",
+      "template": "Template",
+      "pickTemplate": "Choose a template",
+      "variable": "Value {{n}}",
+      "pickValue": "Choose a value",
+      "notApproved": "Not approved",
+      "notApprovedHint": "Nothing is sent until Meta approves this template.",
+      "tooManyVariables": "This template has more variables than this event can fill. Choose another template.",
+      "save": "Save",
+      "saved": "Automatic message saved",
+      "remove": "Remove",
+      "removed": "Automatic message removed",
+      "turnedOn": "Automatic message turned on",
+      "turnedOff": "Automatic message turned off",
+      "storeNotConnected": "Your Shopify store is not connected, so no orders arrive yet. Connect it under Integrations.",
+      "storeRefused": "Shopify did not agree to send order events. Reconnect your store under Integrations; if this keeps happening, the app may still need Shopify's approval to read customer data.",
+      "enabledFor": "Send automatically: {{event}}",
+      "event": {
+        "order_created": {
+          "title": "New order",
+          "hint": "Shopify: when a customer places an order."
+        },
+        "order_fulfilled": {
+          "title": "Order shipped",
+          "hint": "Shopify: when an order is fulfilled and shipped."
+        },
+        "appointment_booked": {
+          "title": "Appointment booked",
+          "hint": "When the assistant records an appointment request in a WhatsApp conversation."
+        }
+      },
+      "variables": {
+        "customer_name": "Customer's first name",
+        "order_number": "Order number",
+        "order_total": "Order total",
+        "order_status_url": "Order status link",
+        "tracking_number": "Tracking number",
+        "tracking_url": "Tracking link",
+        "service": "Service",
+        "time": "Appointment time",
+        "zone": "Time zone"
+      }
+    },
+    "eventLog": {
+      "title": "Automatic message log",
+      "description": "The latest store and booking events with an automatic message: sent, or skipped with the reason. Each event is sent at most once.",
+      "loadError": "Unable to load the automatic message log.",
+      "empty": "No automatic messages yet.",
+      "state": {
+        "skipped": "Skipped",
+        "queued": "Queued",
+        "sent": "Sent",
+        "delivered": "Delivered",
+        "failed": "Failed"
+      },
+      "reason": {
+        "no_phone": "The order has no phone number with a country code.",
+        "no_opt_in": "This customer has not messaged your WhatsApp number, so they have not agreed to receive messages from it.",
+        "opted_out": "The customer opted out of WhatsApp messages from your business.",
+        "template_not_approved": "The template is not approved in Meta yet.",
+        "template_variables": "The template needs more values than were chosen.",
+        "missing_value": "A chosen value was empty for this event, such as a tracking link on an order without tracking, or the order total when the phone came from an address that may not be the buyer's.",
+        "unknown": "Skipped."
+      }
+    },
     "simulator": {
       "title": "WhatsApp simulator",
       "testTool": "Test tool",

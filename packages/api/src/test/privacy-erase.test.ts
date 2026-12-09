@@ -79,6 +79,8 @@ import {
   user,
   webhookDelivery,
   webhookEndpoint,
+  whatsappEventSend,
+  whatsappEventTemplate,
   whatsappOptOut,
   whatsappSendJob,
   whatsappTemplate,
@@ -179,6 +181,8 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   whatsapp_send_job: ERASED,
   whatsapp_template: ERASED,
   whatsapp_opt_out: ERASED,
+  whatsapp_event_template: ERASED,
+  whatsapp_event_send: ERASED,
   email_channel: ERASED,
   webhook_endpoint: ERASED,
   outbox_event: ERASED,
@@ -762,6 +766,32 @@ async function seedWorkspace(
     })
     .returning();
   t(whatsappTemplate, template!.id);
+
+  const [eventTemplate] = await db
+    .insert(whatsappEventTemplate)
+    .values({
+      workspaceId,
+      connectionId: connection!.id,
+      event: "appointment_booked",
+      templateId: template!.id,
+      variables: ["service"],
+    })
+    .returning();
+  t(whatsappEventTemplate, eventTemplate!.id);
+
+  const [eventSend] = await db
+    .insert(whatsappEventSend)
+    .values({
+      workspaceId,
+      event: "appointment_booked",
+      eventKey: `appointment_booked:base-${tag}`,
+      status: "queued",
+      connectionId: connection!.id,
+      contactId: baseContact!.id,
+      messageId,
+    })
+    .returning();
+  t(whatsappEventSend, eventSend!.id);
 
   const [optOut] = await db
     .insert(whatsappOptOut)
@@ -1438,6 +1468,20 @@ async function seedTargetContact(
     })
     .returning();
   t(whatsappOptOut, optOut!.id);
+
+  const [eventSend] = await db
+    .insert(whatsappEventSend)
+    .values({
+      workspaceId,
+      event: "order_created",
+      eventKey: `shopify:target-${RUN_ID}.myshopify.com:orders/create:1`,
+      status: "skipped",
+      reason: "opted_out",
+      connectionId: fixture.connectionId,
+      contactId,
+    })
+    .returning();
+  t(whatsappEventSend, eventSend!.id);
 
   return {
     contactId,

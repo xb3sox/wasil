@@ -244,6 +244,103 @@ export const whatsappOptOut = pgTable(
   ],
 );
 
+// Store and booking events that can send a template on their own (#532).
+export const whatsappEventEnum = pgEnum("whatsapp_event", [
+  "order_created",
+  "order_fulfilled",
+  "appointment_booked",
+]);
+
+/**
+ * The owner's mapping of an event to a template on one connection (#532):
+ * `variables[i]` names the event value that fills `{{i + 1}}`. At most one
+ * per connection and event; `enabled` is the owner's on/off switch.
+ */
+export const whatsappEventTemplate = pgTable(
+  "whatsapp_event_template",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    connectionId: text()
+      .notNull()
+      .references(() => channelConnection.id, { onDelete: "cascade" }),
+    event: whatsappEventEnum().notNull(),
+    templateId: text()
+      .notNull()
+      .references(() => whatsappTemplate.id, { onDelete: "cascade" }),
+    variables: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    enabled: boolean().notNull().default(true),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex("whatsapp_event_template_connection_event_idx").on(
+      t.connectionId,
+      t.event,
+    ),
+    index("whatsapp_event_template_workspace_event_idx").on(
+      t.workspaceId,
+      t.event,
+    ),
+    index("whatsapp_event_template_template_idx").on(t.templateId),
+  ],
+);
+
+export const whatsappEventSendStatusEnum = pgEnum(
+  "whatsapp_event_send_status",
+  ["queued", "skipped"],
+);
+
+/**
+ * Send log of event templates (#532): one row per event a workspace's
+ * automation handled, sent (`queued` in the outbox; the message carries the
+ * delivery state) or `skipped` with the reason. The unique key is the
+ * idempotency guard: a repeated event (a webhook retry) sends nothing.
+ * Rows go with their contact, so a contact erase leaves none behind.
+ */
+export const whatsappEventSend = pgTable(
+  "whatsapp_event_send",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    event: whatsappEventEnum().notNull(),
+    // Source-scoped id of the event, e.g. `shopify:<shop>:orders/create:<id>`.
+    eventKey: text().notNull(),
+    status: whatsappEventSendStatusEnum().notNull(),
+    reason: text(),
+    connectionId: text().references(() => channelConnection.id, {
+      onDelete: "set null",
+    }),
+    contactId: text().references(() => contact.id, { onDelete: "cascade" }),
+    messageId: text().references(() => message.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("whatsapp_event_send_workspace_key_idx").on(
+      t.workspaceId,
+      t.eventKey,
+    ),
+    index("whatsapp_event_send_workspace_created_idx").on(
+      t.workspaceId,
+      t.createdAt,
+    ),
+    index("whatsapp_event_send_connection_idx").on(t.connectionId),
+    index("whatsapp_event_send_contact_idx").on(t.contactId),
+    index("whatsapp_event_send_message_idx").on(t.messageId),
+  ],
+);
+
 // `draft` = AI replies wait for staff approval; `auto` = sent right away.
 export const emailReplyModeEnum = pgEnum("email_reply_mode", ["draft", "auto"]);
 
