@@ -26,6 +26,18 @@ import type {
 /** Flow variables that fill the conversation's lead (issue #494). */
 const LEAD_VARIABLES = ["name", "email", "phone"] as const;
 
+/**
+ * Channels that show a flow's quick replies and bring the next message back
+ * to its run. The Public API starts a new conversation on every call and
+ * email has no buttons: the AI answers there.
+ */
+const FLOW_CHANNELS: ReadonlySet<string> = new Set([
+  "playground",
+  "widget",
+  "hosted",
+  "whatsapp",
+]);
+
 /** Stored on a flow reply as `message.metadata.flow`. */
 export interface FlowReplyMetadata {
   id: string;
@@ -71,6 +83,7 @@ export type FlowTurnDecision =
 export async function executeFlowTurn(
   ctx: FlowTurnContext,
 ): Promise<FlowTurnDecision> {
+  if (!FLOW_CHANNELS.has(ctx.channel)) return { kind: "ai" };
   const { workspaceId, conversationId, visitorMessageId } = ctx.aiTurn;
   const enabled = ctx.flows.some((flow) => flow.enabled);
   if (!enabled && ctx.stored?.status !== "waiting") return { kind: "ai" };

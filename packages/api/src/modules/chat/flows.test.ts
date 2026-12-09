@@ -469,6 +469,24 @@ describe("flow triggers (issue #494)", () => {
     expect(findTriggeredFlow(all, "my booking", false)).toBeNull();
   });
 
+  it("matches an Arabic keyword behind an attached article or particle", () => {
+    for (const text of [
+      "أريد الحجز",
+      "وحجز موعد",
+      "بحجز",
+      "للحجز من فضلك",
+      "وبالحجز",
+      "فالحجز",
+    ]) {
+      expect(findTriggeredFlow(all, text, false)?.id).toBe("kw");
+    }
+    // Only a proclitic: other letters still make another word.
+    expect(findTriggeredFlow(all, "تحجز", false)).toBeNull();
+    expect(findTriggeredFlow(all, "استحجز", false)).toBeNull();
+    // English keeps whole words.
+    expect(findTriggeredFlow(all, "abook", false)).toBeNull();
+  });
+
   it("prefers a starter button, then a keyword, then the conversation start", () => {
     expect(findTriggeredFlow(all, "book a visit", true)?.id).toBe("btn");
     expect(findTriggeredFlow(all, "book now", true)?.id).toBe("kw");

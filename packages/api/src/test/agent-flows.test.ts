@@ -17,6 +17,7 @@ import * as z from "zod";
 import { auth } from "@workspace/auth/server";
 import { and, desc, eq, inArray } from "@workspace/db";
 import {
+  agent,
   agentTool,
   agentVersion,
   allowedDomain,
@@ -33,6 +34,7 @@ import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
+import { executeGroundedChatTurn } from "../modules/chat/service";
 import { processNextWhatsAppSendJob } from "../modules/whatsapp/outbox";
 import { computeMetaSignature } from "../modules/whatsapp/service";
 import { createSimulatorProvider } from "../modules/whatsapp/simulator-provider";
@@ -640,6 +642,63 @@ describe("agent flows (issue #494)", () => {
     });
     const after = await publicMessages(conversationId);
     expect(after.at(-1)?.buttons).toEqual([]);
+  }, 60_000);
+
+  it("leaves the Public API and email to the AI", async () => {
+    // Neither can show buttons or carry a reply back into a run: an API call
+    // starts a new conversation each time, and email has no quick replies.
+    scenario.prompts.length = 0;
+    scenario.answers = ["We ship in 2 days.", "Shipping takes 2 days."];
+    const created = await request(
+      owner,
+      "POST",
+      `/api/organizations/${orgId}/api-keys`,
+      { name: "Server" },
+    );
+    expect(created.status).toBe(201);
+    const { secret } = z
+      .object({ secret: z.string() })
+      .parse(await created.json());
+    const res = await appRouter.request(`${ORIGIN}/api/v1/messages`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${secret}`,
+      },
+      body: JSON.stringify({ publicId: agentId, message: "Hello" }),
+    });
+    const api = z
+      .object({ conversationId: z.string(), answer: z.string() })
+      .parse(await res.json());
+    expect(api.answer).toBe("We ship in 2 days.");
+    expect((await flowState(api.conversationId)).flow).toBeNull();
+
+    // The first email of a new thread, as the email channel runs it.
+    const [found] = await db.select().from(agent).where(eq(agent.id, agentId));
+    if (!found) throw new Error("agent not found");
+    const email = await executeGroundedChatTurn({
+      foundAgent: found,
+      workspaceId: orgId,
+      visitorId: "",
+      channel: "email",
+      messages: [{ role: "user", content: "Hello" }],
+    });
+    await email.text();
+    const emailConversationId = email.headers.get("x-conversation-id") ?? "";
+    const replies = await db
+      .select({ content: message.content })
+      .from(message)
+      .where(
+        and(
+          eq(message.conversationId, emailConversationId),
+          eq(message.senderType, "agent"),
+        ),
+      );
+    expect(replies.map((reply) => reply.content)).toEqual([
+      "Shipping takes 2 days.",
+    ]);
+    expect((await flowState(emailConversationId)).flow).toBeNull();
+    expect(scenario.prompts).toHaveLength(2);
   }, 60_000);
 
   it("hands back to the AI from an AI step", async () => {

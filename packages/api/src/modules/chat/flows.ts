@@ -347,18 +347,36 @@ export function normalizeFlowText(text: string): string {
     .trim();
 }
 
-/** `phrase` appears in `text` as whole words. */
+/**
+ * Arabic writes the article and one-letter particles onto the next word:
+ * و/ف (and), ب/ك/ل (with, as, for), ال (the) and لل (for the).
+ */
+const ARABIC_PROCLITIC = /^(?:[وف]?[بكل]?(?:ال)?|[وف]?لل)$/;
+const ARABIC_START = /^\p{Script=Arabic}/u;
+
+/**
+ * `phrase` appears in `text` as whole words. An Arabic phrase may also
+ * follow an attached article or particle: "الحجز" and "وحجز" have "حجز".
+ */
 function containsPhrase(text: string, phrase: string): boolean {
   if (!phrase) return false;
+  const isArabic = ARABIC_START.test(phrase);
   let from = 0;
   for (;;) {
     const index = text.indexOf(phrase, from);
     if (index < 0) return false;
-    const before = text[index - 1];
     const after = text[index + phrase.length];
-    if (!isWordChar(before) && !isWordChar(after)) return true;
+    if (!isWordChar(after) && startsWord(text, index, isArabic)) return true;
     from = index + 1;
   }
+}
+
+/** `index` starts a word, or follows only an Arabic proclitic. */
+function startsWord(text: string, index: number, isArabic: boolean): boolean {
+  let start = index;
+  while (start > 0 && isWordChar(text[start - 1])) start -= 1;
+  if (start === index) return true;
+  return isArabic && ARABIC_PROCLITIC.test(text.slice(start, index));
 }
 
 function isWordChar(char: string | undefined): boolean {
