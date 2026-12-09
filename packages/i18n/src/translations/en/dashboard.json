@@ -2580,6 +2580,7 @@
       "notice": {
         "widget": "The customer will see a message in the chat.",
         "whatsapp": "The customer gets a WhatsApp message if the 24-hour reply window is open.",
+        "telegram": "The customer gets a Telegram message.",
         "other": "The customer is emailed if we have their address and email sending is set up; otherwise let them know yourself."
       },
       "timeTaken": "Another appointment with this agent is already confirmed at this time. Pick another time, or go ahead if both can run at once.",
@@ -2602,11 +2603,13 @@
       "deliveredTo": {
         "widget": "The customer will see it in the chat.",
         "whatsapp": "The customer is being told on WhatsApp.",
+        "telegram": "The customer is being told on Telegram.",
         "email": "The customer was emailed."
       },
       "alreadyTold": "The customer was already told about this.",
       "pending": {
         "whatsapp": "The WhatsApp message to the customer is still being sent.",
+        "telegram": "The Telegram message to the customer is still being sent.",
         "email": "The email to the customer is still being sent."
       },
       "notReached": {
