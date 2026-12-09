@@ -27,19 +27,24 @@ import {
   helpdeskTicket,
   message,
   organization,
+  telegramChannel,
   user,
   whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
+import { setTelegramClientForTest } from "../modules/channels/telegram/client";
+import { telegramTokenAad } from "../modules/channels/telegram/secrets";
 import {
   executeConversationEscalation,
   executeGroundedChatTurn,
 } from "../modules/chat/service";
 import { decryptHelpdeskCredentials } from "../modules/escalation/helpdesk-service";
+import { encryptWorkspaceSecret } from "../modules/tools/secrets-vault";
 import { fakeHelpdeskHttp, helpdeskFixtureText } from "./fake-helpdesk-http";
 
+import type { TelegramClient } from "../modules/channels/telegram/client";
 import type { StreamGenerationInput } from "../modules/core/contracts";
 import type { FakeRoute } from "./fake-helpdesk-http";
 
@@ -266,6 +271,11 @@ async function seedConversation(
     });
   }
   return conv!;
+}
+
+/** A fake Telegram client's calls the code under test must never make. */
+async function unexpectedTelegramCall(): Promise<never> {
+  throw new Error("Unexpected Telegram call");
 }
 
 /** An open handoff: an escalated conversation mapped to a ticket. */
@@ -725,6 +735,87 @@ describe("Issue #524: helpdesk handoffs", () => {
           (await readConversation(conv!.id)).lastMessageAt.getTime(),
         ).toBeGreaterThan(conv!.lastMessageAt.getTime());
       }
+    });
+
+    it("pushes an agent reply on a Telegram conversation to the bot's chat", async () => {
+      const sends: Array<{ token: string; chatId: string; text: string }> = [];
+      const fakeTelegram: TelegramClient = {
+        getMe: unexpectedTelegramCall,
+        setWebhook: unexpectedTelegramCall,
+        deleteWebhook: unexpectedTelegramCall,
+        sendPhoto: unexpectedTelegramCall,
+        answerCallbackQuery: unexpectedTelegramCall,
+        downloadFile: unexpectedTelegramCall,
+        sendMessage: async (token, input) => {
+          sends.push({ token, chatId: input.chatId, text: input.text });
+          return { ok: true, value: { messageId: 4242 } };
+        },
+      };
+      const channelId = `tg-${RUN_ID}`;
+      const botToken = `123456:hd-telegram-${RUN_ID}`;
+      await db.insert(telegramChannel).values({
+        id: channelId,
+        workspaceId: orgA,
+        agentId: agentA.id,
+        botId: `hd-bot-${RUN_ID}`,
+        botTokenEncrypted: encryptWorkspaceSecret(
+          orgA,
+          telegramTokenAad(channelId),
+          botToken,
+        ),
+        webhookSecretHash: `hd-webhook-${RUN_ID}`,
+        status: "connected",
+      });
+      const [conv] = await db
+        .insert(conversation)
+        .values({
+          workspaceId: orgA,
+          agentId: agentA.id,
+          visitorId: `tg:${channelId}:512345678`,
+          channel: "telegram",
+          status: "escalated",
+          handlingMode: "human",
+        })
+        .returning();
+      await db.insert(helpdeskTicket).values({
+        workspaceId: orgA,
+        connectionId: connectionA.id,
+        conversationId: conv!.id,
+        externalTicketId: "7003",
+      });
+
+      setTelegramClientForTest(fakeTelegram);
+      try {
+        const raw = zendeskEvent("zendesk-event-comment-added-staff", "7003");
+        const res = await json<{ applied: number }>(
+          postWebhook(connectionA.id, raw, zendeskHeaders(ZD_SECRET_A, raw)),
+          200,
+        );
+        expect(res.data.applied).toBe(1);
+      } finally {
+        setTelegramClientForTest(null);
+      }
+
+      expect(sends).toEqual([
+        {
+          token: botToken,
+          chatId: "512345678",
+          text: "Hi Sara, I have refunded your order. It shows in 3 days.",
+        },
+      ]);
+      const [reply] = await db
+        .select()
+        .from(message)
+        .where(
+          and(
+            eq(message.conversationId, conv!.id),
+            eq(message.senderType, "human"),
+          ),
+        );
+      expect(reply?.deliveryStatus).toBe("sent");
+      expect(reply?.metadata).toMatchObject({
+        telegram: { messageId: 4242 },
+      });
     });
 
     it("refuses an unsigned, mis-signed or replayed-late delivery", async () => {

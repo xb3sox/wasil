@@ -46,6 +46,7 @@ import { logger } from "@workspace/shared/logger";
 import { checkWorkspaceSpendCap } from "../abuse/service";
 import { aiConfig, isChatLive, resolveLanguageModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
+import { deliverPendingTelegramReplies } from "../channels/telegram/outbound";
 import { calculateModelCostUsd } from "../chat/model-gateway";
 import {
   REOPEN_SYSTEM_MESSAGES,
@@ -605,7 +606,19 @@ async function analyzeConversation(
         ? await teammateWillReplyText(language)
         : null,
   });
-  return stored?.handedOff ? "handedOff" : "analyzed";
+  if (!stored?.handedOff) return "analyzed";
+  // Telegram's notice was stored `pending`: push it now that it committed
+  // (a no-op for other channels; a failed push is settled on the message).
+  await deliverPendingTelegramReplies({
+    workspaceId: claimed.workspaceId,
+    conversationId: claimed.id,
+  }).catch((error: unknown) => {
+    logger.error(
+      { error, conversationId: claimed.id },
+      "Pushing the Telegram handoff notice failed",
+    );
+  });
+  return "handedOff";
 }
 
 /** One pass: claims a small batch of due conversations and analyses them. */

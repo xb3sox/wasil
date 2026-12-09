@@ -874,9 +874,19 @@ export async function submitMessageFeedback(input: {
 }
 
 /**
+ * Channels whose customer never reads the stream: every reply a turn stores
+ * (notices included) is `pending` and pushed to them by a channel sender
+ * (WhatsApp's outbox; Telegram's push after the turn, see #522).
+ */
+function isPushChannel(channel: string): boolean {
+  return channel === "whatsapp" || channel === "telegram";
+}
+
+/**
  * Queues a stored `pending` reply for its channel sender in the same
- * transaction. Only WhatsApp has an outbound sender today; a send its rules
- * refuse (24h window closed) is stored `failed` with the reason instead.
+ * transaction. Only WhatsApp has an outbox; a send its rules refuse (24h
+ * window closed) is stored `failed` with the reason instead. Telegram
+ * pushes the conversation's pending replies once the turn has ended.
  */
 async function queueChannelReply(
   tx: AuditTx,
@@ -982,6 +992,7 @@ interface GroundedChatTurnInput {
     | "api"
     | "whatsapp"
     | "email"
+    | "telegram"
     | "chatwoot";
   conversationId?: string;
   /**
@@ -1085,7 +1096,7 @@ async function runGroundedChatTurn(
   // replies wait as drafts or are sent by the email channel, see #108;
   // the Chatwoot bot bridge posts them after the turn, see #525).
   const agentReplyDelivery =
-    input.channel === "whatsapp" ||
+    isPushChannel(input.channel) ||
     input.channel === "email" ||
     input.channel === "chatwoot"
       ? "pending"
@@ -1574,9 +1585,9 @@ async function runGroundedChatTurn(
         agentLanguage: input.foundAgent.branding?.language,
         requestLocale: input.locale,
       });
-      if (input.channel === "whatsapp" || input.channel === "chatwoot") {
-        // A WhatsApp / Chatwoot customer never sees the streamed response:
-        // the notice is stored and sent like any agent reply, at
+      if (isPushChannel(input.channel) || input.channel === "chatwoot") {
+        // A WhatsApp / Telegram / Chatwoot customer never sees the streamed
+        // response: the notice is stored and sent like any agent reply, at
         // most once per conversation per UTC month (the row lock in
         // withAiTurnGuard serialises concurrent turns).
         const stored = await withAiTurnGuard(aiTurn, async (tx) => {
@@ -2200,9 +2211,10 @@ async function runGroundedChatTurn(
           });
         },
       ),
-      // WhatsApp / Chatwoot have no stream to carry the timeout notice.
+      // Push channels and Chatwoot have no stream to carry the timeout
+      // notice: send it.
       onTimeout: async () => {
-        if (input.channel !== "whatsapp" && input.channel !== "chatwoot") {
+        if (!isPushChannel(input.channel) && input.channel !== "chatwoot") {
           return;
         }
         await withAiTurnGuard(aiTurn, async (tx) => {
@@ -3037,9 +3049,9 @@ export async function executeConversationEscalation(input: {
       }
     }
 
-    // The request that escalated stored (and, on WhatsApp, sent) the
+    // The request that escalated stored (and, on push channels, sent) the
     // acknowledgement; a concurrent duplicate must not send it again.
-    if (!alreadyEscalated || conv.channel !== "whatsapp") {
+    if (!alreadyEscalated || !isPushChannel(conv.channel)) {
       await storeEscalationNotice(tx, conv, input.workspaceId, statusText);
     }
 
