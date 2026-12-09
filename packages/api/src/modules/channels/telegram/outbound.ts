@@ -478,7 +478,8 @@ export async function deliverPendingTelegramReplies(input: {
       result = await sendReply(client, token, chatId, reply);
     } catch (error) {
       // A claim left behind would hold back every newer reply: settle it
-      // as unconfirmed (Telegram may have shown it), then stop.
+      // as unconfirmed (Telegram may have shown it), then stop: the sweep
+      // sends the rest.
       await db
         .update(message)
         .set({
@@ -497,7 +498,13 @@ export async function deliverPendingTelegramReplies(input: {
         })
         .where(settled)
         .catch(() => undefined);
-      throw error;
+      // The reply is settled: callers (a staff reply already stored) must
+      // not fail. Error name only: no content or tokens.
+      logger.warn(
+        { errorName: error instanceof Error ? error.name : "unknown" },
+        "Telegram send threw; reply settled as unconfirmed",
+      );
+      break;
     }
     // Telegram answered: record what it said (a failed write is tried once
     // more, so a sent reply is never shown as unconfirmed).
