@@ -40,7 +40,10 @@ import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
 import { runCampaignPass } from "../modules/whatsapp/campaigns";
 import { createGraphProvider } from "../modules/whatsapp/graph-provider";
-import { processNextWhatsAppSendJob } from "../modules/whatsapp/outbox";
+import {
+  processNextWhatsAppSendJob,
+  sendWhatsAppMessage,
+} from "../modules/whatsapp/outbox";
 import { computeMetaSignature } from "../modules/whatsapp/service";
 import { createSimulatorProvider } from "../modules/whatsapp/simulator-provider";
 import { createWhatsAppWebhookRouter } from "../modules/whatsapp/webhook";
@@ -353,6 +356,48 @@ async function age(campaignId: string, seconds: number) {
       queuedAt: sql`${whatsappCampaignRecipient.queuedAt} - make_interval(secs => ${seconds})`,
     })
     .where(eq(whatsappCampaignRecipient.campaignId, campaignId));
+}
+
+/** An inbound text from `member` on the workspace's number. */
+function inbound(
+  ws: Workspace,
+  member: { phone: string },
+  text: string,
+  contextWamid = `wamid.ctx.${RUN_ID}.${nextSeq()}`,
+) {
+  return postSigned(
+    fixture("inbound-reply.webhook.json", {
+      PHONE_NUMBER_ID: ws.connection.phoneNumberId,
+      WAMID: contextWamid,
+      WA_ID: member.phone.slice(1),
+      INBOUND_WAMID: `wamid.in.${RUN_ID}.${nextSeq()}`,
+      TEXT: text,
+      TIMESTAMP: String(Math.floor(Date.now() / 1000)),
+    }),
+    ws.appSecret,
+  );
+}
+
+function threadsOf(ws: Workspace, contactId: string) {
+  return db
+    .select({ id: conversation.id, status: conversation.status })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.workspaceId, ws.orgId),
+        eq(conversation.contactId, contactId),
+      ),
+    );
+}
+
+/** Shifts a thread's last activity back, as if time had passed. */
+async function ageThread(conversationId: string, seconds: number) {
+  await db
+    .update(conversation)
+    .set({
+      lastMessageAt: sql`${conversation.lastMessageAt} - make_interval(secs => ${seconds})`,
+    })
+    .where(eq(conversation.id, conversationId));
 }
 
 let wsA: Workspace;
@@ -830,6 +875,109 @@ describe("limits", () => {
         limits: { perConnectionPerMinute: 2, inFlightPerConnection: 2 },
       }),
     ).toMatchObject({ queued: 1, completed: 1 });
+  });
+});
+
+describe("customer replies during a campaign", () => {
+  it("sends the answer to a customer before campaign messages queued earlier", async () => {
+    const ws = await seedWorkspace("lane", 3);
+    await createCampaign(ws);
+    expect(await runCampaignPass({ workspaceId: ws.orgId })).toMatchObject({
+      queued: 3,
+    });
+
+    // The customer writes in; the answer is queued after the campaign's
+    // messages, yet goes out first.
+    const member = ws.contacts.member1!;
+    await inbound(ws, member, "هل الخصم متاح للجميع؟");
+    const [thread] = await threadsOf(ws, member.id);
+    const answerId = await db.transaction(async (tx) => {
+      const [saved] = await tx
+        .insert(message)
+        .values({
+          conversationId: thread!.id,
+          senderType: "agent",
+          content: "نعم، حتى نهاية الأسبوع",
+          deliveryStatus: "pending",
+        })
+        .returning({ id: message.id });
+      expect(
+        await sendWhatsAppMessage(tx, {
+          workspaceId: ws.orgId,
+          messageId: saved!.id,
+        }),
+      ).toEqual({ queued: true });
+      return saved!.id;
+    });
+
+    const outcomes = await drainOutbox(ws.orgId, createSimulatorProvider());
+    expect(outcomes.map((o) => o.result)).toEqual([
+      "sent",
+      "sent",
+      "sent",
+      "sent",
+    ]);
+    expect(outcomes[0]?.messageId).toBe(answerId);
+  });
+
+  it("files a reply days after the send in the thread that holds the campaign message", async () => {
+    const ws = await seedWorkspace("late", 1);
+    const { id } = await createCampaign(ws);
+    await runCampaignPass({ workspaceId: ws.orgId });
+    const simulator = createSimulatorProvider();
+    await drainOutbox(ws.orgId, simulator);
+    const member = ws.contacts.member1!;
+    const [recipient] = await db
+      .select({ messageId: whatsappCampaignRecipient.messageId })
+      .from(whatsappCampaignRecipient)
+      .where(
+        and(
+          eq(whatsappCampaignRecipient.campaignId, id),
+          eq(whatsappCampaignRecipient.contactId, member.id),
+        ),
+      );
+    const [sent] = await db
+      .select({ conversationId: message.conversationId })
+      .from(message)
+      .where(eq(message.id, recipient!.messageId!));
+    const campaignThread = sent!.conversationId;
+
+    // Three days later: past the 24h thread continuity, inside the 7-day
+    // reply window.
+    const threeDays = 3 * 24 * 60 * 60;
+    await age(id, threeDays);
+    await ageThread(campaignThread, threeDays);
+    await inbound(
+      ws,
+      member,
+      "نعم، أرغب بالعرض",
+      simulator.sent[0]!.providerMessageId,
+    );
+
+    expect((await getCampaign(ws, id)).stats.replied).toBe(1);
+    const threads = await threadsOf(ws, member.id);
+    expect(threads.map((t) => t.id)).toEqual([campaignThread]);
+    expect(threads[0]?.status).not.toBe("closed");
+    const inboundMessages = await db
+      .select({ content: message.content })
+      .from(message)
+      .where(
+        and(
+          eq(message.conversationId, campaignThread),
+          eq(message.senderType, "visitor"),
+        ),
+      );
+    expect(inboundMessages.map((m) => m.content)).toEqual(["نعم، أرغب بالعرض"]);
+
+    // Answered and closed, the thread ages as usual again: a message two
+    // days later starts a new one.
+    await db
+      .update(conversation)
+      .set({ status: "closed" })
+      .where(eq(conversation.id, campaignThread));
+    await ageThread(campaignThread, 2 * 24 * 60 * 60);
+    await inbound(ws, member, "سؤال آخر");
+    expect(await threadsOf(ws, member.id)).toHaveLength(2);
   });
 });
 

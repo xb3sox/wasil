@@ -484,6 +484,13 @@
       "when": 1796793934009,
       "tag": "0068_whatsapp_campaigns",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1796796794268,
+      "tag": "0069_whatsapp_send_job_bulk_lane",
+      "breakpoints": true
     }
   ]
 }

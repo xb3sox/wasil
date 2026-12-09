@@ -458,7 +458,8 @@ async function findOrCreateContact(
 
 /**
  * The contact's thread on this connection (see `findOrCreateWhatsAppThread`):
- * a closed one younger than 24h reopens on ingest.
+ * a closed one younger than 24h, or holding a campaign message the contact
+ * has not answered yet, reopens on ingest.
  */
 async function findOrCreateConversation(
   conn: ConnectionRow,

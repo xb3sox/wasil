@@ -176,11 +176,16 @@ export type WhatsAppEnqueueResult =
  * reason (staff are notified) and the result says so, so a caller that can
  * still answer its client (the inbox) refuses instead. The worker checks
  * again at send time (a job can wait in backoff past the window).
+ *
+ * `bulk` (campaign sends) puts the job in the low-priority lane: the worker
+ * claims it only when no other job is due, so customer replies never wait
+ * behind a campaign. A re-queue takes the lane of the new request.
  */
 export async function sendWhatsAppMessage(
   tx: AuditTx,
-  input: { workspaceId: string; messageId: string },
+  input: { workspaceId: string; messageId: string; bulk?: boolean },
 ): Promise<WhatsAppEnqueueResult> {
+  const bulk = input.bulk === true;
   const [msg] = await tx
     .select({
       conversationId: message.conversationId,
@@ -217,11 +222,16 @@ export async function sendWhatsAppMessage(
 
   await tx
     .insert(whatsappSendJob)
-    .values({ workspaceId: input.workspaceId, messageId: input.messageId })
+    .values({
+      workspaceId: input.workspaceId,
+      messageId: input.messageId,
+      bulk,
+    })
     .onConflictDoUpdate({
       target: whatsappSendJob.messageId,
       set: {
         status: "queued",
+        bulk,
         callbackId: generateId(),
         attempts: 0,
         nextAttemptAt: sql`now()`,
@@ -712,8 +722,10 @@ async function recordSendResult(
 }
 
 /**
- * Claims the next due send job and processes it. Returns null when nothing
- * is due. `options.workspaceId` scopes the claim (tests, targeted drains).
+ * Claims the next due send job and processes it: due non-bulk jobs first
+ * (replies, staff sends), oldest first; campaign (`bulk`) jobs only when none
+ * is due. Returns null when nothing is due. `options.workspaceId` scopes the
+ * claim (tests, targeted drains).
  */
 export async function processNextWhatsAppSendJob(
   deps: WhatsAppOutboxDependencies = {},
@@ -733,7 +745,11 @@ export async function processNextWhatsAppSendJob(
           options.jobId ? eq(whatsappSendJob.id, options.jobId) : undefined,
         ),
       )
-      .orderBy(whatsappSendJob.nextAttemptAt, whatsappSendJob.id)
+      .orderBy(
+        whatsappSendJob.bulk,
+        whatsappSendJob.nextAttemptAt,
+        whatsappSendJob.id,
+      )
       .limit(1)
       .for("update", { skipLocked: true });
     if (!next) return null;

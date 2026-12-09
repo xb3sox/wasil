@@ -19,7 +19,11 @@
  *   window rolls.
  * - Throttled per number: at most `perConnectionPerMinute` recipients queued
  *   per minute and `inFlightPerConnection` campaign messages waiting in the
- *   outbox, so customer replies are never stuck behind a campaign.
+ *   outbox (what a cancel cannot recall).
+ * - Customer replies first: campaign messages go into the outbox's bulk lane
+ *   (`sendWhatsAppMessage({ bulk: true })`), which the worker drains only
+ *   when no other send is due, so replies in any workspace never wait behind
+ *   a campaign.
  *
  * Idempotent and resumable: starting (segment -> recipient rows) and queuing
  * a recipient (message + outbox job + recipient state) each commit in one
@@ -32,7 +36,8 @@
  * kept current by Meta's status webhooks (`applyWhatsAppStatus`). A reply is
  * the contact's next message on that number within `CAMPAIGN_REPLY_WINDOW_MS`
  * (`recordCampaignReply`); it lands in the inbox thread that holds the
- * campaign message (new threads start closed and reopen on the reply).
+ * campaign message, even past the usual 24h thread continuity (new threads
+ * start closed and reopen on the reply; see `thread.ts`).
  */
 import * as z from "zod";
 
@@ -73,7 +78,7 @@ import {
   renderTemplateBody,
   templateParameterSchema,
 } from "./templates";
-import { findOrCreateWhatsAppThread } from "./thread";
+import { awaitingCampaignReply, findOrCreateWhatsAppThread } from "./thread";
 
 import type { AuditTx } from "../audit/service";
 import type { SQL } from "@workspace/db";
@@ -85,8 +90,7 @@ type TemplateRow = typeof whatsappTemplate.$inferSelect;
 export const MESSAGING_LIMITS = [250, 2000, 10_000, 100_000] as const;
 export const messagingLimitSchema = z.literal(MESSAGING_LIMITS).nullable();
 
-/** A customer message this long after a campaign send counts as a reply. */
-export const CAMPAIGN_REPLY_WINDOW_MS = 7 * 24 * 60 * 60_000;
+export { CAMPAIGN_REPLY_WINDOW_MS } from "./thread";
 const MESSAGING_LIMIT_WINDOW_SECS = 24 * 60 * 60;
 /** Recipients queued longer ago than this no longer count as in flight. */
 const IN_FLIGHT_WINDOW_SECS = 60 * 60;
@@ -966,6 +970,7 @@ async function queueRecipient(
       const queued = await sendWhatsAppMessage(sp, {
         workspaceId: campaign.workspaceId,
         messageId: saved.id,
+        bulk: true,
       });
       // Refused by the outbox's own rules: stored failed, with its reason.
       if (!queued.queued) return skip(sp, queued.code, saved.id);
@@ -1006,13 +1011,9 @@ export async function recordCampaignReply(input: {
       .innerJoin(message, eq(message.id, r.messageId))
       .where(
         and(
-          eq(r.workspaceId, input.workspaceId),
-          eq(r.contactId, input.contactId),
-          eq(r.status, "queued"),
+          awaitingCampaignReply(input.workspaceId, input.contactId),
           eq(whatsappCampaign.workspaceId, input.workspaceId),
           eq(whatsappCampaign.connectionId, input.connectionId),
-          gt(r.queuedAt, secondsAgo(CAMPAIGN_REPLY_WINDOW_MS / 1000)),
-          inArray(message.deliveryStatus, ["sent", "delivered", "read"]),
         ),
       )
       .orderBy(desc(r.queuedAt))
