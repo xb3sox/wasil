@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { linkReply, REPLY_MAX_CHARS } from "./reply";
+import {
+  answerSources,
+  linkReply,
+  MAX_SOURCE_CONVERSATIONS,
+  REPLY_MAX_CHARS,
+} from "./reply";
 
 import type { ConversationRef } from "./tools";
 
@@ -43,5 +48,32 @@ describe("linkReply (issue #512)", () => {
       REPLY_MAX_CHARS,
     );
     expect(linkReply("", refs)).toEqual([]);
+  });
+});
+
+describe("answerSources (issue #512)", () => {
+  const many = new Map<string, ConversationRef>(
+    Array.from({ length: MAX_SOURCE_CONVERSATIONS + 5 }, (_, i) => [
+      `c${i}`,
+      { id: `c${i}`, title: null, contactName: null },
+    ]),
+  );
+
+  it("lists the cited conversations first, then the others, capped", () => {
+    const last = `c${MAX_SOURCE_CONVERSATIONS + 4}`;
+    const reply = linkReply(
+      `[[conversation:${last}]] [[conversation:c3]] [[conversation:${last}]]`,
+      many,
+    );
+    const ids = answerSources(reply, many).map((ref) => ref.id);
+    expect(ids).toHaveLength(MAX_SOURCE_CONVERSATIONS);
+    expect(ids.slice(0, 4)).toEqual([last, "c3", "c0", "c1"]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("lists every conversation a tool returned when there are few", () => {
+    expect(answerSources(linkReply("None cited.", refs), refs)).toEqual([
+      ...refs.values(),
+    ]);
   });
 });

@@ -18,8 +18,8 @@ import {
 } from "@workspace/api/privacy-retention";
 import { dispatchDueWebhookEvents } from "@workspace/api/webhook-outbox";
 import {
+  isFullWeeklyReportPass,
   sendDueWeeklyReports,
-  WEEKLY_REPORT_BATCH_SIZE,
 } from "@workspace/api/weekly-report";
 import {
   processNextWhatsAppSendJob,
@@ -819,10 +819,9 @@ export async function runWeeklyReportLoop(
         options.weeklyReportDeps,
       );
       sent += result.sent;
-      // A failing send releases its claim: wait before retrying (no hot
-      // loop while the mail provider is down).
-      fullBatch =
-        result.claimed >= WEEKLY_REPORT_BATCH_SIZE && result.failed === 0;
+      // A failed send waits for its retry; a batch where every send failed
+      // waits for the interval (no hot loop while the mail provider is down).
+      fullBatch = isFullWeeklyReportPass(result);
       if (result.claimed > 0) {
         // Counts only: no addresses or numbers.
         logger.info(result, "Weekly report pass");

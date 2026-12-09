@@ -20,8 +20,12 @@ import { config as i18nConfig } from "@workspace/i18n";
 
 import {
   formatReportPeriod,
+  isFullWeeklyReportPass,
   reportWeek,
   sendDueWeeklyReports,
+  WEEKLY_REPORT_BATCH_SIZE,
+  WEEKLY_REPORT_MAX_ATTEMPTS,
+  WEEKLY_REPORT_RETRY_MS,
 } from "../modules/assistant/weekly-report";
 
 import type { WeeklyReportEmail } from "../modules/assistant/weekly-report";
@@ -272,20 +276,40 @@ describe("Issue #512: weekly email report", () => {
     ).toEqual({ claimed: 0, sent: 0, failed: 0 });
   });
 
-  it("retries a failed send on a later pass", async () => {
+  it("retries a failed send on a later pass, after a pause", async () => {
     const failing = recorder(() => true);
     expect(
       await sendDueWeeklyReports({ now: NOW, workspaceId: orgB }, failing.deps),
     ).toEqual({ claimed: 1, sent: 0, failed: 1 });
     const [row] = await db
-      .select({ week: member.weeklyReportWeek })
+      .select({
+        week: member.weeklyReportWeek,
+        retryAt: member.weeklyReportRetryAt,
+        failures: member.weeklyReportFailures,
+      })
       .from(member)
       .where(and(eq(member.organizationId, orgB), eq(member.userId, ownerB)));
-    expect(row?.week).toBeNull();
+    expect(row).toEqual({
+      week: reportWeek(NOW).until,
+      retryAt: new Date(NOW.getTime() + WEEKLY_REPORT_RETRY_MS),
+      failures: 1,
+    });
+
+    // Not on the very next pass: it would hold up everyone after it.
+    const soon = recorder();
+    expect(
+      await sendDueWeeklyReports({ now: NOW, workspaceId: orgB }, soon.deps),
+    ).toEqual({ claimed: 0, sent: 0, failed: 0 });
 
     const retry = recorder();
     expect(
-      await sendDueWeeklyReports({ now: NOW, workspaceId: orgB }, retry.deps),
+      await sendDueWeeklyReports(
+        {
+          now: new Date(NOW.getTime() + WEEKLY_REPORT_RETRY_MS),
+          workspaceId: orgB,
+        },
+        retry.deps,
+      ),
     ).toEqual({ claimed: 1, sent: 1, failed: 0 });
     expect(retry.sent[0]?.variables).toMatchObject({
       workspace: "Workspace b",
@@ -293,6 +317,78 @@ describe("Issue #512: weekly email report", () => {
       resolutionRate: "0%",
       topics: ["secret-b (1)"],
     });
+  });
+
+  it("never lets a recipient whose sends keep failing hold up the others", async () => {
+    const orgC = await createWorkspace("c");
+    // Member ids sort the failing one first.
+    const bad = await createUser("a-bad");
+    const good = await Promise.all(
+      [1, 2, 3, 4].map((i) => createUser(`good${i}`)),
+    );
+    await addMember(orgC, bad, "owner");
+    for (const id of good) await addMember(orgC, id, "admin");
+    let attempts = 0;
+    const { sent, deps } = recorder((email) => {
+      if (email.to !== `${bad}@example.com`) return false;
+      attempts += 1;
+      return true;
+    });
+    const pass = (now: Date, batchSize = 2) =>
+      sendDueWeeklyReports({ now, workspaceId: orgC, batchSize }, deps);
+
+    const first = await pass(NOW);
+    expect(first).toEqual({ claimed: 2, sent: 1, failed: 1 });
+    // A full batch with one failure still runs the next pass at once.
+    expect(isFullWeeklyReportPass(first, 2)).toBe(true);
+    expect(await pass(NOW)).toEqual({ claimed: 2, sent: 2, failed: 0 });
+    expect(await pass(NOW)).toEqual({ claimed: 1, sent: 1, failed: 0 });
+    expect(sent.map((email) => email.to).sort()).toEqual(
+      good.map((id) => `${id}@example.com`).sort(),
+    );
+
+    // Due again: a recipient not tried yet still goes first.
+    const late = await createUser("late");
+    await addMember(orgC, late, "admin");
+    let now = new Date(NOW.getTime() + WEEKLY_REPORT_RETRY_MS);
+    expect(await pass(now, 1)).toEqual({ claimed: 1, sent: 1, failed: 0 });
+    expect(sent.at(-1)?.to).toBe(`${late}@example.com`);
+
+    // Then retried, waiting twice as long each time, a few times only.
+    for (let failures = 1; failures < WEEKLY_REPORT_MAX_ATTEMPTS; failures++) {
+      expect(await pass(now)).toEqual({ claimed: 1, sent: 0, failed: 1 });
+      now = new Date(now.getTime() + WEEKLY_REPORT_RETRY_MS * 2 ** failures);
+    }
+    expect(attempts).toBe(WEEKLY_REPORT_MAX_ATTEMPTS);
+    expect(await pass(new Date(NOW.getTime() + 2 * DAY))).toEqual({
+      claimed: 0,
+      sent: 0,
+      failed: 0,
+    });
+
+    // The next week starts afresh.
+    expect(await pass(new Date(NOW.getTime() + 7 * DAY), 1)).toEqual({
+      claimed: 1,
+      sent: 0,
+      failed: 1,
+    });
+    expect(attempts).toBe(WEEKLY_REPORT_MAX_ATTEMPTS + 1);
+  });
+
+  it("runs the next pass at once after a full batch, unless every send failed", () => {
+    const full = WEEKLY_REPORT_BATCH_SIZE;
+    expect(
+      isFullWeeklyReportPass({ claimed: full, sent: full - 1, failed: 1 }),
+    ).toBe(true);
+    expect(
+      isFullWeeklyReportPass({ claimed: full, sent: full, failed: 0 }),
+    ).toBe(true);
+    expect(
+      isFullWeeklyReportPass({ claimed: full, sent: 0, failed: full }),
+    ).toBe(false);
+    expect(
+      isFullWeeklyReportPass({ claimed: full - 1, sent: full - 1, failed: 0 }),
+    ).toBe(false);
   });
 
   it("starts again the next week", async () => {

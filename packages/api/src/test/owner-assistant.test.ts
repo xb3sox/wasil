@@ -28,7 +28,10 @@ import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import { createAssistantRouter } from "../modules/assistant/router";
-import { askOwnerAssistant } from "../modules/assistant/service";
+import {
+  askOwnerAssistant,
+  buildAssistantSystemPrompt,
+} from "../modules/assistant/service";
 
 import type { AssistantAnswer } from "../modules/assistant/service";
 
@@ -85,6 +88,23 @@ async function createOrg(owner: Actor, slug: string): Promise<string> {
   return id;
 }
 
+/** A workspace with one agent, written straight to the database. */
+async function createBareWorkspace(label: string) {
+  const workspaceId = `assistant-${label}-${RUN_ID}`;
+  await db.insert(organization).values({
+    id: workspaceId,
+    name: workspaceId,
+    slug: workspaceId,
+    createdAt: new Date(),
+  });
+  orgIds.push(workspaceId);
+  const [row] = await db
+    .insert(agent)
+    .values({ workspaceId, name: label, slug: `as-${label}-${RUN_ID}` })
+    .returning({ id: agent.id });
+  return { workspaceId, agentId: row!.id };
+}
+
 function request(
   app: { request: typeof appRouter.request },
   actor: Actor,
@@ -125,11 +145,20 @@ type Step =
 function scriptedModel(steps: Step[]) {
   const prompts: unknown[] = [];
   const toolNames: string[][] = [];
+  const toolDescriptions: Record<string, string | undefined>[] = [];
   let index = 0;
   const model = new MockLanguageModelV4({
     doGenerate: async ({ prompt, tools }) => {
       prompts.push(prompt);
       toolNames.push((tools ?? []).map((t) => t.name));
+      toolDescriptions.push(
+        Object.fromEntries(
+          (tools ?? []).map((t) => [
+            t.name,
+            "description" in t ? t.description : undefined,
+          ]),
+        ),
+      );
       const step = steps[Math.min(index, steps.length - 1)]!;
       index += 1;
       if ("text" in step) {
@@ -162,7 +191,14 @@ function scriptedModel(steps: Step[]) {
         ),
       ),
     );
-  return { model, prompts, toolNames, toolResults, calls: () => index };
+  return {
+    model,
+    prompts,
+    toolNames,
+    toolDescriptions,
+    toolResults,
+    calls: () => index,
+  };
 }
 
 let owner: Actor;
@@ -574,6 +610,152 @@ describe("Issue #512: owner assistant", () => {
       ),
     ).rejects.toMatchObject({ status: 429 });
     expect(fake.calls()).toBe(0);
+  });
+
+  it("links every conversation a tool returned, not only the first ten", async () => {
+    const { workspaceId, agentId } = await createBareWorkspace("links");
+    const yesterday = new Date(NOW.getTime() - DAY);
+    const ids = (
+      await db
+        .insert(conversation)
+        .values(
+          Array.from({ length: 12 }, (_, i) => ({
+            workspaceId,
+            agentId,
+            visitorId: `v-links-${i}`,
+            channel: "widget" as const,
+            title: `Question ${i}`,
+            createdAt: yesterday,
+            lastMessageAt: new Date(yesterday.getTime() + i * 1000),
+          })),
+        )
+        .returning({ id: conversation.id })
+    ).map((row) => row.id);
+    // Ten unanswered questions, each from its own conversation: one call
+    // returns as many conversations as the sources list shows.
+    await db.insert(unresolvedInquiry).values(
+      ids.slice(0, 10).map((id, i) => ({
+        workspaceId,
+        agentId,
+        normalizedQuestion: `links question ${i} ${RUN_ID}`,
+        sampleQuestion: `Question ${i}?`,
+        occurrenceCount: 20 - i,
+        lastConversationId: id,
+        lastSeenAt: yesterday,
+      })),
+    );
+    const details = ids[10]!;
+    const listed = ids[11]!;
+    const fake = scriptedModel([
+      { calls: [{ toolName: "unanswered_questions", args: { days: 7 } }] },
+      {
+        calls: [
+          {
+            toolName: "conversation_details",
+            args: { conversationId: details },
+          },
+        ],
+      },
+      {
+        calls: [
+          { toolName: "find_conversations", args: { days: 7, limit: 20 } },
+        ],
+      },
+      {
+        text: `Follow up on [[conversation:${details}]] and [[conversation:${listed}]]; most asked: [[conversation:${ids[0]}]].`,
+      },
+    ]);
+    const answer = await askOwnerAssistant(
+      {
+        workspaceId,
+        locale: "en",
+        messages: [
+          {
+            role: "user",
+            content:
+              "Top unanswered questions this week, and which conversations need a follow-up?",
+          },
+        ],
+        now: NOW,
+      },
+      { model: fake.model, modelName: MODEL },
+    );
+
+    expect(
+      answer.reply.flatMap((part) =>
+        part.type === "conversation" ? [part.conversationId] : [],
+      ),
+    ).toEqual([details, listed, ids[0]]);
+    // The sources list stays short and starts with what the answer cites.
+    const sources = answer.conversations.map((ref) => ref.id);
+    expect(sources).toHaveLength(10);
+    expect(sources.slice(0, 3)).toEqual([details, listed, ids[0]]);
+  });
+
+  it("reports unanswered counts as all-time totals, with when each was first asked", async () => {
+    const { workspaceId, agentId } = await createBareWorkspace("counts");
+    const yesterday = new Date(NOW.getTime() - DAY);
+    const twoDaysAgo = new Date(NOW.getTime() - 2 * DAY);
+    await db.insert(unresolvedInquiry).values([
+      {
+        // Asked for months; once again yesterday.
+        workspaceId,
+        agentId,
+        normalizedQuestion: `old question ${RUN_ID}`,
+        sampleQuestion: "Old question?",
+        occurrenceCount: 99,
+        createdAt: new Date(NOW.getTime() - 60 * DAY),
+        lastSeenAt: yesterday,
+      },
+      {
+        // New this week: every ask falls in the period.
+        workspaceId,
+        agentId,
+        normalizedQuestion: `new question ${RUN_ID}`,
+        sampleQuestion: "New question?",
+        occurrenceCount: 12,
+        createdAt: twoDaysAgo,
+        lastSeenAt: yesterday,
+      },
+      {
+        // Not asked this week: left out.
+        workspaceId,
+        agentId,
+        normalizedQuestion: `stale question ${RUN_ID}`,
+        sampleQuestion: "Stale question?",
+        occurrenceCount: 500,
+        createdAt: new Date(NOW.getTime() - 90 * DAY),
+        lastSeenAt: new Date(NOW.getTime() - 30 * DAY),
+      },
+    ]);
+    const fake = scriptedModel([
+      { calls: [{ toolName: "unanswered_questions", args: { days: 7 } }] },
+      { text: "Two questions." },
+    ]);
+    await askOwnerAssistant(
+      {
+        workspaceId,
+        locale: "en",
+        messages: [
+          { role: "user", content: "Top unanswered questions this week?" },
+        ],
+        now: NOW,
+      },
+      { model: fake.model, modelName: MODEL },
+    );
+
+    const seen = fake.toolResults();
+    expect(seen).toContain('"timesAskedAllTime":99');
+    expect(seen).toContain('"timesAskedAllTime":12');
+    expect(seen).toContain(`"firstAskedAt":"${twoDaysAgo.toISOString()}"`);
+    expect(seen).not.toContain('"timesAsked":');
+    expect(seen).not.toContain("Stale question?");
+    // The model is told the counts are not the period's.
+    const tools = fake.toolDescriptions[0] ?? {};
+    expect(tools.unanswered_questions).toMatch(/all-time/);
+    expect(buildAssistantSystemPrompt("en", NOW)).toMatch(
+      /timesAskedAllTime[^\n]*all-time/,
+    );
   });
 
   describe("HTTP", () => {

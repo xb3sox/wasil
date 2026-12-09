@@ -53,8 +53,6 @@ const DETAIL_MESSAGES = 12;
 const DETAIL_MESSAGE_CHARS = 400;
 /** Most changes one answer may propose. */
 export const MAX_PROPOSALS = 5;
-/** Most conversations an answer links. */
-export const MAX_CONVERSATION_REFS = 10;
 
 export const PROPOSAL_ACTIONS = [
   "resolve_conversation",
@@ -98,6 +96,11 @@ export type AssistantProposal =
     });
 
 export interface AssistantCollector {
+  /**
+   * Every conversation any tool returned in this answer: the links it may
+   * hold (bounded by the tool results themselves; only the sources list
+   * shown under the answer is capped, see `answerSources`).
+   */
   conversations: Map<string, ConversationRef>;
   proposals: AssistantProposal[];
 }
@@ -133,7 +136,6 @@ const iso = (date: Date | null) => date?.toISOString() ?? null;
 
 function remember(collector: AssistantCollector, ref: ConversationRef) {
   if (collector.conversations.has(ref.id)) return;
-  if (collector.conversations.size >= MAX_CONVERSATION_REFS) return;
   collector.conversations.set(ref.id, ref);
 }
 
@@ -201,7 +203,7 @@ export function buildAssistantTools(input: {
 
     unanswered_questions: tool({
       description:
-        "Open questions the agents could not answer, most asked first, with how often each was asked and the latest conversation that asked it. With days: only those asked again in that period.",
+        "Open questions the agents could not answer, most asked first, with the latest conversation that asked it. timesAskedAllTime is an all-time total, never a count for a period. With days: only questions asked at least once in that period (lastAskedAt), counts still all-time; a firstAskedAt inside the period means every ask was in it.",
       inputSchema: z.strictObject({
         days: daysSchema.optional(),
         limit: limitSchema,
@@ -212,7 +214,8 @@ export function buildAssistantTools(input: {
           .select({
             id: unresolvedInquiry.id,
             question: unresolvedInquiry.sampleQuestion,
-            timesAsked: unresolvedInquiry.occurrenceCount,
+            timesAskedAllTime: unresolvedInquiry.occurrenceCount,
+            firstAskedAt: unresolvedInquiry.createdAt,
             lastAskedAt: unresolvedInquiry.lastSeenAt,
             agentId: agent.id,
             agentName: agent.name,
@@ -260,7 +263,8 @@ export function buildAssistantTools(input: {
           questions: rows.map((row) => ({
             questionId: row.id,
             question: row.question,
-            timesAsked: row.timesAsked,
+            timesAskedAllTime: row.timesAskedAllTime,
+            firstAskedAt: iso(row.firstAskedAt),
             lastAskedAt: iso(row.lastAskedAt),
             agentName: row.agentName,
             conversationId: row.conversationId,

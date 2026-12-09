@@ -3,6 +3,8 @@
  * links to conversations. The model cites a conversation as
  * `[[conversation:<id>]]`; only ids a tool returned in this answer (so of
  * the caller's workspace) become links, and any other citation is dropped.
+ * Every id any tool returned can be linked; only the sources list shown
+ * under the answer is capped.
  */
 import type { ConversationRef } from "./tools";
 
@@ -13,6 +15,8 @@ export type ReplyPart =
 const CITATION = /\[\[conversation:([^\]\s]{1,100})\]\]/g;
 /** Longest answer text kept. */
 export const REPLY_MAX_CHARS = 8000;
+/** Most conversations listed as an answer's sources. */
+export const MAX_SOURCE_CONVERSATIONS = 10;
 
 export function linkReply(
   text: string,
@@ -41,4 +45,25 @@ export function linkReply(
   }
   pushText(source.slice(cursor));
   return parts;
+}
+
+/**
+ * The conversations listed under an answer: those it cites first, in
+ * order, then the others the tools returned, up to
+ * MAX_SOURCE_CONVERSATIONS.
+ */
+export function answerSources(
+  reply: readonly ReplyPart[],
+  refs: ReadonlyMap<string, ConversationRef>,
+): ConversationRef[] {
+  const cited = reply.flatMap((part) =>
+    part.type === "conversation" ? [part.conversationId] : [],
+  );
+  const ids = new Set([...cited, ...refs.keys()]);
+  return [...ids]
+    .flatMap((id) => {
+      const ref = refs.get(id);
+      return ref ? [ref] : [];
+    })
+    .slice(0, MAX_SOURCE_CONVERSATIONS);
 }
