@@ -46,6 +46,13 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
    * reported back as `visibleText`, which the caller stores.
    */
   resolveReply?: (rawModelText: string, streamed: boolean) => string | null;
+  /**
+   * Chat turns: given the raw model text and the whole reply the visitor
+   * gets (streamed text included), a paragraph added after it (issue #509:
+   * the web sources line); null adds nothing. Not asked when `resolveReply`
+   * replaced a held reply (an acknowledgement). Streamed and stored alike.
+   */
+  replyFooter?: (rawModelText: string, replyText: string) => string | null;
   /** Hold the whole visible reply until the step ends (one chunk). */
   holdReplyUntilEnd?: boolean;
   /**

@@ -397,6 +397,9 @@ function pumpStream<T>(
  *   - An aborted stream (no step end) gets nothing more, nor does a failed
  *     one (`generationOutcome` not completed): no acknowledgement, no held
  *     text, since its directives are never applied.
+ * - `replyFooter` (issue #509: the web sources line) is added after the
+ *   whole reply as resolved, the gate's last sentence included, unless the
+ *   resolver replaced a held reply.
  * - `failure` is shared with the gateway: an error part marks it.
  * - `onPart` sees every part the provider sends, held or not (the turn
  *   deadline's idle bound, the model's own first-token time; the SDK's
@@ -406,6 +409,7 @@ export function createDirectiveStreamTransform(
   onRawText: (text: string) => void,
   options: {
     resolveReply?: (rawModelText: string, streamed: boolean) => string | null;
+    replyFooter?: (rawModelText: string, replyText: string) => string | null;
     holdUntilEnd?: boolean;
     onVisibleText?: (text: string) => void;
     failure?: { failed: boolean };
@@ -414,6 +418,7 @@ export function createDirectiveStreamTransform(
 ): StreamTextTransform<ToolSet> {
   const {
     resolveReply,
+    replyFooter,
     holdUntilEnd = false,
     onVisibleText,
     failure = { failed: false },
@@ -427,7 +432,7 @@ export function createDirectiveStreamTransform(
     // Visible text held back; `released` once readable text has streamed.
     let held = "";
     let released = !resolveReply;
-    let settled = !resolveReply;
+    let settled = !resolveReply && !replyFooter;
     // Time-promise gate (issue #208): released text goes out one complete
     // sentence at a time, each checked first. `pending` is the sentence
     // still being written; once one promises a booked slot the gate shuts
@@ -530,11 +535,21 @@ export function createDirectiveStreamTransform(
           // The last sentence is complete now: checked like the others.
           const tail = gate("", true);
           const decided = resolveReply?.(raw, streamed) ?? null;
-          const text = streamed
+          let text = streamed
             ? decided
               ? `${shown.endsWith("\n") ? "\n" : "\n\n"}${decided}`
               : tail
             : (decided ?? held + tail);
+          // After the whole reply, its last sentence included (PR #546
+          // review); an acknowledgement that replaced held text gets none.
+          const footer =
+            streamed || decided === null
+              ? (replyFooter?.(raw, shown + text) ?? null)
+              : null;
+          if (footer) {
+            text = text.trimEnd();
+            text += `${paragraphBreak(shown + text)}${footer}`;
+          }
           held = "";
           if (text) {
             const id = `${lastId ?? "txt"}-reply`;
@@ -556,6 +571,29 @@ export function createDirectiveStreamTransform(
       },
     });
   };
+}
+
+/** The break before a paragraph added after `text` (none after nothing). */
+function paragraphBreak(text: string): string {
+  if (!/\S/.test(text)) return "";
+  return text.endsWith("\n") ? "\n" : "\n\n";
+}
+
+/**
+ * A reply that never streamed (the deterministic gateway, a gateway that
+ * reports no visible text), as the stream transform would send it: the
+ * resolver's text, else the model's without directives, then the footer
+ * unless the resolver replaced the reply.
+ */
+export function resolveHeldReply(
+  rawModelText: string,
+  options: Pick<StreamGenerationInput, "resolveReply" | "replyFooter">,
+): string {
+  const decided = options.resolveReply?.(rawModelText, false) ?? null;
+  if (decided !== null) return decided;
+  const reply = scrubDirectives(rawModelText).trimEnd();
+  const footer = options.replyFooter?.(rawModelText, reply) ?? null;
+  return footer ? `${reply}${paragraphBreak(reply)}${footer}` : reply;
 }
 
 /** Drops tool call / result chunks: the visitor only reads the reply. */
@@ -820,6 +858,7 @@ export function createVercelModelGateway(
           },
           {
             resolveReply: input.resolveReply,
+            replyFooter: input.replyFooter,
             holdUntilEnd: input.holdReplyUntilEnd,
             onVisibleText: (text) => {
               visibleText = text;
@@ -1057,8 +1096,7 @@ export function createDeterministicModelGateway(): IModelGateway {
       const completionTokens = Math.ceil(answerText.length / 4);
       const durationMs = Math.max(1, Date.now() - start);
       // Same contract as the live gateway: the visitor never sees directives.
-      const visibleText =
-        input.resolveReply?.(answerText, false) ?? scrubDirectives(answerText);
+      const visibleText = resolveHeldReply(answerText, input);
 
       const metrics: GenerationMetrics = {
         promptTokens,
