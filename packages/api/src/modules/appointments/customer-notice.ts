@@ -43,7 +43,10 @@ import { getTranslation } from "@workspace/i18n/server";
 import { logger } from "@workspace/shared/logger";
 import { resolveTimeZone } from "@workspace/shared/utils";
 
-import { deliverPendingTelegramReplies } from "../channels/telegram/outbound";
+import {
+  deliverPendingTelegramReplies,
+  supersedeTelegramNotices,
+} from "../channels/telegram/outbound";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import {
   APPOINTMENT_TEMPLATE_VARIABLES,
@@ -376,6 +379,11 @@ export async function notifyCustomerOfAppointment(
     }
     return { outcome: currentOutcome(previous, latest) };
   }
+  // A change: an older Telegram notice not pushed yet must not go out.
+  await supersedeTelegramNotices(tx, {
+    conversationId: appt.conversationId,
+    appointmentRequestId: appt.id,
+  });
 
   const [conv] = await tx
     .select({
