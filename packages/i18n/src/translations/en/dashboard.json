@@ -340,6 +340,7 @@
     "hostedEmpty": "Ask a question to get started.",
     "hostedQuickReplies": "Quick replies",
     "hostedFollowUps": "Suggested replies",
+    "hostedChoiceView": "View details",
     "hostedMessageLabel": "Support message",
     "hostedMessagePlaceholder": "Write a message...",
     "hostedMessageTooLong": "Message is too long. The limit is {{max}} characters.",

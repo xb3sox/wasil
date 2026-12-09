@@ -32,6 +32,8 @@ import {
   checkAndConsumeRateLimits,
   throwRateLimitExceeded,
 } from "../abuse/rate-limiter";
+import { matchButton, matchTappedChoice } from "../chat/flows";
+import { quickRepliesOf } from "../chat/quick-replies";
 import { executeGroundedChatTurn } from "../chat/service";
 import { recordVisitorMessage } from "../escalation/handoff";
 import {
@@ -39,12 +41,14 @@ import {
   encryptWorkspaceSecret,
 } from "../tools/secrets-vault";
 import { recordCampaignReply } from "./campaigns";
+import { CHOICES_SENT_AS_KEY } from "./graph-provider";
 import { applyOptKeyword, classifyOptKeyword } from "./opt-out";
 import { applyWhatsAppStatus } from "./outbox";
 import { whatsappSecretAad } from "./provider";
 import { findOrCreateWhatsAppThread } from "./thread";
 import { whatsappThreadKey } from "./window";
 
+import type { QuickReply } from "../chat/quick-replies";
 import type { WhatsAppStatusEvent } from "./outbox";
 import type { WhatsAppSecretName } from "./provider";
 
@@ -204,6 +208,9 @@ export function toInboundMessage(
   if (Number.isInteger(sentAt) && sentAt > 0) {
     metadata.providerSentAt = new Date(sentAt * 1000).toISOString();
   }
+  // The message this one answers (a tap names the reply it was on).
+  const contextId = asString(asRecord(msg.context)?.id, 256);
+  if (contextId) metadata.contextId = contextId;
   let text: string | null = null;
   let content: string;
 
@@ -510,6 +517,8 @@ async function applyStoredKeyword(
   if (
     !stored ||
     stored.metadata?.type !== "text" ||
+    // A picked choice is an answer, never a keyword (issue #510).
+    typeof stored.metadata.choiceId === "string" ||
     !classifyOptKeyword(stored.content)
   ) {
     return false;
@@ -523,6 +532,91 @@ async function applyStoredKeyword(
     eventAt: consentTimeOf(stored),
   });
   return true;
+}
+
+/** A choice's number, typed (Latin or Arabic-Indic digits). */
+const CHOICE_NUMBER = /^\s*[0-9٠-٩۰-۹]{1,2}\s*$/;
+
+/** A reply the customer received (its outbox send went out). */
+const DELIVERED = ["sent", "delivered", "read"] as const;
+
+/**
+ * A tap on a reply's choice (a flow's quick replies or the AI's choices,
+ * issues #494 and #510) becomes that choice's full label: WhatsApp shortens
+ * a list row's title. The tap names the reply it was on (Meta's context
+ * id), whose choice must have the tapped id and title; else the tapped
+ * title stays as it came. A typed number is a choice only when the
+ * customer's latest received reply listed its choices as numbered text:
+ * "2" alone means nothing to the AI or the inbox later. The choice's id
+ * and the original text are kept (`metadata.choiceId`, `originalText`).
+ */
+async function withPickedChoice(
+  conversationId: string,
+  msg: InboundWhatsAppMessage,
+): Promise<InboundWhatsAppMessage> {
+  const meta = msg.metadata;
+  const original = msg.aiText;
+  if (!original) return msg;
+  const replyId = typeof meta.replyId === "string" ? meta.replyId : null;
+  if (replyId) {
+    if (typeof meta.contextId !== "string") return msg;
+    const [tapped] = await db
+      .select({ metadata: message.metadata })
+      .from(message)
+      .where(
+        and(
+          eq(message.conversationId, conversationId),
+          eq(message.providerMessageId, meta.contextId),
+          inArray(message.senderType, ["agent", "human"]),
+        ),
+      )
+      .limit(1);
+    return withChoice(
+      msg,
+      matchTappedChoice(quickRepliesOf(tapped?.metadata), {
+        id: replyId,
+        title: original,
+      }),
+    );
+  }
+  if (msg.type !== "text" || !CHOICE_NUMBER.test(original)) return msg;
+  const [latest] = await db
+    .select({ metadata: message.metadata })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        inArray(message.senderType, ["agent", "human"]),
+        inArray(message.deliveryStatus, [...DELIVERED]),
+      ),
+    )
+    .orderBy(desc(message.createdAt))
+    .limit(1);
+  if (latest?.metadata?.[CHOICES_SENT_AS_KEY] !== "numbered") return msg;
+  return withChoice(
+    msg,
+    matchButton(quickRepliesOf(latest.metadata), original),
+  );
+}
+
+function withChoice(
+  msg: InboundWhatsAppMessage,
+  choice: QuickReply | null,
+): InboundWhatsAppMessage {
+  const label = choice
+    ? sanitizeInboundText(choice.label, MAX_WHATSAPP_TEXT_CHARS)
+    : "";
+  if (!choice || !label) return msg;
+  return {
+    ...msg,
+    content: label,
+    aiText: label,
+    metadata: {
+      ...msg.metadata,
+      choiceId: choice.id,
+      originalText: msg.aiText,
+    },
+  };
 }
 
 export interface StoredInboundMessage {
@@ -564,13 +658,14 @@ export async function storeInboundMessage(
 
   const contactId = await findOrCreateContact(conn.workspaceId, msg);
   const conversationId = await findOrCreateConversation(conn, contactId);
+  const answer = await withPickedChoice(conversationId, msg);
   try {
     const recorded = await recordVisitorMessage({
       workspaceId: conn.workspaceId,
       conversationId,
-      content: msg.content,
-      providerMessageId: msg.providerMessageId,
-      metadata: msg.metadata,
+      content: answer.content,
+      providerMessageId: answer.providerMessageId,
+      metadata: answer.metadata,
     });
     // An opt keyword is recorded, never answered by the AI (see opt-out.ts).
     const isKeyword = await applyStoredKeyword(
@@ -587,7 +682,7 @@ export async function storeInboundMessage(
     return {
       conversationId,
       recorded,
-      aiText: isKeyword ? null : msg.aiText,
+      aiText: isKeyword ? null : answer.aiText,
     };
   } catch (error) {
     // A concurrent redelivery of the same message won the unique index.

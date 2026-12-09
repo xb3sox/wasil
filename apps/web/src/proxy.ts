@@ -54,6 +54,8 @@ export const proxy = async (request: NextRequest) => {
     nonce,
     isDev: process.env.NODE_ENV === "development",
     frameAncestors,
+    // Product cards on the hosted chat page (issue #510).
+    remoteImages: frame !== undefined,
     env: process.env,
   });
 
