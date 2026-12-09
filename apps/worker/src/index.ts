@@ -22,6 +22,7 @@ import {
   RETENTION_SWEEP_BATCH_SIZE,
   sweepExpiredConversations,
 } from "@workspace/api/privacy-retention";
+import { sweepTelegramOutbox } from "@workspace/api/telegram-outbox";
 import { dispatchDueWebhookEvents } from "@workspace/api/webhook-outbox";
 import { runCampaignPass } from "@workspace/api/whatsapp-campaigns";
 import {
@@ -69,6 +70,8 @@ const DEFAULT_OUTBOX_SWEEP_INTERVAL_MS = 60_000;
 const DEFAULT_NOTICE_EMAIL_INTERVAL_MS = 15_000;
 /** One outbound webhook pass (a small batch of due deliveries) this often. */
 const DEFAULT_WEBHOOK_INTERVAL_MS = 5_000;
+/** One Telegram outbox sweep (replies no push is left to send) this often. */
+const DEFAULT_TELEGRAM_OUTBOX_INTERVAL_MS = 30_000;
 /** One WhatsApp campaign pass this often while nothing could be queued. */
 const DEFAULT_CAMPAIGN_INTERVAL_MS = 5_000;
 /** One Moyasar reconciliation pass this often (each pass is one small batch). */
@@ -347,6 +350,9 @@ export interface WorkerLoopOptions {
   noticeEmailDeps?: NoticeEmailDependencies;
   webhookIntervalMs?: number;
   webhookDeps?: WebhookDeliveryDeps;
+  telegramOutboxIntervalMs?: number;
+  /** One Telegram outbox sweep; null turns it off. */
+  telegramOutbox?: (() => Promise<{ conversations: number }>) | null;
   campaignIntervalMs?: number;
   /** One WhatsApp campaign pass; null turns it off. */
   campaigns?: (() => Promise<CampaignPassResult>) | null;
@@ -427,6 +433,7 @@ export async function startWorkerLoop(
         runInboxAutomationLoop(loopOptions),
         runSlaSweepLoop(loopOptions),
         runCampaignLoop(loopOptions),
+        runTelegramOutboxLoop(loopOptions),
       ]);
     return {
       processedCount:
@@ -717,6 +724,53 @@ export async function runCampaignLoop(
   }
 
   return queued;
+}
+
+/**
+ * Telegram outbox (issue #568): replies wait in order behind the oldest
+ * pending one, so a push that died mid-send, or a reply whose push never
+ * ran, would hold the chat back. Each pass fails stale claims and sends what
+ * is left, in order. Several worker instances may run it: every send is
+ * claimed under a per-conversation lock.
+ */
+export async function runTelegramOutboxLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.telegramOutbox === null) return 0;
+  const sweep =
+    options.telegramOutbox ??
+    (() =>
+      sweepTelegramOutbox({
+        workspaceId: options.workspaceId,
+        signal: options.signal,
+      }));
+  const intervalMs =
+    options.telegramOutboxIntervalMs ?? DEFAULT_TELEGRAM_OUTBOX_INTERVAL_MS;
+  let swept = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    try {
+      const result = await sweep();
+      swept += result.conversations;
+      if (result.conversations > 0) {
+        // Counts only: no ids or content.
+        logger.info(result, "Telegram outbox swept");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Telegram outbox sweep failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return swept;
 }
 
 /**
