@@ -5,12 +5,14 @@
     {
       "name": "marketing home route",
       "route": "/[locale]/(marketing)/page",
-      "maxGzipKb": 120
+      "maxGzipKb": 120,
+      "maxFirstLoadGzipKb": 495
     },
     {
       "name": "marketing pricing route",
       "route": "/[locale]/(marketing)/pricing/page",
-      "maxGzipKb": 120
+      "maxGzipKb": 120,
+      "maxFirstLoadGzipKb": 490
     }
   ],
   "files": [{ "name": "widget", "path": "public/widget.js", "maxGzipKb": 20 }]
