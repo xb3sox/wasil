@@ -171,6 +171,9 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PUT /inbox/availability", "member", 422],
   ["PATCH /inbox/staff/:userId", "admin", 422],
   ["PUT /inbox/agents/:agentId/default-team", "admin", 422],
+  ["POST /inbox/conversations/bulk", "member", 422],
+  ["GET /inbox/presence", "member", 200],
+  ["POST /inbox/presence", "member", 422],
   ["GET /overview", "member", 200],
   ["GET /overview/export", "member", 200],
   ["GET /overview/agents", "member", 200],
@@ -775,6 +778,8 @@ async function callAs(
     },
     ...(hasBody ? { body: JSON.stringify(body) } : {}),
   });
+  // Ends streamed answers (the inbox presence stream) right away.
+  await res.body?.cancel();
   return res.status;
 }
 

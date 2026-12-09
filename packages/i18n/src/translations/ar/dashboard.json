@@ -1631,6 +1631,37 @@
       "label": "مسار العمل",
       "active": "{{name}}: الخطوة {{step}} من {{count}}",
       "completed": "{{name}}: مكتمل"
+    },
+    "presence": {
+      "label": "أعضاء الفريق في هذه المحادثة",
+      "viewing": "يشاهدها الآن: {{names}}",
+      "typing": "يكتب ردًا الآن: {{names}}"
+    },
+    "collision": {
+      "title": "ردّ شخص آخر بعد أن فتحت هذه المحادثة",
+      "description": "اقرأ ردّه أولًا حتى لا يصل العميلَ ردّان.",
+      "sendAnyway": "أرسل على أي حال",
+      "review": "راجع الرد"
+    },
+    "bulk": {
+      "select": "تحديد",
+      "selectLabel": "تحديد المحادثات",
+      "selectAll": "تحديد كل المعروض",
+      "selectOne": "تحديد المحادثة مع {{name}}",
+      "selected": "المحدد: {{count}}",
+      "barLabel": "إجراءات المحادثات المحددة",
+      "assign": "إسناد",
+      "assignMe": "إسنادها لي",
+      "unassign": "إلغاء الإسناد",
+      "team": "الفريق",
+      "label": "وسم",
+      "addLabel": "إضافة وسم",
+      "removeLabel": "إزالة وسم",
+      "resolve": "إغلاق",
+      "reopen": "إعادة الفتح",
+      "result": "تم التحديث: {{done}}. تم التخطي: {{skipped}}.",
+      "resultAll": "تم التحديث: {{done}}.",
+      "tooMany": "حدّد {{max}} محادثة على الأكثر في كل مرة."
     }
   },
   "records": {
