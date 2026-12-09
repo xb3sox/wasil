@@ -115,7 +115,7 @@ jobs:
           if [ -z "$n" ]; then
             ready=$(gh issue list -R "$REPO" -l agent \
               --search "author:$OWNER no:assignee -is:blocked -label:blocked -label:human sort:created-asc" \
-              --limit 100 --json number -q '[.[].number]')
+              --limit 1000 --json number -q '[.[].number]')
             board='[]'
             if [ -n "${PROJECT_TOKEN:-}" ]; then
               board=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql --paginate \
