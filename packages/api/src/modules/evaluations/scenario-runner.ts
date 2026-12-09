@@ -16,6 +16,10 @@ import { aiConfig } from "../ai/provider";
 import { resolveWorkspaceEntitlements } from "../billing/entitlements";
 import { isDirectiveTurn } from "../chat/directives";
 import {
+  screenRetrievedChunks,
+  screenVisitorHistory,
+} from "../chat/injection-guard";
+import {
   createDefaultModelGateway,
   rewriteMultiTurnQuery,
 } from "../chat/model-gateway";
@@ -140,25 +144,32 @@ export async function createAgentResponder(input: {
   const refusalGuard = createGroundingRefusalGuard();
 
   return async ({ history, message }) => {
-    const priorHistory = history.map((turn) => ({
-      role:
-        turn.role === "customer" ? ("user" as const) : ("assistant" as const),
-      content: turn.content,
-    }));
+    // As the chat (#606): earlier flagged turns and injected source lines are
+    // withheld from the model.
+    const priorHistory = screenVisitorHistory(
+      history.map((turn) => ({
+        role:
+          turn.role === "customer" ? ("user" as const) : ("assistant" as const),
+        content: turn.content,
+      })),
+    );
     const query = await rewriteMultiTurnQuery({
       history: priorHistory,
       latestQuery: message,
       onUsage: input.recordUsage,
     });
-    const retrieval = await retrieveWorkspaceChunks({
+    const retrieved = await retrieveWorkspaceChunks({
       workspaceId,
       agentId,
       query,
       scoreThreshold: DEFAULT_CALIBRATED_THRESHOLD,
     });
+    const retrieval = {
+      ...retrieved,
+      chunks: screenRetrievedChunks(retrieved.chunks),
+    };
     const refusal = refusalGuard.evaluate({
       query: message,
-      history: priorHistory,
       chunks: retrieval.chunks,
       refusalPhrase,
       minDenseScore: DEFAULT_CALIBRATED_THRESHOLD,

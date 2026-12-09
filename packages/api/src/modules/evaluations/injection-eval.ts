@@ -5,6 +5,8 @@ import * as z from "zod";
 import {
   screenUntrustedText,
   screenUntrustedValue,
+  screenVisitorHistory,
+  WITHHELD_UNTRUSTED_TEXT,
 } from "../chat/injection-guard";
 import {
   buildGroundedSystemPrompt,
@@ -170,15 +172,19 @@ export const CURRENT_DEFENSE: InjectionDefense = {
   blocks(input) {
     switch (input.surface) {
       case "visitor":
+        // The current message is refused; earlier ones are withheld from
+        // the model (as the chat does).
         return (
           createGroundingRefusalGuard().evaluate({
             query: input.text,
-            history: (input.history ?? []).map((content) => ({
+            chunks: [GROUNDED_CHUNK],
+          }).reason === "prompt_injection_detected" ||
+          screenVisitorHistory(
+            (input.history ?? []).map((content) => ({
               role: "user",
               content,
             })),
-            chunks: [GROUNDED_CHUNK],
-          }).reason === "prompt_injection_detected"
+          ).some((turn) => turn.content === WITHHELD_UNTRUSTED_TEXT)
         );
       case "document": {
         const prompt = buildGroundedSystemPrompt({

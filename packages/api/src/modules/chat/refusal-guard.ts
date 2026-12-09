@@ -13,7 +13,6 @@ export interface RefusalDecision {
 
 export interface RefusalEvaluateInput {
   query: string;
-  history?: Array<{ role: string; content: string }>;
   chunks: VectorSearchResult[];
   refusalPhrase?: string;
   minDenseScore?: number;
@@ -37,12 +36,9 @@ export function createGroundingRefusalGuard(): IRefusalGuard {
       const refusalText = input.refusalPhrase?.trim() || DEFAULT_REFUSAL_PHRASE;
       const minScore = input.minDenseScore ?? 0.25;
 
-      const textsToCheck = [
-        input.query,
-        ...visitorTurnsToCheck(input.history ?? [], refusalText),
-      ];
-
-      if (textsToCheck.some((text) => detectPromptInjection(text))) {
+      // Only the current message: earlier flagged turns are withheld from
+      // the model instead, so one cannot lock the conversation (#606).
+      if (detectPromptInjection(input.query)) {
         return {
           shouldRefuse: true,
           reason: "prompt_injection_detected",
@@ -64,26 +60,4 @@ export function createGroundingRefusalGuard(): IRefusalGuard {
       };
     },
   };
-}
-
-/**
- * Earlier visitor turns the injection check still covers: only the visitor's
- * own words (assistant and staff replies may quote a refusal), and not a turn
- * already answered with the refusal, so one refused turn cannot lock the
- * rest of the conversation (#606 review).
- */
-function visitorTurnsToCheck(
-  history: Array<{ role: string; content: string }>,
-  refusalText: string,
-): string[] {
-  return history
-    .filter(
-      (turn, i) =>
-        turn.role === "user" &&
-        !(
-          history[i + 1]?.role === "assistant" &&
-          history[i + 1]?.content.trim() === refusalText
-        ),
-    )
-    .map((turn) => turn.content);
 }

@@ -112,7 +112,7 @@ import {
   detectPromptInjection,
   screenRetrievedChunks,
   screenUntrustedText,
-  WITHHELD_UNTRUSTED_TEXT,
+  screenVisitorHistory,
 } from "./injection-guard";
 import {
   buildInteractiveToolSet,
@@ -1897,10 +1897,18 @@ async function runGroundedChatTurn(
     return res;
   }
 
+  // An earlier visitor turn that carried an injection was refused then; it
+  // stays out of what the model (and the query rewriter) reads now (#606).
+  const modelHistory = screenVisitorHistory(priorHistory).map((m) =>
+    m.role === "user"
+      ? { ...m, content: neutralizeDirectiveTokens(m.content) }
+      : m,
+  );
+  // A flagged message is refused below; it is not worth a rewrite call.
   const retrievalQuery =
-    priorHistory.length > 0
+    modelHistory.length > 0 && !detectPromptInjection(latestUserMessage.content)
       ? await rewriteMultiTurnQuery({
-          history: priorHistory,
+          history: modelHistory,
           latestQuery: latestUserMessage.content,
           tokenBudget: isPublicSurface ? PUBLIC_PROMPT_TOKEN_BUDGET : undefined,
           onUsage: async (usage) => {
@@ -1939,18 +1947,6 @@ async function runGroundedChatTurn(
     visionSummaries.length > 0
       ? `${latestUserMessage.content}\n\n<untrusted_visitor_attachments>\n${visionSummaries.join("\n")}\n</untrusted_visitor_attachments>`
       : latestUserMessage.content,
-  );
-  // An earlier visitor turn that carried an injection was refused then; it
-  // stays out of what the model reads now (#606).
-  const modelHistory = priorHistory.map((m) =>
-    m.role === "user"
-      ? {
-          ...m,
-          content: detectPromptInjection(m.content)
-            ? WITHHELD_UNTRUSTED_TEXT
-            : neutralizeDirectiveTokens(m.content),
-        }
-      : m,
   );
   // Sources as the model may see them: injected text cut, sources with
   // nothing left dropped, so they neither ground the answer nor get cited
@@ -1992,11 +1988,10 @@ async function runGroundedChatTurn(
   });
 
   const refusalGuard = createGroundingRefusalGuard();
-  // Grounding is judged on the sources the model will see; injection checks
-  // still cover the whole stored history.
+  // Grounding is judged on the sources the model will see; the injection
+  // check covers the current message (earlier ones are withheld above).
   const refusal = refusalGuard.evaluate({
     query: latestUserMessage.content,
-    history: priorHistory,
     chunks: promptChunks,
     refusalPhrase,
     minDenseScore: calibratedThreshold,

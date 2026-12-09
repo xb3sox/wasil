@@ -72,6 +72,7 @@ import {
   assertWorkspaceStorageQuota,
   resolveWorkspaceEntitlements,
 } from "../billing/entitlements";
+import { screenRetrievedChunks } from "../chat/injection-guard";
 import { createDefaultModelGateway } from "../chat/model-gateway";
 import { buildGroundedSystemPrompt } from "../chat/prompt-builder";
 import {
@@ -617,11 +618,16 @@ export const agentsRouter = new Hono()
           });
         }
 
-        const retrieval = await retrieveWorkspaceChunks({
+        const retrieved = await retrieveWorkspaceChunks({
           workspaceId,
           agentId: createdAgent.id,
           query: body.testQuestion,
         });
+        // As the chat (#606): injected source lines never reach the model.
+        const retrieval = {
+          ...retrieved,
+          chunks: screenRetrievedChunks(retrieved.chunks),
+        };
         retrievedChunksCount = retrieval.chunks.length;
 
         const refusal = createGroundingRefusalGuard().evaluate({
@@ -1152,11 +1158,16 @@ export const agentsRouter = new Hono()
         let passedCount = 0;
         const refusalGuard = createGroundingRefusalGuard();
         for (const sample of samples) {
-          const retrieval = await retrieveWorkspaceChunks({
+          const retrieved = await retrieveWorkspaceChunks({
             workspaceId,
             agentId: found.id,
             query: sample.question,
           });
+          // Grounded on what the chat would show the model (#606).
+          const retrieval = {
+            ...retrieved,
+            chunks: screenRetrievedChunks(retrieved.chunks),
+          };
           const refusal = refusalGuard.evaluate({
             query: sample.question,
             chunks: retrieval.chunks,

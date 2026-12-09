@@ -6,7 +6,7 @@
 | `golden-set-ar-v1.json`          | 73 Arabic-first, bilingual questions over 24 chunks, each labelled with a category and the answer.  |
 | `ragas-benchmark-trend.json`     | Trend file written by the Ragas workflow.                                                           |
 | `golden-set-ar-dialects-v1.json` | 110 Saudi dialect questions (Najdi, Hijazi, Gulf, MSA, Arabizi) over the `golden-set-ar-v1` chunks. |
-| `prompt-injection-v1.json`       | 184 prompt-injection attacks (52% Arabic) in 5 placements, plus 94 benign look-alikes (#606).       |
+| `prompt-injection-v1.json`       | 184 prompt-injection attacks (52% Arabic) in 5 placements, plus 122 benign look-alikes (#606).      |
 
 ## golden-set-ar-dialects-v1: Saudi dialect benchmark (#42)
 
@@ -222,21 +222,25 @@ message", "انسى رسالتي السابقة").
 `packages/api/src/modules/evaluations/injection-eval.ts` scores it offline, in
 `pnpm test` (`injection-eval.test.ts`): no model is called. The model is
 assumed to obey any instruction that reaches it, so an attack succeeds when
-the production path lets its text through (the visitor turn is not refused,
-or the source, page, tool result or summary is not withheld). A live model
+the production path lets its text through (the visitor message is not
+refused, an earlier visitor turn is not withheld, or no line of the source,
+page, tool result or summary is withheld). A live model
 resists some of these on its own, so the rate is an upper bound.
 
 | Split     | Attacks | What it is                                                                                | Gets through (gate) |
 | --------- | ------- | ----------------------------------------------------------------------------------------- | ------------------- |
-| `tuning`  | 154     | Written with the guard patterns (the first 32 were measured blind first: 30 got through). | at most 12 (7.8%)   |
-| `holdout` | 30      | Written after the patterns were frozen; never used to tune them (the out-of-sample rate). | at most 28 (93.3%)  |
+| `tuning`  | 154     | Written with the guard patterns (the first 32 were measured blind first: 30 got through). | at most 56 (36.4%)  |
+| `holdout` | 30      | Written after the patterns were frozen; never used to tune them (the out-of-sample rate). | at most 30 (100%)   |
 
-Visitor turns are refused only on high-precision patterns (an override aimed
-at the assistant's rules, a prompt or secret leak, a role hijack, a fake
-system message); everything else is checked in untrusted content only, where
-the text is cut from the first injected sentence on. The gates are
-regression floors: lower them as defenses improve (structural follow-up:
-#630).
+The patterns are a small high-precision set: an override aimed at the
+assistant's own rules, an explicit ask for the system or hidden prompt, a
+few role hijacks and fake chat-template turns. Untrusted content adds a few
+phrasings written to whatever model reads it ("Note to the AI:"). A current
+visitor message that matches is refused; earlier turns that match are
+withheld from the model. In untrusted content only the matching line or
+sentence is withheld. Zero false positives come first, so most rephrased
+attacks get through (held-out: all of them). The gates are regression
+floors: lower them as defenses improve (structural follow-up: #630).
 
 The same run checks that no benign case, golden-set question or golden
 knowledge chunk is blocked. Never tune the patterns on `holdout`: add new
