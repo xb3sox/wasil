@@ -19,7 +19,7 @@ import {
   createSelectSchema,
   createUpdateSchema,
 } from "../lib/zod";
-import { organization, user } from "./auth";
+import { organization, team, user } from "./auth";
 
 import type * as z from "zod";
 
@@ -100,6 +100,29 @@ export interface AgentAnalysisSettings {
   negativeSentimentHandoff: boolean;
 }
 
+/**
+ * One step of a procedure (issue #476): what the agent does, in order. A
+ * step may name one of the agent's tools (`agent_tool.id`); the call still
+ * goes through the tool's approval gate.
+ */
+export interface AgentProcedureStep {
+  instruction: string;
+  toolId?: string | null;
+}
+
+/**
+ * A procedure (issue #476): a step-by-step playbook the agent follows when a
+ * conversation matches its trigger. Stored on the agent version, so it is
+ * published and restored with the rest of the configuration. `id` stays the
+ * same across versions (conversations remember it).
+ */
+export interface AgentProcedure {
+  id: string;
+  name: string;
+  trigger: string;
+  steps: AgentProcedureStep[];
+}
+
 export const agentStatusEnum = pgEnum("agent_status", [
   "draft",
   "active",
@@ -132,6 +155,9 @@ export const agent = pgTable(
     preChatForm: jsonb().$type<AgentPreChatForm>(),
     visionEnabled: boolean().notNull().default(false),
     analysisSettings: jsonb().$type<AgentAnalysisSettings>(),
+    // Team an AI handoff is routed to (issue #478). Same-workspace is also
+    // enforced by the hand-written composite FK agent_default_team_workspace_fk.
+    defaultTeamId: text().references(() => team.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()
@@ -140,6 +166,7 @@ export const agent = pgTable(
   (t) => [
     uniqueIndex("agent_workspace_slug_idx").on(t.workspaceId, t.slug),
     index("agent_workspace_status_idx").on(t.workspaceId, t.status),
+    index("agent_default_team_idx").on(t.defaultTeamId),
   ],
 );
 
@@ -158,6 +185,8 @@ export const agentVersion = pgTable(
     maxTokens: integer().notNull().default(1000),
     refusalPhrase: text().notNull(),
     replyStyle: text().$type<AgentReplyStyle>().notNull().default("mirror"),
+    /** Procedures the agent follows (issue #476), in display order. */
+    procedures: jsonb().$type<AgentProcedure[]>().notNull().default([]),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
   },

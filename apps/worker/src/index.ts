@@ -12,6 +12,10 @@ import {
   enqueueDueSourceResyncs,
   insertActiveSourceJob,
 } from "@workspace/api/knowledge-schedule";
+import {
+  RETENTION_SWEEP_BATCH_SIZE,
+  sweepExpiredConversations,
+} from "@workspace/api/privacy-retention";
 import { dispatchDueWebhookEvents } from "@workspace/api/webhook-outbox";
 import {
   processNextWhatsAppSendJob,
@@ -32,6 +36,7 @@ import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-o
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
 import type { AnalysisPassResult } from "@workspace/api/conversation-analysis";
 import type { SourceScheduleDependencies } from "@workspace/api/knowledge-schedule";
+import type { RetentionSweepDependencies } from "@workspace/api/privacy-retention";
 import type { WebhookDeliveryDeps } from "@workspace/api/webhook-outbox";
 import type {
   WhatsAppOutboxDependencies,
@@ -62,6 +67,8 @@ const MAX_BILLING_RECONCILE_INTERVAL_MS = 60 * 60_000;
 const DEFAULT_CONVERSATION_ANALYSIS_INTERVAL_MS = 15_000;
 /** One scheduled re-sync tick (queues due website sources) this often. */
 const DEFAULT_SOURCE_SCHEDULE_INTERVAL_MS = 5 * 60_000;
+/** One conversation retention pass (one batch) this often. */
+const DEFAULT_RETENTION_SWEEP_INTERVAL_MS = 60 * 60_000;
 /** After SIGTERM (or memory pressure) in-flight work gets this long. */
 const DEFAULT_DRAIN_TIMEOUT_MS = 30_000;
 const DEFAULT_LIVENESS_INTERVAL_MS = 15_000;
@@ -334,6 +341,9 @@ export interface WorkerLoopOptions {
   sourceScheduleIntervalMs?: number;
   /** Overrides for the scheduled re-sync tick; null turns it off. */
   sourceScheduleDeps?: SourceScheduleDependencies | null;
+  retentionSweepIntervalMs?: number;
+  /** Overrides for the conversation retention sweep; null turns it off. */
+  retentionDeps?: RetentionSweepDependencies | null;
   /** Called once when RSS exceeds maxRssMb; every loop then stops. */
   onMemoryPressure?: () => void;
 }
@@ -377,17 +387,17 @@ export async function startWorkerLoop(
     signal: controller.signal,
   };
   try {
-    const [ingested, sent, emailed, , webhooks, , analyzed] = await Promise.all(
-      [
+    const [ingested, sent, emailed, , webhooks, , , analyzed] =
+      await Promise.all([
         runIngestionLoop(loopOptions),
         runWhatsAppOutboxLoop(loopOptions),
         runNoticeEmailLoop(loopOptions),
         runBillingReconcileLoop(loopOptions),
         runWebhookOutboxLoop(loopOptions),
         runSourceScheduleLoop(loopOptions),
+        runRetentionSweepLoop(loopOptions),
         runConversationAnalysisLoop(loopOptions),
-      ],
-    );
+      ]);
     return {
       processedCount: ingested + sent + emailed + webhooks + analyzed,
       memoryExceeded,
@@ -723,6 +733,53 @@ export async function runSourceScheduleLoop(
   }
 
   return enqueued;
+}
+
+/**
+ * Conversation retention (issue #76): each pass deletes one batch of
+ * conversations past their workspace's retention window, stored files
+ * first. A full batch runs the next pass at once. Several worker instances
+ * may run it: conversations are locked with SKIP LOCKED.
+ */
+export async function runRetentionSweepLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.retentionDeps === null) return 0;
+  const intervalMs =
+    options.retentionSweepIntervalMs ?? DEFAULT_RETENTION_SWEEP_INTERVAL_MS;
+  const batchSize =
+    options.retentionDeps?.batchSize ?? RETENTION_SWEEP_BATCH_SIZE;
+  let deleted = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let fullBatch = false;
+    try {
+      const result = await sweepExpiredConversations({
+        ...options.retentionDeps,
+        workspaceId: options.workspaceId,
+        signal: options.signal,
+      });
+      deleted += result.deleted;
+      fullBatch = result.deleted >= batchSize;
+      if (result.deleted + result.skipped > 0) {
+        // Counts only: no ids or content.
+        logger.info(result, "Conversation retention pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Conversation retention failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (!fullBatch) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return deleted;
 }
 
 /**

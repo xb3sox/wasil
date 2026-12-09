@@ -48,11 +48,11 @@ describe("getVisibleNav", () => {
     expect(getVisibleNav("owner").length).toBeLessThanOrEqual(7);
   });
 
-  it("groups Leads and Appointments under Customers, and settings pages under Settings", () => {
+  it("groups Contacts, Leads and Appointments under Customers, and settings pages under Settings", () => {
     const owner = getVisibleNav("owner");
     expect(
       ids(owner.find((e) => e.id === "customers")?.children ?? []),
-    ).toEqual(["leads", "appointments"]);
+    ).toEqual(["contacts", "leads", "appointments"]);
     expect(ids(owner.find((e) => e.id === "settings")?.children ?? [])).toEqual(
       ["general", "members", "channels", "integrations", "billing"],
     );
