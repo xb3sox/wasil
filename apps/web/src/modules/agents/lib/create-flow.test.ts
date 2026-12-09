@@ -322,6 +322,10 @@ describe("classifyApiError", () => {
     ["abuse.spend_cap_exceeded", "spendCap"],
     ["agent.model_not_in_plan", "modelNotInPlan"],
     ["billing.scheduled_resync_required", "scheduleNotInPlan"],
+    ["eval.no_scenarios", "evalNoScenarios"],
+    ["eval.scenario_limit", "evalScenarioLimit"],
+    ["eval.run_in_progress", "evalRunInProgress"],
+    ["agent.eval_gate_failed", "evalGateFailed"],
     ["something.else", "server"],
   ])("maps %s", (code, kind) => {
     expect(
