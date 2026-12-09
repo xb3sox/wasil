@@ -23,6 +23,7 @@ import {
   retryActionFor,
   systemEventKey,
 } from "../lib/state";
+import { CollisionNotice } from "./collision-notice";
 
 import type { WhatsAppThreadInfo } from "../lib/state";
 import type { InboxMessage } from "../lib/types";
@@ -40,6 +41,8 @@ export function MessageItem({
   onRetry,
   approving = false,
   onApprove,
+  collision = false,
+  onReviewCollision,
 }: {
   message: InboxMessage;
   currentUserId: string | undefined;
@@ -50,7 +53,10 @@ export function MessageItem({
   onRetry?: (acceptDuplicateRisk: boolean) => void;
   approving?: boolean;
   /** Sends an email draft (edited text when given); rejects on failure. */
-  onApprove?: (content?: string) => Promise<unknown>;
+  onApprove?: (content?: string, acceptCollision?: boolean) => Promise<unknown>;
+  /** Someone else replied since the thread opened: the approval waits. */
+  collision?: boolean;
+  onReviewCollision?: () => void;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const [openSource, setOpenSource] = useState<MessageSource | null>(null);
@@ -154,6 +160,8 @@ export function MessageItem({
             reply={emailReply}
             approving={approving}
             onApprove={onApprove}
+            collision={collision}
+            onReviewCollision={onReviewCollision}
           />
         ) : null}
         {message.deliveryStatus === "failed" && whatsapp ? (
@@ -178,21 +186,27 @@ function EmailDraftActions({
   reply,
   approving,
   onApprove,
+  collision,
+  onReviewCollision,
 }: {
   content: string;
   reply: EmailReply;
   approving: boolean;
-  onApprove: (content?: string) => Promise<unknown>;
+  onApprove: (content?: string, acceptCollision?: boolean) => Promise<unknown>;
+  collision: boolean;
+  onReviewCollision?: () => void;
 }) {
   const { t } = useTranslation("dashboard");
   const editorId = useId();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(content);
   const trimmed = text.trim();
+  const edited =
+    editing && trimmed && trimmed !== content.trim() ? trimmed : undefined;
 
-  const send = (edited?: string) => {
+  const send = (acceptCollision = false) => {
     // Errors are toasted by the mutation; the draft stays open for a retry.
-    onApprove(edited).then(
+    onApprove(edited, acceptCollision || undefined).then(
       () => setEditing(false),
       () => undefined,
     );
@@ -205,12 +219,19 @@ function EmailDraftActions({
           {t("inbox.emailDraft.lastError")}
         </p>
       ) : null}
+      {collision ? (
+        <CollisionNotice
+          busy={approving}
+          onSendAnyway={() => send(true)}
+          onReview={() => onReviewCollision?.()}
+        />
+      ) : null}
       {editing ? (
         <form
           className="flex w-full flex-col gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            if (trimmed) send(trimmed === content.trim() ? undefined : trimmed);
+            if (trimmed) send();
           }}
         >
           <label htmlFor={editorId} className="sr-only">

@@ -1,5 +1,5 @@
 {
-  "id": "bb08201a-086b-4a05-9ab3-2ea04aef2cb7",
+  "id": "1b971315-e001-4214-a111-f931fd84311f",
   "prevId": "a0ac4293-de99-4c10-af73-6fbf279cd085",
   "version": "7",
   "dialect": "postgresql",
@@ -6565,6 +6565,269 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.helpdesk_connection": {
+      "name": "helpdesk_connection",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "helpdesk_provider",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credentials_encrypted": {
+          "name": "credentials_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "helpdesk_connection_workspace_idx": {
+          "name": "helpdesk_connection_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "helpdesk_connection_workspace_id_organization_id_fk": {
+          "name": "helpdesk_connection_workspace_id_organization_id_fk",
+          "tableFrom": "helpdesk_connection",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "helpdesk_connection_created_by_user_id_fk": {
+          "name": "helpdesk_connection_created_by_user_id_fk",
+          "tableFrom": "helpdesk_connection",
+          "tableTo": "user",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.helpdesk_ticket": {
+      "name": "helpdesk_ticket",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_ticket_id": {
+          "name": "external_ticket_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "helpdesk_ticket_conversation_idx": {
+          "name": "helpdesk_ticket_conversation_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "helpdesk_ticket_connection_ticket_idx": {
+          "name": "helpdesk_ticket_connection_ticket_idx",
+          "columns": [
+            {
+              "expression": "connection_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "external_ticket_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "helpdesk_ticket_workspace_idx": {
+          "name": "helpdesk_ticket_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "helpdesk_ticket_workspace_id_organization_id_fk": {
+          "name": "helpdesk_ticket_workspace_id_organization_id_fk",
+          "tableFrom": "helpdesk_ticket",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "helpdesk_ticket_connection_id_helpdesk_connection_id_fk": {
+          "name": "helpdesk_ticket_connection_id_helpdesk_connection_id_fk",
+          "tableFrom": "helpdesk_ticket",
+          "tableTo": "helpdesk_connection",
+          "columnsFrom": [
+            "connection_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "helpdesk_ticket_conversation_id_conversation_id_fk": {
+          "name": "helpdesk_ticket_conversation_id_conversation_id_fk",
+          "tableFrom": "helpdesk_ticket",
+          "tableTo": "conversation",
+          "columnsFrom": [
+            "conversation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.canned_response": {
       "name": "canned_response",
       "schema": "",
@@ -9350,566 +9613,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.conversation_sla": {
-      "name": "conversation_sla",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "policy_id": {
-          "name": "policy_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "policy_name": {
-          "name": "policy_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_response_minutes": {
-          "name": "first_response_minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_response_minutes": {
-          "name": "next_response_minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "resolution_minutes": {
-          "name": "resolution_minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "business_hours_only": {
-          "name": "business_hours_only",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "answered_at": {
-          "name": "answered_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "checked_at": {
-          "name": "checked_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "settled_at": {
-          "name": "settled_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "conversation_sla_open_idx": {
-          "name": "conversation_sla_open_idx",
-          "columns": [
-            {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"conversation_sla\".\"ended_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_sla_unsettled_idx": {
-          "name": "conversation_sla_unsettled_idx",
-          "columns": [
-            {
-              "expression": "checked_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"conversation_sla\".\"settled_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_sla_workspace_started_idx": {
-          "name": "conversation_sla_workspace_started_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_sla_conversation_idx": {
-          "name": "conversation_sla_conversation_idx",
-          "columns": [
-            {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_sla_policy_idx": {
-          "name": "conversation_sla_policy_idx",
-          "columns": [
-            {
-              "expression": "policy_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "conversation_sla_workspace_id_organization_id_fk": {
-          "name": "conversation_sla_workspace_id_organization_id_fk",
-          "tableFrom": "conversation_sla",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "conversation_sla_policy_id_sla_policy_id_fk": {
-          "name": "conversation_sla_policy_id_sla_policy_id_fk",
-          "tableFrom": "conversation_sla",
-          "tableTo": "sla_policy",
-          "columnsFrom": [
-            "policy_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "conversation_sla_conversation_workspace_fk": {
-          "name": "conversation_sla_conversation_workspace_fk",
-          "tableFrom": "conversation_sla",
-          "tableTo": "conversation",
-          "columnsFrom": [
-            "conversation_id",
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id",
-            "workspace_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "conversation_sla_id_workspace_unique": {
-          "name": "conversation_sla_id_workspace_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "workspace_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sla_event": {
-      "name": "sla_event",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversation_sla_id": {
-          "name": "conversation_sla_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target": {
-          "name": "target",
-          "type": "sla_target",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "sla_event_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_started_at": {
-          "name": "target_started_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "due_at": {
-          "name": "due_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "sla_event_instance_kind_idx": {
-          "name": "sla_event_instance_kind_idx",
-          "columns": [
-            {
-              "expression": "conversation_sla_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "target",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "target_started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sla_event_workspace_kind_created_idx": {
-          "name": "sla_event_workspace_kind_created_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "sla_event_workspace_id_organization_id_fk": {
-          "name": "sla_event_workspace_id_organization_id_fk",
-          "tableFrom": "sla_event",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "sla_event_cycle_workspace_fk": {
-          "name": "sla_event_cycle_workspace_fk",
-          "tableFrom": "sla_event",
-          "tableTo": "conversation_sla",
-          "columnsFrom": [
-            "conversation_sla_id",
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id",
-            "workspace_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sla_policy": {
-      "name": "sla_policy",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "first_response_minutes": {
-          "name": "first_response_minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_response_minutes": {
-          "name": "next_response_minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "resolution_minutes": {
-          "name": "resolution_minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "business_hours_only": {
-          "name": "business_hours_only",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "priorities": {
-          "name": "priorities",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "channels": {
-          "name": "channels",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "label_ids": {
-          "name": "label_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "sla_policy_workspace_name_idx": {
-          "name": "sla_policy_workspace_name_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "name",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sla_policy_workspace_position_idx": {
-          "name": "sla_policy_workspace_position_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "position",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "sla_policy_workspace_id_organization_id_fk": {
-          "name": "sla_policy_workspace_id_organization_id_fk",
-          "tableFrom": "sla_policy",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "sla_policy_has_target_check": {
-          "name": "sla_policy_has_target_check",
-          "value": "coalesce(\"sla_policy\".\"first_response_minutes\", \"sla_policy\".\"next_response_minutes\", \"sla_policy\".\"resolution_minutes\") is not null"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.agent_tool": {
       "name": "agent_tool",
       "schema": "",
@@ -10732,6 +10435,15 @@
         "dismissed"
       ]
     },
+    "public.helpdesk_provider": {
+      "name": "helpdesk_provider",
+      "schema": "public",
+      "values": [
+        "zendesk",
+        "hubspot",
+        "freshdesk"
+      ]
+    },
     "public.notification_type": {
       "name": "notification_type",
       "schema": "public",
@@ -10807,24 +10519,6 @@
         "completed",
         "aborted",
         "errored"
-      ]
-    },
-    "public.sla_event_kind": {
-      "name": "sla_event_kind",
-      "schema": "public",
-      "values": [
-        "near_breach",
-        "breached",
-        "met"
-      ]
-    },
-    "public.sla_target": {
-      "name": "sla_target",
-      "schema": "public",
-      "values": [
-        "first_response",
-        "next_response",
-        "resolution"
       ]
     },
     "public.tool_invocation_status": {

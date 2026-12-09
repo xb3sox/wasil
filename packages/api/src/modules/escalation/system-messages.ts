@@ -1,7 +1,8 @@
 /**
- * The `system` message each handoff transition writes (issue #54). A leaf
- * module (no runtime imports), so modules the state machine itself imports,
- * such as the inbox SLAs, can read the conversation's episodes too.
+ * The `system` message each handoff transition writes (issue #54; issue #519
+ * reads them back). A leaf module (no runtime imports), so modules the state
+ * machine itself imports, such as the inbox SLAs, can read the conversation's
+ * episodes too.
  */
 import type { HandoffEvent } from "./handoff";
 

@@ -36,6 +36,7 @@ import { auditRouter } from "../audit/router";
 import { extractRequestAuditMeta } from "../audit/service";
 import { emailChannelRouter } from "../channels/email/router";
 import { contactsRouter } from "../contacts/router";
+import { helpdeskRouter } from "../escalation/helpdesk-router";
 import { inboxRouter } from "../inbox/router";
 import { slaRouter } from "../inbox/sla-router";
 import { sallaRouter } from "../integrations/salla/router";
@@ -258,12 +259,12 @@ export const organizationRouter = new Hono()
   .route("/:id/leads", leadsRouter)
   .route("/:id/contacts", contactsRouter)
   .route("/:id/appointments", appointmentsRouter)
-  .route("/:id/privacy", privacyRouter)
   .route("/:id/secrets", secretsRouter)
   .route("/:id/integrations/salla", sallaRouter)
   .route("/:id/integrations/shopify", shopifyRouter)
   .route("/:id/whatsapp", whatsappRouter)
   .route("/:id/channels/email", emailChannelRouter)
+  .route("/:id/channels/helpdesk", helpdeskRouter)
   .route("/:id/webhooks", webhooksRouter)
   .route("/:id/api-keys", apiKeysRouter)
   .route("/:id/agents", agentsRouter);

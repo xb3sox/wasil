@@ -69,7 +69,7 @@ export const HANDOFF_TRANSITIONS = {
 
 export type HandoffEvent = keyof typeof HANDOFF_TRANSITIONS;
 
-export { REOPEN_SYSTEM_MESSAGES } from "./system-messages";
+export { REOPEN_SYSTEM_MESSAGES, SYSTEM_MESSAGES } from "./system-messages";
 
 export function handlingModeFor(status: ConversationStatus): HandlingMode {
   return status === "active" || status === "closed" ? "ai" : "human";
