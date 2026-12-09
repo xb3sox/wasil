@@ -22,6 +22,8 @@ import {
 } from "../abuse/rate-limiter";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import { assertAgentInWorkspace } from "../chat/service";
+import { shopifyOrderTopicOf } from "../integrations/shopify/order-events";
+import { ensureShopifyOrderWebhooks } from "../integrations/shopify/router";
 import {
   cancelCampaign,
   createCampaign,
@@ -30,6 +32,13 @@ import {
   listCampaigns,
   messagingLimitSchema,
 } from "./campaigns";
+import {
+  deleteEventTemplate,
+  listEventSends,
+  listEventTemplates,
+  upsertEventTemplate,
+  upsertEventTemplateSchema,
+} from "./event-templates";
 import {
   encryptConnectionSecret,
   hashVerifyToken,
@@ -522,6 +531,54 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
         c.req.param("campaignId"),
       ),
     }),
+  )
+  // Event templates (#532): admins map store and booking events.
+  .get("/connections/:connectionId/event-templates", adminOnly, async (c) =>
+    c.json({
+      eventTemplates: await listEventTemplates(
+        c.req.param("id") ?? "",
+        c.req.param("connectionId"),
+      ),
+    }),
+  )
+  .put(
+    "/connections/:connectionId/event-templates/:event",
+    adminOnly,
+    validate("json", upsertEventTemplateSchema),
+    async (c) => {
+      const eventTemplate = await upsertEventTemplate(
+        templateActor(c),
+        c.req.param("connectionId"),
+        c.req.param("event"),
+        c.req.valid("json"),
+      );
+      // An order event only arrives once the store sends its topic: made
+      // sure of here, so a store connected before order events existed (or
+      // whose subscription failed) starts sending, and the owner is told
+      // when it cannot (`not_connected`, `failed`).
+      const topic = shopifyOrderTopicOf(eventTemplate.event);
+      const storeEvents =
+        topic && eventTemplate.enabled
+          ? await ensureShopifyOrderWebhooks(c.req.param("id") ?? "", [topic])
+          : null;
+      return c.json({ eventTemplate, storeEvents });
+    },
+  )
+  .delete(
+    "/connections/:connectionId/event-templates/:event",
+    adminOnly,
+    async (c) => {
+      await deleteEventTemplate(
+        templateActor(c),
+        c.req.param("connectionId"),
+        c.req.param("event"),
+      );
+      return c.json({ success: true });
+    },
+  )
+  // The send log of event templates, newest first.
+  .get("/event-sends", adminOnly, async (c) =>
+    c.json({ sends: await listEventSends(c.req.param("id") ?? "") }),
   )
   // Sends that did not complete; replayed through the inbox retry endpoint.
   .get("/stuck-sends", adminOnly, async (c) =>

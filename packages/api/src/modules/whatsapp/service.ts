@@ -42,12 +42,13 @@ import { recordCampaignReply } from "./campaigns";
 import { applyOptKeyword, classifyOptKeyword } from "./opt-out";
 import { applyWhatsAppStatus } from "./outbox";
 import { whatsappSecretAad } from "./provider";
-import { findOrCreateWhatsAppThread, whatsappThreadKey } from "./thread";
+import { findOrCreateWhatsAppThread } from "./thread";
+import { whatsappThreadKey } from "./window";
 
 import type { WhatsAppStatusEvent } from "./outbox";
 import type { WhatsAppSecretName } from "./provider";
 
-export { THREAD_CONTINUITY_MS, whatsappThreadKey } from "./thread";
+export { THREAD_CONTINUITY_MS } from "./thread";
 
 type ConnectionRow = typeof channelConnection.$inferSelect;
 type RecordedVisitorMessage = Awaited<ReturnType<typeof recordVisitorMessage>>;
@@ -455,6 +456,8 @@ async function findOrCreateContact(
   }
   return row.id;
 }
+
+export { whatsappThreadKey };
 
 /**
  * The contact's thread on this connection (see `findOrCreateWhatsAppThread`):

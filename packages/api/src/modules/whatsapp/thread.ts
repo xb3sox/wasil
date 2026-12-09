@@ -24,6 +24,8 @@ import {
   whatsappCampaignRecipient,
 } from "@workspace/db/schema";
 
+import { whatsappThreadKey } from "./window";
+
 import type { AuditTx } from "../audit/service";
 import type { SQL } from "@workspace/db";
 
@@ -53,10 +55,6 @@ export function awaitingCampaignReply(
     ),
     inArray(message.deliveryStatus, ["sent", "delivered", "read"]),
   );
-}
-
-export function whatsappThreadKey(connectionId: string, contactId: string) {
-  return `wa:${connectionId}:${contactId}`;
 }
 
 /**

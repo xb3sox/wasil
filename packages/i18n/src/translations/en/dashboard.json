@@ -1341,6 +1341,7 @@
       "api": "API",
       "whatsapp": "WhatsApp",
       "email": "Email",
+      "chatwoot": "Chatwoot",
       "playground": "Playground"
     },
     "handling": {
@@ -1375,6 +1376,7 @@
       "assignMe": "Conversation assigned to you"
     },
     "externalHint": "This conversation is handled in the external support inbox, so it cannot be changed here.",
+    "chatwootHint": "This conversation comes from Chatwoot. To reply or take it over, open it in Chatwoot.",
     "thread": {
       "label": "Messages",
       "loadOlder": "Load earlier messages",
@@ -1398,6 +1400,7 @@
       "blockedAi": "The AI is answering this conversation. Take over to reply.",
       "blockedClosed": "This conversation is resolved. Reopen it to reply.",
       "blockedExternal": "This conversation is handled in the external support inbox.",
+      "blockedChatwoot": "This conversation comes from Chatwoot. Reply or take it over in Chatwoot.",
       "blockedNoteOnly": "You can still leave an internal note.",
       "noteAdded": "Note added",
       "optedOut": "This customer opted out of WhatsApp messages from your business. You can still reply while they message you, but templates will not be sent."
@@ -1414,6 +1417,7 @@
     "errorForbidden": "You do not have permission to do that. Verify your email or ask a workspace admin.",
     "errorConflict": "The conversation changed in the meantime. It has been refreshed, try again.",
     "errorNotHumanHandled": "Take over the conversation before replying.",
+    "errorChatwoot": "This conversation is answered in Chatwoot. Reply or take it over there.",
     "errorNotFound": "This conversation no longer exists.",
     "errorInvalidAssignee": "That person cannot be assigned to this conversation.",
     "errorGeneric": "Something went wrong. Please try again.",
@@ -2137,7 +2141,7 @@
   },
   "channels": {
     "title": "Channels",
-    "description": "Where customers reach your agents: your website chat, WhatsApp and email.",
+    "description": "Where customers reach your agents: your website chat, WhatsApp, email and any Chatwoot inbox.",
     "cancel": "Cancel",
     "retry": "Try again",
     "honesty": {
@@ -2303,6 +2307,60 @@
         "connectionDisabled": "This WhatsApp number is disabled.",
         "notCancellable": "This campaign has already finished."
       }
+    },
+    "chatwoot": {
+      "title": "Chatwoot",
+      "description": "Connect an Agent Bot in your Chatwoot account so your agent answers in every Chatwoot inbox the bot is added to, like Line, TikTok or SMS. When the agent hands off, the conversation opens for your Chatwoot team.",
+      "restrictedBody": "Only owners and admins can see and manage Chatwoot bots. Ask an admin to set one up.",
+      "loadError": "Unable to load Chatwoot bots.",
+      "listLabel": "Chatwoot bots",
+      "empty": "No Chatwoot bot yet.",
+      "formTitle": "Add a Chatwoot bot",
+      "steps": "In Chatwoot, go to Settings, Bots and add a bot. Save its access token and secret here, paste the webhook URL you get into the bot, then pick the bot in each inbox's bot settings.",
+      "fields": {
+        "baseUrl": "Chatwoot address",
+        "baseUrlHint": "The address you open Chatwoot at. It must use HTTPS.",
+        "accountId": "Chatwoot account ID",
+        "accountIdHint": "The number after /accounts/ in your Chatwoot address bar.",
+        "accessToken": "Bot access token",
+        "accessTokenHint": "From the bot in Chatwoot. Used to send replies and hand off. Stored encrypted and never shown again.",
+        "webhookSecret": "Webhook secret (recommended)",
+        "webhookSecretHint": "From the bot in Chatwoot (version 4.13 or later). Proves events really come from your Chatwoot. Stored encrypted and never shown again."
+      },
+      "errors": {
+        "baseUrl": "Enter an address that starts with https://.",
+        "accountId": "Enter the account ID: numbers only."
+      },
+      "create": "Save bot",
+      "created": "Chatwoot bot saved",
+      "doneTitle": "Paste this webhook URL into your Chatwoot bot",
+      "doneBody": "In Chatwoot, open the bot and set this as its webhook URL. Then pick the bot in the bot settings of each inbox it should answer.",
+      "webhookUrl": "Bot webhook URL",
+      "copyWebhookUrl": "Copy bot webhook URL",
+      "onceBody": "The URL contains a secret token. Copy it now: it cannot be shown again. If you lose it, create a new one from the bot in the list below.",
+      "account": "Account {{id}}",
+      "signed": "Signed events",
+      "unsigned": "No webhook secret: events are checked by the URL token only",
+      "disable": "Disable",
+      "enable": "Enable",
+      "disableFor": "Disable the Chatwoot bot for {{account}}",
+      "enableFor": "Enable the Chatwoot bot for {{account}}",
+      "disabledToast": "Chatwoot bot disabled",
+      "enabledToast": "Chatwoot bot enabled",
+      "updateCredentials": "Update credentials",
+      "updateCredentialsFor": "Update credentials of the Chatwoot bot for {{account}}",
+      "credentialsBody": "Enter a new access token, a new webhook secret, or both. Empty fields keep the saved value.",
+      "saveCredentials": "Save credentials",
+      "credentialsSaved": "Credentials updated",
+      "removeSecret": "Remove webhook secret",
+      "removeSecretTitle": "Remove the webhook secret?",
+      "removeSecretBody": "Events are then checked by the webhook URL token only. Remove it only if your Chatwoot is older than 4.13 and cannot sign events.",
+      "secretRemoved": "Webhook secret removed",
+      "newWebhookUrl": "New webhook URL",
+      "newWebhookUrlFor": "New webhook URL for the Chatwoot bot for {{account}}",
+      "newWebhookUrlTitle": "Create a new webhook URL?",
+      "newWebhookUrlBody": "The current URL stops working right away. You will see the new one once: paste it into the bot in Chatwoot, or your agent stops answering.",
+      "newWebhookUrlCreated": "New webhook URL created"
     },
     "helpdesk": {
       "title": "Helpdesk handoff",
@@ -2557,6 +2615,75 @@
         "queued": "Waiting to be sent."
       }
     },
+    "events": {
+      "title": "Automatic messages",
+      "description": "Send an approved template on its own when an order is placed or shipped in your Shopify store, or when a customer books an appointment. Only customers who have already messaged this number receive it, and customers who opted out are skipped.",
+      "loadError": "Unable to load automatic messages.",
+      "noTemplates": "Add the templates approved in Meta for this number first, then choose one for each event.",
+      "template": "Template",
+      "pickTemplate": "Choose a template",
+      "variable": "Value {{n}}",
+      "pickValue": "Choose a value",
+      "notApproved": "Not approved",
+      "notApprovedHint": "Nothing is sent until Meta approves this template.",
+      "tooManyVariables": "This template has more variables than this event can fill. Choose another template.",
+      "save": "Save",
+      "saved": "Automatic message saved",
+      "remove": "Remove",
+      "removed": "Automatic message removed",
+      "turnedOn": "Automatic message turned on",
+      "turnedOff": "Automatic message turned off",
+      "storeNotConnected": "Your Shopify store is not connected, so no orders arrive yet. Connect it under Integrations.",
+      "storeRefused": "Shopify did not agree to send order events. Reconnect your store under Integrations; if this keeps happening, the app may still need Shopify's approval to read customer data.",
+      "enabledFor": "Send automatically: {{event}}",
+      "event": {
+        "order_created": {
+          "title": "New order",
+          "hint": "Shopify: when a customer places an order."
+        },
+        "order_fulfilled": {
+          "title": "Order shipped",
+          "hint": "Shopify: when an order is fulfilled and shipped."
+        },
+        "appointment_booked": {
+          "title": "Appointment booked",
+          "hint": "When the assistant records an appointment request in a WhatsApp conversation."
+        }
+      },
+      "variables": {
+        "customer_name": "Customer's first name",
+        "order_number": "Order number",
+        "order_total": "Order total",
+        "order_status_url": "Order status link",
+        "tracking_number": "Tracking number",
+        "tracking_url": "Tracking link",
+        "service": "Service",
+        "time": "Appointment time",
+        "zone": "Time zone"
+      }
+    },
+    "eventLog": {
+      "title": "Automatic message log",
+      "description": "The latest store and booking events with an automatic message: sent, or skipped with the reason. Each event is sent at most once.",
+      "loadError": "Unable to load the automatic message log.",
+      "empty": "No automatic messages yet.",
+      "state": {
+        "skipped": "Skipped",
+        "queued": "Queued",
+        "sent": "Sent",
+        "delivered": "Delivered",
+        "failed": "Failed"
+      },
+      "reason": {
+        "no_phone": "The order has no phone number with a country code.",
+        "no_opt_in": "This customer has not messaged your WhatsApp number, so they have not agreed to receive messages from it.",
+        "opted_out": "The customer opted out of WhatsApp messages from your business.",
+        "template_not_approved": "The template is not approved in Meta yet.",
+        "template_variables": "The template needs more values than were chosen.",
+        "missing_value": "A chosen value was empty for this event, such as a tracking link on an order without tracking, or the order total when the phone came from an address that may not be the buyer's.",
+        "unknown": "Skipped."
+      }
+    },
     "simulator": {
       "title": "WhatsApp simulator",
       "testTool": "Test tool",
@@ -2601,6 +2728,8 @@
       "tokenTaken": "Choose a different verify token.",
       "addressTaken": "This support address is already connected.",
       "invalidAddress": "Enter a valid support email address.",
+      "chatwootTaken": "A bot is already connected for this Chatwoot account.",
+      "chatwootUrl": "Enter a public Chatwoot address that starts with https://.",
       "helpdeskAccount": "Enter your helpdesk subdomain, or your HubSpot Hub ID.",
       "helpdeskCredentials": "The helpdesk refused these credentials. Check the account, email and token.",
       "helpdeskUnreachable": "Could not reach the helpdesk to check these credentials. Try again in a moment.",
