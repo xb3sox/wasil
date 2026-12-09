@@ -13,7 +13,17 @@
  * `imageUrl` (sent as a photo, the content as its caption) and `buttons`
  * (an inline keyboard; a press comes back as a `callback_query`).
  */
-import { and, asc, eq, inArray, sql } from "@workspace/db";
+import {
+  aliasedTable,
+  and,
+  asc,
+  eq,
+  inArray,
+  lt,
+  notExists,
+  or,
+  sql,
+} from "@workspace/db";
 import { conversation, message, telegramChannel } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
@@ -146,6 +156,44 @@ const failWith = (error: TelegramDeliveryError) =>
 
 const unclaimed = sql`(${message.metadata} -> 'telegram' ->> 'sendingAt') is null`;
 
+/** A pending agent or staff reply of the conversation that this push sends. */
+function pendingReplyOf(table: typeof message, conversationId: string) {
+  return and(
+    eq(table.conversationId, conversationId),
+    inArray(table.senderType, ["agent", "human"]),
+    eq(table.deliveryStatus, "pending"),
+    // An appointment notice sent by email is the email outbox's to deliver.
+    sql`coalesce(${table.metadata} -> 'appointmentNotice' -> 'outcome' ->> 'deliveredTo', '') <> 'email'`,
+  );
+}
+
+const earlier = aliasedTable(message, "earlier_reply");
+
+/**
+ * Issue #568: a reply is claimed only when no older reply of the
+ * conversation is still pending, so a push never overtakes another one that
+ * is slow to send an older reply (that push sends this one next).
+ */
+function isOldestPending(conversationId: string) {
+  return notExists(
+    db
+      .select({ one: sql`1` })
+      .from(earlier)
+      .where(
+        and(
+          pendingReplyOf(earlier, conversationId),
+          or(
+            lt(earlier.createdAt, message.createdAt),
+            and(
+              eq(earlier.createdAt, message.createdAt),
+              lt(earlier.id, message.id),
+            ),
+          ),
+        ),
+      ),
+  );
+}
+
 /**
  * Pushes the conversation's pending replies when it is a Telegram thread
  * (false otherwise, nothing done). Replies of a disconnected bot fail as
@@ -171,13 +219,7 @@ export async function deliverPendingTelegramReplies(input: {
     .limit(1);
   if (!conv || conv.channel !== "telegram") return false;
 
-  const outbound = and(
-    eq(message.conversationId, conv.id),
-    inArray(message.senderType, ["agent", "human"]),
-    eq(message.deliveryStatus, "pending"),
-    // An appointment notice sent by email is the email outbox's to deliver.
-    sql`coalesce(${message.metadata} -> 'appointmentNotice' -> 'outcome' ->> 'deliveredTo', '') <> 'email'`,
-  );
+  const outbound = pendingReplyOf(message, conv.id);
 
   const staleBefore = new Date(Date.now() - STALE_CLAIM_MS).toISOString();
   await db
@@ -240,28 +282,38 @@ export async function deliverPendingTelegramReplies(input: {
   }
   const chatId = thread[2]!;
 
-  const replies = await db
-    .select({
-      id: message.id,
-      content: message.content,
-      metadata: message.metadata,
-    })
-    .from(message)
-    .where(and(outbound, unclaimed))
-    .orderBy(asc(message.createdAt), asc(message.id))
-    .limit(MAX_REPLIES_PER_PUSH);
-
   const client = getTelegramClient();
-  for (const reply of replies) {
+  // One reply at a time, oldest first, read again after each send so a
+  // reply added meanwhile goes out after the ones before it.
+  for (let pushed = 0; pushed < MAX_REPLIES_PER_PUSH; pushed++) {
+    const [reply] = await db
+      .select({
+        id: message.id,
+        content: message.content,
+        metadata: message.metadata,
+      })
+      .from(message)
+      .where(and(outbound, unclaimed))
+      .orderBy(asc(message.createdAt), asc(message.id))
+      .limit(1);
+    if (!reply) break;
     const sendingAt = new Date().toISOString();
     const claimed = await db
       .update(message)
       .set({
         metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || jsonb_build_object('telegram', coalesce(${message.metadata} -> 'telegram', '{}'::jsonb) || jsonb_build_object('sendingAt', ${sendingAt}::text))`,
       })
-      .where(and(eq(message.id, reply.id), outbound, unclaimed))
+      .where(
+        and(
+          eq(message.id, reply.id),
+          outbound,
+          unclaimed,
+          isOldestPending(conv.id),
+        ),
+      )
       .returning({ id: message.id });
-    if (claimed.length === 0) continue;
+    // Another push is sending this reply or an older one; it sends the rest.
+    if (claimed.length === 0) break;
 
     const result = await sendReply(client, token, chatId, reply);
     const settled = and(

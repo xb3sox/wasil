@@ -39,6 +39,7 @@ import {
   createFetchTelegramClient,
   setTelegramClientForTest,
 } from "../modules/channels/telegram/client";
+import { deliverPendingTelegramReplies } from "../modules/channels/telegram/outbound";
 import { createTelegramWebhookRouter } from "../modules/channels/telegram/router";
 import { decryptWorkspaceSecret } from "../modules/tools/secrets-vault";
 import { onError } from "../utils/on-error";
@@ -135,6 +136,9 @@ const telegram = {
   // Per-method queue of recorded answers that replace the default once.
   overrides: new Map<string, Array<{ status: number; body: Json }>>(),
   fileBytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]),
+  // Holds the next sendMessage until released; it reaches Telegram (is
+  // recorded) only then, like a slow request overtaken by a later one.
+  holdNext: null as { reached: () => void; release: Promise<void> } | null,
 };
 
 const DEFAULT_ANSWERS: Record<string, string> = {
@@ -177,6 +181,12 @@ async function botApi(url: string, init?: RequestInit): Promise<Response> {
   const body = JSON.parse(
     typeof init?.body === "string" ? init.body : "{}",
   ) as Json;
+  const hold = method === "sendMessage" ? telegram.holdNext : null;
+  if (hold) {
+    telegram.holdNext = null;
+    hold.reached();
+    await hold.release;
+  }
   telegram.requests.push({ token, method, body });
   const queued = telegram.overrides.get(method)?.shift();
   if (queued) return jsonResponse(queued.status, queued.body);
@@ -1032,6 +1042,68 @@ describe("Issue #522: Telegram channel", () => {
         409,
       );
       expect(refused.code).toBe("message.telegram_only");
+    });
+
+    it("keeps replies in order when two pushes overlap (issue #568)", async () => {
+      const chatId = nextChatId();
+      await postUpdate(
+        botA.id,
+        recordedUpdate("update-text", { chatId }),
+        botA.secret,
+      );
+      const conv = (await telegramThread(orgA, chatId))!.conversation;
+      const base = Date.now();
+      await db.insert(message).values(
+        ["Your booking is confirmed.", "Your booking is cancelled."].map(
+          (content, i) => ({
+            conversationId: conv.id,
+            senderType: "human" as const,
+            content,
+            deliveryStatus: "pending" as const,
+            createdAt: new Date(base + i),
+          }),
+        ),
+      );
+
+      let reached!: () => void;
+      const atSend = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let release!: () => void;
+      telegram.holdNext = {
+        reached,
+        release: new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      };
+      const sendsBefore = requestsOf("sendMessage").length;
+      const target = { workspaceId: orgA, conversationId: conv.id };
+      // Push A claims the first reply and is slow to send it.
+      const pushA = deliverPendingTelegramReplies(target);
+      await atSend;
+      // Push B starts meanwhile: it must not overtake A.
+      await deliverPendingTelegramReplies(target);
+      release();
+      await pushA;
+
+      const texts = requestsOf("sendMessage")
+        .slice(sendsBefore)
+        .map((r) => r.body.text);
+      expect(texts).toEqual([
+        "Your booking is confirmed.",
+        "Your booking is cancelled.",
+      ]);
+      const stored = await db
+        .select({ content: message.content, status: message.deliveryStatus })
+        .from(message)
+        .where(
+          and(
+            eq(message.conversationId, conv.id),
+            eq(message.senderType, "human"),
+          ),
+        )
+        .orderBy(asc(message.createdAt));
+      expect(stored.map((m) => m.status)).toEqual(["sent", "sent"]);
     });
   });
 
