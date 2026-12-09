@@ -2142,16 +2142,18 @@ async function runGroundedChatTurn(
   // Directive turns get a translated acknowledgement (directive-only replies,
   // and every appointment request instead of the model's prose), streamed
   // and stored alike: the gateway reports what it streamed.
+  const acknowledgements = await directiveAcknowledgements(
+    input.foundAgent.branding?.language,
+    input.locale,
+  );
   const directiveResolver = createReplyResolver({
-    acknowledgements: await directiveAcknowledgements(
-      input.foundAgent.branding?.language,
-      input.locale,
-    ),
+    acknowledgements,
     visitorText,
     channel: input.channel,
   });
-  // A turn let through only to clarify (issue #622) asks or refuses; its
-  // reply is held to the end so an answer from weak sources never streams.
+  // A turn let through only to clarify (issue #622) asks, refuses or hands
+  // off; its reply is held to the end so an answer from weak sources never
+  // streams.
   const clarifyOnlyTurn =
     clarifyTurn &&
     refusal.shouldRefuse &&
@@ -2161,8 +2163,11 @@ async function runGroundedChatTurn(
     !procedureTurn;
   const resolveReply = clarifyOnlyTurn
     ? (rawModelText: string, streamed: boolean) =>
-        weakTurnOverride({ rawModelText, refusalPhrase }) ??
-        directiveResolver(rawModelText, streamed)
+        weakTurnOverride({
+          rawModelText,
+          refusalPhrase,
+          handoffReply: acknowledgements.escalate,
+        }) ?? directiveResolver(rawModelText, streamed)
     : directiveResolver;
 
   // A stored model outside the catalog or the plan (downgrade) gives way to

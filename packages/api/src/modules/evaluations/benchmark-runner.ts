@@ -925,6 +925,8 @@ export async function runArabicDialectBenchmark(
         ? weakTurnOverride({
             rawModelText: text,
             refusalPhrase: ARABIC_EVAL_REFUSAL_PHRASE,
+            // The eval has no teammate: a handoff scores as a refusal.
+            handoffReply: ARABIC_EVAL_REFUSAL_PHRASE,
           })
         : null;
       const parsed = parseDirectives(override ?? text, { timeZone: "UTC" });
