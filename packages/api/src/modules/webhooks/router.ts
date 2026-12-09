@@ -65,6 +65,7 @@ const userActor = (c: Context, userId: string): WebhookEndpointActor => ({
   type: "user",
   id: userId,
   userId,
+  origin: "dashboard",
   auditMeta: extractRequestAuditMeta(c),
 });
 

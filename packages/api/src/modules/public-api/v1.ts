@@ -152,6 +152,7 @@ function apiKeyActor(
     type: "system",
     id: `apikey:${key.id}`,
     userId: null,
+    origin: "api",
     auditMeta: extractRequestAuditMeta(c),
   };
 }

@@ -293,6 +293,15 @@ describe("REST hooks and business webhook events (issue #495)", () => {
     expect(
       await statusOf(v1(fullKey, "DELETE", `/hooks/${created.endpoint.id}`)),
     ).toBe(404);
+    // The creator's account is deleted (`created_by` set null): still a
+    // dashboard endpoint, still not the API's to remove.
+    await db
+      .update(webhookEndpoint)
+      .set({ createdBy: null })
+      .where(eq(webhookEndpoint.id, created.endpoint.id));
+    expect(
+      await statusOf(v1(fullKey, "DELETE", `/hooks/${created.endpoint.id}`)),
+    ).toBe(404);
     const [kept] = await db
       .select({ id: webhookEndpoint.id })
       .from(webhookEndpoint)

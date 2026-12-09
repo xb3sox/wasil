@@ -21,6 +21,8 @@ export interface WebhookEndpointActor {
   id: string;
   /** Set for dashboard users only (`created_by` references a user). */
   userId: string | null;
+  /** Durable record of where an endpoint was added. */
+  origin: "dashboard" | "api";
   auditMeta: { ipAddress: string | null; userAgent: string | null };
 }
 
@@ -66,6 +68,7 @@ export async function createWebhookEndpoint(input: {
         events: input.events,
         encryptedSecret: encryptWebhookSecret(workspaceId, id, secret),
         createdBy: actor.userId,
+        origin: actor.origin,
       })
       .returning();
     await recordAuditEvent(
@@ -116,9 +119,9 @@ export async function findWebhookEndpoint(
 
 /**
  * Removes an endpoint of `workspaceId` (404 otherwise), audited. With
- * `onlyApiCreated`, endpoints a teammate added in settings (they carry a
- * `created_by` user) are treated as not found: an API key only removes the
- * hooks the API added.
+ * `onlyApiCreated`, endpoints a teammate added in settings (`origin`
+ * `dashboard`, kept even when the creator is deleted) are treated as not
+ * found: an API key only removes the hooks the API added.
  */
 export async function deleteWebhookEndpoint(input: {
   workspaceId: string;
@@ -127,7 +130,7 @@ export async function deleteWebhookEndpoint(input: {
   onlyApiCreated?: boolean;
 }): Promise<void> {
   const found = await findWebhookEndpoint(input.workspaceId, input.endpointId);
-  if (input.onlyApiCreated && found.createdBy !== null) {
+  if (input.onlyApiCreated && found.origin !== "api") {
     throw new HttpException(HttpStatusCode.NOT_FOUND, {
       code: "error.not_found",
       message: "Webhook endpoint not found",
