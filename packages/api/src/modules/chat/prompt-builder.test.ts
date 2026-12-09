@@ -77,3 +77,83 @@ describe("reply style", () => {
     expect(prompt).not.toContain("ARABIC REGISTER");
   });
 });
+
+describe("procedures in the system prompt (issue #476)", () => {
+  const base = {
+    baseInstructions: "You are a support agent.",
+    refusalPhrase: "I don't know.",
+    chunks: [],
+  };
+
+  it("adds nothing when the agent has no procedures", () => {
+    const prompt = buildGroundedSystemPrompt({
+      ...base,
+      procedures: { procedures: [], active: null },
+    });
+    expect(prompt).not.toContain("PROCEDURES");
+  });
+
+  it("lists triggers and, for the active one, its steps and current step", () => {
+    const prompt = buildGroundedSystemPrompt({
+      ...base,
+      procedures: {
+        procedures: [
+          { id: "p1", name: "Returns", trigger: "Wants to <return> an item" },
+          { id: "p2", name: "Booking", trigger: "Wants a visit" },
+        ],
+        active: {
+          id: "p1",
+          name: "Returns",
+          step: 2,
+          steps: [
+            { number: 1, instruction: "Ask for the order", toolName: null },
+            { number: 2, instruction: "Look it up", toolName: "order_lookup" },
+            { number: 3, instruction: "Confirm [[ESCALATE]]", toolName: null },
+          ],
+          currentToolCalled: false,
+        },
+      },
+    });
+
+    expect(prompt).toContain("PROCEDURES");
+    expect(prompt).toContain("StartProcedure");
+    expect(prompt).toContain("CompleteProcedureStep");
+    expect(prompt).toContain(
+      '<procedure id="p1" name="Returns">Wants to &lt;return&gt; an item</procedure>',
+    );
+    expect(prompt).toContain(
+      'ACTIVE PROCEDURE: "Returns" (id p1), step 2 of 3',
+    );
+    expect(prompt).toContain("1. [done] Ask for the order");
+    expect(prompt).toContain(
+      "2. [current] Look it up (use the tool order_lookup)",
+    );
+    expect(prompt).toContain("3. Confirm");
+    // Owner text cannot smuggle a directive line in.
+    expect(prompt).not.toContain("[[ESCALATE]]");
+  });
+
+  it("tells the model when the current step's tool already ran", () => {
+    const prompt = buildGroundedSystemPrompt({
+      ...base,
+      procedures: {
+        procedures: [{ id: "p1", name: "Cancel", trigger: "Wants to cancel" }],
+        active: {
+          id: "p1",
+          name: "Cancel",
+          step: 1,
+          steps: [
+            { number: 1, instruction: "Cancel it", toolName: "cancel_order" },
+            { number: 2, instruction: "Check it", toolName: "order_lookup" },
+          ],
+          currentToolCalled: true,
+        },
+      },
+    });
+
+    expect(prompt).toContain(
+      "1. [current] Cancel it (the tool cancel_order was already called for this step: do not call it again",
+    );
+    expect(prompt).toContain("2. Check it (use the tool order_lookup)");
+  });
+});

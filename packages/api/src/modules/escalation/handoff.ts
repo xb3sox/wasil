@@ -38,6 +38,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
+import { routeHandoff } from "../inbox/assignment";
 
 import type { AuditTx } from "../audit/service";
 
@@ -216,6 +217,14 @@ async function applyLockedTransition(
     },
     tx,
   );
+
+  // Built-in handoff (issue #478): route to the agent's default team.
+  if (input.event === "escalate") {
+    await routeHandoff(tx, {
+      workspaceId: input.workspaceId,
+      conversationId: input.conversationId,
+    });
+  }
 
   return { from, to };
 }

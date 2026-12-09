@@ -1,5 +1,5 @@
 {
-  "id": "c80b4a66-d8e3-4dca-8aee-6ba3bbcd78ae",
+  "id": "89152bfd-fdb1-4bbe-b386-4bf1a18287c3",
   "prevId": "acbd4225-e990-4f80-b5ba-ec0479584fa3",
   "version": "7",
   "dialect": "postgresql",
@@ -1258,6 +1258,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "conversation_retention_days": {
+          "name": "conversation_retention_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1273,7 +1279,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "organization_conversation_retention_days_check": {
+          "name": "organization_conversation_retention_days_check",
+          "value": "\"organization\".\"conversation_retention_days\" is null or \"organization\".\"conversation_retention_days\" in (90, 180, 365)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.passkey": {
@@ -3021,160 +3032,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.telegram_channel": {
-      "name": "telegram_channel",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bot_id": {
-          "name": "bot_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bot_username": {
-          "name": "bot_username",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bot_token_encrypted": {
-          "name": "bot_token_encrypted",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "webhook_secret_hash": {
-          "name": "webhook_secret_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "channel_connection_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "telegram_channel_bot_id_idx": {
-          "name": "telegram_channel_bot_id_idx",
-          "columns": [
-            {
-              "expression": "bot_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "telegram_channel_workspace_idx": {
-          "name": "telegram_channel_workspace_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "telegram_channel_workspace_id_organization_id_fk": {
-          "name": "telegram_channel_workspace_id_organization_id_fk",
-          "tableFrom": "telegram_channel",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "telegram_channel_agent_id_agent_id_fk": {
-          "name": "telegram_channel_agent_id_agent_id_fk",
-          "tableFrom": "telegram_channel",
-          "tableTo": "agent",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "telegram_channel_created_by_user_id_fk": {
-          "name": "telegram_channel_created_by_user_id_fk",
-          "tableFrom": "telegram_channel",
-          "tableTo": "user",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.whatsapp_opt_out": {
       "name": "whatsapp_opt_out",
       "schema": "",
@@ -4311,6 +4168,27 @@
             },
             {
               "expression": "assigned_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_message_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "conversation_workspace_last_msg_idx": {
+          "name": "conversation_workspace_last_msg_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -9202,8 +9080,7 @@
         "hosted",
         "api",
         "whatsapp",
-        "email",
-        "telegram"
+        "email"
       ]
     },
     "public.conversation_handling_mode": {

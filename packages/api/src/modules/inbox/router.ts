@@ -33,6 +33,7 @@ import {
   deleteLabel,
   exportConversation,
   getConversation,
+  getInboxTeams,
   getQueueCounts,
   listConversationMessages,
   listCannedResponses,
@@ -46,6 +47,10 @@ import {
   retryMessageSend,
   sendStaffReply,
   sendTemplateMessage,
+  setAgentDefaultTeam,
+  setConversationTeam,
+  setInboxAvailability,
+  setMemberCapacity,
   updateCannedResponse,
   updateConversationFlags,
   updateLabel,
@@ -62,6 +67,7 @@ const listConversationsQuerySchema = z.object({
   handlingMode: z.enum(conversationHandlingModeEnum.enumValues).optional(),
   assignee: z.union([z.enum(["me", "unassigned"]), id]).optional(),
   labelId: id.optional(),
+  teamId: id.optional(),
   channel: z.enum(conversationChannelEnum.enumValues).optional(),
   agentId: id.optional(),
   unread: z.stringbool().optional(),
@@ -110,6 +116,15 @@ const templateMessageSchema = z.object({
 });
 
 const assignBodySchema = z.object({ userId: id.nullable() });
+
+const teamBodySchema = z.object({ teamId: id.nullable() });
+
+const availabilityBodySchema = z.object({ online: z.boolean() });
+
+/** Null: no cap. Zero keeps auto-assignment from picking the member. */
+const capacityBodySchema = z.object({
+  maxOpenConversations: z.number().int().min(0).max(500).nullable(),
+});
 
 const flagsBodySchema = z
   .object({
@@ -364,6 +379,57 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
           c.req.valid("json").userId,
         ),
       }),
+  )
+  .post(
+    `${conversationPath}/team`,
+    member(),
+    validate("json", teamBodySchema),
+    async (c) =>
+      c.json({
+        conversation: await setConversationTeam(
+          actorOf(c),
+          c.req.param("conversationId"),
+          c.req.valid("json").teamId,
+        ),
+      }),
+  )
+  .get("/teams", member(), async (c) =>
+    c.json(await getInboxTeams(c.req.param("id") ?? "")),
+  )
+  .put(
+    "/availability",
+    member(),
+    validate("json", availabilityBodySchema),
+    async (c) =>
+      c.json(
+        await setInboxAvailability(actorOf(c), c.req.valid("json").online),
+      ),
+  )
+  .patch(
+    "/staff/:userId",
+    member(MemberRole.ADMIN),
+    validate("json", capacityBodySchema),
+    async (c) =>
+      c.json(
+        await setMemberCapacity(
+          actorOf(c),
+          c.req.param("userId"),
+          c.req.valid("json").maxOpenConversations,
+        ),
+      ),
+  )
+  .put(
+    "/agents/:agentId/default-team",
+    member(MemberRole.ADMIN),
+    validate("json", teamBodySchema),
+    async (c) =>
+      c.json(
+        await setAgentDefaultTeam(
+          actorOf(c),
+          c.req.param("agentId"),
+          c.req.valid("json").teamId,
+        ),
+      ),
   )
   .patch(
     conversationPath,

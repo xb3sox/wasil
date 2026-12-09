@@ -22,7 +22,7 @@ import {
   createUpdateSchema,
 } from "../lib/zod";
 import { agent } from "./agents";
-import { organization, user } from "./auth";
+import { organization, team, user } from "./auth";
 import { dataSource, documentChunk } from "./knowledge";
 
 import type * as z from "zod";
@@ -80,6 +80,30 @@ export const messageDeliveryStatusEnum = pgEnum("message_delivery_status", [
 
 export const feedbackRatingEnum = pgEnum("feedback_rating", ["up", "down"]);
 
+/**
+ * The procedure a conversation follows (issue #476): which one, the step the
+ * agent is on (1-based) and the name and step count when it was last
+ * updated, so the inbox can show it after the procedure is edited.
+ */
+export interface ConversationProcedureState {
+  procedureId: string;
+  name: string;
+  step: number;
+  stepCount: number;
+  status: "active" | "completed";
+  updatedAt: string;
+  /**
+   * When the turn in which `step` became current started (ISO): the step's
+   * tool called on the conversation since then counts as run, in later
+   * turns too, so it is never called twice. Absent: `updatedAt`.
+   */
+  stepSince?: string;
+}
+
+export interface ConversationMetadata {
+  procedure?: ConversationProcedureState | null;
+}
+
 export const unresolvedInquiryStatusEnum = pgEnum("unresolved_inquiry_status", [
   "open",
   "resolved",
@@ -98,6 +122,15 @@ export const contact = pgTable(
     email: text(),
     visitorId: text(),
     channel: conversationChannelEnum(),
+    // The email came from a trusted source (the email channel's sender, a
+    // staff edit or an import), not a visitor's self-report. Only a trusted
+    // address identifies the contact across channels (issue #480).
+    emailTrusted: boolean().notNull().default(false),
+    // Values of the workspace's custom contact fields, keyed by field key.
+    customFields: jsonb()
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()
@@ -108,6 +141,12 @@ export const contact = pgTable(
     // find-or-create. NULL phones (widget contacts) stay distinct.
     uniqueIndex("contact_workspace_phone_idx").on(t.workspaceId, t.phone),
     index("contact_workspace_email_idx").on(t.workspaceId, t.email),
+    // One contact per trusted address: email channel, imports and staff
+    // edits all resolve the same person to the same row (issue #480).
+    uniqueIndex("contact_workspace_trusted_email_idx")
+      .on(t.workspaceId, t.email)
+      .where(sql`${t.emailTrusted}`),
+    index("contact_workspace_created_idx").on(t.workspaceId, t.createdAt),
     index("contact_workspace_visitor_idx").on(t.workspaceId, t.visitorId),
     // Target of conversation's (contact_id, workspace_id) tenant FK.
     unique("contact_id_workspace_unique").on(t.id, t.workspaceId),
@@ -164,6 +203,9 @@ export const conversation = pgTable(
     handlingMode: conversationHandlingModeEnum().notNull().default("ai"),
     priority: conversationPriorityEnum().notNull().default("normal"),
     assignedUserId: text().references(() => user.id, { onDelete: "set null" }),
+    // Inbox team queue (issue #478). Same-workspace is also enforced by the
+    // hand-written composite FK conversation_team_workspace_fk.
+    teamId: text().references(() => team.id, { onDelete: "set null" }),
     // Same-workspace is also enforced by the hand-written composite FK
     // conversation_contact_workspace_fk (ON DELETE SET NULL (contact_id)) in
     // migration 0025 — drizzle cannot express a column-list SET NULL.
@@ -180,6 +222,8 @@ export const conversation = pgTable(
     // one per conversation, the latest answer wins.
     csatRating: feedbackRatingEnum(),
     csatAt: timestamp(),
+    // AI-side conversation state, e.g. the procedure being followed (#476).
+    metadata: jsonb().$type<ConversationMetadata>(),
     lastMessageAt: timestamp().notNull().defaultNow(),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
@@ -214,8 +258,19 @@ export const conversation = pgTable(
       t.assignedUserId,
       t.lastMessageAt,
     ),
+    index("conversation_workspace_team_last_msg_idx").on(
+      t.workspaceId,
+      t.teamId,
+      t.lastMessageAt,
+    ),
+    // Retention sweep (issue #76): a workspace's oldest threads first.
+    index("conversation_workspace_last_msg_idx").on(
+      t.workspaceId,
+      t.lastMessageAt,
+    ),
     index("conversation_contact_idx").on(t.contactId),
     index("conversation_assigned_user_idx").on(t.assignedUserId),
+    index("conversation_team_idx").on(t.teamId),
     // Target of tenant-qualified FKs (e.g. conversation_label).
     unique("conversation_id_workspace_unique").on(t.id, t.workspaceId),
   ],
