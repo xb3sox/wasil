@@ -67,13 +67,13 @@ export interface HostedHistory {
   sourcesByReply: CitationSource[][];
   /** A flow's buttons on the newest message, when that is an AI reply. */
   quickReplies: HostedQuickReplies | null;
+  /** Follow-up replies for the newest message, when it is an AI answer. */
+  followUps: HostedFollowUps | null;
 }
 
 export interface HostedQuickReplies {
   messageId: string;
   buttons: QuickReply[];
-  /** Follow-up replies for the newest message, when it is an AI answer. */
-  followUps: HostedFollowUps | null;
 }
 
 export interface HostedFollowUps {
