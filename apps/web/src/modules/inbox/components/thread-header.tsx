@@ -19,6 +19,7 @@ import { TurboLink as Link } from "~/modules/common/turbo-link";
 import { actionsFor, contactLabel, threadActionLayout } from "../lib/state";
 import { CONTACT_PANEL_ID } from "./contact-panel";
 import { ChannelIcon, HandlingBadge } from "./conversation-meta";
+import { ThreadPresence } from "./presence-indicator";
 import { ThreadLabels } from "./thread-labels";
 
 import type { HandoffAction } from "../lib/api";
@@ -155,6 +156,7 @@ export function ThreadHeader({
             <HandlingBadge status={conversation.status} />
             {procedure ? <ProcedureBadge procedure={procedure} /> : null}
           </div>
+          <ThreadPresence conversationId={conversation.id} />
         </div>
         {/* Wide screens toggle the inline panel; narrower ones open a sheet. */}
         <Button

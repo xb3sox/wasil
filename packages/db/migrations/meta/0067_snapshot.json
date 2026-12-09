@@ -1,5 +1,5 @@
 {
-  "id": "aa90ace6-e22b-4a89-9445-b49eb2b6a083",
+  "id": "a0ac4293-de99-4c10-af73-6fbf279cd085",
   "prevId": "1c7896ab-715d-4aea-8c75-61a6c1495a57",
   "version": "7",
   "dialect": "postgresql",
@@ -78,6 +78,12 @@
         },
         "pre_chat_form": {
           "name": "pre_chat_form",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "country_access": {
+          "name": "country_access",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -3132,193 +3138,6 @@
         "channel_connection_created_by_user_id_fk": {
           "name": "channel_connection_created_by_user_id_fk",
           "tableFrom": "channel_connection",
-          "tableTo": "user",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.chatwoot_bot_connection": {
-      "name": "chatwoot_bot_connection",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "channel_connection_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'connected'"
-        },
-        "base_url": {
-          "name": "base_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "chatwoot_account_id": {
-          "name": "chatwoot_account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "inbound_token_hash": {
-          "name": "inbound_token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "access_token_encrypted": {
-          "name": "access_token_encrypted",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "webhook_secret_encrypted": {
-          "name": "webhook_secret_encrypted",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "chatwoot_bot_connection_inbound_token_hash_idx": {
-          "name": "chatwoot_bot_connection_inbound_token_hash_idx",
-          "columns": [
-            {
-              "expression": "inbound_token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chatwoot_bot_connection_workspace_account_idx": {
-          "name": "chatwoot_bot_connection_workspace_account_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "base_url",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "chatwoot_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chatwoot_bot_connection_workspace_idx": {
-          "name": "chatwoot_bot_connection_workspace_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chatwoot_bot_connection_workspace_id_organization_id_fk": {
-          "name": "chatwoot_bot_connection_workspace_id_organization_id_fk",
-          "tableFrom": "chatwoot_bot_connection",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chatwoot_bot_connection_agent_id_agent_id_fk": {
-          "name": "chatwoot_bot_connection_agent_id_agent_id_fk",
-          "tableFrom": "chatwoot_bot_connection",
-          "tableTo": "agent",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chatwoot_bot_connection_created_by_user_id_fk": {
-          "name": "chatwoot_bot_connection_created_by_user_id_fk",
-          "tableFrom": "chatwoot_bot_connection",
           "tableTo": "user",
           "columnsFrom": [
             "created_by"
@@ -10262,8 +10081,7 @@
         "hosted",
         "api",
         "whatsapp",
-        "email",
-        "chatwoot"
+        "email"
       ]
     },
     "public.conversation_handling_mode": {

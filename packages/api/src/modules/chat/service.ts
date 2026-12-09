@@ -25,6 +25,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import {
   generateId,
+  helpCenterPath,
   HttpException,
   resolveTimeZone,
 } from "@workspace/shared/utils";
@@ -46,7 +47,6 @@ import {
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { notifyQuotaThresholds } from "../billing/quota-notice";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
-import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
 import {
   aiMayAnswer,
@@ -59,6 +59,11 @@ import {
   withAiTurnGuard,
 } from "../escalation/handoff";
 import {
+  findHelpdeskForwardTarget,
+  openHandoff,
+  resolveWorkspaceEscalationProvider,
+} from "../escalation/helpdesk-service";
+import {
   storeEscalationNotice,
   teammateWillReplyText,
 } from "../escalation/notice";
@@ -66,6 +71,7 @@ import {
   answerOrderStatus,
   ORDER_LOOKUP_METADATA_KEY,
 } from "../integrations/salla/order-reply";
+import { publishedSlugOf } from "../knowledge/help-center";
 import { upsertConversationLead } from "../leads/service";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
@@ -200,6 +206,8 @@ export interface EnrichedCitationSource {
   similarityScore: number;
   sourceName: string | null;
   pageNumber: number | null;
+  /** The cited source's help center page, while it is published (#520). */
+  articlePath: string | null;
 }
 
 export interface EnrichedMessageAttachment {
@@ -598,10 +606,13 @@ export async function enrichConversationMessages(
           similarityScore: messageSource.similarityScore,
           sourceName: dataSource.name,
           pageNumber: documentChunk.pageNumber,
+          articleSlug: publishedSlugOf(),
+          workspaceSlug: organization.slug,
         })
         .from(messageSource)
         .leftJoin(documentChunk, eq(documentChunk.id, messageSource.chunkId))
         .leftJoin(dataSource, eq(dataSource.id, documentChunk.sourceId))
+        .leftJoin(organization, eq(organization.id, dataSource.workspaceId))
         .where(inArray(messageSource.messageId, messageIds)),
       db
         .select()
@@ -619,6 +630,10 @@ export async function enrichConversationMessages(
         similarityScore: row.similarityScore,
         sourceName: row.sourceName,
         pageNumber: row.pageNumber,
+        articlePath:
+          row.articleSlug && row.workspaceSlug
+            ? helpCenterPath(row.workspaceSlug, row.articleSlug)
+            : null,
       });
       sourcesByMessageId.set(row.messageId, list);
     }
@@ -959,6 +974,66 @@ interface GroundedChatTurnInput {
   ) => Promise<Buffer | undefined>;
   /** Called with the stored visitor message id once this turn is recorded. */
   onVisitorMessageStored?: (messageId: string) => void;
+}
+
+/**
+ * An escalated conversation whose handoff target is gone: resumes the AI
+ * (audited, system actor) and answers the stored visitor message as a retry
+ * turn would. A message that is no longer the latest, or a conversation a
+ * person took meanwhile, is a lost turn.
+ */
+async function resumeUnreachableHandoff(
+  input: GroundedChatTurnInput,
+  lease: AiTurnLease,
+  turn: {
+    conversationId: string;
+    visitorMessageId: string;
+    content: string;
+    lostTurn: () => Promise<Response>;
+  },
+): Promise<Response> {
+  try {
+    await transitionConversation({
+      workspaceId: input.workspaceId,
+      conversationId: turn.conversationId,
+      event: "resume_ai",
+      onlyFrom: ["escalated"],
+      actor: { type: "system" },
+      reason: "handoff_target_missing",
+    });
+  } catch (error) {
+    if (!(error instanceof HandoffTransitionError)) throw error;
+  }
+  let retry: Awaited<ReturnType<typeof beginVisitorRetryTurn>>;
+  try {
+    retry = await beginVisitorRetryTurn({
+      workspaceId: input.workspaceId,
+      conversationId: turn.conversationId,
+      visitorMessageId: turn.visitorMessageId,
+    });
+  } catch (error) {
+    // A later message is the latest turn now (`chat.retry_stale`).
+    if (error instanceof HttpException && error.status === 409) {
+      return turn.lostTurn();
+    }
+    throw error;
+  }
+  if (!retry.aiAnswers) return turn.lostTurn();
+  return runGroundedChatTurn(
+    {
+      ...input,
+      conversationId: turn.conversationId,
+      attachmentIds: undefined,
+      recordedVisitorMessage: {
+        messageId: turn.visitorMessageId,
+        status: retry.status,
+        aiAnswers: true,
+        startedAfterMessageId: retry.startedAfterMessageId,
+      },
+      messages: [{ role: "user", content: turn.content }],
+    },
+    lease,
+  );
 }
 
 async function runGroundedChatTurn(
@@ -1499,13 +1574,31 @@ async function runGroundedChatTurn(
         ),
       )
       .limit(1);
+    // Chatwoot, else the workspace helpdesk ticket (#524).
+    const target = mapping
+      ? {
+          adapter: input.chatwootAdapter ?? createDefaultChatwootAdapter(),
+          externalConversationId: mapping.chatwootConversationId,
+        }
+      : await findHelpdeskForwardTarget(input.workspaceId, convId);
+
+    // Nothing carries the message to a person (the helpdesk was turned off
+    // or removed meanwhile, or its credentials no longer open): the AI takes
+    // the conversation back and answers it, rather than acknowledging a
+    // forward that never happens.
+    if (!target) {
+      return resumeUnreachableHandoff(input, lease, {
+        conversationId: convId,
+        visitorMessageId: ingest.messageId,
+        content: latestUserMessage.content,
+        lostTurn,
+      });
+    }
 
     // The forward state lives on the visitor message (#400): claimed here,
     // marked forwarded only once the send succeeds and released if it fails,
     // so a retry forwards it at most once.
-    const forward = mapping
-      ? await claimChatwootForward(ingest.messageId)
-      : "claimed";
+    const forward = await claimChatwootForward(ingest.messageId);
 
     // Another request is still sending it: store nothing, so a later retry can
     // forward it (if that send fails) or find the reply it stores.
@@ -1522,8 +1615,8 @@ async function runGroundedChatTurn(
       }
     }
 
-    if (mapping && forward === "claimed") {
-      const adapter = input.chatwootAdapter ?? createDefaultChatwootAdapter();
+    if (forward === "claimed") {
+      const { adapter } = target;
       const downloadFn =
         input.downloadAttachmentBuffer ?? downloadAttachmentFromStorage;
 
@@ -1568,7 +1661,7 @@ async function runGroundedChatTurn(
 
         await adapter.sendMessage(
           input.workspaceId,
-          mapping.chatwootConversationId,
+          target.externalConversationId,
           latestUserMessage.content,
           escalationAttachments.length > 0 ? escalationAttachments : undefined,
         );
@@ -2616,10 +2709,12 @@ export async function executeConversationEscalation(input: {
     };
   }
 
-  const adapter =
+  const provider =
     input.chatwootAdapter ??
-    createDefaultEscalationProvider(input.availableAgentsOverride);
-  const isBuiltin = adapter.kind === "builtin";
+    (await resolveWorkspaceEscalationProvider(
+      input.workspaceId,
+      input.availableAgentsOverride,
+    ));
 
   const [recentRows, unforwardedAttachments] = await Promise.all([
     db
@@ -2633,7 +2728,7 @@ export async function executeConversationEscalation(input: {
       )
       .orderBy(desc(message.createdAt), desc(message.id))
       .limit(5),
-    isBuiltin
+    provider.kind === "builtin"
       ? []
       : db
           .select()
@@ -2676,20 +2771,26 @@ export async function executeConversationEscalation(input: {
         )
       : [];
 
-  const handoff = await adapter.createHandoff({
-    workspaceId: input.workspaceId,
-    conversationId: conv.id,
-    customer: {
-      visitorId: conv.visitorId,
-      email: input.visitorEmail,
-      name: input.visitorName,
+  // A failing workspace helpdesk hands over to the deployment default.
+  const { provider: adapter, handoff } = await openHandoff(
+    provider,
+    {
+      workspaceId: input.workspaceId,
+      conversationId: conv.id,
+      customer: {
+        visitorId: conv.visitorId,
+        email: input.visitorEmail,
+        name: input.visitorName,
+      },
+      recentMessages,
+      ...(handoffAttachments.length > 0
+        ? { attachments: handoffAttachments }
+        : {}),
+      reason: input.reason,
     },
-    recentMessages,
-    ...(handoffAttachments.length > 0
-      ? { attachments: handoffAttachments }
-      : {}),
-    reason: input.reason,
-  });
+    input.availableAgentsOverride,
+  );
+  const isBuiltin = adapter.kind === "builtin";
 
   const isAvailable = handoff.available ?? handoff.status === "assigned";
   const onlineAgents = handoff.onlineAgents ?? (isAvailable ? 1 : 0);
@@ -2753,23 +2854,26 @@ export async function executeConversationEscalation(input: {
   const accountId = env.CHATWOOT_ACCOUNT_ID ?? "acct_default";
 
   await db.transaction(async (tx) => {
-    await tx
-      .insert(chatwootMapping)
-      .values({
-        workspaceId: input.workspaceId,
-        conversationId: conv.id,
-        chatwootAccountId: accountId,
-        chatwootInboxId: handoff.inboxId,
-        chatwootConversationId: handoff.externalConversationId,
-      })
-      .onConflictDoUpdate({
-        target: [chatwootMapping.conversationId],
-        set: {
+    // A helpdesk provider has already mapped its ticket (helpdesk_ticket).
+    if (adapter.kind !== "helpdesk") {
+      await tx
+        .insert(chatwootMapping)
+        .values({
+          workspaceId: input.workspaceId,
+          conversationId: conv.id,
           chatwootAccountId: accountId,
           chatwootInboxId: handoff.inboxId,
           chatwootConversationId: handoff.externalConversationId,
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: [chatwootMapping.conversationId],
+          set: {
+            chatwootAccountId: accountId,
+            chatwootInboxId: handoff.inboxId,
+            chatwootConversationId: handoff.externalConversationId,
+          },
+        });
+    }
 
     let alreadyEscalated = false;
     try {
