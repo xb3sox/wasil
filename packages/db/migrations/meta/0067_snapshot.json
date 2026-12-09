@@ -1,5 +1,5 @@
 {
-  "id": "da7abeee-95d8-40f8-9dcc-70aad7897bd6",
+  "id": "a0ac4293-de99-4c10-af73-6fbf279cd085",
   "prevId": "1c7896ab-715d-4aea-8c75-61a6c1495a57",
   "version": "7",
   "dialect": "postgresql",
@@ -82,26 +82,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "country_access": {
+          "name": "country_access",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "vision_enabled": {
           "name": "vision_enabled",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "web_search_enabled": {
-          "name": "web_search_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "web_search_domains": {
-          "name": "web_search_domains",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
         },
         "analysis_settings": {
           "name": "analysis_settings",

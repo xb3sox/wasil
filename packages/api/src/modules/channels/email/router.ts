@@ -26,6 +26,7 @@ import {
 } from "../../abuse/rate-limiter";
 import { extractRequestAuditMeta, recordAuditEvent } from "../../audit/service";
 import { assertAgentInWorkspace } from "../../chat/service";
+import { replyCollisionShape } from "../../inbox/collision";
 import { isInboundAuthConfigured, verifyInboundDelivery } from "./inbound-auth";
 import { parseInboundEmail, parseMailbox } from "./parse";
 import {
@@ -253,6 +254,8 @@ const updateInboxSchema = z
 
 const approveDraftSchema = z.object({
   content: z.string().trim().min(1).max(20_000).optional(),
+  // An approval is a reply: same collision check (issue #517).
+  ...replyCollisionShape,
 });
 
 const memberAtLeast =
@@ -427,13 +430,14 @@ export function createEmailChannelRouter(
       async (c) => {
         const workspaceId = c.req.param("id") ?? "";
         const userId = c.var.user.id;
-        const body = c.req.valid("json");
+        const { content, ...collision } = c.req.valid("json");
         const sent = await sendEmailReply(
           {
             workspaceId,
             messageId: c.req.param("messageId"),
-            content: body.content,
+            content,
             approvedBy: userId,
+            collision,
           },
           { send: options.send },
         );
@@ -445,7 +449,7 @@ export function createEmailChannelRouter(
           resourceType: "message",
           resourceId: sent.messageId,
           ...extractRequestAuditMeta(c),
-          diff: { edited: body.content !== undefined },
+          diff: { edited: content !== undefined },
         });
         return c.json({ sent: true, messageId: sent.messageId });
       },

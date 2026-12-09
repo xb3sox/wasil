@@ -207,7 +207,11 @@ const formatRange = (range: DateRange | undefined, locale: string) => {
     year: "numeric",
     numberingSystem: "latn",
   });
-  return range.to
-    ? format.formatRange(range.from, range.to)
-    : format.format(range.from);
+  // Plain spaces: ICU versions differ on thin spaces around the dash (Node
+  // vs the browser), which broke hydration of a server-rendered range.
+  return (
+    range.to
+      ? format.formatRange(range.from, range.to)
+      : format.format(range.from)
+  ).replaceAll(/\s/gu, " ");
 };

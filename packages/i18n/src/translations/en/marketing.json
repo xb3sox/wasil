@@ -493,5 +493,22 @@
     "toCompare": "See the full comparison",
     "toAlternatives": "Moving from {{name}}? See the steps",
     "disclaimer": "{{name}} is a trademark of its owner. We read these facts on its public pages on the dates shown; they may have changed since."
+  },
+  "helpCenter": {
+    "title": "{{name}} Help Center",
+    "description": "Articles and answers from {{name}}.",
+    "heading": "How can we help?",
+    "searchLabel": "Search the help center",
+    "searchPlaceholder": "Search articles and questions",
+    "searchSubmit": "Search",
+    "results": "Results for “{{query}}”",
+    "noResults": "Nothing matched your search. Try other words.",
+    "allArticles": "All articles",
+    "kind": {
+      "article": "Article",
+      "qa": "Questions and answers"
+    },
+    "updated": "Updated {{date}}",
+    "back": "Back to the help center"
   }
 }
