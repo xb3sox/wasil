@@ -50,6 +50,15 @@ export type EmailInbox = InferResponseType<
   200
 >["inboxes"][number];
 
+const telegramBots = () => api.organizations[":id"].channels.telegram.bots;
+
+type TelegramBotsRoute =
+  (typeof api.organizations)[":id"]["channels"]["telegram"]["bots"];
+export type TelegramBot = InferResponseType<
+  TelegramBotsRoute["$get"],
+  200
+>["bots"][number];
+
 const chatwootBots = () => api.organizations[":id"].channels.chatwoot.bots;
 
 type ChatwootBotsRoute =
@@ -110,6 +119,12 @@ const queries = {
       queryKey: [KEY, organizationId, "email-inboxes"],
       queryFn: () =>
         unwrap(emailInboxes().$get({ param: { id: organizationId } })),
+    }),
+  telegramBots: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "telegram-bots"],
+      queryFn: () =>
+        unwrap(telegramBots().$get({ param: { id: organizationId } })),
     }),
   chatwootBots: (organizationId: string) =>
     queryOptions({
@@ -230,6 +245,36 @@ const mutations = {
         emailInboxes()[":inboxId"].$patch({
           param: { id: organizationId, inboxId },
           json: patch,
+        }),
+      ),
+  }),
+  // The bot token travels once, in these variables: never kept around.
+  connectTelegramBot: mutationOptions({
+    mutationKey: [KEY, "connect-telegram-bot"],
+    gcTime: 0,
+    mutationFn: ({
+      organizationId,
+      body,
+    }: {
+      organizationId: string;
+      body: { agentId: string; botToken: string };
+    }) =>
+      unwrap(
+        telegramBots().$post({ param: { id: organizationId }, json: body }),
+      ),
+  }),
+  disconnectTelegramBot: mutationOptions({
+    mutationKey: [KEY, "disconnect-telegram-bot"],
+    mutationFn: ({
+      organizationId,
+      channelId,
+    }: {
+      organizationId: string;
+      channelId: string;
+    }) =>
+      unwrap(
+        telegramBots()[":channelId"].$delete({
+          param: { id: organizationId, channelId },
         }),
       ),
   }),

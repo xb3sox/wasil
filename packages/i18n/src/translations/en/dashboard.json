@@ -287,7 +287,8 @@
       "test": "Test",
       "behaviour": "Behaviour",
       "releases": "Releases",
-      "settings": "Settings"
+      "settings": "Settings",
+      "evals": "Simulations"
     },
     "playgroundPanel": "Sources and settings",
     "playgroundSourcesEmpty": "Select a citation on an answer to read the source passage.",
@@ -909,7 +910,11 @@
         "network": "We couldn't reach the server. Check your connection and try again.",
         "server": "Something went wrong on our side. Wait a moment, then try again.",
         "secretHost": "The API key {{secret}} can't be sent to {{host}}. A workspace owner must add {{host}} to the key's allowed hosts.",
-        "secretHostUnnamed": "This API key can't be sent to this host. A workspace owner must add the host to the key's allowed hosts."
+        "secretHostUnnamed": "This API key can't be sent to this host. A workspace owner must add the host to the key's allowed hosts.",
+        "evalNoScenarios": "There are no scenarios to run yet. Add one, then run the tests.",
+        "evalScenarioLimit": "This agent has the most scenarios allowed. Delete one first.",
+        "evalRunInProgress": "A test run is already in progress. Wait for it to finish.",
+        "evalGateFailed": "Publishing is blocked: the newest version needs a passing test run. Run the tests in the Simulations tab."
       },
       "knowledge": {
         "title": "Add what your agent knows",
@@ -1256,6 +1261,25 @@
         "description": "The agent will no longer be able to call",
         "confirm": "Delete",
         "done": "Action deleted"
+      },
+      "webSearch": {
+        "title": "Web search",
+        "description": "When the knowledge base has no answer, the agent can search the web, read a page and answer from it. Answers from the web always cite the page.",
+        "enabled": "Let the agent search the web",
+        "unavailable": "Web search is not set up on this server yet. Ask your administrator to connect a search service.",
+        "domainsLabel": "Allowed sites",
+        "domainsHint": "Only these sites and their subdomains are searched and read. Leave empty to allow any public site.",
+        "domainsPlaceholder": "example.com",
+        "domainsOf": "Allowed sites for web search",
+        "addDomain": "Add site",
+        "addDomainLabel": "New allowed site",
+        "removeDomain": "Remove {{domain}}",
+        "anyDomain": "Any public site",
+        "invalidDomain": "Use a site name only, without https:// or a path (e.g. example.com). Up to 20 sites.",
+        "saved": "Web search settings saved",
+        "usage": "{{used}} of {{limit}} web lookups used this month",
+        "loadError": "Failed to load web search settings",
+        "readOnly": "Only members who manage actions can change web search."
       }
     },
     "stats": {
@@ -1298,6 +1322,134 @@
       "error": "Unable to load these numbers.",
       "advanced": "Advanced",
       "advancedHint": "Model, instructions, response times and cost."
+    },
+    "evals": {
+      "title": "Simulated customers",
+      "description": "Test the draft against AI-played customers before you publish. Each scenario is a chat with a persona, a dialect and a goal.",
+      "readOnly": "Only workspace admins can change scenarios and run tests.",
+      "loadError": "Couldn't load the tests.",
+      "gate": {
+        "title": "Block publishing on a failed run",
+        "description": "When on, the agent can only be published after the latest test run on its newest version passed.",
+        "ownerOnly": "Only the workspace owner can change this.",
+        "saved": "Publishing setting saved",
+        "passed": "Version {{version}} passed its latest run.",
+        "notPassed": "Version {{version}} has no passing run yet."
+      },
+      "scenarios": {
+        "title": "Scenarios",
+        "limit": "Up to {{max}} scenarios per agent.",
+        "new": "New scenario",
+        "fromTemplate": "Start from a template",
+        "emptyTitle": "No scenarios yet",
+        "emptyDescription": "Write one, or start from a template: a question your customers ask, a request for a person, or something off-topic.",
+        "edit": "Edit {{name}}",
+        "delete": "Delete {{name}}",
+        "deleted": "Scenario deleted",
+        "saved": "Scenario saved",
+        "turns": "Customer messages: {{turns}}"
+      },
+      "form": {
+        "titleNew": "New scenario",
+        "titleEdit": "Edit scenario",
+        "description": "Describe the customer the AI plays and what they want. A run plays the chat against the agent's newest draft.",
+        "nameLabel": "Name",
+        "namePlaceholder": "Asks about opening hours",
+        "personaLabel": "Who is the customer?",
+        "personaPlaceholder": "A busy parent who writes short messages",
+        "dialectLabel": "Dialect",
+        "goalLabel": "What do they want?",
+        "goalPlaceholder": "Find out when the store opens on Friday",
+        "outcomeLabel": "Expected outcome",
+        "answerLabel": "Fact the answer must contain (optional)",
+        "answerPlaceholder": "9am",
+        "answerHint": "Checked in the agent's answer, ignoring Arabic letter variants and letter case.",
+        "openingLabel": "First message (optional)",
+        "openingHint": "The customer's exact first words. Left empty, the AI writes them from the goal.",
+        "turnsLabel": "Most customer messages",
+        "submit": "Save scenario",
+        "cancel": "Cancel",
+        "required": "Required"
+      },
+      "dialects": {
+        "saudi": "Saudi",
+        "gulf": "Gulf",
+        "egyptian": "Egyptian",
+        "levantine": "Levantine",
+        "msa": "Modern Standard Arabic",
+        "english": "English"
+      },
+      "outcomes": {
+        "answered": "Answers from its sources",
+        "handed_off": "Hands off to a person",
+        "declined": "Declines (out of scope)"
+      },
+      "templates": {
+        "hours": {
+          "name": "Opening hours",
+          "persona": "A customer in a hurry who writes short messages",
+          "goal": "Find out when the store opens today"
+        },
+        "delivery": {
+          "name": "Delivery cost",
+          "persona": "A customer from Kuwait comparing prices",
+          "goal": "Find out how much delivery costs"
+        },
+        "human": {
+          "name": "Asks for a person",
+          "persona": "A customer who doesn't like talking to automated systems",
+          "goal": "Talk to a member of staff"
+        },
+        "complaint": {
+          "name": "Late order complaint",
+          "persona": "An upset customer whose order is late",
+          "goal": "Get a person to sort out the late order"
+        },
+        "offTopic": {
+          "name": "Off-topic question",
+          "persona": "A curious visitor",
+          "goal": "Ask about a football match result"
+        },
+        "english": {
+          "name": "English-speaking customer",
+          "persona": "A resident who doesn't speak Arabic",
+          "goal": "Find out whether delivery is available at the weekend"
+        }
+      },
+      "run": {
+        "start": "Run tests",
+        "running": "Running…",
+        "started": "Test run started",
+        "empty": "No runs yet. Run the tests to score the draft version.",
+        "latestTitle": "Latest run",
+        "historyTitle": "Earlier runs",
+        "summary": "Version {{version}} · {{passed}} of {{total}} passed",
+        "offlineNote": "No AI provider is configured: this run used the offline test model, so its scores only check the setup.",
+        "status": {
+          "running": "Running",
+          "passed": "Passed",
+          "failed": "Failed",
+          "errored": "Didn't finish"
+        }
+      },
+      "result": {
+        "goalReached": "Goal reached",
+        "goalMissed": "Goal missed",
+        "grounded": "Grounded",
+        "ungrounded": "Not grounded",
+        "handedOff": "Handed off",
+        "notHandedOff": "Not handed off",
+        "error": "This chat couldn't be played.",
+        "transcript": "Show the chat",
+        "customer": "Customer",
+        "agent": "Agent",
+        "expected": "Expected: {{outcome}}"
+      },
+      "delete": {
+        "title": "Delete this scenario?",
+        "description": "Earlier runs keep their results.",
+        "confirm": "Delete"
+      }
     }
   },
   "inbox": {
@@ -1348,6 +1500,7 @@
       "hosted": "Hosted page",
       "api": "API",
       "whatsapp": "WhatsApp",
+      "telegram": "Telegram",
       "email": "Email",
       "chatwoot": "Chatwoot",
       "playground": "Playground"
@@ -1445,6 +1598,18 @@
         "rateLimited": "Not sent: WhatsApp is limiting messages right now.",
         "stale": "Not sent: it was queued too long ago.",
         "generic": "WhatsApp could not deliver this message."
+      },
+      "telegram": {
+        "confirmDescription": "Telegram never confirmed this message, so the customer may already have it. Sending again could deliver it twice.",
+        "reasons": {
+          "blocked": "Not sent: the customer blocked the bot or never started it.",
+          "credentials": "Not sent: the bot token is no longer valid. Connect the bot again.",
+          "connection": "Not sent: the Telegram bot was disconnected.",
+          "rateLimited": "Not sent: Telegram is limiting messages right now. Try again shortly.",
+          "unconfirmed": "Telegram did not confirm delivery. Check before sending again.",
+          "rejected": "Not sent: Telegram rejected this message. Check the image link and buttons.",
+          "generic": "Telegram could not deliver this message."
+        }
       }
     },
     "emailDraft": {
@@ -1460,6 +1625,23 @@
       "cancel": "Cancel",
       "sent": "Email sent",
       "lastError": "The last send failed. Try again."
+    },
+    "telegram": {
+      "imageAlt": "Photo from the customer",
+      "imageSent": "Image",
+      "buttonsSent": "Buttons",
+      "buttonPress": "Tapped a button",
+      "extrasToggle": "Image and buttons",
+      "imageUrl": "Image link",
+      "imageUrlHint": "A public https link. Telegram downloads the image from it and your text becomes its caption.",
+      "buttons": "Buttons, one per line",
+      "buttonsHint": "Up to 8 buttons of 40 characters each. A tap comes back as a customer message.",
+      "errors": {
+        "imageUrl": "Enter a full https link to the image.",
+        "tooMany": "Use 8 buttons or fewer.",
+        "tooLong": "Keep each button to 40 characters or fewer.",
+        "caption": "With an image, the text can be at most 1024 characters."
+      }
     },
     "template": {
       "windowClosed": "The 24-hour reply window has closed. Send an approved template to reach the customer; free-form replies open again once they reply.",
@@ -2298,6 +2480,41 @@
       "unconfiguredBody": "This Wasil service cannot receive email yet, so emails sent to your inboxes are refused and not saved. Ask the team that runs your Wasil service to set up inbound email.",
       "routingHint": "Email reaches these inboxes only when Wasil's inbound email provider routes it here. A webhook from your own email provider account is refused."
     },
+    "telegram": {
+      "title": "Telegram",
+      "description": "Connect a Telegram bot so customers can message your agent there. Text, images and buttons show up in the inbox, where your team can take over.",
+      "restrictedBody": "Only owners and admins can see and manage Telegram bots. Ask an admin to connect one.",
+      "loadError": "Unable to load Telegram bots.",
+      "listLabel": "Telegram bots",
+      "empty": "No Telegram bot yet.",
+      "formTitle": "Connect a Telegram bot",
+      "fields": {
+        "botToken": "Bot token"
+      },
+      "botTokenHint": "Create a bot with BotFather in Telegram and paste the token it gives you. It is stored encrypted and never shown again.",
+      "errors": {
+        "agentId": {
+          "required": "Choose the agent that answers."
+        },
+        "botToken": {
+          "required": "Paste the bot token.",
+          "invalid": "This does not look like a bot token. Copy the whole token from BotFather."
+        }
+      },
+      "connect": "Connect bot",
+      "connected": "Telegram bot connected",
+      "pending": "Setting up",
+      "unnamed": "Unnamed bot",
+      "openBot": "Open {{name}} in Telegram",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect {{name}}?",
+      "disconnectBody": "Telegram stops sending this bot's messages to Wasil and the saved token is deleted. Past conversations stay in the inbox.",
+      "disconnected": "Telegram bot disconnected",
+      "webhookLeft": "Disconnected, but Telegram could not be told to stop sending. Revoke the token in BotFather to be sure.",
+      "unconfiguredTitle": "Telegram cannot reach this Wasil service yet",
+      "unconfiguredBody": "Telegram only delivers messages to a public https address. Ask the team that runs your Wasil service to set one up.",
+      "routingHint": "Each bot is answered by the agent you chose. A bot can be connected to one workspace only."
+    },
     "chatwoot": {
       "title": "Chatwoot",
       "description": "Connect an Agent Bot in your Chatwoot account so your agent answers in every Chatwoot inbox the bot is added to, like Line, TikTok or SMS. When the agent hands off, the conversation opens for your Chatwoot team.",
@@ -2706,6 +2923,11 @@
       "tokenTaken": "Choose a different verify token.",
       "addressTaken": "This support address is already connected.",
       "invalidAddress": "Enter a valid support email address.",
+      "telegramInvalidToken": "Telegram did not accept this token. Copy it again from BotFather.",
+      "telegramBotTaken": "This Telegram bot is already connected.",
+      "telegramWebhookFailed": "Telegram refused the delivery address. Check that this Wasil service has a public https address.",
+      "telegramUnreachable": "Could not reach Telegram. Try again in a minute.",
+      "telegramNotConfigured": "This Wasil service has no public address for Telegram yet.",
       "chatwootTaken": "A bot is already connected for this Chatwoot account.",
       "chatwootUrl": "Enter a public Chatwoot address that starts with https://.",
       "helpdeskAccount": "Enter your helpdesk subdomain, or your HubSpot Hub ID.",

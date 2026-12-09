@@ -78,6 +78,33 @@ describe("reply style", () => {
   });
 });
 
+describe("web search rule (issue #509)", () => {
+  const base = {
+    baseInstructions: "Be kind.",
+    refusalPhrase: "I can't say.",
+    chunks: [],
+  };
+
+  it("tells the model when to search and to cite page URLs", () => {
+    const prompt = buildGroundedSystemPrompt({ ...base, hasWebSearch: true });
+    expect(prompt).toContain("5. <context> has no answer");
+    expect(prompt).toContain("WebSearch");
+    expect(prompt).toContain("full URL");
+    expect(prompt).toContain('respond ONLY with: "I can\'t say."');
+  });
+
+  it("numbers the rule after the action rule, and is absent by default", () => {
+    expect(
+      buildGroundedSystemPrompt({
+        ...base,
+        hasActionTools: true,
+        hasWebSearch: true,
+      }),
+    ).toContain("6. <context> has no answer");
+    expect(buildGroundedSystemPrompt(base)).not.toContain("WebSearch");
+  });
+});
+
 describe("procedures in the system prompt (issue #476)", () => {
   const base = {
     baseInstructions: "You are a support agent.",

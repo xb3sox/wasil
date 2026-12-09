@@ -76,6 +76,7 @@ const LOAD_ERRORS: Record<string, string> = {
   "agents.statsError": "agents.retry",
   "agents.appearance.loadError": "agents.retry",
   "agents.behaviour.loadError": "agents.retry",
+  "agents.evals.loadError": "agents.retry",
 };
 
 describe("onboarding copy (#128)", () => {
