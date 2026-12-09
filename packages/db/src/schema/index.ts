@@ -4,6 +4,7 @@ export * from "./auth";
 export * from "./billing";
 export * from "./channels";
 export * from "./conversations";
+export * from "./evaluations";
 export * from "./inbox";
 export * from "./integrations";
 export * from "./invoices";

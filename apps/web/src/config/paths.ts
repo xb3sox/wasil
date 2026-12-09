@@ -79,6 +79,9 @@ const pathsConfig = {
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/behaviour`,
         actions: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/actions`,
+        /** Simulated-customer tests (issue #511). */
+        evals: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/evals`,
         releases: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/releases`,
         settings: (agentId: string) =>

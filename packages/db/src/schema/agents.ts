@@ -93,6 +93,11 @@ export const agent = pgTable(
     promptVariables: jsonb().$type<Record<string, string>>(),
     preChatForm: jsonb().$type<AgentPreChatForm>(),
     visionEnabled: boolean().notNull().default(false),
+    /**
+     * Owner setting (issue #511): publishing needs a passing simulated-
+     * customer run on the version being published.
+     */
+    blockPublishOnFailedEval: boolean().notNull().default(false),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()
