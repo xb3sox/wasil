@@ -182,6 +182,21 @@ export const member = pgTable(
     // The language this member reads and writes the inbox in (issue #516):
     // an ISO 639-1 code; null leaves their inbox untranslated.
     inboxLanguage: text("inbox_language"),
+    // Weekly email report (issue #512): owners and admins get it unless
+    // they turn it off, in their chosen language (null: the default
+    // locale). `weekly_report_week` is the end of the last week claimed,
+    // set before the email is sent so it goes out once a week. A failed
+    // send of that week counts in `weekly_report_failures` and is retried
+    // from `weekly_report_retry_at` (null: none pending).
+    weeklyReportEnabled: boolean("weekly_report_enabled")
+      .default(true)
+      .notNull(),
+    weeklyReportLocale: text("weekly_report_locale"),
+    weeklyReportWeek: timestamp("weekly_report_week"),
+    weeklyReportRetryAt: timestamp("weekly_report_retry_at"),
+    weeklyReportFailures: integer("weekly_report_failures")
+      .default(0)
+      .notNull(),
   },
   (table) => [
     index("member_organizationId_idx").on(table.organizationId),
@@ -189,6 +204,10 @@ export const member = pgTable(
     check(
       "member_max_open_conversations_check",
       sql`${table.maxOpenConversations} >= 0`,
+    ),
+    check(
+      "member_weekly_report_locale_check",
+      sql`${table.weeklyReportLocale} is null or ${table.weeklyReportLocale} in ('ar', 'en')`,
     ),
   ],
 );

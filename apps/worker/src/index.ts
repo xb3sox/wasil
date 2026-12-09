@@ -24,6 +24,10 @@ import {
 } from "@workspace/api/privacy-retention";
 import { sweepTelegramOutbox } from "@workspace/api/telegram-outbox";
 import { dispatchDueWebhookEvents } from "@workspace/api/webhook-outbox";
+import {
+  isFullWeeklyReportPass,
+  sendDueWeeklyReports,
+} from "@workspace/api/weekly-report";
 import { runCampaignPass } from "@workspace/api/whatsapp-campaigns";
 import {
   processNextWhatsAppSendJob,
@@ -48,6 +52,7 @@ import type { SlaSweepOptions } from "@workspace/api/inbox-sla";
 import type { SourceScheduleDependencies } from "@workspace/api/knowledge-schedule";
 import type { RetentionSweepDependencies } from "@workspace/api/privacy-retention";
 import type { WebhookDeliveryDeps } from "@workspace/api/webhook-outbox";
+import type { WeeklyReportDependencies } from "@workspace/api/weekly-report";
 import type { CampaignPassResult } from "@workspace/api/whatsapp-campaigns";
 import type {
   WhatsAppOutboxDependencies,
@@ -86,6 +91,8 @@ const DEFAULT_CONVERSATION_ANALYSIS_INTERVAL_MS = 15_000;
 const DEFAULT_SOURCE_SCHEDULE_INTERVAL_MS = 5 * 60_000;
 /** One conversation retention pass (one batch) this often. */
 const DEFAULT_RETENTION_SWEEP_INTERVAL_MS = 60 * 60_000;
+/** One weekly report pass (a small batch of due recipients) this often. */
+const DEFAULT_WEEKLY_REPORT_INTERVAL_MS = 15 * 60_000;
 /** One inbox automation pass (a small batch of queued events) this often. */
 const DEFAULT_AUTOMATION_INTERVAL_MS = 2_000;
 /** Old rule runs are pruned this often (one batch per prune). */
@@ -371,6 +378,9 @@ export interface WorkerLoopOptions {
   retentionSweepIntervalMs?: number;
   /** Overrides for the conversation retention sweep; null turns it off. */
   retentionDeps?: RetentionSweepDependencies | null;
+  weeklyReportIntervalMs?: number;
+  /** Overrides for the weekly email report; null turns it off. */
+  weeklyReportDeps?: WeeklyReportDependencies | null;
   automationIntervalMs?: number;
   /** Overrides for inbox automation rules; null turns them off. */
   automationDeps?: Omit<AutomationPassOptions, "workspaceId"> | null;
@@ -383,7 +393,7 @@ export interface WorkerLoopOptions {
 
 /**
  * Ingestion, the WhatsApp outbox, appointment notice emails, billing
- * reconciliation and conversation analysis run as independent loops in one process, so slow or failing
+ * reconciliation, conversation analysis and the weekly report run as independent loops in one process, so slow or failing
  * indexing never delays outbound replies, and an SMTP or Moyasar outage
  * never delays the others.
  */
@@ -420,24 +430,38 @@ export async function startWorkerLoop(
     signal: controller.signal,
   };
   try {
-    const [ingested, sent, emailed, , webhooks, , , analyzed, automated] =
-      await Promise.all([
-        runIngestionLoop(loopOptions),
-        runWhatsAppOutboxLoop(loopOptions),
-        runNoticeEmailLoop(loopOptions),
-        runBillingReconcileLoop(loopOptions),
-        runWebhookOutboxLoop(loopOptions),
-        runSourceScheduleLoop(loopOptions),
-        runRetentionSweepLoop(loopOptions),
-        runConversationAnalysisLoop(loopOptions),
-        runInboxAutomationLoop(loopOptions),
-        runSlaSweepLoop(loopOptions),
-        runCampaignLoop(loopOptions),
-        runTelegramOutboxLoop(loopOptions),
-      ]);
+    const [
+      ingested,
+      sent,
+      emailed,
+      ,
+      webhooks,
+      ,
+      ,
+      analyzed,
+      automated,
+      ,
+      ,
+      ,
+      reported,
+    ] = await Promise.all([
+      runIngestionLoop(loopOptions),
+      runWhatsAppOutboxLoop(loopOptions),
+      runNoticeEmailLoop(loopOptions),
+      runBillingReconcileLoop(loopOptions),
+      runWebhookOutboxLoop(loopOptions),
+      runSourceScheduleLoop(loopOptions),
+      runRetentionSweepLoop(loopOptions),
+      runConversationAnalysisLoop(loopOptions),
+      runInboxAutomationLoop(loopOptions),
+      runSlaSweepLoop(loopOptions),
+      runCampaignLoop(loopOptions),
+      runTelegramOutboxLoop(loopOptions),
+      runWeeklyReportLoop(loopOptions),
+    ]);
     return {
       processedCount:
-        ingested + sent + emailed + webhooks + analyzed + automated,
+        ingested + sent + emailed + webhooks + analyzed + automated + reported,
       memoryExceeded,
     };
   } finally {
@@ -1016,6 +1040,53 @@ export async function runSlaSweepLoop(
   }
 
   return alerts;
+}
+
+/**
+ * Weekly email report (issue #512): each pass emails a small batch of
+ * owners and admins still due last week's report (Sunday morning UTC, for
+ * three days). A full batch runs the next pass at once. Several worker
+ * instances may run it: recipients are claimed with SKIP LOCKED. With email
+ * not configured a pass claims nothing.
+ */
+export async function runWeeklyReportLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.weeklyReportDeps === null) return 0;
+  const intervalMs =
+    options.weeklyReportIntervalMs ?? DEFAULT_WEEKLY_REPORT_INTERVAL_MS;
+  let sent = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let fullBatch = false;
+    try {
+      const result = await sendDueWeeklyReports(
+        { workspaceId: options.workspaceId },
+        options.weeklyReportDeps,
+      );
+      sent += result.sent;
+      // A failed send waits for its retry; a batch where every send failed
+      // waits for the interval (no hot loop while the mail provider is down).
+      fullBatch = isFullWeeklyReportPass(result);
+      if (result.claimed > 0) {
+        // Counts only: no addresses or numbers.
+        logger.info(result, "Weekly report pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Weekly report pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (!fullBatch) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return sent;
 }
 
 /**
