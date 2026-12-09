@@ -41,22 +41,17 @@ export function isSallaOrderEventName(
   return Object.hasOwn(SALLA_ORDER_EVENTS, event);
 }
 
-/** The send-log key of one order event (`salla:<merchant>:<event>:<id>`). */
-export function sallaOrderEventKey(
-  merchantId: string,
-  event: SallaOrderEventName,
-  orderId: string,
-): string {
-  return `salla:${merchantId}:${event}:${orderId}`;
-}
-
 const text = z.string().nullable().optional().catch(null);
 const idSchema = z.union([z.number(), z.string().min(1)]).transform(String);
 const optional = <T extends z.ZodType>(schema: T) =>
   schema.nullable().optional().catch(null);
 
 const shipmentSchema = z
-  .object({ tracking_number: text, tracking_link: text })
+  .object({
+    id: optional(idSchema),
+    tracking_number: text,
+    tracking_link: text,
+  })
   .loose();
 
 export const sallaOrderSchema = z
@@ -80,7 +75,9 @@ export const sallaOrderSchema = z
           first_name: text,
           name: text,
           mobile: optional(z.union([z.number(), z.string()])),
-          mobile_code: text,
+          mobile_code: optional(
+            z.union([z.string(), z.number()]).transform(String),
+          ),
         })
         .loose(),
     ),
@@ -101,6 +98,36 @@ export interface SallaOrderEvent {
   event: SallaOrderEventName;
   merchantId: string;
   order: SallaOrder;
+}
+
+type SallaShipment = z.infer<typeof shipmentSchema>;
+
+/**
+ * The shipment an `order.shipment.created` is about: Salla's current one
+ * (`shipping.shipment`), as listed in `shipments` when it is, else the
+ * latest listed. Null when the order has none.
+ */
+export function sallaOrderShipment(order: SallaOrder): SallaShipment | null {
+  const current = order.shipping?.shipment ?? null;
+  if (current?.id) {
+    return order.shipments?.find((s) => s.id === current.id) ?? current;
+  }
+  return order.shipments?.at(-1) ?? current;
+}
+
+/**
+ * The send-log key of one order event: `salla:<merchant>:<event>:<order>`,
+ * and for a shipment `:<shipment>` too (Salla sends one per shipment).
+ */
+export function sallaOrderEventKey({
+  event,
+  merchantId,
+  order,
+}: SallaOrderEvent): string {
+  const key = `salla:${merchantId}:${event}:${order.id}`;
+  if (event !== "order.shipment.created") return key;
+  const shipmentId = sallaOrderShipment(order)?.id;
+  return shipmentId ? `${key}:${shipmentId}` : key;
 }
 
 /** The order event of a webhook payload; null for anything else. */
@@ -161,8 +188,13 @@ export function sallaOrderValues(
 ): WhatsAppEventValues {
   const total = order.amounts?.total;
   const currency = first(total?.currency, order.currency);
-  // The latest shipment carries the tracking of the one just created.
-  const shipment = order.shipments?.at(-1);
+  // Number and link of the one shipment just created, never mixed.
+  const shipment = sallaOrderShipment(order);
+  const current = order.shipping?.shipment;
+  const links = [
+    shipment?.tracking_link,
+    current?.id && current.id === shipment?.id ? current.tracking_link : null,
+  ];
   return {
     customer_name: first(
       order.customer?.first_name,
@@ -177,9 +209,7 @@ export function sallaOrderValues(
         : null,
     order_status_url: httpsUrl(order.urls?.customer),
     tracking_number: first(shipment?.tracking_number),
-    tracking_url: httpsUrl(
-      first(shipment?.tracking_link, order.shipping?.shipment?.tracking_link),
-    ),
+    tracking_url: links.map(httpsUrl).find(Boolean) ?? null,
   };
 }
 
@@ -193,9 +223,10 @@ export function sallaOrderValues(
 export async function dispatchSallaOrderEvent(
   tx: AuditTx,
   workspaceId: string,
-  { event, merchantId, order }: SallaOrderEvent,
+  orderEvent: SallaOrderEvent,
 ): Promise<WhatsAppEventOutcome> {
-  const eventKey = sallaOrderEventKey(merchantId, event, order.id);
+  const { event, order } = orderEvent;
+  const eventKey = sallaOrderEventKey(orderEvent);
   const [handled] = await tx
     .select({ id: whatsappEventSend.id })
     .from(whatsappEventSend)

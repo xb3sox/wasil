@@ -268,8 +268,12 @@ function postWebhook(payload: unknown, signature?: string) {
   });
 }
 
-const orderKey = (merchant: string, event: string, id: number) =>
-  `salla:${merchant}:${event}:${id}`;
+const orderKey = (
+  merchant: string,
+  event: string,
+  id: number,
+  shipmentId?: number,
+) => `salla:${merchant}:${event}:${id}${shipmentId ? `:${shipmentId}` : ""}`;
 
 async function sendFor(workspaceId: string, eventKey: string) {
   const [row] = await db
@@ -470,7 +474,7 @@ describe("Issue #532: Salla order events", () => {
     expect(
       await sendFor(
         orgA,
-        orderKey(MERCHANT_A, "order.shipment.created", o.data.id),
+        orderKey(MERCHANT_A, "order.shipment.created", o.data.id, 362985662),
       ),
     ).toMatchObject({ status: "queued", event: "order_fulfilled" });
     const stored = await db
@@ -478,6 +482,35 @@ describe("Issue #532: Salla order events", () => {
       .from(sallaStoreEvent)
       .where(eq(sallaStoreEvent.resourceId, String(o.data.id)));
     expect(stored).toEqual([]);
+
+    // A second shipment of the same order is its own event: notified too.
+    const second = {
+      ...o,
+      data: {
+        ...o.data,
+        shipping: {
+          ...o.data.shipping,
+          shipment: { id: 362985663, pickup_id: null, tracking_link: null },
+        },
+        shipments: [
+          ...o.data.shipments,
+          {
+            ...o.data.shipments[0]!,
+            id: 362985663,
+            tracking_number: "SMSA846984699",
+            tracking_link: "https://track.example.com/SMSA846984699",
+          },
+        ],
+      },
+    };
+    expect((await postWebhook(second)).status).toBe(200);
+    // Its redelivery is not.
+    expect((await postWebhook(second)).status).toBe(200);
+    const sent2 = await outbound(c.conversationId);
+    expect(sent2.map((m) => m.content)).toEqual([
+      sent!.content,
+      `Order #${o.data.reference_id} is on its way (SMSA846984699): https://track.example.com/SMSA846984699`,
+    ]);
   });
 
   it("skips an opted-out customer, one who never wrote, and an order without a usable phone", async () => {
