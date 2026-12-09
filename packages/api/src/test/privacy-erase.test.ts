@@ -49,6 +49,7 @@ import {
   conversation,
   conversationAnalysis,
   conversationLabel,
+  conversationSla,
   customer,
   customStatus,
   dataSource,
@@ -76,6 +77,8 @@ import {
   paymentAttempt,
   paymentEvent,
   quotaNotice,
+  slaEvent,
+  slaPolicy,
   subscription,
   taxCreditNote,
   taxInvoice,
@@ -88,6 +91,8 @@ import {
   user,
   webhookDelivery,
   webhookEndpoint,
+  whatsappCampaign,
+  whatsappCampaignRecipient,
   whatsappEventSend,
   whatsappEventTemplate,
   whatsappOptOut,
@@ -189,6 +194,11 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   label: ERASED,
   conversation_label: ERASED,
   canned_response: ERASED,
+  // Inbox SLAs (issue #521): cycles and their alert events cascade with the
+  // conversation; policies with the workspace.
+  sla_policy: ERASED,
+  conversation_sla: ERASED,
+  sla_event: ERASED,
   // Inbox automation (issue #479), no contact data: rules and macros cascade
   // from the workspace; queued events and the run log also from their
   // conversation (so a contact erase takes them too).
@@ -205,6 +215,8 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   whatsapp_send_job: ERASED,
   whatsapp_template: ERASED,
   whatsapp_opt_out: ERASED,
+  whatsapp_campaign: ERASED,
+  whatsapp_campaign_recipient: ERASED,
   whatsapp_event_template: ERASED,
   whatsapp_event_send: ERASED,
   email_channel: ERASED,
@@ -391,6 +403,7 @@ interface BaseFixture {
   messageId: string;
   endpointId: string;
   connectionId: string;
+  campaignId: string;
   helpdeskConnectionId: string;
   labelId: string;
   chunkId: string;
@@ -797,6 +810,36 @@ async function seedWorkspace(
     .returning();
   t(cannedResponse, canned!.id);
 
+  const [policy] = await db
+    .insert(slaPolicy)
+    .values({ workspaceId, name: `SLA ${tag}`, firstResponseMinutes: 30 })
+    .returning();
+  t(slaPolicy, policy!.id);
+  const [cycle] = await db
+    .insert(conversationSla)
+    .values({
+      workspaceId,
+      conversationId,
+      policyId: policy!.id,
+      policyName: policy!.name,
+      firstResponseMinutes: 30,
+      businessHoursOnly: false,
+      startedAt: new Date(),
+    })
+    .returning();
+  t(conversationSla, cycle!.id);
+  const [slaAlert] = await db
+    .insert(slaEvent)
+    .values({
+      workspaceId,
+      conversationSlaId: cycle!.id,
+      target: "first_response",
+      kind: "near_breach",
+      targetStartedAt: cycle!.startedAt,
+      dueAt: new Date(),
+    })
+    .returning();
+  t(slaEvent, slaAlert!.id);
   // Disabled: an enabled rule would queue events for the messages below.
   const [rule] = await db
     .insert(automationRule)
@@ -939,6 +982,34 @@ async function seedWorkspace(
     })
     .returning();
   t(whatsappOptOut, optOut!.id);
+
+  const [campaign] = await db
+    .insert(whatsappCampaign)
+    .values({
+      workspaceId,
+      name: `Spring ${tag}`,
+      connectionId: connection!.id,
+      templateId: template!.id,
+      templateName: template!.name,
+      templateLanguage: template!.languageCode,
+      parameters: ["10%"],
+      segmentId: segment!.id,
+      scheduledAt: new Date(),
+      createdBy: ownerId,
+    })
+    .returning();
+  t(whatsappCampaign, campaign!.id);
+  const [campaignRecipient] = await db
+    .insert(whatsappCampaignRecipient)
+    .values({
+      workspaceId,
+      campaignId: campaign!.id,
+      contactId: baseContact!.id,
+      status: "queued",
+      messageId,
+    })
+    .returning();
+  t(whatsappCampaignRecipient, campaignRecipient!.id);
 
   const [inbox] = await db
     .insert(emailChannel)
@@ -1234,6 +1305,7 @@ async function seedWorkspace(
     messageId,
     endpointId: endpoint!.id,
     connectionId: connection!.id,
+    campaignId: campaign!.id,
     helpdeskConnectionId: helpdesk!.id,
     labelId: labelRow!.id,
     chunkId: chunk!.id,
@@ -1555,6 +1627,32 @@ async function seedTargetContact(
   });
   t(conversationLabel, conv1, "conversation_id");
 
+  // An SLA cycle of the conversation, with an alert, erased by cascade.
+  const [cycle] = await db
+    .insert(conversationSla)
+    .values({
+      workspaceId,
+      conversationId: conv1,
+      policyName: "Target SLA",
+      firstResponseMinutes: 30,
+      businessHoursOnly: false,
+      startedAt: new Date(),
+    })
+    .returning();
+  t(conversationSla, cycle!.id);
+  const [slaAlert] = await db
+    .insert(slaEvent)
+    .values({
+      workspaceId,
+      conversationSlaId: cycle!.id,
+      target: "first_response",
+      kind: "breached",
+      targetStartedAt: cycle!.startedAt,
+      dueAt: new Date(),
+    })
+    .returning();
+  t(slaEvent, slaAlert!.id);
+
   const [sendJob] = await db
     .insert(whatsappSendJob)
     .values({ workspaceId, messageId: reply!.id })
@@ -1708,6 +1806,19 @@ async function seedTargetContact(
     })
     .returning();
   t(whatsappOptOut, optOut!.id);
+
+  // A campaign sent to the target: their recipient row goes with them, the
+  // campaign itself stays.
+  const [campaignRecipient] = await db
+    .insert(whatsappCampaignRecipient)
+    .values({
+      workspaceId,
+      campaignId: fixture.campaignId,
+      contactId,
+      status: "queued",
+    })
+    .returning();
+  t(whatsappCampaignRecipient, campaignRecipient!.id);
 
   const [eventSend] = await db
     .insert(whatsappEventSend)

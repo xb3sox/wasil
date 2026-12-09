@@ -3,6 +3,7 @@ import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { api } from "~/lib/api/client";
 import { unwrap } from "~/modules/common/records/errors";
 
+import type { CampaignBody, MessagingLimit } from "./campaigns";
 import type { EmailReplyMode } from "./email";
 import type { HelpdeskConnectBody } from "./helpdesk";
 import type { CreateConnectionBody } from "./state";
@@ -40,6 +41,15 @@ export type EventTemplate = InferResponseType<
   EventTemplatesRoute["$get"],
   200
 >["eventTemplates"][number];
+
+const campaigns = () => api.organizations[":id"].whatsapp.campaigns;
+
+type CampaignsRoute =
+  (typeof api.organizations)[":id"]["whatsapp"]["campaigns"];
+export type Campaign = InferResponseType<
+  CampaignsRoute["$get"],
+  200
+>["campaigns"][number];
 
 const emailInboxes = () => api.organizations[":id"].channels.email.inboxes;
 
@@ -106,6 +116,7 @@ export interface ConnectionPatch {
   accessToken?: string;
   appSecret?: string;
   regenerateVerifyToken?: true;
+  messagingLimit?: MessagingLimit | null;
 }
 
 const queries = {
@@ -153,6 +164,14 @@ const queries = {
             param: { id: organizationId },
           }),
         ),
+    }),
+  campaigns: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "campaigns"],
+      // Delivery, read and reply counts move while a campaign runs.
+      refetchInterval: 30_000,
+      queryFn: () =>
+        unwrap(campaigns().$get({ param: { id: organizationId } })),
     }),
   helpdesk: (organizationId: string) =>
     queryOptions({
@@ -346,6 +365,32 @@ const mutations = {
       unwrap(
         whatsapp()[":connectionId"]["event-templates"][":event"].$delete({
           param: { id: organizationId, connectionId, event },
+        }),
+      ),
+  }),
+  createCampaign: mutationOptions({
+    mutationKey: [KEY, "create-campaign"],
+    mutationFn: ({
+      organizationId,
+      body,
+    }: {
+      organizationId: string;
+      body: CampaignBody;
+    }) =>
+      unwrap(campaigns().$post({ param: { id: organizationId }, json: body })),
+  }),
+  cancelCampaign: mutationOptions({
+    mutationKey: [KEY, "cancel-campaign"],
+    mutationFn: ({
+      organizationId,
+      campaignId,
+    }: {
+      organizationId: string;
+      campaignId: string;
+    }) =>
+      unwrap(
+        campaigns()[":campaignId"].cancel.$post({
+          param: { id: organizationId, campaignId },
         }),
       ),
   }),

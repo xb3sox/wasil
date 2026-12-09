@@ -41,6 +41,7 @@ import { chatwootBotRouter } from "../escalation/chatwoot-bot/router";
 import { helpdeskRouter } from "../escalation/helpdesk-router";
 import { automationRouter } from "../inbox/automation-router";
 import { inboxRouter } from "../inbox/router";
+import { slaRouter } from "../inbox/sla-router";
 import { sallaRouter } from "../integrations/salla/router";
 import { shopifyRouter } from "../integrations/shopify/router";
 import { leadsRouter } from "../leads/router";
@@ -255,6 +256,7 @@ export const organizationRouter = new Hono()
   .route("/:id/abuse-controls", abuseControlsRouter)
   .route("/:id/audit", auditRouter)
   .route("/:id/inbox", inboxRouter)
+  .route("/:id/sla-policies", slaRouter)
   .route("/:id/automation", automationRouter)
   .route("/:id/overview", overviewRouter)
   .route("/:id/privacy", privacyRouter)

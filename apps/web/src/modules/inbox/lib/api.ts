@@ -8,6 +8,7 @@ import { api } from "~/lib/api/client";
 
 import { NOTIFICATION_PAGE } from "./notifications";
 
+import type { SlaPolicyFields } from "./sla";
 import type { InboxView } from "./state";
 import type { TranslationLanguage } from "./types";
 import type { InferRequestType } from "hono/client";
@@ -179,6 +180,13 @@ const queries = {
             param: { id: organizationId },
           }),
         ),
+      staleTime: 60_000,
+    }),
+  /** SLA policies, first match first (issue #521); any member may read. */
+  slaPolicies: (organizationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "sla-policies"],
+      queryFn: () => unwrap(slaRoute().$get({ param: { id: organizationId } })),
       staleTime: 60_000,
     }),
   /** Teams, staff availability and agent routing (issue #478). */
@@ -762,6 +770,7 @@ const ticketMutations = {
 
 const labelsRoute = () => api.organizations[":id"].inbox.labels;
 const cannedRoute = () => api.organizations[":id"].inbox["canned-responses"];
+const slaRoute = () => api.organizations[":id"]["sla-policies"];
 
 const manageMutations = {
   addLabel: mutationOptions({
@@ -843,6 +852,46 @@ const manageMutations = {
       unwrap(
         labelsRoute()[":labelId"].$delete({
           param: { id: organizationId, labelId },
+        }),
+      ),
+  }),
+  createSlaPolicy: mutationOptions({
+    mutationKey: [KEY, "create-sla-policy"],
+    mutationFn: ({
+      organizationId,
+      ...json
+    }: SlaPolicyFields & { organizationId: string }) =>
+      unwrap(slaRoute().$post({ param: { id: organizationId }, json })),
+  }),
+  updateSlaPolicy: mutationOptions({
+    mutationKey: [KEY, "update-sla-policy"],
+    mutationFn: ({
+      organizationId,
+      policyId,
+      ...json
+    }: Partial<SlaPolicyFields> & {
+      organizationId: string;
+      policyId: string;
+    }) =>
+      unwrap(
+        slaRoute()[":policyId"].$patch({
+          param: { id: organizationId, policyId },
+          json,
+        }),
+      ),
+  }),
+  deleteSlaPolicy: mutationOptions({
+    mutationKey: [KEY, "delete-sla-policy"],
+    mutationFn: ({
+      organizationId,
+      policyId,
+    }: {
+      organizationId: string;
+      policyId: string;
+    }) =>
+      unwrap(
+        slaRoute()[":policyId"].$delete({
+          param: { id: organizationId, policyId },
         }),
       ),
   }),

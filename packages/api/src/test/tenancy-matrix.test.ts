@@ -60,10 +60,12 @@ import {
   organization,
   outboxEvent,
   session,
+  slaPolicy,
   telegramChannel,
   unresolvedInquiry,
   user,
   webhookEndpoint,
+  whatsappCampaign,
   whatsappEventTemplate,
   whatsappTemplate,
   workspaceAbuseConfig,
@@ -199,6 +201,10 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /inbox/conversations/bulk", "member", 422],
   ["GET /inbox/presence", "member", 200],
   ["POST /inbox/presence", "member", 422],
+  ["GET /sla-policies", "member", 200],
+  ["POST /sla-policies", "admin", 422],
+  ["PATCH /sla-policies/:policyId", "admin", 422],
+  ["DELETE /sla-policies/:policyId", "admin", 404],
   ["GET /automation/rules", "admin", 200],
   ["POST /automation/rules", "admin", 422],
   ["PATCH /automation/rules/:ruleId", "admin", 422],
@@ -290,6 +296,10 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     "admin",
     404,
   ],
+  ["GET /whatsapp/campaigns", "admin", 200],
+  ["POST /whatsapp/campaigns", "admin", 422],
+  ["GET /whatsapp/campaigns/:campaignId", "admin", 404],
+  ["POST /whatsapp/campaigns/:campaignId/cancel", "admin", 404],
   ["GET /whatsapp/connections/:connectionId/event-templates", "admin", 404],
   [
     "PUT /whatsapp/connections/:connectionId/event-templates/:event",
@@ -570,6 +580,7 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /inbox/conversations/:conversationId/team": () => ({ teamId: null }),
   "PATCH /inbox/staff/:userId": () => ({ maxOpenConversations: 1 }),
   "PUT /inbox/agents/:agentId/default-team": () => ({ teamId: null }),
+  "PATCH /sla-policies/:policyId": () => ({ name: "Hijacked" }),
   "PATCH /automation/rules/:ruleId": () => ({ enabled: true }),
   "PATCH /automation/macros/:macroId": () => ({ name: "Hijacked" }),
   "POST /automation/macros/:macroId/run": (ids) => ({
@@ -1073,6 +1084,8 @@ async function seedChildren(
     noteId: generateId(),
     fieldId: generateId(),
     segmentId: generateId(),
+    campaignId: generateId(),
+    policyId: generateId(),
     ruleId: generateId(),
     macroId: generateId(),
     versionId: generateId(),
@@ -1345,6 +1358,23 @@ async function seedChildren(
     name: "B segment",
     filter: {},
   });
+  await db.insert(whatsappCampaign).values({
+    id: ids.campaignId,
+    workspaceId: workspace,
+    name: "B campaign",
+    connectionId: ids.connectionId,
+    templateId: ids.templateId,
+    templateName: "b_template",
+    templateLanguage: "en",
+    segmentId: ids.segmentId,
+    scheduledAt: new Date(Date.now() + 86_400_000),
+  });
+  await db.insert(slaPolicy).values({
+    id: ids.policyId,
+    workspaceId: workspace,
+    name: "B SLA",
+    firstResponseMinutes: 30,
+  });
   // Disabled, so B's own rows never queue automation events.
   await db.insert(automationRule).values({
     id: ids.ruleId,
@@ -1508,6 +1538,14 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(contactSegment)
       .where(eq(contactSegment.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(whatsappCampaign)
+      .where(eq(whatsappCampaign.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(slaPolicy)
+      .where(eq(slaPolicy.workspaceId, otherWorkspace)),
     db
       .select()
       .from(automationRule)

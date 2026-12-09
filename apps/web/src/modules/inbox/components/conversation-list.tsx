@@ -27,6 +27,7 @@ import { BulkBar } from "./bulk-bar";
 import { ConversationRow } from "./conversation-row";
 import { LabelChip } from "./label-chip";
 import { ManageLabelsDialog } from "./manage-labels-dialog";
+import { ManageSlaDialog } from "./manage-sla-dialog";
 import { ManageStatusesDialog } from "./manage-statuses-dialog";
 import { Notice } from "./notice";
 import { TranslationSettings } from "./translation-settings";
@@ -85,6 +86,7 @@ export function ConversationList({
   const [teamId, setTeamId] = useState(ALL_TEAMS);
   const [statusId, setStatusId] = useState(ALL_STATUSES);
   const [manageOpen, setManageOpen] = useState(false);
+  const [slaOpen, setSlaOpen] = useState(false);
   const [manageStatusesOpen, setManageStatusesOpen] = useState(false);
   // Bulk selection (issue #517): checkboxes show while selecting.
   const [selecting, setSelecting] = useState(false);
@@ -221,6 +223,18 @@ export function ConversationList({
           >
             <Icons.Keyboard aria-hidden />
           </Button>
+          {canManage ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("inbox.sla.manage")}
+              title={t("inbox.sla.manage")}
+              aria-haspopup="dialog"
+              onClick={() => setSlaOpen(true)}
+            >
+              <Icons.ClockFading aria-hidden />
+            </Button>
+          ) : null}
         </div>
         {/* Views (#288, the #287 filter-bar pattern): a scrollable chip row
             with counts — nothing is clipped, RTL scrolls inline-first, and
@@ -479,6 +493,11 @@ export function ConversationList({
             organizationId={organizationId}
             open={manageOpen}
             onOpenChange={setManageOpen}
+          />
+          <ManageSlaDialog
+            organizationId={organizationId}
+            open={slaOpen}
+            onOpenChange={setSlaOpen}
           />
           <ManageStatusesDialog
             organizationId={organizationId}

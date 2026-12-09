@@ -554,6 +554,20 @@
       "when": 1796818050741,
       "tag": "0078_inbox_automation",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1796822703574,
+      "tag": "0079_inbox_sla_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1796824568465,
+      "tag": "0080_whatsapp_campaigns",
+      "breakpoints": true
     }
   ]
 }

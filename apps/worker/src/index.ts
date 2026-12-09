@@ -13,6 +13,7 @@ import {
   processDueAutomationEvents,
   pruneAutomationRunLog,
 } from "@workspace/api/inbox-automation";
+import { SLA_SWEEP_BATCH_SIZE, sweepSla } from "@workspace/api/inbox-sla";
 import {
   enqueueDueSourceResyncs,
   insertActiveSourceJob,
@@ -21,7 +22,9 @@ import {
   RETENTION_SWEEP_BATCH_SIZE,
   sweepExpiredConversations,
 } from "@workspace/api/privacy-retention";
+import { sweepTelegramOutbox } from "@workspace/api/telegram-outbox";
 import { dispatchDueWebhookEvents } from "@workspace/api/webhook-outbox";
+import { runCampaignPass } from "@workspace/api/whatsapp-campaigns";
 import {
   processNextWhatsAppSendJob,
   sweepWhatsAppOutbox,
@@ -41,9 +44,11 @@ import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-o
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
 import type { AnalysisPassResult } from "@workspace/api/conversation-analysis";
 import type { AutomationPassOptions } from "@workspace/api/inbox-automation";
+import type { SlaSweepOptions } from "@workspace/api/inbox-sla";
 import type { SourceScheduleDependencies } from "@workspace/api/knowledge-schedule";
 import type { RetentionSweepDependencies } from "@workspace/api/privacy-retention";
 import type { WebhookDeliveryDeps } from "@workspace/api/webhook-outbox";
+import type { CampaignPassResult } from "@workspace/api/whatsapp-campaigns";
 import type {
   WhatsAppOutboxDependencies,
   WhatsAppSendOutcome,
@@ -65,10 +70,16 @@ const DEFAULT_OUTBOX_SWEEP_INTERVAL_MS = 60_000;
 const DEFAULT_NOTICE_EMAIL_INTERVAL_MS = 15_000;
 /** One outbound webhook pass (a small batch of due deliveries) this often. */
 const DEFAULT_WEBHOOK_INTERVAL_MS = 5_000;
+/** One Telegram outbox sweep (replies no push is left to send) this often. */
+const DEFAULT_TELEGRAM_OUTBOX_INTERVAL_MS = 30_000;
+/** One WhatsApp campaign pass this often while nothing could be queued. */
+const DEFAULT_CAMPAIGN_INTERVAL_MS = 5_000;
 /** One Moyasar reconciliation pass this often (each pass is one small batch). */
 const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
 /** Ceiling for the pass interval while Moyasar rate-limits or errors. */
 const MAX_BILLING_RECONCILE_INTERVAL_MS = 60 * 60_000;
+/** One inbox SLA pass (alerts and outcomes, one batch) this often. */
+const DEFAULT_SLA_SWEEP_INTERVAL_MS = 30_000;
 /** One conversation analysis pass (a small batch) this often when idle. */
 const DEFAULT_CONVERSATION_ANALYSIS_INTERVAL_MS = 15_000;
 /** One scheduled re-sync tick (queues due website sources) this often. */
@@ -339,6 +350,12 @@ export interface WorkerLoopOptions {
   noticeEmailDeps?: NoticeEmailDependencies;
   webhookIntervalMs?: number;
   webhookDeps?: WebhookDeliveryDeps;
+  telegramOutboxIntervalMs?: number;
+  /** One Telegram outbox sweep; null turns it off. */
+  telegramOutbox?: (() => Promise<{ conversations: number }>) | null;
+  campaignIntervalMs?: number;
+  /** One WhatsApp campaign pass; null turns it off. */
+  campaigns?: (() => Promise<CampaignPassResult>) | null;
   billingReconcileIntervalMs?: number;
   /** One reconciliation pass; null turns it off. Default: Moyasar if configured. */
   billingReconcile?: (() => Promise<ReconcileResult>) | null;
@@ -357,6 +374,9 @@ export interface WorkerLoopOptions {
   automationIntervalMs?: number;
   /** Overrides for inbox automation rules; null turns them off. */
   automationDeps?: Omit<AutomationPassOptions, "workspaceId"> | null;
+  slaSweepIntervalMs?: number;
+  /** Overrides for the inbox SLA sweep; null turns it off. */
+  slaSweepDeps?: Omit<SlaSweepOptions, "workspaceId"> | null;
   /** Called once when RSS exceeds maxRssMb; every loop then stops. */
   onMemoryPressure?: () => void;
 }
@@ -411,6 +431,9 @@ export async function startWorkerLoop(
         runRetentionSweepLoop(loopOptions),
         runConversationAnalysisLoop(loopOptions),
         runInboxAutomationLoop(loopOptions),
+        runSlaSweepLoop(loopOptions),
+        runCampaignLoop(loopOptions),
+        runTelegramOutboxLoop(loopOptions),
       ]);
     return {
       processedCount:
@@ -660,6 +683,97 @@ export async function runWebhookOutboxLoop(
 }
 
 /**
+ * WhatsApp campaigns (issue #531): each pass starts the due campaigns and
+ * queues a batch of each running one into the WhatsApp outbox, within the
+ * per-number throttle and Meta's messaging limit. A pass that queued runs
+ * the next at once. Several worker instances may run it: campaigns and
+ * recipients are claimed with SKIP LOCKED.
+ */
+export async function runCampaignLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.campaigns === null) return 0;
+  const pass =
+    options.campaigns ??
+    (() => runCampaignPass({ workspaceId: options.workspaceId }));
+  const intervalMs = options.campaignIntervalMs ?? DEFAULT_CAMPAIGN_INTERVAL_MS;
+  let queued = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let progressed = false;
+    try {
+      const result = await pass();
+      queued += result.queued;
+      progressed = result.queued + result.skipped > 0;
+      if (progressed || result.started + result.completed + result.failed > 0) {
+        // Counts only: no ids, numbers or content.
+        logger.info(result, "WhatsApp campaign pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "WhatsApp campaign pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (!progressed) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return queued;
+}
+
+/**
+ * Telegram outbox (issue #568): replies wait in order behind the oldest
+ * pending one, so a push that died mid-send, or a reply whose push never
+ * ran, would hold the chat back. Each pass fails stale claims and sends what
+ * is left, in order. Several worker instances may run it: every send is
+ * claimed under a per-conversation lock.
+ */
+export async function runTelegramOutboxLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.telegramOutbox === null) return 0;
+  const sweep =
+    options.telegramOutbox ??
+    (() =>
+      sweepTelegramOutbox({
+        workspaceId: options.workspaceId,
+        signal: options.signal,
+      }));
+  const intervalMs =
+    options.telegramOutboxIntervalMs ?? DEFAULT_TELEGRAM_OUTBOX_INTERVAL_MS;
+  let swept = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    try {
+      const result = await sweep();
+      swept += result.conversations;
+      if (result.conversations > 0) {
+        // Counts only: no ids or content.
+        logger.info(result, "Telegram outbox swept");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Telegram outbox sweep failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return swept;
+}
+
+/**
  * Conversation analysis (issue #477): each pass analyses a small batch of
  * conversations with a visitor message the last analysis did not read
  * (sentiment, intent, topic, custom fields, triage rules, sentiment
@@ -856,6 +970,52 @@ export async function runInboxAutomationLoop(
   }
 
   return processed;
+}
+
+/**
+ * Inbox SLAs (issue #521): each pass starts cycles for queue conversations
+ * that match a policy late, sends near-breach and breach alerts and records
+ * met / missed outcomes. A full batch runs the next pass at once. Several
+ * worker instances may run it: cycles are claimed with SKIP LOCKED, and an
+ * alert goes out only with a new (unique) event.
+ */
+export async function runSlaSweepLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  if (options.slaSweepDeps === null) return 0;
+  const intervalMs =
+    options.slaSweepIntervalMs ?? DEFAULT_SLA_SWEEP_INTERVAL_MS;
+  let alerts = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let fullBatch = false;
+    try {
+      const deps = options.slaSweepDeps ?? {};
+      const result = await sweepSla({
+        ...deps,
+        workspaceId: options.workspaceId,
+      });
+      alerts += result.alerts;
+      fullBatch = result.checked >= (deps.batchSize ?? SLA_SWEEP_BATCH_SIZE);
+      if (result.started + result.alerts + result.settled > 0) {
+        // Counts only: no ids or content.
+        logger.info(result, "Inbox SLA pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Inbox SLA pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (!fullBatch) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return alerts;
 }
 
 /**
