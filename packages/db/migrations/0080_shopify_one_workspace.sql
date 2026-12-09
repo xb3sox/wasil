@@ -2,13 +2,15 @@ CREATE TABLE "shopify_connection" (
 	"id" text PRIMARY KEY NOT NULL,
 	"workspace_id" text NOT NULL,
 	"shop" text NOT NULL,
-	"created_at" timestamp DEFAULT now() NOT NULL,
-	"updated_at" timestamp DEFAULT now() NOT NULL
+	"authorized_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 ALTER TABLE "shopify_connection" ADD CONSTRAINT "shopify_connection_workspace_id_organization_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "shopify_connection_shop_idx" ON "shopify_connection" USING btree ("shop");--> statement-breakpoint
 CREATE UNIQUE INDEX "shopify_connection_workspace_idx" ON "shopify_connection" USING btree ("workspace_id");--> statement-breakpoint
+CREATE INDEX "whatsapp_event_send_event_key_idx" ON "whatsapp_event_send" USING btree ("event_key");--> statement-breakpoint
 -- #577 backfill: one owner per shop, the newest authorization keeps it.
 -- The shop domain was only kept encrypted (workspace_secret
 -- `integration:shopify:shop_domain`, AES-GCM bound to the workspace), which
@@ -16,8 +18,9 @@ CREATE UNIQUE INDEX "shopify_connection_workspace_idx" ON "shopify_connection" U
 -- as an `integration.shopify_connected` audit event whose resource_id is the
 -- shop, and audit rows are append-only while the workspace exists, so the
 -- latest such event of a connected workspace names its shop and when it was
--- last authorized. Of several workspaces on one shop, the most recently
--- authorized one keeps it.
+-- last authorized (its authorized_at: an uninstall triggered before it is
+-- about an earlier install). Of several workspaces on one shop, the most
+-- recently authorized one keeps it.
 WITH "connected" AS (
 	SELECT s."workspace_id", e."shop", e."connected_at", s."updated_at"
 	FROM "workspace_secret" s
@@ -38,8 +41,8 @@ WITH "connected" AS (
 	) AS "rank"
 	FROM "connected"
 )
-INSERT INTO "shopify_connection" ("id", "workspace_id", "shop", "created_at", "updated_at")
-SELECT gen_random_uuid()::text, "workspace_id", "shop", "connected_at", "connected_at"
+INSERT INTO "shopify_connection" ("id", "workspace_id", "shop", "authorized_at", "created_at", "updated_at")
+SELECT gen_random_uuid()::text, "workspace_id", "shop", "connected_at", "connected_at", "connected_at"
 FROM "ranked"
 WHERE "rank" = 1;--> statement-breakpoint
 -- Every other Shopify connection is disconnected, as an uninstall does: a

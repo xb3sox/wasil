@@ -133,8 +133,14 @@ export const shopifyConnection = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     /** Normalized `<store>.myshopify.com`. */
     shop: text().notNull(),
-    createdAt: timestamp().notNull().defaultNow(),
-    updatedAt: timestamp()
+    /**
+     * When the owner authorized the app, taken before the OAuth code
+     * exchange. A shop webhook triggered at or before it is about an
+     * earlier install (e.g. the uninstall a disconnect queued).
+     */
+    authorizedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true })
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),

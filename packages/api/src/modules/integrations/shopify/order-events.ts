@@ -8,6 +8,9 @@
  */
 import * as z from "zod";
 
+import { and, eq, ne } from "@workspace/db";
+import { whatsappEventSend } from "@workspace/db/schema";
+
 import {
   dispatchWhatsAppEvent,
   eraseEventSends,
@@ -188,16 +191,31 @@ export function shopifyOrderValues(
 /**
  * Sends the template the workspace mapped to this order event, if any, in
  * the caller's transaction (the one holding the shop's owner row, #577).
+ * An event a former owner of the shop already handled is `repeated`:
+ * Shopify retries one it got no answer for, also after the shop moved to
+ * another workspace.
  */
-export function dispatchShopifyOrderEvent(
+export async function dispatchShopifyOrderEvent(
   tx: AuditTx,
   workspaceId: string,
   { topic, shop, order }: ShopifyOrderEvent,
 ): Promise<WhatsAppEventOutcome> {
+  const eventKey = shopifyOrderEventKey(shop, topic, order.id);
+  const [handled] = await tx
+    .select({ id: whatsappEventSend.id })
+    .from(whatsappEventSend)
+    .where(
+      and(
+        eq(whatsappEventSend.eventKey, eventKey),
+        ne(whatsappEventSend.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  if (handled) return { outcome: "repeated" };
   return dispatchWhatsAppEvent(tx, {
     workspaceId,
     event: SHOPIFY_ORDER_TOPICS[topic],
-    eventKey: shopifyOrderEventKey(shop, topic, order.id),
+    eventKey,
     target: { phone: shopifyOrderRecipient(order).phone },
     language: order.customer_locale ?? null,
     values: ({ contactName }) => shopifyOrderValues(order, contactName),

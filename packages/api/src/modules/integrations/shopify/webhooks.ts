@@ -14,7 +14,7 @@ import {
 } from "./order-events";
 import { normalizeShopDomain, verifyShopifyWebhookHmac } from "./service";
 
-import type { DisconnectShopifyShopInput } from "./connection";
+import type { DisconnectShopifyShopInput, ShopifyHttpDeps } from "./connection";
 import type { ShopifyOrderDataStore, ShopifyOrderEvent } from "./order-events";
 
 /** Topics that remove the shop's stored credentials. */
@@ -48,7 +48,8 @@ export interface ShopifyCredentialStore {
   deliverOrderEvent: (event: ShopifyOrderEvent) => Promise<string | null>;
   /**
    * Disconnects the workspace connected to the shop: deletes its
-   * `integration:shopify:*` rows. Returns it; null when none is connected.
+   * `integration:shopify:*` rows. Returns it; null when none is connected,
+   * or the webhook is about an earlier install of the shop.
    */
   disconnectShop: (input: DisconnectShopifyShopInput) => Promise<string | null>;
 }
@@ -124,12 +125,14 @@ export async function handleShopifyCustomerRequest(
 /**
  * Disconnects the workspace connected to `rawShop`. Returns how many were
  * disconnected: 1, or 0 when none is (already) connected, so retries are
- * no-ops.
+ * no-ops, or the webhook was triggered (`triggeredAt`) for an earlier
+ * install.
  */
 export async function disconnectShopifyShop(
   rawShop: string,
   topic: string,
   store: ShopifyCredentialStore,
+  triggeredAt: Date | null = null,
 ): Promise<number> {
   let shop: string;
   try {
@@ -137,7 +140,14 @@ export async function disconnectShopifyShop(
   } catch {
     return 0;
   }
-  return (await store.disconnectShop({ shop, topic })) ? 1 : 0;
+  return (await store.disconnectShop({ shop, topic, triggeredAt })) ? 1 : 0;
+}
+
+/** `X-Shopify-Triggered-At` as a date; null when missing or unreadable. */
+function parseTriggeredAt(raw: string | undefined): Date | null {
+  if (!raw) return null;
+  const at = Date.parse(raw);
+  return Number.isNaN(at) ? null : new Date(at);
 }
 
 /** Erases what every order event of the shop left (`shop/redact`). */
@@ -154,13 +164,20 @@ async function eraseShopOrderData(
   return orderData.erase({ shop, orderIds: null, topic: "shop/redact" });
 }
 
-export const dbShopifyCredentialStore: ShopifyCredentialStore = {
-  deliverOrderEvent: (event) =>
-    withShopifyShopOwner(event.shop, (tx, workspaceId) =>
-      dispatchShopifyOrderEvent(tx, workspaceId, event),
-    ),
-  disconnectShop: disconnectShopifyShopOwner,
-};
+/** The store backed by the database; `deps` reach Shopify (`shop/redact`). */
+export function createDbShopifyCredentialStore(
+  deps: ShopifyHttpDeps = {},
+): ShopifyCredentialStore {
+  return {
+    deliverOrderEvent: (event) =>
+      withShopifyShopOwner(event.shop, (tx, workspaceId) =>
+        dispatchShopifyOrderEvent(tx, workspaceId, event),
+      ),
+    disconnectShop: (input) => disconnectShopifyShopOwner(input, deps),
+  };
+}
+
+export const dbShopifyCredentialStore = createDbShopifyCredentialStore();
 
 const webhookShopSchema = z
   .object({
@@ -217,7 +234,12 @@ export function createShopifyWebhookRouter(
         c.req.header("x-shopify-shop-domain"),
         rawBody,
       );
-      const disconnected = await disconnectShopifyShop(shop, topic, deps.store);
+      const disconnected = await disconnectShopifyShop(
+        shop,
+        topic,
+        deps.store,
+        parseTriggeredAt(c.req.header("x-shopify-triggered-at")),
+      );
       // 48 hours after an uninstall: nothing of the shop's orders is kept.
       const erased =
         topic === "shop/redact" ? await eraseShopOrderData(shop, orderData) : 0;

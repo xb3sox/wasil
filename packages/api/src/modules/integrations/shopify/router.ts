@@ -16,7 +16,7 @@ import {
 } from "../../../middleware";
 import { extractRequestAuditMeta } from "../../audit/service";
 import { decryptWorkspaceSecret } from "../../tools/secrets-vault";
-import { connectShopifyShop, removeShopifyConnection } from "./connection";
+import { connectShopifyShop, disconnectShopifyWorkspace } from "./connection";
 import { isShopifyOrderTopic, SHOPIFY_ORDER_TOPICS } from "./order-events";
 import {
   buildShopifyInstallUrl,
@@ -24,7 +24,6 @@ import {
   exchangeShopifyCode,
   lookupShopifyOrder,
   normalizeShopDomain,
-  revokeShopifyAccess,
   SHOPIFY_ACCESS_TOKEN_SECRET,
   SHOPIFY_SHOP_DOMAIN_SECRET,
   subscribeShopifyOrderWebhooks,
@@ -211,6 +210,9 @@ export const shopifyCallbackRouter = new Hono().get(
       });
     }
 
+    // Before the exchange: an uninstall Shopify triggers after this point
+    // is about the install this callback completes.
+    const authorizedAt = new Date();
     const accessToken = await exchangeShopifyCode({
       shop: state.shop,
       code,
@@ -224,6 +226,7 @@ export const shopifyCallbackRouter = new Hono().get(
       userId,
       shop: state.shop,
       accessToken,
+      authorizedAt,
       requestMeta: extractRequestAuditMeta(c),
     });
     if (disconnected > 0) {
@@ -296,29 +299,16 @@ export const shopifyRouter = new Hono()
     return c.json({ order });
   })
   .delete("/", async (c) => {
-    const workspaceId = c.req.param("id") ?? "";
-    const userId = c.var.user.id;
-    const { accessToken, shop } = await readShopifyCredentials(workspaceId);
-    // Best effort: the local credentials are removed even if Shopify is down;
-    // the owner can still uninstall the app from the Shopify admin.
-    const isRevoked = await revokeShopifyAccess({ shop, accessToken }).catch(
-      () => false,
-    );
-
-    // Whichever shop the workspace holds now: a reconnect meanwhile is
-    // disconnected too.
-    const isRemoved = await db.transaction((tx) =>
-      removeShopifyConnection(tx, {
-        workspaceId,
-        audit: {
-          actorType: "user",
-          actorId: userId,
-          ...extractRequestAuditMeta(c),
-          diff: { isRevoked },
-        },
-      }),
-    );
-    if (!isRemoved) throw notConnected();
-
-    return c.json({ disconnected: true, isRevoked });
+    // Removed, then revoked, under the shop's lock: a takeover by another
+    // workspace that commits first is never uninstalled from here.
+    const disconnected = await disconnectShopifyWorkspace({
+      workspaceId: c.req.param("id") ?? "",
+      audit: {
+        actorType: "user",
+        actorId: c.var.user.id,
+        ...extractRequestAuditMeta(c),
+      },
+    });
+    if (!disconnected) throw notConnected();
+    return c.json({ disconnected: true, isRevoked: disconnected.isRevoked });
   });

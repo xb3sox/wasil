@@ -1,5 +1,5 @@
 {
-  "id": "dbf944e3-4bc1-4bca-8a8f-939bab463fde",
+  "id": "bc8daee4-af81-4391-8390-261fff6e5029",
   "prevId": "1851002c-3c7e-4591-b71c-f47d10dceb30",
   "version": "7",
   "dialect": "postgresql",
@@ -4558,6 +4558,21 @@
           "columns": [
             {
               "expression": "message_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "whatsapp_event_send_event_key_idx": {
+          "name": "whatsapp_event_send_event_key_idx",
+          "columns": [
+            {
+              "expression": "event_key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -9965,16 +9980,23 @@
           "primaryKey": false,
           "notNull": true
         },
+        "authorized_at": {
+          "name": "authorized_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
         "created_at": {
           "name": "created_at",
-          "type": "timestamp",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
         },
         "updated_at": {
           "name": "updated_at",
-          "type": "timestamp",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"

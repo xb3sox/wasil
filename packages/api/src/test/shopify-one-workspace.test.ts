@@ -10,7 +10,7 @@ import { Hono } from "hono";
 import { createHmac } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { and, eq, inArray, like } from "@workspace/db";
+import { and, eq, inArray, like, sql } from "@workspace/db";
 import {
   agent,
   auditEvent,
@@ -28,15 +28,28 @@ import { generateId } from "@workspace/shared/utils";
 
 import {
   connectShopifyShop,
+  disconnectShopifyWorkspace,
   removeShopifyConnection,
 } from "../modules/integrations/shopify/connection";
 import ordersCreate from "../modules/integrations/shopify/fixtures/orders-create.json";
 import {
+  SHOPIFY_ACCESS_TOKEN_SECRET,
+  SHOPIFY_API_VERSION,
+  SHOPIFY_SHOP_DOMAIN_SECRET,
+} from "../modules/integrations/shopify/service";
+import {
+  createDbShopifyCredentialStore,
   createShopifyWebhookRouter,
   dbShopifyCredentialStore,
 } from "../modules/integrations/shopify/webhooks";
 import { encryptWorkspaceSecret } from "../modules/tools/secrets-vault";
 import { onError } from "../utils/on-error";
+
+import type {
+  SafeHttpDeps,
+  SafeHttpRequestDispatchInput,
+} from "../modules/core/safe-http";
+import type { ShopifyCredentialStore } from "../modules/integrations/shopify/webhooks";
 
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const APP_SECRET = `i577-shopify-secret-${RUN_ID}`;
@@ -44,15 +57,16 @@ const OWNER_SECRET = "MY_API_KEY";
 const orgIds: string[] = [];
 const userIds: string[] = [];
 
-const webhookApp = new Hono<{ Variables: { locale: string } }>()
-  .route(
-    "/webhooks",
-    createShopifyWebhookRouter({
-      getClientSecret: () => APP_SECRET,
-      store: dbShopifyCredentialStore,
-    }),
-  )
-  .onError(onError);
+function webhookAppWith(store: ShopifyCredentialStore) {
+  return new Hono<{ Variables: { locale: string } }>()
+    .route(
+      "/webhooks",
+      createShopifyWebhookRouter({ getClientSecret: () => APP_SECRET, store }),
+    )
+    .onError(onError);
+}
+
+const webhookApp = webhookAppWith(dbShopifyCredentialStore);
 
 interface Workspace {
   id: string;
@@ -126,18 +140,32 @@ async function workspace(label: string): Promise<Workspace> {
   return { id, userId };
 }
 
-function connect(ws: Workspace, shop: string) {
+function connect(ws: Workspace, shop: string, authorizedAt = new Date()) {
   return connectShopifyShop({
     workspaceId: ws.id,
     userId: ws.userId,
     shop,
     accessToken: `shpat_${ws.id}`,
+    authorizedAt,
   });
 }
 
-function postWebhook(topic: string, shop: string, payload: unknown) {
+interface WebhookOptions {
+  /** `X-Shopify-Triggered-At`: when Shopify says the event happened. */
+  triggeredAt?: Date;
+  /** The store the router uses; the database one by default. */
+  store?: ShopifyCredentialStore;
+}
+
+function postWebhook(
+  topic: string,
+  shop: string,
+  payload: unknown,
+  options: WebhookOptions = {},
+) {
   const body = JSON.stringify(payload);
-  return webhookApp.request("/webhooks", {
+  const app = options.store ? webhookAppWith(options.store) : webhookApp;
+  return app.request("/webhooks", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -146,8 +174,86 @@ function postWebhook(topic: string, shop: string, payload: unknown) {
       "x-shopify-hmac-sha256": createHmac("sha256", APP_SECRET)
         .update(body, "utf8")
         .digest("base64"),
+      ...(options.triggeredAt
+        ? { "x-shopify-triggered-at": options.triggeredAt.toISOString() }
+        : {}),
     },
     body,
+  });
+}
+
+const uninstalledPayload = (shop: string) => ({
+  id: 1,
+  myshopify_domain: shop,
+});
+
+/** A fake Shopify Admin API answering every request with `status`. */
+function fakeShopify(
+  status: number | Error,
+  body: unknown = {},
+): { safeHttpDeps: SafeHttpDeps; calls: SafeHttpRequestDispatchInput[] } {
+  const calls: SafeHttpRequestDispatchInput[] = [];
+  return {
+    calls,
+    safeHttpDeps: {
+      resolveDns: async () => [{ address: "23.227.38.65", family: 4 }],
+      requestImpl: async (input) => {
+        calls.push(input);
+        if (status instanceof Error) throw status;
+        return {
+          status,
+          headers: { "content-type": "application/json" },
+          bodyBuffer: Buffer.from(JSON.stringify(body)),
+        };
+      },
+    },
+  };
+}
+
+/** What each Shopify request was: method, URL and the token it carried. */
+const requestsOf = (calls: SafeHttpRequestDispatchInput[]) =>
+  calls.map((call) => [
+    call.method,
+    call.url.toString(),
+    call.headers["x-shopify-access-token"],
+  ]);
+
+/** The owner's disconnect from the dashboard (DELETE). */
+function disconnectFromDashboard(ws: Workspace, shopify = fakeShopify(200)) {
+  return disconnectShopifyWorkspace(
+    {
+      workspaceId: ws.id,
+      audit: { actorType: "user", actorId: ws.userId },
+    },
+    { safeHttpDeps: shopify.safeHttpDeps },
+  );
+}
+
+/** A transaction holding the shop's lock, as a connect of it does. */
+function holdShopLock(shop: string, release: Promise<void>, held: () => void) {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`shopify-shop:${shop}`}))`,
+    );
+    held();
+    await release;
+  });
+}
+
+/** A transaction holding the workspace's connection row. */
+function holdConnectionRow(
+  workspaceId: string,
+  release: Promise<void>,
+  held: () => void,
+) {
+  return db.transaction(async (tx) => {
+    await tx
+      .select()
+      .from(shopifyConnection)
+      .where(eq(shopifyConnection.workspaceId, workspaceId))
+      .for("update");
+    held();
+    await release;
   });
 }
 
@@ -361,7 +467,7 @@ describe("Issue #577: one workspace per Shopify shop", () => {
           audit: { actorType: "user", actorId: a.userId, diff: {} },
         }),
       ),
-    ).resolves.toBe(true);
+    ).resolves.toBe(after);
     expect(await ownersOf(after)).toEqual([]);
     expect(await secretNames(a.id)).toEqual([OWNER_SECRET]);
     expect(
@@ -478,5 +584,257 @@ describe("Issue #577: one workspace per Shopify shop", () => {
     expect(redact.status).toBe(200);
     expect(await sendsOf(a.id, shop)).toEqual([]);
     expect(await sendsOf(b.id, shop)).toEqual([]);
+  });
+
+  it("a late app/uninstalled, triggered at or before the owner's authorization, leaves the owner connected", async () => {
+    const a = await workspace("late-a");
+    const b = await workspace("late-b");
+    const shop = shopOf("late");
+    await connect(a, shop);
+
+    // A disconnects: the revoke makes Shopify queue app/uninstalled. B
+    // authorizes the shop before it arrives, then disconnects and quickly
+    // reconnects, which queues another one.
+    const start = Date.now();
+    const at = (seconds: number) => new Date(start + seconds * 1000);
+    await expect(disconnectFromDashboard(a)).resolves.toEqual({
+      shop,
+      isRevoked: true,
+    });
+    await connect(b, shop, at(1));
+    await disconnectFromDashboard(b);
+    await connect(b, shop, at(3));
+
+    for (const triggeredAt of [at(0), at(2), at(3)]) {
+      const late = await postWebhook(
+        "app/uninstalled",
+        shop,
+        uninstalledPayload(shop),
+        { triggeredAt },
+      );
+      expect(late.status).toBe(200);
+    }
+    expect(await ownersOf(shop)).toEqual([b.id]);
+    expect(await secretNames(b.id)).toEqual(CONNECTED_SECRETS);
+
+    // An uninstall after the authorization disconnects B.
+    await postWebhook("app/uninstalled", shop, uninstalledPayload(shop), {
+      triggeredAt: at(4),
+    });
+    expect(await ownersOf(shop)).toEqual([]);
+    expect(await secretNames(b.id)).toEqual([OWNER_SECRET]);
+    expect(
+      (await auditOf(b.id, "integration.shopify_disconnected")).map(
+        (row) => row.diff,
+      ),
+    ).toEqual([
+      { shop, isRevoked: true },
+      { shop, topic: "app/uninstalled" },
+    ]);
+  });
+
+  it("shop/redact leaves the owner connected while its token still answers (reinstalled within the 48 hours)", async () => {
+    const b = await workspace("redact-b");
+    const shop = shopOf("redact");
+    await connect(b, shop);
+    const redact = { shop_id: 1, shop_domain: shop };
+
+    const installed = fakeShopify(200, { shop: { id: 1 } });
+    const kept = await postWebhook("shop/redact", shop, redact, {
+      store: createDbShopifyCredentialStore({
+        safeHttpDeps: installed.safeHttpDeps,
+      }),
+    });
+    expect(kept.status).toBe(200);
+    expect(await ownersOf(shop)).toEqual([b.id]);
+    expect(await secretNames(b.id)).toEqual(CONNECTED_SECRETS);
+    expect(requestsOf(installed.calls)).toEqual([
+      [
+        "GET",
+        `https://${shop}/admin/api/${SHOPIFY_API_VERSION}/shop.json?fields=id`,
+        `shpat_${b.id}`,
+      ],
+    ]);
+
+    // Once the token no longer answers, the redact disconnects it.
+    const uninstalled = fakeShopify(401);
+    await postWebhook("shop/redact", shop, redact, {
+      store: createDbShopifyCredentialStore({
+        safeHttpDeps: uninstalled.safeHttpDeps,
+      }),
+    });
+    expect(await ownersOf(shop)).toEqual([]);
+    expect(await secretNames(b.id)).toEqual([OWNER_SECRET]);
+    expect(
+      (await auditOf(b.id, "integration.shopify_disconnected")).map(
+        (row) => row.diff,
+      ),
+    ).toEqual([{ shop, topic: "shop/redact" }]);
+  });
+
+  it("the dashboard disconnect revokes only a connection it removed: after a takeover it leaves the new owner installed", async () => {
+    const a = await workspace("del-a");
+    const b = await workspace("del-b");
+    const shop = shopOf("del");
+    await connect(a, shop);
+
+    // B's connect of the shop is under way when A disconnects: both wait
+    // for the shop's lock, B first.
+    const held = gate();
+    const release = gate();
+    const holder = holdShopLock(shop, release.opened, held.open);
+    await held.opened;
+    const takeover = connect(b, shop);
+    expect(await isPending(takeover)).toBe(true);
+    const shopifyA = fakeShopify(200);
+    const disconnect = disconnectFromDashboard(a, shopifyA);
+    expect(await isPending(disconnect)).toBe(true);
+    release.open();
+    await holder;
+
+    await expect(takeover).resolves.toEqual({ disconnected: 1 });
+    await expect(disconnect).resolves.toBeNull();
+    expect(shopifyA.calls).toEqual([]);
+    expect(await ownersOf(shop)).toEqual([b.id]);
+    expect(await secretNames(b.id)).toEqual(CONNECTED_SECRETS);
+
+    // B's own disconnect revokes B's token once its connection is removed.
+    const shopifyB = fakeShopify(200);
+    await expect(disconnectFromDashboard(b, shopifyB)).resolves.toEqual({
+      shop,
+      isRevoked: true,
+    });
+    expect(requestsOf(shopifyB.calls)).toEqual([
+      [
+        "DELETE",
+        `https://${shop}/admin/api_permissions/current.json`,
+        `shpat_${b.id}`,
+      ],
+    ]);
+    expect(await ownersOf(shop)).toEqual([]);
+    expect(await secretNames(b.id)).toEqual([OWNER_SECRET]);
+    expect(await auditOf(b.id, "integration.shopify_disconnected")).toEqual([
+      {
+        actorType: "user",
+        actorId: b.userId,
+        resourceId: shop,
+        ipAddress: null,
+        userAgent: null,
+        diff: { shop, isRevoked: true },
+      },
+    ]);
+
+    // Shopify unreachable: still disconnected here, not revoked.
+    await connect(b, shop);
+    await expect(
+      disconnectFromDashboard(b, fakeShopify(new Error("ECONNRESET"))),
+    ).resolves.toEqual({ shop, isRevoked: false });
+    expect(await ownersOf(shop)).toEqual([]);
+  });
+
+  it("an uninstall waits for a connect of the shop under way, then judges the new owner", async () => {
+    const a = await workspace("wait-a");
+    const b = await workspace("wait-b");
+    const shop = shopOf("wait");
+    await connect(a, shop);
+
+    // B's connect stops while removing A (a test transaction holds A's
+    // row), holding the shop's lock.
+    const held = gate();
+    const release = gate();
+    const holder = holdConnectionRow(a.id, release.opened, held.open);
+    await held.opened;
+    const authorizedAt = new Date();
+    const takeover = connect(b, shop, authorizedAt);
+    expect(await isPending(takeover)).toBe(true);
+
+    // The merchant uninstalls the app after authorizing B.
+    const uninstall = Promise.resolve(
+      postWebhook("app/uninstalled", shop, uninstalledPayload(shop), {
+        triggeredAt: new Date(authorizedAt.getTime() + 1000),
+      }),
+    );
+    expect(await isPending(uninstall)).toBe(true);
+    release.open();
+    await holder;
+    await expect(takeover).resolves.toEqual({ disconnected: 1 });
+    expect((await uninstall).status).toBe(200);
+
+    expect(await ownersOf(shop)).toEqual([]);
+    expect(await secretNames(b.id)).toEqual([OWNER_SECRET]);
+    expect(
+      (await auditOf(b.id, "integration.shopify_disconnected")).map(
+        (row) => row.diff,
+      ),
+    ).toEqual([{ shop, topic: "app/uninstalled" }]);
+  });
+
+  it("an uninstall and the same workspace's connect of another shop do not deadlock", async () => {
+    const w = await workspace("lock-w");
+    const first = shopOf("lock-1");
+    const second = shopOf("lock-2");
+    await connect(w, first);
+
+    // Both queue on W's connection row: the uninstall of the first shop,
+    // then W's connect of the second.
+    const held = gate();
+    const release = gate();
+    const holder = holdConnectionRow(w.id, release.opened, held.open);
+    await held.opened;
+    const uninstall = Promise.resolve(
+      postWebhook("app/uninstalled", first, uninstalledPayload(first)),
+    );
+    expect(await isPending(uninstall)).toBe(true);
+    const move = connect(w, second);
+    expect(await isPending(move)).toBe(true);
+    release.open();
+    await holder;
+
+    expect((await uninstall).status).toBe(200);
+    await expect(move).resolves.toEqual({ disconnected: 0 });
+    expect(await ownersOf(first)).toEqual([]);
+    expect(await ownersOf(second)).toEqual([w.id]);
+    expect(await secretNames(w.id)).toEqual(CONNECTED_SECRETS);
+  });
+
+  it("the dashboard disconnect clears Shopify vault rows left without a connection row (a connect by an older deploy)", async () => {
+    const w = await workspace("orphan");
+    const shop = shopOf("orphan");
+    const values: [string, string][] = [
+      [SHOPIFY_ACCESS_TOKEN_SECRET, `shpat_${w.id}`],
+      [SHOPIFY_SHOP_DOMAIN_SECRET, shop],
+    ];
+    await db.insert(workspaceSecret).values(
+      values.map(([name, value]) => ({
+        workspaceId: w.id,
+        name,
+        encryptedValue: encryptWorkspaceSecret(w.id, name, value),
+      })),
+    );
+
+    const shopify = fakeShopify(200);
+    await expect(disconnectFromDashboard(w, shopify)).resolves.toBeNull();
+    // Not revoked: the shop may be another workspace's now.
+    expect(shopify.calls).toEqual([]);
+    expect(await secretNames(w.id)).toEqual([OWNER_SECRET]);
+  });
+
+  it("a Shopify retry of an event the former owner handled is not handled again by the new owner", async () => {
+    const a = await workspace("retry-a");
+    const b = await workspace("retry-b");
+    const shop = shopOf("retry");
+    await connect(a, shop);
+    const order = newOrder();
+    await postWebhook("orders/create", shop, order);
+    expect(await sendsOf(a.id, shop)).toEqual([orderKey(shop, order.id)]);
+
+    await connect(b, shop);
+    // Shopify did not get A's answer in time and retries the same event.
+    expect((await postWebhook("orders/create", shop, order)).status).toBe(200);
+    expect(await sendsOf(b.id, shop)).toEqual([]);
+
+    const next = newOrder();
+    await postWebhook("orders/create", shop, next);
+    expect(await sendsOf(b.id, shop)).toEqual([orderKey(shop, next.id)]);
   });
 });

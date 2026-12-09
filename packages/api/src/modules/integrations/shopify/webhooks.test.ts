@@ -21,6 +21,7 @@ import {
   handleShopifyCustomerRequest,
 } from "./webhooks";
 
+import type { DisconnectShopifyShopInput } from "./connection";
 import type { ShopifyOrderDataStore, ShopifyOrderEvent } from "./order-events";
 import type { ShopifyCredentialStore } from "./webhooks";
 
@@ -44,7 +45,7 @@ function memoryStore(
 ): {
   store: ShopifyCredentialStore;
   vault: Map<string, Map<string, string>>;
-  removals: { workspaceId: string; shop: string; topic: string }[];
+  removals: (DisconnectShopifyShopInput & { workspaceId: string })[];
 } {
   const vault = new Map<string, Map<string, string>>([
     [
@@ -63,7 +64,7 @@ function memoryStore(
       ]),
     ],
   ]);
-  const removals: { workspaceId: string; shop: string; topic: string }[] = [];
+  const removals: (DisconnectShopifyShopInput & { workspaceId: string })[] = [];
   const ownerOf = (shop: string) =>
     [...vault.entries()].find(
       ([, secrets]) => secrets.get(SHOPIFY_SHOP_DOMAIN_SECRET) === shop,
@@ -136,6 +137,7 @@ function post(
   topic: string,
   body: string,
   hmac: string | null = sign(body),
+  headers: Record<string, string> = {},
 ) {
   return app.request("/webhooks", {
     method: "POST",
@@ -144,6 +146,7 @@ function post(
       "x-shopify-topic": topic,
       "x-shopify-shop-domain": SHOP,
       ...(hmac === null ? {} : { "x-shopify-hmac-sha256": hmac }),
+      ...headers,
     },
     body,
   });
@@ -208,12 +211,39 @@ describe("Shopify mandatory webhooks", () => {
       "shpat_b",
     );
     expect(removals).toEqual([
-      { workspaceId: "org_a", shop: SHOP, topic: "app/uninstalled" },
+      {
+        workspaceId: "org_a",
+        shop: SHOP,
+        topic: "app/uninstalled",
+        triggeredAt: null,
+      },
     ]);
 
     const again = await post(app, "app/uninstalled", body);
     expect(again.status).toBe(200);
     expect(removals).toHaveLength(1);
+  });
+
+  it("passes X-Shopify-Triggered-At to the store, so a late uninstall of an earlier install can be told apart", async () => {
+    const body = JSON.stringify({ id: 1, myshopify_domain: SHOP });
+    const at = "2026-12-09T10:15:30.123456789Z";
+    for (const [header, expected] of [
+      [at, new Date("2026-12-09T10:15:30.123Z")],
+      ["yesterday-ish", null],
+    ] as const) {
+      const { store, removals } = memoryStore();
+      await post(buildApp(store), "app/uninstalled", body, sign(body), {
+        "x-shopify-triggered-at": header,
+      });
+      expect(removals).toEqual([
+        {
+          workspaceId: "org_a",
+          shop: SHOP,
+          topic: "app/uninstalled",
+          triggeredAt: expected,
+        },
+      ]);
+    }
   });
 
   it("deletes the shop's credentials and order data on shop/redact", async () => {

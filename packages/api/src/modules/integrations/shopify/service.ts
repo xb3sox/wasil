@@ -408,6 +408,36 @@ export async function revokeShopifyAccess(
   );
 }
 
+/**
+ * Whether the app is installed on the shop for this token: Shopify answers
+ * `shop.json` (only the shop's id is asked for) with 200. Any other answer
+ * (401 once the app is uninstalled) is false; a network failure throws.
+ */
+export async function isShopifyAppInstalled(
+  input: { shop: string; accessToken: string },
+  deps: { safeHttpDeps?: SafeHttpDeps } = {},
+): Promise<boolean> {
+  const shop = normalizeShopDomain(input.shop);
+  const response = await safeHttpRequest(
+    {
+      url: `https://${shop}/admin/api/${SHOPIFY_API_VERSION}/shop.json?fields=id`,
+      method: "GET",
+      headers: {
+        accept: "application/json",
+        "x-shopify-access-token": input.accessToken,
+      },
+      requireHttps: true,
+      allowedHosts: [shop],
+      maxRedirects: 0,
+      sameOriginOnly: true,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      maxBytes: MAX_RESPONSE_BYTES,
+    },
+    deps.safeHttpDeps,
+  );
+  return response.status === 200;
+}
+
 function parseJson<T extends z.ZodType>(
   body: Buffer,
   schema: T,
