@@ -22,6 +22,10 @@ import {
 import { createDefaultModelGateway } from "../chat/model-gateway";
 import { buildGroundedSystemPrompt } from "../chat/prompt-builder";
 import {
+  retrieveForQueries,
+  rewriteFirstTurnQuery,
+} from "../chat/query-rewrite";
+import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
 } from "../chat/refusal-guard";
@@ -29,6 +33,7 @@ import { estimateTokens } from "../knowledge/chunker";
 import { createDefaultEmbeddingProvider } from "../knowledge/embeddings";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
+  DEFAULT_RETRIEVAL_LIMIT,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
 import { isRefusalText } from "./arabic-text";
@@ -36,6 +41,7 @@ import {
   ARABIC_EVAL_REFUSAL_PHRASE,
   loadArabicDialectSet,
   scoreArabicDialectRun,
+  summarizeQueryRewrites,
 } from "./golden-arabic";
 import { GOLDEN_HANDBOOK_SECTIONS } from "./golden-handbook";
 import {
@@ -867,8 +873,14 @@ export function evalGenerationMode(): "live-openai" | "deterministic" {
  * scores grounding, refusal and language match. Needs Postgres.
  */
 export async function runArabicDialectBenchmark(
-  options: { datasetPath?: string; scoreThreshold?: number } = {},
+  options: {
+    datasetPath?: string;
+    scoreThreshold?: number;
+    /** First-turn query rewrite as in the chat (issue #616); default on. */
+    queryRewrite?: boolean;
+  } = {},
 ): Promise<ArabicBenchmarkReport> {
+  const queryRewrite = options.queryRewrite ?? true;
   const { dataset, chunks } = loadArabicDialectSet(options.datasetPath);
   const scoreThreshold = options.scoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD;
   const runId = generateId();
@@ -892,12 +904,27 @@ export async function runArabicDialectBenchmark(
     });
 
     const responses: ArabicCaseResponse[] = [];
+    const rewrites: Array<{ status: string; latencyMs: number }> = [];
     for (const item of dataset.cases) {
-      const retrieval = await retrieveWorkspaceChunks({
-        workspaceId: orgId,
-        agentId,
-        query: item.question,
-        scoreThreshold,
+      // Each case is a first turn: rewritten before retrieval, as in chat.
+      const rewrite = queryRewrite
+        ? await rewriteFirstTurnQuery({ query: item.question })
+        : null;
+      if (rewrite) rewrites.push(rewrite);
+      const retrieval = await retrieveForQueries(
+        rewrite?.queries ?? [item.question],
+        (query) =>
+          retrieveWorkspaceChunks({
+            workspaceId: orgId,
+            agentId,
+            query,
+            scoreThreshold,
+          }),
+        DEFAULT_RETRIEVAL_LIMIT,
+      );
+      const retrievedChunkIds = retrieval.chunks.flatMap((c) => {
+        const id = chunkIdByContent.get(c.content);
+        return id ? [id] : [];
       });
       const refusal = refusalGuard.evaluate({
         query: item.question,
@@ -912,6 +939,7 @@ export async function runArabicDialectBenchmark(
           answer: ARABIC_EVAL_REFUSAL_PHRASE,
           refused: true,
           citedChunkIds: [],
+          retrievedChunkIds,
         });
         continue;
       }
@@ -951,16 +979,21 @@ export async function runArabicDialectBenchmark(
           return id ? [id] : [];
         }),
         hasPhantomCitation: citations.hasPhantomCitation,
+        retrievedChunkIds,
       });
     }
 
-    return scoreArabicDialectRun({
+    const report = scoreArabicDialectRun({
       system: "wasil",
       generationMode: evalGenerationMode(),
       dataset,
       chunks,
       responses,
     });
+    return {
+      ...report,
+      queryRewrite: summarizeQueryRewrites(rewrites, queryRewrite),
+    };
   } finally {
     await db
       .delete(organization)
