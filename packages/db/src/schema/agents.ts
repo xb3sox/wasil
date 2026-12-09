@@ -175,6 +175,13 @@ export const agent = pgTable(
      * customer run on the version being published.
      */
     blockPublishOnFailedEval: boolean().notNull().default(false),
+    /**
+     * Web search tool (issue #509): used only when the server has a search
+     * backend and the knowledge base has no answer.
+     */
+    webSearchEnabled: boolean().notNull().default(false),
+    /** ASCII hosts web search may use (subdomains included); empty: any. */
+    webSearchDomains: text().array().notNull().default([]),
     analysisSettings: jsonb().$type<AgentAnalysisSettings>(),
     /** Up to 3 suggested follow-up replies after each AI answer (#101). */
     followUpSuggestions: boolean().notNull().default(false),

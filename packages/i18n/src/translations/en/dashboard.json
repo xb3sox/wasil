@@ -1253,6 +1253,25 @@
         "description": "The agent will no longer be able to call",
         "confirm": "Delete",
         "done": "Action deleted"
+      },
+      "webSearch": {
+        "title": "Web search",
+        "description": "When the knowledge base has no answer, the agent can search the web, read a page and answer from it. Answers from the web always cite the page.",
+        "enabled": "Let the agent search the web",
+        "unavailable": "Web search is not set up on this server yet. Ask your administrator to connect a search service.",
+        "domainsLabel": "Allowed sites",
+        "domainsHint": "Only these sites and their subdomains are searched and read. Leave empty to allow any public site.",
+        "domainsPlaceholder": "example.com",
+        "domainsOf": "Allowed sites for web search",
+        "addDomain": "Add site",
+        "addDomainLabel": "New allowed site",
+        "removeDomain": "Remove {{domain}}",
+        "anyDomain": "Any public site",
+        "invalidDomain": "Use a site name only, without https:// or a path (e.g. example.com). Up to 20 sites.",
+        "saved": "Web search settings saved",
+        "usage": "{{used}} of {{limit}} web lookups used this month",
+        "loadError": "Failed to load web search settings",
+        "readOnly": "Only members who manage actions can change web search."
       }
     },
     "stats": {

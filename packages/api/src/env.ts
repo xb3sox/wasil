@@ -46,6 +46,12 @@ export const preset = {
     // Unset (both) = the inbound webhook refuses every delivery.
     EMAIL_INBOUND_SIGNING_SECRET: z.string().trim().min(32).optional(),
     EMAIL_INBOUND_SENDGRID_PUBLIC_KEY: z.string().trim().min(1).optional(),
+    // Agent web search (issue #509). Unset SearXNG URL: off for every agent.
+    // Crawl4AI reads pages when set; else pages are fetched directly (safe HTTP).
+    WEB_SEARCH_SEARXNG_URL: z.string().url().optional(),
+    WEB_SEARCH_CRAWL4AI_URL: z.string().url().optional(),
+    // USD recorded per lookup (search or page read); 0 for self-hosted.
+    WEB_SEARCH_LOOKUP_COST_USD: z.coerce.number().min(0).max(1).optional(),
     // Local development and tests only: the WhatsApp simulator is always off in production.
     WHATSAPP_SIMULATOR_ENABLED: z.stringbool().optional(),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
