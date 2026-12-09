@@ -21,7 +21,7 @@
  */
 import * as z from "zod";
 
-import { and, desc, eq, inArray, ne, sql } from "@workspace/db";
+import { and, desc, eq, inArray, like, ne, sql } from "@workspace/db";
 import {
   channelConnection,
   contact,
@@ -273,6 +273,167 @@ export async function listEventSends(workspaceId: string) {
     .where(eq(whatsappEventSend.workspaceId, workspaceId))
     .orderBy(desc(whatsappEventSend.createdAt), desc(whatsappEventSend.id))
     .limit(SEND_LOG_LIMIT);
+}
+
+// ---------------------------------------------------------------------------
+// Data requests from an event's source (e.g. a Shopify store's redact)
+// ---------------------------------------------------------------------------
+
+/** Which logged events a request is about: exact keys, or a key prefix. */
+export type EventSendSelector =
+  | { eventKeys: readonly string[] }
+  | { eventKeyPrefix: string };
+
+/** The audit event each workspace gets; counts are added to `diff`. */
+export interface EventSendAudit {
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  diff: Record<string, unknown>;
+}
+
+export interface EventSendsFound {
+  workspaceId: string;
+  sends: number;
+  /** The conversations holding the messages these events queued. */
+  conversationIds: string[];
+}
+
+function eventKeyMatch(selector: EventSendSelector) {
+  if ("eventKeys" in selector) {
+    return inArray(whatsappEventSend.eventKey, [...selector.eventKeys]);
+  }
+  const escaped = selector.eventKeyPrefix.replace(/[\\%_]/g, "\\$&");
+  return like(whatsappEventSend.eventKey, `${escaped}%`);
+}
+
+/**
+ * Tells each workspace that logged these events where their data is: a
+ * counts-and-ids audit event (`audit.action`) naming the conversations that
+ * hold the messages they queued, so the owner can answer the request.
+ * Across workspaces: a key names its source. Returns what was found.
+ */
+export async function reportEventSends(
+  selector: EventSendSelector,
+  audit: EventSendAudit,
+): Promise<EventSendsFound[]> {
+  if ("eventKeys" in selector && selector.eventKeys.length === 0) return [];
+  const rows = await db
+    .select({
+      workspaceId: whatsappEventSend.workspaceId,
+      conversationId: conversation.id,
+    })
+    .from(whatsappEventSend)
+    .leftJoin(message, eq(message.id, whatsappEventSend.messageId))
+    .leftJoin(
+      conversation,
+      and(
+        eq(conversation.id, message.conversationId),
+        eq(conversation.workspaceId, whatsappEventSend.workspaceId),
+      ),
+    )
+    .where(eventKeyMatch(selector));
+  const found = new Map<string, EventSendsFound>();
+  for (const row of rows) {
+    const entry = found.get(row.workspaceId) ?? {
+      workspaceId: row.workspaceId,
+      sends: 0,
+      conversationIds: [],
+    };
+    entry.sends += 1;
+    if (
+      row.conversationId &&
+      !entry.conversationIds.includes(row.conversationId)
+    ) {
+      entry.conversationIds.push(row.conversationId);
+    }
+    found.set(row.workspaceId, entry);
+  }
+  for (const entry of found.values()) {
+    await recordAuditEvent({
+      workspaceId: entry.workspaceId,
+      actorType: "system",
+      action: audit.action,
+      resourceType: audit.resourceType,
+      resourceId: audit.resourceId,
+      diff: {
+        ...audit.diff,
+        sends: entry.sends,
+        conversationIds: entry.conversationIds,
+      },
+    });
+  }
+  return [...found.values()];
+}
+
+/**
+ * Erases what these logged events kept, in every workspace (a key names its
+ * source): each send-log row, and the message it queued, whose text and
+ * template values came from the event (a send still queued goes with it).
+ * Each workspace gets a counts-only audit event (`audit.action`). Repeating
+ * it finds nothing. Returns the workspaces erased in.
+ */
+export async function eraseEventSends(
+  selector: EventSendSelector,
+  audit: EventSendAudit,
+): Promise<{ workspaceId: string; sends: number; messages: number }[]> {
+  if ("eventKeys" in selector && selector.eventKeys.length === 0) return [];
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .delete(whatsappEventSend)
+      .where(eventKeyMatch(selector))
+      .returning({
+        workspaceId: whatsappEventSend.workspaceId,
+        messageId: whatsappEventSend.messageId,
+      });
+    const byWorkspace = new Map<
+      string,
+      { sends: number; messageIds: string[] }
+    >();
+    for (const row of rows) {
+      const entry = byWorkspace.get(row.workspaceId) ?? {
+        sends: 0,
+        messageIds: [],
+      };
+      entry.sends += 1;
+      if (row.messageId) entry.messageIds.push(row.messageId);
+      byWorkspace.set(row.workspaceId, entry);
+    }
+    const erased: { workspaceId: string; sends: number; messages: number }[] =
+      [];
+    for (const [workspaceId, { sends, messageIds }] of byWorkspace) {
+      const messages = messageIds.length
+        ? await tx
+            .delete(message)
+            .where(
+              and(
+                inArray(message.id, messageIds),
+                inArray(
+                  message.conversationId,
+                  tx
+                    .select({ id: conversation.id })
+                    .from(conversation)
+                    .where(eq(conversation.workspaceId, workspaceId)),
+                ),
+              ),
+            )
+            .returning({ id: message.id })
+        : [];
+      await recordAuditEvent(
+        {
+          workspaceId,
+          actorType: "system",
+          action: audit.action,
+          resourceType: audit.resourceType,
+          resourceId: audit.resourceId,
+          diff: { ...audit.diff, sends, messages: messages.length },
+        },
+        tx,
+      );
+      erased.push({ workspaceId, sends, messages: messages.length });
+    }
+    return erased;
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import {
   isEventDraftChanged,
   pickEventTemplate,
   setEventVariable,
+  storeEventsWarningKey,
 } from "./events";
 
 const saved = {
@@ -100,5 +101,14 @@ describe("skip reasons", () => {
     expect(eventSkipReasonKey("opted_out")).toBe("opted_out");
     expect(eventSkipReasonKey("something_new")).toBe("unknown");
     expect(eventSkipReasonKey(null)).toBe("unknown");
+  });
+});
+
+describe("store events warning", () => {
+  it("warns when no store is connected or the store refused the topic", () => {
+    expect(storeEventsWarningKey("not_connected")).toBe("storeNotConnected");
+    expect(storeEventsWarningKey("failed")).toBe("storeRefused");
+    expect(storeEventsWarningKey("subscribed")).toBeNull();
+    expect(storeEventsWarningKey(null)).toBeNull();
   });
 });

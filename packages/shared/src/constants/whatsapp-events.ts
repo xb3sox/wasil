@@ -60,6 +60,19 @@ export const WHATSAPP_EVENT_SKIP_REASONS = [
 export type WhatsAppEventSkipReason =
   (typeof WHATSAPP_EVENT_SKIP_REASONS)[number];
 
+/**
+ * Whether the store sends a mapped order event, checked when it is saved:
+ * `subscribed`, `not_connected` (no store is connected), or `failed` (the
+ * store refused the subscription; reconnecting it may be needed).
+ */
+export const STORE_EVENTS_STATUSES = [
+  "subscribed",
+  "not_connected",
+  "failed",
+] as const;
+
+export type StoreEventsStatus = (typeof STORE_EVENTS_STATUSES)[number];
+
 export function isWhatsAppEvent(value: string): value is WhatsAppEvent {
   return (WHATSAPP_EVENTS as readonly string[]).includes(value);
 }

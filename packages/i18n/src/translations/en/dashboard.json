@@ -1867,6 +1867,8 @@
       "removed": "Automatic message removed",
       "turnedOn": "Automatic message turned on",
       "turnedOff": "Automatic message turned off",
+      "storeNotConnected": "Your Shopify store is not connected, so no orders arrive yet. Connect it under Integrations.",
+      "storeRefused": "Shopify did not agree to send order events. Reconnect your store under Integrations; if this keeps happening, the app may still need Shopify's approval to read customer data.",
       "enabledFor": "Send automatically: {{event}}",
       "event": {
         "order_created": {
@@ -1912,7 +1914,7 @@
         "opted_out": "The customer opted out of WhatsApp messages from your business.",
         "template_not_approved": "The template is not approved in Meta yet.",
         "template_variables": "The template needs more values than were chosen.",
-        "missing_value": "A chosen value was empty for this event, such as a tracking link on an order without tracking.",
+        "missing_value": "A chosen value was empty for this event, such as a tracking link on an order without tracking, or the order total when the phone came from an address that may not be the buyer's.",
         "unknown": "Skipped."
       }
     },

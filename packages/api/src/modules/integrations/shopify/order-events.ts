@@ -10,9 +10,14 @@ import * as z from "zod";
 
 import { db } from "@workspace/db/server";
 
-import { dispatchWhatsAppEvent } from "../../whatsapp/event-templates";
+import {
+  dispatchWhatsAppEvent,
+  eraseEventSends,
+  reportEventSends,
+} from "../../whatsapp/event-templates";
 
 import type {
+  EventSendSelector,
   WhatsAppEventOutcome,
   WhatsAppEventValues,
 } from "../../whatsapp/event-templates";
@@ -30,6 +35,27 @@ export function isShopifyOrderTopic(topic: string): topic is ShopifyOrderTopic {
   return Object.hasOwn(SHOPIFY_ORDER_TOPICS, topic);
 }
 
+const ORDER_TOPICS =
+  Object.keys(SHOPIFY_ORDER_TOPICS).filter(isShopifyOrderTopic);
+
+/** The topic that delivers an event; null for one Shopify does not send. */
+export function shopifyOrderTopicOf(
+  event: WhatsAppEvent,
+): ShopifyOrderTopic | null {
+  return (
+    ORDER_TOPICS.find((topic) => SHOPIFY_ORDER_TOPICS[topic] === event) ?? null
+  );
+}
+
+/** The send-log key of one order event (`shopify:<shop>:<topic>:<id>`). */
+export function shopifyOrderEventKey(
+  shop: string,
+  topic: ShopifyOrderTopic,
+  orderId: number | string,
+): string {
+  return `shopify:${shop}:${topic}:${orderId}`;
+}
+
 const text = z.string().nullable().optional();
 
 const personSchema = z
@@ -38,9 +64,15 @@ const personSchema = z
   .nullable()
   .optional();
 
+/** A Shopify order id, as a number or a numeric string. */
+export const shopifyOrderIdSchema = z.union([
+  z.number().int().positive(),
+  z.string().regex(/^\d+$/),
+]);
+
 export const shopifyOrderSchema = z
   .object({
-    id: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]),
+    id: shopifyOrderIdSchema,
     name: text,
     order_number: z.number().int().nullable().optional(),
     phone: text,
@@ -91,45 +123,67 @@ export function parseShopifyOrder(rawBody: Buffer): ShopifyOrder | null {
 const first = (...values: (string | null | undefined)[]) =>
   values.find((value) => value?.trim()) ?? null;
 
-/** The values a template mapped to the order event can use. */
+type ShopifyAddress = NonNullable<ShopifyOrder["shipping_address"]>;
+
+/**
+ * Who an order notice goes to: the buyer's own phone (the order's, else the
+ * customer's). Without one, an address's phone, with that `address`: its
+ * owner may not be the buyer (a gift's recipient).
+ */
+export interface ShopifyOrderRecipient {
+  phone: string | null;
+  /** The address the phone came from; null when it is the buyer's own. */
+  address: ShopifyAddress | null;
+}
+
+export function shopifyOrderRecipient(
+  order: ShopifyOrder,
+): ShopifyOrderRecipient {
+  const buyerPhone = first(order.phone, order.customer?.phone);
+  if (buyerPhone) return { phone: buyerPhone, address: null };
+  const address =
+    [order.shipping_address, order.billing_address].find((entry) =>
+      entry?.phone?.trim(),
+    ) ?? null;
+  return { phone: address?.phone ?? null, address };
+}
+
+/**
+ * The values a template mapped to the order event can use. A notice to an
+ * address's phone is named after that address and leaves out the buyer's
+ * total and order status link (which opens the buyer's order page), so a
+ * template that needs them is skipped (`missing_value`).
+ */
 export function shopifyOrderValues(
   order: ShopifyOrder,
   contactName: string | null,
 ): WhatsAppEventValues {
+  const { address } = shopifyOrderRecipient(order);
   // The latest fulfillment carries the tracking of the shipment just sent.
   const shipment = order.fulfillments?.at(-1);
   return {
-    customer_name: first(
-      order.customer?.first_name,
-      order.shipping_address?.first_name,
-      order.billing_address?.first_name,
-      contactName,
-    ),
+    customer_name: address
+      ? first(address.first_name, contactName)
+      : first(
+          order.customer?.first_name,
+          order.billing_address?.first_name,
+          contactName,
+        ),
     order_number: first(
       order.name,
       order.order_number ? `#${order.order_number}` : null,
     ),
     order_total:
-      order.total_price && order.currency
+      !address && order.total_price && order.currency
         ? `${order.total_price} ${order.currency}`
         : null,
-    order_status_url: order.order_status_url,
+    order_status_url: address ? null : order.order_status_url,
     tracking_number: first(
       shipment?.tracking_number,
       shipment?.tracking_numbers?.[0],
     ),
     tracking_url: first(shipment?.tracking_url, shipment?.tracking_urls?.[0]),
   };
-}
-
-/** The customer's phone: the order's, else the customer's, else an address's. */
-export function shopifyOrderPhone(order: ShopifyOrder): string | null {
-  return first(
-    order.phone,
-    order.customer?.phone,
-    order.shipping_address?.phone,
-    order.billing_address?.phone,
-  );
 }
 
 /** Sends the template the workspace mapped to this order event, if any. */
@@ -141,10 +195,63 @@ export function dispatchShopifyOrderEvent(
     dispatchWhatsAppEvent(tx, {
       workspaceId,
       event: SHOPIFY_ORDER_TOPICS[topic],
-      eventKey: `shopify:${shop}:${topic}:${order.id}`,
-      target: { phone: shopifyOrderPhone(order) },
+      eventKey: shopifyOrderEventKey(shop, topic, order.id),
+      target: { phone: shopifyOrderRecipient(order).phone },
       language: order.customer_locale ?? null,
       values: ({ contactName }) => shopifyOrderValues(order, contactName),
     }),
   );
 }
+
+/**
+ * What a shop's order events left in Wasil (#532): their send-log rows and
+ * the messages they queued (the buyer's name, order number, total and links
+ * are filled into the text). The GDPR webhooks act on it.
+ */
+export interface ShopifyOrderDataStore {
+  /** Erases it for these orders, or for every order of the shop (null). */
+  erase: (input: {
+    shop: string;
+    orderIds: readonly (number | string)[] | null;
+    topic: string;
+  }) => Promise<number>;
+  /** Tells each workspace holding it for these orders where it is. */
+  report: (input: {
+    shop: string;
+    orderIds: readonly (number | string)[];
+    topic: string;
+  }) => Promise<number>;
+}
+
+function orderEvents(
+  shop: string,
+  orderIds: readonly (number | string)[] | null,
+): EventSendSelector {
+  if (!orderIds) return { eventKeyPrefix: `shopify:${shop}:` };
+  return {
+    eventKeys: orderIds.flatMap((id) =>
+      ORDER_TOPICS.map((topic) => shopifyOrderEventKey(shop, topic, id)),
+    ),
+  };
+}
+
+export const dbShopifyOrderDataStore: ShopifyOrderDataStore = {
+  erase: async ({ shop, orderIds, topic }) => {
+    const erased = await eraseEventSends(orderEvents(shop, orderIds), {
+      action: "integration.shopify_data_erased",
+      resourceType: "integration",
+      resourceId: shop,
+      diff: { shop, topic },
+    });
+    return erased.length;
+  },
+  report: async ({ shop, orderIds, topic }) => {
+    const found = await reportEventSends(orderEvents(shop, orderIds), {
+      action: "integration.shopify_data_requested",
+      resourceType: "integration",
+      resourceId: shop,
+      diff: { shop, topic, orders: orderIds.map(String) },
+    });
+    return found.length;
+  },
+};

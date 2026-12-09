@@ -4,6 +4,7 @@ import {
 } from "@workspace/shared/constants";
 
 import type {
+  StoreEventsStatus,
   WhatsAppEvent,
   WhatsAppEventSkipReason,
   WhatsAppEventVariable,
@@ -121,4 +122,16 @@ export function eventSkipReasonKey(
   return (
     WHATSAPP_EVENT_SKIP_REASONS.find((known) => known === reason) ?? "unknown"
   );
+}
+
+/**
+ * Translation key of the warning after saving an order event the store does
+ * not send yet; null when it does, or the event is not a store's.
+ */
+export function storeEventsWarningKey(
+  status: StoreEventsStatus | null | undefined,
+): "storeNotConnected" | "storeRefused" | null {
+  if (status === "not_connected") return "storeNotConnected";
+  if (status === "failed") return "storeRefused";
+  return null;
 }

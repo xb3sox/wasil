@@ -30,12 +30,16 @@ import {
   isEventDraftChanged,
   pickEventTemplate,
   setEventVariable,
+  storeEventsWarningKey,
 } from "../lib/events";
 import { useChannelsErrorText } from "../lib/use-channels-error";
 
 import type { EventTemplate } from "../lib/api";
 import type { EventDraft } from "../lib/events";
-import type { WhatsAppEvent } from "@workspace/shared/constants";
+import type {
+  StoreEventsStatus,
+  WhatsAppEvent,
+} from "@workspace/shared/constants";
 
 interface TemplateOption {
   id: string;
@@ -162,6 +166,20 @@ function EventRow({
     label: `${row.name} · ${row.languageCode}`,
   }));
 
+  // Saved, but a store event that will not arrive says why.
+  const announce = (title: string, storeEvents: StoreEventsStatus | null) => {
+    const warning = storeEventsWarningKey(storeEvents);
+    toast.add(
+      warning
+        ? {
+            title,
+            description: t(`channels.events.${warning}`),
+            type: "warning",
+          }
+        : { title, type: "success" },
+    );
+  };
+
   const submit = (enabled: boolean, done: string) =>
     save.mutate(
       {
@@ -171,7 +189,7 @@ function EventRow({
         body: { ...draft, enabled },
       },
       {
-        onSuccess: () => toast.add({ title: done, type: "success" }),
+        onSuccess: (data) => announce(done, data.storeEvents),
         onError: (error) =>
           toast.add({ title: errorText(error), type: "error" }),
       },
@@ -191,13 +209,13 @@ function EventRow({
         },
       },
       {
-        onSuccess: () =>
-          toast.add({
-            title: enabled
+        onSuccess: (data) =>
+          announce(
+            enabled
               ? t("channels.events.turnedOn")
               : t("channels.events.turnedOff"),
-            type: "success",
-          }),
+            data.storeEvents,
+          ),
         onError: (error) =>
           toast.add({ title: errorText(error), type: "error" }),
       },

@@ -22,6 +22,8 @@ import {
 } from "../abuse/rate-limiter";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import { assertAgentInWorkspace } from "../chat/service";
+import { shopifyOrderTopicOf } from "../integrations/shopify/order-events";
+import { ensureShopifyOrderWebhooks } from "../integrations/shopify/router";
 import {
   deleteEventTemplate,
   listEventSends,
@@ -495,15 +497,24 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
     "/connections/:connectionId/event-templates/:event",
     adminOnly,
     validate("json", upsertEventTemplateSchema),
-    async (c) =>
-      c.json({
-        eventTemplate: await upsertEventTemplate(
-          templateActor(c),
-          c.req.param("connectionId"),
-          c.req.param("event"),
-          c.req.valid("json"),
-        ),
-      }),
+    async (c) => {
+      const eventTemplate = await upsertEventTemplate(
+        templateActor(c),
+        c.req.param("connectionId"),
+        c.req.param("event"),
+        c.req.valid("json"),
+      );
+      // An order event only arrives once the store sends its topic: made
+      // sure of here, so a store connected before order events existed (or
+      // whose subscription failed) starts sending, and the owner is told
+      // when it cannot (`not_connected`, `failed`).
+      const topic = shopifyOrderTopicOf(eventTemplate.event);
+      const storeEvents =
+        topic && eventTemplate.enabled
+          ? await ensureShopifyOrderWebhooks(c.req.param("id") ?? "", [topic])
+          : null;
+      return c.json({ eventTemplate, storeEvents });
+    },
   )
   .delete(
     "/connections/:connectionId/event-templates/:event",

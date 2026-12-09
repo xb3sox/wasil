@@ -13,9 +13,11 @@ import {
   INTEGRATION_SECRET_PREFIX,
 } from "../../tools/secrets-vault";
 import {
+  dbShopifyOrderDataStore,
   dispatchShopifyOrderEvent,
   isShopifyOrderTopic,
   parseShopifyOrder,
+  shopifyOrderIdSchema,
 } from "./order-events";
 import {
   normalizeShopDomain,
@@ -23,7 +25,7 @@ import {
   verifyShopifyWebhookHmac,
 } from "./service";
 
-import type { ShopifyOrderEvent } from "./order-events";
+import type { ShopifyOrderDataStore, ShopifyOrderEvent } from "./order-events";
 
 /** Every vault row the Shopify integration owns for a workspace. */
 const SHOPIFY_SECRET_PATTERN = `${INTEGRATION_SECRET_PREFIX}shopify:%`;
@@ -32,12 +34,19 @@ const SHOPIFY_SECRET_PATTERN = `${INTEGRATION_SECRET_PREFIX}shopify:%`;
 const DISCONNECT_TOPICS = new Set(["app/uninstalled", "shop/redact"]);
 
 /**
- * GDPR topics about one customer. Order lookups and order webhooks are
- * passed through and never stored, so there is no Shopify customer record to
- * return or erase (an order notice sent on WhatsApp is part of that
- * customer's WhatsApp conversation, handled like any other message).
+ * GDPR topics about one customer. Order lookups are passed through and never
+ * stored; order webhooks leave a send-log row and, when sent, the WhatsApp
+ * message filled from the order (#532). A redact erases both for the listed
+ * orders; a data request tells each workspace holding them where they are.
  */
 const CUSTOMER_TOPICS = new Set(["customers/data_request", "customers/redact"]);
+
+const customerRequestSchema = z
+  .object({
+    orders_to_redact: z.array(shopifyOrderIdSchema).nullable().optional(),
+    orders_requested: z.array(shopifyOrderIdSchema).nullable().optional(),
+  })
+  .loose();
 
 export interface ShopifyCredentialStore {
   /** Workspaces with a Shopify connection and the shop each one is for. */
@@ -57,6 +66,8 @@ export interface ShopifyWebhookDeps {
     workspaceId: string,
     event: ShopifyOrderEvent,
   ) => Promise<unknown>;
+  /** What order events left, for the GDPR topics (#532). */
+  orderData?: ShopifyOrderDataStore;
 }
 
 /**
@@ -91,6 +102,42 @@ export async function handleShopifyOrderEvent(
 }
 
 /**
+ * A customer's GDPR request: `customers/redact` erases what the listed
+ * orders' events left, `customers/data_request` reports where it is. Returns
+ * how many workspaces held any; 0 for another topic, shop or body.
+ */
+export async function handleShopifyCustomerRequest(
+  rawShop: string,
+  topic: string,
+  rawBody: Buffer,
+  orderData: ShopifyOrderDataStore,
+): Promise<number> {
+  if (!CUSTOMER_TOPICS.has(topic)) return 0;
+  let shop: string;
+  try {
+    shop = normalizeShopDomain(rawShop);
+  } catch {
+    return 0;
+  }
+  let body: z.infer<typeof customerRequestSchema>;
+  try {
+    const parsed = customerRequestSchema.safeParse(
+      JSON.parse(rawBody.toString("utf8")),
+    );
+    if (!parsed.success) return 0;
+    body = parsed.data;
+  } catch {
+    return 0;
+  }
+  if (topic === "customers/redact") {
+    const orderIds = body.orders_to_redact ?? [];
+    return orderIds.length ? orderData.erase({ shop, orderIds, topic }) : 0;
+  }
+  const orderIds = body.orders_requested ?? [];
+  return orderIds.length ? orderData.report({ shop, orderIds, topic }) : 0;
+}
+
+/**
  * Disconnects every workspace connected to `rawShop`. Returns how many were
  * disconnected; 0 when none is (already) connected, so retries are no-ops.
  */
@@ -113,6 +160,20 @@ export async function disconnectShopifyShop(
     await store.removeCredentials(workspaceId, { shop, topic });
   }
   return workspaceIds.length;
+}
+
+/** Erases what every order event of the shop left (`shop/redact`). */
+async function eraseShopOrderData(
+  rawShop: string,
+  orderData: ShopifyOrderDataStore,
+): Promise<number> {
+  let shop: string;
+  try {
+    shop = normalizeShopDomain(rawShop);
+  } catch {
+    return 0;
+  }
+  return orderData.erase({ shop, orderIds: null, topic: "shop/redact" });
 }
 
 export const dbShopifyCredentialStore: ShopifyCredentialStore = {
@@ -196,8 +257,10 @@ export function createShopifyWebhookRouter(
   deps: ShopifyWebhookDeps = {
     getClientSecret: () => env.SHOPIFY_CLIENT_SECRET,
     store: dbShopifyCredentialStore,
+    orderData: dbShopifyOrderDataStore,
   },
 ) {
+  const orderData = deps.orderData ?? dbShopifyOrderDataStore;
   return new Hono().post("/", async (c) => {
     const rawBody = Buffer.from(await c.req.arrayBuffer());
     const clientSecret = deps.getClientSecret();
@@ -219,9 +282,18 @@ export function createShopifyWebhookRouter(
         rawBody,
       );
       const disconnected = await disconnectShopifyShop(shop, topic, deps.store);
-      logger.info({ topic, disconnected }, "Shopify webhook handled");
+      // 48 hours after an uninstall: nothing of the shop's orders is kept.
+      const erased =
+        topic === "shop/redact" ? await eraseShopOrderData(shop, orderData) : 0;
+      logger.info({ topic, disconnected, erased }, "Shopify webhook handled");
     } else if (CUSTOMER_TOPICS.has(topic)) {
-      logger.info({ topic }, "Shopify customer webhook: no stored data");
+      const workspaces = await handleShopifyCustomerRequest(
+        shopFromRequest(c.req.header("x-shopify-shop-domain"), rawBody),
+        topic,
+        rawBody,
+        orderData,
+      );
+      logger.info({ topic, workspaces }, "Shopify customer webhook handled");
     } else if (isShopifyOrderTopic(topic)) {
       const workspaces = await handleShopifyOrderEvent(
         shopFromRequest(c.req.header("x-shopify-shop-domain"), rawBody),

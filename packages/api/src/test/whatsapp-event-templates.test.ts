@@ -15,6 +15,7 @@ import { auth } from "@workspace/auth/server";
 import { and, eq, inArray } from "@workspace/db";
 import {
   agent,
+  auditEvent,
   channelConnection,
   contact,
   conversation,
@@ -36,7 +37,11 @@ import { appRouter } from "../index";
 import { createAppointmentFromDirective } from "../modules/appointments/service";
 import ordersCreate from "../modules/integrations/shopify/fixtures/orders-create.json";
 import ordersFulfilled from "../modules/integrations/shopify/fixtures/orders-fulfilled.json";
-import { SHOPIFY_SHOP_DOMAIN_SECRET } from "../modules/integrations/shopify/service";
+import { ensureShopifyOrderWebhooks } from "../modules/integrations/shopify/router";
+import {
+  SHOPIFY_ACCESS_TOKEN_SECRET,
+  SHOPIFY_SHOP_DOMAIN_SECRET,
+} from "../modules/integrations/shopify/service";
 import {
   createShopifyWebhookRouter,
   dbShopifyCredentialStore,
@@ -45,6 +50,11 @@ import { encryptWorkspaceSecret } from "../modules/tools/secrets-vault";
 import { processNextWhatsAppSendJob } from "../modules/whatsapp/outbox";
 import { createSimulatorProvider } from "../modules/whatsapp/simulator-provider";
 import { onError } from "../utils/on-error";
+
+import type {
+  SafeHttpDeps,
+  SafeHttpRequestDispatchInput,
+} from "../modules/core/safe-http";
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -230,7 +240,16 @@ function postOrder(
   order: OrderFixture,
   hmac?: string,
 ) {
-  const body = JSON.stringify(order);
+  return postWebhook(topic, shop, order, hmac);
+}
+
+function postWebhook(
+  topic: string,
+  shop: string,
+  payload: unknown,
+  hmac?: string,
+) {
+  const body = JSON.stringify(payload);
   return webhookApp.request("/webhooks", {
     method: "POST",
     headers: {
@@ -297,6 +316,56 @@ async function outbound(conversationId: string) {
 
 const orderKey = (shop: string, topic: string, id: number) =>
   `shopify:${shop}:${topic}:${id}`;
+
+/** An order notice already sent in the conversation. */
+async function notice(conversationId: string) {
+  const [row] = await db
+    .insert(message)
+    .values({
+      conversationId,
+      senderType: "agent",
+      content: "Hi Sara, thanks for order #1 (149.00 SAR).",
+      deliveryStatus: "sent",
+    })
+    .returning({ id: message.id });
+  return row!.id;
+}
+
+async function auditOf(workspaceId: string, action: string) {
+  return db
+    .select({ diff: auditEvent.diff, actorType: auditEvent.actorType })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.workspaceId, workspaceId),
+        eq(auditEvent.action, action),
+      ),
+    )
+    .orderBy(auditEvent.createdAt);
+}
+
+/** A fake Shopify Admin API answering every request with `status`. */
+function fakeShopify(
+  status: number | Error,
+  body: unknown = {},
+): { safeHttpDeps: SafeHttpDeps; calls: SafeHttpRequestDispatchInput[] } {
+  const calls: SafeHttpRequestDispatchInput[] = [];
+  return {
+    calls,
+    safeHttpDeps: {
+      resolveDns: async () => [{ address: "23.227.38.65", family: 4 }],
+      requestImpl: async (input) => {
+        calls.push(input);
+        if (status instanceof Error) throw status;
+        return {
+          status,
+          headers: { "content-type": "application/json" },
+          bodyBuffer: Buffer.from(JSON.stringify(body)),
+        };
+      },
+    },
+  };
+}
 
 beforeAll(async () => {
   [owner, teammate, outsider] = await Promise.all([
@@ -612,15 +681,9 @@ describe("Issue #532: event templates", () => {
       ]);
     });
 
-    it("prefers the customer's language and reads the phone from the shipping address", async () => {
+    it("prefers the customer's language", async () => {
       const c = await customer(orgA, agentA, connA);
-      const o = order(ordersCreate, null, {
-        customer_locale: "ar-SA",
-        shipping_address: {
-          ...ordersCreate.shipping_address,
-          phone: c.phone.replace(/^(\+\d{3})(\d{2})/, "$1 $2 "),
-        },
-      });
+      const o = order(ordersCreate, c.phone, { customer_locale: "ar-SA" });
       expect((await postOrder("orders/create", SHOP_A, o)).status).toBe(200);
       const [sent] = await outbound(c.conversationId);
       expect(sent?.content).toBe(
@@ -629,6 +692,142 @@ describe("Issue #532: event templates", () => {
       expect(sent?.metadata).toMatchObject({
         whatsappTemplate: { languageCode: "ar" },
       });
+    });
+
+    it("an address phone (maybe a gift's recipient) never gets the buyer's total or order link", async () => {
+      const recipient = await customer(orgA, agentA, connA, { name: "Huda" });
+      // The buyer (Sara) checked out with an email only; the order ships to
+      // Huda, whose phone is on the shipping address.
+      const giftAddress = <A extends object>(address: A) => ({
+        ...address,
+        first_name: "Huda",
+        phone: recipient.phone.replace(/^(\+\d{3})(\d{2})/, "$1 $2 "),
+      });
+
+      // The new-order template needs the total: skipped, nothing sent.
+      const created = order(ordersCreate, null, {
+        shipping_address: giftAddress(ordersCreate.shipping_address),
+      });
+      expect((await postOrder("orders/create", SHOP_A, created)).status).toBe(
+        200,
+      );
+      expect(
+        await sendFor(orgA, orderKey(SHOP_A, "orders/create", created.id)),
+      ).toMatchObject({
+        status: "skipped",
+        reason: "missing_value",
+        contactId: recipient.contactId,
+        messageId: null,
+      });
+      expect(await outbound(recipient.conversationId)).toEqual([]);
+
+      // The shipped template needs the number and tracking only: sent.
+      const shipped = order(ordersFulfilled, null, {
+        shipping_address: giftAddress(ordersFulfilled.shipping_address),
+      });
+      await postOrder("orders/fulfilled", SHOP_A, shipped);
+      const [sent] = await outbound(recipient.conversationId);
+      expect(sent?.content).toBe(
+        `Order ${shipped.name} is on its way: https://track.example.com/SMSA123456`,
+      );
+      expect(sent?.content).not.toContain("Sara");
+    });
+
+    it("mapping an order event checks the store sends it, and says when it cannot", async () => {
+      const body = {
+        templateId: tplCreatedEn,
+        variables: ["customer_name", "order_number", "order_total"],
+      };
+      // Workspace A's store has no access token here: not connected.
+      const saved = await json<{ storeEvents: string | null }>(
+        mapEvent(orgA, connA, "order_created", body),
+        200,
+      );
+      expect(saved.storeEvents).toBe("not_connected");
+      // Switched off: nothing to check.
+      const off = await json<{ storeEvents: string | null }>(
+        mapEvent(orgA, connA, "order_created", { ...body, enabled: false }),
+        200,
+      );
+      expect(off.storeEvents).toBeNull();
+      await json(mapEvent(orgA, connA, "order_created", body), 200);
+    });
+
+    it("subscribes a connected store's order topic idempotently, and reports a refusal", async () => {
+      await db.insert(workspaceSecret).values({
+        workspaceId: orgB,
+        name: SHOPIFY_ACCESS_TOKEN_SECRET,
+        encryptedValue: encryptWorkspaceSecret(
+          orgB,
+          SHOPIFY_ACCESS_TOKEN_SECRET,
+          "shpat_b",
+        ),
+      });
+      try {
+        const baseUrl = "https://app.example.com";
+        const created = fakeShopify(201, { webhook: { id: 1 } });
+        await expect(
+          ensureShopifyOrderWebhooks(orgB, ["orders/create"], {
+            baseUrl,
+            safeHttpDeps: created.safeHttpDeps,
+          }),
+        ).resolves.toBe("subscribed");
+        expect(created.calls).toHaveLength(1);
+        expect(created.calls[0]?.url.toString()).toBe(
+          `https://${SHOP_B}/admin/api/2025-07/webhooks.json`,
+        );
+        expect(created.calls[0]?.headers["x-shopify-access-token"]).toBe(
+          "shpat_b",
+        );
+        expect(JSON.parse(created.calls[0]?.body ?? "{}")).toEqual({
+          webhook: {
+            topic: "orders/create",
+            address: `${baseUrl}/api/integrations/shopify/webhooks`,
+            format: "json",
+          },
+        });
+
+        const existing = fakeShopify(422, {
+          errors: { address: ["for this topic has already been taken"] },
+        });
+        await expect(
+          ensureShopifyOrderWebhooks(orgB, ["orders/fulfilled"], {
+            baseUrl,
+            safeHttpDeps: existing.safeHttpDeps,
+          }),
+        ).resolves.toBe("subscribed");
+
+        for (const refusal of [
+          fakeShopify(403, { errors: "protected customer data" }),
+          fakeShopify(new Error("connect ETIMEDOUT")),
+        ]) {
+          await expect(
+            ensureShopifyOrderWebhooks(orgB, ["orders/create"], {
+              baseUrl,
+              safeHttpDeps: refusal.safeHttpDeps,
+            }),
+          ).resolves.toBe("failed");
+        }
+
+        // No token stored: Shopify is never called.
+        const unused = fakeShopify(201);
+        await expect(
+          ensureShopifyOrderWebhooks(orgA, ["orders/create"], {
+            baseUrl,
+            safeHttpDeps: unused.safeHttpDeps,
+          }),
+        ).resolves.toBe("not_connected");
+        expect(unused.calls).toEqual([]);
+      } finally {
+        await db
+          .delete(workspaceSecret)
+          .where(
+            and(
+              eq(workspaceSecret.workspaceId, orgB),
+              eq(workspaceSecret.name, SHOPIFY_ACCESS_TOKEN_SECRET),
+            ),
+          );
+      }
     });
 
     it("orders/fulfilled fills the tracking link", async () => {
@@ -827,6 +1026,181 @@ describe("Issue #532: event templates", () => {
         ),
         403,
       );
+    });
+  });
+
+  describe("Shopify GDPR webhooks", () => {
+    it("customers/data_request tells the owner where the orders' data is; customers/redact erases it", async () => {
+      const c = await customer(orgA, agentA, connA, { name: "Sara" });
+      const kept = order(ordersCreate, c.phone);
+      const redacted = order(ordersCreate, c.phone);
+      const redactedShipped = order(ordersFulfilled, c.phone, {
+        id: redacted.id,
+      });
+      await postOrder("orders/create", SHOP_A, kept);
+      await postOrder("orders/create", SHOP_A, redacted);
+      await postOrder("orders/fulfilled", SHOP_A, redactedShipped);
+      const sent = await outbound(c.conversationId);
+      expect(sent).toHaveLength(3);
+      const redactedIds = sent
+        .filter(
+          (m) =>
+            m.content !==
+            `Hi Sara, thanks for order ${kept.name} (149.00 SAR).`,
+        )
+        .map((m) => m.id);
+      expect(redactedIds).toHaveLength(2);
+      const customerRef = { id: 1, email: "sara@example.com", phone: null };
+
+      // A data request changes nothing; the owner learns which chats hold it.
+      const request = await postWebhook("customers/data_request", SHOP_A, {
+        shop_domain: SHOP_A,
+        customer: customerRef,
+        orders_requested: [redacted.id],
+        data_request: { id: 1 },
+      });
+      expect(request.status).toBe(200);
+      expect(await auditOf(orgA, "integration.shopify_data_requested")).toEqual(
+        [
+          {
+            actorType: "system",
+            diff: {
+              shop: SHOP_A,
+              topic: "customers/data_request",
+              orders: [String(redacted.id)],
+              sends: 2,
+              conversationIds: [c.conversationId],
+            },
+          },
+        ],
+      );
+      expect(await outbound(c.conversationId)).toHaveLength(3);
+
+      // Redact: the order's log rows and messages (with their queued sends)
+      // go; the customer's other order stays.
+      const redact = {
+        shop_domain: SHOP_A,
+        customer: customerRef,
+        orders_to_redact: [redacted.id],
+      };
+      expect(
+        (await postWebhook("customers/redact", SHOP_A, redact)).status,
+      ).toBe(200);
+      for (const topic of ["orders/create", "orders/fulfilled"]) {
+        expect(
+          await sendFor(orgA, orderKey(SHOP_A, topic, redacted.id)),
+        ).toBeUndefined();
+      }
+      expect(
+        await sendFor(orgA, orderKey(SHOP_A, "orders/create", kept.id)),
+      ).toMatchObject({ status: "queued" });
+      expect((await outbound(c.conversationId)).map((m) => m.content)).toEqual([
+        `Hi Sara, thanks for order ${kept.name} (149.00 SAR).`,
+      ]);
+      expect(
+        await db
+          .select()
+          .from(whatsappSendJob)
+          .where(inArray(whatsappSendJob.messageId, redactedIds)),
+      ).toEqual([]);
+      expect(await auditOf(orgA, "integration.shopify_data_erased")).toEqual([
+        {
+          actorType: "system",
+          diff: {
+            shop: SHOP_A,
+            topic: "customers/redact",
+            sends: 2,
+            messages: 2,
+          },
+        },
+      ]);
+
+      // A repeated request finds nothing more to erase.
+      await postWebhook("customers/redact", SHOP_A, redact);
+      expect(
+        await auditOf(orgA, "integration.shopify_data_erased"),
+      ).toHaveLength(1);
+      expect(await outbound(c.conversationId)).toHaveLength(1);
+
+      // Unsigned: nothing is erased.
+      const unsigned = await postWebhook(
+        "customers/redact",
+        SHOP_A,
+        { ...redact, orders_to_redact: [kept.id] },
+        signed("other"),
+      );
+      expect(unsigned.status).toBe(401);
+      expect(await outbound(c.conversationId)).toHaveLength(1);
+    });
+
+    it("shop/redact erases every order event of the shop in every workspace, once the store is gone", async () => {
+      // A shop the workspaces logged events for and are no longer connected
+      // to (app/uninstalled removed the credentials 48 hours earlier).
+      const SHOP_C = `i532-c-${RUN_ID}.myshopify.com`;
+      const inA = await customer(orgA, agentA, connA);
+      const inB = await customer(orgB, agentB, connB);
+      await db.insert(whatsappEventSend).values([
+        {
+          workspaceId: orgA,
+          event: "order_created",
+          eventKey: orderKey(SHOP_C, "orders/create", 1),
+          status: "queued",
+          connectionId: connA,
+          contactId: inA.contactId,
+          messageId: await notice(inA.conversationId),
+        },
+        {
+          workspaceId: orgA,
+          event: "order_created",
+          eventKey: orderKey(SHOP_C, "orders/create", 2),
+          status: "skipped",
+          reason: "no_opt_in",
+        },
+        {
+          workspaceId: orgB,
+          event: "order_fulfilled",
+          eventKey: orderKey(SHOP_C, "orders/fulfilled", 3),
+          status: "queued",
+          connectionId: connB,
+          contactId: inB.contactId,
+          messageId: await notice(inB.conversationId),
+        },
+      ]);
+      const shopA = async () =>
+        (await sendsOf(orgA)).filter((row) =>
+          row.eventKey.startsWith(`shopify:${SHOP_A}:`),
+        ).length;
+      const shopAKept = await shopA();
+      expect(shopAKept).toBeGreaterThan(0);
+
+      const res = await postWebhook("shop/redact", SHOP_C, {
+        shop_id: 1,
+        shop_domain: SHOP_C,
+      });
+      expect(res.status).toBe(200);
+      for (const org of [orgA, orgB]) {
+        expect(
+          (await sendsOf(org)).filter((row) =>
+            row.eventKey.startsWith(`shopify:${SHOP_C}:`),
+          ),
+        ).toEqual([]);
+      }
+      expect(await outbound(inA.conversationId)).toEqual([]);
+      expect(await outbound(inB.conversationId)).toEqual([]);
+      // Another shop's events are untouched.
+      expect(await shopA()).toBe(shopAKept);
+      expect(
+        (await auditOf(orgA, "integration.shopify_data_erased")).at(-1),
+      ).toEqual({
+        actorType: "system",
+        diff: { shop: SHOP_C, topic: "shop/redact", sends: 2, messages: 1 },
+      });
+      expect(await auditOf(orgB, "integration.shopify_data_erased")).toEqual([
+        {
+          actorType: "system",
+          diff: { shop: SHOP_C, topic: "shop/redact", sends: 1, messages: 1 },
+        },
+      ]);
     });
   });
 
