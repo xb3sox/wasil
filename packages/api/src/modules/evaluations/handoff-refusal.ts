@@ -38,9 +38,9 @@ const escalationCaseSchema = z.object({
   /** Visitor turns, oldest first. */
   turns: z.array(z.string().min(1)).min(1),
   /**
-   * A should-stay case the pipeline still treats as a directive turn
-   * because of the older booking/person regex (`ACTION_INTENT_RE`), with
-   * the reason. Reported, not gated; `hasHandoffRequest` must not fire.
+   * A should-stay case the pipeline treats as a directive turn by design
+   * (a booking request, `hasBookingIntent`), with the reason. Reported, not
+   * gated; `hasHandoffRequest` must not fire.
    */
   knownBaseline: z.string().min(1).optional(),
 });
@@ -372,7 +372,7 @@ export function formatRuleLayerScore(score: RuleLayerScore): string {
   if (known.length > 0) {
     lines.push(
       "",
-      "Known baseline (directive turn from `ACTION_INTENT_RE`, not gated):",
+      "Known baseline (booking request, a directive turn by design, not gated):",
       ...known.map((c) => `- ${c.id}`),
     );
   }

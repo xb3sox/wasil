@@ -107,15 +107,16 @@ test either: add new phrasings as cases before changing the patterns.
 
 Each escalation case is scored twice: by the detector (`hasHandoffRequest`)
 and by what production does (`isDirectiveTurn` on the last 3 turns). The
-older booking/person regex (`ACTION_INTENT_RE`) still makes some should-stay
-messages directive turns ("لكل شخص", "staff picks"). Those cases carry
-`knownBaseline` with the reason: they are reported, not gated, and a test
-checks the new detector never fires on them. Narrowing that regex is #645.
+pipeline lets a request for a person through only via `hasHandoffRequest`
+(#645): bare person nouns ("لكل شخص", "staff picks") are not directive
+turns. Booking requests (`hasBookingIntent`) reach the model by design: those
+should-stay cases carry `knownBaseline` with the reason, are reported, not
+gated, and a test checks the new detector never fires on them.
 
 | Set     | Missed (detector / pipeline) | False (detector) | False (pipeline: all / gated) | Refusal correct |
 | ------- | ---------------------------- | ---------------- | ----------------------------- | --------------- |
-| v1      | 0% / 0% (of 21)              | 0% (of 15)       | 26.7% / 0% (4 known)          | 100% (of 24)    |
-| holdout | 0% / 0% (of 16)              | 0% (of 42)       | 30.9% / 0% (13 known)         | 100% (of 28)    |
+| v1      | 0% / 0% (of 21)              | 0% (of 15)       | 13.3% / 0% (2 known)          | 100% (of 24)    |
+| holdout | 0% / 0% (of 29)              | 0% (of 45)       | 0% / 0% (0 known)             | 100% (of 31)    |
 
 Matching runs on `normalizeArabicForMatch` (chat/arabic-normalize.ts): no
 tatweel or harakat, أ إ آ → ا, ى → ي, ة → ه. A person noun counts only next
