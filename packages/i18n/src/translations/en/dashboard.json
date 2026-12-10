@@ -3364,7 +3364,7 @@
     },
     "events": {
       "title": "Automatic messages",
-      "description": "Send an approved template on its own when an order is placed or shipped in your Shopify store, or when a customer books an appointment. Only customers who have already messaged this number receive it, and customers who opted out are skipped.",
+      "description": "Send an approved template on its own when an order is placed or shipped in your Shopify or Salla store, or when a customer books an appointment. Only customers who have already messaged this number receive it, and customers who opted out are skipped.",
       "loadError": "Unable to load automatic messages.",
       "noTemplates": "Add the templates approved in Meta for this number first, then choose one for each event.",
       "template": "Template",
@@ -3380,17 +3380,17 @@
       "removed": "Automatic message removed",
       "turnedOn": "Automatic message turned on",
       "turnedOff": "Automatic message turned off",
-      "storeNotConnected": "Your Shopify store is not connected, so no orders arrive yet. Connect it under Integrations.",
+      "storeNotConnected": "Your Shopify or Salla store is not connected, so no orders arrive yet. Connect it under Integrations.",
       "storeRefused": "Shopify did not agree to send order events. Reconnect your store under Integrations; if this keeps happening, the app may still need Shopify's approval to read customer data.",
       "enabledFor": "Send automatically: {{event}}",
       "event": {
         "order_created": {
           "title": "New order",
-          "hint": "Shopify: when a customer places an order."
+          "hint": "Shopify or Salla: when a customer places an order."
         },
         "order_fulfilled": {
           "title": "Order shipped",
-          "hint": "Shopify: when an order is fulfilled and shipped."
+          "hint": "Shopify: when an order is fulfilled and shipped. Salla: when a shipment is created for it."
         },
         "appointment_booked": {
           "title": "Appointment booked",
