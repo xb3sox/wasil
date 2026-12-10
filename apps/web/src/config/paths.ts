@@ -29,6 +29,9 @@ const pathsConfig = {
     margins: {
       index: `${ADMIN_PREFIX}/margins`,
     },
+    waitlist: {
+      index: `${ADMIN_PREFIX}/waitlist`,
+    },
     health: {
       index: `${ADMIN_PREFIX}/health`,
     },

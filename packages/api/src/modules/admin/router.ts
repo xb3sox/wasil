@@ -18,6 +18,7 @@ import { getOrganizationsCount } from "./organizations/queries";
 import { organizationsRouter } from "./organizations/router";
 import { getUsersCount } from "./users/queries";
 import { usersRouter } from "./users/router";
+import { waitlistRouter } from "./waitlist/router";
 
 export const adminRouter = new Hono()
   .use(enforceAuth)
@@ -25,6 +26,7 @@ export const adminRouter = new Hono()
   .route("/users", usersRouter)
   .route("/organizations", organizationsRouter)
   .route("/customers", customersRouter)
+  .route("/waitlist", waitlistRouter)
   // Dialect challenge scoreboard review (issue #583).
   .route("/challenge", challengeAdminRouter)
   .get("/summary", async (c) => {

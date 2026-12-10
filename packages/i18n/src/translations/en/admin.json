@@ -278,6 +278,37 @@
     "showing": "The {{shown}} riskiest of {{total}} shown.",
     "digest": "Platform admins get the 10 riskiest stores by email once a week."
   },
+  "waitlist": {
+    "header": {
+      "title": "Waitlist",
+      "description": "Stores waiting for the beta: invite them in batches and send the launch email."
+    },
+    "summary": "{{total}} on the list, {{confirmed}} confirmed, {{pending}} still to get the launch email.",
+    "launch": {
+      "cta": "Send launch email",
+      "confirm": "Send the launch email to every confirmed entry that has not had it? Up to {{batch}} go out per click.",
+      "done": "Sent {{sent}}, failed {{failed}}, {{remaining}} left."
+    },
+    "invite": "Invite",
+    "reinvite": "Invite again",
+    "invited": "Invite sent",
+    "notConfirmed": "Not confirmed",
+    "tableCaption": "Newest first",
+    "empty": "No one is on the waitlist yet.",
+    "columns": {
+      "email": "Email",
+      "store": "Store",
+      "source": "Source",
+      "joined": "Joined",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "status": {
+      "pending": "Awaiting confirmation",
+      "confirmed": "Confirmed",
+      "invited": "Invited"
+    }
+  },
   "challenge": {
     "header": {
       "title": "Dialect challenge",
