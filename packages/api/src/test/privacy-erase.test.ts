@@ -67,6 +67,7 @@ import {
   message,
   messageAttachment,
   messageCredit,
+  challengeReview,
   messageFeedback,
   messageSource,
   messageTranslation,
@@ -188,6 +189,7 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   message_source: ERASED,
   message_attachment: ERASED,
   message_feedback: ERASED,
+  challenge_review: ERASED,
   // Inbox auto-translate (issue #516): a message in another language, so
   // contact data; cascades with its message, conversation and workspace.
   message_translation: ERASED,
@@ -730,6 +732,11 @@ async function seedWorkspace(
     .values({ workspaceId, agentId, conversationId, messageId, rating: "up" })
     .returning();
   t(messageFeedback, feedback!.id);
+
+  await db
+    .insert(challengeReview)
+    .values({ messageId, dialect: "najdi", hasConsent: true });
+  t(challengeReview, messageId, "message_id");
 
   const [translationRow] = await db
     .insert(messageTranslation)
@@ -1690,6 +1697,11 @@ async function seedTargetContact(
     })
     .returning();
   t(messageFeedback, feedback!.id);
+
+  await db
+    .insert(challengeReview)
+    .values({ messageId: reply!.id, dialect: "hijazi", hasConsent: true });
+  t(challengeReview, reply!.id, "message_id");
 
   const [mapping] = await db
     .insert(chatwootMapping)

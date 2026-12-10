@@ -297,10 +297,13 @@
     "untagged": "Not tagged (counts as Other)",
     "dialect": "Dialect",
     "wrong": "Wrong answer",
-    "consent": "Asker agreed to publish",
+    "consent": "Asker agreed to publish their question (their message before this reply) and this reply",
     "save": "Save",
     "saved": "Saved",
     "error": "Could not save the review.",
-    "showing": "The newest {{count}} replies."
+    "showing": "The newest {{count}} replies.",
+    "filter": "Replies shown",
+    "newest": "Newest",
+    "published": "Published (with consent)"
   }
 }

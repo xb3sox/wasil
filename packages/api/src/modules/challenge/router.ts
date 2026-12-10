@@ -1,7 +1,10 @@
 import { Hono } from "hono";
 
 import { validate } from "../../middleware";
-import { reviewChallengeReplyInputSchema } from "../../schema";
+import {
+  getChallengeRepliesInputSchema,
+  reviewChallengeReplyInputSchema,
+} from "../../schema";
 import { listChallengeReplies, reviewChallengeReply } from "./review";
 
 import type { User } from "@workspace/auth";
@@ -11,7 +14,9 @@ import type { User } from "@workspace/auth";
  * platform admins only. The public scoreboard reads `scoreboard.ts`.
  */
 export const challengeAdminRouter = new Hono<{ Variables: { user: User } }>()
-  .get("/", async (c) => c.json(await listChallengeReplies()))
+  .get("/", validate("query", getChallengeRepliesInputSchema), async (c) =>
+    c.json(await listChallengeReplies(c.req.valid("query"))),
+  )
   .post(
     "/:messageId",
     validate("json", reviewChallengeReplyInputSchema),

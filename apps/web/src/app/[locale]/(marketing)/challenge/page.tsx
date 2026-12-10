@@ -153,9 +153,10 @@ export default async function ChallengePage() {
             </h2>
             {board.examples.length ? (
               <ul className="grid gap-4 md:grid-cols-2">
-                {board.examples.map((example) => (
+                {board.examples.map((example, index) => (
                   <li
-                    key={example.id}
+                    // Examples carry no id: the list is read-only, newest first.
+                    key={index}
                     className="bg-background flex flex-col gap-3 rounded-2xl border p-6"
                   >
                     <div className="flex flex-wrap gap-2">

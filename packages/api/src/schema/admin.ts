@@ -424,6 +424,11 @@ export const CHALLENGE_DIALECTS = challengeDialectEnum.enumValues;
 export const challengeDialectSchema = z.enum(CHALLENGE_DIALECTS);
 export type ChallengeDialect = z.infer<typeof challengeDialectSchema>;
 
+export const getChallengeRepliesInputSchema = z.object({
+  /** Every reply shown with consent, instead of the newest replies. */
+  published: booleanQuerySchema.optional(),
+});
+
 export const reviewChallengeReplyInputSchema = z.object({
   dialect: challengeDialectSchema,
   isWrong: z.boolean(),
@@ -471,7 +476,6 @@ export const challengeScoreboardSchema = z.object({
   /** Replies shown with the asker's consent, newest first. */
   examples: z.array(
     z.object({
-      id: z.string(),
       dialect: challengeDialectSchema,
       outcome: z.enum(["answered", "refused", "wrong"]),
       question: z.string().nullable(),

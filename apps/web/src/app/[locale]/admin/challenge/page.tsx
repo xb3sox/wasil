@@ -3,6 +3,7 @@ import { handle } from "@workspace/api/utils";
 import { numberLocale } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 import { Badge } from "@workspace/ui-web/badge";
+import { buttonVariants } from "@workspace/ui-web/button";
 import {
   Table,
   TableBody,
@@ -34,11 +35,14 @@ const CELL =
  * replies, each with the question it answers; the owner tags the dialect,
  * marks wrong answers and records consent for the public scoreboard.
  */
-export default async function ChallengeAdminPage() {
+export default async function ChallengeAdminPage(props: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { t, i18n } = await getTranslation({ ns: ["common", "admin"] });
+  const isPublished = (await props.searchParams).published === "true";
   const data = await handle(api.admin.challenge.$get, {
     schema: getChallengeRepliesResponseSchema,
-  })();
+  })({ query: isPublished ? { published: "true" } : {} });
   const locale = numberLocale(i18n.language);
   const number = new Intl.NumberFormat(locale);
   const time = new Intl.DateTimeFormat(locale, {
@@ -62,12 +66,25 @@ export default async function ChallengeAdminPage() {
         </p>
       </div>
 
+      <nav aria-label={t("challenge.filter")} className="flex flex-wrap gap-2">
+        <FilterLink
+          href={pathsConfig.admin.challenge.index}
+          isActive={!isPublished}
+          label={t("challenge.newest")}
+        />
+        <FilterLink
+          href={`${pathsConfig.admin.challenge.index}?published=true`}
+          isActive={isPublished}
+          label={t("challenge.published")}
+        />
+      </nav>
+
       {data.configured ? (
         <div className="rounded-lg border">
           <Table className="table-fixed">
             <TableCaption className="mt-0 caption-top p-3 text-start font-medium">
               {t("challenge.tableCaption")}
-              {data.replies.length ? (
+              {data.replies.length && !isPublished ? (
                 <span className="text-muted-foreground ms-2 font-normal">
                   {t("challenge.showing", {
                     count: number.format(data.replies.length),
@@ -130,5 +147,28 @@ export default async function ChallengeAdminPage() {
         </p>
       )}
     </>
+  );
+}
+
+function FilterLink({
+  href,
+  isActive,
+  label,
+}: {
+  href: string;
+  isActive: boolean;
+  label: string;
+}) {
+  return (
+    <TurboLink
+      href={href}
+      aria-current={isActive ? "page" : undefined}
+      className={buttonVariants({
+        variant: isActive ? "default" : "outline",
+        size: "sm",
+      })}
+    >
+      {label}
+    </TurboLink>
   );
 }

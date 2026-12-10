@@ -13,6 +13,10 @@ import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import {
+  listChallengeReplies,
+  reviewChallengeReply,
+} from "../modules/challenge/review";
+import {
   getChallengeScoreboard,
   redactContactDetails,
 } from "../modules/challenge/scoreboard";
@@ -81,11 +85,21 @@ const call = (actor: Actor | null, path: string, body?: unknown) =>
 
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 12, minute, 0, 0));
 
-/** A conversation with one visitor question and the agent's reply. */
+/**
+ * A conversation with one visitor question and the agent's reply. A model
+ * turn records its model in metadata, as the chat service does; a refusal
+ * before the model and a canned notice (out of hours, quota, timeout,
+ * escalation, order lookup) do not.
+ */
 async function turn(
   agentId: string,
   question: string,
-  reply: { content: string; refusal?: boolean; minute: number },
+  reply: {
+    content: string;
+    refusal?: boolean;
+    minute: number;
+    canned?: boolean;
+  },
   channel: "widget" | "playground" = "widget",
 ) {
   const [row] = await db
@@ -110,6 +124,10 @@ async function turn(
       senderType: "agent",
       content: reply.content,
       isRefusal: reply.refusal ?? false,
+      metadata:
+        reply.refusal || reply.canned
+          ? { replyTo: "visitor-message" }
+          : { replyTo: "visitor-message", model: "offline" },
       createdAt: at(reply.minute),
     })
     .returning({ id: message.id });
@@ -118,7 +136,14 @@ async function turn(
 
 let admin: Actor;
 let member: Actor;
-const replies = { answered: "", refused: "", second: "", other: "", play: "" };
+const replies = {
+  answered: "",
+  refused: "",
+  second: "",
+  other: "",
+  play: "",
+  canned: "",
+};
 
 beforeAll(async () => {
   await db.insert(organization).values({
@@ -165,6 +190,12 @@ beforeAll(async () => {
     { content: "رد تجربة", minute: 50 },
     "playground",
   );
+  // An out-of-hours notice: a stored agent message, but not an AI answer.
+  replies.canned = await turn(AGENT_ID, "فيه أحد؟", {
+    content: "نحن خارج ساعات العمل الآن.",
+    canned: true,
+    minute: 35,
+  });
   admin = await signIn("admin", "admin");
   member = await signIn("member");
 });
@@ -192,6 +223,35 @@ describe("dialect challenge scoreboard (#583)", () => {
     expect(board.examples).toEqual([]);
   });
 
+  it("reads an agent id that matches no agent as not configured", async () => {
+    const missing = `agt_missing_${RUN_ID}`;
+    expect(
+      (await getChallengeScoreboard({ agentId: missing })).configured,
+    ).toBe(false);
+    expect((await listChallengeReplies({ agentId: missing })).configured).toBe(
+      false,
+    );
+  });
+
+  it("counts only replies from the challenge start time", async () => {
+    const startsAt = at(15);
+    const board = await getChallengeScoreboard({ startsAt });
+    expect(board.total).toEqual({ answered: 1, refused: 1, wrong: 0 });
+    const list = await listChallengeReplies({ startsAt });
+    expect(list.replies.map((reply) => reply.id)).toEqual([
+      replies.second,
+      replies.refused,
+    ]);
+    await expect(
+      reviewChallengeReply({
+        messageId: replies.answered,
+        data: { dialect: "najdi", isWrong: false, hasConsent: false },
+        reviewedBy: userIds[0]!,
+        startsAt,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
   it("counts the challenge agent's customer replies, untagged as other", async () => {
     const board = challengeScoreboardSchema.parse(
       await getChallengeScoreboard(),
@@ -203,7 +263,8 @@ describe("dialect challenge scoreboard (#583)", () => {
       "arabizi",
       "other",
     ]);
-    // The playground turn and the other agent's reply do not count.
+    // The playground turn, the canned notice and the other agent's reply
+    // do not count.
     expect(board.total).toEqual({ answered: 2, refused: 1, wrong: 0 });
     expect(totalsOf(board, "other")).toMatchObject({
       answered: 2,
@@ -281,16 +342,34 @@ describe("dialect challenge scoreboard (#583)", () => {
     expect(totalsOf(board, "arabizi")).toMatchObject({ answered: 1 });
     expect(board.examples).toEqual([
       {
-        id: replies.answered,
         dialect: "najdi",
         outcome: "wrong",
         question: "وش أوقات الدوام؟ راسلني على ••• أو •••",
         reply: "من ٩ الصبح إلى ٥ العصر",
       },
     ]);
-    // No visitor, conversation or workspace identifiers leave the API.
+    // No message, visitor, conversation or workspace identifiers leave the API.
+    expect(JSON.stringify(board)).not.toContain(replies.answered);
     expect(JSON.stringify(board)).not.toContain(ORG_ID);
     expect(JSON.stringify(board)).not.toContain("example.com");
+  });
+
+  it("lists every published reply so its consent can be revoked", async () => {
+    const res = await call(admin, "/api/admin/challenge?published=true");
+    expect(res.status).toBe(200);
+    const body = getChallengeRepliesResponseSchema.parse(await res.json());
+    expect(body.replies.map((reply) => reply.id)).toEqual([replies.answered]);
+
+    await call(admin, `/api/admin/challenge/${replies.answered}`, {
+      dialect: "najdi",
+      isWrong: true,
+      hasConsent: false,
+    });
+    expect((await getChallengeScoreboard()).examples).toEqual([]);
+    const after = getChallengeRepliesResponseSchema.parse(
+      await (await call(admin, "/api/admin/challenge?published=true")).json(),
+    );
+    expect(after.replies).toEqual([]);
   });
 
   it("refuses to mark a refusal wrong", async () => {
@@ -305,7 +384,7 @@ describe("dialect challenge scoreboard (#583)", () => {
 
   it("rejects replies outside the challenge and bad input", async () => {
     const valid = { dialect: "najdi", isWrong: false, hasConsent: false };
-    for (const id of [replies.other, replies.play, "missing"]) {
+    for (const id of [replies.other, replies.play, replies.canned, "missing"]) {
       expect(
         (await call(admin, `/api/admin/challenge/${id}`, valid)).status,
       ).toBe(404);
@@ -326,6 +405,25 @@ describe("dialect challenge scoreboard (#583)", () => {
 });
 
 describe("redactContactDetails", () => {
+  it.each([
+    ["Extended Arabic-Indic digits", "رقمي ۰۵۵۱۲۳۴۵۶۷ شكرا", "رقمي ••• شكرا"],
+    ["dots", "call 055.123.4567 now", "call ••• now"],
+    ["slashes", "call 055/123/4567 now", "call ••• now"],
+    ["brackets", "call (055) 123-4567 now", "call ••• now"],
+    ["a link with no scheme", "see shop.example.sa/p/1 ok", "see ••• ok"],
+    ["a bare domain", "visit wasil.com today", "visit ••• today"],
+    ["a handle", "dm @some_user.name please", "dm ••• please"],
+    ["an Arabic handle", "تابعني @متجر_واصل", "تابعني •••"],
+  ])("hides %s", (_, input, output) => {
+    expect(redactContactDetails(input)).toBe(output);
+  });
+
+  it("keeps ordinary numbers and words", () => {
+    expect(redactContactDetails("12 items for 1,250 SAR, v2.5")).toBe(
+      "12 items for 1,250 SAR, v2.5",
+    );
+  });
+
   it("hides emails, phone numbers and links, Arabic digits included", () => {
     expect(
       redactContactDetails(
