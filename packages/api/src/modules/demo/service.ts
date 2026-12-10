@@ -51,6 +51,7 @@ import {
   DEMO_WORKSPACE_SLUG,
   demoDomain,
   demoIpBucket,
+  demoStoreName,
   isDemoWorkspace,
 } from "./config";
 import { purgeDemoVisitorData } from "./retention";
@@ -151,6 +152,12 @@ export const ensureDemoWorkspace = async () => {
   demoWorkspaceReady = true;
 };
 
+const rateLimited = () =>
+  new HttpException(HttpStatusCode.TOO_MANY_REQUESTS, {
+    code: "demo.rate_limited",
+    message: "Too many demo bots; try again later",
+  });
+
 interface CreateDemoInput {
   storeUrl: string;
   locale: string;
@@ -158,6 +165,8 @@ interface CreateDemoInput {
   createdBy?: string | null;
   /** Sales mode: only this email may claim the demo. */
   invitedEmail?: string | null;
+  /** Public form: demos one store domain may get a day (checked atomically). */
+  domainLimit?: number;
 }
 
 const hashClaimToken = (claimToken: string) =>
@@ -182,6 +191,7 @@ const createDemoBot = async (
 ) => {
   const seed = await resolveCrawlSeed(input.storeUrl, deps);
   const domain = demoDomain(seed.seedUrl);
+  const storeName = demoStoreName(seed.seedUrl);
   await ensureDemoWorkspace();
 
   const defaults = await getAgentLanguageDefaults("ar");
@@ -195,14 +205,34 @@ const createDemoBot = async (
 
   // A longer suffix: the hosted chat link of a demo is not guessable.
   await insertWithGeneratedSlug(
-    domain,
+    storeName,
     (slug) =>
       db.transaction(async (tx) => {
+        if (input.domainLimit !== undefined) {
+          // One creation per store domain at a time: the count below and
+          // this insert cannot interleave with a parallel request.
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtext(${`demo-bot:${domain}`}))`,
+          );
+          const [domainCount] = await tx
+            .select({ created: count() })
+            .from(demoBot)
+            .where(
+              and(
+                eq(demoBot.domain, domain),
+                eq(demoBot.origin, "public"),
+                gte(demoBot.createdAt, new Date(now.getTime() - DAY_MS)),
+              ),
+            );
+          if ((domainCount?.created ?? 0) >= input.domainLimit) {
+            throw rateLimited();
+          }
+        }
         const agentId = generateId();
         await tx.insert(agent).values({
           id: agentId,
           workspaceId: DEMO_WORKSPACE_ID,
-          name: domain,
+          name: storeName.slice(0, 255),
           slug,
           status: "active",
           branding: { language: "ar" },
@@ -276,12 +306,6 @@ const createDemoBot = async (
   };
 };
 
-const rateLimited = () =>
-  new HttpException(HttpStatusCode.TOO_MANY_REQUESTS, {
-    code: "demo.rate_limited",
-    message: "Too many demo bots; try again later",
-  });
-
 /**
  * The public form: limited per client (IPv6 per /64) and in total before
  * any DNS lookup or crawl, and per registrable store domain by the demos
@@ -296,21 +320,13 @@ export const createPublicDemoBot = async (
   if (!(await consumeDemoBotLimit(input.headers, now.getTime()))) {
     throw rateLimited();
   }
-  const [domainCount] = await db
-    .select({ created: count() })
-    .from(demoBot)
-    .where(
-      and(
-        eq(demoBot.domain, demoDomain(storeUrl)),
-        eq(demoBot.origin, "public"),
-        gte(demoBot.createdAt, new Date(now.getTime() - DAY_MS)),
-      ),
-    );
-  if ((domainCount?.created ?? 0) >= DEMO_CREATE_DOMAIN_LIMIT_PER_DAY) {
-    throw rateLimited();
-  }
   return createDemoBot(
-    { storeUrl, locale: input.locale, origin: "public" },
+    {
+      storeUrl,
+      locale: input.locale,
+      origin: "public",
+      domainLimit: DEMO_CREATE_DOMAIN_LIMIT_PER_DAY,
+    },
     { ...options, now },
   );
 };
@@ -805,10 +821,11 @@ export const claimDemoBotForUser = async ({
       claimToken,
       now: new Date(),
     });
+    const name = demoStoreName(demo.storeUrl);
     const created = await auth.api.createOrganization({
       body: {
-        name: demo.domain,
-        slug: buildAgentSlug(demo.domain, randomSlugSuffix()),
+        name,
+        slug: buildAgentSlug(name, randomSlugSuffix()),
       },
       headers,
     });

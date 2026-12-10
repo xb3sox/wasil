@@ -83,19 +83,78 @@ const SECOND_LEVEL_SUFFIXES = new Set([
 ]);
 
 /**
- * The store's registrable domain, for the per-domain limit:
- * "shop.store.com.sa." and "www.store.com.sa:443" are both "store.com.sa".
- * The last two labels, or three under a known second-level suffix; no
+ * Hosting platforms that give each store its own subdomain
+ * ("papermoon.zid.store"): the store, not the platform, is the domain.
+ */
+const PLATFORM_SUFFIXES = new Set([
+  "myshopify.com",
+  "zid.store",
+  "salla.store",
+  "youcan.shop",
+  "expandcart.com",
+  "wixsite.com",
+  "square.site",
+  "company.site",
+  "mybigcommerce.com",
+  "squarespace.com",
+  "webflow.io",
+  "wordpress.com",
+  "blogspot.com",
+  "netlify.app",
+  "vercel.app",
+  "pages.dev",
+  "github.io",
+]);
+
+/** Platforms whose free store links are paths: "salla.sa/<store>". */
+const PATH_STORE_HOSTS = new Set(["salla.sa"]);
+
+const hostLabels = (url: URL) =>
+  url.hostname.toLowerCase().replace(/\.+$/, "").split(".").filter(Boolean);
+
+/** The store's first path segment on a path-based platform, else null. */
+const pathStore = (url: URL, host: string) => {
+  if (!PATH_STORE_HOSTS.has(host)) return null;
+  const segment = url.pathname.split("/").find(Boolean);
+  return segment ? `${host}/${segment.toLowerCase()}` : null;
+};
+
+/**
+ * The store's domain for the per-domain limit: "shop.store.com.sa." and
+ * "www.store.com.sa:443" are both "store.com.sa". The last two labels, or
+ * three under a known second-level suffix; a store on a hosting platform
+ * keeps its own subdomain ("a.myshopify.com") or path ("salla.sa/a"). No
  * public-suffix list.
  */
 export const demoDomain = (storeUrl: string) => {
-  const labels = new URL(storeUrl).hostname
-    .toLowerCase()
-    .replace(/\.+$/, "")
-    .split(".")
-    .filter(Boolean);
+  const url = new URL(storeUrl);
+  const labels = hostLabels(url);
+  const host = labels.filter((label, i) => i > 0 || label !== "www").join(".");
+  const onPath = pathStore(url, host);
+  if (onPath) return onPath;
+  for (const size of [2, 3]) {
+    if (
+      labels.length > size &&
+      PLATFORM_SUFFIXES.has(labels.slice(-size).join("."))
+    ) {
+      return labels.slice(-(size + 1)).join(".");
+    }
+  }
   const keep = SECOND_LEVEL_SUFFIXES.has(labels.slice(-2).join(".")) ? 3 : 2;
   return labels.slice(-keep).join(".");
+};
+
+/**
+ * What a demo agent (and a workspace made by its claim) is called: the full
+ * store host without "www." or a trailing dot, with the store path on a
+ * path-based platform.
+ */
+export const demoStoreName = (storeUrl: string) => {
+  const url = new URL(storeUrl);
+  const host = hostLabels(url)
+    .filter((label, i) => i > 0 || label !== "www")
+    .join(".");
+  return pathStore(url, host) ?? host;
 };
 
 /** Sales mode: store URLs one admin request may turn into demos. */

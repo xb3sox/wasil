@@ -82,7 +82,8 @@ export const purgeDemoVisitorData = async (
 /**
  * Visitor data left in the demo workspace for an agent that is no longer a
  * demo agent there: a visitor turn that was running during a claim stores
- * its chat after the claim's purge. Deleted like a claim would have.
+ * its chat (and its AI cost) after the claim's purge. Deleted, and the cost
+ * detached from the agent, like a claim would have.
  */
 export const purgeStrayDemoVisitorData = async () => {
   const demoAgents = db
@@ -116,6 +117,18 @@ export const purgeStrayDemoVisitorData = async () => {
   for (const agentId of agentIds) {
     await db.transaction((tx) => purgeDemoVisitorData(tx, agentId));
   }
+  // Costs of those late turns stay with the demo workspace's spend cap,
+  // without the agent (deleting it later must not cascade them away).
+  await db
+    .update(aiCostEvent)
+    .set({ agentId: null })
+    .where(
+      and(
+        eq(aiCostEvent.workspaceId, DEMO_WORKSPACE_ID),
+        isNotNull(aiCostEvent.agentId),
+        notInArray(aiCostEvent.agentId, demoAgents),
+      ),
+    );
   return agentIds.size;
 };
 

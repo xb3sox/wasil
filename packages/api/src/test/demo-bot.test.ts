@@ -46,6 +46,7 @@ import {
   DEMO_WORKSPACE_ID,
   DEMO_WORKSPACE_SLUG,
   demoDomain,
+  demoStoreName,
 } from "../modules/demo/config";
 import { deleteExpiredDemoBots } from "../modules/demo/retention";
 import {
@@ -941,6 +942,130 @@ describe("hardening (PR #643 review)", () => {
         { deps: PUBLIC_DNS },
       ),
     ).rejects.toMatchObject({ status: 429 });
+  });
+
+  it("keeps each store on a hosting platform in its own domain bucket, named by its host", () => {
+    expect(demoDomain("https://a.myshopify.com/")).toBe("a.myshopify.com");
+    expect(demoDomain("https://shop.b.myshopify.com/x")).toBe(
+      "b.myshopify.com",
+    );
+    expect(demoDomain("https://papermoon.zid.store/")).toBe(
+      "papermoon.zid.store",
+    );
+    expect(demoDomain("https://user.wixsite.com/site")).toBe(
+      "user.wixsite.com",
+    );
+    expect(demoDomain("https://my-app.vercel.app/")).toBe("my-app.vercel.app");
+    // Salla's free store links are paths on salla.sa.
+    expect(demoDomain("https://salla.sa/AayonStore/faq")).toBe(
+      "salla.sa/aayonstore",
+    );
+    expect(demoDomain("https://www.salla.sa/eraxis")).toBe("salla.sa/eraxis");
+    expect(demoDomain("https://myshopify.com/")).toBe("myshopify.com");
+
+    expect(demoStoreName("https://Shop.Store.com.sa./a")).toBe(
+      "shop.store.com.sa",
+    );
+    expect(demoStoreName("https://www.store.com/")).toBe("store.com");
+    expect(demoStoreName("https://salla.sa/eraxis/x")).toBe("salla.sa/eraxis");
+  });
+
+  it("lets three stores on one platform each reach their own limit", async () => {
+    for (const store of ["one", "two", "three", "four"]) {
+      const created = await createPublicDemoBot(
+        {
+          storeUrl: `${store}-${RUN_ID}.myshopify.com`,
+          locale: "ar",
+          headers: from(),
+        },
+        { deps: PUBLIC_DNS },
+      );
+      tokens.push(created.token);
+      expect(created.domain).toBe(`${store}-${RUN_ID}.myshopify.com`);
+    }
+  });
+
+  it("names the agent and a new workspace after the full store host", async () => {
+    const host = `shop.named-${RUN_ID}.com`;
+    const created = await createPublicDemoBot(
+      { storeUrl: host, locale: "ar", headers: from() },
+      { deps: PUBLIC_DNS },
+    );
+    tokens.push(created.token);
+    const { agentId } = await findDemo(created.token);
+    const [bot] = await db
+      .select({ name: agent.name })
+      .from(agent)
+      .where(eq(agent.id, agentId!));
+    expect(bot?.name).toBe(host);
+    await markReady(agentId!);
+
+    const result = await claimDemoBotForUser({
+      token: created.token,
+      claimToken: created.claimToken,
+      userId: ownerId,
+      workspaceId: null,
+      headers: await signIn("hard-owner"),
+    });
+    orgIds.push(result.workspaceId);
+    const [org] = await db
+      .select({ name: organization.name })
+      .from(organization)
+      .where(eq(organization.id, result.workspaceId));
+    expect(org?.name).toBe(host);
+  });
+
+  it("never creates more than the domain limit, even for parallel requests", async () => {
+    const base = `race-${RUN_ID}.com`;
+    const outcomes = await Promise.allSettled(
+      Array.from({ length: DEMO_CREATE_DOMAIN_LIMIT_PER_DAY + 3 }, (_, i) =>
+        createPublicDemoBot(
+          { storeUrl: `s${i}.${base}`, locale: "ar", headers: from() },
+          { deps: PUBLIC_DNS },
+        ),
+      ),
+    );
+    for (const outcome of outcomes) {
+      if (outcome.status === "fulfilled") tokens.push(outcome.value.token);
+    }
+    const created = outcomes.filter((o) => o.status === "fulfilled");
+    expect(created).toHaveLength(DEMO_CREATE_DOMAIN_LIMIT_PER_DAY);
+    const rows = await db
+      .select({ id: demoBot.id })
+      .from(demoBot)
+      .where(eq(demoBot.domain, base));
+    expect(rows).toHaveLength(DEMO_CREATE_DOMAIN_LIMIT_PER_DAY);
+  });
+
+  it("sweeps the agent off demo-workspace cost records after a claim", async () => {
+    const created = await createDemo("claim-late-cost");
+    const { agentId } = await findDemo(created.token);
+    await markReady(agentId!);
+    await claimAs(created);
+    // A visitor turn running during the claim records its cost afterwards.
+    const [late] = await db
+      .insert(aiCostEvent)
+      .values({
+        workspaceId: DEMO_WORKSPACE_ID,
+        agentId: agentId!,
+        model: "test-model",
+        promptTokens: 1,
+        completionTokens: 1,
+        estimatedCostUsd: "0.0001",
+      })
+      .returning();
+
+    await deleteExpiredDemoBots();
+
+    const [kept] = await db
+      .select()
+      .from(aiCostEvent)
+      .where(eq(aiCostEvent.id, late!.id));
+    expect(kept).toMatchObject({
+      workspaceId: DEMO_WORKSPACE_ID,
+      agentId: null,
+    });
+    await db.delete(aiCostEvent).where(eq(aiCostEvent.id, late!.id));
   });
 
   it("accepts only the default web ports", async () => {

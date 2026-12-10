@@ -12,11 +12,7 @@ import { HostedChatView } from "~/modules/agents/components/hosted-chat-view";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { claimDemoAction } from "~/modules/marketing/demo/actions";
 import { CopyLinkButton } from "~/modules/marketing/demo/copy-link-button";
-import {
-  demoClaimLinkPath,
-  demoClaimPath,
-  demoPath,
-} from "~/modules/marketing/demo/links";
+import { demoClaimPath, demoPath } from "~/modules/marketing/demo/links";
 import { RefreshWhileReading } from "~/modules/marketing/demo/refresh-while-reading";
 
 /** A demo link (issue #580): unlisted, never indexed. */
@@ -41,9 +37,9 @@ export default async function DemoBotPage({
   searchParams,
 }: {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ claim?: string; key?: string }>;
+  searchParams: Promise<{ claim?: string }>;
 }) {
-  const [{ token }, { claim, key }] = await Promise.all([params, searchParams]);
+  const [{ token }, { claim }] = await Promise.all([params, searchParams]);
   const [{ t, i18n }, locale, demo] = await Promise.all([
     getTranslation({ ns: "marketing" }),
     getLocale(),
@@ -122,12 +118,7 @@ export default async function DemoBotPage({
 
         {/* Claimable once the store is read (its knowledge moves whole). */}
         {demo.status === "ready" && (
-          <ClaimPanel
-            token={token}
-            claimKey={key ?? null}
-            locale={locale}
-            claim={claim}
-          />
+          <ClaimPanel token={token} locale={locale} claim={claim} />
         )}
       </div>
     </main>
@@ -157,12 +148,10 @@ const isClaimMessage = (
 
 async function ClaimPanel({
   token,
-  claimKey,
   locale,
   claim,
 }: {
   readonly token: string;
-  readonly claimKey: string | null;
   readonly locale: string;
   readonly claim?: string;
 }) {
@@ -174,7 +163,7 @@ async function ClaimPanel({
     ? await listClaimTargets(session.user.id)
     : [];
   const loginPath = `${pathsConfig.auth.login}?${new URLSearchParams({
-    redirectTo: demoClaimLinkPath(token, claimKey),
+    redirectTo: demoPath(token),
   })}`;
 
   return (
@@ -196,10 +185,7 @@ async function ClaimPanel({
       )}
       {!session ? (
         <>
-          <TurboLink
-            href={demoClaimPath(token, claimKey)}
-            className={buttonVariants()}
-          >
+          <TurboLink href={demoClaimPath(token)} className={buttonVariants()}>
             {t("demo.claim.cta")}
           </TurboLink>
           <TurboLink
@@ -214,7 +200,6 @@ async function ClaimPanel({
       ) : (
         <form action={claimDemoAction} className="flex flex-col gap-2">
           <input type="hidden" name="token" value={token} />
-          {claimKey && <input type="hidden" name="key" value={claimKey} />}
           <input type="hidden" name="locale" value={locale} />
           {targets.map((target) => (
             <button

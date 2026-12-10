@@ -17,14 +17,11 @@ import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
 
 import {
+  CLAIM_COOKIE_MAX_AGE,
   demoClaimCookie,
-  demoClaimLinkPath,
   demoClaimPath,
   demoPath,
 } from "./links";
-
-/** The claim secret lives as long as the demo (14 days). */
-const CLAIM_COOKIE_MAX_AGE = 14 * 24 * 60 * 60;
 
 const resolveLocale = (locale: unknown) =>
   typeof locale === "string" && config.locales.includes(locale)
@@ -102,25 +99,21 @@ const CLAIM_ERRORS: Record<string, string> = {
 /**
  * "Claim this agent": into the chosen workspace, or a new one. Signed-out
  * visitors go to signup first and come back to the demo page. The claim
- * secret comes from the creator's cookie or the sales claim link; the
- * account's email must be verified (checked here and in the service).
+ * secret comes only from the httpOnly cookie (set at creation, or by the
+ * sales claim link); the account's email must be verified (checked here
+ * and in the service).
  */
 export const claimDemoAction = async (form: FormData) => {
   const locale = resolveLocale(form.get("locale"));
   const token = text(form.get("token"));
   const workspaceId = text(form.get("workspaceId")) || null;
   const cookieStore = await cookies();
-  const key =
-    text(form.get("key")) ||
-    cookieStore.get(demoClaimCookie(token))?.value ||
-    null;
-  const linkKey = text(form.get("key")) || null;
-  const back = `/${locale}${demoClaimLinkPath(token, linkKey)}`;
+  const key = cookieStore.get(demoClaimCookie(token))?.value ?? null;
   const withClaim = (outcome: string) =>
-    `${back}${back.includes("?") ? "&" : "?"}claim=${outcome}`;
+    `/${locale}${demoPath(token)}?claim=${outcome}`;
 
   const session = await getSession();
-  if (!session) redirect(`/${locale}${demoClaimPath(token, linkKey)}`);
+  if (!session) redirect(`/${locale}${demoClaimPath(token)}`);
   if (!session.user.emailVerified) redirect(withClaim("verify"));
 
   let target: string;

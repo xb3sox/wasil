@@ -136,7 +136,7 @@ export function SalesDemoForm({ max }: { readonly max: number }) {
                   </span>
                 ) : (
                   <CopyLinkButton
-                    path={`/${locale}${demoClaimLinkPath(result.token ?? "", result.claimToken)}`}
+                    path={`/${locale}${demoClaimLinkPath(result.token ?? "", result.claimToken ?? "")}`}
                     label={t("admin:demo.claims.copy")}
                     copiedLabel={t("admin:demo.copied")}
                   />
