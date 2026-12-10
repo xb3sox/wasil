@@ -11,6 +11,7 @@ import { OrganizationInvitation } from "./auth/organization-invitation";
 import { ResetPassword } from "./auth/reset-password";
 import { SignInOtp } from "./auth/sign-in-otp";
 import { ContactForm } from "./contact-form";
+import { HealthDigest } from "./health-digest";
 import { ExportReady } from "./lifecycle/export-ready";
 import { HandoffWaiting } from "./lifecycle/handoff-waiting";
 import { PaymentFailed } from "./lifecycle/payment-failed";
@@ -47,6 +48,7 @@ export const templates: {
   [EmailTemplate.CONTACT_FORM]: ContactForm,
   [EmailTemplate.APPOINTMENT_NOTICE]: AppointmentNotice,
   [EmailTemplate.AI_MARGIN_ALERT]: AiMarginAlert,
+  [EmailTemplate.HEALTH_DIGEST]: HealthDigest,
   [EmailTemplate.WELCOME]: Welcome,
   [EmailTemplate.TRIAL_ENDING]: TrialEnding,
   [EmailTemplate.QUOTA_WARNING]: QuotaWarning,
