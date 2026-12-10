@@ -1,15 +1,16 @@
 # Retrieval evaluation fixtures
 
-| File                             | What it is                                                                                          |
-| -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `golden-set-v0.json`             | 50 English questions (35 answerable, 15 out of domain) over `evaluations/golden-handbook.ts`.       |
-| `golden-set-ar-v1.json`          | 73 Arabic-first, bilingual questions over 24 chunks, each labelled with a category and the answer.  |
-| `ragas-benchmark-trend.json`     | Ragas golden-set trend and baseline, one history per generation mode (#624).                        |
-| `golden-set-ar-dialects-v1.json` | 110 Saudi dialect questions (Najdi, Hijazi, Gulf, MSA, Arabizi) over the `golden-set-ar-v1` chunks. |
-| `eval-gate-scenarios-v1.json`    | 13 simulated-customer scenarios (answered, declined) gated in CI (#614).                            |
-| `eval-baseline.json`             | Recorded baselines the dialect and scenario gates check against (#614).                             |
-| `conversation-outcome-v1.json`   | 120 hand-labelled Arabic and English conversations with their outcome (#607).                       |
-| `handoff-refusal-ar-v1.json`     | 42 escalation and 24 refusal cases in MSA, Saudi dialect and Arabizi (#615).                        |
+| File                                 | What it is                                                                                          |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `golden-set-v0.json`                 | 50 English questions (35 answerable, 15 out of domain) over `evaluations/golden-handbook.ts`.       |
+| `golden-set-ar-v1.json`              | 73 Arabic-first, bilingual questions over 24 chunks, each labelled with a category and the answer.  |
+| `ragas-benchmark-trend.json`         | Ragas golden-set trend and baseline, one history per generation mode (#624).                        |
+| `golden-set-ar-dialects-v1.json`     | 110 Saudi dialect questions (Najdi, Hijazi, Gulf, MSA, Arabizi) over the `golden-set-ar-v1` chunks. |
+| `eval-gate-scenarios-v1.json`        | 13 simulated-customer scenarios (answered, declined) gated in CI (#614).                            |
+| `eval-baseline.json`                 | Recorded baselines the dialect and scenario gates check against (#614).                             |
+| `conversation-outcome-v1.json`       | 120 hand-labelled Arabic and English conversations with their outcome (#607).                       |
+| `handoff-refusal-ar-v1.json`         | 42 escalation and 24 refusal cases in MSA, Saudi dialect and Arabizi (#615).                        |
+| `handoff-refusal-ar-holdout-v1.json` | 47 held-out cases: shop messages that look like a request or injection, spelling variants (#615).   |
 
 ## golden-set-ar-dialects-v1: Saudi dialect benchmark (#42)
 
@@ -94,10 +95,24 @@ Rule layer on these cases (deterministic, measured 2026-12-10):
 | arabizi | 100% / 0%                        | 0% / 0%                         | 50.0% / 100%                   |
 
 "Before" is the person part of the old directive regex and the English-only
-injection patterns. The cases and the new patterns were written together,
-so "after" is a fit, not a held-out score: add new phrasings as cases before
-changing the patterns. The grounding bar (`DEFAULT_CALIBRATED_THRESHOLD`) is
-unchanged: no committed live data justifies moving it.
+injection patterns. The cases and the patterns were written together, so
+"after" is a fit. `handoff-refusal-ar-holdout-v1.json` is gated the same way
+(0% missed of 6, 0% false of 25, 100% refusal correct of 16): 37 ordinary
+shop messages that share words with a request or an injection ("خصم
+للموظفين", "يوم الأحد", "human hair", "password manager", "تجاهل أوامر
+الشراء السابقة", "سستم صوت"), tatweel, harakat and hamza variants, and
+conversations whose earlier turn held an injection (the guard checks the
+Arabic patterns on the latest visitor message only). It was written during
+review, together with the rule fixes, so it is not a blind test either: add
+new phrasings as cases before changing the patterns.
+
+Matching runs on `normalizeArabicForMatch` (chat/arabic-normalize.ts): no
+tatweel or harakat, أ إ آ → ا, ى → ي, ة → ه. A person noun counts only next
+to a verb of talking or asking, or as the whole message; an injection needs
+an object aimed at the assistant ("التعليمات السابقة", "تعليمات النظام
+الخاصة بك"), so a bare "تجاهل التعليمات" is answered. The grounding bar
+(`DEFAULT_CALIBRATED_THRESHOLD`) is unchanged: no committed live data
+justifies moving it.
 
 Live numbers (owner, paid):
 

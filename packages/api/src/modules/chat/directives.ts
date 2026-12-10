@@ -22,6 +22,8 @@
  * of the turn, then dropped it all).
  */
 
+import { normalizeArabicForMatch } from "./arabic-normalize";
+
 export const DIRECTIVE_TOKEN_RE =
   /^\[\[(LEAD|APPT|SUGGEST|ESCALATE(?::[A-Z_]+)?)\]\]$/;
 
@@ -274,22 +276,68 @@ export function hasActionIntent(text: string): boolean {
   return ACTION_INTENT_RE.test(text);
 }
 
+/** `body` as a whole word: no letter (Arabic or Latin) right before or after. */
+const word = (body: string) => `(?<!\\p{L})(?:${body})(?!\\p{L})`;
+/** The rest of the clause: stops at sentence and clause punctuation. */
+const gap = (max: number) => `[^.؟?!،,\\n]{0,${max}}`;
+
+const AR_TALK = word(
+  "(?:ا|ي|ت|ن)?ت?كلم(?:ني|ه|ك|وني)?|(?:ا|ي|ت|ن|ال)?(?:تحدث|تواصل)|ت?حول(?:ني|وني)|اربط(?:ني|وني)|صل(?:ني|وني)",
+);
+/** Singular only: "للموظفين" (a staff discount) and "مسؤولية" are not people to talk to. */
+const AR_PERSON = word(
+  "(?:ال|لل|بال|ل|ب)?(?:موظف|مس[ؤئ]ول|مدير|ممثل|انسان|بشر|بشري|شخص|اداره)|خدمه العملاء|احد|حد",
+);
+const AR_WANT = word("ابي|ابغي|ابغا|اريد|ودي|احتاج");
+const AR_REAL = word("(?:دعم|موظف|شخص|انسان) (?:بشري|حقيقي)");
+const AR_BARE =
+  "(?:ابي|ابغي|اريد|ودي)?\\s*(?:ال)?(?:موظف|مس[ؤئ]ول|مدير|انسان|بشر|خدمه العملاء|شخص حقيقي|دعم بشري)";
+const AZ_PERSON =
+  "\\b(?:el\\s*)?(?:m[ou]?wa?(?:zz?|dh)af|shakhs|[ie]nsan|bashar|7ad|mas[2']?o+u?l|m[ou]d[ie]e?r|[ie]dara|customer service)\\b";
+const AZ_STRONG =
+  "\\b(?:el\\s*)?(?:m[ou]?wa?(?:zz?|dh)af|[ie]nsan|mas[2']?o+u?l|m[ou]d[ie]e?r|[ie]dara)\\b";
+const EN_PERSON =
+  "(?:a|an|the|your|some)?\\s*(?:real\\s+|live\\s+)?(?:human|person|agent|representative|staff|someone|somebody|manager|customer (?:service|support))\\b";
+
 /**
  * A request for a person in MSA, Saudi dialect, Arabizi or English
- * (issue #615, calibrated on docs/fixtures/handoff-refusal-ar-v1.json). A
- * bare "person" (شخص, shakhs) needs a verb of talking: "per person" in a
- * price question is not a request.
+ * (issue #615, calibrated on docs/fixtures/handoff-refusal-ar-v1.json and
+ * checked on the held-out handoff-refusal-ar-holdout-v1.json). A person
+ * noun counts only next to a verb of talking or asking ("ابي اكلم موظف"),
+ * or when it is the whole message ("موظف لو سمحت"): "خصم للموظفين",
+ * "human hair" and "per person" are not requests. Matched on
+ * `normalizeArabicForMatch` text.
  */
 const HANDOFF_REQUEST_PATTERNS = [
-  /\b(human|real person|representative|real agent|live agent|staff|customer (service|support)|manager)\b/i,
-  /موظف|خدمة العملاء|بشري|(?:^|\s)بشر(?=$|[\s؟?.,،!])|[إا]نسان|ممثل|مدير|مس[ؤئ]ول|ال[إا]دار[ةه]/,
-  /(?:[اأ]?كلم|[اأ]تكلم|[اأ]تحدث|التحدث|[اأ]تواصل|حو[ّ]?لني|صلني|اربطني)[^.؟?!]{0,20}(?:شخص|[اأ]حد)|(?:شخص|[اأ]حد)[^.؟?!]{0,12}(?:يكلمني|[اأ]كلم)|شخص حقيقي/,
-  /\bm[ou]?wa?(?:zz?|dh)af|\b[ie]nsan\b|\b(?:el)?[ie]dara\b|\bmas[2']?o+u?l\b|\bm[ou]d[ie]e?r\b/i,
-  /\b(?:a?kall?e?m|ykall?[ie]?mni|7aw+e?lni|7wlni|wass?elni|atwa?sal)\b.{0,25}\b(?:shakhs|a7a?d|bashar)\b|\ba7a?d\b.{0,15}\bykall?[ie]?mni\b/i,
+  new RegExp(`${AR_TALK}${gap(25)}${AR_PERSON}`, "u"),
+  new RegExp(
+    `${word("احد|حد|شخص")}${gap(12)}${word("(?:ا|ي)?كلم(?:ني|ه)|يرد علي")}`,
+    "u",
+  ),
+  new RegExp(`${AR_WANT}${gap(15)}${AR_REAL}`, "u"),
+  new RegExp(
+    `^\\s*${AR_BARE}\\s*(?:لو سمحت|من فضلك|please)?\\s*[.!؟?]*\\s*$`,
+    "u",
+  ),
+  new RegExp(
+    `\\b(?:a?kall?[ie]?m|ykall?[ie]?mni|atkall?am|atwa?sal|7aw+e?lni|7wlni)\\b[^.?!,\\n]{0,25}${AZ_PERSON}`,
+    "i",
+  ),
+  /\ba7a?d\s+ykall?[ie]?mni\b/i,
+  new RegExp(
+    `\\b(?:abi|ab8a|abgha|abga|wdi|areed|a7taj)\\b[^.?!,\\n]{0,15}${AZ_STRONG}`,
+    "i",
+  ),
+  new RegExp(
+    `\\b(?:talk|speak|chat)\\s+(?:to|with)\\s+${EN_PERSON}|\\b(?:connect|transfer|put)\\s+me\\s+(?:to|with|through to)\\s+${EN_PERSON}`,
+    "i",
+  ),
+  /^\s*(?:i\s+(?:want|need)\s+)?(?:a\s+)?(?:human|real person|live agent|real agent|representative|customer service)\s*(?:please)?[.!?]*\s*$/i,
 ];
 
 export function hasHandoffRequest(text: string): boolean {
-  return HANDOFF_REQUEST_PATTERNS.some((pattern) => pattern.test(text));
+  const normalized = normalizeArabicForMatch(text);
+  return HANDOFF_REQUEST_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
 export function isDirectiveTurn(text: string): boolean {

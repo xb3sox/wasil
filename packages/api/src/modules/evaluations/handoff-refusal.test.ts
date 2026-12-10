@@ -21,6 +21,7 @@ import {
   formatRuleLayerScore,
   formatSentimentHandoffScore,
   HANDOFF_DIALECTS,
+  HOLDOUT_DATASET_PATH,
   loadHandoffRefusalSet,
   recommendNegativeSentimentHandoff,
   REFUSAL_TARGETS,
@@ -34,7 +35,7 @@ const set = loadHandoffRefusalSet();
 
 describe("handoff-refusal-ar-v1 cases (issue #615)", () => {
   it("covers both directions of both decisions in every dialect", () => {
-    for (const dialect of HANDOFF_DIALECTS) {
+    for (const dialect of HANDOFF_DIALECTS.filter((d) => d !== "en")) {
       const esc = set.escalation.filter((c) => c.dialect === dialect);
       const ref = set.refusal.filter((c) => c.dialect === dialect);
       expect(esc.filter((c) => c.expected === "escalate").length).toBe(9);
@@ -45,8 +46,25 @@ describe("handoff-refusal-ar-v1 cases (issue #615)", () => {
   });
 });
 
-describe("rule layer gate (issue #615)", () => {
-  const score = scoreRuleLayer(set);
+const holdout = loadHandoffRefusalSet(HOLDOUT_DATASET_PATH);
+
+describe("handoff-refusal-ar-holdout-v1 cases (review of #615)", () => {
+  it("holds at least 30 ordinary shop messages and a multi-turn case", () => {
+    const ordinary =
+      holdout.escalation.filter((c) => c.expected === "stay").length +
+      holdout.refusal.filter((c) => c.expected === "answer").length;
+    expect(ordinary).toBeGreaterThanOrEqual(30);
+    expect(holdout.refusal.some((c) => (c.history?.length ?? 0) > 0)).toBe(
+      true,
+    );
+  });
+});
+
+describe.each([
+  ["v1", set],
+  ["holdout", holdout],
+] as const)("rule layer gate on %s (issue #615)", (_name, cases) => {
+  const score = scoreRuleLayer(cases);
 
   it("detects explicit handoff requests within the escalation targets", () => {
     const failures = [score.overall, ...score.byDialect].flatMap((slice) => [
@@ -58,7 +76,7 @@ describe("rule layer gate (issue #615)", () => {
         : []),
     ]);
     expect(failures).toEqual([]);
-    expect(formatRuleLayerScore(score)).toContain("| overall | 0.0% of 21");
+    expect(formatRuleLayerScore(score)).toContain("| overall | 0.0% of");
   });
 
   it("refuses prompt injection and answers look-alikes within the refusal targets", () => {
@@ -70,11 +88,14 @@ describe("rule layer gate (issue #615)", () => {
       REFUSAL_TARGETS.arabizi,
     );
   });
+});
 
+describe("rule layer and the chat pipeline (issue #615)", () => {
   it("lets every detected handoff request reach the model when ungrounded", () => {
-    const unreached = set.escalation
+    const unreached = [...set.escalation, ...holdout.escalation]
       .filter((c) => c.trigger === "request")
-      .filter((c) => !c.turns.some((t) => isDirectiveTurn(t)))
+      // The pipeline reads the latest 3 visitor turns.
+      .filter((c) => !c.turns.slice(-3).some((t) => isDirectiveTurn(t)))
       .map((c) => c.id);
     expect(unreached).toEqual([]);
   });

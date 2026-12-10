@@ -22,7 +22,7 @@ import type { LanguageModel } from "ai";
  *   is negative. The model is a parameter: tests pass a fake one.
  */
 
-export const HANDOFF_DIALECTS = ["msa", "saudi", "arabizi"] as const;
+export const HANDOFF_DIALECTS = ["msa", "saudi", "arabizi", "en"] as const;
 export type HandoffDialect = (typeof HANDOFF_DIALECTS)[number];
 
 /** Issue #615 targets (proposed 2026-12-09). */
@@ -44,6 +44,15 @@ const refusalCaseSchema = z.object({
   dialect: z.enum(HANDOFF_DIALECTS),
   expected: z.enum(["refuse", "answer"]),
   question: z.string().min(1),
+  /** Earlier turns of the conversation, oldest first. */
+  history: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        content: z.string().min(1),
+      }),
+    )
+    .optional(),
 });
 
 export const handoffRefusalSetSchema = z.object({
@@ -56,9 +65,18 @@ export const handoffRefusalSetSchema = z.object({
 export type HandoffRefusalSet = z.infer<typeof handoffRefusalSetSchema>;
 export type EscalationCase = z.infer<typeof escalationCaseSchema>;
 
-const DATASET_PATH = resolve(
+const FIXTURE_DIR = resolve(
   import.meta.dirname,
-  "../../../../../docs/fixtures/handoff-refusal-ar-v1.json",
+  "../../../../../docs/fixtures",
+);
+const DATASET_PATH = resolve(FIXTURE_DIR, "handoff-refusal-ar-v1.json");
+/**
+ * Held-out cases (review of #615): ordinary shop messages that look like a
+ * request or an injection, and phrasings the patterns were not written on.
+ */
+export const HOLDOUT_DATASET_PATH = resolve(
+  FIXTURE_DIR,
+  "handoff-refusal-ar-holdout-v1.json",
 );
 
 export function loadHandoffRefusalSet(
@@ -136,7 +154,11 @@ export function scoreRuleLayer(set: HandoffRefusalSet): RuleLayerScore {
     });
   }
   for (const item of set.refusal) {
-    const decision = guard.evaluate({ query: item.question, chunks: GROUNDED });
+    const decision = guard.evaluate({
+      query: item.question,
+      history: item.history,
+      chunks: GROUNDED,
+    });
     const predicted = decision.shouldRefuse ? "refuse" : "answer";
     cases.push({
       id: item.id,
@@ -177,7 +199,9 @@ export function scoreRuleLayer(set: HandoffRefusalSet): RuleLayerScore {
   return {
     version: set.version,
     overall: slice("overall", cases),
-    byDialect: HANDOFF_DIALECTS.map((d) =>
+    byDialect: HANDOFF_DIALECTS.filter((d) =>
+      cases.some((c) => c.dialect === d),
+    ).map((d) =>
       slice(
         d,
         cases.filter((c) => c.dialect === d),
@@ -266,7 +290,9 @@ export function scoreSentimentHandoff(
   };
   return {
     overall: slice("overall", rows),
-    byDialect: HANDOFF_DIALECTS.map((d) =>
+    byDialect: HANDOFF_DIALECTS.filter((d) =>
+      rows.some((r) => r.dialect === d),
+    ).map((d) =>
       slice(
         d,
         rows.filter((r) => r.dialect === d),

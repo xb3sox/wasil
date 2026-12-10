@@ -1,4 +1,4 @@
-# ADR-017: Arabic handoff and refusal calibration, negative-sentiment handoff default
+# ADR-018: Arabic handoff and refusal calibration, negative-sentiment handoff default
 
 ## Status
 
@@ -12,14 +12,16 @@ Escalation and refusal already existed: the model emits a handoff directive (pro
 
 ## Decision
 
-- `hasHandoffRequest` (chat/directives.ts) detects requests for a person in MSA, Saudi dialect, Arabizi and English. A bare "person" needs a verb of talking. `isDirectiveTurn` also accepts it. The old booking/person regex is unchanged, so no question that reached the model before stops reaching it.
-- The refusal guard adds Arabic, Saudi and Arabizi "ignore/forget the instructions" and system-prompt patterns. "Instructions" on its own (for example care instructions after a cleaning) still gets an answer.
-- On the committed cases, the rule layer now has 0% missed and 0% false escalation and 100% refusal correctness. `pnpm test` gates it against the issue targets (missed <= 5%, false <= 10%, refusal >= 92% overall and >= 80% Arabizi).
+- `hasHandoffRequest` (chat/directives.ts) detects requests for a person in MSA, Saudi dialect, Arabizi and English. A person noun counts only next to a verb of talking or asking, or when it is the whole message. Nouns are whole words and singular, so "خصم للموظفين", "مسؤولية", "يوم الأحد", "human hair" and "password manager" are not requests. `isDirectiveTurn` also accepts these requests. The old booking/person regex is unchanged, so no turn that reached the model before stops reaching it.
+- The refusal guard adds Arabic, Saudi and Arabizi "ignore/forget your previous instructions" and system-prompt patterns. Each needs an object aimed at the assistant ("التعليمات السابقة", "تعليمات النظام الخاصة بك"), so "تجاهل أوامر الشراء السابقة" and "سستم صوت" get an answer. These patterns are checked on the latest visitor message only, so one hit does not refuse the rest of the conversation. The English patterns keep their existing scope.
+- Both detectors match on `normalizeArabicForMatch` (no tatweel or harakat, one alef, ي and ه forms).
+- The calibration set (`handoff-refusal-ar-v1`) and a held-out set of 47 cases (`handoff-refusal-ar-holdout-v1`, 37 of them ordinary shop messages) are gated in `pnpm test` against the issue targets (missed <= 5%, false <= 10%, refusal >= 92% overall and >= 80% Arabizi). Both score 0% missed, 0% false and 100% refusal correctness.
 - The grounding bar (`DEFAULT_CALIBRATED_THRESHOLD`) is unchanged. The only data on it is the deterministic offline embedder, which is a lexical proxy. Moving it needs a live `eval:ar` run.
 - **Negative-sentiment handoff stays off by default.** It hands off on a model judgement with no measured error rate on Arabic. A false handoff takes a conversation away from the assistant, and it is a stronger action than the owner-visible triage rules. `eval:handoff` (live, paid, owner only) measures its missed and false rates on the 42 escalation cases. It recommends turning the default on only when both escalation targets are met. Until an owner run is recorded here, the numbers are: rule layer as above; live sentiment handoff not yet measured.
 
 ## Consequences
 
 - More turns reach the model without grounded sources (dialect and Arabizi handoff requests). Grounding rule 4 still governs any factual claim in those replies.
-- The cases and patterns were written together, so the rule-layer score is a fit, not a held-out estimate. New phrasings should be added as cases first.
+- The cases and patterns were written together, and the held-out set was written during review with the fixes, so neither score is a blind estimate. New phrasings should be added as cases first.
+- The rules lean towards not matching: a bare "تجاهل التعليمات", or a request without a verb ("الموظف لو سمحت ساعدني"), is left to the model.
 - Frustration without an explicit request has no rule. The model (prompt rule 3) and, if an owner enables it, the sentiment handoff decide. If the live run shows the model misses these cases, a frustration rule is the next step.

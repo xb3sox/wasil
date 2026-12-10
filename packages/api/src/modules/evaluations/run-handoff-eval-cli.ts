@@ -6,6 +6,7 @@ import {
   ESCALATION_TARGETS,
   formatRuleLayerScore,
   formatSentimentHandoffScore,
+  HOLDOUT_DATASET_PATH,
   loadHandoffRefusalSet,
   REFUSAL_TARGETS,
   runSentimentHandoffEval,
@@ -18,7 +19,8 @@ import {
  *
  *   pnpm with-env pnpm --filter @workspace/api eval:handoff [-- --dataset <file>] [--report-out <file>]
  *
- * Always scores the rule layer (free, no model). With a live provider it
+ * Always scores the rule layer (free, no model) on the calibration and
+ * held-out sets. With a live provider it
  * also runs the analysis extraction on every escalation case (paid: one
  * utility-model call per case) and prints the negative-sentiment handoff's
  * missed and false escalation rates with the recommended default. Exits 1
@@ -33,18 +35,24 @@ function argValue(name: string): string | undefined {
 async function main(): Promise<number> {
   const repoRoot = resolve(import.meta.dirname, "../../../../..");
   const datasetArg = argValue("--dataset");
-  const set = loadHandoffRefusalSet(
-    datasetArg ? resolve(repoRoot, datasetArg) : undefined,
-  );
-  const rules = scoreRuleLayer(set);
-  let markdown = formatRuleLayerScore(rules);
-
-  const arabizi = rules.byDialect.find((s) => s.slice === "arabizi");
-  const rulesPass =
-    rules.overall.missedEscalation <= ESCALATION_TARGETS.missed &&
-    rules.overall.falseEscalation <= ESCALATION_TARGETS.false &&
-    rules.overall.refusalCorrect >= REFUSAL_TARGETS.overall &&
-    (arabizi?.refusalCorrect ?? 0) >= REFUSAL_TARGETS.arabizi;
+  // The calibration set and the held-out set, or the one given.
+  const sets = datasetArg
+    ? [loadHandoffRefusalSet(resolve(repoRoot, datasetArg))]
+    : [loadHandoffRefusalSet(), loadHandoffRefusalSet(HOLDOUT_DATASET_PATH)];
+  const [set] = sets;
+  if (!set) throw new Error("No dataset");
+  let markdown = "";
+  let rulesPass = true;
+  for (const item of sets) {
+    const rules = scoreRuleLayer(item);
+    markdown += `${formatRuleLayerScore(rules)}\n`;
+    const arabizi = rules.byDialect.find((s) => s.slice === "arabizi");
+    rulesPass &&=
+      rules.overall.missedEscalation <= ESCALATION_TARGETS.missed &&
+      rules.overall.falseEscalation <= ESCALATION_TARGETS.false &&
+      rules.overall.refusalCorrect >= REFUSAL_TARGETS.overall &&
+      (arabizi?.refusalCorrect ?? 1) >= REFUSAL_TARGETS.arabizi;
+  }
 
   if (isChatLive()) {
     process.stdout.write(
