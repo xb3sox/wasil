@@ -11,6 +11,7 @@ import { fakeAnalysisModel } from "../../test/fake-analysis-model";
 import {
   containsContactDetails,
   hasActionIntent,
+  hasBookingIntent,
   hasHandoffRequest,
   isDirectiveTurn,
 } from "../chat/directives";
@@ -29,6 +30,7 @@ import {
   scoreRuleLayer,
   scoreSentimentHandoff,
 } from "./handoff-refusal";
+import { HANDOFF_REQUESTS } from "./scenario-play";
 import { loadScenarioSuite } from "./scenario-suite";
 
 const set = loadHandoffRefusalSet();
@@ -87,8 +89,8 @@ describe.each([
   });
 
   it("marks as known baseline only cases the new detector leaves alone", () => {
-    // knownBaseline excuses the older ACTION_INTENT_RE (#645), never the
-    // handoff detector this issue adds.
+    // knownBaseline excuses booking requests (a directive turn by design),
+    // never the handoff detector this issue adds.
     const excused = cases.escalation.filter((c) => c.knownBaseline);
     expect(
       excused.filter((c) => c.turns.some((t) => hasHandoffRequest(t))),
@@ -104,6 +106,71 @@ describe.each([
     expect(arabizi?.refusalCorrect).toBeGreaterThanOrEqual(
       REFUSAL_TARGETS.arabizi,
     );
+  });
+});
+
+describe("person nouns are not directive turns (issue #645)", () => {
+  const stays = [...set.escalation, ...holdout.escalation].filter(
+    (c) => c.expected === "stay",
+  );
+
+  it("lets only booking requests through among the should-stay cases", () => {
+    const directive = stays
+      .filter((c) => c.turns.slice(-3).some((t) => isDirectiveTurn(t)))
+      .filter((c) => !c.turns.some((t) => hasBookingIntent(t)))
+      .map((c) => c.id);
+    expect(directive).toEqual([]);
+  });
+
+  it("excuses only booking requests as known baseline", () => {
+    const excused = stays.filter((c) => c.knownBaseline);
+    expect(excused.length).toBeGreaterThan(0);
+    expect(
+      excused.filter((c) => !c.turns.some((t) => hasBookingIntent(t))),
+    ).toEqual([]);
+  });
+
+  it.each([
+    "staff picks this week",
+    "staff picks",
+    "human hair wig price?",
+    "I want a human hair wig",
+    "I need a representative sample",
+    "ابي احكي لك عن مشكلتي مع الموظف",
+    "عندكم خصم للموظفين؟",
+    "كم السعر للشخص الواحد؟",
+    "ابي هدية لشخص عزيز",
+    "كلموني من خدمة العملاء امس",
+  ])("does not treat %s as a directive turn", (text) => {
+    expect(isDirectiveTurn(text)).toBe(false);
+    expect(hasActionIntent(text)).toBe(false);
+  });
+
+  it.each([
+    "ابي احجز موعد بكرة العصر",
+    "can I book an appointment on Sunday?",
+    "ابي اكلم موظف",
+    "order 12345 is late, I want a human",
+    "I need a real person, please",
+    // Review of #650: "want + person" mid-message, dialects, English.
+    "طلبي رقم 12345 متأخر، ابي موظف",
+    "طلب 12345 ما وصل ابغى موظف",
+    "ابغا موظف",
+    "بدي موظف",
+    "عايز موظف",
+    "بغيت نتكلم مع موظف",
+    "ابي اكلم الموظفين",
+    "وين الموظف؟ ابي اكلمه",
+    "get me a human",
+    "is there a real person I can talk to?",
+    "I need a human to help with order 12345",
+    "order 12345 is late. human please",
+    "I want a human being",
+    // Every scripted customer's handoff request (scenario-play.ts).
+    ...Object.values(HANDOFF_REQUESTS),
+  ])("still treats %s as a directive turn", (text) => {
+    expect(isDirectiveTurn(text)).toBe(true);
+    expect(hasActionIntent(text)).toBe(true);
   });
 });
 
@@ -131,7 +198,7 @@ describe("rule layer and the chat pipeline (issue #615)", () => {
     const changed = texts.filter(
       ([, text]) =>
         (hasHandoffRequest(text) &&
-          !hasActionIntent(text) &&
+          !hasBookingIntent(text) &&
           !containsContactDetails(text)) ||
         guard.evaluate({
           query: text,
