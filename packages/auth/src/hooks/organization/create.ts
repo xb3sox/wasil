@@ -1,6 +1,7 @@
 import { logger } from "@workspace/shared/logger";
 
 import { seedDefaultCannedResponses } from "../../lib/canned-defaults";
+import { linkSignupAttribution } from "../../lib/signup-attribution";
 import { OrganizationHooks } from "./types";
 
 export const { afterCreateOrganization } = {
@@ -10,12 +11,25 @@ export const { afterCreateOrganization } = {
    * and the seed is idempotent, so a failure is logged instead of failing
    * the create request.
    */
-  afterCreateOrganization: async ({ organization }) => {
+  afterCreateOrganization: async ({ organization, user }) => {
     try {
       await seedDefaultCannedResponses(organization.id);
     } catch (error) {
       logger.error(
         `Failed to seed default canned responses for workspace ${organization.id}`,
+        error,
+      );
+    }
+
+    // Issue #564: the creator's signup source goes to their first workspace.
+    try {
+      await linkSignupAttribution({
+        userId: user.id,
+        organizationId: organization.id,
+      });
+    } catch (error) {
+      logger.error(
+        `Failed to link the signup source to workspace ${organization.id}`,
         error,
       );
     }

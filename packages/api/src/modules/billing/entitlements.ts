@@ -33,6 +33,7 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
+import { DEMO_WORKSPACE_ENTITLEMENTS, isDemoWorkspace } from "../demo/config";
 import { countActiveCredits } from "./credits";
 import { workspaceStorageBytes } from "./storage-usage";
 
@@ -49,7 +50,10 @@ export interface WorkspaceQuotaUsage {
 export async function resolveWorkspaceEntitlements(workspaceId: string) {
   const customers = await getCustomersWithPurchasesByReferenceId(workspaceId);
   const plan = getActivePlan(customers);
-  const limits = getPlanEntitlements(plan);
+  // The shared demo workspace (#580) has fixed limits instead of a plan.
+  const limits = isDemoWorkspace(workspaceId)
+    ? DEMO_WORKSPACE_ENTITLEMENTS
+    : getPlanEntitlements(plan);
   return { plan, limits, customers };
 }
 
@@ -193,7 +197,7 @@ export async function getOpenRenewal(
  * per reply from the model catalog), or 1 when it has none (legacy replies,
  * static notices) or the value is not a positive number.
  */
-const replyCredits = sql`CASE
+export const replyCredits = sql`CASE
   WHEN jsonb_typeof(${message.metadata}->'creditMultiplier') = 'number'
     AND (${message.metadata}->>'creditMultiplier')::numeric > 0
   THEN (${message.metadata}->>'creditMultiplier')::numeric
