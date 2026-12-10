@@ -14,6 +14,15 @@ import { user, waitlistEntry } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
+import {
+  consumeWaitlistUnsubscribeLimit,
+  WAITLIST_UNSUBSCRIBE_GLOBAL_LIMIT_PER_HOUR,
+} from "../lib/contact-rate-limit";
+import {
+  memoryRateLimitStore,
+  resetRateLimiterStore,
+  setRateLimitStoreForTest,
+} from "../modules/abuse/rate-limiter";
 import { deleteStaleWaitlistEntries } from "../modules/waitlist/retention";
 import {
   confirmWaitlist,
@@ -418,6 +427,31 @@ describe("one-click unsubscribe endpoint (#640)", () => {
     });
     expect(res.status).toBe(200);
     expect(await findEntry("oneclick-origin")).toBeUndefined();
+  });
+
+  it("unsubscribes a valid token even when junk tokens drained the limit", async () => {
+    await join("oneclick-flood");
+    const good = new URL(oneClickUrl(mailsTo("oneclick-flood")[0]!));
+    const junk = new URL(good);
+    junk.searchParams.set("token", "f".repeat(64));
+
+    resetRateLimiterStore();
+    setRateLimitStoreForTest(memoryRateLimitStore);
+    try {
+      for (let i = 0; i < WAITLIST_UNSUBSCRIBE_GLOBAL_LIMIT_PER_HOUR; i++) {
+        await consumeWaitlistUnsubscribeLimit(new Headers());
+      }
+      // Bad tokens are now refused...
+      expect((await oneClick(junk.href)).status).toBe(429);
+      // ...but a real unsubscribe still goes through.
+      const res = await oneClick(good.href);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
+      expect(await findEntry("oneclick-flood")).toBeUndefined();
+    } finally {
+      setRateLimitStoreForTest(null);
+      resetRateLimiterStore();
+    }
   });
 
   it("sends a GET to the confirm page instead of unsubscribing", async () => {

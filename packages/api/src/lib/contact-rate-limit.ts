@@ -25,8 +25,9 @@ export const WAITLIST_IP_LIMIT_PER_HOUR = 5;
 export const WAITLIST_GLOBAL_LIMIT_PER_HOUR = 300;
 
 /**
- * One-click unsubscribes (issue #640). Mail providers post them from shared
- * IPs, so the per-IP limit is well above the signup one.
+ * One-click unsubscribes with a bad token (issue #640). A valid token is
+ * never limited; this only slows token guessing. Mail providers post from
+ * shared IPs, so the per-IP limit is well above the signup one.
  */
 export const WAITLIST_UNSUBSCRIBE_IP_LIMIT_PER_HOUR = 60;
 export const WAITLIST_UNSUBSCRIBE_GLOBAL_LIMIT_PER_HOUR = 1000;
@@ -60,7 +61,10 @@ export const consumeWaitlistLimit = (headers: Headers, nowMs = Date.now()) =>
     nowMs,
   );
 
-/** The one-click unsubscribe endpoint (issue #640). */
+/**
+ * The one-click unsubscribe endpoint, charged for bad tokens only (issue
+ * #640). An IPv6 client counts per /64, so rotating addresses do not help.
+ */
 export const consumeWaitlistUnsubscribeLimit = (
   headers: Headers,
   nowMs = Date.now(),
@@ -70,6 +74,7 @@ export const consumeWaitlistUnsubscribeLimit = (
       name: "waitlist-unsubscribe",
       ipLimit: WAITLIST_UNSUBSCRIBE_IP_LIMIT_PER_HOUR,
       globalLimit: WAITLIST_UNSUBSCRIBE_GLOBAL_LIMIT_PER_HOUR,
+      clientKey: demoIpBucket,
     },
     headers,
     nowMs,

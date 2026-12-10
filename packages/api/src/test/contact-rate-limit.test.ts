@@ -75,6 +75,26 @@ describe("consumeContactFormLimit", () => {
     ).toBe(false);
   });
 
+  it("counts bad one-click tokens per IPv6 /64 (#640)", async () => {
+    const now = 5_000_000;
+    for (let i = 0; i < WAITLIST_UNSUBSCRIBE_IP_LIMIT_PER_HOUR; i++) {
+      expect(
+        await consumeWaitlistUnsubscribeLimit(
+          from(`2001:db8:1:2::${(i + 1).toString(16)}`),
+          now,
+        ),
+      ).toBe(true);
+    }
+    // Another address in the same /64 shares the bucket.
+    expect(
+      await consumeWaitlistUnsubscribeLimit(from("2001:db8:1:2:ffff::1"), now),
+    ).toBe(false);
+    // Another /64 does not.
+    expect(
+      await consumeWaitlistUnsubscribeLimit(from("2001:db8:1:3::1"), now),
+    ).toBe(true);
+  });
+
   it("frees the sender after the window passes", async () => {
     const now = 1_000_000;
     for (let i = 0; i < CONTACT_FORM_IP_LIMIT_PER_HOUR; i++) {
