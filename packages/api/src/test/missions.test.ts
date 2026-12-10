@@ -774,6 +774,41 @@ describe("following up until goal, opt-out or limit", () => {
     expect((await rowOf(created.id, member3!.id)).status).toBe("active");
   });
 
+  it("lets a late START at the same second lift a mission opt-out", async () => {
+    const ws = await seedWorkspace("r", 1);
+    const created = await createMission(ws);
+    const t0 = new Date();
+    await pass(ws, t0);
+    const member = ws.contacts.member1!;
+    await inbound(ws, member, "stop messaging me");
+    await pass(ws, new Date(t0.getTime() + 10 * 60_000));
+    expect((await rowOf(created.id, member.id)).status).toBe("opted_out");
+    expect((await optOutOf(ws, member.id))?.optedOut).toBe(true);
+
+    // The START webhook arrives after the mission's opt-out was stored,
+    // stamped with the same second as the judged request.
+    const [judged] = await db
+      .select({ metadata: message.metadata })
+      .from(message)
+      .innerJoin(conversation, eq(conversation.id, message.conversationId))
+      .where(
+        and(
+          eq(conversation.contactId, member.id),
+          eq(message.senderType, "visitor"),
+        ),
+      );
+    const outcome = await applyOptKeyword({
+      workspaceId: ws.orgId,
+      connectionId: ws.connection.id,
+      contactId: member.id,
+      messageId: `wamid.late-start.${RUN_ID}`,
+      text: "START",
+      eventAt: new Date(String(judged!.metadata?.providerSentAt)),
+    });
+    expect(outcome).toBe("opted_in");
+    expect((await optOutOf(ws, member.id))?.optedOut).toBe(false);
+  });
+
   it("never runs two missions at a contact on one number", async () => {
     const ws = await seedWorkspace("i", 1);
     const first = await createMission(ws);

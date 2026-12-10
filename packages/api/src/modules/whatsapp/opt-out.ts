@@ -140,7 +140,8 @@ export type OptOutSource =
  * nothing to lift, so a late older STOP cannot win either). Meta's
  * timestamps have second precision: on a tie a keyword opt-out wins,
  * whatever the delivery order; a mission opt-out (the model's reading of a
- * message) never wins a tie, so a START at the same second stands.
+ * message, stored with no keyword) never wins a tie, and an opt-in wins a
+ * tie against it, so a START at the same second stands in either order.
  * Idempotent. Returns the transition that happened, or null.
  */
 export async function recordOptOut(input: {
@@ -154,7 +155,8 @@ export async function recordOptOut(input: {
 }): Promise<"opted_out" | "opted_in" | null> {
   const { optedOut, source } = input;
   const keyword = source.kind === "keyword" ? source.keyword : null;
-  const winsTie = optedOut && source.kind === "keyword";
+  // A keyword opt-out wins a tie (keyword vs keyword unchanged).
+  const keywordOptOut = optedOut && source.kind === "keyword";
 
   return db.transaction(async (tx) => {
     // Serialises consent changes of one contact on one number, also before
@@ -171,6 +173,7 @@ export async function recordOptOut(input: {
       .select({
         optedOut: whatsappOptOut.optedOut,
         eventAt: whatsappOptOut.eventAt,
+        keyword: whatsappOptOut.keyword,
       })
       .from(whatsappOptOut)
       .where(scope)
@@ -179,6 +182,10 @@ export async function recordOptOut(input: {
     if (previous) {
       const stored = previous.eventAt.getTime();
       const incoming = input.eventAt.getTime();
+      // An opt-in also wins a tie against a mission opt-out.
+      const winsTie =
+        keywordOptOut ||
+        (!optedOut && previous.optedOut && previous.keyword === null);
       if (stored > incoming || (stored === incoming && !winsTie)) return null;
     }
 
@@ -202,7 +209,7 @@ export async function recordOptOut(input: {
           sourceMessageId: input.messageId,
         },
         // Same ordering rule against a concurrent writer.
-        setWhere: sql`(${whatsappOptOut.eventAt} < ${input.eventAt.toISOString()}::timestamp or (${whatsappOptOut.eventAt} = ${input.eventAt.toISOString()}::timestamp and ${winsTie})) and ${whatsappOptOut.workspaceId} = ${input.workspaceId}`,
+        setWhere: sql`(${whatsappOptOut.eventAt} < ${input.eventAt.toISOString()}::timestamp or (${whatsappOptOut.eventAt} = ${input.eventAt.toISOString()}::timestamp and (${keywordOptOut} or (${!optedOut} and ${whatsappOptOut.optedOut} and ${whatsappOptOut.keyword} is null)))) and ${whatsappOptOut.workspaceId} = ${input.workspaceId}`,
       })
       .returning({ id: whatsappOptOut.id });
     const changed = (previous?.optedOut ?? false) !== optedOut;
