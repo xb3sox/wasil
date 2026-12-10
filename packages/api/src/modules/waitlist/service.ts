@@ -30,6 +30,8 @@ const KEY_INFO = "wasil-waitlist-v1";
 
 /** A repeat signup resends the confirmation at most this often. */
 export const WAITLIST_CONFIRM_COOLDOWN_MS = 60 * 60 * 1000;
+/** Repeat invite clicks within this window send nothing. */
+export const WAITLIST_INVITE_CLAIM_MS = 60 * 1000;
 /** Entries the admin list shows, newest first. */
 export const WAITLIST_LIST_LIMIT = 1000;
 
@@ -134,8 +136,9 @@ interface JoinWaitlistOptions {
 /**
  * Adds an email to the waitlist and sends the confirmation email. A repeat
  * signup keeps the first entry and resends the confirmation only while it
- * is unconfirmed and after the cooldown; the caller answers the same either
- * way, so the form does not reveal who is on the list.
+ * is unconfirmed and after the cooldown. It resolves the same for a new,
+ * repeat or confirmed email and when the send fails (logged), so the form
+ * does not reveal who is on the list.
  */
 export const joinWaitlist = async (
   input: Record<string, unknown> & {
@@ -188,11 +191,12 @@ export const joinWaitlist = async (
       pageUrl(base, claimed.locale, "confirm", claimed.id),
     );
   } catch (error) {
+    // Same answer as any other signup; the next signup retries the send.
+    logger.error(error, `Waitlist confirmation email failed for ${claimed.id}`);
     await db
       .update(waitlistEntry)
       .set({ confirmSentAt: null })
       .where(eq(waitlistEntry.id, claimed.id));
-    throw error;
   }
 };
 
@@ -282,16 +286,36 @@ export const inviteWaitlistEntry = async (id: string, now = new Date()) => {
     });
   }
   const base = waitlistBaseUrl();
-  await sendWaitlistEmail(
-    base,
-    entry,
-    EmailTemplate.WAITLIST_INVITE,
-    waitlistInviteUrl(base, entry),
-  );
-  await db
+  // Claims the invite: a repeat click within the window sends nothing.
+  const recent = new Date(now.getTime() - WAITLIST_INVITE_CLAIM_MS);
+  const [claimed] = await db
     .update(waitlistEntry)
     .set({ invitedAt: now })
-    .where(eq(waitlistEntry.id, id));
+    .where(
+      and(
+        eq(waitlistEntry.id, id),
+        or(
+          isNull(waitlistEntry.invitedAt),
+          lt(waitlistEntry.invitedAt, recent),
+        ),
+      ),
+    )
+    .returning({ id: waitlistEntry.id });
+  if (!claimed) return;
+  try {
+    await sendWaitlistEmail(
+      base,
+      entry,
+      EmailTemplate.WAITLIST_INVITE,
+      waitlistInviteUrl(base, entry),
+    );
+  } catch (error) {
+    await db
+      .update(waitlistEntry)
+      .set({ invitedAt: entry.invitedAt })
+      .where(eq(waitlistEntry.id, id));
+    throw error;
+  }
 };
 
 /**

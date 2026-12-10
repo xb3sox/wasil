@@ -27,7 +27,8 @@
     "./inbox-automation": "./src/modules/inbox/automation-worker.ts",
     "./inbox-sla": "./src/modules/inbox/sla.ts",
     "./ai-margin-alerts": "./src/modules/admin/margins/alerts.ts",
-    "./waitlist": "./src/modules/waitlist/service.ts"
+    "./waitlist": "./src/modules/waitlist/service.ts",
+    "./waitlist-retention": "./src/modules/waitlist/retention.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",

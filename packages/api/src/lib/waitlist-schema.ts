@@ -11,7 +11,7 @@ export type WaitlistPlatform = (typeof WAITLIST_PLATFORMS)[number];
 export const WAITLIST_STORE_URL_MAX_LENGTH = 300;
 
 /** Launch emails sent per admin request; the admin repeats for the rest. */
-export const WAITLIST_LAUNCH_BATCH_SIZE = 100;
+export const WAITLIST_LAUNCH_BATCH_SIZE = 25;
 
 /** A store address with or without the scheme, e.g. `mystore.com/shop`. */
 const STORE_URL =

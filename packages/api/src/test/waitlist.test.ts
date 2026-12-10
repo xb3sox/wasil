@@ -14,6 +14,7 @@ import { user, waitlistEntry } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
+import { deleteStaleWaitlistEntries } from "../modules/waitlist/retention";
 import {
   confirmWaitlist,
   joinWaitlist,
@@ -27,6 +28,7 @@ import {
  * the launch email. Emails are captured, never sent.
  */
 const mail = vi.hoisted(() => ({
+  fail: false,
   sent: [] as {
     to: string;
     template: string;
@@ -47,6 +49,7 @@ vi.mock("@workspace/email/server", async (importOriginal) => {
       locale?: string;
       variables: { url: string; unsubscribeUrl: string };
     }) => {
+      if (mail.fail) throw new Error("smtp down");
       mail.sent.push({
         to: input.to,
         template: input.template,
@@ -139,6 +142,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   mail.sent.length = 0;
+  mail.fail = false;
 });
 
 afterAll(async () => {
@@ -243,6 +247,45 @@ describe("duplicate emails", () => {
   });
 });
 
+describe("uniform signup result", () => {
+  it("resolves the same when the confirmation send fails, and retries later", async () => {
+    mail.fail = true;
+    await expect(join("sendfail")).resolves.toBeUndefined();
+    expect((await findEntry("sendfail"))?.confirmSentAt).toBeNull();
+
+    mail.fail = false;
+    await join("sendfail");
+    expect(mailsTo("sendfail")).toHaveLength(1);
+  });
+});
+
+describe("retention", () => {
+  it("deletes unconfirmed entries older than 30 days only", async () => {
+    await join("stale");
+    await join("fresh");
+    await join("old-confirmed");
+    const old = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+    await db
+      .update(waitlistEntry)
+      .set({ createdAt: old })
+      .where(
+        inArray(waitlistEntry.email, [
+          emailFor("stale"),
+          emailFor("old-confirmed"),
+        ]),
+      );
+    await db
+      .update(waitlistEntry)
+      .set({ confirmedAt: old })
+      .where(eq(waitlistEntry.email, emailFor("old-confirmed")));
+
+    expect(await deleteStaleWaitlistEntries()).toBeGreaterThanOrEqual(1);
+    expect(await findEntry("stale")).toBeUndefined();
+    expect(await findEntry("fresh")).toBeDefined();
+    expect(await findEntry("old-confirmed")).toBeDefined();
+  });
+});
+
 describe("unsubscribe", () => {
   it("deletes the entry with the unsubscribe token only", async () => {
     await join("unsub");
@@ -332,10 +375,62 @@ describe("admin", () => {
     );
     expect((await findEntry("invitee"))?.invitedAt).toBeInstanceOf(Date);
 
+    // A second click within a minute sends nothing more.
+    const again = await call(
+      admin,
+      `/api/admin/waitlist/${row!.id}/invite`,
+      "POST",
+    );
+    expect(again.status).toBe(200);
+    expect(mailsTo("invitee")).toHaveLength(1);
+
     expect(
       (await call(admin, "/api/admin/waitlist/unknown-id/invite", "POST"))
         .status,
     ).toBe(404);
+  });
+
+  it("keeps a failed launch send pending for the next click", async () => {
+    await join("launch-fail");
+    const row = await findEntry("launch-fail");
+    await confirmWaitlist(row!.id, waitlistToken("confirm", row!.id));
+
+    mail.fail = true;
+    let remaining = 1;
+    let failed = 0;
+    while (remaining > 0) {
+      const res = await call(admin, "/api/admin/waitlist/launch", "POST");
+      ({ remaining, failed } = (await res.json()) as {
+        remaining: number;
+        failed: number;
+      });
+      if (failed > 0) break;
+    }
+    expect((await findEntry("launch-fail"))?.launchEmailedAt).toBeNull();
+  });
+
+  it("erases the entry when the account with that email is deleted", async () => {
+    const email = `waitlist-gone-${RUN_ID}@example.com`;
+    const signUp = await auth.api.signUpEmail({
+      body: { email, password: PASSWORD, name: "gone" },
+    });
+    await join("gone", { email: email.toUpperCase() });
+    expect(await findEntry("gone")).toBeDefined();
+
+    const res = await appRouter.request(
+      `${ORIGIN}/api/auth/admin/remove-user`,
+      {
+        method: "POST",
+        headers: {
+          cookie: admin.cookie,
+          origin: ORIGIN,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ userId: signUp.user.id }),
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(await findEntry("gone")).toBeUndefined();
   });
 
   it("sends the launch email once to each confirmed entry", async () => {

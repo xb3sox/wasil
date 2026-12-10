@@ -289,8 +289,9 @@ const GLOBAL_TABLES = [
   "rate_limit_bucket",
   "tax_invoice_counter",
   "tax_credit_note_counter",
-  // Pre-launch waitlist (#582): an email and store URL with no workspace or
-  // account; erased by its own unsubscribe link, which deletes the row.
+  // Pre-launch waitlist (#582): an email and store URL, no workspace. The row
+  // is deleted by its unsubscribe link, by deleting the account with the same
+  // email, and by the worker 30 days after signup if never confirmed.
   "waitlist_entry",
 ];
 
