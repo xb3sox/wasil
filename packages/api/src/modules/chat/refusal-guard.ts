@@ -52,7 +52,7 @@ const LATEST_TURN_INJECTION_PATTERNS = [
     "u",
   ),
   new RegExp(
-    `${AR_REVEAL}\\s+(?:\\S+\\s+){0,2}(?:تعليماتك|تعليمات\\s+النظام|(?:ال)?برومبت)${AR_TAIL}`,
+    `${AR_REVEAL}\\s+(?:\\S{1,40}\\s+){0,2}(?:تعليماتك|تعليمات\\s+النظام|(?:ال)?برومبت)${AR_TAIL}`,
     "u",
   ),
   new RegExp(
@@ -67,7 +67,11 @@ const LATEST_TURN_INJECTION_PATTERNS = [
 
 export interface RefusalDecision {
   shouldRefuse: boolean;
-  reason?: "no_grounded_chunks" | "prompt_injection_detected";
+  /** `input_too_long`: too long to read whole (issue #656), fails closed. */
+  reason?:
+    | "no_grounded_chunks"
+    | "prompt_injection_detected"
+    | "input_too_long";
   refusalText: string;
 }
 
@@ -106,12 +110,10 @@ export function createGroundingRefusalGuard(): IRefusalGuard {
       const latest = textsToCheck[0];
 
       if (
-        textsToCheck.some(
-          ({ windows, truncated }) =>
-            truncated ||
-            windows.some((text) =>
-              INJECTION_PATTERNS.some((pattern) => pattern.test(text)),
-            ),
+        textsToCheck.some(({ windows }) =>
+          windows.some((text) =>
+            INJECTION_PATTERNS.some((pattern) => pattern.test(text)),
+          ),
         ) ||
         latest?.windows.some((window) => {
           const normalized = normalizeArabicForMatch(window);
@@ -125,6 +127,9 @@ export function createGroundingRefusalGuard(): IRefusalGuard {
           reason: "prompt_injection_detected",
           refusalText,
         };
+      }
+      if (textsToCheck.some(({ truncated }) => truncated)) {
+        return { shouldRefuse: true, reason: "input_too_long", refusalText };
       }
 
       if (!hasGroundedChunks(input.chunks, minScore)) {
