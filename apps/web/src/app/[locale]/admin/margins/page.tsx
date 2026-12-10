@@ -133,6 +133,17 @@ export default async function MarginsPage(props: {
         </Alert>
       )}
 
+      {report.unattributedRevenueUsd > 0 && (
+        <Alert data-testid="margins-unattributed">
+          <Icons.Info aria-hidden />
+          <AlertDescription>
+            {t("margins.unattributed", {
+              amount: money.format(report.unattributedRevenueUsd),
+            })}
+          </AlertDescription>
+        </Alert>
+      )}
+
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {TOTALS.map((key) => (
           <div key={key} className="rounded-lg border p-4">
@@ -153,6 +164,10 @@ export default async function MarginsPage(props: {
           </dd>
         </div>
       </dl>
+
+      <p className="text-muted-foreground text-sm">
+        {t("margins.approximateHistory")}
+      </p>
 
       <p className="text-muted-foreground text-sm">
         {thresholds.monthlySpendCapUsd === null

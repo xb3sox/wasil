@@ -237,6 +237,8 @@
     "messages_other": "{{formatted}} templates",
     "noRevenue": "No revenue",
     "belowThreshold": "Below target",
-    "empty": "No AI cost or revenue this month."
+    "empty": "No AI cost or revenue this month.",
+    "unattributed": "{{amount}} of revenue this month was billed to an account that is not a workspace (personal billing or a deleted workspace). It is not in the table or the totals.",
+    "approximateHistory": "Revenue so far: in the current month, revenue is counted up to now, like costs. Stripe, Lemon Squeezy and Polar store only each subscription's current plan and status, so their revenue for past months is approximate."
   }
 }

@@ -32,9 +32,6 @@ export const DEFAULT_WHATSAPP_FEES_USD: Record<WhatsAppCategory, number> = {
   authentication: 0.0115,
 };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const YEAR_MS = 365 * DAY_MS;
-
 export interface MarginConfig {
   /** A workspace alerts when its gross margin drops below this percent. */
   alertMarginPercent: number;
@@ -156,6 +153,12 @@ export interface MarginInput {
   rates: RateRevenue[];
   cash: CashRevenue[];
   config: MarginConfig;
+  /**
+   * Revenue is earned up to this instant, like costs, which are
+   * month-to-date: in the current month the margin compares like with like.
+   * Defaults to the end of the month (no clipping).
+   */
+  now?: Date;
 }
 
 export interface MarginRow {
@@ -193,6 +196,8 @@ export interface MarginReport {
   sarPerUsd: number;
   /** Revenue currencies that could not be converted (left out). */
   unconvertedCurrencies: string[];
+  /** Revenue billed to a reference that is no workspace (e.g. a user). */
+  unattributedRevenueUsd: number;
 }
 
 interface Acc {
@@ -209,6 +214,10 @@ interface Acc {
 export function computeMarginReport(input: MarginInput): MarginReport {
   const { config } = input;
   const { start, end } = monthBounds(input.period);
+  const monthMs = end.getTime() - start.getTime();
+  // Earned so far: the current month only up to now.
+  const earnedTo =
+    input.now && input.now.getTime() < end.getTime() ? input.now : end;
   const acc = new Map<string, Acc>();
   const unconverted = new Set<string>();
   const get = (id: string) => {
@@ -245,12 +254,14 @@ export function computeMarginReport(input: MarginInput): MarginReport {
   for (const item of input.spread) {
     const length = item.endsAt.getTime() - item.startsAt.getTime();
     if (length <= 0) continue;
-    const share = overlapMs(item.startsAt, item.endsAt, start, end) / length;
+    const share =
+      overlapMs(item.startsAt, item.endsAt, start, earnedTo) / length;
     addRevenue(item.workspaceId, item.amountMinor * share, item.currency);
   }
   for (const item of input.rates) {
+    // The monthly price times the share of this month it was active.
     const share =
-      (overlapMs(item.activeFrom, item.activeTo, start, end) / YEAR_MS) * 12;
+      overlapMs(item.activeFrom, item.activeTo, start, earnedTo) / monthMs;
     addRevenue(item.workspaceId, item.monthlyMinor * share, item.currency);
   }
   for (const item of input.cash) {
@@ -258,6 +269,13 @@ export function computeMarginReport(input: MarginInput): MarginReport {
   }
 
   const names = new Map(input.workspaces.map((w) => [w.id, w.name]));
+  // Billed to a user (personal billing) or a deleted workspace: shown as a
+  // total, never silently dropped.
+  const unattributedRevenueUsd = usd(
+    [...acc]
+      .filter(([id]) => !names.has(id))
+      .reduce((total, [, entry]) => total + entry.revenueUsd, 0),
+  );
   const rows: MarginRow[] = [...acc]
     .filter(([id]) => names.has(id))
     .map(([workspaceId, entry]) => {
@@ -311,6 +329,7 @@ export function computeMarginReport(input: MarginInput): MarginReport {
       totals.aiCostUsd >= config.monthlySpendCapUsd,
     sarPerUsd: config.sarPerUsd,
     unconvertedCurrencies: [...unconverted].sort(),
+    unattributedRevenueUsd,
   };
 }
 

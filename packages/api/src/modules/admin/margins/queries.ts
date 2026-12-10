@@ -16,6 +16,11 @@ import type {
   WhatsAppTemplateCount,
 } from "./calc";
 
+/** The pool or a transaction. */
+export type Executor =
+  | typeof db
+  | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 /** Store whose payments are recorded as amounts (payment_attempt). */
 const MOYASAR = "moyasar";
 /**
@@ -35,16 +40,24 @@ const CONFIG_CURRENCY = "sar";
 export async function getMarginReport(
   period: string,
   config: MarginConfig = marginConfigFromEnv(),
+  {
+    now = new Date(),
+    executor = db,
+  }: {
+    /** Revenue is earned up to now in the current month (costs are to date). */
+    now?: Date;
+    /** A transaction to read in; defaults to the pool. */
+    executor?: Executor;
+  } = {},
 ): Promise<MarginReport> {
   const { start, end } = monthBounds(period);
-  const [aiCosts, whatsapp, spread, cash, rates, orders] = await Promise.all([
-    getAiCosts(start, end),
-    getWhatsAppTemplateCounts(start, end),
-    getMoyasarPeriods(start, end),
-    getMoyasarOneTime(start, end),
-    getSubscriptionRates(start, end),
-    getOrders(start, end),
-  ]);
+  // Sequential: a transaction runs one statement at a time anyway.
+  const aiCosts = await getAiCosts(executor, start, end);
+  const whatsapp = await getWhatsAppTemplateCounts(executor, start, end);
+  const spread = await getMoyasarPeriods(executor, start, end);
+  const cash = await getMoyasarOneTime(executor, start, end);
+  const rates = await getSubscriptionRates(executor, start, end);
+  const orders = await getOrders(executor, start, end);
 
   const ids = [
     ...new Set(
@@ -56,7 +69,7 @@ export async function getMarginReport(
   const workspaces =
     ids.length === 0
       ? []
-      : await db
+      : await executor
           .select({ id: organization.id, name: organization.name })
           .from(organization)
           .where(inArray(organization.id, ids));
@@ -70,11 +83,15 @@ export async function getMarginReport(
     rates,
     cash: [...cash, ...orders],
     config,
+    now,
   });
 }
 
-async function getAiCosts(start: Date, end: Date) {
-  const rows = await db.execute<{ workspaceId: string; costUsd: string }>(sql`
+async function getAiCosts(executor: Executor, start: Date, end: Date) {
+  const rows = await executor.execute<{
+    workspaceId: string;
+    costUsd: string;
+  }>(sql`
     select workspace_id as "workspaceId",
       sum(estimated_cost_usd)::text as "costUsd"
     from ai_cost_event
@@ -89,10 +106,11 @@ async function getAiCosts(start: Date, end: Date) {
 
 /** Delivered (charged) template sends on WhatsApp, by template category. */
 async function getWhatsAppTemplateCounts(
+  executor: Executor,
   start: Date,
   end: Date,
 ): Promise<WhatsAppTemplateCount[]> {
-  const rows = await db.execute<{
+  const rows = await executor.execute<{
     workspaceId: string;
     category: string | null;
     count: string;
@@ -119,10 +137,11 @@ async function getWhatsAppTemplateCounts(
 
 /** Paid Moyasar periods overlapping the month, net of refunds. */
 async function getMoyasarPeriods(
+  executor: Executor,
   start: Date,
   end: Date,
 ): Promise<SpreadRevenue[]> {
-  const rows = await db.execute<{
+  const rows = await executor.execute<{
     workspaceId: string;
     net: number;
     currency: string;
@@ -160,10 +179,11 @@ async function getMoyasarPeriods(
 
 /** One-time Moyasar payments (one-time plans, top-ups) paid in the month. */
 async function getMoyasarOneTime(
+  executor: Executor,
   start: Date,
   end: Date,
 ): Promise<CashRevenue[]> {
-  const rows = await db.execute<{
+  const rows = await executor.execute<{
     workspaceId: string;
     net: number;
     currency: string;
@@ -192,10 +212,11 @@ async function getMoyasarOneTime(
  * out (understating revenue alerts early rather than late).
  */
 async function getSubscriptionRates(
+  executor: Executor,
   start: Date,
   end: Date,
 ): Promise<RateRevenue[]> {
-  const rows = await db.execute<{
+  const rows = await executor.execute<{
     workspaceId: string;
     variantId: string;
     activeFrom: Date | string;
@@ -228,8 +249,15 @@ async function getSubscriptionRates(
 }
 
 /** Other stores' succeeded one-time orders in the month, at config price. */
-async function getOrders(start: Date, end: Date): Promise<CashRevenue[]> {
-  const rows = await db.execute<{ workspaceId: string; variantId: string }>(sql`
+async function getOrders(
+  executor: Executor,
+  start: Date,
+  end: Date,
+): Promise<CashRevenue[]> {
+  const rows = await executor.execute<{
+    workspaceId: string;
+    variantId: string;
+  }>(sql`
     select cu.reference_id as "workspaceId", o.variant_id as "variantId"
     from ${order} o
     join customer cu on cu.id = o.customer_id

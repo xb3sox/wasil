@@ -180,8 +180,8 @@ describe("computeMarginReport", () => {
     const byId = Object.fromEntries(report.rows.map((r) => [r.workspaceId, r]));
     // 31 March days of a 365-day year paid 365 * 3.75 SAR: $31.
     expect(byId.ws_a!.revenueUsd).toBe(31);
-    // 10 days of $10 * 12 / 365 a day.
-    expect(byId.ws_b!.revenueUsd).toBeCloseTo((10 * 12 * 10) / 365, 4);
+    // 10 of March's 31 days of $10 a month.
+    expect(byId.ws_b!.revenueUsd).toBeCloseTo((10 * 10) / 31, 4);
   });
 
   it("flags low margins, losses without revenue, and ignores noise", () => {
@@ -235,5 +235,90 @@ describe("computeMarginReport", () => {
     );
     expect(report.rows).toEqual([]);
     expect(report.unconvertedCurrencies).toEqual(["eur"]);
+  });
+});
+
+describe("computeMarginReport review fixes (#588)", () => {
+  it("counts a monthly price in full over a whole short month", () => {
+    const report = computeMarginReport(
+      input({
+        period: "2031-02",
+        rates: [
+          {
+            workspaceId: "ws_a",
+            monthlyMinor: 1_000,
+            currency: "usd",
+            activeFrom: at("2031-01-15"),
+            activeTo: at("2031-04-15"),
+          },
+        ],
+      }),
+    );
+    expect(report.rows[0]!.revenueUsd).toBe(10);
+  });
+
+  it("earns revenue only up to now in the current month, like costs", () => {
+    const report = computeMarginReport(
+      input({
+        now: new Date("2031-03-11T00:00:00.000Z"),
+        aiCosts: [{ workspaceId: "ws_a", costUsd: 5 }],
+        // A March period, 10 of 31 days elapsed.
+        spread: [
+          {
+            workspaceId: "ws_a",
+            amountMinor: 31 * 375,
+            currency: "SAR",
+            startsAt: at("2031-03-01"),
+            endsAt: at("2031-04-01"),
+          },
+        ],
+        rates: [
+          {
+            workspaceId: "ws_b",
+            monthlyMinor: 3_100,
+            currency: "usd",
+            activeFrom: at("2031-01-01"),
+            activeTo: at("2031-06-01"),
+          },
+        ],
+      }),
+    );
+    const byId = Object.fromEntries(report.rows.map((r) => [r.workspaceId, r]));
+    // $31 over 31 days, 10 days so far: $10; cost $5 is half: margin 50%.
+    expect(byId.ws_a!.revenueUsd).toBe(10);
+    expect(byId.ws_a!.marginPercent).toBe(50);
+    // $31 a month, 10 of 31 days: $10.
+    expect(byId.ws_b!.revenueUsd).toBe(10);
+    // A past month is not clipped.
+    expect(
+      computeMarginReport(
+        input({
+          now: new Date("2031-05-01T00:00:00.000Z"),
+          spread: [
+            {
+              workspaceId: "ws_a",
+              amountMinor: 31 * 375,
+              currency: "SAR",
+              startsAt: at("2031-03-01"),
+              endsAt: at("2031-04-01"),
+            },
+          ],
+        }),
+      ).rows[0]!.revenueUsd,
+    ).toBe(31);
+  });
+
+  it("totals revenue billed to a reference that is not a workspace", () => {
+    const report = computeMarginReport(
+      input({
+        cash: [
+          { workspaceId: "usr_personal", amountMinor: 1_000, currency: "usd" },
+          { workspaceId: "ws_a", amountMinor: 500, currency: "usd" },
+        ],
+      }),
+    );
+    expect(report.unattributedRevenueUsd).toBe(10);
+    expect(report.totals.revenueUsd).toBe(5);
+    expect(report.rows.map((r) => r.workspaceId)).toEqual(["ws_a"]);
   });
 });

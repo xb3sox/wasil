@@ -3,11 +3,14 @@
  * with the `admin` role) get one email when a workspace's gross margin this
  * UTC month drops below the alert percent (or it costs money and pays
  * nothing), and one when the platform's total AI spend reaches the monthly
- * cap. Each alert is claimed in `ai_margin_alert` (unique per month, kind
- * and workspace) before it is sent, so several workers send it once; if
- * every send fails the claims are released and the next pass retries.
+ * cap. One worker computes the pass at a time (advisory lock). Each alert
+ * is claimed in `ai_margin_alert` (unique per month, kind and workspace)
+ * before it is sent and marked `sent_at` after, so it goes out once: if the
+ * send fails the claims are released, and a claim still unsent after
+ * STALE_CLAIM_MINUTES (its worker died) is sent again. Delivery is at least
+ * once: a crash between the send and `sent_at` can repeat an email.
  */
-import { and, eq, inArray, isNull, or, sql } from "@workspace/db";
+import { and, eq, inArray, isNull, lt, or, sql } from "@workspace/db";
 import { aiMarginAlert, user } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { isEmailConfigured, sendEmail } from "@workspace/email/server";
@@ -18,6 +21,7 @@ import { marginConfigFromEnv, marginPeriod } from "./calc";
 import { getMarginReport } from "./queries";
 
 import type { MarginConfig, MarginReport } from "./calc";
+import type { Executor } from "./queries";
 import type { EmailVariables } from "@workspace/email";
 
 export const AI_MARGIN_ALERT_KINDS = {
@@ -45,7 +49,7 @@ export interface MarginAlertDependencies {
   /** Defaults to the environment (`marginConfigFromEnv`). */
   config?: MarginConfig;
   /** Defaults to `getMarginReport`. */
-  report?: (period: string, config: MarginConfig) => Promise<MarginReport>;
+  report?: typeof getMarginReport;
 }
 
 export interface MarginAlertPassResult {
@@ -56,6 +60,11 @@ export interface MarginAlertPassResult {
 
 const sendTemplate = (email: MarginAlertEmail) =>
   sendEmail({ ...email, template: "ai-margin-alert" });
+
+/** One worker computes the pass at a time (transaction advisory lock). */
+export const AI_MARGIN_ALERT_LOCK_KEY = "ai-margin-alerts";
+/** An unsent claim this old belongs to a worker that died: send it again. */
+export const STALE_CLAIM_MINUTES = 15;
 
 /** Emails the platform admins about alerts not yet sent this month. */
 export async function runAiMarginAlertPass(
@@ -70,48 +79,147 @@ export async function runAiMarginAlertPass(
     logger.warn("[margins] URL is not set; AI margin alerts not sent");
     return result;
   }
+  // Before any claim: a failure here leaves nothing behind.
+  const recipients = await (deps.recipients ?? platformAdminEmails)();
+  if (recipients.length === 0) {
+    logger.warn("[margins] no platform admin to alert");
+    return result;
+  }
 
   const config = deps.config ?? marginConfigFromEnv();
   const period = marginPeriod(now);
-  const report = await (deps.report ?? getMarginReport)(period, config);
-  const below = report.rows.filter((row) => row.belowThreshold);
-  const candidates = [
-    ...below.map((row) => ({
+  const pass = await db.transaction(async (tx) => {
+    const [lock] = await tx.execute<{ locked: boolean }>(
+      sql`select pg_try_advisory_xact_lock(hashtext(${AI_MARGIN_ALERT_LOCK_KEY})) as locked`,
+    );
+    if (!lock?.locked) return null;
+    const report = await (deps.report ?? getMarginReport)(period, config, {
+      now,
+      executor: tx,
+    });
+    return { report, claimed: await claimAlerts(tx, period, report) };
+  });
+  if (!pass || pass.claimed.length === 0) return result;
+  const { report, claimed } = pass;
+  const ids = claimed.map((row) => row.id);
+
+  let sent: number;
+  try {
+    sent = await sendAlerts({
+      report,
+      claimed,
+      config,
       period,
-      kind: AI_MARGIN_ALERT_KINDS.WORKSPACE_MARGIN,
-      workspaceId: row.workspaceId,
-    })),
+      appUrl,
+      recipients,
+      send: deps.send ?? sendTemplate,
+    });
+  } catch (error) {
+    // Nobody got it: release the claims so the next pass tries again.
+    await db.delete(aiMarginAlert).where(inArray(aiMarginAlert.id, ids));
+    throw error;
+  }
+  await db
+    .update(aiMarginAlert)
+    .set({ sentAt: sql`now()` })
+    .where(inArray(aiMarginAlert.id, ids));
+  return { alerts: claimed.length, sent };
+}
+
+interface ClaimedAlert {
+  id: string;
+  kind: string;
+  workspaceId: string | null;
+}
+
+/**
+ * Claims this month's new alerts, plus any claim of a current candidate
+ * still unsent after STALE_CLAIM_MINUTES (its worker died before sending).
+ */
+async function claimAlerts(
+  tx: Executor,
+  period: string,
+  report: MarginReport,
+): Promise<ClaimedAlert[]> {
+  const candidates = [
+    ...report.rows
+      .filter((row) => row.belowThreshold)
+      .map((row) => ({
+        period,
+        kind: AI_MARGIN_ALERT_KINDS.WORKSPACE_MARGIN,
+        workspaceId: row.workspaceId,
+      })),
     ...(report.overSpendCap
       ? [{ period, kind: AI_MARGIN_ALERT_KINDS.TOTAL_SPEND, workspaceId: null }]
       : []),
   ];
-  if (candidates.length === 0) return result;
+  if (candidates.length === 0) return [];
+  const columns = {
+    id: aiMarginAlert.id,
+    kind: aiMarginAlert.kind,
+    workspaceId: aiMarginAlert.workspaceId,
+  };
 
-  const claimed = await db
+  const inserted = await tx
     .insert(aiMarginAlert)
     .values(candidates)
     .onConflictDoNothing()
-    .returning({
-      id: aiMarginAlert.id,
-      kind: aiMarginAlert.kind,
-      workspaceId: aiMarginAlert.workspaceId,
-    });
-  if (claimed.length === 0) return result;
+    .returning(columns);
 
-  const release = () =>
-    db.delete(aiMarginAlert).where(
-      inArray(
-        aiMarginAlert.id,
-        claimed.map((row) => row.id),
-      ),
-    );
-  const recipients = await (deps.recipients ?? platformAdminEmails)();
-  if (recipients.length === 0) {
-    logger.warn("[margins] no platform admin to alert; claims released");
-    await release();
-    return result;
+  const keys = new Set(candidates.map(alertKey));
+  const stale = (
+    await tx
+      .select(columns)
+      .from(aiMarginAlert)
+      .where(
+        and(
+          eq(aiMarginAlert.period, period),
+          isNull(aiMarginAlert.sentAt),
+          lt(
+            aiMarginAlert.createdAt,
+            sql`now() - make_interval(mins => ${STALE_CLAIM_MINUTES})`,
+          ),
+        ),
+      )
+      .for("update", { skipLocked: true })
+  ).filter((row) => keys.has(alertKey(row)));
+  if (stale.length > 0) {
+    // A fresh claim: if this send dies too, it is stale again later.
+    await tx
+      .update(aiMarginAlert)
+      .set({ createdAt: sql`now()` })
+      .where(
+        inArray(
+          aiMarginAlert.id,
+          stale.map((row) => row.id),
+        ),
+      );
   }
+  return [...inserted, ...stale];
+}
 
+const alertKey = (row: { kind: string; workspaceId: string | null }) =>
+  `${row.kind}:${row.workspaceId ?? ""}`;
+
+/** One digest to every recipient; throws when none received it. */
+async function sendAlerts({
+  report,
+  claimed,
+  config,
+  period,
+  appUrl,
+  recipients,
+  send,
+}: {
+  report: MarginReport;
+  claimed: ClaimedAlert[];
+  config: MarginConfig;
+  period: string;
+  appUrl: string;
+  recipients: string[];
+  send: (email: MarginAlertEmail) => Promise<void>;
+}): Promise<number> {
+  const below = report.rows.filter((row) => row.belowThreshold);
   const newWorkspaces = new Set(
     claimed.flatMap((row) => (row.workspaceId ? [row.workspaceId] : [])),
   );
@@ -137,7 +245,6 @@ export async function runAiMarginAlertPass(
         : "",
   };
 
-  const send = deps.send ?? sendTemplate;
   const locale = i18nConfig.defaultLocale;
   const results = await Promise.allSettled(
     recipients.map((to) => send({ to, locale, variables })),
@@ -145,9 +252,7 @@ export async function runAiMarginAlertPass(
   const failures = results.filter(
     (entry): entry is PromiseRejectedResult => entry.status === "rejected",
   );
-  result.sent = results.length - failures.length;
   if (failures.length === results.length) {
-    await release();
     throw new Error(
       `[margins] AI margin alert for ${period} not sent; claims released`,
       { cause: failures[0]!.reason },
@@ -158,8 +263,7 @@ export async function runAiMarginAlertPass(
       `[margins] AI margin alert for ${period} failed for ${failures.length} of ${results.length} recipients`,
     );
   }
-  result.alerts = claimed.length;
-  return result;
+  return results.length - failures.length;
 }
 
 /** Verified, not banned users with the platform `admin` role. */

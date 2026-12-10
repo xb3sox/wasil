@@ -366,6 +366,7 @@ export const getMarginsResponseSchema = z.object({
   overSpendCap: z.boolean(),
   sarPerUsd: z.number(),
   unconvertedCurrencies: z.array(z.string()),
+  unattributedRevenueUsd: z.number(),
 });
 
 export type GetMarginsResponse = z.infer<typeof getMarginsResponseSchema>;

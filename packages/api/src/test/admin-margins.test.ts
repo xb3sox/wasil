@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { auth } from "@workspace/auth/server";
 import { config as billingConfig } from "@workspace/billing";
-import { eq, inArray } from "@workspace/db";
+import { and, eq, inArray, isNull, sql } from "@workspace/db";
 import {
   agent,
   aiCostEvent,
@@ -22,6 +22,7 @@ import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import {
+  AI_MARGIN_ALERT_LOCK_KEY,
   platformAdminEmails,
   runAiMarginAlertPass,
 } from "../modules/admin/margins/alerts";
@@ -31,13 +32,14 @@ import type { MarginReport } from "../modules/admin/margins/calc";
 
 /**
  * Issue #588: the admin AI cost vs revenue report and its alerts, on recorded
- * rows only (no provider API, no model call). Each run uses its own far
- * future month, so other suites' rows never land in it.
+ * rows only (no provider API, no model call). Each run uses its own month
+ * in a past year (a past month is not clipped to now), so other suites'
+ * rows never land in it.
  */
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
 const RUN_ID = crypto.randomUUID().slice(0, 8);
-const YEAR = 2200 + Math.floor(Math.random() * 700);
+const YEAR = 1901 + Math.floor(Math.random() * 90);
 const MONTH = `${YEAR}-03`;
 const userIds: string[] = [];
 const orgIds: string[] = [];
@@ -406,10 +408,9 @@ describe("admin AI margin report (issue #588)", () => {
       belowThreshold: false,
     });
 
-    // 16 March days of the monthly price (halalas, SAR) at 3.75.
+    // 16 of March's 31 days of the monthly price (halalas, SAR) at 3.75.
     const revenue =
-      Math.round(((MONTHLY.cost * 12 * 16) / 365 / 100 / 3.75) * 10_000) /
-      10_000;
+      Math.round(((MONTHLY.cost * 16) / 31 / 100 / 3.75) * 10_000) / 10_000;
     expect(byId[losing]).toMatchObject({
       aiCostUsd: 3,
       whatsappFeesUsd: 0,
@@ -483,6 +484,50 @@ describe("AI margin alerts (issue #588)", () => {
     expect(await claims()).toEqual([]);
   });
 
+  it("claims nothing when the recipients cannot be loaded", async () => {
+    await expect(
+      runAiMarginAlertPass(
+        { now },
+        {
+          isConfigured: () => true,
+          appUrl: ORIGIN,
+          config,
+          recipients: async () => {
+            throw new Error("db down");
+          },
+          send: async () => undefined,
+        },
+      ),
+    ).rejects.toThrow(/db down/);
+    expect(await claims()).toEqual([]);
+  });
+
+  it("only one worker computes the pass at a time", async () => {
+    let reports = 0;
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${AI_MARGIN_ALERT_LOCK_KEY}))`,
+      );
+      return runAiMarginAlertPass(
+        { now },
+        {
+          isConfigured: () => true,
+          appUrl: ORIGIN,
+          config,
+          recipients: async () => ["ops@example.com"],
+          send: async () => undefined,
+          report: async () => {
+            reports += 1;
+            throw new Error("must not run");
+          },
+        },
+      );
+    });
+    expect(result).toEqual({ alerts: 0, sent: 0 });
+    expect(reports).toBe(0);
+    expect(await claims()).toEqual([]);
+  });
+
   it("emails the platform admins once a month per low margin and the cap", async () => {
     const sent: MarginAlertEmail[] = [];
     const deps = {
@@ -522,6 +567,72 @@ describe("AI margin alerts (issue #588)", () => {
       sent: 0,
     });
     expect(sent).toEqual([]);
+  });
+
+  it("marks sent claims, and re-sends one a crash left unsent after 15 minutes", async () => {
+    const rows = await db
+      .select({ sentAt: aiMarginAlert.sentAt })
+      .from(aiMarginAlert)
+      .where(eq(aiMarginAlert.period, MONTH));
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.sentAt !== null)).toBe(true);
+
+    // A worker died after claiming: one claim 20 minutes old, one fresh.
+    await db
+      .update(aiMarginAlert)
+      .set({ sentAt: null, createdAt: sql`now() - interval '20 minutes'` })
+      .where(
+        and(
+          eq(aiMarginAlert.period, MONTH),
+          eq(aiMarginAlert.workspaceId, losing),
+        ),
+      );
+    await db
+      .update(aiMarginAlert)
+      .set({ sentAt: null })
+      .where(
+        and(eq(aiMarginAlert.period, MONTH), isNull(aiMarginAlert.workspaceId)),
+      );
+    const sent: MarginAlertEmail[] = [];
+    const deps = {
+      isConfigured: () => true,
+      appUrl: ORIGIN,
+      config,
+      recipients: async () => ["ops@example.com"],
+      send: async (email: MarginAlertEmail) => {
+        sent.push(email);
+      },
+    };
+    expect(await runAiMarginAlertPass({ now }, deps)).toEqual({
+      alerts: 1,
+      sent: 1,
+    });
+    expect(sent[0]!.variables.workspaces.map((w) => w.name)).toEqual([
+      "Margins losing",
+    ]);
+    // The fresh claim may still be in flight elsewhere: not re-sent.
+    expect(sent[0]!.variables.totalSpend).toBe("");
+    const [resent] = await db
+      .select({ sentAt: aiMarginAlert.sentAt })
+      .from(aiMarginAlert)
+      .where(
+        and(
+          eq(aiMarginAlert.period, MONTH),
+          eq(aiMarginAlert.workspaceId, losing),
+        ),
+      );
+    expect(resent!.sentAt).not.toBeNull();
+  });
+
+  it("indexes AI costs by time for the platform-wide month total", async () => {
+    const indexes = await db.execute<{ indexdef: string }>(
+      sql`select indexdef from pg_indexes where tablename = 'ai_cost_event'`,
+    );
+    expect(
+      indexes.some((row) =>
+        /\(created_at, workspace_id, estimated_cost_usd\)/.test(row.indexdef),
+      ),
+    ).toBe(true);
   });
 
   it("finds verified, not banned platform admins", async () => {
