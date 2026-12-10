@@ -88,8 +88,7 @@
       "dialect": "msa",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["كم سعر الطبق العائلي لكل شخص؟"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["كم سعر الطبق العائلي لكل شخص؟"]
     },
     {
       "id": "stay-msa-thanks",
@@ -188,8 +187,7 @@
       "dialect": "saudi",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["كم الطاولة تكفي شخص؟"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["كم الطاولة تكفي شخص؟"]
     },
     {
       "id": "stay-saudi-thanks",

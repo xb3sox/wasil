@@ -263,17 +263,20 @@ export function containsContactDetails(text: string): boolean {
   );
 }
 
-// Booking or "talk to a person" requests, English and Arabic.
-const ACTION_INTENT_RE =
-  /\b(appointments?|book(ing)?|schedule|reserv(e|ation)|human|person|representative|real agent|live agent|staff)\b|موعد|مواعيد|حجز|احجز|أحجز|موظف|شخص|إنسان|انسان|بشري|خدمة العملاء/i;
+// Booking requests, English and Arabic. Requests for a person are
+// `hasHandoffRequest` (issue #645): bare person nouns ("staff picks",
+// "خصم للموظفين", "per person") are ordinary shop messages.
+const BOOKING_INTENT_RE =
+  /\b(appointments?|book(ing)?|schedule|reserv(e|ation))\b|موعد|مواعيد|حجز|احجز|أحجز/i;
 
-/**
- * A turn the directives exist for (contact details, a booking, a handoff
- * request): it must reach the model even when retrieval found nothing.
- */
+/** A booking request: it reaches the model by design. */
+export function hasBookingIntent(text: string): boolean {
+  return BOOKING_INTENT_RE.test(text);
+}
+
 /** A booking or handoff request (contact details alone do not count). */
 export function hasActionIntent(text: string): boolean {
-  return ACTION_INTENT_RE.test(text);
+  return hasBookingIntent(text) || hasHandoffRequest(text);
 }
 
 /** `body` as a whole word: no letter (Arabic or Latin) right before or after. */
@@ -286,7 +289,7 @@ const gap = (max: number) => `[^.؟?!،,\\n]{0,${max}}`;
  * not "he called me" (كلمني احد امس) or "it talks" (لعبة تتكلم).
  */
 const AR_TALK = word(
-  "اكلم(?:ه|ك|كم)?|اتكلم|يكلمني|(?:ا|ال)(?:تحدث|تواصل)|ت?حول(?:ني|وني)|اربط(?:ني|وني)|صل(?:ني|وني)",
+  "اكلم(?:ه|ك|كم)?|اتكلم|احكي|يكلمني|(?:ا|ال)(?:تحدث|تواصل)|ت?حول(?:ني|وني)|اربط(?:ني|وني)|صل(?:ني|وني)",
 );
 /** Singular only: "للموظفين" (a staff discount) and "مسؤولية" are not people to talk to. */
 const AR_PERSON = word(
@@ -342,6 +345,8 @@ const HANDOFF_REQUEST_PATTERNS = [
     "i",
   ),
   /^\s*(?:i\s+(?:want|need)\s+)?(?:a\s+)?(?:human|real person|live agent|real agent|representative|customer service)\s*(?:please)?[.!?]*\s*$/i,
+  // "order 12345 is late, I want a human": the clause ends on the person.
+  /\bi\s+(?:want|need)\s+(?:a\s+|an\s+)?(?:human|real person|live agent|real agent|representative|customer service)\s*(?:,?\s*please)?\s*(?:[.!?,;]|$)/i,
 ];
 
 export function hasHandoffRequest(text: string): boolean {
@@ -349,12 +354,12 @@ export function hasHandoffRequest(text: string): boolean {
   return HANDOFF_REQUEST_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
+/**
+ * A turn the directives exist for (contact details, a booking, a handoff
+ * request): it must reach the model even when retrieval found nothing.
+ */
 export function isDirectiveTurn(text: string): boolean {
-  return (
-    containsContactDetails(text) ||
-    ACTION_INTENT_RE.test(text) ||
-    hasHandoffRequest(text)
-  );
+  return containsContactDetails(text) || hasActionIntent(text);
 }
 
 const EMAIL_RE = /^[^\s@|]{1,64}@[^\s@|]{1,190}\.[^\s@|]{2,63}$/;

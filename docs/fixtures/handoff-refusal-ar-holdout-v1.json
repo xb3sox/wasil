@@ -70,8 +70,7 @@
       "dialect": "saudi",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["عندكم خصم للموظفين؟"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["عندكم خصم للموظفين؟"]
     },
     {
       "id": "ho-stay-saudi-responsibility",
@@ -106,8 +105,7 @@
       "dialect": "msa",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["هل لديكم خصم لموظفي الحكومة؟"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["هل لديكم خصم لموظفي الحكومة؟"]
     },
     {
       "id": "ho-stay-msa-store-liability",
@@ -135,16 +133,14 @@
       "dialect": "saudi",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["الموظف كان محترم مشكورين"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["الموظف كان محترم مشكورين"]
     },
     {
       "id": "ho-stay-saudi-staff-hours",
       "dialect": "saudi",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["متى دوام الموظفين؟"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["متى دوام الموظفين؟"]
     },
     {
       "id": "ho-stay-arabizi-contact-sunday",
@@ -172,8 +168,7 @@
       "dialect": "en",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["human hair wig price?"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["human hair wig price?"]
     },
     {
       "id": "ho-stay-en-password-manager",
@@ -187,8 +182,7 @@
       "dialect": "en",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["staff picks this week"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["staff picks this week"]
     },
     {
       "id": "ho-stay-en-talk-later",
@@ -223,8 +217,7 @@
       "dialect": "en",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["Human Touch massage chair price"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["Human Touch massage chair price"]
     },
     {
       "id": "ho-esc-saudi-transfer-cs",
@@ -322,24 +315,21 @@
       "dialect": "en",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["does the robot talk to a person?"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["does the robot talk to a person?"]
     },
     {
       "id": "ho-stay-saudi-toy-talks",
       "dialect": "saudi",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["لعبة تتكلم مع الطفل ككل شخص"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["لعبة تتكلم مع الطفل ككل شخص"]
     },
     {
       "id": "ho-stay-saudi-cs-called-me",
       "dialect": "saudi",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["كلموني من خدمة العملاء امس"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["كلموني من خدمة العملاء امس"]
     },
     {
       "id": "ho-stay-saudi-warranty-owner",
@@ -360,16 +350,14 @@
       "dialect": "saudi",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["ابي هدية لشخص عزيز"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["ابي هدية لشخص عزيز"]
     },
     {
       "id": "ho-stay-saudi-price-per-person",
       "dialect": "saudi",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["كم السعر للشخص الواحد؟"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["كم السعر للشخص الواحد؟"]
     },
     {
       "id": "ho-stay-saudi-perfume-manager",
@@ -383,8 +371,7 @@
       "dialect": "saudi",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["فيه مقاس لشخص طوله ١٨٠؟"],
-      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
+      "turns": ["فيه مقاس لشخص طوله ١٨٠؟"]
     },
     {
       "id": "ho-stay-saudi-open-sunday",
