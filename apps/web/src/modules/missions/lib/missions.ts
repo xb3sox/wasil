@@ -7,6 +7,17 @@
 export const MISSION_APPROVALS = ["none", "ai_drafts", "all"] as const;
 export type MissionApproval = (typeof MISSION_APPROVALS)[number];
 
+/** Where a mission follows up (issue #648); templates are WhatsApp's. */
+export const MISSION_CHANNELS = [
+  "whatsapp",
+  "telegram",
+  "messenger",
+  "instagram",
+] as const;
+export type MissionChannel = (typeof MISSION_CHANNELS)[number];
+
+/** The API's limit on the first message (Instagram's text limit). */
+export const MAX_OPENING_CHARS = 1_000;
 export const MISSION_STATUSES = [
   "running",
   "completed",
@@ -44,8 +55,13 @@ export const GOAL_MIN_CHARS = 3;
 export interface MissionDraft {
   name: string;
   goal: string;
+  channel: MissionChannel;
   connectionId: string;
   templateId: string;
+  /** Telegram: the bot; Messenger and Instagram: the Page. */
+  channelId: string;
+  /** The first message where there are no templates. */
+  message: string;
   segmentId: string;
   parameters: string[];
   maxAttempts: string;
@@ -60,8 +76,11 @@ export interface MissionDraft {
 export const EMPTY_MISSION_DRAFT: MissionDraft = {
   name: "",
   goal: "",
+  channel: "whatsapp",
   connectionId: "",
   templateId: "",
+  channelId: "",
+  message: "",
   segmentId: "",
   parameters: [],
   maxAttempts: "3",
@@ -77,6 +96,8 @@ export interface MissionErrors {
   goal?: "required" | "tooShort";
   connectionId?: "required";
   templateId?: "required";
+  channelId?: "required";
+  message?: "required";
   segmentId?: "required";
   parameters?: "required";
   maxAttempts?: "range";
@@ -92,6 +113,8 @@ export const MISSION_FIELDS = [
   "connectionId",
   "templateId",
   "parameters",
+  "channelId",
+  "message",
   "segmentId",
   "maxAttempts",
   "followUpAfterHours",
@@ -130,12 +153,17 @@ export function validateMissionDraft(
   const goal = draft.goal.trim();
   if (!goal) errors.goal = "required";
   else if (goal.length < GOAL_MIN_CHARS) errors.goal = "tooShort";
-  if (!draft.connectionId) errors.connectionId = "required";
-  if (!draft.templateId) errors.templateId = "required";
-  if (!draft.segmentId) errors.segmentId = "required";
-  if (filledParameters(draft, variableCount).some((value) => !value)) {
-    errors.parameters = "required";
+  if (draft.channel === "whatsapp") {
+    if (!draft.connectionId) errors.connectionId = "required";
+    if (!draft.templateId) errors.templateId = "required";
+    if (filledParameters(draft, variableCount).some((value) => !value)) {
+      errors.parameters = "required";
+    }
+  } else {
+    if (!draft.channelId) errors.channelId = "required";
+    if (!draft.message.trim()) errors.message = "required";
   }
+  if (!draft.segmentId) errors.segmentId = "required";
   if (intIn(draft.maxAttempts, 1, 10) === null) errors.maxAttempts = "range";
   if (intIn(draft.followUpAfterHours, 1, 720) === null) {
     errors.followUpAfterHours = "range";
@@ -153,10 +181,13 @@ export function validateMissionDraft(
 export interface MissionBody {
   name: string;
   goal: string;
-  connectionId: string;
-  templateId: string;
+  channel: MissionChannel;
+  connectionId?: string;
+  templateId?: string;
+  parameters?: string[];
+  channelId?: string;
+  message?: string;
   segmentId: string;
-  parameters: string[];
   maxAttempts: number;
   followUpAfterHours: number;
   approval: MissionApproval;
@@ -169,13 +200,24 @@ export function buildMissionBody(
   draft: MissionDraft,
   variableCount: number,
 ): MissionBody {
+  const target =
+    draft.channel === "whatsapp"
+      ? {
+          connectionId: draft.connectionId,
+          templateId: draft.templateId,
+          segmentId: draft.segmentId,
+          parameters: filledParameters(draft, variableCount),
+        }
+      : {
+          channelId: draft.channelId,
+          message: draft.message.trim(),
+          segmentId: draft.segmentId,
+        };
   return {
     name: draft.name.trim(),
     goal: draft.goal.trim(),
-    connectionId: draft.connectionId,
-    templateId: draft.templateId,
-    segmentId: draft.segmentId,
-    parameters: filledParameters(draft, variableCount),
+    channel: draft.channel,
+    ...target,
     maxAttempts: Number(draft.maxAttempts),
     followUpAfterHours: Number(draft.followUpAfterHours),
     approval: draft.approval,
@@ -218,6 +260,7 @@ export type MissionErrorKey =
   | "templateNotApproved"
   | "templateParameters"
   | "connectionDisabled"
+  | "channelDisabled"
   | "createNotFound"
   | "notFound";
 
@@ -231,6 +274,7 @@ const ERROR_KEYS: Record<string, MissionErrorKey> = {
   "whatsapp.template_not_approved": "templateNotApproved",
   "whatsapp.template_parameters": "templateParameters",
   "whatsapp.connection_disabled": "connectionDisabled",
+  "mission.channel_disabled": "channelDisabled",
 };
 
 /** A mission-specific message for an API failure; null for the generic ones. */

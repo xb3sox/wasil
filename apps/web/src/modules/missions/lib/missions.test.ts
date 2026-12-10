@@ -36,6 +36,20 @@ describe("validateMissionDraft", () => {
     expect(validateMissionDraft(draft, 2)).toEqual({});
   });
 
+  it("asks for the bot or Page and the first message on other channels", () => {
+    for (const channel of ["telegram", "messenger", "instagram"] as const) {
+      expect(
+        validateMissionDraft({ ...draft, channel, connectionId: "" }, 2),
+      ).toEqual({ channelId: "required", message: "required" });
+      expect(
+        validateMissionDraft(
+          { ...draft, channel, channelId: "bot-1", message: " Hi " },
+          0,
+        ),
+      ).toEqual({});
+    }
+  });
+
   it("checks the goal length, the limits, quiet hours and the time zone", () => {
     expect(
       validateMissionDraft(
@@ -75,6 +89,7 @@ describe("buildMissionBody", () => {
     ).toEqual({
       name: "Renewal follow-up",
       goal: "The customer books a renewal call",
+      channel: "whatsapp",
       connectionId: "conn-1",
       templateId: "tpl-1",
       segmentId: "seg-1",
@@ -82,6 +97,32 @@ describe("buildMissionBody", () => {
       maxAttempts: 4,
       followUpAfterHours: 24,
       approval: "all",
+      quietHours: { start: 21, end: 9 },
+      timezone: "Asia/Riyadh",
+    });
+  });
+
+  it("sends the bot or Page and the first message, no template, elsewhere", () => {
+    expect(
+      buildMissionBody(
+        {
+          ...draft,
+          channel: "telegram",
+          channelId: "bot-1",
+          message: " Hello! ",
+        },
+        2,
+      ),
+    ).toEqual({
+      name: "Renewal follow-up",
+      goal: "The customer books a renewal call",
+      channel: "telegram",
+      channelId: "bot-1",
+      message: "Hello!",
+      segmentId: "seg-1",
+      maxAttempts: 3,
+      followUpAfterHours: 48,
+      approval: "ai_drafts",
       quietHours: { start: 21, end: 9 },
       timezone: "Asia/Riyadh",
     });
@@ -112,6 +153,9 @@ describe("mission states and errors", () => {
     expect(
       missionErrorKey({ status: 409, code: "whatsapp.connection_disabled" }),
     ).toBe("connectionDisabled");
+    expect(
+      missionErrorKey({ status: 409, code: "mission.channel_disabled" }),
+    ).toBe("channelDisabled");
     expect(
       missionErrorKey({ status: 409, code: "mission.ai_unavailable" }),
     ).toBe("aiUnavailable");

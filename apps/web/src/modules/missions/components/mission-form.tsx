@@ -35,7 +35,9 @@ import {
   buildMissionBody,
   EMPTY_MISSION_DRAFT,
   isValidTimeZone,
+  MAX_OPENING_CHARS,
   MISSION_APPROVALS,
+  MISSION_CHANNELS,
   MISSION_FIELDS,
   validateMissionDraft,
 } from "../lib/missions";
@@ -57,6 +59,8 @@ const ERROR_KEY = {
   goal: "goal",
   connectionId: "connectionId",
   templateId: "templateId",
+  channelId: "channelId",
+  message: "message",
   segmentId: "segmentId",
   parameters: "parameters",
   maxAttempts: "maxAttemptsRange",
@@ -98,6 +102,43 @@ export function MissionForm({
   const [formError, setFormError] = useState<string | null>(null);
   const connectionId =
     draft.connectionId || (usable.length === 1 ? (usable[0]?.id ?? "") : "");
+  const isWhatsApp = draft.channel === "whatsapp";
+
+  // Telegram: the workspace's bots; Messenger and Instagram: its Pages.
+  const botsQuery = useQuery({
+    ...channels.queries.telegramBots(organizationId),
+    enabled: draft.channel === "telegram",
+  });
+  const pagesQuery = useQuery({
+    ...channels.queries.metaPages(organizationId),
+    enabled: draft.channel === "messenger" || draft.channel === "instagram",
+  });
+  const targetQuery = draft.channel === "telegram" ? botsQuery : pagesQuery;
+  const targetItems =
+    draft.channel === "telegram"
+      ? (botsQuery.data?.bots ?? [])
+          .filter((bot) => bot.status !== "disabled")
+          .map((bot) => ({
+            value: bot.id,
+            label: bot.botUsername ? `@${bot.botUsername}` : bot.botId,
+          }))
+      : (pagesQuery.data?.pages ?? [])
+          .filter(
+            (page) =>
+              page.status !== "disabled" &&
+              (draft.channel !== "instagram" || page.instagramAccountId),
+          )
+          .map((page) => ({
+            value: page.id,
+            label:
+              draft.channel === "instagram" && page.instagramUsername
+                ? `@${page.instagramUsername}`
+                : (page.pageName ?? page.pageId),
+          }));
+  const channelItems = MISSION_CHANNELS.map((channel) => ({
+    value: channel,
+    label: t(`missions.fields.channelOptions.${channel}`),
+  }));
 
   const templatesQuery = useQuery({
     ...inbox.queries.templates(organizationId, connectionId),
@@ -137,7 +178,15 @@ export function MissionForm({
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    const next = { ...draft, connectionId };
+    const next = {
+      ...draft,
+      connectionId: isWhatsApp ? connectionId : "",
+      channelId:
+        draft.channelId ||
+        (!isWhatsApp && targetItems.length === 1
+          ? (targetItems[0]?.value ?? "")
+          : ""),
+    };
     const found = validateMissionDraft(next, variableCount);
     setErrors(found);
     const first = MISSION_FIELDS.find((field) => found[field]);
@@ -272,98 +321,219 @@ export function MissionForm({
             {renderError("goal")}
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={id("connectionId")}>
-              {t("missions.fields.number")}
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <Label htmlFor={id("channel")}>
+              {t("missions.fields.channel")}
             </Label>
-            {connectionsQuery.isPending ? (
-              <Skeleton className="h-9 w-full" />
-            ) : (
-              <Select
-                items={connectionItems}
-                value={connectionId || null}
-                onValueChange={(next) =>
-                  set(
-                    {
-                      connectionId: next ?? "",
-                      templateId: "",
-                      parameters: [],
-                    },
-                    "connectionId",
-                  )
-                }
-              >
-                <SelectTrigger
-                  id={id("connectionId")}
-                  aria-invalid={errors.connectionId ? true : undefined}
-                  aria-describedby={describedBy("connectionId")}
-                >
-                  <SelectValue
-                    placeholder={t("missions.fields.numberPlaceholder")}
-                  />
-                </SelectTrigger>
-                <SelectContent align="start">
-                  {connectionItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      <bdi dir="ltr">{item.label}</bdi>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {connectionsQuery.isSuccess && usable.length === 0 ? (
-              <p className="text-muted-foreground text-xs">
-                {t("missions.fields.noNumbers")}
-              </p>
-            ) : null}
-            {renderError("connectionId")}
+            <Select
+              items={channelItems}
+              value={draft.channel}
+              onValueChange={(next) => {
+                const channel = MISSION_CHANNELS.find((c) => c === next);
+                if (!channel) return;
+                setDraft((current) => ({ ...current, channel, channelId: "" }));
+                setErrors({});
+                setFormError(null);
+              }}
+            >
+              <SelectTrigger id={id("channel")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="start">
+                {channelItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={id("templateId")}>
-              {t("missions.fields.template")}
-            </Label>
-            {connectionId && templatesQuery.isPending ? (
-              <Skeleton className="h-9 w-full" />
-            ) : (
-              <Select
-                items={templateItems}
-                value={draft.templateId || null}
-                onValueChange={(next) =>
-                  set({ templateId: next ?? "", parameters: [] }, "templateId")
-                }
-              >
-                <SelectTrigger
-                  id={id("templateId")}
-                  disabled={!connectionId}
-                  aria-invalid={errors.templateId ? true : undefined}
-                  aria-describedby={describedBy("templateId")}
+          {isWhatsApp ? (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={id("connectionId")}>
+                  {t("missions.fields.number")}
+                </Label>
+                {connectionsQuery.isPending ? (
+                  <Skeleton className="h-9 w-full" />
+                ) : (
+                  <Select
+                    items={connectionItems}
+                    value={connectionId || null}
+                    onValueChange={(next) =>
+                      set(
+                        {
+                          connectionId: next ?? "",
+                          templateId: "",
+                          parameters: [],
+                        },
+                        "connectionId",
+                      )
+                    }
+                  >
+                    <SelectTrigger
+                      id={id("connectionId")}
+                      aria-invalid={errors.connectionId ? true : undefined}
+                      aria-describedby={describedBy("connectionId")}
+                    >
+                      <SelectValue
+                        placeholder={t("missions.fields.numberPlaceholder")}
+                      />
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      {connectionItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          <bdi dir="ltr">{item.label}</bdi>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                {connectionsQuery.isSuccess && usable.length === 0 ? (
+                  <p className="text-muted-foreground text-xs">
+                    {t("missions.fields.noNumbers")}
+                  </p>
+                ) : null}
+                {renderError("connectionId")}
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={id("templateId")}>
+                  {t("missions.fields.template")}
+                </Label>
+                {connectionId && templatesQuery.isPending ? (
+                  <Skeleton className="h-9 w-full" />
+                ) : (
+                  <Select
+                    items={templateItems}
+                    value={draft.templateId || null}
+                    onValueChange={(next) =>
+                      set(
+                        { templateId: next ?? "", parameters: [] },
+                        "templateId",
+                      )
+                    }
+                  >
+                    <SelectTrigger
+                      id={id("templateId")}
+                      disabled={!connectionId}
+                      aria-invalid={errors.templateId ? true : undefined}
+                      aria-describedby={describedBy("templateId")}
+                    >
+                      <SelectValue
+                        placeholder={t("missions.fields.templatePlaceholder")}
+                      />
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      {approved.map((tpl) => (
+                        <SelectItem key={tpl.id} value={tpl.id}>
+                          <span dir="ltr">{tpl.name}</span>
+                          <span className="text-muted-foreground" dir="ltr">
+                            {tpl.languageCode}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                {connectionId &&
+                templatesQuery.isSuccess &&
+                approved.length === 0 ? (
+                  <p className="text-muted-foreground text-xs">
+                    {t("missions.fields.noTemplates")}
+                  </p>
+                ) : null}
+                {renderError("templateId")}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={id("channelId")}>
+                  {t(
+                    draft.channel === "telegram"
+                      ? "missions.fields.bot"
+                      : "missions.fields.page",
+                  )}
+                </Label>
+                {targetQuery.isPending ? (
+                  <Skeleton className="h-9 w-full" />
+                ) : (
+                  <Select
+                    items={targetItems}
+                    value={
+                      draft.channelId ||
+                      (targetItems.length === 1
+                        ? (targetItems[0]?.value ?? null)
+                        : null)
+                    }
+                    onValueChange={(next) =>
+                      set({ channelId: next ?? "" }, "channelId")
+                    }
+                  >
+                    <SelectTrigger
+                      id={id("channelId")}
+                      aria-invalid={errors.channelId ? true : undefined}
+                      aria-describedby={describedBy("channelId")}
+                    >
+                      <SelectValue
+                        placeholder={t(
+                          draft.channel === "telegram"
+                            ? "missions.fields.botPlaceholder"
+                            : "missions.fields.pagePlaceholder",
+                        )}
+                      />
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      {targetItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          <bdi dir="auto">{item.label}</bdi>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                {targetQuery.isSuccess && targetItems.length === 0 ? (
+                  <p className="text-muted-foreground text-xs">
+                    {t(
+                      draft.channel === "telegram"
+                        ? "missions.fields.noBots"
+                        : draft.channel === "instagram"
+                          ? "missions.fields.noInstagramPages"
+                          : "missions.fields.noPages",
+                    )}
+                  </p>
+                ) : null}
+                {renderError("channelId")}
+              </div>
+
+              <div className="flex flex-col gap-1.5 sm:col-span-2">
+                <Label htmlFor={id("message")}>
+                  {t("missions.fields.message")}
+                </Label>
+                <Textarea
+                  id={id("message")}
+                  dir="auto"
+                  rows={3}
+                  value={draft.message}
+                  maxLength={MAX_OPENING_CHARS}
+                  aria-invalid={errors.message ? true : undefined}
+                  aria-describedby={describedBy("message", id("message-hint"))}
+                  onChange={(event) =>
+                    set({ message: event.target.value }, "message")
+                  }
+                />
+                <p
+                  id={id("message-hint")}
+                  className="text-muted-foreground text-xs"
                 >
-                  <SelectValue
-                    placeholder={t("missions.fields.templatePlaceholder")}
-                  />
-                </SelectTrigger>
-                <SelectContent align="start">
-                  {approved.map((tpl) => (
-                    <SelectItem key={tpl.id} value={tpl.id}>
-                      <span dir="ltr">{tpl.name}</span>
-                      <span className="text-muted-foreground" dir="ltr">
-                        {tpl.languageCode}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {connectionId &&
-            templatesQuery.isSuccess &&
-            approved.length === 0 ? (
-              <p className="text-muted-foreground text-xs">
-                {t("missions.fields.noTemplates")}
-              </p>
-            ) : null}
-            {renderError("templateId")}
-          </div>
+                  {t("missions.fields.messageHint")}
+                </p>
+                {renderError("message")}
+              </div>
+            </>
+          )}
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={id("segmentId")}>
@@ -406,7 +576,7 @@ export function MissionForm({
           </div>
         </div>
 
-        {template ? (
+        {isWhatsApp && template ? (
           <div className="flex flex-col gap-3">
             {Array.from({ length: variableCount }, (_, i) => (
               <div

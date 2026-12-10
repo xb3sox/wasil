@@ -1,6 +1,8 @@
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  check,
+  foreignKey,
   index,
   integer,
   pgEnum,
@@ -514,6 +516,8 @@ export const telegramChannel = pgTable(
     // A bot has one webhook, so it belongs to exactly one workspace.
     uniqueIndex("telegram_channel_bot_id_idx").on(t.botId),
     index("telegram_channel_workspace_idx").on(t.workspaceId),
+    // Target of tenant-qualified foreign keys (missions, #648).
+    unique("telegram_channel_id_workspace_unique").on(t.id, t.workspaceId),
   ],
 );
 
@@ -576,6 +580,82 @@ export const metaChannel = pgTable(
       t.instagramAccountId,
     ),
     index("meta_channel_workspace_idx").on(t.workspaceId),
+    // Target of tenant-qualified foreign keys (missions, #648).
+    unique("meta_channel_id_workspace_unique").on(t.id, t.workspaceId),
+  ],
+);
+
+// The chats a channel opt-out applies to: a Telegram bot's, or a Page's
+// Messenger or Instagram DMs (issue #648).
+export const channelOptOutChannelEnum = pgEnum("channel_opt_out_channel", [
+  "telegram",
+  "messenger",
+  "instagram",
+]);
+
+/**
+ * A contact's consent to business-initiated messages (missions, #648) on a
+ * Telegram bot or a Page's Messenger or Instagram DMs, from their latest
+ * STOP / START keyword or a mission reply judged a request to stop all
+ * messages; WhatsApp's is `whatsapp_opt_out`. `eventAt` is the platform's
+ * timestamp of that message: an older one delivered late never overrides a
+ * newer one. The contact is the channel's own user (a Telegram user, a PSID
+ * or an IGSID); every reference is tenant-qualified and cascades.
+ */
+export const channelOptOut = pgTable(
+  "channel_opt_out",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    channel: channelOptOutChannelEnum().notNull(),
+    /** The bot (`telegram`). */
+    telegramChannelId: text(),
+    /** The Page (`messenger`, `instagram`). */
+    metaChannelId: text(),
+    contactId: text().notNull(),
+    optedOut: boolean().notNull().default(true),
+    eventAt: timestamp().notNull(),
+    keyword: text(),
+    sourceMessageId: text(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    foreignKey({
+      name: "channel_opt_out_telegram_channel_workspace_fk",
+      columns: [t.telegramChannelId, t.workspaceId],
+      foreignColumns: [telegramChannel.id, telegramChannel.workspaceId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "channel_opt_out_meta_channel_workspace_fk",
+      columns: [t.metaChannelId, t.workspaceId],
+      foreignColumns: [metaChannel.id, metaChannel.workspaceId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "channel_opt_out_contact_workspace_fk",
+      columns: [t.contactId, t.workspaceId],
+      foreignColumns: [contact.id, contact.workspaceId],
+    }).onDelete("cascade"),
+    // One consent per contact per bot or Page (and platform).
+    uniqueIndex("channel_opt_out_target_contact_idx").on(
+      t.channel,
+      sql`coalesce(${t.telegramChannelId}, ${t.metaChannelId})`,
+      t.contactId,
+    ),
+    index("channel_opt_out_workspace_idx").on(t.workspaceId),
+    index("channel_opt_out_telegram_channel_idx").on(t.telegramChannelId),
+    index("channel_opt_out_meta_channel_idx").on(t.metaChannelId),
+    index("channel_opt_out_contact_idx").on(t.contactId),
+    check(
+      "channel_opt_out_target_check",
+      sql`(${t.channel} = 'telegram' and ${t.telegramChannelId} is not null and ${t.metaChannelId} is null)
+        or (${t.channel} in ('messenger', 'instagram') and ${t.metaChannelId} is not null and ${t.telegramChannelId} is null)`,
+    ),
   ],
 );
 

@@ -39,8 +39,9 @@ const STATUS_VARIANT = {
 
 /**
  * Missions (issue #647, API #533): the owner defines a goal, an audience and
- * a WhatsApp template; the worker follows up with each contact until the
- * goal is reached, they decline or opt out, or the limit is hit. This page
+ * a WhatsApp template (or, #648, a Telegram bot or a Page and a first
+ * message); the worker follows up with each contact until the goal is
+ * reached, they decline or opt out, or the limit is hit. This page
  * lists the missions with their outcomes, starts new ones, and opens one to
  * approve drafts and see each contact's result.
  */
@@ -189,7 +190,11 @@ function MissionRow({
               {mission.goal}
             </p>
             <p className="text-muted-foreground text-xs">
-              <bdi dir="ltr">{mission.templateName}</bdi>
+              {mission.templateName ? (
+                <bdi dir="ltr">{mission.templateName}</bdi>
+              ) : (
+                t(`missions.fields.channelOptions.${mission.channel}`)
+              )}
               {" · "}
               {mission.segmentName ? (
                 <bdi dir="auto">{mission.segmentName}</bdi>

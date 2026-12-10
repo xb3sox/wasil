@@ -17,16 +17,20 @@ import {
 import { generateId } from "@workspace/shared/utils";
 
 import { organization, user } from "./auth";
-import { channelConnection } from "./channels";
+import { channelConnection, metaChannel, telegramChannel } from "./channels";
 import { contact, message } from "./conversations";
 
 /**
  * Missions (issue #533): the AI follows up with each contact of a segment
  * over days until a goal is reached (judged by the model on the contact's
  * replies), the contact opts out or declines, or the follow-up limit is hit.
- * First slice: WhatsApp. Opening and re-engagement messages are the
- * mission's approved template (the only kind allowed outside the 24h
- * window); inside the window the model drafts a free-form follow-up. With
+ * On WhatsApp, opening and re-engagement messages are the mission's
+ * approved template (the only kind allowed outside the 24h window); inside
+ * the window the model drafts a free-form follow-up. Telegram, Messenger and
+ * Instagram (issue #648) have no templates: the owner writes the opening
+ * message (`opening_text`), and only chats that already wrote to the bot or
+ * Page are followed up (Messenger and Instagram only inside Meta's 24h
+ * window). With
  * approval on, drafts wait for staff before they go out. The worker runs it
  * on the existing `SKIP LOCKED` loop (ADR-008); every send is one
  * transaction guarded by the contact's attempt counter.
@@ -49,6 +53,14 @@ export const missionApprovalEnum = pgEnum("mission_approval", [
   "all",
 ]);
 
+// Where the mission follows up: one target column per channel family.
+export const missionChannelEnum = pgEnum("mission_channel", [
+  "whatsapp",
+  "telegram",
+  "messenger",
+  "instagram",
+]);
+
 export const mission = pgTable(
   "mission",
   {
@@ -59,14 +71,23 @@ export const mission = pgTable(
     name: text().notNull(),
     /** What counts as done, in the owner's words (e.g. "books a visit"). */
     goal: text().notNull(),
-    // Tenant-qualified foreign keys below (number) and in the migration
-    // (template, segment: `ON DELETE SET NULL (col)` is not expressible in
-    // drizzle), so a mission never points at another workspace's rows.
-    connectionId: text().notNull(),
-    // Null once the template is deleted: the mission then stops.
+    channel: missionChannelEnum().notNull().default("whatsapp"),
+    // Tenant-qualified foreign keys below (number, bot, Page) and in the
+    // migration (template, segment: `ON DELETE SET NULL (col)` is not
+    // expressible in drizzle), so a mission never points at another
+    // workspace's rows. Exactly the channel's target is set (check below).
+    /** WhatsApp number (`channel = whatsapp`). */
+    connectionId: text(),
+    /** Telegram bot (`channel = telegram`). */
+    telegramChannelId: text(),
+    /** Facebook Page, and its Instagram account (`messenger`, `instagram`). */
+    metaChannelId: text(),
+    // WhatsApp only. Null once the template is deleted: the mission stops.
     templateId: text(),
-    templateName: text().notNull(),
-    templateLanguage: text().notNull(),
+    templateName: text(),
+    templateLanguage: text(),
+    /** The owner's opening message (Telegram, Messenger, Instagram). */
+    openingText: text(),
     parameters: jsonb().$type<string[]>().notNull().default([]),
     // Resolved when the mission starts; null once the segment is deleted.
     segmentId: text(),
@@ -97,16 +118,34 @@ export const mission = pgTable(
       columns: [t.connectionId, t.workspaceId],
       foreignColumns: [channelConnection.id, channelConnection.workspaceId],
     }).onDelete("cascade"),
+    foreignKey({
+      name: "mission_telegram_channel_workspace_fk",
+      columns: [t.telegramChannelId, t.workspaceId],
+      foreignColumns: [telegramChannel.id, telegramChannel.workspaceId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "mission_meta_channel_workspace_fk",
+      columns: [t.metaChannelId, t.workspaceId],
+      foreignColumns: [metaChannel.id, metaChannel.workspaceId],
+    }).onDelete("cascade"),
     unique("mission_id_workspace_unique").on(t.id, t.workspaceId),
     index("mission_workspace_created_idx").on(t.workspaceId, t.createdAt),
     index("mission_status_started_idx").on(t.status, t.startedAt),
     index("mission_connection_idx").on(t.connectionId),
+    index("mission_telegram_channel_idx").on(t.telegramChannelId),
+    index("mission_meta_channel_idx").on(t.metaChannelId),
     index("mission_template_idx").on(t.templateId),
     index("mission_segment_idx").on(t.segmentId),
     index("mission_created_by_idx").on(t.createdBy),
     check(
       "mission_limits_check",
       sql`${t.maxAttempts} between 1 and 10 and ${t.followUpAfterHours} between 1 and 720 and ${t.quietStart} between 0 and 23 and ${t.quietEnd} between 0 and 23`,
+    ),
+    check(
+      "mission_target_check",
+      sql`(${t.channel} = 'whatsapp' and ${t.connectionId} is not null and ${t.templateName} is not null and ${t.templateLanguage} is not null and ${t.telegramChannelId} is null and ${t.metaChannelId} is null)
+        or (${t.channel} = 'telegram' and ${t.telegramChannelId} is not null and ${t.openingText} is not null and ${t.connectionId} is null and ${t.metaChannelId} is null)
+        or (${t.channel} in ('messenger', 'instagram') and ${t.metaChannelId} is not null and ${t.openingText} is not null and ${t.connectionId} is null and ${t.telegramChannelId} is null)`,
     ),
   ],
 );

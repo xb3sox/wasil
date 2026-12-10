@@ -61,6 +61,9 @@ function mission(overrides: Record<string, unknown> = {}) {
     goal: "The customer books a renewal call",
     connectionId: "conn-1",
     templateId: "tpl-1",
+    channel: "whatsapp",
+    channelId: "conn-1",
+    message: null,
     templateName: "renewal_offer",
     templateLanguage: "ar",
     parameters: ["20%"],
@@ -231,6 +234,27 @@ describe("Missions page", () => {
       ),
     );
   };
+
+  it("names the channel of a mission that has no template", async () => {
+    await render([
+      mission({
+        channel: "telegram",
+        channelId: "bot-1",
+        message: "Hello!",
+        connectionId: null,
+        templateId: null,
+        templateName: null,
+        templateLanguage: null,
+        parameters: [],
+      }),
+    ]);
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("Renewal follow-up"),
+    );
+    expect(host.textContent).toContain(
+      "missions.fields.channelOptions.telegram",
+    );
+  });
 
   it("lists missions with per-status counts and messages sent", async () => {
     await render([

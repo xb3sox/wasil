@@ -88,6 +88,7 @@ export async function whatsAppSendAllowance(
     join ${mission} on ${mission.id} = ${mc.missionId}
     left join ${message} on ${message.id} = ${mc.lastMessageId}
     where ${mc.workspaceId} = ${input.workspaceId}
+      and ${mission.channel} = 'whatsapp'
       and ${mc.lastSentAt} > ${ago(MESSAGING_LIMIT_WINDOW_SECS)}
   ) sends`;
   const [usage] = await tx.execute<{

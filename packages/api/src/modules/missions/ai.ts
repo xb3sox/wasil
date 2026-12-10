@@ -153,7 +153,7 @@ export async function draftMissionFollowUp(input: {
     schema: draftSchema,
     timeoutMs: input.timeoutMs,
     system: [
-      "You write one short WhatsApp follow-up message from a business to a customer.",
+      "You write one short chat follow-up message (WhatsApp, Telegram, Messenger or Instagram) from a business to a customer.",
       "Move politely toward the goal, answer what the customer last asked if you can, and never invent prices, dates or promises.",
       "Write in the customer's language and dialect. At most 3 sentences, no links.",
       `This is follow-up ${input.attempt} of at most ${input.maxAttempts}.`,

@@ -2790,10 +2790,10 @@
   },
   "missions": {
     "title": "Missions",
-    "description": "Give the AI a goal and a list of contacts; it follows up on WhatsApp until each one reaches the goal, declines or opts out.",
+    "description": "Give the AI a goal and a list of contacts; it follows up on WhatsApp, Telegram, Messenger or Instagram until each one reaches the goal, declines or opts out.",
     "new": "New mission",
     "formTitle": "New mission",
-    "rules": "Each contact gets the approved template first, then AI follow-ups after a quiet thread. Contacts who opted out are skipped, nothing is sent in quiet hours, and follow-ups stop when the contact replies with a yes or a no.",
+    "rules": "Each contact gets the approved template (your first message on Telegram, Messenger and Instagram) first, then AI follow-ups after a quiet thread. Contacts who opted out are skipped, nothing is sent in quiet hours, and follow-ups stop when the contact replies with a yes or a no.",
     "fields": {
       "name": "Mission name",
       "goal": "Goal",
@@ -2816,7 +2816,23 @@
       "quietEnd": "Quiet until (hour)",
       "quietHoursHint": "Hours 0 to 23. Nothing is sent from the first hour until the second. The same hour twice means no quiet hours.",
       "timezone": "Time zone",
-      "approval": "Approval before sending"
+      "approval": "Approval before sending",
+      "channel": "Channel",
+      "channelOptions": {
+        "whatsapp": "WhatsApp",
+        "telegram": "Telegram",
+        "messenger": "Messenger",
+        "instagram": "Instagram"
+      },
+      "bot": "Telegram bot",
+      "botPlaceholder": "Choose a bot",
+      "noBots": "Connect a Telegram bot in Channels first.",
+      "page": "Facebook Page",
+      "pagePlaceholder": "Choose a Page",
+      "noPages": "Connect a Facebook Page in Channels first.",
+      "noInstagramPages": "Connect a Page with an Instagram account in Channels first.",
+      "message": "First message",
+      "messageHint": "Sent as written. Only people who already messaged the bot or Page are contacted; on Messenger and Instagram, only within 24 hours of their last message."
     },
     "approval": {
       "none": "No approval",
@@ -2839,7 +2855,9 @@
       "maxAttemptsRange": "Enter a whole number from 1 to 10.",
       "followUpAfterHoursRange": "Enter a whole number of hours from 1 to 720.",
       "quietHoursRange": "Enter hours from 0 to 23.",
-      "timezoneRange": "Choose a time zone."
+      "timezoneRange": "Choose a time zone.",
+      "channelId": "Choose where to send from.",
+      "message": "Write the first message."
     },
     "start": "Start mission",
     "started": "Mission started. The first messages go out over the next minutes.",
@@ -2928,6 +2946,7 @@
       "templateNotApproved": "This template is not approved.",
       "templateParameters": "Fill in every template value.",
       "connectionDisabled": "This WhatsApp number is disabled.",
+      "channelDisabled": "This bot or Page is disabled. Reconnect it in Channels.",
       "notFound": "This item no longer exists. Refresh the page.",
       "createNotFound": "The number, template or segment no longer exists. Refresh and choose again."
     }
