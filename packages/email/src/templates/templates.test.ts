@@ -188,3 +188,60 @@ describe("weekly report (issue #512)", () => {
     expect(ar!.subject).toMatch(/\p{Script=Arabic}/u);
   });
 });
+
+describe("AI margin alert (issue #588)", () => {
+  const variables = {
+    url: "https://app.wasil.example/admin/margins?month=2026-12",
+    period: "2026-12",
+    threshold: "50%",
+    workspaces: [
+      { name: "Acme", margin: "32%", revenue: "$26.40", cost: "$17.95" },
+      { name: "Noor", margin: "", revenue: "$0.00", cost: "$4.10" },
+    ],
+    totalSpend: "$1,240.00",
+    spendCap: "$1,000.00",
+  };
+
+  describe.each(LOCALES)("$locale", ({ locale, dir }) => {
+    it("renders each workspace, the cap and one button", async () => {
+      const { html, text, subject } = await getTemplate({
+        id: EmailTemplate.AI_MARGIN_ALERT,
+        locale,
+        variables,
+      });
+
+      expect(html).toMatch(new RegExp(`<html[^>]*lang="${locale}"`));
+      expect(html).toMatch(new RegExp(`<html[^>]*dir="${dir}"`));
+      for (const value of ["Acme", "32%", "$17.95", "Noor", "$4.10"]) {
+        expect(text).toContain(value);
+      }
+      expect(text).toContain("$1,240.00");
+      expect(text).toContain("$1,000.00");
+      expect(text).toContain(variables.url);
+      expect(html.match(BUTTON)).toHaveLength(1);
+      expect(EMOJI.test(subject)).toBe(false);
+      expect(subject.length).toBeLessThanOrEqual(60);
+      expect(text).not.toMatch(/\{\{|\}\}/);
+    });
+  });
+
+  it("leaves out the cap line when it was not crossed", async () => {
+    const { text } = await getTemplate({
+      id: EmailTemplate.AI_MARGIN_ALERT,
+      locale: "en",
+      variables: { ...variables, totalSpend: "", spendCap: "" },
+    });
+    expect(text).not.toContain("monthly cap");
+    expect(text).toContain("no revenue");
+  });
+
+  it("has a translated subject", async () => {
+    const [ar, en] = await Promise.all(
+      (["ar", "en"] as const).map((locale) =>
+        getTemplate({ id: EmailTemplate.AI_MARGIN_ALERT, locale, variables }),
+      ),
+    );
+    expect(ar!.subject).not.toBe(en!.subject);
+    expect(ar!.subject).toMatch(/\p{Script=Arabic}/u);
+  });
+});

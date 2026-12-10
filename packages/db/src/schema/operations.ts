@@ -10,6 +10,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
@@ -119,6 +120,32 @@ export const aiCostEvent = pgTable(
 );
 
 /**
+ * AI margin alerts sent to the platform admins (#588): one row per UTC month
+ * (`YYYY-MM`), kind and workspace (`workspace_margin`), or per month with no
+ * workspace (`total_spend`, the platform-wide cap). The unique key (nulls not
+ * distinct) makes each alert at most once per period across workers; a claim
+ * whose email failed everywhere is deleted so the next pass retries.
+ */
+export const aiMarginAlert = pgTable(
+  "ai_margin_alert",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    period: text().notNull(),
+    kind: text().notNull(),
+    workspaceId: text().references(() => organization.id, {
+      onDelete: "cascade",
+    }),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    unique("ai_margin_alert_period_kind_workspace_unique")
+      .on(t.period, t.kind, t.workspaceId)
+      .nullsNotDistinct(),
+    index("ai_margin_alert_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+/**
  * Shared fixed-window rate-limit counters (API limiter and Better Auth).
  * One row per scope + key + window start, so every app instance enforces the
  * same limit. Rows are disposable: expired ones are pruned opportunistically
@@ -192,3 +219,4 @@ export type SelectWorkspaceAbuseConfig = z.infer<
   typeof selectWorkspaceAbuseConfigSchema
 >;
 export type SelectAiCostEvent = z.infer<typeof selectAiCostEventSchema>;
+export type SelectAiMarginAlert = typeof aiMarginAlert.$inferSelect;

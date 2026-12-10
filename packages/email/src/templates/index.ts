@@ -1,6 +1,7 @@
 import { render } from "@react-email/render";
 
 import { EmailTemplate } from "../types";
+import { AiMarginAlert } from "./ai-margin-alert";
 import { AppointmentNotice } from "./appointment-notice";
 import { ChangeEmail } from "./auth/change-email";
 import { ConfirmEmail } from "./auth/confirm-email";
@@ -45,6 +46,7 @@ export const templates: {
   [EmailTemplate.ORGANIZATION_INVITATION]: OrganizationInvitation,
   [EmailTemplate.CONTACT_FORM]: ContactForm,
   [EmailTemplate.APPOINTMENT_NOTICE]: AppointmentNotice,
+  [EmailTemplate.AI_MARGIN_ALERT]: AiMarginAlert,
   [EmailTemplate.WELCOME]: Welcome,
   [EmailTemplate.TRIAL_ENDING]: TrialEnding,
   [EmailTemplate.QUOTA_WARNING]: QuotaWarning,

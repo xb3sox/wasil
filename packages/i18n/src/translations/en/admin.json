@@ -207,5 +207,36 @@
     "actionFailed": "Action failed — try again",
     "planSet": "Plan for {{name}} updated to {{plan}}",
     "you": "you"
+  },
+  "margins": {
+    "header": {
+      "title": "AI margins",
+      "description": "AI cost, WhatsApp fees and revenue per workspace, by month."
+    },
+    "description": "Per workspace for one UTC month, from recorded AI costs and payments. In USD; SAR converted at {{rate}} SAR per USD. WhatsApp fees are estimated from delivered template messages.",
+    "month": "Month",
+    "previous": "Previous month",
+    "next": "Next month",
+    "overCap": {
+      "title": "Monthly AI spend cap passed",
+      "description": "AI spend this month is {{total}}, past the {{cap}} cap."
+    },
+    "unconverted": "Revenue in {{currencies}} is not converted and is left out.",
+    "thresholds": "Alerts go to platform admins when a workspace's margin is below {{margin}}, or total AI spend passes {{cap}}.",
+    "thresholdsNoCap": "Alerts go to platform admins when a workspace's margin is below {{margin}}. No monthly AI spend cap is set.",
+    "tableCaption": "Workspaces, lowest margin first",
+    "columns": {
+      "workspace": "Workspace",
+      "revenueUsd": "Revenue",
+      "aiCostUsd": "AI cost",
+      "whatsappFeesUsd": "WhatsApp fees",
+      "grossMarginUsd": "Gross margin",
+      "marginPercent": "Margin"
+    },
+    "messages_one": "{{formatted}} template",
+    "messages_other": "{{formatted}} templates",
+    "noRevenue": "No revenue",
+    "belowThreshold": "Below target",
+    "empty": "No AI cost or revenue this month."
   }
 }

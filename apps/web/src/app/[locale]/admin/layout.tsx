@@ -44,6 +44,12 @@ const menu = [
         exact: false,
         icon: <Icons.HandCoins />,
       },
+      {
+        title: "margins",
+        href: pathsConfig.admin.margins.index,
+        exact: false,
+        icon: <Icons.TrendingUp />,
+      },
     ],
   },
 ];

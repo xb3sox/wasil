@@ -31,6 +31,7 @@ import {
   agentVersion,
   agentWidgetEmbed,
   aiCostEvent,
+  aiMarginAlert,
   allowedDomain,
   apiKey,
   appointmentRequest,
@@ -242,6 +243,9 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   embedding_migration_stage: ERASED,
   workspace_abuse_config: ERASED,
   ai_cost_event: ERASED,
+  // A margin alert already sent for the workspace (#588), ids and a month
+  // only: cascades from the workspace.
+  ai_margin_alert: ERASED,
   workspace_secret: ERASED,
   // Which workspace a Shopify shop is connected to (#577): the shop domain,
   // no contact data. Cascades from the workspace.
@@ -1151,6 +1155,12 @@ async function seedWorkspace(
     })
     .returning();
   t(aiCostEvent, cost!.id);
+
+  const [marginAlert] = await db
+    .insert(aiMarginAlert)
+    .values({ workspaceId, period: "2026-12", kind: "workspace_margin" })
+    .returning();
+  t(aiMarginAlert, marginAlert!.id);
 
   const [secret] = await db
     .insert(workspaceSecret)
