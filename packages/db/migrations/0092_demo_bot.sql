@@ -24,5 +24,5 @@ ALTER TABLE "demo_bot" ADD CONSTRAINT "demo_bot_claimed_by_user_id_fk" FOREIGN K
 CREATE INDEX "demo_bot_expires_at_idx" ON "demo_bot" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX "demo_bot_domain_idx" ON "demo_bot" USING btree ("domain","created_at");--> statement-breakpoint
 -- Hand-written (issue #580): reserve the shared demo workspace and its slug,
--- so no signup can take "wasil-demo" first. Idempotent.
-INSERT INTO "organization" ("id", "name", "slug", "created_at") VALUES ('wasil_demo', 'Wasil demo bots', 'wasil-demo', now()) ON CONFLICT DO NOTHING;
+-- so no signup can take "wasil-demo-bots" first ("wasil-demo" is the dev seed's workspace). Idempotent.
+INSERT INTO "organization" ("id", "name", "slug", "created_at") VALUES ('wasil_demo', 'Wasil demo bots', 'wasil-demo-bots', now()) ON CONFLICT DO NOTHING;

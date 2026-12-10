@@ -1098,8 +1098,17 @@ describe("hardening (PR #643 review)", () => {
       "utf8",
     );
     expect(sql).toMatch(
-      /INSERT INTO "organization"[\s\S]*'wasil_demo'[\s\S]*'wasil-demo'[\s\S]*ON CONFLICT DO NOTHING/,
+      new RegExp(
+        `INSERT INTO "organization"[\\s\\S]*'${DEMO_WORKSPACE_ID}'[\\s\\S]*'${DEMO_WORKSPACE_SLUG}'[\\s\\S]*ON CONFLICT DO NOTHING`,
+      ),
     );
+    // The dev seed's workspace (Lighthouse, e2e) must not clash with it.
+    const seed = readFileSync(
+      new URL("../../../db/src/scripts/seed.ts", import.meta.url),
+      "utf8",
+    );
+    expect(seed).not.toContain(`"${DEMO_WORKSPACE_SLUG}"`);
+    expect(seed).not.toContain(`"${DEMO_WORKSPACE_ID}"`);
   });
 
   it("refuses every public widget route of an expired demo", async () => {
