@@ -70,6 +70,12 @@ const menu = [
         exact: false,
         icon: <Icons.Stethoscope />,
       },
+      {
+        title: "challenge",
+        href: pathsConfig.admin.challenge.index,
+        exact: false,
+        icon: <Icons.MessagesSquare />,
+      },
     ],
   },
 ];

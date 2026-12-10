@@ -38,6 +38,9 @@ const pathsConfig = {
     health: {
       index: `${ADMIN_PREFIX}/health`,
     },
+    challenge: {
+      index: `${ADMIN_PREFIX}/challenge`,
+    },
   },
   marketing: {
     pricing: "/pricing",
@@ -47,6 +50,7 @@ const pathsConfig = {
       index: "/demo",
     },
     security: "/security",
+    challenge: "/challenge",
     blog: {
       index: BLOG_PREFIX,
       post: (slug: string) => `${BLOG_PREFIX}/${slug}`,
