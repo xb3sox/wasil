@@ -98,7 +98,11 @@ async function main(): Promise<void> {
   });
 
   // Compare like with like (#624): a live run only against a live baseline.
-  const baseline = selectRagasBaseline(existingTrend, report.generationMode);
+  const baseline = selectRagasBaseline(
+    existingTrend,
+    report.generationMode,
+    report.datasetVersion,
+  );
   const regression = evaluateBenchmarkRegression(
     report.summary,
     baseline,

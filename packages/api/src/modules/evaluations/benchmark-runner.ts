@@ -148,6 +148,8 @@ export interface RagasRegressionThresholds {
   minRefusalPrecision: number;
   minAnswerableRate: number;
   maxMetricDropFromPrevious: number;
+  /** Hard faithfulness floor for `live-openai`; below `minFaithfulness` only warns. */
+  liveMinFaithfulness: number;
   /** Allowed drop from a `live-openai` baseline: a live model varies run to run. */
   liveMaxMetricDropFromPrevious: number;
 }
@@ -160,6 +162,7 @@ export const DEFAULT_RAGAS_THRESHOLDS: RagasRegressionThresholds = {
   minRefusalPrecision: 1.0,
   minAnswerableRate: 0.95,
   maxMetricDropFromPrevious: 0.03,
+  liveMinFaithfulness: 0.8,
   liveMaxMetricDropFromPrevious: DEFAULT_GATE_TOLERANCE["live-openai"],
 };
 
@@ -466,7 +469,7 @@ export async function runGoldenSetBenchmark(
       datasetVersion: golden.version,
       commitSha,
       timestamp: new Date().toISOString(),
-      generationMode: isChatLive() ? "live-openai" : "deterministic",
+      generationMode: evalGenerationMode(),
       evaluatorMode: "heuristic-ragas",
       summary,
       fixtures,
@@ -492,15 +495,22 @@ export async function runGoldenSetBenchmark(
 
 /**
  * The baseline for a run: the latest trend entry of the same generation mode
- * (issue #624). A live run is never compared to the fake-provider baseline.
+ * and dataset version (issue #624). A live run is never compared to the
+ * fake-provider baseline, nor a run to a baseline of another dataset.
  */
 export function selectRagasBaseline(
   trend: RagasTrendEntry[],
   generationMode: RagasGenerationMode,
+  datasetVersion: string,
 ): RagasTrendEntry | null {
   return (
-    [...trend].reverse().find((e) => e.generationMode === generationMode) ??
-    null
+    [...trend]
+      .reverse()
+      .find(
+        (e) =>
+          e.generationMode === generationMode &&
+          e.datasetVersion === datasetVersion,
+      ) ?? null
   );
 }
 
@@ -508,7 +518,8 @@ export function selectRagasBaseline(
  * Absolute floors plus the drop from a baseline of the same generation mode.
  * A baseline of another mode is ignored (report only). For `live-openai` the
  * faithfulness floor is a warning: it was set against the fake provider, so a
- * live run is gated on its drop from the live baseline instead.
+ * live run is gated on its drop from the live baseline instead, with a hard
+ * backstop at `liveMinFaithfulness`.
  */
 export function evaluateBenchmarkRegression(
   summary: RagasBenchmarkSummary,
@@ -528,7 +539,11 @@ export function evaluateBenchmarkRegression(
     );
   }
 
-  if (summary.faithfulness < thresholds.minFaithfulness) {
+  if (isLive && summary.faithfulness < thresholds.liveMinFaithfulness) {
+    failures.push(
+      `Faithfulness ${summary.faithfulness.toFixed(4)} is below the live minimum ${thresholds.liveMinFaithfulness.toFixed(4)}.`,
+    );
+  } else if (summary.faithfulness < thresholds.minFaithfulness) {
     (isLive ? warnings : failures).push(
       `Faithfulness ${summary.faithfulness.toFixed(4)} is below minimum threshold ${thresholds.minFaithfulness.toFixed(4)}.`,
     );
@@ -689,7 +704,11 @@ export function formatRagasMarkdownReport(
   regression: RagasRegressionCheckResult,
   thresholds: RagasRegressionThresholds = DEFAULT_RAGAS_THRESHOLDS,
 ): string {
-  const previous = selectRagasBaseline(trend, report.generationMode);
+  const previous = selectRagasBaseline(
+    trend,
+    report.generationMode,
+    report.datasetVersion,
+  );
   const statusBadge = regression.passed ? "PASS" : "FAIL — REGRESSION DETECTED";
 
   const rows: Array<{

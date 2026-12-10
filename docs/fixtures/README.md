@@ -68,12 +68,14 @@ only, never in CI tests).
 ### Ragas golden-set gate (#624)
 
 `eval:ragas` gates the `golden-set-v0` run against the latest entry of
-`ragas-benchmark-trend.json` with the **same** generation mode; a live run is
-never compared to the fake-provider (`deterministic`) entry. A drop larger
+`ragas-benchmark-trend.json` with the **same** generation mode and dataset
+version; a live run is never compared to the fake-provider (`deterministic`)
+entry. A run is `live-openai` when chat or embeddings run live. A drop larger
 than 0.03 (`deterministic`) or 0.05 (`live-openai`) from that baseline fails,
 as do the absolute floors. With no baseline for the mode, the drop check is
 skipped and the report shows a warning. For `live-openai` the faithfulness
-floor (0.95, set against the fake provider) is a warning, not a failure.
+floor (0.95, set against the fake provider) is a warning, not a failure;
+below 0.80 a live run still fails (a backstop while no live baseline exists).
 
 CI never writes the trend file. The owner records (or, after a real
 improvement, refreshes) the live baseline with a paid run, then commits

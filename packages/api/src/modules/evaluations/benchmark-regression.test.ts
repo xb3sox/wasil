@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { isChatLive, isEmbeddingLive } from "../ai/provider";
 import {
   appendTrendHistory,
+  evalGenerationMode,
   evaluateBenchmarkRegression,
   selectRagasBaseline,
 } from "./benchmark-runner";
@@ -10,6 +12,12 @@ import type {
   RagasBenchmarkSummary,
   RagasTrendEntry,
 } from "./benchmark-runner";
+
+vi.mock("../ai/provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../ai/provider")>()),
+  isChatLive: vi.fn<() => boolean>(() => false),
+  isEmbeddingLive: vi.fn<() => boolean>(() => false),
+}));
 
 /**
  * Issue #624: a live run must only be compared to a live baseline, never to
@@ -64,20 +72,57 @@ describe("selectRagasBaseline", () => {
       liveBaseline,
       { ...fakeBaseline, commitSha: "later000" },
     ];
-    expect(selectRagasBaseline(trend, "live-openai")?.commitSha).toBe(
+    expect(selectRagasBaseline(trend, "live-openai", "v0")?.commitSha).toBe(
       "bb6b852f",
     );
-    expect(selectRagasBaseline(trend, "deterministic")?.commitSha).toBe(
+    expect(selectRagasBaseline(trend, "deterministic", "v0")?.commitSha).toBe(
       "later000",
     );
   });
 
   it("returns null when the mode has no entry", () => {
-    expect(selectRagasBaseline([fakeBaseline], "live-openai")).toBeNull();
+    expect(selectRagasBaseline([fakeBaseline], "live-openai", "v0")).toBeNull();
+  });
+});
+
+describe("selectRagasBaseline dataset match", () => {
+  it("ignores an entry of the same mode but another dataset version", () => {
+    const trend = [liveBaseline, { ...liveBaseline, datasetVersion: "v1" }];
+    expect(
+      selectRagasBaseline(trend, "live-openai", "v0")?.datasetVersion,
+    ).toBe("v0");
+    expect(selectRagasBaseline([liveBaseline], "live-openai", "v2")).toBeNull();
+  });
+});
+
+describe("evalGenerationMode", () => {
+  it("counts live embeddings with fake chat as live-openai", () => {
+    vi.mocked(isChatLive).mockReturnValue(false);
+    vi.mocked(isEmbeddingLive).mockReturnValue(true);
+    expect(evalGenerationMode()).toBe("live-openai");
+  });
+
+  it("is deterministic only when chat and embeddings are both fake", () => {
+    vi.mocked(isChatLive).mockReturnValue(false);
+    vi.mocked(isEmbeddingLive).mockReturnValue(false);
+    expect(evalGenerationMode()).toBe("deterministic");
   });
 });
 
 describe("evaluateBenchmarkRegression across generation modes", () => {
+  it("fails a live run below the hard live faithfulness floor (0.80)", () => {
+    const result = evaluateBenchmarkRegression(
+      { ...liveSummary, faithfulness: 0.79 },
+      null,
+      undefined,
+      "live-openai",
+    );
+    expect(result.passed).toBe(false);
+    expect(
+      result.failures.some((f) => f.startsWith("Faithfulness 0.7900")),
+    ).toBe(true);
+  });
+
   it("does not compare a live run to a deterministic baseline", () => {
     const result = evaluateBenchmarkRegression(
       liveSummary,
