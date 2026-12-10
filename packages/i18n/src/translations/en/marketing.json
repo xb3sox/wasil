@@ -555,5 +555,39 @@
       "invalid": "This link is not valid."
     },
     "back": "Back to the home page"
+  },
+  "challenge": {
+    "label": "Dialect challenge",
+    "title": "Try to break our agent in your dialect",
+    "description": "The launch-week challenge, counted live: every reply our challenge agent gave in Najdi, Hijazi, Arabizi and other dialects. Wrong answers stay on the board.",
+    "notStarted": "The challenge has not started yet. The counts appear here once it does.",
+    "totalsTitle": "Totals",
+    "outcomes": {
+      "answered": "Answered",
+      "refused": "Refused",
+      "wrong": "Wrong"
+    },
+    "outcomeHelp": {
+      "answered": "Replied with an answer our team has not marked wrong.",
+      "refused": "Said it does not know, because the store's sources had no answer. It does this instead of guessing.",
+      "wrong": "Our team checked the reply and marked it wrong."
+    },
+    "byDialectTitle": "By dialect",
+    "tableCaption": "Replies per dialect",
+    "dialectColumn": "Dialect",
+    "dialects": {
+      "najdi": "Najdi",
+      "hijazi": "Hijazi",
+      "arabizi": "Arabizi",
+      "other": "Other"
+    },
+    "untaggedNote": "Our team tags each reply's dialect by hand. Replies not tagged yet count under Other.",
+    "updated": "Updated about every minute. Last update: {{time}}.",
+    "examplesTitle": "Questions shared with permission",
+    "examplesEmpty": "No questions shared yet.",
+    "question": "Question",
+    "reply": "Reply",
+    "noQuestion": "(no question text)",
+    "privacy": "We show no names, numbers or contact details. A question and its reply appear here only if the person who asked agreed."
   }
 }

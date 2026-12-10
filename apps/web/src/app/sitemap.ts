@@ -65,6 +65,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: pathsConfig.index, locales: config.locales },
     { path: pathsConfig.marketing.contact, locales: config.locales },
     { path: pathsConfig.marketing.security, locales: config.locales },
+    { path: pathsConfig.marketing.challenge, locales: config.locales },
     ...(blogLocales.length
       ? [{ path: pathsConfig.marketing.blog.index, locales: blogLocales }]
       : []),
