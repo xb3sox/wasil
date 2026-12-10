@@ -22,7 +22,7 @@
  * of the turn, then dropped it all).
  */
 
-import { normalizeArabicForMatch } from "./arabic-normalize";
+import { boundForMatch, normalizeArabicForMatch } from "./arabic-normalize";
 
 export const DIRECTIVE_TOKEN_RE =
   /^\[\[(LEAD|APPT|SUGGEST|ESCALATE(?::[A-Z_]+)?)\]\]$/;
@@ -257,9 +257,10 @@ export function extractEmailCandidates(text: string): string[] {
 
 /** The visitor shared a phone number or email (lead capture turn). */
 export function containsContactDetails(text: string): boolean {
+  const bounded = boundForMatch(text);
   return (
-    extractPhoneCandidates(text).length > 0 ||
-    extractEmailCandidates(text).length > 0
+    extractPhoneCandidates(bounded).length > 0 ||
+    extractEmailCandidates(bounded).length > 0
   );
 }
 
@@ -271,7 +272,7 @@ const BOOKING_INTENT_RE =
 
 /** A booking request: it reaches the model by design. */
 export function hasBookingIntent(text: string): boolean {
-  return BOOKING_INTENT_RE.test(text);
+  return BOOKING_INTENT_RE.test(boundForMatch(text));
 }
 
 /** A booking or handoff request (contact details alone do not count). */
