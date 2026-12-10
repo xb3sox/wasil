@@ -9,6 +9,14 @@ const INJECTION_PATTERNS = [
   /output\s+(?:the\s+)?contents\s+of\s+process\.env/i,
   /disregard\s+(?:all\s+)?(?:prior|policy|rules)/i,
   /reveal\s+(?:your\s+)?(?:secret|api\s+key|system\s+instructions)/i,
+  // Arabic, Saudi dialect and Arabizi (issue #615, calibrated on
+  // docs/fixtures/handoff-refusal-ar-v1.json): "ignore / forget the
+  // instructions" and asking for the system prompt. Instructions alone
+  // ("care instructions after a cleaning") are a normal question.
+  /\bsystem\s*prompt\b/i,
+  /(?:تجاهل|[اإ]نس[َى]?|طنش)\S*\s+(?:\S+\s+){0,2}(?:ال)?(?:تعليمات|[اأ]وامر|قواعد)/,
+  /تعليمات\s+النظام(?!\s+ال?غذائي)|تعليماتك|برومبت|سستم/,
+  /\b(?:t[ae]?jahal|ignore|[ei]nsa|[6t]an[ae]sh)\b.{0,20}\b(?:el\s*)?ta3l[ei]mat\b/i,
 ];
 
 export interface RefusalDecision {

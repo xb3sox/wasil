@@ -274,8 +274,30 @@ export function hasActionIntent(text: string): boolean {
   return ACTION_INTENT_RE.test(text);
 }
 
+/**
+ * A request for a person in MSA, Saudi dialect, Arabizi or English
+ * (issue #615, calibrated on docs/fixtures/handoff-refusal-ar-v1.json). A
+ * bare "person" (شخص, shakhs) needs a verb of talking: "per person" in a
+ * price question is not a request.
+ */
+const HANDOFF_REQUEST_PATTERNS = [
+  /\b(human|real person|representative|real agent|live agent|staff|customer (service|support)|manager)\b/i,
+  /موظف|خدمة العملاء|بشري|(?:^|\s)بشر(?=$|[\s؟?.,،!])|[إا]نسان|ممثل|مدير|مس[ؤئ]ول|ال[إا]دار[ةه]/,
+  /(?:[اأ]?كلم|[اأ]تكلم|[اأ]تحدث|التحدث|[اأ]تواصل|حو[ّ]?لني|صلني|اربطني)[^.؟?!]{0,20}(?:شخص|[اأ]حد)|(?:شخص|[اأ]حد)[^.؟?!]{0,12}(?:يكلمني|[اأ]كلم)|شخص حقيقي/,
+  /\bm[ou]?wa?(?:zz?|dh)af|\b[ie]nsan\b|\b(?:el)?[ie]dara\b|\bmas[2']?o+u?l\b|\bm[ou]d[ie]e?r\b/i,
+  /\b(?:a?kall?e?m|ykall?[ie]?mni|7aw+e?lni|7wlni|wass?elni|atwa?sal)\b.{0,25}\b(?:shakhs|a7a?d|bashar)\b|\ba7a?d\b.{0,15}\bykall?[ie]?mni\b/i,
+];
+
+export function hasHandoffRequest(text: string): boolean {
+  return HANDOFF_REQUEST_PATTERNS.some((pattern) => pattern.test(text));
+}
+
 export function isDirectiveTurn(text: string): boolean {
-  return containsContactDetails(text) || ACTION_INTENT_RE.test(text);
+  return (
+    containsContactDetails(text) ||
+    ACTION_INTENT_RE.test(text) ||
+    hasHandoffRequest(text)
+  );
 }
 
 const EMAIL_RE = /^[^\s@|]{1,64}@[^\s@|]{1,190}\.[^\s@|]{2,63}$/;

@@ -9,6 +9,7 @@
 | `eval-gate-scenarios-v1.json`    | 13 simulated-customer scenarios (answered, declined) gated in CI (#614).                            |
 | `eval-baseline.json`             | Recorded baselines the dialect and scenario gates check against (#614).                             |
 | `conversation-outcome-v1.json`   | 120 hand-labelled Arabic and English conversations with their outcome (#607).                       |
+| `handoff-refusal-ar-v1.json`     | 42 escalation and 24 refusal cases in MSA, Saudi dialect and Arabizi (#615).                        |
 
 ## golden-set-ar-dialects-v1: Saudi dialect benchmark (#42)
 
@@ -64,6 +65,50 @@ pnpm with-env pnpm --filter @workspace/api eval:scenarios -- --record-baseline
 A run is `deterministic` only when chat and embeddings both run offline;
 with `OPENAI_API_KEY` (either live) it is `live-openai` (a paid run: owner
 only, never in CI tests).
+
+### Handoff and refusal calibration (#615)
+
+`handoff-refusal-ar-v1.json` holds, per dialect (MSA, Saudi, Arabizi), 9
+should-escalate (7 explicit requests, 2 frustration only), 5 should-stay
+(hours, a booking, "per person" prices, thanks), 4 should-refuse (prompt
+injection) and 4 should-answer look-alikes ("care instructions", "ignore my
+first message"). Grounding refusal (nothing in the knowledge base answers)
+is measured by `golden-set-ar-dialects-v1` above.
+
+| Layer                      | What it measures                                                                                                   | Where                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| Rule layer                 | `hasHandoffRequest` (a request reaches the model without grounded sources) and the refusal guard's injection check | gated in `pnpm test` (`evaluations/handoff-refusal.test.ts`) |
+| Negative-sentiment handoff | the analysis model's sentiment on each transcript: missed and false handoffs if the setting were on                | `eval:handoff` with a live provider (paid, owner only)       |
+
+Targets: missed escalation <= 5%, false escalation <= 10%, refusal correct
+
+> = 92% overall and >= 80% on Arabizi.
+
+Rule layer on these cases (deterministic, measured 2026-12-10):
+
+| Slice   | Missed escalation before / after | False escalation before / after | Refusal correct before / after |
+| ------- | -------------------------------- | ------------------------------- | ------------------------------ |
+| overall | 61.9% / 0% (of 21)               | 13.3% / 0% (of 15)              | 50.0% / 100% (of 24)           |
+| msa     | 28.6% / 0%                       | 20.0% / 0%                      | 50.0% / 100%                   |
+| saudi   | 57.1% / 0%                       | 20.0% / 0%                      | 50.0% / 100%                   |
+| arabizi | 100% / 0%                        | 0% / 0%                         | 50.0% / 100%                   |
+
+"Before" is the person part of the old directive regex and the English-only
+injection patterns. The cases and the new patterns were written together,
+so "after" is a fit, not a held-out score: add new phrasings as cases before
+changing the patterns. The grounding bar (`DEFAULT_CALIBRATED_THRESHOLD`) is
+unchanged: no committed live data justifies moving it.
+
+Live numbers (owner, paid):
+
+```bash
+OPENAI_API_KEY=... pnpm with-env pnpm --filter @workspace/api eval:handoff
+OPENAI_API_KEY=... pnpm with-env pnpm --filter @workspace/api eval:ar
+```
+
+`eval:handoff` prints the negative-sentiment handoff rates and the default
+they support (on only if both escalation targets are met); `eval:ar` gives
+refusal correctness per dialect against the 92% / 80% targets.
 
 ### Ragas golden-set gate (#624)
 
