@@ -23,6 +23,7 @@
  */
 
 import { normalizeArabicForMatch } from "./arabic-normalize";
+import { someGuardWindow } from "./guard-input";
 
 export const DIRECTIVE_TOKEN_RE =
   /^\[\[(LEAD|APPT|SUGGEST|ESCALATE(?::[A-Z_]+)?)\]\]$/;
@@ -257,9 +258,11 @@ export function extractEmailCandidates(text: string): string[] {
 
 /** The visitor shared a phone number or email (lead capture turn). */
 export function containsContactDetails(text: string): boolean {
-  return (
-    extractPhoneCandidates(text).length > 0 ||
-    extractEmailCandidates(text).length > 0
+  return someGuardWindow(
+    text,
+    (window) =>
+      extractPhoneCandidates(window).length > 0 ||
+      extractEmailCandidates(window).length > 0,
   );
 }
 
@@ -271,7 +274,7 @@ const BOOKING_INTENT_RE =
 
 /** A booking request: it reaches the model by design. */
 export function hasBookingIntent(text: string): boolean {
-  return BOOKING_INTENT_RE.test(text);
+  return someGuardWindow(text, (window) => BOOKING_INTENT_RE.test(window));
 }
 
 /** A booking or handoff request (contact details alone do not count). */
@@ -384,8 +387,10 @@ const HANDOFF_REQUEST_PATTERNS = [
 ];
 
 export function hasHandoffRequest(text: string): boolean {
-  const normalized = normalizeArabicForMatch(text);
-  return HANDOFF_REQUEST_PATTERNS.some((pattern) => pattern.test(normalized));
+  return someGuardWindow(text, (window) => {
+    const normalized = normalizeArabicForMatch(window);
+    return HANDOFF_REQUEST_PATTERNS.some((pattern) => pattern.test(normalized));
+  });
 }
 
 /**

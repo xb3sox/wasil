@@ -2788,6 +2788,150 @@
       }
     }
   },
+  "missions": {
+    "title": "Missions",
+    "description": "Give the AI a goal and a list of contacts; it follows up on WhatsApp until each one reaches the goal, declines or opts out.",
+    "new": "New mission",
+    "formTitle": "New mission",
+    "rules": "Each contact gets the approved template first, then AI follow-ups after a quiet thread. Contacts who opted out are skipped, nothing is sent in quiet hours, and follow-ups stop when the contact replies with a yes or a no.",
+    "fields": {
+      "name": "Mission name",
+      "goal": "Goal",
+      "goalPlaceholder": "For example: the customer books a renewal call",
+      "number": "WhatsApp number",
+      "numberPlaceholder": "Choose a number",
+      "noNumbers": "Connect a WhatsApp number in Channels first.",
+      "template": "Approved template (first message)",
+      "templatePlaceholder": "Choose a template",
+      "noTemplates": "This number has no approved templates yet.",
+      "segment": "Contact segment",
+      "segmentPlaceholder": "Choose a segment",
+      "noSegments": "No saved segments yet. Save one in Contacts first.",
+      "maxAttempts": "Messages per contact",
+      "maxAttemptsHint": "From 1 to 10, the first message included.",
+      "followUpAfterHours": "Hours between follow-ups",
+      "followUpAfterHoursHint": "From 1 to 720 hours of silence on the thread.",
+      "quietHours": "Quiet hours",
+      "quietStart": "Quiet from (hour)",
+      "quietEnd": "Quiet until (hour)",
+      "quietHoursHint": "Hours 0 to 23. Nothing is sent from the first hour until the second. The same hour twice means no quiet hours.",
+      "timezone": "Time zone",
+      "approval": "Approval before sending"
+    },
+    "approval": {
+      "none": "No approval",
+      "ai_drafts": "Approve AI drafts",
+      "all": "Approve every message"
+    },
+    "approvalHint": {
+      "none": "Every message goes out on its own.",
+      "ai_drafts": "The template goes out on its own; you approve each AI-written follow-up.",
+      "all": "You approve every message, the first template included."
+    },
+    "formErrors": {
+      "name": "Enter a mission name.",
+      "goal": "Describe the goal.",
+      "goalTooShort": "Describe the goal in a few words.",
+      "connectionId": "Choose a WhatsApp number.",
+      "templateId": "Choose an approved template.",
+      "segmentId": "Choose a contact segment.",
+      "parameters": "Fill in every template value.",
+      "maxAttemptsRange": "Enter a whole number from 1 to 10.",
+      "followUpAfterHoursRange": "Enter a whole number of hours from 1 to 720.",
+      "quietHoursRange": "Enter hours from 0 to 23.",
+      "timezoneRange": "Choose a time zone."
+    },
+    "start": "Start mission",
+    "started": "Mission started. The first messages go out over the next minutes.",
+    "loadError": "Missions could not be loaded.",
+    "empty": "No missions yet. Start one to follow up with a segment of contacts.",
+    "listLabel": "Missions",
+    "status": {
+      "running": "Running",
+      "completed": "Completed",
+      "cancelled": "Cancelled",
+      "failed": "Stopped"
+    },
+    "reasons": {
+      "templateUnavailable": "Stopped: the template is no longer approved.",
+      "connectionDisabled": "Stopped: the WhatsApp number is disabled.",
+      "segmentDeleted": "Stopped: the segment was deleted.",
+      "other": "Stopped."
+    },
+    "awaitingCount_one": "{{count}} draft to approve",
+    "awaitingCount_other": "{{count}} drafts to approve",
+    "segmentDeleted": "Deleted segment",
+    "startedAt": "Started {{time}}",
+    "stats": {
+      "contacts": "Contacts",
+      "goalReached": "Goal reached",
+      "declined": "Declined",
+      "optedOut": "Opted out",
+      "limitReached": "Limit reached",
+      "stopped": "Stopped",
+      "messagesSent": "Messages sent"
+    },
+    "open": "View details",
+    "close": "Hide details",
+    "cancel": "Cancel mission",
+    "cancelTitle": "Cancel this mission?",
+    "cancelBody": "No contact is messaged again and drafts waiting for approval are dropped. Messages already sent stay in the inbox.",
+    "cancelled": "Mission cancelled",
+    "queue": {
+      "title": "Waiting for approval",
+      "empty": "No drafts waiting.",
+      "loadError": "Drafts could not be loaded.",
+      "kindTemplate": "Template",
+      "kindText": "AI draft",
+      "editLabel": "Message",
+      "approve": "Approve",
+      "edit": "Edit",
+      "approveEdited": "Approve edited message",
+      "reject": "Reject",
+      "approved": "Approved. It goes out on the next pass, outside quiet hours.",
+      "rejected": "Rejected. This contact is not followed up again."
+    },
+    "contacts": {
+      "title": "Contacts",
+      "empty": "No contacts yet. The segment is picked up within a few minutes.",
+      "loadError": "Contacts could not be loaded.",
+      "contact": "Contact",
+      "status": "Result",
+      "attempts": "Messages",
+      "outcome": "Conversation outcome",
+      "thread": "Conversation",
+      "openThread": "Open conversation"
+    },
+    "contactStatus": {
+      "active": "In progress",
+      "awaiting_approval": "Waiting for approval",
+      "goal_reached": "Goal reached",
+      "declined": "Declined",
+      "opted_out": "Opted out",
+      "limit_reached": "Limit reached",
+      "stopped": "Stopped",
+      "skipped": "Skipped"
+    },
+    "outcome": {
+      "resolved": "Resolved",
+      "lead": "Lead",
+      "booked": "Booked",
+      "escalated": "Escalated",
+      "unresolved": "Unresolved",
+      "ongoing": "Ongoing",
+      "none": "Not analyzed yet"
+    },
+    "errors": {
+      "notCancellable": "This mission has already finished.",
+      "noPendingDraft": "This draft is no longer waiting. The contact may have replied.",
+      "aiUnavailable": "Missions need an AI model. Ask your administrator to configure one.",
+      "templateNotApproved": "This template is not approved.",
+      "templateParameters": "Fill in every template value.",
+      "connectionDisabled": "This WhatsApp number is disabled.",
+      "notFound": "This item no longer exists. Refresh the page.",
+      "createNotFound": "The number, template or segment no longer exists. Refresh and choose again."
+    }
+  },
   "channels": {
     "title": "Channels",
     "description": "Where customers reach your agents: your website chat, WhatsApp, email and any Chatwoot inbox.",

@@ -138,6 +138,8 @@ const pathsConfig = {
       },
       leads: `${DASHBOARD_PREFIX}/${slug}/leads`,
       appointments: `${DASHBOARD_PREFIX}/${slug}/appointments`,
+      /** Outbound follow-up missions (issue #647). */
+      missions: `${DASHBOARD_PREFIX}/${slug}/missions`,
       settings: {
         index: `${DASHBOARD_PREFIX}/${slug}/settings`,
         billing: `${DASHBOARD_PREFIX}/${slug}/settings/billing`,
