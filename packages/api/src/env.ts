@@ -34,6 +34,8 @@ export const preset = {
     AI_MONTHLY_SPEND_CAP_USD: z.coerce.number().positive().optional(),
     BILLING_SAR_PER_USD: z.coerce.number().positive().optional(),
     WHATSAPP_TEMPLATE_FEES_USD: z.string().trim().min(1).optional(),
+    // The agent whose replies the dialect challenge scoreboard counts (#583).
+    DIALECT_CHALLENGE_AGENT_ID: z.string().trim().min(1).optional(),
     URL: z.string().url().optional(),
     CHATWOOT_WEBHOOK_SECRET: z.string().optional(),
     CHATWOOT_BASE_URL: z.string().url().optional(),

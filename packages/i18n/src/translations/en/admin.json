@@ -277,5 +277,30 @@
     "empty": "No stores at this level.",
     "showing": "The {{shown}} riskiest of {{total}} shown.",
     "digest": "Platform admins get the 10 riskiest stores by email once a week."
+  },
+  "challenge": {
+    "header": {
+      "title": "Dialect challenge",
+      "description": "Review the challenge agent's replies for the public scoreboard."
+    },
+    "notConfigured": "No challenge agent is set. Set DIALECT_CHALLENGE_AGENT_ID to the agent's id.",
+    "description": "Tag each reply's dialect, mark wrong answers and record whether the asker agreed to publish. The public page updates within a minute.",
+    "tableCaption": "The challenge agent's newest replies",
+    "empty": "No challenge replies yet.",
+    "columns": {
+      "time": "Time",
+      "question": "Question",
+      "reply": "Reply",
+      "review": "Review"
+    },
+    "refusal": "Refused",
+    "untagged": "Not tagged (counts as Other)",
+    "dialect": "Dialect",
+    "wrong": "Wrong answer",
+    "consent": "Asker agreed to publish",
+    "save": "Save",
+    "saved": "Saved",
+    "error": "Could not save the review.",
+    "showing": "The newest {{count}} replies."
   }
 }

@@ -7,6 +7,7 @@ import {
   getMarginsInputSchema,
 } from "../../schema";
 import { getSellerProfile } from "../billing/zatca/seller";
+import { challengeAdminRouter } from "../challenge/router";
 import { getCustomersCount } from "./customers/queries";
 import { customersRouter } from "./customers/router";
 import { getFunnel } from "./funnel/queries";
@@ -24,6 +25,8 @@ export const adminRouter = new Hono()
   .route("/users", usersRouter)
   .route("/organizations", organizationsRouter)
   .route("/customers", customersRouter)
+  // Dialect challenge scoreboard review (issue #583).
+  .route("/challenge", challengeAdminRouter)
   .get("/summary", async (c) => {
     const [users, organizations, customers] = await Promise.all([
       getUsersCount(),

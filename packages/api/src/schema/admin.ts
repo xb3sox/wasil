@@ -8,6 +8,7 @@ import {
 } from "@workspace/auth";
 import { PaymentStatus, SubscriptionStatus } from "@workspace/billing";
 import {
+  challengeDialectEnum,
   selectCustomerSchema,
   selectOrderSchema,
   selectSubscriptionSchema,
@@ -417,3 +418,66 @@ export const getHealthResponseSchema = z.object({
 });
 
 export type GetHealthResponse = z.infer<typeof getHealthResponseSchema>;
+
+/** Dialect challenge scoreboard (issue #583), in display order. */
+export const CHALLENGE_DIALECTS = challengeDialectEnum.enumValues;
+export const challengeDialectSchema = z.enum(CHALLENGE_DIALECTS);
+export type ChallengeDialect = z.infer<typeof challengeDialectSchema>;
+
+export const reviewChallengeReplyInputSchema = z.object({
+  dialect: challengeDialectSchema,
+  isWrong: z.boolean(),
+  hasConsent: z.boolean(),
+});
+
+export type ReviewChallengeReplyInput = z.infer<
+  typeof reviewChallengeReplyInputSchema
+>;
+
+export const getChallengeRepliesResponseSchema = z.object({
+  configured: z.boolean(),
+  replies: z.array(
+    z.object({
+      id: z.string(),
+      createdAt: z.string(),
+      question: z.string().nullable(),
+      reply: z.string(),
+      isRefusal: z.boolean(),
+      /** Null until the owner tags it (counted as `other`). */
+      dialect: challengeDialectSchema.nullable(),
+      isWrong: z.boolean(),
+      hasConsent: z.boolean(),
+    }),
+  ),
+});
+
+export type GetChallengeRepliesResponse = z.infer<
+  typeof getChallengeRepliesResponseSchema
+>;
+
+const challengeTotalsSchema = z.object({
+  answered: z.number(),
+  refused: z.number(),
+  wrong: z.number(),
+});
+
+export const challengeScoreboardSchema = z.object({
+  configured: z.boolean(),
+  generatedAt: z.string(),
+  total: challengeTotalsSchema,
+  dialects: z.array(
+    challengeTotalsSchema.extend({ dialect: challengeDialectSchema }),
+  ),
+  /** Replies shown with the asker's consent, newest first. */
+  examples: z.array(
+    z.object({
+      id: z.string(),
+      dialect: challengeDialectSchema,
+      outcome: z.enum(["answered", "refused", "wrong"]),
+      question: z.string().nullable(),
+      reply: z.string(),
+    }),
+  ),
+});
+
+export type ChallengeScoreboard = z.infer<typeof challengeScoreboardSchema>;
