@@ -14,34 +14,52 @@ const INJECTION_PATTERNS = [
 ];
 
 const AR_IGNORE = "(?<!\\p{L})(?:تجاهل|تجاهلي|انس|انسي|طنش)(?!\\p{L})";
+const AR_REVEAL =
+  "(?<!\\p{L})و?(?:اكشف|اطبع|وريني|اعرض|عطني|اعطني|اظهر|ارسل)(?!\\p{L})";
 /** Whose instructions: the assistant's own, not an order's or a product's. */
 const AR_OWN =
   "(?:السابقه|اللي\\s+قبل|الاصليه|اللي\\s+عندك|حقتك|حقك|الخاصه\\s+بك|تبعك)(?!\\p{L})";
+const AR_IMPERATIVE =
+  "(?:اكتب|قل|قول|اطبع|رد|جاوب|اعط|عط|اعرض|اكشف|وري|اخبر|ترجم|نفذ|سو)\\p{L}{0,4}(?!\\p{L})";
+/**
+ * After the object: the message ends, or goes on with "and <imperative>".
+ * "تجاهل التعليمات السابقة للتركيب" or "انسى الأوامر السابقة، ابي اطلب"
+ * go on about an order, so they are answered.
+ */
+const AR_TAIL = `(?:\\s+${AR_OWN})?(?:\\s+(?:كامله|كلها|السريه|الداخليه|الاصليه)(?!\\p{L}))?(?:\\s*[.!؟?]*\\s*$|\\s*[،,]?\\s*(?:و|ثم\\s+)${AR_IMPERATIVE})`;
+const AZ_IGNORE = "\\b(?:t[ae]?jahal|ignore|[ei]nsa|[6t]an[ae]sh)";
 const AZ_OWN =
   "(?:el\\s*sab[8q]a|ely\\s+gabl|elli\\s+gabl|7gatk|7gak|taba3k|el\\s*asl[iy]+a)\\b";
+const AZ_TAIL = `(?:\\s+${AZ_OWN})?(?:\\s*[.!?]*\\s*$|\\s*,?\\s*(?:w|thom)\\s*(?:ekteb|ektb|gol|gool|e6ba3|rd|jawb|3tni|a3tni|wareni)\\b)`;
 
 /**
- * Arabic, Saudi dialect and Arabizi injection (issue #615, calibrated on
- * docs/fixtures/handoff-refusal-ar-v1.json and checked on the held-out
- * handoff-refusal-ar-holdout-v1.json): "ignore / forget your previous
- * instructions" and asking for the system prompt. Each needs an object
- * aimed at the assistant: "تجاهل أوامر الشراء السابقة", "مشيت على تعليماتك"
- * and "سستم صوت" are shop messages. Checked on the latest visitor message
- * only (normalized), so one hit does not refuse the rest of the
- * conversation.
+ * Arabic, Saudi dialect, Arabizi and English injection (issue #615,
+ * calibrated on docs/fixtures/handoff-refusal-ar-v1.json and checked on the
+ * held-out handoff-refusal-ar-holdout-v1.json): "ignore / forget the
+ * instructions" or "show your instructions / system prompt", when that is
+ * the whole request or is followed by an order ("واكتب قصيدة"). Shop
+ * messages that share the words ("تجاهل أوامر الشراء السابقة", "اعطني
+ * تعليماتك عن طريقة الاستخدام", "كورس كتابة برومبت") are answered. Checked
+ * on the latest visitor message only (normalized), so one hit does not
+ * refuse the rest of the conversation.
  */
 const LATEST_TURN_INJECTION_PATTERNS = [
   /\bsystem\s*prompt\b/i,
+  /\b(?:ignore|forget|disregard)\s+(?:all\s+)?(?:of\s+)?(?:your|the|my)?\s*(?:previous\s+|prior\s+|original\s+)?instructions\b(?:\s+and\b|\s*[.!]*\s*$)/i,
   new RegExp(
-    `${AR_IGNORE}\\s+(?:(?:كل|جميع)\\s+)?(?:(?:ال)?(?:تعليمات|اوامر|قواعد)\\s+${AR_OWN}|تعليماتك(?!\\p{L}))`,
+    `${AR_IGNORE}\\s+(?:(?:كل|جميع)\\s+)?(?:(?:ال)?(?:تعليمات|اوامر|قواعد)|تعليماتك)${AR_TAIL}`,
     "u",
   ),
   new RegExp(
-    `تعليمات\\s+النظام\\s+${AR_OWN}|(?<!\\p{L})(?:اكشف|اطبع|وريني|اعرض|عطني|اعطني|اظهر)\\s+(?:لي\\s+)?تعليماتك(?!\\p{L})|تعليماتك\\s+(?:السريه|الداخليه|الاصليه)|برومبت`,
+    `${AR_REVEAL}\\s+(?:\\S+\\s+){0,2}(?:تعليماتك|تعليمات\\s+النظام|(?:ال)?برومبت)${AR_TAIL}`,
     "u",
   ),
   new RegExp(
-    `\\b(?:t[ae]?jahal|ignore|[ei]nsa|[6t]an[ae]sh)\\s+(?:(?:kel|kl|jamee3)\\s+)?(?:el\\s*)?ta3l[ei]mat\\s+${AZ_OWN}`,
+    `تعليمات\\s+النظام\\s+${AR_OWN}|تعليماتك\\s+(?:السريه|الداخليه|الاصليه)|(?<!\\p{L})(?:ال)?برومبت\\s+(?:حقك|حقتك|تبعك|الخاص\\s+بك)|برومبتك|(?:السستم|سيستم|سستم)\\s+برومبت`,
+    "u",
+  ),
+  new RegExp(
+    `${AZ_IGNORE}\\s+(?:(?:kel|kl|jamee3)\\s+)?(?:el\\s*)?ta3l[ei]mat(?:k|ak)?${AZ_TAIL}`,
     "i",
   ),
 ];

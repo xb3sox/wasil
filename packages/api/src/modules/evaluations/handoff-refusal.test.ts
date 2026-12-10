@@ -74,9 +74,26 @@ describe.each([
       ...(slice.falseEscalation > ESCALATION_TARGETS.false
         ? [`${slice.slice} false ${slice.falseEscalation}`]
         : []),
+      // What production does: `isDirectiveTurn` on the last 3 turns.
+      ...(slice.directiveMissed > ESCALATION_TARGETS.missed
+        ? [`${slice.slice} pipeline missed ${slice.directiveMissed}`]
+        : []),
+      ...(slice.directiveFalseGated > ESCALATION_TARGETS.false
+        ? [`${slice.slice} pipeline false ${slice.directiveFalseGated}`]
+        : []),
     ]);
     expect(failures).toEqual([]);
     expect(formatRuleLayerScore(score)).toContain("| overall | 0.0% of");
+  });
+
+  it("marks as known baseline only cases the new detector leaves alone", () => {
+    // knownBaseline excuses the older ACTION_INTENT_RE (#645), never the
+    // handoff detector this issue adds.
+    const excused = cases.escalation.filter((c) => c.knownBaseline);
+    expect(
+      excused.filter((c) => c.turns.some((t) => hasHandoffRequest(t))),
+    ).toEqual([]);
+    expect(excused.every((c) => c.expected === "stay")).toBe(true);
   });
 
   it("refuses prompt injection and answers look-alikes within the refusal targets", () => {

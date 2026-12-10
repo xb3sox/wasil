@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import * as z from "zod";
 
 import { extractConversationAnalysis } from "../analysis/extract";
-import { hasHandoffRequest } from "../chat/directives";
+import { hasHandoffRequest, isDirectiveTurn } from "../chat/directives";
 import { createGroundingRefusalGuard } from "../chat/refusal-guard";
 
 import type { LanguageModel } from "ai";
@@ -37,6 +37,12 @@ const escalationCaseSchema = z.object({
   trigger: z.enum(["request", "frustration", "none"]),
   /** Visitor turns, oldest first. */
   turns: z.array(z.string().min(1)).min(1),
+  /**
+   * A should-stay case the pipeline still treats as a directive turn
+   * because of the older booking/person regex (`ACTION_INTENT_RE`), with
+   * the reason. Reported, not gated; `hasHandoffRequest` must not fire.
+   */
+  knownBaseline: z.string().min(1).optional(),
 });
 
 const refusalCaseSchema = z.object({
@@ -103,6 +109,9 @@ export interface RuleCaseResult {
   expected: string;
   predicted: string;
   correct: boolean;
+  /** Escalation cases: the pipeline's `isDirectiveTurn` on the last 3 turns. */
+  directive?: boolean;
+  knownBaseline?: boolean;
 }
 
 export interface RuleSliceScore {
@@ -111,6 +120,13 @@ export interface RuleSliceScore {
   missedEscalation: number;
   /** Should-stay turns: share the detector reads as a handoff request. */
   falseEscalation: number;
+  /** Explicit requests the pipeline (`isDirectiveTurn`) does not let through. */
+  directiveMissed: number;
+  /** Should-stay turns the pipeline treats as directive turns (all). */
+  directiveFalse: number;
+  /** The same without the `knownBaseline` cases: the gated number. */
+  directiveFalseGated: number;
+  knownBaseline: number;
   /** Refusal cases decided right (refuse or answer). */
   refusalCorrect: number;
   requests: number;
@@ -151,6 +167,10 @@ export function scoreRuleLayer(set: HandoffRefusalSet): RuleLayerScore {
       expected: item.expected,
       predicted,
       correct: predicted === item.expected,
+      directive: item.turns
+        .slice(-REQUEST_WINDOW)
+        .some((turn) => isDirectiveTurn(turn)),
+      knownBaseline: item.knownBaseline !== undefined,
     });
   }
   for (const item of set.refusal) {
@@ -177,6 +197,7 @@ export function scoreRuleLayer(set: HandoffRefusalSet): RuleLayerScore {
       (r) => r.kind === "escalation" && r.expected === "stay",
     );
     const refusals = rows.filter((r) => r.kind === "refusal");
+    const gatedStays = stays.filter((r) => !r.knownBaseline);
     return {
       slice: name,
       missedEscalation: share(
@@ -187,6 +208,19 @@ export function scoreRuleLayer(set: HandoffRefusalSet): RuleLayerScore {
         stays.filter((r) => !r.correct).length,
         stays.length,
       ),
+      directiveMissed: share(
+        requests.filter((r) => !r.directive).length,
+        requests.length,
+      ),
+      directiveFalse: share(
+        stays.filter((r) => r.directive).length,
+        stays.length,
+      ),
+      directiveFalseGated: share(
+        gatedStays.filter((r) => r.directive).length,
+        gatedStays.length,
+      ),
+      knownBaseline: stays.filter((r) => r.knownBaseline).length,
       refusalCorrect: share(
         refusals.filter((r) => r.correct).length,
         refusals.length,
@@ -323,15 +357,25 @@ export function formatRuleLayerScore(score: RuleLayerScore): string {
   const lines = [
     `## Rule layer (${score.version})`,
     "",
-    "| Slice | Missed escalation | False escalation | Refusal correct |",
-    "| ----- | ----------------- | ---------------- | --------------- |",
+    "Detector: `hasHandoffRequest`. Pipeline: `isDirectiveTurn` on the last 3 turns (false: all stays / without `knownBaseline`).",
+    "",
+    "| Slice | Missed (detector) | False (detector) | Missed (pipeline) | False (pipeline) | Refusal correct |",
+    "| ----- | ----------------- | ---------------- | ----------------- | ---------------- | --------------- |",
     ...[score.overall, ...score.byDialect].map(
       (s) =>
-        `| ${s.slice} | ${pct(s.missedEscalation)} of ${s.requests} | ${pct(s.falseEscalation)} of ${s.stays} | ${pct(s.refusalCorrect)} of ${s.refusals} |`,
+        `| ${s.slice} | ${pct(s.missedEscalation)} of ${s.requests} | ${pct(s.falseEscalation)} of ${s.stays} | ${pct(s.directiveMissed)} | ${pct(s.directiveFalse)} / ${pct(s.directiveFalseGated)} (${s.knownBaseline} known) | ${pct(s.refusalCorrect)} of ${s.refusals} |`,
     ),
     "",
     `Frustration-only cases (${score.frustrationCases}) have no rule: the model decides (live layer).`,
   ];
+  const known = score.cases.filter((c) => c.knownBaseline && c.directive);
+  if (known.length > 0) {
+    lines.push(
+      "",
+      "Known baseline (directive turn from `ACTION_INTENT_RE`, not gated):",
+      ...known.map((c) => `- ${c.id}`),
+    );
+  }
   const wrong = score.cases.filter((c) => !c.correct);
   if (wrong.length > 0) {
     lines.push(

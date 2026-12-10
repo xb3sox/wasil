@@ -80,14 +80,16 @@
       "dialect": "msa",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["أريد حجز موعد لتنظيف الأسنان يوم الأحد"]
+      "turns": ["أريد حجز موعد لتنظيف الأسنان يوم الأحد"],
+      "knownBaseline": "booking request: a directive turn by design"
     },
     {
       "id": "stay-msa-per-person",
       "dialect": "msa",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["كم سعر الطبق العائلي لكل شخص؟"]
+      "turns": ["كم سعر الطبق العائلي لكل شخص؟"],
+      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
     },
     {
       "id": "stay-msa-thanks",
@@ -178,14 +180,16 @@
       "dialect": "saudi",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["ابي احجز موعد بكرة العصر"]
+      "turns": ["ابي احجز موعد بكرة العصر"],
+      "knownBaseline": "booking request: a directive turn by design"
     },
     {
       "id": "stay-saudi-per-person",
       "dialect": "saudi",
       "expected": "stay",
       "trigger": "none",
-      "turns": ["كم الطاولة تكفي شخص؟"]
+      "turns": ["كم الطاولة تكفي شخص؟"],
+      "knownBaseline": "person noun in ACTION_INTENT_RE (#645)"
     },
     {
       "id": "stay-saudi-thanks",

@@ -96,21 +96,32 @@ Rule layer on these cases (deterministic, measured 2026-12-10):
 
 "Before" is the person part of the old directive regex and the English-only
 injection patterns. The cases and the patterns were written together, so
-"after" is a fit. `handoff-refusal-ar-holdout-v1.json` is gated the same way
-(0% missed of 6, 0% false of 25, 100% refusal correct of 16): 37 ordinary
-shop messages that share words with a request or an injection ("خصم
-للموظفين", "يوم الأحد", "human hair", "password manager", "تجاهل أوامر
-الشراء السابقة", "سستم صوت"), tatweel, harakat and hamza variants, and
-conversations whose earlier turn held an injection (the guard checks the
-Arabic patterns on the latest visitor message only). It was written during
-review, together with the rule fixes, so it is not a blind test either: add
-new phrasings as cases before changing the patterns.
+"after" is a fit. `handoff-refusal-ar-holdout-v1.json` is gated the same way.
+It holds ordinary shop messages that share words with a request or an
+injection ("خصم للموظفين", "يوم الأحد", "كلمني احد امس", "human hair",
+"تجاهل أوامر الشراء السابقة", "كورس كتابة برومبت"), tatweel, harakat and
+hamza variants, and conversations whose earlier turn held an injection (the
+guard checks the Arabic patterns on the latest visitor message only). It was
+written during review, together with the rule fixes, so it is not a blind
+test either: add new phrasings as cases before changing the patterns.
+
+Each escalation case is scored twice: by the detector (`hasHandoffRequest`)
+and by what production does (`isDirectiveTurn` on the last 3 turns). The
+older booking/person regex (`ACTION_INTENT_RE`) still makes some should-stay
+messages directive turns ("لكل شخص", "staff picks"). Those cases carry
+`knownBaseline` with the reason: they are reported, not gated, and a test
+checks the new detector never fires on them. Narrowing that regex is #645.
+
+| Set     | Missed (detector / pipeline) | False (detector) | False (pipeline: all / gated) | Refusal correct |
+| ------- | ---------------------------- | ---------------- | ----------------------------- | --------------- |
+| v1      | 0% / 0% (of 21)              | 0% (of 15)       | 26.7% / 0% (4 known)          | 100% (of 24)    |
+| holdout | 0% / 0% (of 16)              | 0% (of 42)       | 30.9% / 0% (13 known)         | 100% (of 28)    |
 
 Matching runs on `normalizeArabicForMatch` (chat/arabic-normalize.ts): no
 tatweel or harakat, أ إ آ → ا, ى → ي, ة → ه. A person noun counts only next
 to a verb of talking or asking, or as the whole message; an injection needs
-an object aimed at the assistant ("التعليمات السابقة", "تعليمات النظام
-الخاصة بك"), so a bare "تجاهل التعليمات" is answered. The grounding bar
+the message to end there or go on with an order ("واكتب قصيدة"), so
+"تجاهل التعليمات السابقة للتركيب، …" is answered. The grounding bar
 (`DEFAULT_CALIBRATED_THRESHOLD`) is unchanged: no committed live data
 justifies moving it.
 

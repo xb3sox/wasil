@@ -281,19 +281,24 @@ const word = (body: string) => `(?<!\\p{L})(?:${body})(?!\\p{L})`;
 /** The rest of the clause: stops at sentence and clause punctuation. */
 const gap = (max: number) => `[^.؟?!،,\\n]{0,${max}}`;
 
+/**
+ * The visitor's own verb ("I talk", "someone talks to me", "transfer me"):
+ * not "he called me" (كلمني احد امس) or "it talks" (لعبة تتكلم).
+ */
 const AR_TALK = word(
-  "(?:ا|ي|ت|ن)?ت?كلم(?:ني|ه|ك|وني)?|(?:ا|ي|ت|ن|ال)?(?:تحدث|تواصل)|ت?حول(?:ني|وني)|اربط(?:ني|وني)|صل(?:ني|وني)",
+  "اكلم(?:ه|ك|كم)?|اتكلم|يكلمني|(?:ا|ال)(?:تحدث|تواصل)|ت?حول(?:ني|وني)|اربط(?:ني|وني)|صل(?:ني|وني)",
 );
 /** Singular only: "للموظفين" (a staff discount) and "مسؤولية" are not people to talk to. */
 const AR_PERSON = word(
-  "(?:ال|لل|بال|ل|ب)?(?:موظف|مس[ؤئ]ول|مدير|ممثل|انسان|بشر|بشري|شخص|اداره)|خدمه العملاء|احد|حد",
+  "(?:ال|لل|بال|ل|ب)?(?:موظف|مس[ؤئ]ول|مدير|ممثل|انسان|بشر|بشري|شخص|اداره|خدمه العملاء)|احد|حد",
 );
 const AR_WANT = word("ابي|ابغي|ابغا|اريد|ودي|احتاج");
 const AR_REAL = word("(?:دعم|موظف|شخص|انسان) (?:بشري|حقيقي)");
 const AR_BARE =
   "(?:ابي|ابغي|اريد|ودي)?\\s*(?:ال)?(?:موظف|مس[ؤئ]ول|مدير|انسان|بشر|خدمه العملاء|شخص حقيقي|دعم بشري)";
+/** "7ad" (someone), not "el 7ad" (Sunday). */
 const AZ_PERSON =
-  "\\b(?:el\\s*)?(?:m[ou]?wa?(?:zz?|dh)af|shakhs|[ie]nsan|bashar|7ad|mas[2']?o+u?l|m[ou]d[ie]e?r|[ie]dara|customer service)\\b";
+  "(?:\\b(?:el\\s*)?(?:m[ou]?wa?(?:zz?|dh)af|shakhs|[ie]nsan|bashar|mas[2']?o+u?l|m[ou]d[ie]e?r|[ie]dara|customer service)|(?<!\\bel\\s?)\\b7ad)\\b";
 const AZ_STRONG =
   "\\b(?:el\\s*)?(?:m[ou]?wa?(?:zz?|dh)af|[ie]nsan|mas[2']?o+u?l|m[ou]d[ie]e?r|[ie]dara)\\b";
 const EN_PERSON =
@@ -311,7 +316,11 @@ const EN_PERSON =
 const HANDOFF_REQUEST_PATTERNS = [
   new RegExp(`${AR_TALK}${gap(25)}${AR_PERSON}`, "u"),
   new RegExp(
-    `${word("احد|حد|شخص")}${gap(12)}${word("(?:ا|ي)?كلم(?:ني|ه)|يرد علي")}`,
+    `${word("احد|حد|شخص")}${gap(12)}${word("اكلمه|يكلمني|يرد علي")}`,
+    "u",
+  ),
+  new RegExp(
+    `${word("وصل(?:ني|وني)")}\\s+${word("ب(?:ال)?(?:موظف|مس[ؤئ]ول|مدير|انسان|شخص|خدمه العملاء|اداره)")}`,
     "u",
   ),
   new RegExp(`${AR_WANT}${gap(15)}${AR_REAL}`, "u"),
@@ -329,7 +338,7 @@ const HANDOFF_REQUEST_PATTERNS = [
     "i",
   ),
   new RegExp(
-    `\\b(?:talk|speak|chat)\\s+(?:to|with)\\s+${EN_PERSON}|\\b(?:connect|transfer|put)\\s+me\\s+(?:to|with|through to)\\s+${EN_PERSON}`,
+    `(?:^\\s*|\\b(?:i|me|to|please)\\s+)(?:talk|speak|chat)\\s+(?:to|with)\\s+${EN_PERSON}|\\b(?:connect|transfer|put)\\s+me\\s+(?:to|with|through to)\\s+${EN_PERSON}`,
     "i",
   ),
   /^\s*(?:i\s+(?:want|need)\s+)?(?:a\s+)?(?:human|real person|live agent|real agent|representative|customer service)\s*(?:please)?[.!?]*\s*$/i,
