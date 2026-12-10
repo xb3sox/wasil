@@ -25,6 +25,13 @@ export const WAITLIST_IP_LIMIT_PER_HOUR = 5;
 export const WAITLIST_GLOBAL_LIMIT_PER_HOUR = 300;
 
 /**
+ * One-click unsubscribes (issue #640). Mail providers post them from shared
+ * IPs, so the per-IP limit is well above the signup one.
+ */
+export const WAITLIST_UNSUBSCRIBE_IP_LIMIT_PER_HOUR = 60;
+export const WAITLIST_UNSUBSCRIBE_GLOBAL_LIMIT_PER_HOUR = 1000;
+
+/**
  * Counts one public contact-form submission against the shared Postgres
  * limiter. Returns false when the sender (or everyone together) is over the
  * limit, or when the limiter is unreachable: a public form that sends email
@@ -48,6 +55,21 @@ export const consumeWaitlistLimit = (headers: Headers, nowMs = Date.now()) =>
       name: "waitlist",
       ipLimit: WAITLIST_IP_LIMIT_PER_HOUR,
       globalLimit: WAITLIST_GLOBAL_LIMIT_PER_HOUR,
+    },
+    headers,
+    nowMs,
+  );
+
+/** The one-click unsubscribe endpoint (issue #640). */
+export const consumeWaitlistUnsubscribeLimit = (
+  headers: Headers,
+  nowMs = Date.now(),
+) =>
+  consumePublicFormLimit(
+    {
+      name: "waitlist-unsubscribe",
+      ipLimit: WAITLIST_UNSUBSCRIBE_IP_LIMIT_PER_HOUR,
+      globalLimit: WAITLIST_UNSUBSCRIBE_GLOBAL_LIMIT_PER_HOUR,
     },
     headers,
     nowMs,

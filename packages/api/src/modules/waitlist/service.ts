@@ -4,7 +4,7 @@ import { and, count, desc, eq, isNotNull, isNull, lt, or } from "@workspace/db";
 import { waitlistEntry } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { EmailTemplate } from "@workspace/email";
-import { sendEmail } from "@workspace/email/server";
+import { listUnsubscribeHeaders, sendEmail } from "@workspace/email/server";
 import { config as i18nConfig } from "@workspace/i18n";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
@@ -85,6 +85,30 @@ const pageUrl = (
   return `${base}/${resolveLocale(locale)}/waitlist/${purpose}?${query}`;
 };
 
+/**
+ * The one-click unsubscribe endpoint the List-Unsubscribe header names
+ * (issue #640, RFC 8058). A mail client POSTs to it; a GET opens the page.
+ */
+export const waitlistOneClickUrl = (
+  base: string,
+  entry: { id: string; locale: string },
+) => {
+  const query = new URLSearchParams({
+    id: entry.id,
+    token: waitlistToken("unsubscribe", entry.id),
+    locale: resolveLocale(entry.locale),
+  });
+  return `${base}/api/waitlist/unsubscribe?${query}`;
+};
+
+/** The unsubscribe page path, relative to the app (issue #640). */
+export const waitlistUnsubscribePath = (
+  locale: string | null | undefined,
+  id: string,
+  token: string,
+) =>
+  `/${resolveLocale(locale)}/waitlist/unsubscribe?${new URLSearchParams({ id, token })}`;
+
 /** Signup with the email prefilled; the UTM labels credit the waitlist. */
 const signupUrl = (
   base: string,
@@ -123,6 +147,7 @@ const sendWaitlistEmail = (
       url,
       unsubscribeUrl: pageUrl(base, entry.locale, "unsubscribe", entry.id),
     },
+    headers: listUnsubscribeHeaders({ url: waitlistOneClickUrl(base, entry) }),
   });
 
 const normalizeStoreUrl = (value: string) =>
