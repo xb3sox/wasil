@@ -1024,8 +1024,9 @@ const providerTime = sql`coalesce(
   ${message.createdAt})`;
 
 /**
- * The newest STOP among the customer's messages after `since`, unless a
- * later START undid it; null otherwise.
+ * The newest STOP among the customer's typed messages after `since`, unless
+ * a later START undid it; null otherwise. Button and quick-reply taps are
+ * never keywords.
  */
 async function lastStopSince(
   parent: MissionRow,
@@ -1047,6 +1048,7 @@ async function lastStopSince(
         eq(conversation.visitorId, threadKey),
         eq(conversation.channel, parent.channel),
         eq(message.senderType, "visitor"),
+        sql`${message.metadata} ->> 'type' = 'text'`,
         since ? gt(message.createdAt, since) : undefined,
       ),
     )

@@ -992,6 +992,7 @@ export async function storeMetaEvent(
       channelId: channel.id,
       contactId,
       messageId: recorded.messageId,
+      type: event.type,
       text: event.content,
       eventAt: event.sentAt ?? new Date(),
     });

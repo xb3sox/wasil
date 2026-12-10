@@ -41,12 +41,21 @@ export function channelConsentOf(input: ConsentTarget) {
 }
 
 /**
- * Applies a STOP or START keyword from an inbound message; anything else
- * does nothing. Idempotent. Returns the transition that happened, or null.
+ * Applies a STOP or START keyword from a typed text message; anything else
+ * does nothing, and a button, quick-reply or postback tap is never a
+ * keyword (as on WhatsApp, #510). Idempotent. Returns the transition that
+ * happened, or null.
  */
 export async function applyChannelOptKeyword(
-  input: ConsentTarget & { messageId: string; text: string; eventAt: Date },
+  input: ConsentTarget & {
+    messageId: string;
+    /** The inbound kind: only `text` can carry a keyword. */
+    type: string;
+    text: string;
+    eventAt: Date;
+  },
 ): Promise<"opted_out" | "opted_in" | null> {
+  if (input.type !== "text") return null;
   const kind = classifyOptKeyword(input.text);
   if (!kind) return null;
   return recordChannelOptOut({

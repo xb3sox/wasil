@@ -475,6 +475,7 @@ export async function storeTelegramUpdate(
       channelId: channel.id,
       contactId,
       messageId: recorded.messageId,
+      type: update.type,
       text: update.content,
       eventAt: update.sentAt ?? new Date(),
     });

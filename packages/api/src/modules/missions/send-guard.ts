@@ -8,6 +8,7 @@
  */
 import { and, eq, sql } from "@workspace/db";
 import {
+  channelOptOut,
   conversation,
   message,
   mission,
@@ -24,6 +25,8 @@ export const MISSION_BLOCK_MESSAGES = {
   mission_stopped: "The mission was cancelled or stopped before sending",
   mission_contact_closed:
     "The contact's mission ended (goal, decline or opt-out) before sending",
+  mission_contact_opted_out:
+    "The contact opted out on this bot or Page before sending",
   mission_quiet_hours: "The mission's quiet hours began before sending",
   mission_send_expired: "The mission message waited too long to be sent",
 } as const;
@@ -87,6 +90,24 @@ export async function missionSendBlock(
       contactRow.status !== "awaiting_approval")
   ) {
     return "mission_contact_closed";
+  }
+  // Telegram, Messenger, Instagram: a STOP since it was queued (#648).
+  // WhatsApp's outbox checks its own opt-out list.
+  if (parent.channel !== "whatsapp" && row.contactId) {
+    const [optOut] = await db
+      .select({ id: channelOptOut.id })
+      .from(channelOptOut)
+      .where(
+        and(
+          eq(channelOptOut.workspaceId, row.workspaceId),
+          eq(channelOptOut.channel, parent.channel),
+          sql`coalesce(${channelOptOut.telegramChannelId}, ${channelOptOut.metaChannelId}) = ${parent.telegramChannelId ?? parent.metaChannelId}`,
+          eq(channelOptOut.contactId, row.contactId),
+          eq(channelOptOut.optedOut, true),
+        ),
+      )
+      .limit(1);
+    if (optOut) return "mission_contact_opted_out";
   }
   const sendBy = row.sendBy ? Date.parse(row.sendBy) : Number.NaN;
   if (!Number.isNaN(sendBy) && now.getTime() > sendBy) {
