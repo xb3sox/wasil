@@ -1,0 +1,726 @@
+/**
+ * Issue #533: Missions — the AI follows up with each contact of a segment
+ * until a goal is reached, the contact opts out or declines, or the
+ * follow-up limit is hit.
+ *
+ * The owner defines the goal, audience (segment), channel (a WhatsApp
+ * number and its approved template), the follow-up limit and wait, quiet
+ * hours and an approval rule. The worker pass (`runMissionPass`) runs on a
+ * fake clock (`now`) and a fake model (no network, no paid provider); sends
+ * go into the real WhatsApp outbox and replies arrive as recorded Cloud API
+ * webhooks. Everything lives in this run's throwaway workspaces.
+ */
+import { Hono } from "hono";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { auth } from "@workspace/auth/server";
+import { and, asc, eq, inArray, sql } from "@workspace/db";
+import {
+  agent,
+  auditEvent,
+  contact,
+  contactSegment,
+  conversation,
+  message,
+  mission,
+  missionContact,
+  organization,
+  user,
+  whatsappOptOut,
+  whatsappSendJob,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+
+import { appRouter } from "../index";
+import { requestBodyLimit } from "../modules/abuse/body-limit";
+import { runMissionPass } from "../modules/missions/worker";
+import { computeMetaSignature } from "../modules/whatsapp/service";
+import { createWhatsAppWebhookRouter } from "../modules/whatsapp/webhook";
+import { onError } from "../utils/on-error";
+import { fakeAnalysisModel } from "./fake-analysis-model";
+
+const ORIGIN = "http://localhost:3000";
+const PASSWORD = "TestPassword123!";
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const RUN_DIGITS = `${Date.now()}`.slice(-8);
+const FIXTURES = join(import.meta.dirname, "fixtures", "whatsapp-cloud-api");
+const HOUR = 60 * 60_000;
+const userIds: string[] = [];
+const orgIds: string[] = [];
+let seq = 0;
+
+interface Actor {
+  id: string;
+  cookie: string;
+}
+
+const webhookApp = new Hono<{ Variables: { locale: string } }>()
+  .basePath("/api")
+  .use(requestBodyLimit)
+  .route("/whatsapp", createWhatsAppWebhookRouter({ schedule: () => {} }))
+  .onError(onError);
+
+function nextSeq(): number {
+  seq += 1;
+  return seq;
+}
+
+const phoneNumberId = () =>
+  `8${RUN_DIGITS}${String(nextSeq()).padStart(4, "0")}`;
+const phone = () =>
+  `+9665${RUN_DIGITS.slice(-4)}${String(nextSeq()).padStart(4, "0")}`;
+
+function fixture(name: string, values: Record<string, string>): string {
+  let raw = readFileSync(join(FIXTURES, name), "utf8");
+  for (const [token, value] of Object.entries(values)) {
+    raw = raw.replaceAll(`__${token}__`, value);
+  }
+  return raw;
+}
+
+async function signIn(label: string): Promise<Actor> {
+  const email = `mission-${label}-${RUN_ID}@example.com`;
+  const signUp = await auth.api.signUpEmail({
+    body: { email, password: PASSWORD, name: label },
+  });
+  userIds.push(signUp.user.id);
+  await db
+    .update(user)
+    .set({ emailVerified: true })
+    .where(eq(user.id, signUp.user.id));
+  const res = await appRouter.request(`${ORIGIN}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ORIGIN },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  });
+  const cookie = res.headers
+    .getSetCookie()
+    .map((entry) => entry.split(";")[0])
+    .filter((entry) => !entry?.includes("session_data"))
+    .join("; ");
+  return { id: signUp.user.id, cookie };
+}
+
+function call(actor: Actor, method: string, path: string, body?: unknown) {
+  return Promise.resolve(
+    appRouter.request(`${ORIGIN}${path}`, {
+      method,
+      headers: {
+        cookie: actor.cookie,
+        origin: ORIGIN,
+        "content-type": "application/json",
+      },
+      body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
+    }),
+  );
+}
+
+async function json<T = Record<string, unknown>>(
+  res: Response | Promise<Response>,
+  status: number,
+): Promise<T> {
+  const r = await res;
+  const text = await r.text();
+  expect({ status: r.status, text }).toMatchObject({ status });
+  return JSON.parse(text) as T;
+}
+
+interface Workspace {
+  orgId: string;
+  owner: Actor;
+  connection: { id: string; phoneNumberId: string };
+  appSecret: string;
+  templateId: string;
+  segmentId: string;
+  contacts: Record<string, { id: string; phone: string }>;
+}
+
+/** A workspace with a sandbox number, an approved template and a segment. */
+async function seedWorkspace(
+  label: string,
+  members: number,
+): Promise<Workspace> {
+  const owner = await signIn(label);
+  const slug = `mission-${label}-${RUN_ID}`;
+  const { id: orgId } = await json<{ id: string }>(
+    call(owner, "POST", "/api/auth/organization/create", { name: slug, slug }),
+    200,
+  );
+  orgIds.push(orgId);
+  const [agentRow] = await db
+    .insert(agent)
+    .values({ workspaceId: orgId, name: label, slug, status: "active" })
+    .returning();
+  const appSecret = `mission-secret-${label}-${RUN_ID}`;
+  const { connection } = await json<{
+    connection: { id: string; phoneNumberId: string };
+  }>(
+    call(owner, "POST", `/api/organizations/${orgId}/whatsapp/connections`, {
+      agentId: agentRow!.id,
+      phoneNumberId: phoneNumberId(),
+      appSecret,
+      accessToken: `mission-access-${label}-${RUN_ID}`,
+      sandbox: true,
+    }),
+    201,
+  );
+  const { template } = await json<{ template: { id: string } }>(
+    call(
+      owner,
+      "POST",
+      `/api/organizations/${orgId}/whatsapp/connections/${connection.id}/templates`,
+      {
+        name: "visit_invite",
+        languageCode: "ar",
+        category: "marketing",
+        bodyText: "مرحبا {{1}}، نتشرف بزيارتك",
+      },
+    ),
+    201,
+  );
+  const contacts: Workspace["contacts"] = {};
+  for (let i = 1; i <= members; i += 1) {
+    const to = phone();
+    const [row] = await db
+      .insert(contact)
+      .values({
+        workspaceId: orgId,
+        name: `member ${i}`,
+        phone: to,
+        customFields: { tier: "vip" },
+      })
+      .returning({ id: contact.id });
+    contacts[`member${i}`] = { id: row!.id, phone: to };
+  }
+  const optedOutPhone = phone();
+  const [optedOut] = await db
+    .insert(contact)
+    .values({
+      workspaceId: orgId,
+      name: "opted out",
+      phone: optedOutPhone,
+      customFields: { tier: "vip" },
+    })
+    .returning({ id: contact.id });
+  contacts.optedOut = { id: optedOut!.id, phone: optedOutPhone };
+  await db.insert(whatsappOptOut).values({
+    workspaceId: orgId,
+    connectionId: connection.id,
+    contactId: optedOut!.id,
+    eventAt: new Date(),
+    keyword: "stop",
+  });
+  const [segment] = await db
+    .insert(contactSegment)
+    .values({
+      workspaceId: orgId,
+      name: "VIP",
+      filter: { fields: [{ key: "tier", op: "eq", value: "vip" }] },
+    })
+    .returning({ id: contactSegment.id });
+  return {
+    orgId,
+    owner,
+    connection,
+    appSecret,
+    templateId: template.id,
+    segmentId: segment!.id,
+    contacts,
+  };
+}
+
+const missionsPath = (ws: Workspace) =>
+  `/api/organizations/${ws.orgId}/missions`;
+
+interface MissionBody {
+  id: string;
+  status: string;
+  stats: Record<string, number>;
+}
+
+interface MissionContactBody {
+  id: string;
+  contactId: string;
+  status: string;
+  attempts: number;
+  draftKind: string | null;
+  draftText: string | null;
+}
+
+async function createMission(
+  ws: Workspace,
+  overrides: Record<string, unknown> = {},
+): Promise<MissionBody> {
+  const { mission: created } = await json<{ mission: MissionBody }>(
+    call(ws.owner, "POST", missionsPath(ws), {
+      name: `Visits ${nextSeq()}`,
+      goal: "The customer books a visit to the showroom",
+      connectionId: ws.connection.id,
+      templateId: ws.templateId,
+      segmentId: ws.segmentId,
+      parameters: ["نورة"],
+      maxAttempts: 2,
+      followUpAfterHours: 48,
+      approval: "none",
+      quietHours: { start: 0, end: 0 },
+      timezone: "Asia/Riyadh",
+      ...overrides,
+    }),
+    201,
+  );
+  return created;
+}
+
+async function contactsOf(ws: Workspace, missionId: string) {
+  const { contacts } = await json<{ contacts: MissionContactBody[] }>(
+    call(ws.owner, "GET", `${missionsPath(ws)}/${missionId}/contacts`),
+    200,
+  );
+  return contacts;
+}
+
+function rowOf(missionId: string, contactId: string) {
+  return db
+    .select()
+    .from(missionContact)
+    .where(
+      and(
+        eq(missionContact.missionId, missionId),
+        eq(missionContact.contactId, contactId),
+      ),
+    )
+    .then((rows) => rows[0]!);
+}
+
+/** An inbound text from `member` on the workspace's number. */
+async function inbound(ws: Workspace, member: { phone: string }, text: string) {
+  const raw = fixture("inbound-reply.webhook.json", {
+    PHONE_NUMBER_ID: ws.connection.phoneNumberId,
+    WAMID: `wamid.ctx.${RUN_ID}.${nextSeq()}`,
+    WA_ID: member.phone.slice(1),
+    INBOUND_WAMID: `wamid.in.${RUN_ID}.${nextSeq()}`,
+    TEXT: text,
+    TIMESTAMP: String(Math.floor(Date.now() / 1000)),
+  });
+  const res = await webhookApp.request(`${ORIGIN}/api/whatsapp/webhook`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-hub-signature-256": computeMetaSignature(
+        Buffer.from(raw, "utf8"),
+        ws.appSecret,
+      ),
+    },
+    body: raw,
+  });
+  expect(res.status).toBe(200);
+}
+
+/**
+ * The fake model: judges "reached" when the customer wrote "book", and
+ * "declined" on "not interested"; drafts a fixed follow-up.
+ */
+function fakeModel(prompts: string[] = []) {
+  return fakeAnalysisModel((prompt) => {
+    if (prompt.includes("follow-up message")) {
+      return { message: "هل يناسبك موعد الزيارة غدا؟" };
+    }
+    const conversationPart = prompt.split("<conversation>")[1] ?? "";
+    if (/Customer: .*book/i.test(conversationPart))
+      return { status: "reached" };
+    if (/Customer: .*not interested/i.test(conversationPart)) {
+      return { status: "declined" };
+    }
+    return { status: "open" };
+  }, prompts);
+}
+
+function pass(ws: Workspace, now: Date, prompts: string[] = []) {
+  return runMissionPass({
+    workspaceId: ws.orgId,
+    now,
+    model: fakeModel(prompts),
+    modelName: "gpt-4o-mini",
+  });
+}
+
+let wsA: Workspace;
+let wsB: Workspace;
+
+beforeAll(async () => {
+  [wsA, wsB] = await Promise.all([
+    seedWorkspace("a", 3),
+    seedWorkspace("b", 1),
+  ]);
+}, 60_000);
+
+afterAll(async () => {
+  if (orgIds.length) {
+    await db.delete(organization).where(inArray(organization.id, orgIds));
+  }
+  if (userIds.length) await db.delete(user).where(inArray(user.id, userIds));
+});
+
+describe("defining a mission", () => {
+  it("stores the goal, audience, channel, limit and approval rule", async () => {
+    const created = await createMission(wsA, { approval: "ai_drafts" });
+    const { mission: fetched } = await json<{
+      mission: Record<string, unknown>;
+    }>(call(wsA.owner, "GET", `${missionsPath(wsA)}/${created.id}`), 200);
+    expect(fetched).toMatchObject({
+      goal: "The customer books a visit to the showroom",
+      connectionId: wsA.connection.id,
+      segmentId: wsA.segmentId,
+      maxAttempts: 2,
+      followUpAfterHours: 48,
+      approval: "ai_drafts",
+      status: "running",
+    });
+    await json(
+      call(wsA.owner, "POST", `${missionsPath(wsA)}/${created.id}/cancel`),
+      200,
+    );
+    const [audit] = await db
+      .select({ action: auditEvent.action })
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, wsA.orgId),
+          eq(auditEvent.resourceId, created.id),
+          eq(auditEvent.action, "mission.created"),
+        ),
+      );
+    expect(audit).toBeDefined();
+  });
+
+  it("refuses another workspace's number, template or segment", async () => {
+    for (const override of [
+      { connectionId: wsB.connection.id },
+      { templateId: wsB.templateId },
+      { segmentId: wsB.segmentId },
+    ]) {
+      const res = await call(wsA.owner, "POST", missionsPath(wsA), {
+        name: "x",
+        goal: "book",
+        connectionId: wsA.connection.id,
+        templateId: wsA.templateId,
+        segmentId: wsA.segmentId,
+        parameters: ["x"],
+        ...override,
+      });
+      expect(res.status).toBe(404);
+    }
+  });
+
+  it("refuses an unknown time zone and out-of-range limits", async () => {
+    for (const override of [
+      { timezone: "Mars/Olympus" },
+      { maxAttempts: 0 },
+      { maxAttempts: 11 },
+      { followUpAfterHours: 0 },
+      { quietHours: { start: 24, end: 9 } },
+    ]) {
+      const res = await call(wsA.owner, "POST", missionsPath(wsA), {
+        name: "x",
+        goal: "book",
+        connectionId: wsA.connection.id,
+        templateId: wsA.templateId,
+        segmentId: wsA.segmentId,
+        parameters: ["x"],
+        ...override,
+      });
+      expect(res.status).toBe(422);
+    }
+  });
+});
+
+describe("following up until goal, opt-out or limit", () => {
+  it("runs the whole mission on a fake clock", async () => {
+    const created = await createMission(wsA);
+    const t0 = new Date();
+    const { member1, member2, member3, optedOut } = wsA.contacts as Record<
+      string,
+      { id: string; phone: string }
+    >;
+
+    // Start: every member gets the template once; the opted-out one never.
+    const first = await pass(wsA, t0);
+    expect(first.sent).toBe(3);
+    expect((await rowOf(created.id, optedOut!.id)).status).toBe("opted_out");
+    const sent = await sentMessages(created.id);
+    expect(sent).toHaveLength(3);
+    expect(sent.every((m) => m.metadata?.whatsappTemplate)).toBe(true);
+    expect(sent.map((m) => m.contactId)).not.toContain(optedOut!.id);
+    const jobs = await db
+      .select({ bulk: whatsappSendJob.bulk })
+      .from(whatsappSendJob)
+      .where(
+        inArray(
+          whatsappSendJob.messageId,
+          sent.map((m) => m.id),
+        ),
+      );
+    expect(jobs).toHaveLength(3);
+    expect(jobs.every((job) => job.bulk)).toBe(true);
+
+    // Idempotent: the same moment again sends nothing.
+    expect((await pass(wsA, t0)).sent).toBe(0);
+    expect(await sentMessages(created.id)).toHaveLength(3);
+
+    // member1 books, member2 hesitates, member3 stays silent.
+    await inbound(wsA, member1!, "I want to book a visit on Sunday");
+    await inbound(wsA, member2!, "maybe, what are your hours?");
+    const prompts: string[] = [];
+    const judged = await pass(
+      wsA,
+      new Date(t0.getTime() + 10 * 60_000),
+      prompts,
+    );
+    // member1's reply ends it (finished), member2's leaves it open (judged).
+    expect(judged).toMatchObject({ judged: 1, finished: 1 });
+    expect(prompts.join("\n")).toContain("books a visit to the showroom");
+    expect((await rowOf(created.id, member1!.id)).status).toBe("goal_reached");
+    expect((await rowOf(created.id, member2!.id)).status).toBe("active");
+
+    // A day later: nobody is due yet.
+    expect((await pass(wsA, new Date(t0.getTime() + 24 * HOUR))).sent).toBe(0);
+
+    // After the 48h wait: member2 and member3 get the follow-up (template:
+    // the 24h window closed), nobody else.
+    const second = await pass(wsA, new Date(t0.getTime() + 49 * HOUR));
+    expect(second.sent).toBe(2);
+    expect((await rowOf(created.id, member2!.id)).attempts).toBe(2);
+    expect((await rowOf(created.id, member3!.id)).attempts).toBe(2);
+    expect((await rowOf(created.id, member1!.id)).attempts).toBe(1);
+
+    // Limit: two messages each, no reply after the second -> limit reached,
+    // and the mission completes.
+    const last = await pass(wsA, new Date(t0.getTime() + 100 * HOUR));
+    expect(last.sent).toBe(0);
+    expect((await rowOf(created.id, member2!.id)).status).toBe("limit_reached");
+    expect((await rowOf(created.id, member3!.id)).status).toBe("limit_reached");
+    expect(await sentMessages(created.id)).toHaveLength(5);
+    const [done] = await db
+      .select({ status: mission.status })
+      .from(mission)
+      .where(eq(mission.id, created.id));
+    expect(done!.status).toBe("completed");
+
+    // Outcome per contact.
+    const { mission: summary } = await json<{ mission: MissionBody }>(
+      call(wsA.owner, "GET", `${missionsPath(wsA)}/${created.id}`),
+      200,
+    );
+    expect(summary.stats).toMatchObject({
+      contacts: 4,
+      goalReached: 1,
+      optedOut: 1,
+      limitReached: 2,
+      messagesSent: 5,
+    });
+  });
+
+  it("stops on a decline and on an opt-out that arrives mid-mission", async () => {
+    const ws = await seedWorkspace("c", 2);
+    const created = await createMission(ws);
+    const t0 = new Date();
+    expect((await pass(ws, t0)).sent).toBe(2);
+    // Days later (past the 24h thread continuity), the reply still lands in
+    // the thread holding the mission message while the mission is open.
+    await db
+      .update(conversation)
+      .set({
+        lastMessageAt: sql`${conversation.lastMessageAt} - interval '3 days'`,
+      })
+      .where(eq(conversation.workspaceId, ws.orgId));
+    await inbound(ws, ws.contacts.member1!, "not interested, thanks");
+    const threads = await db
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(eq(conversation.contactId, ws.contacts.member1!.id));
+    expect(threads).toHaveLength(1);
+    await inbound(ws, ws.contacts.member2!, "STOP");
+    await pass(ws, new Date(t0.getTime() + 10 * 60_000));
+    expect((await rowOf(created.id, ws.contacts.member1!.id)).status).toBe(
+      "declined",
+    );
+    expect((await rowOf(created.id, ws.contacts.member2!.id)).status).toBe(
+      "opted_out",
+    );
+    expect((await pass(ws, new Date(t0.getTime() + 100 * HOUR))).sent).toBe(0);
+    expect(await sentMessages(created.id)).toHaveLength(2);
+  });
+
+  it("judges a reply again when the model call fails", async () => {
+    const ws = await seedWorkspace("h", 1);
+    const created = await createMission(ws);
+    const t0 = new Date();
+    expect((await pass(ws, t0)).sent).toBe(1);
+    await inbound(ws, ws.contacts.member1!, "yes I want to book");
+    // A malformed answer: the reply stays unjudged and is retried.
+    const broken = await runMissionPass({
+      workspaceId: ws.orgId,
+      now: new Date(t0.getTime() + 10 * 60_000),
+      model: fakeAnalysisModel({ nope: true }),
+      modelName: "gpt-4o-mini",
+    });
+    expect(broken).toMatchObject({ failed: 1, judged: 0 });
+    const row = await rowOf(created.id, ws.contacts.member1!.id);
+    expect(row.status).toBe("active");
+    await pass(ws, new Date(t0.getTime() + 30 * 60_000));
+    expect((await rowOf(created.id, ws.contacts.member1!.id)).status).toBe(
+      "goal_reached",
+    );
+  });
+
+  it("sends nothing in quiet hours and resumes at their end", async () => {
+    const ws = await seedWorkspace("d", 1);
+    // Quiet from 21:00 to 09:00 Riyadh time; 23:30 Riyadh = 20:30 UTC.
+    await createMission(ws, { quietHours: { start: 21, end: 9 } });
+    const night = new Date("2027-01-10T20:30:00Z");
+    const quiet = await pass(ws, night);
+    expect(quiet).toMatchObject({ started: 1, claimed: 1, sent: 0 });
+    const [row] = await db
+      .select({ nextActionAt: missionContact.nextActionAt })
+      .from(missionContact)
+      .where(eq(missionContact.contactId, ws.contacts.member1!.id));
+    expect(row!.nextActionAt.toISOString()).toBe("2027-01-11T06:00:00.000Z");
+    expect((await pass(ws, new Date("2027-01-11T06:00:00Z"))).sent).toBe(1);
+  });
+
+  it("stops following up when the mission is cancelled", async () => {
+    const ws = await seedWorkspace("e", 1);
+    const created = await createMission(ws);
+    const t0 = new Date();
+    expect((await pass(ws, t0)).sent).toBe(1);
+    await json(
+      call(ws.owner, "POST", `${missionsPath(ws)}/${created.id}/cancel`),
+      200,
+    );
+    expect((await pass(ws, new Date(t0.getTime() + 49 * HOUR))).sent).toBe(0);
+    expect((await rowOf(created.id, ws.contacts.member1!.id)).status).toBe(
+      "stopped",
+    );
+  });
+});
+
+describe("approval", () => {
+  it("holds drafts until the owner approves, edits or rejects them", async () => {
+    const ws = await seedWorkspace("f", 2);
+    const created = await createMission(ws, {
+      approval: "ai_drafts",
+      followUpAfterHours: 4,
+    });
+    const t0 = new Date();
+    // The opening template is not a draft: it goes out at once.
+    expect((await pass(ws, t0)).sent).toBe(2);
+    await inbound(ws, ws.contacts.member1!, "what are your hours?");
+    await inbound(ws, ws.contacts.member2!, "who is this?");
+    await pass(ws, new Date(t0.getTime() + 10 * 60_000));
+
+    // 5h later, inside the 24h window: the model drafts a text follow-up,
+    // which waits for approval.
+    const drafted = await pass(ws, new Date(t0.getTime() + 5 * HOUR));
+    expect(drafted.sent).toBe(0);
+    expect(drafted.drafted).toBe(2);
+    const waiting = (await contactsOf(ws, created.id)).filter(
+      (row) => row.status === "awaiting_approval",
+    );
+    expect(waiting).toHaveLength(2);
+    expect(waiting[0]).toMatchObject({
+      draftKind: "text",
+      draftText: "هل يناسبك موعد الزيارة غدا؟",
+    });
+    const one = waiting.find((r) => r.contactId === ws.contacts.member1!.id)!;
+    const two = waiting.find((r) => r.contactId === ws.contacts.member2!.id)!;
+
+    // Another workspace's owner cannot approve it.
+    const idor = await call(
+      wsB.owner,
+      "POST",
+      `${missionsPath(wsB)}/${created.id}/contacts/${one.id}/approve`,
+      {},
+    );
+    expect(idor.status).toBe(404);
+
+    // The owner edits and approves one, rejects the other.
+    await json(
+      call(
+        ws.owner,
+        "POST",
+        `${missionsPath(ws)}/${created.id}/contacts/${one.id}/approve`,
+        { text: "نفتح من ٩ صباحا، هل تحب نحجز لك زيارة؟" },
+      ),
+      200,
+    );
+    await json(
+      call(
+        ws.owner,
+        "POST",
+        `${missionsPath(ws)}/${created.id}/contacts/${two.id}/reject`,
+      ),
+      200,
+    );
+    const sent = await pass(ws, new Date(t0.getTime() + 5 * HOUR + 60_000));
+    expect(sent.sent).toBe(1);
+    const messages = await sentMessages(created.id);
+    const text = messages.at(-1)!;
+    expect(text).toMatchObject({
+      content: "نفتح من ٩ صباحا، هل تحب نحجز لك زيارة؟",
+      senderType: "agent",
+      contactId: ws.contacts.member1!.id,
+    });
+    expect(text.metadata?.whatsappTemplate).toBeUndefined();
+    expect((await rowOf(created.id, ws.contacts.member2!.id)).status).toBe(
+      "stopped",
+    );
+    // Approving twice is refused (already sent).
+    const again = await call(
+      ws.owner,
+      "POST",
+      `${missionsPath(ws)}/${created.id}/contacts/${one.id}/approve`,
+      {},
+    );
+    expect(again.status).toBe(409);
+  });
+
+  it("drops a pending draft when the contact replies", async () => {
+    const ws = await seedWorkspace("g", 1);
+    const created = await createMission(ws, {
+      approval: "all",
+      followUpAfterHours: 4,
+    });
+    const t0 = new Date();
+    // With "all", even the opening template waits for approval.
+    const first = await pass(ws, t0);
+    expect(first).toMatchObject({ sent: 0, drafted: 1 });
+    const [row] = await contactsOf(ws, created.id);
+    expect(row).toMatchObject({
+      status: "awaiting_approval",
+      draftKind: "template",
+    });
+    await inbound(ws, ws.contacts.member1!, "hello?");
+    const after = await rowOf(created.id, ws.contacts.member1!.id);
+    expect(after.status).toBe("active");
+    expect(after.draftText).toBeNull();
+  });
+});
+
+async function sentMessages(missionId: string) {
+  const rows = await db
+    .select({
+      id: message.id,
+      content: message.content,
+      senderType: message.senderType,
+      metadata: message.metadata,
+      contactId: conversation.contactId,
+      createdAt: message.createdAt,
+    })
+    .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
+    .where(inArray(conversation.workspaceId, orgIds))
+    .orderBy(asc(message.createdAt));
+  return rows.filter((row) => row.metadata?.missionId === missionId);
+}

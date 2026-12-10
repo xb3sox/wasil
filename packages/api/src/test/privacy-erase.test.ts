@@ -108,6 +108,8 @@ import {
   whatsappTemplate,
   workspaceAbuseConfig,
   workspaceSecret,
+  mission,
+  missionContact,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
@@ -226,6 +228,11 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   whatsapp_opt_out: ERASED,
   whatsapp_campaign: ERASED,
   whatsapp_campaign_recipient: ERASED,
+  // Missions (issue #533): the goal and settings cascade from the workspace;
+  // a contact's row (status, drafts the AI wrote for them) cascades from the
+  // workspace and from the contact, so a contact erase takes it.
+  mission: ERASED,
+  mission_contact: ERASED,
   whatsapp_event_template: ERASED,
   whatsapp_event_send: ERASED,
   email_channel: ERASED,
@@ -439,6 +446,7 @@ interface BaseFixture {
   endpointId: string;
   connectionId: string;
   campaignId: string;
+  missionId: string;
   helpdeskConnectionId: string;
   labelId: string;
   chunkId: string;
@@ -1055,6 +1063,38 @@ async function seedWorkspace(
     .returning();
   t(whatsappCampaignRecipient, campaignRecipient!.id);
 
+  const [missionRow] = await db
+    .insert(mission)
+    .values({
+      workspaceId,
+      name: `Visits ${tag}`,
+      goal: "Books a visit",
+      connectionId: connection!.id,
+      templateId: template!.id,
+      templateName: template!.name,
+      templateLanguage: template!.languageCode,
+      parameters: ["10%"],
+      segmentId: segment!.id,
+      maxAttempts: 3,
+      followUpAfterHours: 48,
+      createdBy: ownerId,
+    })
+    .returning();
+  t(mission, missionRow!.id);
+  const [missionContactRow] = await db
+    .insert(missionContact)
+    .values({
+      workspaceId,
+      missionId: missionRow!.id,
+      contactId: baseContact!.id,
+      nextActionAt: new Date(),
+      draftKind: "text",
+      draftText: `Hello ${tag}`,
+      lastMessageId: messageId,
+    })
+    .returning();
+  t(missionContact, missionContactRow!.id);
+
   const [inbox] = await db
     .insert(emailChannel)
     .values({
@@ -1410,6 +1450,7 @@ async function seedWorkspace(
     endpointId: endpoint!.id,
     connectionId: connection!.id,
     campaignId: campaign!.id,
+    missionId: missionRow!.id,
     helpdeskConnectionId: helpdesk!.id,
     labelId: labelRow!.id,
     chunkId: chunk!.id,
@@ -1929,6 +1970,21 @@ async function seedTargetContact(
     })
     .returning();
   t(whatsappCampaignRecipient, campaignRecipient!.id);
+
+  // A mission following up with the target: their row goes with them, the
+  // mission itself stays.
+  const [missionContactRow] = await db
+    .insert(missionContact)
+    .values({
+      workspaceId,
+      missionId: fixture.missionId,
+      contactId,
+      nextActionAt: new Date(),
+      draftKind: "text",
+      draftText: `Hello ${TARGET.name}`,
+    })
+    .returning();
+  t(missionContact, missionContactRow!.id);
 
   const [eventSend] = await db
     .insert(whatsappEventSend)

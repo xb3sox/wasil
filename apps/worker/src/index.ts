@@ -22,6 +22,7 @@ import {
   insertActiveSourceJob,
 } from "@workspace/api/knowledge-schedule";
 import { sweepMetaOutbox } from "@workspace/api/meta-outbox";
+import { isMissionsEnabled, runMissionPass } from "@workspace/api/missions";
 import {
   RETENTION_SWEEP_BATCH_SIZE,
   sweepExpiredConversations,
@@ -57,6 +58,7 @@ import type { HealthDigestPassResult } from "@workspace/api/health-digest";
 import type { AutomationPassOptions } from "@workspace/api/inbox-automation";
 import type { SlaSweepOptions } from "@workspace/api/inbox-sla";
 import type { SourceScheduleDependencies } from "@workspace/api/knowledge-schedule";
+import type { MissionPassResult } from "@workspace/api/missions";
 import type { RetentionSweepDependencies } from "@workspace/api/privacy-retention";
 import type { WebhookDeliveryDeps } from "@workspace/api/webhook-outbox";
 import type { WeeklyReportDependencies } from "@workspace/api/weekly-report";
@@ -86,6 +88,8 @@ const DEFAULT_WEBHOOK_INTERVAL_MS = 5_000;
 const DEFAULT_TELEGRAM_OUTBOX_INTERVAL_MS = 30_000;
 /** One WhatsApp campaign pass this often while nothing could be queued. */
 const DEFAULT_CAMPAIGN_INTERVAL_MS = 5_000;
+/** One mission pass (follow-ups, reply judgments) this often when idle. */
+const DEFAULT_MISSION_INTERVAL_MS = 15_000;
 /** One Messenger and Instagram outbox sweep (replies no push sends) this often. */
 const DEFAULT_META_OUTBOX_INTERVAL_MS = 30_000;
 /** One Moyasar reconciliation pass this often (each pass is one small batch). */
@@ -376,6 +380,12 @@ export interface WorkerLoopOptions {
   campaignIntervalMs?: number;
   /** One WhatsApp campaign pass; null turns it off. */
   campaigns?: (() => Promise<CampaignPassResult>) | null;
+  missionIntervalMs?: number;
+  /**
+   * One mission pass; null turns it off. Default: on when a live model is
+   * configured (missions judge replies with it).
+   */
+  missions?: (() => Promise<MissionPassResult>) | null;
   billingReconcileIntervalMs?: number;
   /** One reconciliation pass; null turns it off. Default: Moyasar if configured. */
   billingReconcile?: (() => Promise<ReconcileResult>) | null;
@@ -481,6 +491,7 @@ export async function startWorkerLoop(
         runRetentionSweepLoop(loopOptions),
         runSlaSweepLoop(loopOptions),
         runCampaignLoop(loopOptions),
+        runMissionLoop(loopOptions),
         runTelegramOutboxLoop(loopOptions),
         runMetaOutboxLoop(loopOptions),
         runAiMarginAlertLoop(loopOptions),
@@ -775,6 +786,53 @@ export async function runCampaignLoop(
   }
 
   return queued;
+}
+
+/**
+ * Missions (issue #533): each pass starts new missions, then follows up with
+ * a batch of due contacts (send, draft for approval, or judge a reply). A
+ * pass that claimed work runs the next at once. Several worker instances may
+ * run it: contacts are claimed with SKIP LOCKED and leased, and every send is
+ * guarded by the contact's attempt counter.
+ */
+export async function runMissionLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  const pass =
+    options.missions === undefined
+      ? isMissionsEnabled()
+        ? () => runMissionPass({ workspaceId: options.workspaceId })
+        : null
+      : options.missions;
+  if (!pass) return 0;
+  const intervalMs = options.missionIntervalMs ?? DEFAULT_MISSION_INTERVAL_MS;
+  let sent = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    let claimed = 0;
+    try {
+      const result = await pass();
+      sent += result.sent;
+      claimed = result.claimed + result.started;
+      if (claimed > 0 || result.completed > 0) {
+        // Counts only: no ids, numbers or content.
+        logger.info(result, "Mission pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Mission pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    if (claimed === 0) await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return sent;
 }
 
 /**

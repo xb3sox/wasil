@@ -58,6 +58,8 @@ import {
   message,
   messageFeedback,
   metaChannel,
+  mission,
+  missionContact,
   metaOAuthSelection,
   organization,
   outboxEvent,
@@ -324,6 +326,18 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /whatsapp/campaigns", "admin", 422],
   ["GET /whatsapp/campaigns/:campaignId", "admin", 404],
   ["POST /whatsapp/campaigns/:campaignId/cancel", "admin", 404],
+  // Missions (issue #533): admins only.
+  ["GET /missions", "admin", 200],
+  ["POST /missions", "admin", 422],
+  ["GET /missions/:missionId", "admin", 404],
+  ["POST /missions/:missionId/cancel", "admin", 404],
+  ["GET /missions/:missionId/contacts", "admin", 404],
+  [
+    "POST /missions/:missionId/contacts/:missionContactId/approve",
+    "admin",
+    404,
+  ],
+  ["POST /missions/:missionId/contacts/:missionContactId/reject", "admin", 404],
   ["GET /whatsapp/connections/:connectionId/event-templates", "admin", 404],
   [
     "PUT /whatsapp/connections/:connectionId/event-templates/:event",
@@ -1118,6 +1132,8 @@ async function seedChildren(
     fieldId: generateId(),
     segmentId: generateId(),
     campaignId: generateId(),
+    missionId: generateId(),
+    missionContactId: generateId(),
     policyId: generateId(),
     ruleId: generateId(),
     macroId: generateId(),
@@ -1421,6 +1437,29 @@ async function seedChildren(
     segmentId: ids.segmentId,
     scheduledAt: new Date(Date.now() + 86_400_000),
   });
+  await db.insert(mission).values({
+    id: ids.missionId,
+    workspaceId: workspace,
+    name: "B mission",
+    goal: "B goal",
+    connectionId: ids.connectionId,
+    templateId: ids.templateId,
+    templateName: "b_template",
+    templateLanguage: "en",
+    segmentId: ids.segmentId,
+    maxAttempts: 2,
+    followUpAfterHours: 48,
+  });
+  await db.insert(missionContact).values({
+    id: ids.missionContactId,
+    workspaceId: workspace,
+    missionId: ids.missionId,
+    contactId: ids.contactId,
+    status: "awaiting_approval",
+    nextActionAt: new Date(),
+    draftKind: "text",
+    draftText: "B draft",
+  });
   await db.insert(slaPolicy).values({
     id: ids.policyId,
     workspaceId: workspace,
@@ -1602,6 +1641,11 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(whatsappCampaign)
       .where(eq(whatsappCampaign.workspaceId, otherWorkspace)),
+    db.select().from(mission).where(eq(mission.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(missionContact)
+      .where(eq(missionContact.workspaceId, otherWorkspace)),
     db
       .select()
       .from(slaPolicy)
