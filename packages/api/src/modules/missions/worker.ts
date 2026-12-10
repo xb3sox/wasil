@@ -10,8 +10,10 @@
  *    short lease, and for each one, in order:
  *    - opted out on the number -> `opted_out` (the outbox checks again);
  *    - a customer reply the model has not judged -> the model judges it
- *      against the goal: `goal_reached`, `declined`, or the next follow-up
- *      after the thread has been quiet for `followUpAfterHours`;
+ *      against the goal: `goal_reached`, `declined`, `opted_out` (an
+ *      explicit request to stop all messages, recorded as a WhatsApp
+ *      opt-out on the number, issue #653), or the next follow-up after the
+ *      thread has been quiet for `followUpAfterHours`;
  *    - all follow-ups sent and none answered in time -> `limit_reached`;
  *    - quiet hours -> wait for their end;
  *    - otherwise the next message: a model draft inside the 24h window, the
@@ -59,12 +61,14 @@ import { aiConfig, resolveLanguageModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import { calculateModelCostUsd } from "../chat/model-gateway";
 import { contactFilterSql } from "../contacts/filters";
+import { recordOptOut } from "../whatsapp/opt-out";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import {
   DEFAULT_SEND_LIMITS,
   lockWhatsAppSends,
   whatsAppSendAllowance,
 } from "../whatsapp/send-allowance";
+import { consentTimeOf } from "../whatsapp/service";
 import { renderTemplateBody } from "../whatsapp/templates";
 import { findOrCreateWhatsAppThread } from "../whatsapp/thread";
 import { isServiceWindowOpen, whatsappThreadKey } from "../whatsapp/window";
@@ -77,7 +81,7 @@ import { recallMissionSends, stopOpenContacts } from "./service";
 import type { TranscriptLine } from "../analysis/extract";
 import type { AuditTx } from "../audit/service";
 import type { SendLimits } from "../whatsapp/send-allowance";
-import type { MissionAiUsage } from "./ai";
+import type { MissionAiUsage, MissionJudgment } from "./ai";
 import type { SQL } from "@workspace/db";
 import type { LanguageModel } from "ai";
 
@@ -581,6 +585,23 @@ async function processContact(
     }
     if (judged === "reached") return finish(row, now, "goal_reached");
     if (judged === "declined") return finish(row, now, "declined");
+    if (judged === "opt_out") {
+      // An explicit "stop messaging me" blocks campaigns too, from the
+      // customer's message's own time (the same ordering as a STOP keyword).
+      const reply = await latestInbound(row.workspaceId, threadKey);
+      if (reply) {
+        await recordOptOut({
+          workspaceId: row.workspaceId,
+          connectionId: conn.id,
+          contactId: row.contactId,
+          messageId: reply.id,
+          eventAt: consentTimeOf(reply),
+          optedOut: true,
+          source: { kind: "mission", missionId: row.missionId },
+        });
+      }
+      return finish(row, now, "opted_out", "contact_opted_out");
+    }
     const quietSince = activity.lastMessageAt ?? activity.lastInboundAt;
     await updateClaimed(row, {
       evaluatedAt: activity.lastInboundAt,
@@ -745,6 +766,29 @@ async function threadActivity(workspaceId: string, threadKey: string) {
   };
 }
 
+/** The customer's latest message in the thread (the one judged). */
+async function latestInbound(workspaceId: string, threadKey: string) {
+  const [latest] = await db
+    .select({
+      id: message.id,
+      metadata: message.metadata,
+      createdAt: message.createdAt,
+    })
+    .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        eq(conversation.visitorId, threadKey),
+        eq(conversation.channel, "whatsapp"),
+        eq(message.senderType, "visitor"),
+      ),
+    )
+    .orderBy(sql`${message.createdAt} desc`, sql`${message.id} desc`)
+    .limit(1);
+  return latest ?? null;
+}
+
 async function loadTranscript(
   workspaceId: string,
   threadKey: string,
@@ -824,7 +868,7 @@ async function judgeReply(
   parent: MissionRow,
   threadKey: string,
   ctx: PassContext,
-): Promise<"reached" | "declined" | "open" | "deferred" | "failed"> {
+): Promise<MissionJudgment | "deferred" | "failed"> {
   const spend = await checkWorkspaceSpendCap(row.workspaceId, ctx.now);
   if (!spend.allowed) return "deferred";
   const result = await judgeMissionGoal({
