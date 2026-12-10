@@ -26,7 +26,10 @@
       "activatedWithin24h": "Cited answer within 24h",
       "live": "Live with customers",
       "payingWorkspaces": "Paying workspaces",
-      "mrr": "MRR (SAR)"
+      "mrr": "MRR (SAR)",
+      "demoCreated": "Demo agents built",
+      "demoChatted": "Demos chatted with",
+      "demoClaimed": "Demos claimed"
     },
     "sources": {
       "title": "Signup sources (last 30 days)",
@@ -336,5 +339,43 @@
     "filter": "Replies shown",
     "newest": "Newest",
     "published": "Published (with consent)"
+  },
+  "demo": {
+    "header": {
+      "title": "Demo agents",
+      "description": "Sales mode: build demo agents for a list of store URLs and copy their links."
+    },
+    "form": {
+      "urls": "Store URLs, one per line, optionally followed by the owner's email (up to {{max}})",
+      "submit": "Build demo agents",
+      "done": "{{created}} built, {{failed}} failed."
+    },
+    "claims": {
+      "title": "Claim links",
+      "description": "Send each store owner their claim link. It is shown only now; the demo link in the table only chats.",
+      "copy": "Copy claim link",
+      "boundTo": "Only {{email}} can claim it"
+    },
+    "tableCaption": "Demo agents, newest first",
+    "columns": {
+      "store": "Store",
+      "origin": "From",
+      "created": "Created",
+      "status": "Status",
+      "link": "Link"
+    },
+    "origin": {
+      "public": "Landing page",
+      "sales": "Sales"
+    },
+    "status": {
+      "new": "Not tried yet",
+      "chatted": "Chatted",
+      "claimed": "Claimed",
+      "expired": "Expired"
+    },
+    "copy": "Copy link",
+    "copied": "Link copied",
+    "empty": "No demo agents yet."
   }
 }

@@ -5,6 +5,7 @@ import { db } from "@workspace/db/server";
 
 import { humanTookPartSql } from "../../analysis/signals";
 import { replyCredits } from "../../billing/entitlements";
+import { DEMO_WORKSPACE_ID } from "../../demo/config";
 import { fromUtc, utc } from "../margins/queries";
 import {
   HEALTH_LEVEL_BELOW,
@@ -117,7 +118,8 @@ async function getWorkspaces(executor: Executor, now: Date) {
   }>(sql`
     select id, name, created_at as "createdAt"
     from organization
-    where created_at < ${utc(now)}
+    -- The shared demo workspace (#580) is no customer.
+    where created_at < ${utc(now)} and id <> ${DEMO_WORKSPACE_ID}
   `);
   return rows.map((row) => ({ ...row, createdAt: fromUtc(row.createdAt) }));
 }

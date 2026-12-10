@@ -59,6 +59,12 @@ const menu = [
         icon: <Icons.Mail />,
       },
       {
+        title: "demoAgents",
+        href: pathsConfig.admin.demo.index,
+        exact: false,
+        icon: <Icons.Bot />,
+      },
+      {
         title: "health",
         href: pathsConfig.admin.health.index,
         exact: false,

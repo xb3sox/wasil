@@ -645,6 +645,13 @@
       "when": 1796876527514,
       "tag": "0091_dialect_challenge",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796878634645,
+      "tag": "0092_demo_bot",
+      "breakpoints": true
     }
   ]
 }

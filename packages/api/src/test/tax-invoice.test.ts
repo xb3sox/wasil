@@ -1040,6 +1040,9 @@ describe("invoice routes", () => {
       [
         "activatedWithin24h",
         "days",
+        "demoChatted",
+        "demoClaimed",
+        "demoCreated",
         "firstCitedAnswer",
         "live",
         "mrr",
