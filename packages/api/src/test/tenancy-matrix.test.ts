@@ -39,6 +39,7 @@ import {
   automationEvent,
   automationRule,
   automationRuleRun,
+  billingEmailOptOut,
   cannedResponse,
   channelConnection,
   chatwootBotConnection,
@@ -450,7 +451,31 @@ const BILLING_ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /invoices/:invoiceId", "admin", 404],
   ["POST /checkout", "admin", 200],
   ["GET /portal", "owner", 200],
+  // Cancel flow (#585): owner-only like the portal; an unknown period is 404.
+  ["GET /cancel", "owner", 404],
+  ["POST /cancel", "owner", 404],
 ];
+
+// Fields a billing route needs to get past validation to its access check.
+const BILLING_PARAMS: Record<string, Record<string, string>> = {
+  "GET /cancel": { subscriptionId: UNKNOWN_ID },
+  "POST /cancel": {
+    subscriptionId: UNKNOWN_ID,
+    reason: "price",
+    locale: "en",
+    redirectUrl: `${ORIGIN}/dashboard`,
+  },
+};
+
+// Billing routes that are not org-scoped, so they have no matrix row: a
+// session cookie grants nothing there. Listed so a new route must be
+// classified (and given a matrix row if it is org-scoped).
+const BILLING_PUBLIC_ROUTES: Record<string, string> = {
+  "GET /email/unsubscribe":
+    "public link from a billing email; redirects to the page, changes nothing",
+  "POST /email/unsubscribe":
+    "RFC 8058 one-click unsubscribe; HMAC token per user, no session",
+};
 
 const BILLING_CASES: RouteCase[] = BILLING_ROUTES.map(
   ([route, minRole, allowed]) => ({ route, minRole, allowed }),
@@ -760,10 +785,39 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
             `${route.method} ${route.path.slice(BILLING_PREFIX.length)}`,
         ),
     );
-    const listed = new Set(BILLING_CASES.map((entry) => entry.route));
+    const publicRoutes = Object.keys(BILLING_PUBLIC_ROUTES);
+    const listed = new Set([
+      ...BILLING_CASES.map((entry) => entry.route),
+      ...publicRoutes,
+    ]);
 
     expect([...mounted].filter((route) => !listed.has(route))).toEqual([]);
     expect([...listed].filter((route) => !mounted.has(route))).toEqual([]);
+  });
+
+  it("billing email unsubscribe grants nothing to a session", async () => {
+    // Without a valid token every actor gets the same answer and no opt-out.
+    for (const actor of ACTORS) {
+      const headers = { cookie: requireActor(actor).cookie, origin: ORIGIN };
+      const url = `${ORIGIN}${BILLING_PREFIX}/email/unsubscribe?u=${requireActor(actor).id}&t=forged`;
+      expect(
+        (await appRouter.request(url, { method: "POST", headers })).status,
+      ).toBe(200);
+      expect(
+        (await appRouter.request(url, { method: "GET", headers })).status,
+      ).toBe(303);
+    }
+    expect(
+      await db
+        .select()
+        .from(billingEmailOptOut)
+        .where(
+          inArray(
+            billingEmailOptOut.userId,
+            ACTORS.map((actor) => requireActor(actor).id),
+          ),
+        ),
+    ).toEqual([]);
   });
 
   it("has a row for every /api/ai route", () => {
@@ -1016,9 +1070,13 @@ async function callBillingAs(actor: Actor, route: string): Promise<number> {
     cookie: requireActor(actor).cookie,
     origin: ORIGIN,
   };
+  const params = BILLING_PARAMS[route] ?? {};
   if (method === "GET") {
     url.searchParams.set("referenceId", workspaceId);
     url.searchParams.set("redirectUrl", `${ORIGIN}/dashboard`);
+    for (const [key, value] of Object.entries(params)) {
+      url.searchParams.set(key, value);
+    }
     const res = await appRouter.request(url.toString(), { method, headers });
     return res.status;
   }
@@ -1032,6 +1090,7 @@ async function callBillingAs(actor: Actor, route: string): Promise<number> {
         success: `${ORIGIN}/dashboard`,
         cancel: `${ORIGIN}/dashboard`,
       },
+      ...params,
     }),
   });
   return res.status;

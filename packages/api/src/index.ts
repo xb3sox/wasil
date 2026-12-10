@@ -68,6 +68,7 @@ const appRouter = new Hono()
         c.req.path.startsWith("/api/escalation/unsubscribe/") ||
         // RFC 8058 one-click: mail clients post it without cookies or Origin.
         c.req.path === "/api/waitlist/unsubscribe" ||
+        c.req.path === "/api/billing/email/unsubscribe" ||
         c.req.path === "/api/integrations/salla/webhook" ||
         c.req.path === "/api/integrations/zid/webhook" ||
         c.req.path.startsWith("/api/widget/") ||

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { runAiMarginAlertPass } from "@workspace/api/ai-margin-alerts";
 import { sweepNoticeEmails } from "@workspace/api/appointment-email-outbox";
 import { SELECTED_BILLING_PROVIDER } from "@workspace/api/billing-provider";
+import { runWinBackPass } from "@workspace/api/billing-win-back";
 import {
   analyzeDueConversations,
   isConversationAnalysisEnabled,
@@ -54,6 +55,7 @@ import { logger } from "@workspace/shared/logger";
 import type { MarginAlertPassResult } from "@workspace/api/ai-margin-alerts";
 import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-outbox";
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
+import type { WinBackPassResult } from "@workspace/api/billing-win-back";
 import type { AnalysisPassResult } from "@workspace/api/conversation-analysis";
 import type { HealthDigestPassResult } from "@workspace/api/health-digest";
 import type { AutomationPassOptions } from "@workspace/api/inbox-automation";
@@ -115,6 +117,8 @@ const AUTOMATION_PRUNE_INTERVAL_MS = 60 * 60_000;
 const DEFAULT_AI_MARGIN_ALERT_INTERVAL_MS = 60 * 60_000;
 /** One health digest pass (sends once per ISO week) this often. */
 const DEFAULT_HEALTH_DIGEST_INTERVAL_MS = 60 * 60_000;
+/** One win-back email pass (cancels 14 days old, one batch) this often. */
+const DEFAULT_WIN_BACK_INTERVAL_MS = 60 * 60_000;
 /** After SIGTERM (or memory pressure) in-flight work gets this long. */
 const DEFAULT_DRAIN_TIMEOUT_MS = 30_000;
 const DEFAULT_LIVENESS_INTERVAL_MS = 15_000;
@@ -437,6 +441,12 @@ export interface WorkerLoopOptions {
    * in a worker scoped to one workspace (the digest is platform-wide).
    */
   healthDigest?: (() => Promise<HealthDigestPassResult>) | null;
+  winBackIntervalMs?: number;
+  /**
+   * One win-back email pass (issue #585); null turns it off. Default: on,
+   * except in a worker scoped to one workspace (the pass is platform-wide).
+   */
+  winBack?: (() => Promise<WinBackPassResult>) | null;
   /** Called once when RSS exceeds maxRssMb; every loop then stops. */
   onMemoryPressure?: () => void;
 }
@@ -502,6 +512,7 @@ export async function startWorkerLoop(
         runMetaOutboxLoop(loopOptions),
         runAiMarginAlertLoop(loopOptions),
         runHealthDigestLoop(loopOptions),
+        runWinBackLoop(loopOptions),
       ]),
     ]);
     return {
@@ -1480,4 +1491,47 @@ export async function runHealthDigestLoop(
   }
 
   return digests;
+}
+
+/**
+ * Win-back emails (issue #585): 14 days after a cancel, once per canceled
+ * period. Several workers may run it: each period is claimed by a
+ * conditional write before its send.
+ */
+export async function runWinBackLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  const pass =
+    options.winBack === undefined
+      ? options.workspaceId
+        ? null
+        : () => runWinBackPass()
+      : options.winBack;
+  if (!pass) return 0;
+  const intervalMs = options.winBackIntervalMs ?? DEFAULT_WIN_BACK_INTERVAL_MS;
+  let sent = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    try {
+      const result = await pass();
+      sent += result.sent;
+      if (result.sent + result.skipped + result.failed > 0) {
+        // Counts only: no workspace ids or addresses.
+        logger.info(result, "Win-back email pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Win-back email pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return sent;
 }

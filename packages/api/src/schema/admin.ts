@@ -485,3 +485,34 @@ export const challengeScoreboardSchema = z.object({
 });
 
 export type ChallengeScoreboard = z.infer<typeof challengeScoreboardSchema>;
+
+/** Cancel flow exit survey answers (issue #585), newest first. */
+export const getCancellationsResponseSchema = z.object({
+  rows: z.array(
+    z.object({
+      id: z.string(),
+      workspaceId: z.string(),
+      workspaceName: z.string().nullable(),
+      workspaceSlug: z.string().nullable(),
+      subscriptionId: z.string(),
+      variantId: z.string(),
+      reason: z.enum([
+        "price",
+        "not_enough_value",
+        "missing_feature",
+        "switching_tool",
+        "other",
+      ]),
+      details: z.string().nullable(),
+      outcome: z.enum(["canceled", "downgraded", "portal_pending"]),
+      downgradeVariantId: z.string().nullable(),
+      periodEndsAt: z.string(),
+      createdAt: z.string(),
+      winBackResult: z.string().nullable(),
+    }),
+  ),
+});
+
+export type GetCancellationsResponse = z.infer<
+  typeof getCancellationsResponseSchema
+>;

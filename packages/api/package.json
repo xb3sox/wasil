@@ -22,6 +22,7 @@
     "./appointment-email-outbox": "./src/modules/appointments/notice-email.ts",
     "./billing-reconcile": "./src/modules/billing/reconcile.ts",
     "./billing-provider": "./src/modules/billing/provider.ts",
+    "./billing-win-back": "./src/modules/billing/win-back.ts",
     "./conversation-analysis": "./src/modules/analysis/service.ts",
     "./privacy-retention": "./src/modules/privacy/retention.ts",
     "./weekly-report": "./src/modules/assistant/weekly-report.ts",

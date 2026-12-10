@@ -38,6 +38,9 @@ const pathsConfig = {
     health: {
       index: `${ADMIN_PREFIX}/health`,
     },
+    cancellations: {
+      index: `${ADMIN_PREFIX}/cancellations`,
+    },
     challenge: {
       index: `${ADMIN_PREFIX}/challenge`,
     },

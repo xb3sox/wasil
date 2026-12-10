@@ -5,6 +5,7 @@ import { db } from "@workspace/db/server";
 
 import { DEMO_WORKSPACE_ID } from "../../demo/config";
 import { countDemoFunnel } from "../../demo/service";
+import { countCancellations } from "../cancellations/queries";
 import { monthlyRevenue } from "./mrr";
 
 import type { GetFunnelInput } from "../../../schema";
@@ -73,12 +74,14 @@ export const getFunnel = async ({ days }: GetFunnelInput) => {
     live: Number(row?.live ?? 0),
   };
 
-  const [bySource, byUtmSource, byPartner, demos] = await Promise.all([
-    getSplit(days, "heardFrom"),
-    getSplit(days, "utmSource"),
-    getSplit(days, "partnerCode"),
-    countDemoFunnel(new Date(Date.now() - days * 24 * 60 * 60 * 1000)),
-  ]);
+  const [bySource, byUtmSource, byPartner, demos, cancellations] =
+    await Promise.all([
+      getSplit(days, "heardFrom"),
+      getSplit(days, "utmSource"),
+      getSplit(days, "partnerCode"),
+      countDemoFunnel(new Date(Date.now() - days * 24 * 60 * 60 * 1000)),
+      countCancellations(days),
+    ]);
 
   return {
     days,
@@ -89,6 +92,8 @@ export const getFunnel = async ({ days }: GetFunnelInput) => {
     demoClaimed: demos.claimed,
     ...(await getRevenue()),
     split: { bySource, byUtmSource, byPartner },
+    // Cancel flow answers in the same window, by reason (#585).
+    cancellations,
   };
 };
 

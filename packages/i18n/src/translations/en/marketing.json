@@ -645,5 +645,13 @@
       "returns": "What is your returns and exchange policy?",
       "payment": "Which payment methods do you accept?"
     }
+  },
+  "emailUnsubscribe": {
+    "title": "Stop win-back emails",
+    "description": "We will stop sending you emails about coming back to Wasil. Account and billing emails still reach you.",
+    "submit": "Stop these emails",
+    "done": "Done. We will not send you these emails again.",
+    "invalid": "This link is not valid.",
+    "back": "Back to the home page"
   }
 }
