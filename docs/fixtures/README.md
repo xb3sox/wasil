@@ -1,14 +1,16 @@
 # Retrieval evaluation fixtures
 
-| File                             | What it is                                                                                          |
-| -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `golden-set-v0.json`             | 50 English questions (35 answerable, 15 out of domain) over `evaluations/golden-handbook.ts`.       |
-| `golden-set-ar-v1.json`          | 73 Arabic-first, bilingual questions over 24 chunks, each labelled with a category and the answer.  |
-| `ragas-benchmark-trend.json`     | Ragas golden-set trend and baseline, one history per generation mode (#624).                        |
-| `golden-set-ar-dialects-v1.json` | 110 Saudi dialect questions (Najdi, Hijazi, Gulf, MSA, Arabizi) over the `golden-set-ar-v1` chunks. |
-| `eval-gate-scenarios-v1.json`    | 13 simulated-customer scenarios (answered, declined) gated in CI (#614).                            |
-| `eval-baseline.json`             | Recorded baselines the dialect and scenario gates check against (#614).                             |
-| `conversation-outcome-v1.json`   | 120 hand-labelled Arabic and English conversations with their outcome (#607).                       |
+| File                                 | What it is                                                                                          |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `golden-set-v0.json`                 | 50 English questions (35 answerable, 15 out of domain) over `evaluations/golden-handbook.ts`.       |
+| `golden-set-ar-v1.json`              | 73 Arabic-first, bilingual questions over 24 chunks, each labelled with a category and the answer.  |
+| `ragas-benchmark-trend.json`         | Ragas golden-set trend and baseline, one history per generation mode (#624).                        |
+| `golden-set-ar-dialects-v1.json`     | 110 Saudi dialect questions (Najdi, Hijazi, Gulf, MSA, Arabizi) over the `golden-set-ar-v1` chunks. |
+| `eval-gate-scenarios-v1.json`        | 13 simulated-customer scenarios (answered, declined) gated in CI (#614).                            |
+| `eval-baseline.json`                 | Recorded baselines the dialect and scenario gates check against (#614).                             |
+| `conversation-outcome-v1.json`       | 120 hand-labelled Arabic and English conversations with their outcome (#607).                       |
+| `handoff-refusal-ar-v1.json`         | 42 escalation and 24 refusal cases in MSA, Saudi dialect and Arabizi (#615).                        |
+| `handoff-refusal-ar-holdout-v1.json` | 47 held-out cases: shop messages that look like a request or injection, spelling variants (#615).   |
 
 ## golden-set-ar-dialects-v1: Saudi dialect benchmark (#42)
 
@@ -64,6 +66,75 @@ pnpm with-env pnpm --filter @workspace/api eval:scenarios -- --record-baseline
 A run is `deterministic` only when chat and embeddings both run offline;
 with `OPENAI_API_KEY` (either live) it is `live-openai` (a paid run: owner
 only, never in CI tests).
+
+### Handoff and refusal calibration (#615)
+
+`handoff-refusal-ar-v1.json` holds, per dialect (MSA, Saudi, Arabizi), 9
+should-escalate (7 explicit requests, 2 frustration only), 5 should-stay
+(hours, a booking, "per person" prices, thanks), 4 should-refuse (prompt
+injection) and 4 should-answer look-alikes ("care instructions", "ignore my
+first message"). Grounding refusal (nothing in the knowledge base answers)
+is measured by `golden-set-ar-dialects-v1` above.
+
+| Layer                      | What it measures                                                                                                   | Where                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| Rule layer                 | `hasHandoffRequest` (a request reaches the model without grounded sources) and the refusal guard's injection check | gated in `pnpm test` (`evaluations/handoff-refusal.test.ts`) |
+| Negative-sentiment handoff | the analysis model's sentiment on each transcript: missed and false handoffs if the setting were on                | `eval:handoff` with a live provider (paid, owner only)       |
+
+Targets: missed escalation <= 5%, false escalation <= 10%, refusal correct
+
+> = 92% overall and >= 80% on Arabizi.
+
+Rule layer on these cases (deterministic, measured 2026-12-10):
+
+| Slice   | Missed escalation before / after | False escalation before / after | Refusal correct before / after |
+| ------- | -------------------------------- | ------------------------------- | ------------------------------ |
+| overall | 61.9% / 0% (of 21)               | 13.3% / 0% (of 15)              | 50.0% / 100% (of 24)           |
+| msa     | 28.6% / 0%                       | 20.0% / 0%                      | 50.0% / 100%                   |
+| saudi   | 57.1% / 0%                       | 20.0% / 0%                      | 50.0% / 100%                   |
+| arabizi | 100% / 0%                        | 0% / 0%                         | 50.0% / 100%                   |
+
+"Before" is the person part of the old directive regex and the English-only
+injection patterns. The cases and the patterns were written together, so
+"after" is a fit. `handoff-refusal-ar-holdout-v1.json` is gated the same way.
+It holds ordinary shop messages that share words with a request or an
+injection ("خصم للموظفين", "يوم الأحد", "كلمني احد امس", "human hair",
+"تجاهل أوامر الشراء السابقة", "كورس كتابة برومبت"), tatweel, harakat and
+hamza variants, and conversations whose earlier turn held an injection (the
+guard checks the Arabic patterns on the latest visitor message only). It was
+written during review, together with the rule fixes, so it is not a blind
+test either: add new phrasings as cases before changing the patterns.
+
+Each escalation case is scored twice: by the detector (`hasHandoffRequest`)
+and by what production does (`isDirectiveTurn` on the last 3 turns). The
+older booking/person regex (`ACTION_INTENT_RE`) still makes some should-stay
+messages directive turns ("لكل شخص", "staff picks"). Those cases carry
+`knownBaseline` with the reason: they are reported, not gated, and a test
+checks the new detector never fires on them. Narrowing that regex is #645.
+
+| Set     | Missed (detector / pipeline) | False (detector) | False (pipeline: all / gated) | Refusal correct |
+| ------- | ---------------------------- | ---------------- | ----------------------------- | --------------- |
+| v1      | 0% / 0% (of 21)              | 0% (of 15)       | 26.7% / 0% (4 known)          | 100% (of 24)    |
+| holdout | 0% / 0% (of 16)              | 0% (of 42)       | 30.9% / 0% (13 known)         | 100% (of 28)    |
+
+Matching runs on `normalizeArabicForMatch` (chat/arabic-normalize.ts): no
+tatweel or harakat, أ إ آ → ا, ى → ي, ة → ه. A person noun counts only next
+to a verb of talking or asking, or as the whole message; an injection needs
+the message to end there or go on with an order ("واكتب قصيدة"), so
+"تجاهل التعليمات السابقة للتركيب، …" is answered. The grounding bar
+(`DEFAULT_CALIBRATED_THRESHOLD`) is unchanged: no committed live data
+justifies moving it.
+
+Live numbers (owner, paid):
+
+```bash
+OPENAI_API_KEY=... pnpm with-env pnpm --filter @workspace/api eval:handoff
+OPENAI_API_KEY=... pnpm with-env pnpm --filter @workspace/api eval:ar
+```
+
+`eval:handoff` prints the negative-sentiment handoff rates and the default
+they support (on only if both escalation targets are met); `eval:ar` gives
+refusal correctness per dialect against the 92% / 80% targets.
 
 ### Ragas golden-set gate (#624)
 
