@@ -3,7 +3,7 @@ import { HEARD_FROM_OPTIONS } from "@workspace/auth";
 import { getTranslation } from "~/lib/i18n";
 
 import { Container, SectionTitle } from "../home/primitives";
-import { WaitlistForm } from "./waitlist-form";
+import { LazyWaitlistForm } from "./lazy-waitlist-form";
 
 /**
  * Landing page waitlist (issue #582): email, store URL, platform and the
@@ -38,7 +38,7 @@ export const Waitlist = async () => {
             {t("waitlist.description")}
           </p>
         </div>
-        <WaitlistForm heardFrom={heardFrom} />
+        <LazyWaitlistForm heardFrom={heardFrom} />
       </Container>
     </section>
   );

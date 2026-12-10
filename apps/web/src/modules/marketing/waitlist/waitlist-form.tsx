@@ -33,7 +33,7 @@ interface SelectItemOption {
   label: string;
 }
 
-interface WaitlistFormProps {
+export interface WaitlistFormProps {
   /** "How did you hear about us?" answers, translated on the server (#564). */
   readonly heardFrom: {
     readonly label: string;
