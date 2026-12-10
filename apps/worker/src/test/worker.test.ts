@@ -36,6 +36,7 @@ import {
   reapStaleIngestionJobs,
   runBillingReconcileLoop,
   runCampaignLoop,
+  runMissionLoop,
   runConversationAnalysisLoop,
   runWeeklyReportLoop,
   runTelegramOutboxLoop,
@@ -842,6 +843,38 @@ describe("WhatsApp campaign loop (issue #531)", () => {
     });
     expect(calls).toBe(3);
     expect(queued).toBe(4);
+  });
+});
+
+describe("mission loop (issue #533)", () => {
+  it("is off without a live model (tests run offline) or when null", async () => {
+    expect(await runMissionLoop({ maxIterations: 2 })).toBe(0);
+    expect(await runMissionLoop({ missions: null, maxIterations: 2 })).toBe(0);
+  });
+
+  it("counts sent follow-ups and keeps going after a failed pass", async () => {
+    let calls = 0;
+    const sent = await runMissionLoop({
+      maxIterations: 3,
+      missionIntervalMs: 1,
+      missions: async () => {
+        calls += 1;
+        if (calls === 2) throw new Error("db down");
+        return {
+          started: 0,
+          claimed: calls === 1 ? 3 : 0,
+          sent: calls === 1 ? 2 : 0,
+          drafted: calls === 1 ? 1 : 0,
+          judged: 0,
+          finished: 0,
+          deferred: 0,
+          failed: 0,
+          completed: 0,
+        };
+      },
+    });
+    expect(calls).toBe(3);
+    expect(sent).toBe(2);
   });
 });
 
