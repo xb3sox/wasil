@@ -9,6 +9,7 @@ import {
   healthDigest,
   message,
   messageSource,
+  order,
   organization,
   paymentAttempt,
   session,
@@ -180,6 +181,7 @@ let healthyOwner: Actor;
 let healthy: string;
 let risky: string;
 let handover: string;
+let noSession: string;
 
 /** Activated, 10 conversations a week, 1 handed over, owner here 2 days ago. */
 async function seedHealthy(owner: Actor) {
@@ -197,6 +199,104 @@ async function seedHealthy(owner: Actor) {
     createdAt: at("06-12"),
   });
   await ownerSession(owner.id, at("06-01"), at("06-13"));
+  await seedResolvedBilling(workspace.id);
+  return workspace.id;
+}
+
+/**
+ * Billing trouble that is over, or never the customer's: none of it is a
+ * failed payment. A Moyasar period left `past_due` but superseded by a
+ * later paid one; our own invoice-creation failure (no invoice); a failed
+ * Stripe order bought since; a failure 40 days old, touched recently.
+ */
+async function seedResolvedBilling(workspaceId: string) {
+  const [moyasarCustomer] = await db
+    .insert(customer)
+    .values({
+      referenceId: workspaceId,
+      externalId: `cus-m-${RUN_ID}`,
+      provider: "moyasar",
+    })
+    .returning({ id: customer.id });
+  await db.insert(subscription).values([
+    {
+      customerId: moyasarCustomer!.id,
+      externalId: `sub-old-${RUN_ID}`,
+      variantId: "premium-monthly",
+      status: "past_due",
+      store: "moyasar",
+      periodStartsAt: at("04-15"),
+      periodEndsAt: at("05-15"),
+      createdAt: at("04-15"),
+    },
+    {
+      customerId: moyasarCustomer!.id,
+      externalId: `sub-new-${RUN_ID}`,
+      variantId: "premium-monthly",
+      status: "active",
+      store: "moyasar",
+      periodStartsAt: at("05-20"),
+      periodEndsAt: at("06-20"),
+      createdAt: at("05-20"),
+    },
+  ]);
+  await db.insert(paymentAttempt).values([
+    {
+      provider: "moyasar",
+      referenceId: workspaceId,
+      variantId: "premium-monthly",
+      amount: 10_000,
+      currency: "sar",
+      status: "failed",
+      failureReason: "invoice_create_failed",
+      createdAt: at("06-11"),
+      updatedAt: at("06-11"),
+    },
+    {
+      provider: "moyasar",
+      referenceId: workspaceId,
+      variantId: "premium-monthly",
+      amount: 10_000,
+      currency: "sar",
+      status: "failed",
+      providerInvoiceId: `inv-old-${RUN_ID}`,
+      createdAt: at("05-06"),
+      updatedAt: at("06-14"),
+    },
+  ]);
+  const [stripeCustomer] = await db
+    .insert(customer)
+    .values({
+      referenceId: workspaceId,
+      externalId: `cus-o-${RUN_ID}`,
+      provider: "stripe",
+    })
+    .returning({ id: customer.id });
+  await db.insert(order).values([
+    {
+      customerId: stripeCustomer!.id,
+      externalId: `ord-f-${RUN_ID}`,
+      variantId: "premium-monthly",
+      status: "failed",
+      store: "stripe",
+      createdAt: at("06-08"),
+      updatedAt: at("06-08"),
+    },
+    {
+      customerId: stripeCustomer!.id,
+      externalId: `ord-s-${RUN_ID}`,
+      variantId: "premium-monthly",
+      status: "succeeded",
+      store: "stripe",
+      createdAt: at("06-09"),
+      updatedAt: at("06-09"),
+    },
+  ]);
+}
+
+/** An owner with no session on record (signed out): unknown, not idle. */
+async function seedNoSession(owner: Actor) {
+  const workspace = await createOrg(owner, "nosession");
   return workspace.id;
 }
 
@@ -235,6 +335,7 @@ async function seedRisky(owner: Actor) {
       amount: 10_000,
       currency: "sar",
       status: "failed",
+      providerInvoiceId: `inv-risky-old-${RUN_ID}`,
       createdAt: at("06-02"),
       updatedAt: at("06-02"),
     },
@@ -256,6 +357,7 @@ async function seedRisky(owner: Actor) {
       amount: 10_000,
       currency: "sar",
       status: "failed",
+      providerInvoiceId: `inv-risky-${RUN_ID}`,
       createdAt: at("06-10"),
       updatedAt: at("06-10"),
     },
@@ -312,6 +414,7 @@ beforeAll(async () => {
   healthy = await seedHealthy(healthyOwner);
   risky = await seedRisky(await signIn("owner-risky"));
   handover = await seedHandover(await signIn("owner-handover"));
+  noSession = await seedNoSession(await signIn("owner-nosession"));
 });
 
 afterAll(async () => {
@@ -430,7 +533,7 @@ describe("admin customer health (issue #586)", () => {
     const ours = report.rows
       .map((row) => row.workspaceId)
       .filter((id) => orgIds.includes(id));
-    expect(ours).toEqual([risky, handover, healthy]);
+    expect(ours).toEqual([risky, handover, noSession, healthy]);
     expect(report.levels.at_risk).toBeGreaterThanOrEqual(1);
 
     const atRisk = await getHealthReport({ now: NOW, level: "at_risk" });
@@ -440,6 +543,19 @@ describe("admin customer health (issue #586)", () => {
 
     const one = await getHealthReport({ now: NOW, limit: 1 });
     expect(one.rows).toHaveLength(1);
+  });
+});
+
+describe("owner login without a session (issue #586 review)", () => {
+  it("is unknown and costs nothing: a signed-out owner is not idle", async () => {
+    const { rows } = await byId();
+    const row = rows[noSession]!;
+    expect(row.metrics.ownerLastSeenAt).toBeNull();
+    expect(
+      row.contributions.find((entry) => entry.signal === "ownerLogin"),
+    ).toMatchObject({ points: 0, reason: "unknown" });
+    // Not activated, no conversations: 100 - 20 - 20.
+    expect(row.score).toBe(60);
   });
 });
 
@@ -528,6 +644,7 @@ describe("weekly health digest (issue #586)", () => {
     expect(ours.map((entry) => entry.name)).toEqual([
       "Health risky",
       "Health handover",
+      "Health nosession",
     ]);
     // Only the signals that cost points, most first.
     expect(

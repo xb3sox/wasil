@@ -19,6 +19,8 @@ import type { Executor } from "../margins/queries";
 import type { HealthLevel, HealthMetrics, HealthRow } from "./calc";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Our own failure to create the Moyasar invoice (`checkout.ts`), not the payer's. */
+const INVOICE_CREATE_FAILED = "invoice_create_failed";
 
 export interface HealthReport {
   generatedAt: Date;
@@ -249,7 +251,9 @@ async function getQuotaLimits(executor: Executor, now: Date) {
  * The last time any owner of the workspace was signed in: the newest of
  * their sessions' sign-in or refresh. Sessions an admin opened while
  * impersonating do not count. A signed-out session is deleted, so an owner
- * who signed out everywhere has no session on record.
+ * who signed out everywhere has no session on record: that is unknown, not
+ * idle (no durable last sign-in is stored; `account.updated_at` moves on
+ * OAuth token refresh and password change, not on sign-in).
  */
 async function getOwnerLastSeen(executor: Executor, now: Date) {
   const rows = await executor.execute<{
@@ -269,10 +273,17 @@ async function getOwnerLastSeen(executor: Executor, now: Date) {
 }
 
 /**
- * Failed payments per workspace in the last `failedPaymentDays`: Moyasar
- * attempts that failed or were rejected, and renewal invoices that expired
- * unpaid, unless the workspace paid after them; other stores' failed
- * orders; and subscriptions now past due or unpaid.
+ * Failed payments per workspace in the last `failedPaymentDays`:
+ *
+ * - Moyasar attempts that failed or were rejected at the gateway (an
+ *   invoice exists; our own `invoice_create_failed` is not the customer's),
+ *   and renewal invoices that expired unpaid, dated by when they failed
+ *   (`created_at`) or expired (`expired_at`), unless the workspace paid
+ *   after them;
+ * - other stores' failed orders, unless the customer bought since;
+ * - subscriptions now past due or unpaid, unless a later period of the same
+ *   customer superseded them (Moyasar leaves a lapsed period `past_due`
+ *   after the next one is paid: the renewal sweep's `superseded()` rule).
  */
 async function getFailedPayments(executor: Executor, now: Date) {
   const since = new Date(
@@ -286,10 +297,12 @@ async function getFailedPayments(executor: Executor, now: Date) {
     from (
       select pa.reference_id as workspace_id
       from payment_attempt pa
-      where (pa.status in ('failed', 'rejected')
+      where ((pa.status in ('failed', 'rejected')
+            and pa.provider_invoice_id is not null
+            and pa.failure_reason is distinct from ${INVOICE_CREATE_FAILED})
           or (pa.status = 'expired' and pa.renews_subscription_id is not null))
-        and pa.updated_at >= ${utc(since)}
-        and pa.updated_at < ${utc(now)}
+        and coalesce(pa.expired_at, pa.created_at) >= ${utc(since)}
+        and coalesce(pa.expired_at, pa.created_at) < ${utc(now)}
         and not exists (
           select 1 from payment_attempt paid
           where paid.reference_id = pa.reference_id
@@ -304,12 +317,26 @@ async function getFailedPayments(executor: Executor, now: Date) {
       where o.status = 'failed'
         and o.updated_at >= ${utc(since)}
         and o.updated_at < ${utc(now)}
+        and not exists (
+          select 1 from ${order} bought
+          where bought.customer_id = o.customer_id
+            and bought.status = 'succeeded'
+            and bought.created_at > o.created_at
+            and bought.created_at < ${utc(now)}
+        )
       union all
       select cu.reference_id
       from subscription s
       join customer cu on cu.id = s.customer_id
       where s.status in ('past_due', 'unpaid')
         and s.created_at < ${utc(now)}
+        and not exists (
+          select 1 from subscription later
+          where later.customer_id = s.customer_id
+            and later.status in ('active', 'trialing', 'past_due')
+            and later.period_ends_at > s.period_ends_at
+            and later.created_at < ${utc(now)}
+        )
     ) failures
     group by failures.workspace_id
   `);

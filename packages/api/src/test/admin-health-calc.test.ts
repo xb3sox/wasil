@@ -126,7 +126,7 @@ describe("health score rules (issue #586)", () => {
     });
   });
 
-  it("owner login: over 14 days idle, over 30 days, or never", () => {
+  it("owner login: over 14 days idle, over 30 days, or unknown", () => {
     expect(points({ ownerLastSeenAt: daysAgo(14) }).ownerLogin).toEqual({
       points: 0,
       reason: "recent",
@@ -139,9 +139,10 @@ describe("health score rules (issue #586)", () => {
       points: 15,
       reason: "idleLong",
     });
+    // No session on record: sign-out deletes it, so it is unknown, not idle.
     expect(points({ ownerLastSeenAt: null }).ownerLogin).toEqual({
-      points: 15,
-      reason: "never",
+      points: 0,
+      reason: "unknown",
     });
   });
 
@@ -186,7 +187,7 @@ describe("health score rules (issue #586)", () => {
         },
         NOW,
       ).score,
-    ).toBe(100 - 20 - 10 - 15 - 10 - 15 - 20);
+    ).toBe(100 - 20 - 10 - 15 - 10 - 0 - 20);
     expect(healthLevel(49)).toBe("at_risk");
     expect(healthLevel(50)).toBe("watch");
     expect(healthLevel(74)).toBe("watch");

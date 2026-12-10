@@ -714,7 +714,7 @@
       "recent": "An owner signed in {{days}} days ago",
       "idle": "No owner sign-in for {{days}} days",
       "idleLong": "No owner sign-in for {{days}} days",
-      "never": "No owner sign-in on record"
+      "unknown": "No owner session on record (signed out): not scored"
     },
     "payments": {
       "ok": "No failed payments",

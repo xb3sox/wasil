@@ -57,7 +57,7 @@ export const HEALTH_REASONS = {
   conversations: ["ok", "low", "dropped", "none"],
   handover: ["tooFew", "ok", "elevated", "high"],
   quota: ["noLimit", "ok", "near", "reached"],
-  ownerLogin: ["recent", "idle", "idleLong", "never"],
+  ownerLogin: ["unknown", "recent", "idle", "idleLong"],
   payments: ["ok", "failed"],
 } as const satisfies Record<HealthSignal, readonly string[]>;
 
@@ -84,7 +84,7 @@ export interface HealthMetrics {
   /** AI credits used this UTC month, and the enforced limit. */
   quotaUsed: number;
   quotaLimit: number;
-  /** The last time any owner was signed in; null: no session on record. */
+  /** The last time any owner was signed in; null: unknown (no session). */
   ownerLastSeenAt: Date | null;
   /** Failed payments not paid since, plus past-due subscriptions. */
   failedPayments: number;
@@ -148,7 +148,7 @@ export function quotaShare(metrics: HealthMetrics): number | null {
   return metrics.quotaLimit > 0 ? metrics.quotaUsed / metrics.quotaLimit : null;
 }
 
-/** Whole days since an owner was last signed in; null: never. */
+/** Whole days since an owner was last signed in; null: unknown. */
 export function ownerIdleDays(
   metrics: HealthMetrics,
   now: Date,
@@ -221,7 +221,9 @@ const RULES: {
   // Nobody who owns the store looks at it any more.
   ownerLogin: (metrics, now) => {
     const days = ownerIdleDays(metrics, now);
-    if (days === null) return { reason: "never", share: 1 };
+    // No session on record: sign-out deletes it, so this is unknown, not
+    // idle, and costs nothing.
+    if (days === null) return { reason: "unknown", share: 0 };
     if (days > HEALTH_THRESHOLDS.ownerIdleHighDays) {
       return { reason: "idleLong", share: 1 };
     }
