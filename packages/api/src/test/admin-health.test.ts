@@ -656,11 +656,12 @@ describe("weekly health digest (issue #586)", () => {
     ]);
     expect((await claims()).every((row) => row.sentAt !== null)).toBe(true);
 
-    // Later the same week: already sent.
+    // Later the same week: already sent. An hour later, not a day: NOW's
+    // year is random, so a day later can be Monday of the next ISO week.
     sent.length = 0;
     expect(
       await runHealthDigestPass(
-        { now: new Date(NOW.getTime() + 86_400_000) },
+        { now: new Date(NOW.getTime() + 3_600_000) },
         deps(sent),
       ),
     ).toEqual({ digests: 0, sent: 0 });
