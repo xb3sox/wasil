@@ -7,6 +7,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
@@ -77,6 +78,8 @@ export const channelConnection = pgTable(
     uniqueIndex("channel_connection_verify_token_hash_idx").on(
       t.verifyTokenHash,
     ),
+    // Target of tenant-qualified foreign keys (missions, #533).
+    unique("channel_connection_id_workspace_unique").on(t.id, t.workspaceId),
   ],
 );
 
@@ -215,6 +218,8 @@ export const whatsappTemplate = pgTable(
     uniqueIndex("whatsapp_template_appointment_notice_idx")
       .on(t.connectionId, t.appointmentNotice, t.languageCode)
       .where(sql`${t.appointmentNotice} is not null`),
+    // Target of tenant-qualified foreign keys (missions, #533).
+    unique("whatsapp_template_id_workspace_unique").on(t.id, t.workspaceId),
   ],
 );
 

@@ -36,6 +36,7 @@ import { matchButton, matchTappedChoice } from "../chat/flows";
 import { quickRepliesOf } from "../chat/quick-replies";
 import { executeGroundedChatTurn } from "../chat/service";
 import { recordVisitorMessage } from "../escalation/handoff";
+import { recordMissionReply } from "../missions/service";
 import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
@@ -677,6 +678,12 @@ export async function storeInboundMessage(
     );
     // Counts as a reply to the contact's latest campaign message, if any.
     await recordCampaignReply({
+      workspaceId: conn.workspaceId,
+      connectionId: conn.id,
+      contactId,
+    });
+    // Makes the contact's open missions on this number judge the reply.
+    await recordMissionReply({
       workspaceId: conn.workspaceId,
       connectionId: conn.id,
       contactId,

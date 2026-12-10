@@ -15,6 +15,7 @@ export * from "./inbox";
 export * from "./integrations";
 export * from "./invoices";
 export * from "./knowledge";
+export * from "./missions";
 export * from "./operations";
 export * from "./sla";
 export * from "./tools";
