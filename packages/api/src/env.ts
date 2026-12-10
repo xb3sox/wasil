@@ -29,6 +29,11 @@ export const preset = {
     AI_EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().optional(),
     // "model=input/output,..." USD per 1M tokens (issue #228).
     AI_MODEL_PRICES: z.string().trim().min(1).optional(),
+    // AI margin report and alerts (#588); see docs/OPERATIONS.md.
+    AI_MARGIN_ALERT_PERCENT: z.coerce.number().min(0).max(100).optional(),
+    AI_MONTHLY_SPEND_CAP_USD: z.coerce.number().positive().optional(),
+    BILLING_SAR_PER_USD: z.coerce.number().positive().optional(),
+    WHATSAPP_TEMPLATE_FEES_USD: z.string().trim().min(1).optional(),
     URL: z.string().url().optional(),
     CHATWOOT_WEBHOOK_SECRET: z.string().optional(),
     CHATWOOT_BASE_URL: z.string().url().optional(),

@@ -1,11 +1,13 @@
 import { Hono } from "hono";
 
 import { enforceAdmin, enforceAuth, validate } from "../../middleware";
-import { getFunnelInputSchema } from "../../schema";
+import { getFunnelInputSchema, getMarginsInputSchema } from "../../schema";
 import { getSellerProfile } from "../billing/zatca/seller";
 import { getCustomersCount } from "./customers/queries";
 import { customersRouter } from "./customers/router";
 import { getFunnel } from "./funnel/queries";
+import { marginPeriod } from "./margins/calc";
+import { getMarginReport } from "./margins/queries";
 import { getOrganizationsCount } from "./organizations/queries";
 import { organizationsRouter } from "./organizations/router";
 import { getUsersCount } from "./users/queries";
@@ -34,4 +36,12 @@ export const adminRouter = new Hono()
   })
   .get("/funnel", validate("query", getFunnelInputSchema), async (c) =>
     c.json(await getFunnel(c.req.valid("query"))),
+  )
+  // AI cost vs revenue per workspace for one UTC month (issue #588).
+  .get("/margins", validate("query", getMarginsInputSchema), async (c) =>
+    c.json(
+      await getMarginReport(
+        c.req.valid("query").month ?? marginPeriod(new Date()),
+      ),
+    ),
   );

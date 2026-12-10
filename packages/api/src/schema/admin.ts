@@ -323,3 +323,50 @@ export const getFunnelInputSchema = z.object({
 });
 
 export type GetFunnelInput = z.infer<typeof getFunnelInputSchema>;
+
+export const getMarginsInputSchema = z.object({
+  // UTC month, `YYYY-MM`; defaults to the current month.
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .optional(),
+});
+
+export type GetMarginsInput = z.infer<typeof getMarginsInputSchema>;
+
+const marginMoney = z.number();
+
+export const getMarginsResponseSchema = z.object({
+  period: z.string(),
+  rows: z.array(
+    z.object({
+      workspaceId: z.string(),
+      name: z.string(),
+      aiCostUsd: marginMoney,
+      whatsappMessages: z.number(),
+      whatsappFeesUsd: marginMoney,
+      revenueUsd: marginMoney,
+      grossMarginUsd: marginMoney,
+      marginPercent: z.number().nullable(),
+      belowThreshold: z.boolean(),
+    }),
+  ),
+  totals: z.object({
+    aiCostUsd: marginMoney,
+    whatsappFeesUsd: marginMoney,
+    revenueUsd: marginMoney,
+    grossMarginUsd: marginMoney,
+    marginPercent: z.number().nullable(),
+  }),
+  thresholds: z.object({
+    alertMarginPercent: z.number(),
+    monthlySpendCapUsd: z.number().nullable(),
+    minAlertCostUsd: z.number(),
+  }),
+  overSpendCap: z.boolean(),
+  sarPerUsd: z.number(),
+  unconvertedCurrencies: z.array(z.string()),
+  unattributedRevenueUsd: z.number(),
+});
+
+export type GetMarginsResponse = z.infer<typeof getMarginsResponseSchema>;

@@ -206,6 +206,7 @@
   "other": "Other",
   "users": "Users",
   "customers": "Customers",
+  "margins": "AI margins",
   "contacts": "Contacts",
   "seeRoadmap": "See roadmap",
   "general": "General",
@@ -467,6 +468,17 @@
       "cta": "Open analytics",
       "optOut": "You get this email because you are an owner or admin of {{workspace}}.",
       "optOutLink": "Turn off the weekly report"
+    },
+    "aiMarginAlert": {
+      "subject": "AI margin alert",
+      "preview": "AI costs are eating into revenue in {{period}}.",
+      "heading": "AI margin alert: {{period}}",
+      "intro": "These workspaces are below the {{threshold}} gross margin this month (UTC), after AI and WhatsApp costs:",
+      "workspace": "{{name}}: margin {{margin}}, revenue {{revenue}}, costs {{cost}}",
+      "workspaceNoRevenue": "{{name}}: no revenue, costs {{cost}}",
+      "totalSpend": "Total AI spend this month is {{total}}, past the {{cap}} monthly cap.",
+      "cta": "Open the margin report",
+      "note": "You get this email because you are a platform admin. Each alert is sent once a month."
     }
   },
   "brand": "Wasil AI",

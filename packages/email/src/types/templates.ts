@@ -122,6 +122,7 @@ export const EmailTemplate = {
   ...AuthEmailTemplate,
   CONTACT_FORM: "contact-form",
   APPOINTMENT_NOTICE: "appointment-notice",
+  AI_MARGIN_ALERT: "ai-margin-alert",
   ...LifecycleEmailTemplate,
 } as const;
 
@@ -137,5 +138,26 @@ export type EmailVariables = AuthEmailVariables &
     [EmailTemplate.APPOINTMENT_NOTICE]: {
       /** The translated notice, as stored in the conversation. */
       body: string;
+    };
+    /**
+     * AI cost vs revenue alert for the platform admins (issue #588). `url`
+     * opens the admin margin report; amounts arrive formatted (USD).
+     */
+    [EmailTemplate.AI_MARGIN_ALERT]: {
+      url: string;
+      /** `YYYY-MM`, UTC. */
+      period: string;
+      /** The alert margin, e.g. "50%". */
+      threshold: string;
+      /** Workspaces newly below it; `margin` is empty without revenue. */
+      workspaces: {
+        name: string;
+        margin: string;
+        revenue: string;
+        cost: string;
+      }[];
+      /** Total AI spend and the cap, or empty when the cap was not crossed. */
+      totalSpend: string;
+      spendCap: string;
     };
   };

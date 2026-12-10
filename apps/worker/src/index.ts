@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { runAiMarginAlertPass } from "@workspace/api/ai-margin-alerts";
 import { sweepNoticeEmails } from "@workspace/api/appointment-email-outbox";
 import { SELECTED_BILLING_PROVIDER } from "@workspace/api/billing-provider";
 import {
@@ -46,6 +47,7 @@ import { dataSource, dbClockUtc, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
+import type { MarginAlertPassResult } from "@workspace/api/ai-margin-alerts";
 import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-outbox";
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
 import type { AnalysisPassResult } from "@workspace/api/conversation-analysis";
@@ -101,6 +103,8 @@ const DEFAULT_WEEKLY_REPORT_INTERVAL_MS = 15 * 60_000;
 const DEFAULT_AUTOMATION_INTERVAL_MS = 2_000;
 /** Old rule runs are pruned this often (one batch per prune). */
 const AUTOMATION_PRUNE_INTERVAL_MS = 60 * 60_000;
+/** One AI margin alert pass (the month's report, platform-wide) this often. */
+const DEFAULT_AI_MARGIN_ALERT_INTERVAL_MS = 60 * 60_000;
 /** After SIGTERM (or memory pressure) in-flight work gets this long. */
 const DEFAULT_DRAIN_TIMEOUT_MS = 30_000;
 const DEFAULT_LIVENESS_INTERVAL_MS = 15_000;
@@ -394,6 +398,12 @@ export interface WorkerLoopOptions {
   metaOutboxIntervalMs?: number;
   /** One Messenger and Instagram outbox sweep; null turns it off. */
   metaOutbox?: (() => Promise<{ conversations: number }>) | null;
+  aiMarginAlertIntervalMs?: number;
+  /**
+   * One AI margin alert pass; null turns it off. Default: on, except in a
+   * worker scoped to one workspace (the pass is platform-wide).
+   */
+  aiMarginAlerts?: (() => Promise<MarginAlertPassResult>) | null;
   /** Called once when RSS exceeds maxRssMb; every loop then stops. */
   onMemoryPressure?: () => void;
 }
@@ -456,6 +466,7 @@ export async function startWorkerLoop(
         runCampaignLoop(loopOptions),
         runTelegramOutboxLoop(loopOptions),
         runMetaOutboxLoop(loopOptions),
+        runAiMarginAlertLoop(loopOptions),
       ]),
     ]);
     return {
@@ -1268,4 +1279,50 @@ async function runWhatsAppOutboxLoop(
   }
 
   return processedCount;
+}
+
+/**
+ * AI margin alerts (issue #588): each pass builds this UTC month's margin
+ * report and emails the platform admins about workspaces newly below the
+ * alert margin, or the total AI spend newly past the monthly cap. Alerts are
+ * claimed in the database first, so several worker instances send each
+ * once. A worker scoped to one workspace does not run it by default.
+ */
+export async function runAiMarginAlertLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  const pass =
+    options.aiMarginAlerts === undefined
+      ? options.workspaceId
+        ? null
+        : () => runAiMarginAlertPass()
+      : options.aiMarginAlerts;
+  if (!pass) return 0;
+  const intervalMs =
+    options.aiMarginAlertIntervalMs ?? DEFAULT_AI_MARGIN_ALERT_INTERVAL_MS;
+  let alerts = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    try {
+      const result = await pass();
+      alerts += result.alerts;
+      if (result.alerts > 0) {
+        // Counts only: no workspace names or amounts.
+        logger.info(result, "AI margin alert pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "AI margin alert pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return alerts;
 }

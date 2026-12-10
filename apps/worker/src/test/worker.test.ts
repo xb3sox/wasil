@@ -40,6 +40,7 @@ import {
   runWeeklyReportLoop,
   runTelegramOutboxLoop,
   runMetaOutboxLoop,
+  runAiMarginAlertLoop,
   runWhatsAppOutboxTick,
   startWorkerLoop,
 } from "../index";
@@ -172,6 +173,7 @@ describe("@workspace/worker Background Ingestion Worker", () => {
 
     const controller = new AbortController();
     let metaPasses = 0;
+    let marginPasses = 0;
     const loopResult = await startWorkerLoop({
       workspaceId: ORG_ID,
       pollIntervalMs: 10,
@@ -190,9 +192,16 @@ describe("@workspace/worker Background Ingestion Worker", () => {
         metaPasses += 1;
         return { conversations: 3 };
       },
+      aiMarginAlertIntervalMs: 1,
+      aiMarginAlerts: async () => {
+        marginPasses += 1;
+        return { alerts: 4, sent: 1 };
+      },
     });
-    // The Meta outbox runs with the others and never shifts their counts.
+    // The Meta outbox and margin alerts run with the others and never shift
+    // their counts.
     expect(metaPasses).toBe(2);
+    expect(marginPasses).toBe(2);
     expect(loopResult.processedCount).toBe(1);
 
     const [completedJob] = await db
@@ -921,5 +930,36 @@ describe("Meta outbox loop (issue #107)", () => {
     });
     expect(calls).toBe(3);
     expect(swept).toBe(2);
+  });
+});
+
+describe("AI margin alert loop (issue #588)", () => {
+  it("is off when turned off, and by default in a workspace-scoped worker", async () => {
+    expect(
+      await runAiMarginAlertLoop({ aiMarginAlerts: null, maxIterations: 2 }),
+    ).toBe(0);
+    // Platform-wide: a worker scoped to one workspace never runs it.
+    expect(
+      await runAiMarginAlertLoop({
+        workspaceId: `wrk_margin_${generateId()}`,
+        maxIterations: 2,
+        aiMarginAlertIntervalMs: 1,
+      }),
+    ).toBe(0);
+  });
+
+  it("counts alerts and keeps going after a failed pass", async () => {
+    let calls = 0;
+    const alerts = await runAiMarginAlertLoop({
+      maxIterations: 3,
+      aiMarginAlertIntervalMs: 1,
+      aiMarginAlerts: async () => {
+        calls += 1;
+        if (calls === 2) throw new Error("smtp down");
+        return { alerts: calls === 1 ? 2 : 0, sent: 1 };
+      },
+    });
+    expect(calls).toBe(3);
+    expect(alerts).toBe(2);
   });
 });

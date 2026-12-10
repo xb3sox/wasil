@@ -25,6 +25,9 @@ const pathsConfig = {
       index: `${ADMIN_PREFIX}/customers`,
       customer: (id: string) => `${ADMIN_PREFIX}/customers/${id}`,
     },
+    margins: {
+      index: `${ADMIN_PREFIX}/margins`,
+    },
   },
   marketing: {
     pricing: "/pricing",
