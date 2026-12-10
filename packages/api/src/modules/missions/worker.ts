@@ -10,8 +10,10 @@
  *    short lease, and for each one, in order:
  *    - opted out on the number -> `opted_out` (the outbox checks again);
  *    - a customer reply the model has not judged -> the model judges it
- *      against the goal: `goal_reached`, `declined`, or the next follow-up
- *      after the thread has been quiet for `followUpAfterHours`;
+ *      against the goal: `goal_reached`, `declined`, `opted_out` (an
+ *      explicit request to stop all messages, recorded as a WhatsApp
+ *      opt-out on the number, issue #653), or the next follow-up after the
+ *      thread has been quiet for `followUpAfterHours`;
  *    - all follow-ups sent and none answered in time -> `limit_reached`;
  *    - quiet hours -> wait for their end;
  *    - otherwise the next message: a model draft inside the 24h window, the
@@ -59,6 +61,11 @@ import { aiConfig, resolveLanguageModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import { calculateModelCostUsd } from "../chat/model-gateway";
 import { contactFilterSql } from "../contacts/filters";
+import {
+  classifyOptKeyword,
+  consentTimeOf,
+  recordOptOut,
+} from "../whatsapp/opt-out";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import {
   DEFAULT_SEND_LIMITS,
@@ -77,7 +84,7 @@ import { recallMissionSends, stopOpenContacts } from "./service";
 import type { TranscriptLine } from "../analysis/extract";
 import type { AuditTx } from "../audit/service";
 import type { SendLimits } from "../whatsapp/send-allowance";
-import type { MissionAiUsage } from "./ai";
+import type { MissionAiUsage, MissionJudgment } from "./ai";
 import type { SQL } from "@workspace/db";
 import type { LanguageModel } from "ai";
 
@@ -561,7 +568,13 @@ async function processContact(
     activity.lastInboundAt &&
     (!row.evaluatedAt || activity.lastInboundAt > row.evaluatedAt)
   ) {
-    const judged = await judgeReply(row, parent, threadKey, ctx);
+    const { verdict, reply } = await judgeReply(row, parent, threadKey, ctx);
+    // A START (or STOP) keyword is the customer's own latest word on
+    // consent: the model never overrides it with an opt-out.
+    const judged =
+      verdict === "opt_out" && reply && classifyOptKeyword(reply.content)
+        ? "open"
+        : verdict;
     if (judged === "deferred") {
       await later(row, new Date(now.getTime() + SPEND_CAP_RETRY_MS));
       return "deferred";
@@ -581,6 +594,22 @@ async function processContact(
     }
     if (judged === "reached") return finish(row, now, "goal_reached");
     if (judged === "declined") return finish(row, now, "declined");
+    if (judged === "opt_out") {
+      // An explicit "stop messaging me" blocks campaigns too, stamped with
+      // the judged message's own time: a START at or after it wins.
+      if (reply) {
+        await recordOptOut({
+          workspaceId: row.workspaceId,
+          connectionId: conn.id,
+          contactId: row.contactId,
+          messageId: reply.id,
+          eventAt: consentTimeOf(reply),
+          optedOut: true,
+          source: { kind: "mission", missionId: row.missionId },
+        });
+      }
+      return finish(row, now, "opted_out", "contact_opted_out");
+    }
     const quietSince = activity.lastMessageAt ?? activity.lastInboundAt;
     await updateClaimed(row, {
       evaluatedAt: activity.lastInboundAt,
@@ -745,6 +774,40 @@ async function threadActivity(workspaceId: string, threadKey: string) {
   };
 }
 
+// Meta's timestamp of an inbound message (see `inboundAt`), else receipt.
+const providerTime = sql`coalesce(
+  case when ${message.metadata} ->> 'providerSentAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$'
+    then (${message.metadata} ->> 'providerSentAt')::timestamptz at time zone 'UTC' end,
+  ${message.createdAt})`;
+
+/** The customer's latest message in the thread, by Meta's timestamp. */
+async function latestInbound(workspaceId: string, threadKey: string) {
+  const [latest] = await db
+    .select({
+      id: message.id,
+      content: message.content,
+      metadata: message.metadata,
+      createdAt: message.createdAt,
+    })
+    .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        eq(conversation.visitorId, threadKey),
+        eq(conversation.channel, "whatsapp"),
+        eq(message.senderType, "visitor"),
+      ),
+    )
+    .orderBy(
+      sql`${providerTime} desc`,
+      sql`${message.createdAt} desc`,
+      sql`${message.id} desc`,
+    )
+    .limit(1);
+  return latest ?? null;
+}
+
 async function loadTranscript(
   workspaceId: string,
   threadKey: string,
@@ -818,19 +881,27 @@ async function agentOf(parent: MissionRow) {
   return conn?.agentId ?? null;
 }
 
-/** The model's verdict on the latest reply. */
+/**
+ * The model's verdict on the latest reply, with that reply pinned before
+ * the call: a message arriving during it is judged on a later pass.
+ */
 async function judgeReply(
   row: ContactRow,
   parent: MissionRow,
   threadKey: string,
   ctx: PassContext,
-): Promise<"reached" | "declined" | "open" | "deferred" | "failed"> {
+): Promise<{
+  verdict: MissionJudgment | "deferred" | "failed";
+  reply: Awaited<ReturnType<typeof latestInbound>>;
+}> {
   const spend = await checkWorkspaceSpendCap(row.workspaceId, ctx.now);
-  if (!spend.allowed) return "deferred";
+  if (!spend.allowed) return { verdict: "deferred", reply: null };
+  const reply = await latestInbound(row.workspaceId, threadKey);
+  const transcript = await loadTranscript(row.workspaceId, threadKey);
   const result = await judgeMissionGoal({
     model: ctx.model(),
     goal: parent.goal,
-    transcript: await loadTranscript(row.workspaceId, threadKey),
+    transcript,
   });
   await meter(
     parent,
@@ -839,7 +910,7 @@ async function judgeReply(
     result.ok ? "completed" : result.status,
     result.usage,
   );
-  return result.ok ? result.judgment : "failed";
+  return { verdict: result.ok ? result.judgment : "failed", reply };
 }
 
 /** A model-written follow-up; no text when the call fails (template then). */
