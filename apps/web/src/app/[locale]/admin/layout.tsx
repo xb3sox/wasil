@@ -50,6 +50,12 @@ const menu = [
         exact: false,
         icon: <Icons.TrendingUp />,
       },
+      {
+        title: "waitlist",
+        href: pathsConfig.admin.waitlist.index,
+        exact: false,
+        icon: <Icons.Mail />,
+      },
     ],
   },
 ];

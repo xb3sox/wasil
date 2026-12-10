@@ -24,6 +24,7 @@ import { SecurityAlert } from "./lifecycle/security-alert";
 import { TrialEnding } from "./lifecycle/trial-ending";
 import { WeeklyReport } from "./lifecycle/weekly-report";
 import { Welcome } from "./lifecycle/welcome";
+import { WaitlistConfirm, WaitlistInvite, WaitlistLaunch } from "./waitlist";
 
 import type { CommonEmailProps, EmailVariables } from "../types";
 
@@ -47,6 +48,9 @@ export const templates: {
   [EmailTemplate.CONTACT_FORM]: ContactForm,
   [EmailTemplate.APPOINTMENT_NOTICE]: AppointmentNotice,
   [EmailTemplate.AI_MARGIN_ALERT]: AiMarginAlert,
+  [EmailTemplate.WAITLIST_CONFIRM]: WaitlistConfirm,
+  [EmailTemplate.WAITLIST_INVITE]: WaitlistInvite,
+  [EmailTemplate.WAITLIST_LAUNCH]: WaitlistLaunch,
   [EmailTemplate.WELCOME]: Welcome,
   [EmailTemplate.TRIAL_ENDING]: TrialEnding,
   [EmailTemplate.QUOTA_WARNING]: QuotaWarning,

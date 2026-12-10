@@ -207,6 +207,7 @@
   "users": "Users",
   "customers": "Customers",
   "margins": "AI margins",
+  "waitlist": "Waitlist",
   "contacts": "Contacts",
   "seeRoadmap": "See roadmap",
   "general": "General",
@@ -479,6 +480,33 @@
       "totalSpend": "Total AI spend this month is {{total}}, past the {{cap}} monthly cap.",
       "cta": "Open the margin report",
       "note": "You get this email because you are a platform admin. Each alert is sent once a month."
+    },
+    "waitlist": {
+      "unsubscribe": "Leave the waitlist",
+      "confirm": {
+        "subject": "Confirm your place on the Wasil waitlist",
+        "preview": "One click and you are on the list.",
+        "heading": "Confirm your email",
+        "body": "You asked to join the Wasil waitlist. Confirm your email so we can tell you when your beta invite is ready.",
+        "note": "If you did not ask for this, ignore this email and you will not hear from us again.",
+        "cta": "Confirm my email"
+      },
+      "invite": {
+        "subject": "Your Wasil beta invite is ready",
+        "preview": "Create your account and connect your store.",
+        "heading": "Your beta invite is here",
+        "body": "You are one of the first stores we are inviting to Wasil. Create your account and connect your store to get started.",
+        "note": "The link opens signup with your email already filled in.",
+        "cta": "Create my account"
+      },
+      "launch": {
+        "subject": "Wasil is now open to every store",
+        "preview": "Create your account and connect your store.",
+        "heading": "Wasil is live",
+        "body": "Thank you for waiting with us. Wasil is now open: create your account and let your agent answer your customers in Arabic.",
+        "note": "You get this email because you joined the Wasil waitlist.",
+        "cta": "Create my account"
+      }
     }
   },
   "brand": "Wasil AI",

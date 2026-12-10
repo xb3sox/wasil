@@ -624,6 +624,13 @@
       "when": 1796862272783,
       "tag": "0088_ai_margin",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796867035628,
+      "tag": "0089_waitlist",
+      "breakpoints": true
     }
   ]
 }

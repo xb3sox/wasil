@@ -1,0 +1,363 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { auth } from "@workspace/auth/server";
+import { eq, inArray, like } from "@workspace/db";
+import { user, waitlistEntry } from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+
+import { appRouter } from "../index";
+import {
+  confirmWaitlist,
+  joinWaitlist,
+  unsubscribeWaitlist,
+  waitlistInviteUrl,
+  waitlistToken,
+} from "../modules/waitlist/service";
+
+/**
+ * Issue #582: waitlist with double opt-in, unsubscribe, admin invites and
+ * the launch email. Emails are captured, never sent.
+ */
+const mail = vi.hoisted(() => ({
+  sent: [] as {
+    to: string;
+    template: string;
+    locale?: string;
+    url: string;
+    unsubscribeUrl: string;
+  }[],
+}));
+
+vi.mock("@workspace/email/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@workspace/email/server")>();
+  return {
+    ...actual,
+    sendEmail: async (input: {
+      to: string;
+      template: string;
+      locale?: string;
+      variables: { url: string; unsubscribeUrl: string };
+    }) => {
+      mail.sent.push({
+        to: input.to,
+        template: input.template,
+        locale: input.locale,
+        ...input.variables,
+      });
+    },
+  };
+});
+
+const ORIGIN = "http://localhost:3000";
+const BASE = "https://app.wasil.example";
+const PASSWORD = "TestPassword123!";
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const userIds: string[] = [];
+
+const emailFor = (label: string) => `waitlist-${label}-${RUN_ID}@example.com`;
+
+const join = (label: string, overrides: Record<string, unknown> = {}) =>
+  joinWaitlist(
+    {
+      email: emailFor(label),
+      storeUrl: "mystore.com",
+      platform: "salla",
+      heardFrom: "instagram",
+      consent: true,
+      locale: "ar",
+      firstTouch: { utmSource: "x", utmCampaign: "launch" },
+      ...overrides,
+    },
+    { baseUrl: BASE },
+  );
+
+const findEntry = async (label: string) => {
+  const [row] = await db
+    .select()
+    .from(waitlistEntry)
+    .where(eq(waitlistEntry.email, emailFor(label)));
+  return row;
+};
+
+const mailsTo = (label: string) =>
+  mail.sent.filter((entry) => entry.to === emailFor(label));
+
+const params = (url: string) => new URL(url).searchParams;
+
+interface Actor {
+  cookie: string;
+}
+
+async function signIn(label: string, role?: "admin"): Promise<Actor> {
+  const email = `waitlist-actor-${label}-${RUN_ID}@example.com`;
+  const signUp = await auth.api.signUpEmail({
+    body: { email, password: PASSWORD, name: label },
+  });
+  userIds.push(signUp.user.id);
+  await db
+    .update(user)
+    .set({ emailVerified: true, ...(role ? { role } : {}) })
+    .where(eq(user.id, signUp.user.id));
+  const res = await appRouter.request(`${ORIGIN}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ORIGIN },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  });
+  const cookie = res.headers
+    .getSetCookie()
+    .map((entry) => entry.split(";")[0])
+    .filter((entry) => !entry?.includes("session_data"))
+    .join("; ");
+  return { cookie };
+}
+
+const call = (actor: Actor | null, path: string, method = "GET") =>
+  appRouter.request(`${ORIGIN}${path}`, {
+    method,
+    headers: {
+      ...(actor ? { cookie: actor.cookie } : {}),
+      origin: ORIGIN,
+      "content-type": "application/json",
+    },
+  });
+
+let previousUrl: string | undefined;
+
+beforeAll(() => {
+  previousUrl = process.env.URL;
+  process.env.URL = BASE;
+});
+
+beforeEach(() => {
+  mail.sent.length = 0;
+});
+
+afterAll(async () => {
+  process.env.URL = previousUrl;
+  await db
+    .delete(waitlistEntry)
+    .where(like(waitlistEntry.email, `waitlist-%-${RUN_ID}@example.com`));
+  if (userIds.length) await db.delete(user).where(inArray(user.id, userIds));
+});
+
+describe("double opt-in", () => {
+  it("stores a pending entry and emails a confirm link", async () => {
+    await join("optin", { email: `  WAITLIST-optin-${RUN_ID}@Example.com ` });
+
+    const row = await findEntry("optin");
+    expect(row).toMatchObject({
+      storeUrl: "https://mystore.com",
+      platform: "salla",
+      heardFrom: "instagram",
+      utmSource: "x",
+      utmCampaign: "launch",
+      locale: "ar",
+      confirmedAt: null,
+    });
+    expect(row?.consentedAt).toBeInstanceOf(Date);
+
+    const [sent] = mailsTo("optin");
+    expect(sent?.template).toBe("waitlist-confirm");
+    expect(sent?.locale).toBe("ar");
+    expect(sent?.url.startsWith(`${BASE}/ar/waitlist/confirm?`)).toBe(true);
+    expect(params(sent!.url).get("id")).toBe(row!.id);
+    expect(
+      sent?.unsubscribeUrl.startsWith(`${BASE}/ar/waitlist/unsubscribe?`),
+    ).toBe(true);
+  });
+
+  it("confirms only with the confirm token", async () => {
+    await join("confirm");
+    const row = await findEntry("confirm");
+    const [sent] = mailsTo("confirm");
+
+    expect(await confirmWaitlist(row!.id, "nope")).toBe(false);
+    expect(
+      await confirmWaitlist(row!.id, waitlistToken("unsubscribe", row!.id)),
+    ).toBe(false);
+    expect((await findEntry("confirm"))?.confirmedAt).toBeNull();
+
+    const token = params(sent!.url).get("token")!;
+    expect(await confirmWaitlist(row!.id, token)).toBe(true);
+    expect((await findEntry("confirm"))?.confirmedAt).toBeInstanceOf(Date);
+    // A second click is fine.
+    expect(await confirmWaitlist(row!.id, token)).toBe(true);
+  });
+
+  it("refuses a join without consent", async () => {
+    await expect(join("noconsent", { consent: false })).rejects.toThrow(
+      "consent",
+    );
+    expect(await findEntry("noconsent")).toBeUndefined();
+  });
+});
+
+describe("duplicate emails", () => {
+  it("keeps one row and does not resend inside the cooldown", async () => {
+    await join("dup");
+    await join("dup", {
+      email: emailFor("dup").toUpperCase(),
+      storeUrl: "other.com",
+    });
+
+    const rows = await db
+      .select()
+      .from(waitlistEntry)
+      .where(eq(waitlistEntry.email, emailFor("dup")));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.storeUrl).toBe("https://mystore.com");
+    expect(mailsTo("dup")).toHaveLength(1);
+  });
+
+  it("resends the confirm email after the cooldown", async () => {
+    await join("resend");
+    await db
+      .update(waitlistEntry)
+      .set({ confirmSentAt: new Date(Date.now() - 2 * 60 * 60 * 1000) })
+      .where(eq(waitlistEntry.email, emailFor("resend")));
+    await join("resend");
+    expect(mailsTo("resend")).toHaveLength(2);
+  });
+
+  it("sends nothing to an already confirmed email", async () => {
+    await join("confirmed");
+    const row = await findEntry("confirmed");
+    await confirmWaitlist(row!.id, waitlistToken("confirm", row!.id));
+    await db
+      .update(waitlistEntry)
+      .set({ confirmSentAt: new Date(0) })
+      .where(eq(waitlistEntry.id, row!.id));
+    mail.sent.length = 0;
+
+    await join("confirmed");
+    expect(mailsTo("confirmed")).toHaveLength(0);
+  });
+});
+
+describe("unsubscribe", () => {
+  it("deletes the entry with the unsubscribe token only", async () => {
+    await join("unsub");
+    const row = await findEntry("unsub");
+    const [sent] = mailsTo("unsub");
+
+    expect(
+      await unsubscribeWaitlist(row!.id, waitlistToken("confirm", row!.id)),
+    ).toBe(false);
+    expect(await findEntry("unsub")).toBeDefined();
+
+    expect(
+      await unsubscribeWaitlist(
+        row!.id,
+        params(sent!.unsubscribeUrl).get("token")!,
+      ),
+    ).toBe(true);
+    expect(await findEntry("unsub")).toBeUndefined();
+  });
+});
+
+describe("invite links", () => {
+  it("opens signup with the email prefilled and the waitlist source", () => {
+    const url = new URL(
+      waitlistInviteUrl(BASE, { email: "a+b@example.com", locale: "en" }),
+    );
+    expect(url.origin + url.pathname).toBe(`${BASE}/en/auth/register`);
+    expect(url.searchParams.get("email")).toBe("a+b@example.com");
+    expect(url.searchParams.get("utm_source")).toBe("waitlist");
+    expect(url.searchParams.get("utm_campaign")).toBe("beta_invite");
+  });
+});
+
+describe("admin", () => {
+  let admin: Actor;
+  let member: Actor;
+
+  beforeAll(async () => {
+    [admin, member] = await Promise.all([
+      signIn("admin", "admin"),
+      signIn("member"),
+    ]);
+  });
+
+  it("is refused to non-admins", async () => {
+    expect((await call(null, "/api/admin/waitlist")).status).toBe(401);
+    expect((await call(member, "/api/admin/waitlist")).status).toBe(403);
+    expect(
+      (await call(member, "/api/admin/waitlist/launch", "POST")).status,
+    ).toBe(403);
+  });
+
+  it("lists entries", async () => {
+    await join("listed");
+    const res = await call(admin, "/api/admin/waitlist");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { entries: { email: string }[] };
+    expect(body.entries.map((entry) => entry.email)).toContain(
+      emailFor("listed"),
+    );
+  });
+
+  it("invites a confirmed entry with a signup link", async () => {
+    await join("invitee", { locale: "en" });
+    const row = await findEntry("invitee");
+
+    const early = await call(
+      admin,
+      `/api/admin/waitlist/${row!.id}/invite`,
+      "POST",
+    );
+    expect(early.status).toBe(409);
+
+    await confirmWaitlist(row!.id, waitlistToken("confirm", row!.id));
+    mail.sent.length = 0;
+    const res = await call(
+      admin,
+      `/api/admin/waitlist/${row!.id}/invite`,
+      "POST",
+    );
+    expect(res.status).toBe(200);
+
+    const [sent] = mailsTo("invitee");
+    expect(sent?.template).toBe("waitlist-invite");
+    expect(sent?.url).toBe(
+      waitlistInviteUrl(BASE, { email: emailFor("invitee"), locale: "en" }),
+    );
+    expect((await findEntry("invitee"))?.invitedAt).toBeInstanceOf(Date);
+
+    expect(
+      (await call(admin, "/api/admin/waitlist/unknown-id/invite", "POST"))
+        .status,
+    ).toBe(404);
+  });
+
+  it("sends the launch email once to each confirmed entry", async () => {
+    await join("launch-yes");
+    await join("launch-no");
+    const yes = await findEntry("launch-yes");
+    await confirmWaitlist(yes!.id, waitlistToken("confirm", yes!.id));
+    mail.sent.length = 0;
+
+    let remaining = 1;
+    while (remaining > 0) {
+      const res = await call(admin, "/api/admin/waitlist/launch", "POST");
+      expect(res.status).toBe(200);
+      ({ remaining } = (await res.json()) as { remaining: number });
+    }
+
+    expect(mailsTo("launch-yes").map((entry) => entry.template)).toEqual([
+      "waitlist-launch",
+    ]);
+    expect(mailsTo("launch-no")).toHaveLength(0);
+
+    await call(admin, "/api/admin/waitlist/launch", "POST");
+    expect(mailsTo("launch-yes")).toHaveLength(1);
+  });
+});

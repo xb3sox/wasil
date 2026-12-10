@@ -123,6 +123,9 @@ export const EmailTemplate = {
   CONTACT_FORM: "contact-form",
   APPOINTMENT_NOTICE: "appointment-notice",
   AI_MARGIN_ALERT: "ai-margin-alert",
+  WAITLIST_CONFIRM: "waitlist-confirm",
+  WAITLIST_INVITE: "waitlist-invite",
+  WAITLIST_LAUNCH: "waitlist-launch",
   ...LifecycleEmailTemplate,
 } as const;
 
@@ -159,5 +162,19 @@ export type EmailVariables = AuthEmailVariables &
       /** Total AI spend and the cap, or empty when the cap was not crossed. */
       totalSpend: string;
       spendCap: string;
+    };
+  } & {
+    /**
+     * Waitlist emails (issue #582). `url` is the one action (confirm, sign
+     * up, open Wasil); `unsubscribeUrl` leaves the waitlist.
+     */
+    [
+      K in
+        | typeof EmailTemplate.WAITLIST_CONFIRM
+        | typeof EmailTemplate.WAITLIST_INVITE
+        | typeof EmailTemplate.WAITLIST_LAUNCH
+    ]: {
+      url: string;
+      unsubscribeUrl: string;
     };
   };
