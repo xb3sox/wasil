@@ -39,6 +39,9 @@ const lifecycle = {
     device: "Chrome on macOS",
     time: "5 December 2026, 10:00",
   },
+  [EmailTemplate.WAITLIST_CONFIRM]: { url: URL, unsubscribeUrl: `${URL}/out` },
+  [EmailTemplate.WAITLIST_INVITE]: { url: URL, unsubscribeUrl: `${URL}/out` },
+  [EmailTemplate.WAITLIST_LAUNCH]: { url: URL, unsubscribeUrl: `${URL}/out` },
 } satisfies Partial<EmailVariables>;
 
 type LifecycleTemplate = keyof typeof lifecycle;
@@ -243,6 +246,27 @@ describe("AI margin alert (issue #588)", () => {
     );
     expect(ar!.subject).not.toBe(en!.subject);
     expect(ar!.subject).toMatch(/\p{Script=Arabic}/u);
+  });
+});
+
+describe("waitlist emails (issue #582)", () => {
+  const WAITLIST = [
+    EmailTemplate.WAITLIST_CONFIRM,
+    EmailTemplate.WAITLIST_INVITE,
+    EmailTemplate.WAITLIST_LAUNCH,
+  ] as const;
+
+  describe.each(LOCALES)("$locale", ({ locale }) => {
+    it.each(WAITLIST)("%s links the action and unsubscribe", async (id) => {
+      const { html, text } = await getTemplate({
+        id,
+        locale,
+        variables: { url: URL, unsubscribeUrl: `${URL}/leave` },
+      });
+      expect(text).toContain(URL);
+      expect(html).toContain(`href="${URL}/leave"`);
+      expect(html.match(BUTTON)).toHaveLength(1);
+    });
   });
 });
 

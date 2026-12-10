@@ -4,6 +4,8 @@ import {
   CONTACT_FORM_GLOBAL_LIMIT_PER_HOUR,
   CONTACT_FORM_IP_LIMIT_PER_HOUR,
   consumeContactFormLimit,
+  consumeWaitlistLimit,
+  WAITLIST_IP_LIMIT_PER_HOUR,
 } from "../lib/contact-rate-limit";
 import {
   memoryRateLimitStore,
@@ -39,6 +41,17 @@ describe("consumeContactFormLimit", () => {
     expect(await consumeContactFormLimit(from("203.0.113.7"), now)).toBe(false);
     // Another sender is unaffected.
     expect(await consumeContactFormLimit(from("203.0.113.8"), now)).toBe(true);
+  });
+
+  it("counts waitlist signups apart from contact messages (#582)", async () => {
+    const now = 3_000_000;
+    for (let i = 0; i < CONTACT_FORM_IP_LIMIT_PER_HOUR; i++) {
+      await consumeContactFormLimit(from("203.0.113.20"), now);
+    }
+    for (let i = 0; i < WAITLIST_IP_LIMIT_PER_HOUR; i++) {
+      expect(await consumeWaitlistLimit(from("203.0.113.20"), now)).toBe(true);
+    }
+    expect(await consumeWaitlistLimit(from("203.0.113.20"), now)).toBe(false);
   });
 
   it("frees the sender after the window passes", async () => {

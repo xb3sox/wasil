@@ -27,6 +27,7 @@ import {
   sweepExpiredConversations,
 } from "@workspace/api/privacy-retention";
 import { sweepTelegramOutbox } from "@workspace/api/telegram-outbox";
+import { deleteStaleWaitlistEntries } from "@workspace/api/waitlist-retention";
 import { dispatchDueWebhookEvents } from "@workspace/api/webhook-outbox";
 import {
   isFullWeeklyReportPass,
@@ -390,6 +391,12 @@ export interface WorkerLoopOptions {
   retentionSweepIntervalMs?: number;
   /** Overrides for the conversation retention sweep; null turns it off. */
   retentionDeps?: RetentionSweepDependencies | null;
+  /**
+   * Deletes waitlist entries unconfirmed after 30 days (#582), in the
+   * retention sweep; null turns it off. Default: on, except in a worker
+   * scoped to one workspace (the waitlist is platform-wide).
+   */
+  waitlistSweep?: (() => Promise<number>) | null;
   weeklyReportIntervalMs?: number;
   /** Overrides for the weekly email report; null turns it off. */
   weeklyReportDeps?: WeeklyReportDependencies | null;
@@ -924,7 +931,7 @@ export async function runSourceScheduleLoop(
 /**
  * Conversation retention (issue #76): each pass deletes one batch of
  * conversations past their workspace's retention window, stored files
- * first. A full batch runs the next pass at once. Several worker instances
+ * first, then waitlist entries unconfirmed after 30 days (#582). A full batch runs the next pass at once. Several worker instances
  * may run it: conversations are locked with SKIP LOCKED.
  */
 export async function runRetentionSweepLoop(
@@ -935,6 +942,12 @@ export async function runRetentionSweepLoop(
     options.retentionSweepIntervalMs ?? DEFAULT_RETENTION_SWEEP_INTERVAL_MS;
   const batchSize =
     options.retentionDeps?.batchSize ?? RETENTION_SWEEP_BATCH_SIZE;
+  const waitlistSweep =
+    options.waitlistSweep === undefined
+      ? options.workspaceId
+        ? null
+        : () => deleteStaleWaitlistEntries()
+      : options.waitlistSweep;
   let deleted = 0;
   let iterations = 0;
 
@@ -955,6 +968,16 @@ export async function runRetentionSweepLoop(
       }
     } catch (error) {
       logger.error(safeErrorSummary(error), "Conversation retention failed");
+    }
+    if (waitlistSweep) {
+      try {
+        const removed = await waitlistSweep();
+        if (removed > 0) {
+          logger.info({ deleted: removed }, "Waitlist retention pass");
+        }
+      } catch (error) {
+        logger.error(safeErrorSummary(error), "Waitlist retention failed");
+      }
     }
     if (
       options.maxIterations !== undefined &&

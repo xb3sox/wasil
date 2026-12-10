@@ -17,6 +17,7 @@ import { getOrganizationsCount } from "./organizations/queries";
 import { organizationsRouter } from "./organizations/router";
 import { getUsersCount } from "./users/queries";
 import { usersRouter } from "./users/router";
+import { waitlistRouter } from "./waitlist/router";
 
 export const adminRouter = new Hono()
   .use(enforceAuth)
@@ -24,6 +25,7 @@ export const adminRouter = new Hono()
   .route("/users", usersRouter)
   .route("/organizations", organizationsRouter)
   .route("/customers", customersRouter)
+  .route("/waitlist", waitlistRouter)
   .get("/summary", async (c) => {
     const [users, organizations, customers] = await Promise.all([
       getUsersCount(),

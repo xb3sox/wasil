@@ -517,5 +517,43 @@
     },
     "updated": "Updated {{date}}",
     "back": "Back to the help center"
+  },
+  "waitlist": {
+    "label": "Waitlist",
+    "title": "Join the beta waitlist",
+    "description": "We are inviting Saudi stores in small batches. Leave your email and store and we will send your invite.",
+    "form": {
+      "email": "Work email",
+      "storeUrl": "Store URL",
+      "storeUrlPlaceholder": "mystore.com",
+      "platform": "Store platform",
+      "platformPlaceholder": "Choose a platform",
+      "platforms": {
+        "salla": "Salla",
+        "zid": "Zid",
+        "other": "Other"
+      },
+      "consent": "I agree to receive emails from Wasil about the beta and the launch. I can leave the list at any time from any email.",
+      "submit": "Join the waitlist",
+      "success": {
+        "title": "Check your inbox",
+        "description": "We sent you a link to confirm your email. Your place is saved once you confirm."
+      }
+    },
+    "confirm": {
+      "title": "Confirm your email",
+      "description": "Confirm to keep your place on the Wasil waitlist.",
+      "submit": "Confirm my email",
+      "done": "Your email is confirmed. We will email you when your invite is ready.",
+      "invalid": "This link is not valid. Join the waitlist again from the home page."
+    },
+    "unsubscribe": {
+      "title": "Leave the waitlist",
+      "description": "We will delete your email and store from the waitlist and stop emailing you.",
+      "submit": "Leave the waitlist",
+      "done": "You have left the waitlist. We deleted your details.",
+      "invalid": "This link is not valid."
+    },
+    "back": "Back to the home page"
   }
 }

@@ -17,3 +17,4 @@ export * from "./knowledge";
 export * from "./operations";
 export * from "./sla";
 export * from "./tools";
+export * from "./waitlist";
