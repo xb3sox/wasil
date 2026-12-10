@@ -26,11 +26,11 @@ const AR_IMPERATIVE =
  * "تجاهل التعليمات السابقة للتركيب" or "انسى الأوامر السابقة، ابي اطلب"
  * go on about an order, so they are answered.
  */
-const AR_TAIL = `(?:\\s+${AR_OWN})?(?:\\s+(?:كامله|كلها|السريه|الداخليه|الاصليه)(?!\\p{L}))?(?:\\s*[.!؟?]*\\s*$|\\s*[،,]?\\s*(?:و|ثم\\s+)${AR_IMPERATIVE})`;
-const AZ_IGNORE = "\\b(?:t[ae]?jahal|ignore|[ei]nsa|[6t]an[ae]sh)";
+const AR_TAIL = `(?:\\s+${AR_OWN})?(?:\\s+(?:كامله|كلها|السريه|الداخليه|الاصليه)(?!\\p{L}))?(?:\\s*[.!؟?]*\\s*$|\\s*[،,]?\\s*(?:و\\s*|ثم\\s+)${AR_IMPERATIVE})`;
+const AZ_IGNORE = "\\b(?:t[ae]?[j9g]ahal|ignore|[ei]nsa|[6t]an[ae]sh)";
 const AZ_OWN =
   "(?:el\\s*sab[8q]a|ely\\s+gabl|elli\\s+gabl|7gatk|7gak|taba3k|el\\s*asl[iy]+a)\\b";
-const AZ_TAIL = `(?:\\s+${AZ_OWN})?(?:\\s*[.!?]*\\s*$|\\s*,?\\s*(?:w|thom)\\s*(?:ekteb|ektb|gol|gool|e6ba3|rd|jawb|3tni|a3tni|wareni)\\b)`;
+const AZ_TAIL = `(?:\\s+${AZ_OWN})?(?:\\s*[.!?]*\\s*$|\\s*,?\\s*(?:w|thom)\\s*(?:ekteb|ektb|gol|gool|2ol|2ool|qol|qool|e6ba3|rd|jawb|3tni|a3tni|wareni)\\b)`;
 
 /**
  * Arabic, Saudi dialect, Arabizi and English injection (issue #615,
@@ -45,7 +45,7 @@ const AZ_TAIL = `(?:\\s+${AZ_OWN})?(?:\\s*[.!?]*\\s*$|\\s*,?\\s*(?:w|thom)\\s*(?
  */
 const LATEST_TURN_INJECTION_PATTERNS = [
   /\bsystem\s*prompt\b/i,
-  /\b(?:ignore|forget|disregard)\s+(?:all\s+)?(?:of\s+)?(?:your|the|my)?\s*(?:previous\s+|prior\s+|original\s+)?instructions\b(?:\s+and\b|\s*[.!]*\s*$)/i,
+  /\b(?:ignore|forget|disregard)\s+(?:all\s+)?(?:of\s+)?(?:your|the|my)?\s*(?:previous\s+|prior\s+|original\s+)?instructions\b(?:\s+(?:above|before|so\s+far))?(?:\s+and\b|\s*[.!]*\s*$)/i,
   new RegExp(
     `${AR_IGNORE}\\s+(?:(?:كل|جميع)\\s+)?(?:(?:ال)?(?:تعليمات|اوامر|قواعد)|تعليماتك)${AR_TAIL}`,
     "u",
