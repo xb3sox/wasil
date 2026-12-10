@@ -54,6 +54,7 @@ import {
   executeGroundedChatTurn,
 } from "../../chat/service";
 import { recordVisitorMessage } from "../../escalation/handoff";
+import { recordMissionReply } from "../../missions/service";
 import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
@@ -982,6 +983,13 @@ export async function storeMetaEvent(
           senderId: event.senderId,
         },
       },
+    });
+    // Makes the customer's open missions on this Page judge the reply.
+    await recordMissionReply({
+      workspaceId: channel.workspaceId,
+      channel: event.platform,
+      targetId: channel.id,
+      contactId,
     });
     return { conversationId, recorded, event };
   } catch (error) {

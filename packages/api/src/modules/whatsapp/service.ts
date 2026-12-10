@@ -673,7 +673,8 @@ export async function storeInboundMessage(
     // Makes the contact's open missions on this number judge the reply.
     await recordMissionReply({
       workspaceId: conn.workspaceId,
-      connectionId: conn.id,
+      channel: "whatsapp",
+      targetId: conn.id,
       contactId,
     });
     return {

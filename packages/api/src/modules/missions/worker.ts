@@ -22,6 +22,18 @@
  *      lane (customer replies go first);
  * 3. completes missions with no contact left to follow up.
  *
+ * Telegram, Messenger and Instagram (issue #648) follow the same steps with
+ * each channel's rules: only chats that already wrote to the bot or Page
+ * are followed up (Telegram bots cannot write first); the opening message
+ * is the owner's, follow-ups are model drafts (the owner's message if a
+ * draft fails); Messenger and Instagram send nothing outside Meta's 24h
+ * window (no message tag is used), so such a contact ends
+ * `outside_service_window`. Messages are queued `pending` in the chat's
+ * thread for that channel's outbox (`telegram-outbox`, `meta-outbox`),
+ * which re-checks the send-time rules before each push. These channels keep
+ * no opt-out list: a STOP keyword or the judge's `opt_out` ends the contact
+ * `opted_out`, and later missions on that bot or Page leave them out.
+ *
  * Idempotent: a send commits the message, its outbox job and the contact's
  * attempt counter in one transaction, guarded by the counter it read, so a
  * crash, a retry or a second worker never sends the same follow-up twice.
@@ -33,6 +45,7 @@
 import {
   and,
   asc,
+  desc,
   eq,
   inArray,
   isNotNull,
@@ -48,8 +61,10 @@ import {
   contactSegment,
   conversation,
   message,
+  metaChannel,
   mission,
   missionContact,
+  telegramChannel,
   whatsappOptOut,
   whatsappTemplate,
 } from "@workspace/db/schema";
@@ -59,6 +74,7 @@ import { logger } from "@workspace/shared/logger";
 import { checkWorkspaceSpendCap } from "../abuse/service";
 import { aiConfig, resolveLanguageModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
+import { getMetaThreadState } from "../channels/meta/window";
 import { calculateModelCostUsd } from "../chat/model-gateway";
 import { contactFilterSql } from "../contacts/filters";
 import {
@@ -79,12 +95,17 @@ import { draftMissionFollowUp, judgeMissionGoal } from "./ai";
 import { isMissionsEnabled } from "./enabled";
 import { nextSendTime } from "./quiet-hours";
 import { MISSION_SEND_BY_MS } from "./send-guard";
-import { recallMissionSends, stopOpenContacts } from "./service";
+import {
+  missionTargetId,
+  recallMissionSends,
+  stopOpenContacts,
+} from "./service";
 
 import type { TranscriptLine } from "../analysis/extract";
 import type { AuditTx } from "../audit/service";
 import type { SendLimits } from "../whatsapp/send-allowance";
 import type { MissionAiUsage, MissionJudgment } from "./ai";
+import type { MissionChannel } from "./service";
 import type { SQL } from "@workspace/db";
 import type { LanguageModel } from "ai";
 
@@ -229,7 +250,7 @@ async function findLiveConnection(tx: AuditTx | typeof db, row: MissionRow) {
     .from(channelConnection)
     .where(
       and(
-        eq(channelConnection.id, row.connectionId),
+        eq(channelConnection.id, row.connectionId ?? ""),
         eq(channelConnection.workspaceId, row.workspaceId),
         eq(channelConnection.type, "whatsapp"),
       ),
@@ -237,6 +258,87 @@ async function findLiveConnection(tx: AuditTx | typeof db, row: MissionRow) {
     .limit(1);
   return conn && conn.status !== "disabled" ? conn : null;
 }
+
+/** A Telegram, Messenger or Instagram mission's live bot or Page. */
+async function findLiveChannel(
+  tx: AuditTx | typeof db,
+  row: MissionRow,
+): Promise<{ id: string; agentId: string } | null> {
+  if (row.channel === "telegram") {
+    const [bot] = await tx
+      .select({
+        id: telegramChannel.id,
+        agentId: telegramChannel.agentId,
+        status: telegramChannel.status,
+      })
+      .from(telegramChannel)
+      .where(
+        and(
+          eq(telegramChannel.id, row.telegramChannelId ?? ""),
+          eq(telegramChannel.workspaceId, row.workspaceId),
+        ),
+      )
+      .limit(1);
+    return bot && bot.status !== "disabled" ? bot : null;
+  }
+  const [page] = await tx
+    .select({
+      id: metaChannel.id,
+      agentId: metaChannel.agentId,
+      status: metaChannel.status,
+      instagramAccountId: metaChannel.instagramAccountId,
+    })
+    .from(metaChannel)
+    .where(
+      and(
+        eq(metaChannel.id, row.metaChannelId ?? ""),
+        eq(metaChannel.workspaceId, row.workspaceId),
+      ),
+    )
+    .limit(1);
+  if (!page || page.status === "disabled") return null;
+  if (row.channel === "instagram" && !page.instagramAccountId) return null;
+  return page;
+}
+
+/** The mission's live number, bot or Page (its id), or null. */
+async function findLiveTarget(tx: AuditTx | typeof db, row: MissionRow) {
+  if (row.channel === "whatsapp") {
+    const conn = await findLiveConnection(tx, row);
+    return conn ? conn.id : null;
+  }
+  const channel = await findLiveChannel(tx, row);
+  return channel ? channel.id : null;
+}
+
+/** Thread keys of a bot's or Page's chats start with this prefix. */
+function threadPrefix(row: MissionRow): string {
+  const prefix = { telegram: "tg", messenger: "fb", instagram: "ig" } as const;
+  return row.channel === "whatsapp"
+    ? ""
+    : `${prefix[row.channel]}:${missionTargetId(row)}:`;
+}
+
+/**
+ * The contact wrote to this bot or Page (a chat that started the bot, a DM
+ * to the Page): the only chats these channels let the business write to.
+ */
+const reachableSql = (row: MissionRow, contactId: SQL | string) => {
+  const prefix = threadPrefix(row);
+  return sql`exists (select 1 from ${conversation} rc
+    join ${message} rm on rm.conversation_id = rc.id
+    where rc.workspace_id = ${row.workspaceId} and rc.contact_id = ${contactId}
+      and rc.channel = ${row.channel}
+      and left(rc.visitor_id, ${prefix.length}) = ${prefix}
+      and rm.sender_type = 'visitor')`;
+};
+
+/** `m` (a `mission` alias) follows up on the same number, bot or Page. */
+const sameTargetSql = (alias: string, row: MissionRow) => {
+  const m = sql.raw(alias);
+  return sql`${m}.channel = ${row.channel}
+    and coalesce(${m}.connection_id, ${m}.telegram_channel_id, ${m}.meta_channel_id) = ${missionTargetId(row)}`;
+};
 
 type LiveConnection = NonNullable<
   Awaited<ReturnType<typeof findLiveConnection>>
@@ -273,23 +375,30 @@ async function failMission(parent: MissionRow, reason: string, now: Date) {
 const utc = (at: Date) =>
   sql`(${at.toISOString()}::timestamptz at time zone 'utc')`;
 
-/** The contact declined some mission on this number (do not contact). */
-const declinedSql = (
-  workspaceId: string,
-  connectionId: string,
+/**
+ * The contact ended some mission on this number, bot or Page with this
+ * status: `declined` (do not ask again), or `opted_out` (the opt-out of
+ * channels with no opt-out list of their own).
+ */
+const endedSql = (
+  row: MissionRow,
   contactId: SQL | string,
+  status: "declined" | "opted_out",
 ) => sql`exists (select 1 from ${missionContact} mcd
   join ${mission} md on md.id = mcd.mission_id
-  where mcd.workspace_id = ${workspaceId} and mcd.contact_id = ${contactId}
-    and md.connection_id = ${connectionId} and mcd.status = 'declined')`;
+  where mcd.workspace_id = ${row.workspaceId} and mcd.contact_id = ${contactId}
+    and ${sameTargetSql("md", row)} and mcd.status = ${status})`;
 
-const optedOutSql = (workspaceId: string, connectionId: string) =>
-  sql`exists (select 1 from ${whatsappOptOut} where ${and(
-    eq(whatsappOptOut.workspaceId, workspaceId),
-    eq(whatsappOptOut.connectionId, connectionId),
-    eq(whatsappOptOut.contactId, contact.id),
-    eq(whatsappOptOut.optedOut, true),
-  )})`;
+/** Opted out on the channel: WhatsApp's list, else an earlier mission. */
+const optedOutSql = (row: MissionRow, contactId: SQL | string) =>
+  row.channel === "whatsapp"
+    ? sql`exists (select 1 from ${whatsappOptOut} where ${and(
+        eq(whatsappOptOut.workspaceId, row.workspaceId),
+        eq(whatsappOptOut.connectionId, row.connectionId ?? ""),
+        sql`${whatsappOptOut.contactId} = ${contactId}`,
+        eq(whatsappOptOut.optedOut, true),
+      )})`
+    : endedSql(row, contactId, "opted_out");
 
 /** Resolves one new mission's segment into contact rows, due now. */
 async function startNextMission(
@@ -312,7 +421,7 @@ async function startNextMission(
       .for("update", { skipLocked: true });
     if (!row) return false;
 
-    const conn = await findLiveConnection(tx, row);
+    const targetId = await findLiveTarget(tx, row);
     const [segment] = row.segmentId
       ? await tx
           .select({ filter: contactSegment.filter })
@@ -325,12 +434,12 @@ async function startNextMission(
           )
           .limit(1)
       : [];
-    if (!conn || !segment) {
+    if (!targetId || !segment) {
       await tx
         .update(mission)
         .set({
           status: "failed",
-          statusReason: conn ? "segment_deleted" : "connection_disabled",
+          statusReason: targetId ? "segment_deleted" : "connection_disabled",
           startedAt: now,
           completedAt: now,
         })
@@ -338,18 +447,23 @@ async function startNextMission(
       return true;
     }
 
-    const optedOut = optedOutSql(row.workspaceId, conn.id);
-    // A contact who declined a mission on this number is not asked again,
-    // and one already followed up by another running mission waits for it.
-    const declined = declinedSql(row.workspaceId, conn.id, sql`${contact.id}`);
+    const optedOut = optedOutSql(row, sql`${contact.id}`);
+    // A contact who declined a mission on this number (bot, Page) is not
+    // asked again, and one already followed up by another running mission
+    // waits for it.
+    const declined = endedSql(row, sql`${contact.id}`, "declined");
     const busy = sql`exists (select 1 from ${missionContact} mc2
       join ${mission} m2 on m2.id = mc2.mission_id
       where mc2.workspace_id = ${row.workspaceId} and mc2.contact_id = ${contact.id}
-        and m2.connection_id = ${conn.id} and m2.status = 'running' and m2.id <> ${row.id}
+        and ${sameTargetSql("m2", row)} and m2.status = 'running' and m2.id <> ${row.id}
         and mc2.status in ('active', 'awaiting_approval'))`;
+    // WhatsApp reaches a phone number; the other channels only chats that
+    // wrote to the bot or Page first.
     const members = and(
       eq(contact.workspaceId, row.workspaceId),
-      isNotNull(contact.phone),
+      row.channel === "whatsapp"
+        ? isNotNull(contact.phone)
+        : reachableSql(row, sql`${contact.id}`),
       contactFilterSql(row.workspaceId, segment.filter),
     );
     const inserted = await tx.execute<{ status: string }>(sql`
@@ -510,6 +624,20 @@ async function finish(
 const later = (row: ContactRow, at: Date) =>
   updateClaimed(row, { nextActionAt: at });
 
+/** Where the next message goes: the number and template, or a chat. */
+type SendTarget =
+  | {
+      channel: "whatsapp";
+      conn: LiveConnection;
+      template: typeof whatsappTemplate.$inferSelect;
+    }
+  | {
+      channel: Exclude<MissionChannel, "whatsapp">;
+      agentId: string;
+      /** The chat's latest thread on the bot or Page. */
+      conversationId: string;
+    };
+
 async function processContact(
   row: ContactRow,
   ctx: PassContext,
@@ -527,40 +655,62 @@ async function processContact(
     .limit(1);
   if (!parent || parent.status !== "running") return "waiting";
 
-  const conn = await findLiveConnection(db, parent);
-  if (!conn) {
-    await failMission(parent, "connection_disabled", now);
-    return "finished";
+  let target: SendTarget;
+  let threadKey: string;
+  if (parent.channel === "whatsapp") {
+    const conn = await findLiveConnection(db, parent);
+    if (!conn) {
+      await failMission(parent, "connection_disabled", now);
+      return "finished";
+    }
+    const template = await liveTemplate(parent, conn.id);
+    if (!template) {
+      await failMission(parent, "template_unavailable", now);
+      return "finished";
+    }
+    const [person] = await db
+      .select({ phone: contact.phone })
+      .from(contact)
+      .where(
+        and(
+          eq(contact.id, row.contactId),
+          eq(contact.workspaceId, row.workspaceId),
+        ),
+      )
+      .limit(1);
+    if (!person?.phone) return finish(row, now, "skipped", "no_phone");
+    target = { channel: "whatsapp", conn, template };
+    threadKey = whatsappThreadKey(conn.id, row.contactId);
+  } else {
+    const channel = await findLiveChannel(db, parent);
+    if (!channel) {
+      await failMission(parent, "connection_disabled", now);
+      return "finished";
+    }
+    const thread = await latestChatThread(parent, row.contactId);
+    if (!thread) return finish(row, now, "skipped", "not_reachable");
+    target = {
+      channel: parent.channel,
+      agentId: channel.agentId,
+      conversationId: thread.id,
+    };
+    threadKey = thread.visitorId;
   }
-  const template = await liveTemplate(parent, conn.id);
-  if (!template) {
-    await failMission(parent, "template_unavailable", now);
-    return "finished";
-  }
+  const agentId =
+    target.channel === "whatsapp" ? target.conn.agentId : target.agentId;
 
-  const [person] = await db
-    .select({ phone: contact.phone })
-    .from(contact)
-    .where(
-      and(
-        eq(contact.id, row.contactId),
-        eq(contact.workspaceId, row.workspaceId),
-      ),
-    )
-    .limit(1);
-  if (!person?.phone) return finish(row, now, "skipped", "no_phone");
-  if (await isOptedOut(row, conn.id)) {
+  const [flags] = await db.execute<{ optedOut: boolean; declined: boolean }>(
+    sql`select ${optedOutSql(parent, row.contactId)} as "optedOut",
+      ${endedSql(parent, row.contactId, "declined")} as declined`,
+  );
+  if (flags?.optedOut) {
     return finish(row, now, "opted_out", "contact_opted_out");
   }
-  const [declinedElsewhere] = await db.execute<{ declined: boolean }>(
-    sql`select ${declinedSql(row.workspaceId, conn.id, row.contactId)} as declined`,
-  );
-  if (declinedElsewhere?.declined) {
+  if (flags?.declined) {
     return finish(row, now, "skipped", "contact_declined");
   }
 
-  const threadKey = whatsappThreadKey(conn.id, row.contactId);
-  const activity = await threadActivity(row.workspaceId, threadKey);
+  const activity = await threadActivity(parent, threadKey);
   const followUpMs = parent.followUpAfterHours * HOUR_MS;
 
   // 1. A reply nobody judged yet.
@@ -568,7 +718,20 @@ async function processContact(
     activity.lastInboundAt &&
     (!row.evaluatedAt || activity.lastInboundAt > row.evaluatedAt)
   ) {
-    const { verdict, reply } = await judgeReply(row, parent, threadKey, ctx);
+    // No opt-out list here: a STOP keyword ends it without a model call.
+    if (target.channel !== "whatsapp") {
+      const latest = await latestInbound(parent, threadKey);
+      if (latest && classifyOptKeyword(latest.content) === "opt_out") {
+        return finish(row, now, "opted_out", "contact_opted_out");
+      }
+    }
+    const { verdict, reply } = await judgeReply(
+      row,
+      parent,
+      threadKey,
+      agentId,
+      ctx,
+    );
     // A START (or STOP) keyword is the customer's own latest word on
     // consent: the model never overrides it with an opt-out.
     const judged =
@@ -596,11 +759,12 @@ async function processContact(
     if (judged === "declined") return finish(row, now, "declined");
     if (judged === "opt_out") {
       // An explicit "stop messaging me" blocks campaigns too, stamped with
-      // the judged message's own time: a START at or after it wins.
-      if (reply) {
+      // the judged message's own time: a START at or after it wins. Other
+      // channels keep it on this row: later missions there skip them.
+      if (reply && target.channel === "whatsapp") {
         await recordOptOut({
           workspaceId: row.workspaceId,
-          connectionId: conn.id,
+          connectionId: target.conn.id,
           contactId: row.contactId,
           messageId: reply.id,
           eventAt: consentTimeOf(reply),
@@ -655,10 +819,21 @@ async function processContact(
 
   // 5. The next message.
   // Free text only with time to spare: the bulk lane may hold it a while.
-  const windowOpen = isServiceWindowOpen(
+  // Telegram has no window; Messenger and Instagram send nothing outside it.
+  const windowOpen = await isWindowOpen(
+    target,
     activity.lastInboundAt,
     new Date(now.getTime() + WINDOW_MARGIN_MS),
+    row.workspaceId,
   );
+  if (!windowOpen && target.channel !== "whatsapp") {
+    return finish(
+      row,
+      now,
+      row.attempts === 0 ? "skipped" : "stopped",
+      "outside_service_window",
+    );
+  }
   let kind: "template" | "text";
   let text: string;
   if (row.draftApproved && row.draftKind && row.draftText) {
@@ -675,16 +850,20 @@ async function processContact(
     kind = row.draftKind;
     text = row.draftText;
   } else {
+    // The owner's message: the approved template, or the opening text.
     kind = "template";
-    text = renderTemplateBody(template.bodyText, parent.parameters);
-    // The opening message is always the owner's approved template.
+    text =
+      target.channel === "whatsapp"
+        ? renderTemplateBody(target.template.bodyText, parent.parameters)
+        : (parent.openingText ?? "");
+    // The opening message is always the owner's.
     if (windowOpen && row.attempts > 0) {
-      const draft = await draftReply(row, parent, threadKey, ctx);
+      const draft = await draftReply(row, parent, threadKey, agentId, ctx);
       if (draft.deferred) {
         await later(row, new Date(now.getTime() + SPEND_CAP_RETRY_MS));
         return "deferred";
       }
-      // A failed draft falls back to the template.
+      // A failed draft falls back to the owner's message.
       if (draft.text) {
         kind = "text";
         text = draft.text;
@@ -704,7 +883,58 @@ async function processContact(
     }
   }
 
-  return sendFollowUp(row, parent, conn, template, kind, text, ctx);
+  return target.channel === "whatsapp"
+    ? sendFollowUp(row, parent, target.conn, target.template, kind, text, ctx)
+    : sendInThread(row, parent, target.conversationId, text, ctx);
+}
+
+/** Whether a free-form message may go out (WhatsApp, Meta: 24h window). */
+async function isWindowOpen(
+  target: SendTarget,
+  lastInboundAt: Date | null,
+  at: Date,
+  workspaceId: string,
+): Promise<boolean> {
+  if (target.channel === "whatsapp") {
+    return isServiceWindowOpen(lastInboundAt, at);
+  }
+  if (target.channel === "telegram") return true;
+  // Meta's own reading: its timestamp of the latest DM, or receipt if earlier.
+  const state = await getMetaThreadState(
+    db,
+    workspaceId,
+    target.conversationId,
+    at,
+  );
+  return state?.windowOpen ?? false;
+}
+
+/**
+ * The contact's latest thread on the mission's bot or Page in which they
+ * wrote; null when they never did (the bot or Page may not write first).
+ */
+async function latestChatThread(parent: MissionRow, contactId: string) {
+  const prefix = threadPrefix(parent);
+  const [thread] = await db
+    .select({ id: conversation.id, visitorId: conversation.visitorId })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.workspaceId, parent.workspaceId),
+        eq(conversation.contactId, contactId),
+        eq(conversation.channel, parent.channel),
+        sql`left(${conversation.visitorId}, ${prefix.length}) = ${prefix}`,
+        sql`exists (select 1 from ${message} where ${message.conversationId} = ${conversation.id} and ${message.senderType} = 'visitor')`,
+      ),
+    )
+    // A merged-away thread only when nothing else is left (as ingest does).
+    .orderBy(
+      desc(sql`${conversation.mergedIntoId} is null`),
+      desc(conversation.lastMessageAt),
+      desc(conversation.id),
+    )
+    .limit(1);
+  return thread ?? null;
 }
 
 async function liveTemplate(parent: MissionRow, connectionId: string) {
@@ -732,24 +962,9 @@ async function liveTemplate(parent: MissionRow, connectionId: string) {
   return template;
 }
 
-async function isOptedOut(row: ContactRow, connectionId: string) {
-  const [optOut] = await db
-    .select({ id: whatsappOptOut.id })
-    .from(whatsappOptOut)
-    .where(
-      and(
-        eq(whatsappOptOut.workspaceId, row.workspaceId),
-        eq(whatsappOptOut.connectionId, connectionId),
-        eq(whatsappOptOut.contactId, row.contactId),
-        eq(whatsappOptOut.optedOut, true),
-      ),
-    )
-    .limit(1);
-  return Boolean(optOut);
-}
-
 /** The latest customer message and the latest message of any kind. */
-async function threadActivity(workspaceId: string, threadKey: string) {
+async function threadActivity(parent: MissionRow, threadKey: string) {
+  const { workspaceId } = parent;
   const [activity] = await db
     .select({
       lastInboundAt:
@@ -764,7 +979,7 @@ async function threadActivity(workspaceId: string, threadKey: string) {
       and(
         eq(conversation.workspaceId, workspaceId),
         eq(conversation.visitorId, threadKey),
-        eq(conversation.channel, "whatsapp"),
+        eq(conversation.channel, parent.channel),
         inArray(message.senderType, ["visitor", "agent", "human"]),
       ),
     );
@@ -781,7 +996,8 @@ const providerTime = sql`coalesce(
   ${message.createdAt})`;
 
 /** The customer's latest message in the thread, by Meta's timestamp. */
-async function latestInbound(workspaceId: string, threadKey: string) {
+async function latestInbound(parent: MissionRow, threadKey: string) {
+  const { workspaceId } = parent;
   const [latest] = await db
     .select({
       id: message.id,
@@ -795,7 +1011,7 @@ async function latestInbound(workspaceId: string, threadKey: string) {
       and(
         eq(conversation.workspaceId, workspaceId),
         eq(conversation.visitorId, threadKey),
-        eq(conversation.channel, "whatsapp"),
+        eq(conversation.channel, parent.channel),
         eq(message.senderType, "visitor"),
       ),
     )
@@ -809,9 +1025,10 @@ async function latestInbound(workspaceId: string, threadKey: string) {
 }
 
 async function loadTranscript(
-  workspaceId: string,
+  parent: MissionRow,
   threadKey: string,
 ): Promise<TranscriptLine[]> {
+  const { workspaceId } = parent;
   const rows = await db
     .select({ senderType: message.senderType, content: message.content })
     .from(message)
@@ -820,7 +1037,7 @@ async function loadTranscript(
       and(
         eq(conversation.workspaceId, workspaceId),
         eq(conversation.visitorId, threadKey),
-        eq(conversation.channel, "whatsapp"),
+        eq(conversation.channel, parent.channel),
         inArray(message.senderType, ["visitor", "agent", "human"]),
       ),
     )
@@ -867,20 +1084,6 @@ async function meter(
   }
 }
 
-async function agentOf(parent: MissionRow) {
-  const [conn] = await db
-    .select({ agentId: channelConnection.agentId })
-    .from(channelConnection)
-    .where(
-      and(
-        eq(channelConnection.id, parent.connectionId),
-        eq(channelConnection.workspaceId, parent.workspaceId),
-      ),
-    )
-    .limit(1);
-  return conn?.agentId ?? null;
-}
-
 /**
  * The model's verdict on the latest reply, with that reply pinned before
  * the call: a message arriving during it is judged on a later pass.
@@ -889,6 +1092,7 @@ async function judgeReply(
   row: ContactRow,
   parent: MissionRow,
   threadKey: string,
+  agentId: string | null,
   ctx: PassContext,
 ): Promise<{
   verdict: MissionJudgment | "deferred" | "failed";
@@ -896,8 +1100,8 @@ async function judgeReply(
 }> {
   const spend = await checkWorkspaceSpendCap(row.workspaceId, ctx.now);
   if (!spend.allowed) return { verdict: "deferred", reply: null };
-  const reply = await latestInbound(row.workspaceId, threadKey);
-  const transcript = await loadTranscript(row.workspaceId, threadKey);
+  const reply = await latestInbound(parent, threadKey);
+  const transcript = await loadTranscript(parent, threadKey);
   const result = await judgeMissionGoal({
     model: ctx.model(),
     goal: parent.goal,
@@ -905,7 +1109,7 @@ async function judgeReply(
   });
   await meter(
     parent,
-    await agentOf(parent),
+    agentId,
     ctx,
     result.ok ? "completed" : result.status,
     result.usage,
@@ -918,6 +1122,7 @@ async function draftReply(
   row: ContactRow,
   parent: MissionRow,
   threadKey: string,
+  agentId: string | null,
   ctx: PassContext,
 ): Promise<{ deferred: boolean; text: string | null }> {
   const spend = await checkWorkspaceSpendCap(row.workspaceId, ctx.now);
@@ -925,13 +1130,13 @@ async function draftReply(
   const result = await draftMissionFollowUp({
     model: ctx.model(),
     goal: parent.goal,
-    transcript: await loadTranscript(row.workspaceId, threadKey),
+    transcript: await loadTranscript(parent, threadKey),
     attempt: row.attempts + 1,
     maxAttempts: parent.maxAttempts,
   });
   await meter(
     parent,
-    await agentOf(parent),
+    agentId,
     ctx,
     result.ok ? "completed" : result.status,
     result.usage,
@@ -1075,4 +1280,81 @@ async function sendFollowUp(
     });
     return "waiting";
   }
+}
+
+/**
+ * Telegram, Messenger, Instagram: stores the message `pending` in the
+ * chat's thread, where that channel's outbox pushes it (re-checking the
+ * send-time rules), and advances the contact, in one transaction guarded by
+ * the attempt counter read at claim time.
+ */
+async function sendInThread(
+  row: ContactRow,
+  parent: MissionRow,
+  conversationId: string,
+  text: string,
+  ctx: PassContext,
+): Promise<ContactOutcome> {
+  // Model calls may have taken a while: quiet hours on the current clock.
+  const now = ctx.clock();
+  const sendAt = nextSendTime(now, {
+    start: parent.quietStart,
+    end: parent.quietEnd,
+    timeZone: parent.timezone,
+  });
+  if (sendAt > now) {
+    await later(row, sendAt);
+    return "waiting";
+  }
+  return db.transaction(async (tx) => {
+    const advanced = await updateClaimed(
+      row,
+      {
+        attempts: row.attempts + 1,
+        lastSentAt: now,
+        draftKind: null,
+        draftText: null,
+        draftApproved: false,
+        nextActionAt: new Date(
+          now.getTime() + parent.followUpAfterHours * HOUR_MS,
+        ),
+      },
+      tx,
+    );
+    if (!advanced) return "waiting" as const;
+    const [saved] = await tx
+      .insert(message)
+      .values({
+        conversationId,
+        senderType: "agent",
+        content: text,
+        deliveryStatus: "pending",
+        metadata: {
+          missionId: parent.id,
+          missionAttempt: row.attempts + 1,
+          // The outbox drops it rather than send it late.
+          missionSendBy: new Date(
+            now.getTime() + MISSION_SEND_BY_MS,
+          ).toISOString(),
+        },
+        createdAt: sql`clock_timestamp()`,
+      })
+      .returning({ id: message.id });
+    if (!saved) throw new Error("Failed to store the mission message");
+    // A reply lands in this thread while the mission is open.
+    await tx
+      .update(conversation)
+      .set({ lastMessageAt: sql`clock_timestamp()` })
+      .where(
+        and(
+          eq(conversation.id, conversationId),
+          eq(conversation.workspaceId, parent.workspaceId),
+        ),
+      );
+    await tx
+      .update(missionContact)
+      .set({ lastMessageId: saved.id, conversationId })
+      .where(eq(missionContact.id, row.id));
+    return "sent" as const;
+  });
 }

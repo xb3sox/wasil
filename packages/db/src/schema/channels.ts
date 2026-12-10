@@ -514,6 +514,8 @@ export const telegramChannel = pgTable(
     // A bot has one webhook, so it belongs to exactly one workspace.
     uniqueIndex("telegram_channel_bot_id_idx").on(t.botId),
     index("telegram_channel_workspace_idx").on(t.workspaceId),
+    // Target of tenant-qualified foreign keys (missions, #648).
+    unique("telegram_channel_id_workspace_unique").on(t.id, t.workspaceId),
   ],
 );
 
@@ -576,6 +578,8 @@ export const metaChannel = pgTable(
       t.instagramAccountId,
     ),
     index("meta_channel_workspace_idx").on(t.workspaceId),
+    // Target of tenant-qualified foreign keys (missions, #648).
+    unique("meta_channel_id_workspace_unique").on(t.id, t.workspaceId),
   ],
 );
 

@@ -1,6 +1,7 @@
 /**
  * Send-time rules of mission messages (issue #533), checked by the WhatsApp
- * outbox right before the request: a mission message waits in the bulk lane
+ * outbox, and the Telegram and Meta pushes (issue #648), right before the
+ * request: a mission message waits in the bulk lane
  * (behind every reply), so by the time it is claimed the mission may be
  * cancelled, the contact finished (goal, decline, opt-out), quiet hours
  * begun, or the message stale. Such a message is never sent.
@@ -28,6 +29,16 @@ export const MISSION_BLOCK_MESSAGES = {
 } as const;
 
 export type MissionBlockCode = keyof typeof MISSION_BLOCK_MESSAGES;
+
+/** A claimed reply's block, without a query for non-mission replies. */
+export function missionReplyBlock(reply: {
+  id: string;
+  metadata: Record<string, unknown> | null;
+}): Promise<MissionBlockCode | null> {
+  return typeof reply.metadata?.missionId === "string"
+    ? missionSendBlock(reply.id)
+    : Promise.resolve(null);
+}
 
 /** Null when the message is no mission message or may still go out. */
 export async function missionSendBlock(

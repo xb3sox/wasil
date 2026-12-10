@@ -37,6 +37,7 @@ import {
   executeGroundedChatTurn,
 } from "../../chat/service";
 import { recordVisitorMessage } from "../../escalation/handoff";
+import { recordMissionReply } from "../../missions/service";
 import { encryptWorkspaceSecret } from "../../tools/secrets-vault";
 import { safeErrorInfo, THREAD_CONTINUITY_MS } from "../../whatsapp/service";
 import { getTelegramClient } from "./client";
@@ -465,6 +466,13 @@ export async function storeTelegramUpdate(
           username: update.username,
         },
       },
+    });
+    // Makes the chat's open missions on this bot judge the reply (#648).
+    await recordMissionReply({
+      workspaceId: channel.workspaceId,
+      channel: "telegram",
+      targetId: channel.id,
+      contactId,
     });
     return { conversationId, recorded, update };
   } catch (error) {

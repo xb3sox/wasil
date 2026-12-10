@@ -1,6 +1,8 @@
 /**
  * Missions (issue #533): staff define a goal, an audience (a contact
- * segment), a channel (a WhatsApp number and its approved template), the
+ * segment), a channel (a WhatsApp number and its approved template; or,
+ * issue #648, a Telegram bot or a Facebook Page for Messenger or Instagram
+ * and the owner's opening message), the
  * follow-ups per contact, the wait between them, quiet hours and an
  * approval rule; the worker (`worker.ts`) follows up with each contact until
  * the goal is reached, the contact declines or opts out, or the limit is
@@ -18,9 +20,12 @@ import {
   conversationAnalysis,
   dbClockUtc,
   message,
+  metaChannel,
   mission,
   missionApprovalEnum,
+  missionChannelEnum,
   missionContact,
+  telegramChannel,
   whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -39,6 +44,23 @@ import type { AuditTx } from "../audit/service";
 import type { SQL } from "@workspace/db";
 
 type MissionRow = typeof mission.$inferSelect;
+export type MissionChannel = MissionRow["channel"];
+
+/** Instagram's text limit; Messenger and Telegram allow more. */
+export const MAX_OPENING_CHARS = 1_000;
+
+/** The bot, Page or number a mission follows up on. */
+export function missionTargetId(row: MissionRow): string {
+  return row.connectionId ?? row.telegramChannelId ?? row.metaChannelId ?? "";
+}
+
+/** `mission` rows following up on this channel's bot, Page or number. */
+export function sameMissionTarget(channel: MissionChannel, targetId: string) {
+  return and(
+    eq(mission.channel, channel),
+    sql`coalesce(${mission.connectionId}, ${mission.telegramChannelId}, ${mission.metaChannelId}) = ${targetId}`,
+  );
+}
 
 /** A reply is judged this long after it arrives (the AI answers first). */
 export const REPLY_SETTLE_MS = 2 * 60_000;
@@ -54,30 +76,48 @@ export interface StaffActor {
 
 const hour = z.number().int().min(0).max(23);
 
-export const createMissionSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  /** What counts as done, in the owner's words. */
-  goal: z.string().trim().min(3).max(500),
-  connectionId: z.string().trim().min(1).max(128),
-  templateId: z.string().trim().min(1).max(128),
-  segmentId: z.string().trim().min(1).max(128),
-  parameters: z.array(templateParameterSchema).max(50).default([]),
-  /** Messages per contact, the opening one included. */
-  maxAttempts: z.number().int().min(1).max(10).default(3),
-  /** Quiet time on the thread before the next follow-up. */
-  followUpAfterHours: z.number().int().min(1).max(720).default(48),
-  approval: z.enum(missionApprovalEnum.enumValues).default("ai_drafts"),
-  quietHours: z
-    .object({ start: hour, end: hour })
-    .default({ start: 21, end: 9 }),
-  timezone: z
-    .string()
-    .trim()
-    .min(1)
-    .max(64)
-    .refine(isValidTimeZone, "Unknown time zone")
-    .default("Asia/Riyadh"),
-});
+export const createMissionSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    /** What counts as done, in the owner's words. */
+    goal: z.string().trim().min(3).max(500),
+    channel: z.enum(missionChannelEnum.enumValues).default("whatsapp"),
+    /** WhatsApp: the number and its approved template. */
+    connectionId: z.string().trim().min(1).max(128).optional(),
+    templateId: z.string().trim().min(1).max(128).optional(),
+    /** Telegram: the bot; Messenger and Instagram: the Page. */
+    channelId: z.string().trim().min(1).max(128).optional(),
+    /** The opening message where there are no templates. */
+    message: z.string().trim().min(1).max(MAX_OPENING_CHARS).optional(),
+    segmentId: z.string().trim().min(1).max(128),
+    parameters: z.array(templateParameterSchema).max(50).default([]),
+    /** Messages per contact, the opening one included. */
+    maxAttempts: z.number().int().min(1).max(10).default(3),
+    /** Quiet time on the thread before the next follow-up. */
+    followUpAfterHours: z.number().int().min(1).max(720).default(48),
+    approval: z.enum(missionApprovalEnum.enumValues).default("ai_drafts"),
+    quietHours: z
+      .object({ start: hour, end: hour })
+      .default({ start: 21, end: 9 }),
+    timezone: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .refine(isValidTimeZone, "Unknown time zone")
+      .default("Asia/Riyadh"),
+  })
+  .superRefine((input, ctx) => {
+    const required =
+      input.channel === "whatsapp"
+        ? (["connectionId", "templateId"] as const)
+        : (["channelId", "message"] as const);
+    for (const field of required) {
+      if (input[field] === undefined) {
+        ctx.addIssue({ code: "custom", path: [field], message: "Required" });
+      }
+    }
+  });
 
 export type CreateMissionInput = z.infer<typeof createMissionSchema>;
 
@@ -203,11 +243,15 @@ function serializeMission(
     id: row.id,
     name: row.name,
     goal: row.goal,
+    channel: row.channel,
+    /** The number, bot or Page. */
+    channelId: missionTargetId(row),
     connectionId: row.connectionId,
     templateId: row.templateId,
     templateName: row.templateName,
     templateLanguage: row.templateLanguage,
     parameters: row.parameters,
+    message: row.openingText,
     segmentId: row.segmentId,
     segmentName,
     maxAttempts: row.maxAttempts,
@@ -345,9 +389,10 @@ async function getMissionRow(
 // ---------------------------------------------------------------------------
 
 /**
- * Starts a mission. The number, template and segment must be this
- * workspace's (404 otherwise); the template approved, of that number, with
- * exactly its number of values. The worker resolves the segment next pass.
+ * Starts a mission. The number (or bot, or Page), template and segment must
+ * be this workspace's (404 otherwise); the template approved, of that
+ * number, with exactly its number of values. The worker resolves the
+ * segment next pass.
  */
 export async function createMission(
   actor: StaffActor,
@@ -360,42 +405,10 @@ export async function createMission(
     );
   }
   const created = await db.transaction(async (tx) => {
-    const [conn] = await tx
-      .select({ id: channelConnection.id, status: channelConnection.status })
-      .from(channelConnection)
-      .where(
-        and(
-          eq(channelConnection.id, input.connectionId),
-          eq(channelConnection.workspaceId, actor.workspaceId),
-          eq(channelConnection.type, "whatsapp"),
-        ),
-      )
-      .limit(1);
-    if (!conn) throw notFound("WhatsApp connection");
-    if (conn.status === "disabled") {
-      throw conflict(
-        "whatsapp.connection_disabled",
-        "The WhatsApp connection is disabled",
-      );
-    }
-    const template = await findTemplate(
-      tx,
-      actor.workspaceId,
-      conn.id,
-      input.templateId,
-    );
-    if (template.status !== "approved") {
-      throw conflict(
-        "whatsapp.template_not_approved",
-        "Only approved templates can be sent",
-      );
-    }
-    if (input.parameters.length !== template.variableCount) {
-      throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
-        code: "whatsapp.template_parameters",
-        message: `This template needs ${template.variableCount} values`,
-      });
-    }
+    const target =
+      input.channel === "whatsapp"
+        ? await whatsAppTarget(tx, actor.workspaceId, input)
+        : await channelTarget(tx, actor.workspaceId, input);
     const [segment] = await tx
       .select({ id: contactSegment.id, name: contactSegment.name })
       .from(contactSegment)
@@ -414,11 +427,8 @@ export async function createMission(
         workspaceId: actor.workspaceId,
         name: input.name,
         goal: input.goal,
-        connectionId: conn.id,
-        templateId: template.id,
-        templateName: template.name,
-        templateLanguage: template.languageCode,
-        parameters: input.parameters,
+        channel: input.channel,
+        ...target,
         segmentId: segment.id,
         maxAttempts: input.maxAttempts,
         followUpAfterHours: input.followUpAfterHours,
@@ -435,8 +445,11 @@ export async function createMission(
       "mission.created",
       row.id,
       {
-        connectionId: conn.id,
-        templateId: template.id,
+        channel: row.channel,
+        connectionId: row.connectionId,
+        telegramChannelId: row.telegramChannelId,
+        metaChannelId: row.metaChannelId,
+        templateId: row.templateId,
         segmentId: segment.id,
         maxAttempts: input.maxAttempts,
         followUpAfterHours: input.followUpAfterHours,
@@ -447,6 +460,110 @@ export async function createMission(
     return { row, segmentName: segment.name };
   });
   return serializeMission(created.row, created.segmentName, EMPTY_STATS);
+}
+
+/** The workspace's live number and its approved template, with values. */
+async function whatsAppTarget(
+  tx: AuditTx,
+  workspaceId: string,
+  input: CreateMissionInput,
+) {
+  const [conn] = await tx
+    .select({ id: channelConnection.id, status: channelConnection.status })
+    .from(channelConnection)
+    .where(
+      and(
+        eq(channelConnection.id, input.connectionId ?? ""),
+        eq(channelConnection.workspaceId, workspaceId),
+        eq(channelConnection.type, "whatsapp"),
+      ),
+    )
+    .limit(1);
+  if (!conn) throw notFound("WhatsApp connection");
+  if (conn.status === "disabled") {
+    throw conflict(
+      "whatsapp.connection_disabled",
+      "The WhatsApp connection is disabled",
+    );
+  }
+  const template = await findTemplate(
+    tx,
+    workspaceId,
+    conn.id,
+    input.templateId ?? "",
+  );
+  if (template.status !== "approved") {
+    throw conflict(
+      "whatsapp.template_not_approved",
+      "Only approved templates can be sent",
+    );
+  }
+  if (input.parameters.length !== template.variableCount) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "whatsapp.template_parameters",
+      message: `This template needs ${template.variableCount} values`,
+    });
+  }
+  return {
+    connectionId: conn.id,
+    templateId: template.id,
+    templateName: template.name,
+    templateLanguage: template.languageCode,
+    parameters: input.parameters,
+  };
+}
+
+/**
+ * The workspace's live Telegram bot, or Page (with an Instagram account for
+ * Instagram), and the owner's opening message.
+ */
+async function channelTarget(
+  tx: AuditTx,
+  workspaceId: string,
+  input: CreateMissionInput,
+) {
+  const channelId = input.channelId ?? "";
+  const openingText = input.message ?? "";
+  if (input.channel === "telegram") {
+    const [bot] = await tx
+      .select({ id: telegramChannel.id, status: telegramChannel.status })
+      .from(telegramChannel)
+      .where(
+        and(
+          eq(telegramChannel.id, channelId),
+          eq(telegramChannel.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1);
+    if (!bot) throw notFound("Telegram bot");
+    if (bot.status === "disabled") {
+      throw conflict("mission.channel_disabled", "The bot is disabled");
+    }
+    return { telegramChannelId: bot.id, openingText };
+  }
+  const [page] = await tx
+    .select({
+      id: metaChannel.id,
+      status: metaChannel.status,
+      instagramAccountId: metaChannel.instagramAccountId,
+    })
+    .from(metaChannel)
+    .where(
+      and(
+        eq(metaChannel.id, channelId),
+        eq(metaChannel.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  if (!page || (input.channel === "instagram" && !page.instagramAccountId)) {
+    throw notFound(
+      input.channel === "instagram" ? "Instagram account" : "Facebook Page",
+    );
+  }
+  if (page.status === "disabled") {
+    throw conflict("mission.channel_disabled", "The Page is disabled");
+  }
+  return { metaChannelId: page.id, openingText };
 }
 
 /** Stops a running mission: no contact is messaged again. */
@@ -493,12 +610,49 @@ export async function cancelMission(
 
 /**
  * Withdraws the mission's sends still waiting in the outbox (of one contact,
- * or all), so a stop takes effect before the bulk lane reaches them.
+ * or all), so a stop takes effect before the bulk lane reaches them. On
+ * Telegram, Messenger and Instagram the waiting reply is failed before any
+ * push claims it (a claimed one is re-checked by the push itself).
  */
 export async function recallMissionSends(
   tx: AuditTx,
   input: { workspaceId: string; missionId: string; contactId?: string },
 ): Promise<number> {
+  const threads = tx
+    .select({ id: conversation.id })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.workspaceId, input.workspaceId),
+        inArray(conversation.channel, ["telegram", "messenger", "instagram"]),
+        input.contactId
+          ? eq(conversation.contactId, input.contactId)
+          : undefined,
+      ),
+    );
+  const error = {
+    code: "mission_stopped",
+    message: "The mission stopped before this message was sent",
+    providerCode: null,
+    source: "system",
+    at: new Date().toISOString(),
+  };
+  const pushed = await tx
+    .update(message)
+    .set({
+      deliveryStatus: "failed",
+      metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || jsonb_build_object('deliveryError', ${JSON.stringify(error)}::jsonb)`,
+    })
+    .where(
+      and(
+        inArray(message.conversationId, threads),
+        eq(message.deliveryStatus, "pending"),
+        sql`${message.metadata} ->> 'missionId' = ${input.missionId}`,
+        sql`(${message.metadata} -> 'telegram' ->> 'sendingAt') is null`,
+        sql`(${message.metadata} -> 'meta' ->> 'sendingAt') is null`,
+      ),
+    )
+    .returning({ id: message.id });
   const queued = await tx
     .select({ id: message.id })
     .from(whatsappSendJob)
@@ -515,12 +669,13 @@ export async function recallMissionSends(
           : undefined,
       ),
     );
-  return withdrawQueuedWhatsAppSends(tx, {
+  const withdrawn = await withdrawQueuedWhatsAppSends(tx, {
     workspaceId: input.workspaceId,
     messageIds: queued.map((row) => row.id),
     code: "mission_stopped",
     message: "The mission stopped before this message was sent",
   });
+  return withdrawn + pushed.length;
 }
 
 /** Ends every contact still followed up (cancel, or the mission failed). */
@@ -647,14 +802,17 @@ export async function rejectMissionDraft(
 // ---------------------------------------------------------------------------
 
 /**
- * A customer message on a mission's number: the contact's open mission rows
- * become due shortly (the worker judges the reply), and a pending draft is
- * dropped (it no longer fits the thread). Called for every stored inbound
- * WhatsApp message; never throws, so it cannot fail an ingest.
+ * A customer message on a mission's number, bot or Page: the contact's open
+ * mission rows become due shortly (the worker judges the reply), and a
+ * pending draft is dropped (it no longer fits the thread). Called for every
+ * stored inbound WhatsApp, Telegram, Messenger and Instagram message; never
+ * throws, so it cannot fail an ingest.
  */
 export async function recordMissionReply(input: {
   workspaceId: string;
-  connectionId: string;
+  channel: MissionChannel;
+  /** The number, bot or Page the message arrived on. */
+  targetId: string;
   contactId: string;
 }): Promise<number> {
   try {
@@ -664,7 +822,7 @@ export async function recordMissionReply(input: {
       .where(
         and(
           eq(mission.workspaceId, input.workspaceId),
-          eq(mission.connectionId, input.connectionId),
+          sameMissionTarget(input.channel, input.targetId),
           eq(mission.status, "running"),
         ),
       );
@@ -691,7 +849,8 @@ export async function recordMissionReply(input: {
     logger.warn(
       {
         errorName: error instanceof Error ? error.name : "Error",
-        connectionId: input.connectionId,
+        channel: input.channel,
+        targetId: input.targetId,
       },
       "Mission reply could not be recorded",
     );
