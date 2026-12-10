@@ -28,6 +28,9 @@ const pathsConfig = {
     margins: {
       index: `${ADMIN_PREFIX}/margins`,
     },
+    health: {
+      index: `${ADMIN_PREFIX}/health`,
+    },
   },
   marketing: {
     pricing: "/pricing",

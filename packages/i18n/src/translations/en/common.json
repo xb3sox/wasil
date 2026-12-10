@@ -207,6 +207,7 @@
   "users": "Users",
   "customers": "Customers",
   "margins": "AI margins",
+  "health": "Customer health",
   "contacts": "Contacts",
   "seeRoadmap": "See roadmap",
   "general": "General",
@@ -479,6 +480,17 @@
       "totalSpend": "Total AI spend this month is {{total}}, past the {{cap}} monthly cap.",
       "cta": "Open the margin report",
       "note": "You get this email because you are a platform admin. Each alert is sent once a month."
+    },
+    "healthDigest": {
+      "subject": "Weekly customer health: stores at risk",
+      "preview": "The stores that need help this week ({{week}}).",
+      "heading": "Customer health: {{week}}",
+      "intro": "{{needHelp}} of {{total}} stores score below healthy. The riskiest:",
+      "allHealthy": "Every store scores healthy this week.",
+      "workspace": "{{rank}}. {{name}}: score {{score}}/100",
+      "reason": "{{reason}} (−{{points}})",
+      "cta": "Open the health list",
+      "note": "You get this email because you are a platform admin. It is sent once a week."
     }
   },
   "brand": "Wasil AI",
@@ -673,6 +685,40 @@
     "pg": {
       "briefTitle": "Test brief",
       "briefEmpty": "No instructions yet — add them in the Instructions tab, then test here."
+    }
+  },
+  "healthReasons": {
+    "activation": {
+      "activated": "Gave a cited answer",
+      "notActivated": "No cited answer yet"
+    },
+    "conversations": {
+      "ok": "{{count}} customer conversations in 7 days",
+      "none": "No customer conversations in 7 days",
+      "low": "Few customer conversations: {{count}} in 7 days",
+      "dropped": "Conversations fell from {{previous}} to {{count}} this week"
+    },
+    "handover": {
+      "tooFew": "Too few conversations to rate handovers",
+      "ok": "{{percent}}% of conversations handed to a person",
+      "elevated": "{{percent}}% of conversations handed to a person",
+      "high": "{{percent}}% of conversations handed to a person"
+    },
+    "quota": {
+      "noLimit": "No monthly AI quota",
+      "ok": "{{percent}}% of the monthly AI quota used",
+      "near": "{{percent}}% of the monthly AI quota used",
+      "reached": "Monthly AI quota used up ({{percent}}%)"
+    },
+    "ownerLogin": {
+      "recent": "An owner signed in {{days}} days ago",
+      "idle": "No owner sign-in for {{days}} days",
+      "idleLong": "No owner sign-in for {{days}} days",
+      "never": "No owner sign-in on record"
+    },
+    "payments": {
+      "ok": "No failed payments",
+      "failed": "Failed payments or past-due subscriptions: {{count}}"
     }
   }
 }

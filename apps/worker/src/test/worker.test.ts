@@ -41,6 +41,7 @@ import {
   runTelegramOutboxLoop,
   runMetaOutboxLoop,
   runAiMarginAlertLoop,
+  runHealthDigestLoop,
   runWhatsAppOutboxTick,
   startWorkerLoop,
 } from "../index";
@@ -174,6 +175,7 @@ describe("@workspace/worker Background Ingestion Worker", () => {
     const controller = new AbortController();
     let metaPasses = 0;
     let marginPasses = 0;
+    let healthPasses = 0;
     const loopResult = await startWorkerLoop({
       workspaceId: ORG_ID,
       pollIntervalMs: 10,
@@ -197,11 +199,17 @@ describe("@workspace/worker Background Ingestion Worker", () => {
         marginPasses += 1;
         return { alerts: 4, sent: 1 };
       },
+      healthDigestIntervalMs: 1,
+      healthDigest: async () => {
+        healthPasses += 1;
+        return { digests: 5, sent: 1 };
+      },
     });
-    // The Meta outbox and margin alerts run with the others and never shift
-    // their counts.
+    // The Meta outbox, margin alerts and the health digest run with the
+    // others and never shift their counts.
     expect(metaPasses).toBe(2);
     expect(marginPasses).toBe(2);
+    expect(healthPasses).toBe(2);
     expect(loopResult.processedCount).toBe(1);
 
     const [completedJob] = await db
@@ -961,5 +969,36 @@ describe("AI margin alert loop (issue #588)", () => {
     });
     expect(calls).toBe(3);
     expect(alerts).toBe(2);
+  });
+});
+
+describe("Customer health digest loop (issue #586)", () => {
+  it("is off when turned off, and by default in a workspace-scoped worker", async () => {
+    expect(
+      await runHealthDigestLoop({ healthDigest: null, maxIterations: 2 }),
+    ).toBe(0);
+    // Platform-wide: a worker scoped to one workspace never runs it.
+    expect(
+      await runHealthDigestLoop({
+        workspaceId: `wrk_health_${generateId()}`,
+        maxIterations: 2,
+        healthDigestIntervalMs: 1,
+      }),
+    ).toBe(0);
+  });
+
+  it("counts digests and keeps going after a failed pass", async () => {
+    let calls = 0;
+    const digests = await runHealthDigestLoop({
+      maxIterations: 3,
+      healthDigestIntervalMs: 1,
+      healthDigest: async () => {
+        calls += 1;
+        if (calls === 2) throw new Error("smtp down");
+        return { digests: calls === 1 ? 1 : 0, sent: 2 };
+      },
+    });
+    expect(calls).toBe(3);
+    expect(digests).toBe(1);
   });
 });

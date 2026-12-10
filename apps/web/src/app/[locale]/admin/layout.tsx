@@ -50,6 +50,12 @@ const menu = [
         exact: false,
         icon: <Icons.TrendingUp />,
       },
+      {
+        title: "health",
+        href: pathsConfig.admin.health.index,
+        exact: false,
+        icon: <Icons.Stethoscope />,
+      },
     ],
   },
 ];

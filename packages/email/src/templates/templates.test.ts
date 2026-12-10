@@ -245,3 +245,91 @@ describe("AI margin alert (issue #588)", () => {
     expect(ar!.subject).toMatch(/\p{Script=Arabic}/u);
   });
 });
+
+describe("health digest (issue #586)", () => {
+  const variables: EmailVariables[typeof EmailTemplate.HEALTH_DIGEST] = {
+    url: "https://app.wasil.example/admin/health",
+    week: "2026-W50",
+    needHelp: 2,
+    total: 40,
+    workspaces: [
+      {
+        name: "Acme",
+        score: 15,
+        reasons: [
+          {
+            signal: "payments",
+            reason: "failed",
+            points: 20,
+            values: { count: 1 },
+          },
+          {
+            signal: "conversations",
+            reason: "dropped",
+            points: 10,
+            values: { count: 3, previous: 12 },
+          },
+        ],
+      },
+      {
+        name: "Noor",
+        score: 57,
+        reasons: [
+          {
+            signal: "handover",
+            reason: "high",
+            points: 15,
+            values: { percent: 60, count: 6, total: 10 },
+          },
+        ],
+      },
+    ],
+  };
+
+  describe.each(LOCALES)("$locale", ({ locale, dir }) => {
+    it("renders each store, its score, its reasons and one button", async () => {
+      const { html, text, subject } = await getTemplate({
+        id: EmailTemplate.HEALTH_DIGEST,
+        locale,
+        variables,
+      });
+
+      expect(html).toMatch(new RegExp(`<html[^>]*lang="${locale}"`));
+      expect(html).toMatch(new RegExp(`<html[^>]*dir="${dir}"`));
+      for (const value of ["Acme", "15/100", "Noor", "57/100", "12", "60"]) {
+        expect(text).toContain(value);
+      }
+      expect(text).toContain("−20");
+      if (locale === "en") {
+        expect(text).toContain(
+          "Failed payments or past-due subscriptions: 1 (−20)",
+        );
+        expect(text).toContain("Conversations fell from 12 to 3 this week");
+      }
+      expect(text).toContain(variables.url);
+      expect(html.match(BUTTON)).toHaveLength(1);
+      expect(EMOJI.test(subject)).toBe(false);
+      expect(subject.length).toBeLessThanOrEqual(60);
+      expect(text).not.toMatch(/\{\{|\}\}|healthReasons\./);
+    });
+  });
+
+  it("says so when every store is healthy", async () => {
+    const { text } = await getTemplate({
+      id: EmailTemplate.HEALTH_DIGEST,
+      locale: "en",
+      variables: { ...variables, needHelp: 0, workspaces: [] },
+    });
+    expect(text).toContain("Every store scores healthy");
+  });
+
+  it("has a translated subject", async () => {
+    const [ar, en] = await Promise.all(
+      (["ar", "en"] as const).map((locale) =>
+        getTemplate({ id: EmailTemplate.HEALTH_DIGEST, locale, variables }),
+      ),
+    );
+    expect(ar!.subject).not.toBe(en!.subject);
+    expect(ar!.subject).toMatch(/\p{Script=Arabic}/u);
+  });
+});

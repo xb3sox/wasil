@@ -289,6 +289,9 @@ const GLOBAL_TABLES = [
   "rate_limit_bucket",
   "tax_invoice_counter",
   "tax_credit_note_counter",
+  // The weekly customer health digest's claim per ISO week (#586):
+  // platform-wide, no workspace or personal data.
+  "health_digest",
 ];
 
 type Ws = "a" | "b";

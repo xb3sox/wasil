@@ -224,3 +224,22 @@ Each alert is claimed in `ai_margin_alert` (unique per month, kind and workspace
 2. **Platform cap (alert)**: `AI_MONTHLY_SPEND_CAP_USD`, above. It alerts; it does not stop AI.
 3. **Per workspace (hard stop)**: each workspace's monthly AI spend cap (`workspace_abuse_config.monthly_spend_cap_usd`, else the plan default: Free $5, Premium $100, Enterprise $1,000 in `packages/billing/shared/src/config/entitlements.ts`). Reaching it pauses AI replies for that workspace until the next month or until the cap is raised.
 4. **WhatsApp (Meta)**: template fees are billed by Meta to the WhatsApp Business Account's payment method; set a spending limit there. The report's WhatsApp column is an estimate to reconcile against Meta's invoice, not the invoice.
+
+## 7. Customer health score
+
+The admin page **Customer health** (`/admin/health`, API `GET /api/admin/health?level=at_risk|watch|healthy&limit=1-500`, platform admins only) scores every workspace from 0 to 100, riskiest first, with the reasons (issue #586). It reads recorded data only, never a provider API, and stores nothing; each signal is one platform-wide query through the per-workspace indexes.
+
+Every workspace starts at 100 and loses each signal's points; the weights add up to 100, so the contributions always explain the score (`packages/api/src/modules/admin/health/calc.ts`):
+
+| Signal (weight)           | Source                                                                                                                                 | Points lost                                                |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Activation (20)           | An AI reply with a citation (`message_source`), not a refusal: the funnel's activation (#352)                                          | 20 if never                                                |
+| Weekly conversations (20) | Customer conversations (not the playground) started in the last 7 days, and the 7 before                                               | 20 if none; 10 if under 5, or at most half of a week of 5+ |
+| Handover rate (15)        | Of the last 7 days' conversations, those a person took part in (#607's check); needs 5 conversations                                   | 15 at 50% or more; 8 at 25% or more                        |
+| Quota use (10)            | AI credits used this UTC month over the enforced limit (plan allowance plus unexpired credits)                                         | 10 at 100%; 5 at 80%                                       |
+| Last owner login (15)     | The newest sign-in or refresh of any owner's session (impersonated sessions left out)                                                  | 15 if over 30 days or none on record; 8 if over 14 days    |
+| Failed payments (20)      | Moyasar attempts failed or rejected, or renewal invoices expired, in 30 days and not paid since; failed orders; past-due subscriptions | 20 if any                                                  |
+
+Below 50 is **at risk**, below 75 **watch**, the rest **healthy**. A signed-out session is deleted, so an owner who signed out everywhere counts as "no sign-in on record".
+
+**Weekly digest**: the worker (`runHealthDigestLoop`, hourly; one worker at a time under a Postgres advisory lock) emails every verified platform admin the 10 riskiest stores that are not healthy, each with its score and the signals that cost it points, once per ISO week (UTC), in the first pass of the week. The week is claimed in `health_digest` before the email is sent and stamped `sent_at` after: if every send fails the claim is released and the next pass retries; a claim still unsent after 15 minutes is sent again (at least once). Email must be configured and `URL` set. A worker scoped to one workspace does not run it.

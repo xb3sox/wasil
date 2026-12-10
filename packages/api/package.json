@@ -26,7 +26,8 @@
     "./weekly-report": "./src/modules/assistant/weekly-report.ts",
     "./inbox-automation": "./src/modules/inbox/automation-worker.ts",
     "./inbox-sla": "./src/modules/inbox/sla.ts",
-    "./ai-margin-alerts": "./src/modules/admin/margins/alerts.ts"
+    "./ai-margin-alerts": "./src/modules/admin/margins/alerts.ts",
+    "./health-digest": "./src/modules/admin/health/digest.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",
