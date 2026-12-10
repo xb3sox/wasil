@@ -15,6 +15,7 @@ import {
   getOrganization,
   getSession,
 } from "~/lib/auth/server";
+import { getLocale } from "~/lib/i18n";
 import { noindexMetadata } from "~/lib/metadata";
 import { getQueryClient } from "~/lib/query/server";
 import { getSidebarDefaultOpen } from "~/lib/sidebar";
@@ -183,7 +184,7 @@ async function OrganizationWorkspace({
           menu={items}
           user={user}
           organization={activeOrganization}
-          latestChangelogAt={getLatestChangelogAt()}
+          latestChangelogAt={getLatestChangelogAt(await getLocale())}
         />
         <DashboardInset>
           <ActiveOrganizationProvider organization={activeOrganization}>

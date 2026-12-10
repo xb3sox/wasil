@@ -8,6 +8,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
+import { getLocale } from "~/lib/i18n";
 import { noindexMetadata } from "~/lib/metadata";
 import { AppSegmentProviders } from "~/lib/providers/app-segment";
 import { getSidebarDefaultOpen } from "~/lib/sidebar";
@@ -117,7 +118,7 @@ async function AdminWorkspace({ children }: { children: React.ReactNode }) {
           menu={menu}
           user={user}
           switcher={false}
-          latestChangelogAt={getLatestChangelogAt()}
+          latestChangelogAt={getLatestChangelogAt(await getLocale())}
         />
         <DashboardInset>{children}</DashboardInset>
       </SidebarInset>

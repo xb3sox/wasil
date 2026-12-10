@@ -91,10 +91,15 @@ export const UserNavigation = memo<UserNavigationProps>(
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label={t("common:shell.userMenu", {
-                  name: user.name,
-                  email: user.email,
-                })}
+                aria-label={[
+                  t("common:shell.userMenu", {
+                    name: user.name,
+                    email: user.email,
+                  }),
+                  ...(whatsNew.isUnread
+                    ? [t("common:shell.unreadUpdates")]
+                    : []),
+                ].join(", ")}
                 className="data-popup-open:bg-accent relative rounded-full pointer-coarse:size-11"
               >
                 {whatsNew.isUnread ? (
@@ -113,7 +118,12 @@ export const UserNavigation = memo<UserNavigationProps>(
                 className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground relative"
               >
                 {whatsNew.isUnread ? (
-                  <UnreadDot className="absolute start-1 top-1 z-10" />
+                  <>
+                    <UnreadDot className="absolute start-1 top-1 z-10" />
+                    <span className="sr-only">
+                      {t("common:shell.unreadUpdates")}
+                    </span>
+                  </>
                 ) : null}
                 <Avatar className="size-8">
                   <AvatarImage src={user.image ?? undefined} alt="" />

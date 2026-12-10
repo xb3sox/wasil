@@ -6,6 +6,7 @@ import { getContentLocales } from "~/lib/content-locales";
 import { getTranslation } from "~/lib/i18n";
 import { getMetadata } from "~/lib/metadata";
 import { getChangelogEntries } from "~/modules/changelog/entries";
+import { MarkChangelogRead } from "~/modules/changelog/mark-changelog-read";
 import { Mdx } from "~/modules/common/mdx";
 import {
   Section,
@@ -72,30 +73,34 @@ export default async function ChangelogPage({
         </a>
       </SectionHeader>
 
+      <MarkChangelogRead
+        latestAt={entries[0]?.publishedAt.toISOString() ?? null}
+      />
+
       {entries.length === 0 ? (
         <p className="text-muted-foreground text-center">
           {t("changelog.empty")}
         </p>
-      ) : null}
-
-      <ol className="mx-auto flex w-full max-w-3xl flex-col gap-12">
-        {entries.map((entry) => (
-          <li key={entry.slug} id={entry.slug} className="scroll-mt-24">
-            <article className="flex flex-col gap-2">
-              <time
-                className="text-muted-foreground text-sm"
-                dateTime={entry.publishedAt.toISOString()}
-              >
-                {formatDate(entry.publishedAt, locale, "UTC")}
-              </time>
-              <h2 className="text-2xl font-semibold tracking-tight">
-                {entry.title}
-              </h2>
-              <Mdx mdx={entry.mdx} className="pb-0" />
-            </article>
-          </li>
-        ))}
-      </ol>
+      ) : (
+        <ol className="mx-auto flex w-full max-w-3xl flex-col gap-12">
+          {entries.map((entry) => (
+            <li key={entry.slug} id={entry.slug} className="scroll-mt-24">
+              <article className="flex flex-col gap-2">
+                <time
+                  className="text-muted-foreground text-sm"
+                  dateTime={entry.publishedAt.toISOString()}
+                >
+                  {formatDate(entry.publishedAt, locale, "UTC")}
+                </time>
+                <h2 className="text-2xl font-semibold tracking-tight">
+                  {entry.title}
+                </h2>
+                <Mdx mdx={entry.mdx} className="pb-0" />
+              </article>
+            </li>
+          ))}
+        </ol>
+      )}
     </Section>
   );
 }

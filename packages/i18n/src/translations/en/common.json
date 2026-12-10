@@ -76,6 +76,7 @@
   "goToDashboard": "Go to dashboard",
   "shell": {
     "whatsNew": "What's new",
+    "unreadUpdates": "unread updates",
     "whatsNewUnread": "What's new (unread updates)",
     "help": "Help and contact",
     "userMenu": "Account menu: {{name}} ({{email}})",

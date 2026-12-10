@@ -11,6 +11,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { pathsConfig } from "~/config/paths";
 import { api } from "~/lib/api/server";
 import { getSession } from "~/lib/auth/server";
+import { getLocale } from "~/lib/i18n";
 import { noindexMetadata } from "~/lib/metadata";
 import { getQueryClient } from "~/lib/query/server";
 import { getSidebarDefaultOpen } from "~/lib/sidebar";
@@ -138,7 +139,7 @@ async function UserWorkspace({ children }: { children: React.ReactNode }) {
         <DashboardActionBar
           menu={menu}
           user={user}
-          latestChangelogAt={getLatestChangelogAt()}
+          latestChangelogAt={getLatestChangelogAt(await getLocale())}
         />
         <DashboardInset>{children}</DashboardInset>
       </SidebarInset>

@@ -76,6 +76,7 @@
   "goToDashboard": "الانتقال إلى لوحة التحكم",
   "shell": {
     "whatsNew": "ما الجديد",
+    "unreadUpdates": "تحديثات غير مقروءة",
     "whatsNewUnread": "ما الجديد (تحديثات غير مقروءة)",
     "help": "المساعدة والتواصل",
     "userMenu": "قائمة الحساب: {{name}} ({{email}})",

@@ -11,13 +11,6 @@ export const getChangelogEntries = (locale: string) =>
     locale,
   }).items;
 
-/** ISO date of the newest published entry in any language, for the unread dot. */
-export const getLatestChangelogAt = () => {
-  const { items } = getContentItems({
-    collection: CollectionType.CHANGELOG,
-    status: ContentStatus.PUBLISHED,
-  });
-  const latest = Math.max(...items.map((item) => item.publishedAt.getTime()));
-
-  return Number.isFinite(latest) ? new Date(latest).toISOString() : null;
-};
+/** ISO date of the newest published entry in a language, for the unread dot. */
+export const getLatestChangelogAt = (locale: string) =>
+  getChangelogEntries(locale)[0]?.publishedAt.toISOString() ?? null;
