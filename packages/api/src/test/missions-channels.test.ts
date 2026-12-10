@@ -246,6 +246,7 @@ async function telegramInbound(
   userId: string,
   text: string,
   at: Date = new Date(),
+  type?: string,
 ) {
   const [bot] = await db
     .select()
@@ -257,7 +258,7 @@ async function telegramInbound(
     userId,
     name: `tg ${userId}`,
     username: null,
-    type: text === "/start" ? "start" : "text",
+    type: type ?? (text === "/start" ? "start" : "text"),
     content: text,
     aiText: text === "/start" ? null : text,
     callbackQueryId: null,
@@ -281,6 +282,7 @@ async function metaInbound(
   senderId: string,
   text: string,
   at: Date = new Date(),
+  type = "text",
 ) {
   const [page] = await db
     .select()
@@ -292,7 +294,7 @@ async function metaInbound(
       platform === "messenger" ? page!.pageId : page!.instagramAccountId!,
     senderId,
     eventKey: `m_${RUN_ID}_${nextSeq()}`,
-    type: "text",
+    type,
     content: text,
     aiText: text,
     sentAt: at,
@@ -787,6 +789,51 @@ describe("the opt-out list of Telegram, Messenger and Instagram", () => {
       statusReason: "contact_opted_out",
     });
     expect((await consentOf(chat.contactId))?.optedOut).toBe(true);
+  });
+
+  it("never pushes a queued mission message after the chat's STOP", async () => {
+    const chatId = userId();
+    const chat = await telegramInbound(ws, chatId, "/start");
+    await tagVip(chat.contactId);
+    const created = await createMission(ws, "telegram");
+    await pass(ws, new Date());
+    const [queued] = await missionMessages(created.id);
+    expect(queued).toMatchObject({ deliveryStatus: "pending" });
+    // STOP arrives before the outbox pushes the opening message.
+    await telegramInbound(ws, chatId, "STOP");
+    sentToTelegram.length = 0;
+    await deliverPendingTelegramReplies({
+      workspaceId: ws.orgId,
+      conversationId: chat.conversationId,
+    });
+    expect(sentToTelegram).toEqual([]);
+    const [after] = await missionMessages(created.id);
+    expect(after?.deliveryStatus).toBe("failed");
+    expect(after?.metadata?.deliveryError).toMatchObject({
+      code: "mission_contact_opted_out",
+    });
+    await call(ws.owner, "POST", `${missionsPath(ws)}/${created.id}/cancel`);
+  });
+
+  it("never treats a button or quick-reply tap as STOP or START", async () => {
+    const chatId = userId();
+    const chat = await telegramInbound(ws, chatId, "/start");
+    await telegramInbound(ws, chatId, "إلغاء", new Date(), "button");
+    expect(await consentOf(chat.contactId)).toBeUndefined();
+    const sender = userId();
+    const dm = await metaInbound(ws, "messenger", sender, "hi");
+    await metaInbound(ws, "messenger", sender, "stop", new Date(), "button");
+    expect(await consentOf(dm.contactId)).toBeUndefined();
+
+    // Nor does the worker's own scan of new replies.
+    await tagVip(chat.contactId);
+    const created = await createMission(ws, "telegram");
+    const t0 = new Date(Date.now() + 1000);
+    await pass(ws, t0);
+    await telegramInbound(ws, chatId, "إلغاء", new Date(), "button");
+    await pass(ws, new Date(t0.getTime() + 10 * 60_000));
+    expect((await rowOf(created.id, chat.contactId))?.status).toBe("active");
+    await call(ws.owner, "POST", `${missionsPath(ws)}/${created.id}/cancel`);
   });
 
   it("keeps a Messenger STOP per Page and platform", async () => {
