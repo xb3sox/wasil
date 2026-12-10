@@ -21,7 +21,9 @@ import {
 import { createGroundingRefusalGuard } from "./refusal-guard";
 
 const LENGTH = 100_000;
-const BOUND_MS = 50;
+// Loose on purpose: shared CI runners jitter by tens of ms, while the
+// quadratic behaviour this guards against took seconds per call.
+const BOUND_MS = 500;
 
 const PREFIXES = [
   "i want a human",
