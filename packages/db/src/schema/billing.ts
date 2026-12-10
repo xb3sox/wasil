@@ -295,10 +295,15 @@ export const cancelReasonEnum = pgEnum("cancel_reason", [
   "other",
 ]);
 
-/** What the cancel flow ended in: the renewal stopped, or a cheaper plan. */
+/**
+ * What the cancel flow ended in: the renewal stopped, a cheaper plan, or
+ * (portal providers) the payer was sent to finish the cancel there.
+ */
 export const cancelOutcomeEnum = pgEnum("cancel_outcome", [
   "canceled",
   "downgraded",
+  // Reason stored; the payer still has to cancel in the provider's portal.
+  "portal_pending",
 ]);
 
 /**

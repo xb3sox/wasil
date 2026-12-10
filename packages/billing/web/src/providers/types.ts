@@ -98,9 +98,10 @@ export interface RetentionOffers {
 export const PORTAL_RETENTION = {
   retention: { pause: false, downgrade: false },
   canChangeRenewal: () => Promise.resolve(false),
+  checkCancelable: () => Promise.resolve(),
 } as const satisfies Pick<
   BillingProviderStrategy,
-  "retention" | "canChangeRenewal"
+  "retention" | "canChangeRenewal" | "checkCancelable"
 >;
 
 export interface BillingProviderStrategy {
@@ -138,8 +139,20 @@ export interface BillingProviderStrategy {
   cancelSubscription: (
     input: CancelSubscriptionInput,
   ) => Promise<{ url: string | null }>;
-  /** Whether the period can still renew at another variant (no invoice yet). */
-  canChangeRenewal: (subscriptionId: string) => Promise<boolean>;
+  /**
+   * Whether the period can still renew at another variant (no renewal yet).
+   * Called with the cancel flow's transaction, which holds the period's row
+   * lock (the renewal pass takes the same lock before writing a renewal).
+   */
+  canChangeRenewal: (
+    subscriptionId: string,
+    tx?: BillingTx,
+  ) => Promise<boolean>;
+  /**
+   * Throws (409) when the period's renewal can no longer be stopped: it is
+   * being issued right now, or already paid. Called under the row lock.
+   */
+  checkCancelable: (subscriptionId: string, tx: BillingTx) => Promise<void>;
 }
 
 export const BillingProvider = {

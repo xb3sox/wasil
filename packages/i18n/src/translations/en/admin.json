@@ -404,7 +404,8 @@
     },
     "outcomes": {
       "canceled": "Canceled",
-      "downgraded": "Downgraded"
+      "downgraded": "Downgraded",
+      "portal_pending": "Pending in portal"
     },
     "winBack": {
       "pending": "Not yet",

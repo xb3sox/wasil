@@ -162,6 +162,7 @@
     "subscriptionItemNotFound": "لم يتم العثور على أي بند ضمن هذا الاشتراك.",
     "subscriptionUpdate": "تعذّر تحديث الاشتراك لدى مزوّد الفوترة.",
     "renewalPaid": "الفترة القادمة مدفوعة بالفعل، فلا يوجد ما يُلغى هنا.",
+    "renewalInProgress": "نُصدر فاتورة التجديد الآن. حاول مرة ثانية بعد دقيقة.",
     "subscriptionNotActive": "هذا الاشتراك لم يعد فعّالًا.",
     "alreadyCanceled": "هذا الاشتراك مُلغى بالفعل.",
     "downgradeNeedsPriceReason": "تُعرض الخطة الأقل سعرًا عندما يكون السعر هو السبب.",

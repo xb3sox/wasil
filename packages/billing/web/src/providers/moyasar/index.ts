@@ -2,7 +2,11 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { BillingProvider } from "../types";
-import { canChangeRenewal, cancelSubscription } from "./cancel";
+import {
+  canChangeRenewal,
+  cancelSubscription,
+  checkCancelable,
+} from "./cancel";
 import { checkout, getBillingPortal } from "./checkout";
 import { webhookHandler } from "./webhook";
 
@@ -64,5 +68,6 @@ export const strategy = {
   retention: { pause: false, downgrade: true },
   cancelSubscription,
   canChangeRenewal,
+  checkCancelable,
   provider: BillingProvider.MOYASAR,
 } satisfies BillingProviderStrategy;

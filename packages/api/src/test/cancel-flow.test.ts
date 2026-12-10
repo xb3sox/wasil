@@ -228,12 +228,73 @@ const renew = (
     onDowngrade: () => Promise.reject(new Error("no downgrade expected")),
   });
 
-/** Moves the cancel `days` into the past, so the win-back is due. */
-const backdate = (subscriptionId: string, days: number) =>
+/** Moves the cancel `days` into the past (the period keeps its end). */
+const backdateCancel = (subscriptionId: string, days: number) =>
   db
     .update(subscriptionCancellation)
     .set({ createdAt: new Date(Date.now() - days * DAY) })
     .where(eq(subscriptionCancellation.subscriptionId, subscriptionId));
+
+/** The canceled period ended (access is over) `days` ago. */
+const endPeriod = (subscriptionId: string, days = 1) =>
+  db
+    .update(subscription)
+    .set({ periodEndsAt: new Date(Date.now() - days * DAY) })
+    .where(eq(subscription.id, subscriptionId));
+
+/** Moves the cancel `days` into the past and ends its period, so the win-back is due. */
+const backdate = async (subscriptionId: string, days: number) => {
+  await backdateCancel(subscriptionId, days);
+  await endPeriod(subscriptionId);
+};
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Holds the period's row lock (as a concurrent cancel or renewal would),
+ * starts `racer`, lets it reach the lock, then runs `meanwhile` and commits.
+ */
+const raceOnLock = async <T>(
+  subscriptionId: string,
+  racer: () => Promise<T> | T,
+  meanwhile: (tx: Tx) => Promise<unknown>,
+) => {
+  let pending: Promise<T> | T | undefined;
+  await db.transaction(async (tx) => {
+    await tx
+      .select({ id: subscription.id })
+      .from(subscription)
+      .where(eq(subscription.id, subscriptionId))
+      .for("update");
+    pending = Promise.resolve(racer());
+    await sleep(500);
+    await meanwhile(tx);
+  });
+  return await pending!;
+};
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** A renewal row the pass wrote but has not bound an invoice to yet. */
+const inFlightRenewal = (
+  referenceId: string,
+  subscriptionId: string,
+  writer: Pick<typeof db, "insert"> = db,
+) =>
+  writer
+    .insert(paymentAttempt)
+    .values({
+      provider: "moyasar",
+      referenceId,
+      variantId: "sar-ent",
+      amount: 29_900,
+      currency: "SAR",
+      interval: "month",
+      renewsSubscriptionId: subscriptionId,
+    })
+    .returning()
+    .then((rows) => rows[0]!);
 
 const winBack = (referenceIds: string[]) => {
   const sent: WinBackEmail[] = [];
@@ -666,6 +727,159 @@ describe("win-back email (#585)", () => {
     ).toMatchObject({ sent: 0 });
     expect(send).not.toHaveBeenCalled();
     expect((await cancellationOf(sub.id))?.winBackAt).toBeNull();
+  });
+});
+
+describe("review fixes (#585)", () => {
+  it("refuses to cancel while a renewal invoice is being issued (409 renewalInProgress)", async () => {
+    const ref = await createOrg(owner, "inflight");
+    const sub = await paidPeriod(ref, "sar-pro");
+    await inFlightRenewal(ref, sub.id);
+
+    const res = await cancel(owner, ref, sub.id, { reason: "price" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "billing:error.renewalInProgress",
+    });
+    expect(await cancellationOf(sub.id)).toBeUndefined();
+  });
+
+  it("a renewal issued while the store cancels is closed once its invoice is bound", async () => {
+    const ref = await createOrg(owner, "bind");
+    const sub = await paidPeriod(ref, "sar-pro");
+    // The cancel lands while Moyasar creates the renewal invoice.
+    const cancelDuringCreate: typeof fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (init?.method === "POST" && url.pathname.endsWith("/invoices")) {
+        await db.insert(subscriptionCancellation).values({
+          workspaceId: ref,
+          subscriptionId: sub.id,
+          variantId: sub.variantId,
+          reason: "price",
+          outcome: "canceled",
+          locale: "en",
+          periodEndsAt: sub.periodEndsAt,
+        });
+      }
+      return sim.fetch(input, init);
+    };
+    vi.stubGlobal("fetch", cancelDuringCreate);
+    try {
+      await renew(ref, new Date(sub.periodEndsAt.getTime() - DAY));
+    } finally {
+      vi.stubGlobal("fetch", sim.fetch);
+    }
+    const [renewal] = await db
+      .select()
+      .from(paymentAttempt)
+      .where(eq(paymentAttempt.renewsSubscriptionId, sub.id));
+    expect(renewal).toMatchObject({
+      status: "expired",
+      failureReason: "canceled",
+    });
+    expect(sim.invoices.get(renewal!.providerInvoiceId!)?.status).toBe(
+      "canceled",
+    );
+  });
+
+  it("refuses to cancel a period whose renewal is already paid (409 renewalPaid)", async () => {
+    const ref = await createOrg(owner, "paid-early");
+    const sub = await paidPeriod(ref, "sar-pro");
+    await renew(ref, new Date(sub.periodEndsAt.getTime() - DAY));
+    const [renewal] = await db
+      .select()
+      .from(paymentAttempt)
+      .where(eq(paymentAttempt.renewsSubscriptionId, sub.id));
+    const payment = sim.pay(renewal!.providerInvoiceId!);
+    expect((await webhook(payment.id)).status).toBe(200);
+    expect(await subscriptionsOf(ref)).toHaveLength(2);
+
+    const res = await cancel(owner, ref, sub.id, { reason: "price" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "billing:error.renewalPaid",
+    });
+    expect(await cancellationOf(sub.id)).toBeUndefined();
+  });
+
+  it("refuses to cancel a period a later paid period follows (409 renewalPaid)", async () => {
+    const ref = await createOrg(owner, "future");
+    const sub = await paidPeriod(ref, "sar-pro");
+    const [later] = await db
+      .insert(subscription)
+      .values({
+        customerId: sub.customerId,
+        externalId: `later-${sub.id}`,
+        variantId: sub.variantId,
+        status: "active",
+        store: "moyasar",
+        periodStartsAt: sub.periodEndsAt,
+        periodEndsAt: new Date(sub.periodEndsAt.getTime() + 30 * DAY),
+      })
+      .returning();
+    const res = await cancel(owner, ref, sub.id, { reason: "price" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "billing:error.renewalPaid",
+    });
+    await db.delete(subscription).where(eq(subscription.id, later!.id));
+  });
+
+  it("a downgrade waits for a renewal that holds the period, then is refused", async () => {
+    const ref = await createOrg(owner, "race-api");
+    const sub = await paidPeriod(ref, "sar-ent");
+    const res = await raceOnLock(
+      sub.id,
+      () =>
+        cancel(owner, ref, sub.id, { reason: "price", accept: "downgrade" }),
+      (tx) => inFlightRenewal(ref, sub.id, tx),
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "billing:error.downgradeUnavailable",
+    });
+    expect(await cancellationOf(sub.id)).toBeUndefined();
+  });
+
+  it("a renewal waits for a downgrade that holds the period, then bills the cheaper plan", async () => {
+    const ref = await createOrg(owner, "race-renew");
+    const sub = await paidPeriod(ref, "sar-ent");
+    const sent = sim.requests.length;
+    await raceOnLock(
+      sub.id,
+      () => renew(ref, new Date(sub.periodEndsAt.getTime() - DAY)),
+      (tx) =>
+        tx.insert(subscriptionCancellation).values({
+          workspaceId: ref,
+          subscriptionId: sub.id,
+          variantId: sub.variantId,
+          reason: "price",
+          outcome: "downgraded",
+          downgradeVariantId: "sar-pro",
+          locale: "en",
+          periodEndsAt: sub.periodEndsAt,
+        }),
+    );
+    const invoice = sim.requests
+      .slice(sent)
+      .find((req) => req.method === "POST" && req.path === "/invoices");
+    expect(invoice?.body).toMatchObject({
+      amount: 9_900,
+      metadata: { variantId: "sar-pro" },
+    });
+  });
+
+  it("waits for the canceled period to end before the win-back", async () => {
+    const ref = await createOrg(owner, "wb-running");
+    const sub = await paidPeriod(ref, "sar-pro");
+    await cancel(owner, ref, sub.id, { reason: "price" });
+    // 15 days after the cancel, but the paid period still runs.
+    await backdateCancel(sub.id, 15);
+    expect((await winBack([ref])).sent).toHaveLength(0);
+    expect((await cancellationOf(sub.id))?.winBackAt).toBeNull();
+
+    await endPeriod(sub.id);
+    expect((await winBack([ref])).sent).toHaveLength(1);
   });
 });
 

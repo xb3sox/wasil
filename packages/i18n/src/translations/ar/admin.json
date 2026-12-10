@@ -408,7 +408,8 @@
     },
     "outcomes": {
       "canceled": "مُلغى",
-      "downgraded": "انتقل لخطة أقل"
+      "downgraded": "انتقل لخطة أقل",
+      "portal_pending": "بانتظار الإلغاء في البوابة"
     },
     "winBack": {
       "pending": "لم تُرسل بعد",

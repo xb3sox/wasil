@@ -17,4 +17,5 @@ export const {
   retention,
   cancelSubscription,
   canChangeRenewal,
+  checkCancelable,
 } = strategy;

@@ -1,4 +1,4 @@
-CREATE TYPE "public"."cancel_outcome" AS ENUM('canceled', 'downgraded');--> statement-breakpoint
+CREATE TYPE "public"."cancel_outcome" AS ENUM('canceled', 'downgraded', 'portal_pending');--> statement-breakpoint
 CREATE TYPE "public"."cancel_reason" AS ENUM('price', 'not_enough_value', 'missing_feature', 'switching_tool', 'other');--> statement-breakpoint
 CREATE TABLE "billing_email_opt_out" (
 	"id" text PRIMARY KEY NOT NULL,

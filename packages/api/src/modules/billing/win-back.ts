@@ -233,8 +233,8 @@ const settle = (id: string, result: string | null) =>
     .where(eq(subscriptionCancellation.id, id));
 
 /**
- * One pass: emails every canceled period that is 14 days old and not yet
- * claimed. Nothing is claimed while email or the app URL is not set up, so
+ * One pass: emails every canceled period whose cancel is 14 days old and
+ * whose access has ended, not yet claimed. Nothing is claimed while email or the app URL is not set up, so
  * those periods are emailed once it is. A period whose every send failed is
  * released for the next pass; one that reached any owner is done.
  */
@@ -256,14 +256,23 @@ export const runWinBackPass = async ({
   const due = await db
     .select({ id: subscriptionCancellation.id })
     .from(subscriptionCancellation)
+    .innerJoin(
+      subscription,
+      eq(subscription.id, subscriptionCancellation.subscriptionId),
+    )
     .where(
       and(
+        // Portal cancels the payer has not finished (`portal_pending`) and
+        // downgrades get none.
         eq(subscriptionCancellation.outcome, "canceled"),
         isNull(subscriptionCancellation.winBackAt),
         lte(
           subscriptionCancellation.createdAt,
           new Date(now.getTime() - WIN_BACK_DELAY_MS),
         ),
+        // Not while the canceled period still runs: 14 days after the
+        // cancel, or when access ends if that is later.
+        lte(subscription.periodEndsAt, now),
         referenceIds
           ? inArray(subscriptionCancellation.workspaceId, referenceIds)
           : undefined,

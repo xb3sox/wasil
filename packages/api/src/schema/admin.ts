@@ -504,7 +504,7 @@ export const getCancellationsResponseSchema = z.object({
         "other",
       ]),
       details: z.string().nullable(),
-      outcome: z.enum(["canceled", "downgraded"]),
+      outcome: z.enum(["canceled", "downgraded", "portal_pending"]),
       downgradeVariantId: z.string().nullable(),
       periodEndsAt: z.string(),
       createdAt: z.string(),

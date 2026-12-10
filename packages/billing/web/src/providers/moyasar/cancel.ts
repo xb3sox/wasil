@@ -1,16 +1,17 @@
-import { and, eq, inArray, isNotNull } from "@workspace/db";
-import { paymentAttempt } from "@workspace/db/schema";
+import { aliasedTable, and, eq, gt, inArray, isNotNull } from "@workspace/db";
+import { paymentAttempt, subscription } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
 
 import { BillingProvider } from "../types";
-import { canExpire, UNPAID_STATUSES } from "./lifecycle";
-import { lockAttempt } from "./payment";
-import { closeInvoice } from "./renewal";
+import { SETTLED_STATUSES } from "./lifecycle";
+import { closeInvoice, expireCanceledRenewal } from "./renewal";
 
 import type { BillingProviderStrategy } from "../types";
+
+const next = aliasedTable(subscription, "next_subscription");
 
 /**
  * Moyasar has no subscriptions (issue #585): the renewal pass skips a period
@@ -54,35 +55,68 @@ export const cancelSubscription: BillingProviderStrategy["cancelSubscription"] =
           code: "billing:error.renewalPaid",
         });
       }
-      await db.transaction(async (tx) => {
-        const attempt = await lockAttempt(tx, renewal.id);
-        if (
-          !attempt ||
-          !(UNPAID_STATUSES as readonly string[]).includes(attempt.status) ||
-          !canExpire(attempt)
-        ) {
-          return;
-        }
-        await tx
-          .update(paymentAttempt)
-          .set({
-            status: "expired",
-            failureReason: "canceled",
-            expiredAt: new Date(),
-          })
-          .where(eq(paymentAttempt.id, attempt.id));
-      });
+      await expireCanceledRenewal(renewal.id);
     }
     return { url: null };
   };
 
-/** A period renews at another variant only until its invoice is issued. */
+/** A period renews at another variant only until its renewal is written. */
 export const canChangeRenewal: BillingProviderStrategy["canChangeRenewal"] =
-  async (subscriptionId) => {
-    const [issued] = await db
+  async (subscriptionId, tx) => {
+    const [issued] = await (tx ?? db)
       .select({ id: paymentAttempt.id })
       .from(paymentAttempt)
       .where(eq(paymentAttempt.renewsSubscriptionId, subscriptionId))
       .limit(1);
     return !issued;
+  };
+
+/**
+ * A cancel can no longer stop the renewal once it is paid (a settled
+ * renewal, or a later period already granted), and must wait while the
+ * renewal pass is issuing its invoice (a row with no invoice id yet, which
+ * the cancel could not close). The caller holds the period's row lock, so no
+ * new renewal is written meanwhile.
+ */
+export const checkCancelable: BillingProviderStrategy["checkCancelable"] =
+  async (subscriptionId, tx) => {
+    const renewals = await tx
+      .select({
+        status: paymentAttempt.status,
+        invoiceId: paymentAttempt.providerInvoiceId,
+      })
+      .from(paymentAttempt)
+      .where(eq(paymentAttempt.renewsSubscriptionId, subscriptionId));
+    const [later] = await tx
+      .select({ id: next.id })
+      .from(next)
+      .innerJoin(subscription, eq(subscription.customerId, next.customerId))
+      .where(
+        and(
+          eq(subscription.id, subscriptionId),
+          eq(next.store, BillingProvider.MOYASAR),
+          inArray(next.status, ["active", "trialing", "past_due"]),
+          gt(next.periodEndsAt, subscription.periodEndsAt),
+        ),
+      )
+      .limit(1);
+    if (
+      later ||
+      renewals.some((renewal) =>
+        (SETTLED_STATUSES as readonly string[]).includes(renewal.status),
+      )
+    ) {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "billing:error.renewalPaid",
+      });
+    }
+    if (
+      renewals.some(
+        (renewal) => renewal.status === "pending" && !renewal.invoiceId,
+      )
+    ) {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "billing:error.renewalInProgress",
+      });
+    }
   };

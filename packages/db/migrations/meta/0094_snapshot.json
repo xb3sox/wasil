@@ -1,5 +1,5 @@
 {
-  "id": "393f51b0-6b86-4de3-a79c-91a40ff7cb9c",
+  "id": "5798f355-3191-4d08-b2b7-413b39a9fde9",
   "prevId": "75b52760-7db6-498b-881b-274bfb91a5dc",
   "version": "7",
   "dialect": "postgresql",
@@ -15996,7 +15996,8 @@
       "schema": "public",
       "values": [
         "canceled",
-        "downgraded"
+        "downgraded",
+        "portal_pending"
       ]
     },
     "public.cancel_reason": {

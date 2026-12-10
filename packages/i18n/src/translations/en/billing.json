@@ -162,6 +162,7 @@
     "subscriptionItemNotFound": "No subscription item was found for this subscription.",
     "subscriptionUpdate": "Unable to update the subscription in the billing provider.",
     "renewalPaid": "Your next period is already paid, so there is nothing to cancel here.",
+    "renewalInProgress": "Your renewal invoice is being issued right now. Try again in a minute.",
     "subscriptionNotActive": "This subscription is no longer active.",
     "alreadyCanceled": "This subscription is already canceled.",
     "downgradeNeedsPriceReason": "The cheaper plan is offered when price is the reason.",

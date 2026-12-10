@@ -23,7 +23,7 @@ import type {
   CancelSubscriptionPayload,
   GetCancelOptionsPayload,
 } from "@workspace/billing-web/schema";
-import type { BillingUser } from "@workspace/billing-web/server";
+import type { BillingTx, BillingUser } from "@workspace/billing-web/server";
 import type { SelectSubscriptionCancellation } from "@workspace/db/schema";
 
 interface AuditMeta {
@@ -55,9 +55,12 @@ const findPeriod = async ({
   return row.sub;
 };
 
-const findCancellation = async (subscriptionId: string) =>
+const findCancellation = async (
+  subscriptionId: string,
+  reader: Pick<typeof db, "select"> = db,
+) =>
   (
-    await db
+    await reader
       .select()
       .from(subscriptionCancellation)
       .where(eq(subscriptionCancellation.subscriptionId, subscriptionId))
@@ -65,10 +68,13 @@ const findCancellation = async (subscriptionId: string) =>
   )[0] ?? null;
 
 /** The downgrade the period can still take, or null. */
-const downgradeOffer = async (period: { id: string; variantId: string }) => {
+const downgradeOffer = async (
+  period: { id: string; variantId: string },
+  tx?: BillingTx,
+) => {
   if (!web.retention.downgrade) return null;
   const target = findDowngradeVariant(period.variantId);
-  if (!target || !(await web.canChangeRenewal(period.id))) return null;
+  if (!target || !(await web.canChangeRenewal(period.id, tx))) return null;
   const { variant } = target;
   return {
     variantId: variant.id,
@@ -102,6 +108,20 @@ export const getCancelOptions = async (input: GetCancelOptionsPayload) => {
     },
   };
 };
+
+const AUDIT_ACTIONS = {
+  canceled: "billing.subscription.canceled",
+  downgraded: "billing.subscription.downgraded",
+  portal_pending: "billing.subscription.cancel_requested",
+} as const;
+
+/** See `lockPeriod` in the Moyasar renewal pass: both take this lock. */
+const lockPeriod = (tx: BillingTx, subscriptionId: string) =>
+  tx
+    .select({ id: subscription.id })
+    .from(subscription)
+    .where(eq(subscription.id, subscriptionId))
+    .for("update");
 
 const resolveLocale = (locale: string) =>
   (i18nConfig.locales as readonly string[]).includes(locale)
@@ -143,23 +163,10 @@ export const cancelSubscription = async (
       code: "billing:error.subscriptionNotActive",
     });
   }
-  const previous = await findCancellation(period.id);
-  if (previous?.outcome === "canceled") {
-    throw new HttpException(HttpStatusCode.CONFLICT, {
-      code: "billing:error.alreadyCanceled",
-    });
-  }
-
   const isDowngrade = input.accept === "downgrade";
   if (isDowngrade && input.reason !== "price") {
     throw new HttpException(HttpStatusCode.BAD_REQUEST, {
       code: "billing:error.downgradeNeedsPriceReason",
-    });
-  }
-  const offer = isDowngrade ? await downgradeOffer(period) : null;
-  if (isDowngrade && !offer) {
-    throw new HttpException(HttpStatusCode.CONFLICT, {
-      code: "billing:error.downgradeUnavailable",
     });
   }
 
@@ -170,16 +177,39 @@ export const cancelSubscription = async (
     reason: input.reason,
     details: input.details ?? null,
     outcome: isDowngrade ? ("downgraded" as const) : ("canceled" as const),
-    downgradeVariantId: offer?.variantId ?? null,
+    downgradeVariantId: null as string | null,
     locale: resolveLocale(input.locale),
     periodEndsAt: period.periodEndsAt,
     createdAt: new Date(),
   };
-  // Written before the provider call, so the renewal pass already skips (or
-  // reprices) the period while the provider closes what is open.
-  await db.insert(subscriptionCancellation).values(values).onConflictDoUpdate({
-    target: subscriptionCancellation.subscriptionId,
-    set: values,
+  // Under the period's row lock, which the renewal pass takes before it
+  // writes a renewal: what is checked here still holds when the answer is
+  // written, and the pass reads the answer before it prices the renewal.
+  const { previous, offer } = await db.transaction(async (tx) => {
+    await lockPeriod(tx, period.id);
+    const previous = await findCancellation(period.id, tx);
+    if (previous?.outcome === "canceled") {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "billing:error.alreadyCanceled",
+      });
+    }
+    const offer = isDowngrade ? await downgradeOffer(period, tx) : null;
+    if (isDowngrade && !offer) {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "billing:error.downgradeUnavailable",
+      });
+    }
+    if (!isDowngrade) await web.checkCancelable(period.id, tx);
+
+    values.downgradeVariantId = offer?.variantId ?? null;
+    await tx
+      .insert(subscriptionCancellation)
+      .values(values)
+      .onConflictDoUpdate({
+        target: subscriptionCancellation.subscriptionId,
+        set: values,
+      });
+    return { previous, offer };
   });
 
   let url: string | null = null;
@@ -197,14 +227,21 @@ export const cancelSubscription = async (
       throw error;
     }
   }
+  // A portal provider: the payer still has to cancel there, so this is not
+  // a cancel yet (no KPI count, no win-back, the dialog stays).
+  const outcome = url ? ("portal_pending" as const) : values.outcome;
+  if (outcome !== values.outcome) {
+    await db
+      .update(subscriptionCancellation)
+      .set({ outcome })
+      .where(eq(subscriptionCancellation.subscriptionId, period.id));
+  }
 
   await recordBillingAudit({
     referenceId: input.referenceId,
     actorId: user.id,
     ...meta,
-    action: isDowngrade
-      ? "billing.subscription.downgraded"
-      : "billing.subscription.canceled",
+    action: AUDIT_ACTIONS[outcome],
     resourceType: "subscription",
     resourceId: period.id,
     diff: {
@@ -216,7 +253,7 @@ export const cancelSubscription = async (
   });
 
   return {
-    outcome: values.outcome,
+    outcome,
     url,
     periodEndsAt: period.periodEndsAt.toISOString(),
   };
