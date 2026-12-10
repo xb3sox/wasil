@@ -8,9 +8,11 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
+import { getLocale } from "~/lib/i18n";
 import { noindexMetadata } from "~/lib/metadata";
 import { AppSegmentProviders } from "~/lib/providers/app-segment";
 import { getSidebarDefaultOpen } from "~/lib/sidebar";
+import { getLatestChangelogAt } from "~/modules/changelog/entries";
 import { DashboardActionBar } from "~/modules/common/layout/dashboard/action-bar";
 import { DashboardInset } from "~/modules/common/layout/dashboard/inset";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
@@ -118,7 +120,12 @@ async function AdminWorkspace({ children }: { children: React.ReactNode }) {
     <>
       <DashboardSidebar menu={menu} />
       <SidebarInset id="main" tabIndex={-1} className="outline-none">
-        <DashboardActionBar menu={menu} user={user} switcher={false} />
+        <DashboardActionBar
+          menu={menu}
+          user={user}
+          switcher={false}
+          latestChangelogAt={getLatestChangelogAt(await getLocale())}
+        />
         <DashboardInset>{children}</DashboardInset>
       </SidebarInset>
     </>
