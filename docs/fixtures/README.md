@@ -4,7 +4,7 @@
 | -------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `golden-set-v0.json`             | 50 English questions (35 answerable, 15 out of domain) over `evaluations/golden-handbook.ts`.       |
 | `golden-set-ar-v1.json`          | 73 Arabic-first, bilingual questions over 24 chunks, each labelled with a category and the answer.  |
-| `ragas-benchmark-trend.json`     | Trend file written by the Ragas workflow.                                                           |
+| `ragas-benchmark-trend.json`     | Ragas golden-set trend and baseline, one history per generation mode (#624).                        |
 | `golden-set-ar-dialects-v1.json` | 110 Saudi dialect questions (Najdi, Hijazi, Gulf, MSA, Arabizi) over the `golden-set-ar-v1` chunks. |
 | `eval-gate-scenarios-v1.json`    | 13 simulated-customer scenarios (answered, declined) gated in CI (#614).                            |
 | `eval-baseline.json`             | Recorded baselines the dialect and scenario gates check against (#614).                             |
@@ -64,6 +64,27 @@ pnpm with-env pnpm --filter @workspace/api eval:scenarios -- --record-baseline
 A run is `deterministic` only when chat and embeddings both run offline;
 with `OPENAI_API_KEY` (either live) it is `live-openai` (a paid run: owner
 only, never in CI tests).
+
+### Ragas golden-set gate (#624)
+
+`eval:ragas` gates the `golden-set-v0` run against the latest entry of
+`ragas-benchmark-trend.json` with the **same** generation mode; a live run is
+never compared to the fake-provider (`deterministic`) entry. A drop larger
+than 0.03 (`deterministic`) or 0.05 (`live-openai`) from that baseline fails,
+as do the absolute floors. With no baseline for the mode, the drop check is
+skipped and the report shows a warning. For `live-openai` the faithfulness
+floor (0.95, set against the fake provider) is a warning, not a failure.
+
+CI never writes the trend file. The owner records (or, after a real
+improvement, refreshes) the live baseline with a paid run, then commits
+`docs/fixtures/ragas-benchmark-trend.json`:
+
+```bash
+OPENAI_API_KEY=... pnpm with-env pnpm --filter @workspace/api eval:ragas -- --update-trend
+```
+
+`--update-trend` appends the run only when it passes; history is capped at 30
+entries per mode.
 
 ### Same set against Chatbase (manual)
 
