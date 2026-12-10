@@ -5,6 +5,7 @@ import {
   clarifyModeFor,
   isClarifyReply,
   isWeakClarifyTurn,
+  spentTurnOverride,
   wasClarifyReply,
   weakTurnOverride,
 } from "./clarify";
@@ -179,6 +180,37 @@ describe("weakTurnOverride", () => {
         refusalPhrase,
       }),
     ).toBe(refusalPhrase);
+  });
+});
+
+describe("spentTurnOverride", () => {
+  const refusalPhrase = "I don't know.";
+
+  it("refuses a second clarifying question in a row", () => {
+    expect(
+      spentTurnOverride({
+        rawModelText: "Which branch?\n[[CLARIFY]]",
+        refusalPhrase,
+      }),
+    ).toBe(refusalPhrase);
+  });
+
+  it("keeps an answer, a refusal or a handoff", () => {
+    expect(
+      spentTurnOverride({
+        rawModelText: "Cleaning costs 200 SAR [1].",
+        refusalPhrase,
+      }),
+    ).toBeNull();
+    expect(
+      spentTurnOverride({ rawModelText: refusalPhrase, refusalPhrase }),
+    ).toBeNull();
+    expect(
+      spentTurnOverride({
+        rawModelText: "A teammate will help.\n[[CLARIFY]]\n[[ESCALATE]]",
+        refusalPhrase,
+      }),
+    ).toBeNull();
   });
 });
 

@@ -261,21 +261,34 @@ describe("clarifying questions (issue #622)", () => {
     await sendTurn(conv, "kam el si3r");
 
     state.score = 0.9;
-    // A model that asks a second question anyway is still marked, so the
-    // third turn may not ask either.
-    await sendTurn(conv, "التنظيف");
+    // A model that asks a second question anyway is refused in code: the
+    // question never streams and is never stored.
+    const body = await sendTurn(conv, "التنظيف");
     expect(systemPrompts.at(-1)).toMatch(/do not ask another/i);
     expect(systemPrompts.at(-1)).not.toContain("[[CLARIFY]]");
-    let replies = await agentReplies(conv.id);
+    expect(body).not.toContain(QUESTION);
+    const replies = await agentReplies(conv.id);
     expect(replies).toHaveLength(2);
-    expect(replies[1]?.metadata).toMatchObject({ clarify: true });
+    expect(replies[1]?.isRefusal).toBe(true);
+    expect(replies[1]?.content).not.toContain(QUESTION);
+    expect(replies[1]?.metadata).not.toHaveProperty("clarify");
+  });
 
+  it("answers on a grounded turn after a question", async () => {
+    await setClarify(true);
     state.score = 0.15;
-    const calls = systemPrompts.length;
-    await sendTurn(conv, "ok");
-    expect(systemPrompts.length).toBe(calls);
-    replies = await agentReplies(conv.id);
-    expect(replies[2]?.isRefusal).toBe(true);
+    state.reply = `${QUESTION}\n[[CLARIFY]]`;
+    const conv = await newConversation(`vis_cl_answer${RUN_ID}`);
+    await sendTurn(conv, "kam el si3r");
+
+    state.score = 0.9;
+    state.reply = "التنظيف 200 ريال.";
+    const body = await sendTurn(conv, "التنظيف");
+    expect(body).toContain("200");
+    const replies = await agentReplies(conv.id);
+    expect(replies).toHaveLength(2);
+    expect(replies[1]?.isRefusal).toBe(false);
+    expect(replies[1]?.content).toContain("200");
   });
 
   it("never answers from loosely related sources: the reply becomes the refusal", async () => {

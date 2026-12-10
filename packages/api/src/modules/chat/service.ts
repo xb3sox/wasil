@@ -101,6 +101,7 @@ import {
   clarifyModeFor,
   isClarifyReply,
   isWeakClarifyTurn,
+  spentTurnOverride,
   wasClarifyReply,
   weakTurnOverride,
 } from "./clarify";
@@ -2159,11 +2160,18 @@ async function runGroundedChatTurn(
     !actionTurn &&
     !webTurn &&
     !procedureTurn;
+  // After a question (`spent`), a second one is refused in code, not only by
+  // the prompt; that turn is held to the end too so it never streams.
+  const clarifySpentTurn = clarifyMode === "spent";
   const resolveReply = clarifyOnlyTurn
     ? (rawModelText: string, streamed: boolean) =>
         weakTurnOverride({ rawModelText, refusalPhrase }) ??
         directiveResolver(rawModelText, streamed)
-    : directiveResolver;
+    : clarifySpentTurn
+      ? (rawModelText: string, streamed: boolean) =>
+          spentTurnOverride({ rawModelText, refusalPhrase }) ??
+          directiveResolver(rawModelText, streamed)
+      : directiveResolver;
 
   // A stored model outside the catalog or the plan (downgrade) gives way to
   // the plan's default model, with a logged warning (issue #102).
@@ -2285,7 +2293,7 @@ async function runGroundedChatTurn(
       // booking / contact / handoff intent in the last 3 visitor turns (the
       // same signal as the refusal guard) are therefore sent as one chunk;
       // every other turn streams incrementally.
-      holdReplyUntilEnd: directiveIntent || clarifyOnlyTurn,
+      holdReplyUntilEnd: directiveIntent || clarifyOnlyTurn || clarifySpentTurn,
       // Disconnect, takeover or provider failure: nothing is stored or
       // acted on, but the tokens the provider processed are metered.
       onIncomplete: thenRelease(

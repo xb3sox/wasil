@@ -106,6 +106,28 @@ export function weakTurnOverride(input: {
     : input.refusalPhrase;
 }
 
+/**
+ * A `spent` turn (the previous reply was a clarifying question) may answer,
+ * refuse or hand off, never ask again: a second question becomes the
+ * refusal. Null keeps the model's reply.
+ */
+export function spentTurnOverride(input: {
+  rawModelText: string;
+  refusalPhrase: string;
+}): string | null {
+  const parsed = parseDirectives(input.rawModelText, { timeZone: "UTC" });
+  const visible = parsed.visible.trim();
+  if (visible === input.refusalPhrase.trim()) return null;
+  return isClarifyReply({
+    mode: "spent",
+    parsed,
+    isRefusal: false,
+    visibleText: visible,
+  })
+    ? input.refusalPhrase
+    : null;
+}
+
 /** A stored agent reply's metadata marks a clarifying question. */
 export function wasClarifyReply(
   metadata: Record<string, unknown> | null | undefined,
