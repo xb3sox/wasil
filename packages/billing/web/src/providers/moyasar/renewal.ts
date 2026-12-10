@@ -160,20 +160,6 @@ const canceledByStore = () =>
       ),
   );
 
-const isCanceledByStore = async (subscriptionId: string) => {
-  const [row] = await db
-    .select({ id: subscriptionCancellation.id })
-    .from(subscriptionCancellation)
-    .where(
-      and(
-        eq(subscriptionCancellation.subscriptionId, subscriptionId),
-        eq(subscriptionCancellation.outcome, "canceled"),
-      ),
-    )
-    .limit(1);
-  return Boolean(row);
-};
-
 /**
  * Locks the period's row. The renewal pass (before it writes a renewal) and
  * the cancel flow (before it records a cancel or downgrade) both take it, so
@@ -334,7 +320,6 @@ export const renewMoyasarSubscriptions = async (
     const { attempt, downgradeVariantId } = written;
 
     let invoiceUrl: string;
-    let invoiceId: string;
     try {
       const backUrl =
         typeof returnUrl === "string"
@@ -375,7 +360,6 @@ export const renewMoyasarSubscriptions = async (
         `[moyasar] renewal ${attempt.id} issued for ${period.subscriptionId}`,
       );
       invoiceUrl = invoice.url;
-      invoiceId = invoice.id;
     } catch (error) {
       // No invoice is bound to it, so no payment can reach it: drop the row
       // so the next pass issues the renewal again.
@@ -387,26 +371,6 @@ export const renewMoyasarSubscriptions = async (
       return;
     }
 
-    // A cancel that landed while the invoice was being created (#585): it
-    // could not close an invoice it did not see, so close it here.
-    if (await isCanceledByStore(period.subscriptionId)) {
-      try {
-        const paid = await closeInvoice(invoiceId);
-        if (paid) {
-          logger.warn(
-            `[moyasar] renewal ${attempt.id} was paid before its cancel was seen`,
-          );
-        } else {
-          await expireCanceledRenewal(attempt.id);
-        }
-      } catch (error) {
-        logger.error(
-          `[moyasar] canceled renewal ${attempt.id} not closed: ${String(error)}`,
-        );
-        result.errors += 1;
-      }
-      return;
-    }
     result.invoiced += 1;
 
     // A downgrade the store chose is not a catalog price change.

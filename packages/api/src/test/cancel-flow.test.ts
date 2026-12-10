@@ -744,42 +744,36 @@ describe("review fixes (#585)", () => {
     expect(await cancellationOf(sub.id)).toBeUndefined();
   });
 
-  it("a renewal issued while the store cancels is closed once its invoice is bound", async () => {
-    const ref = await createOrg(owner, "bind");
+  it("a cancel still holds when the renewal attempt is busy (webhook holds its lock)", async () => {
+    const ref = await createOrg(owner, "busy");
     const sub = await paidPeriod(ref, "sar-pro");
-    // The cancel lands while Moyasar creates the renewal invoice.
-    const cancelDuringCreate: typeof fetch = async (input, init) => {
-      const url = new URL(input instanceof Request ? input.url : input);
-      if (init?.method === "POST" && url.pathname.endsWith("/invoices")) {
-        await db.insert(subscriptionCancellation).values({
-          workspaceId: ref,
-          subscriptionId: sub.id,
-          variantId: sub.variantId,
-          reason: "price",
-          outcome: "canceled",
-          locale: "en",
-          periodEndsAt: sub.periodEndsAt,
-        });
-      }
-      return sim.fetch(input, init);
-    };
-    vi.stubGlobal("fetch", cancelDuringCreate);
-    try {
-      await renew(ref, new Date(sub.periodEndsAt.getTime() - DAY));
-    } finally {
-      vi.stubGlobal("fetch", sim.fetch);
-    }
+    expect(
+      await renew(ref, new Date(sub.periodEndsAt.getTime() - DAY)),
+    ).toMatchObject({ invoiced: 1 });
     const [renewal] = await db
       .select()
       .from(paymentAttempt)
       .where(eq(paymentAttempt.renewsSubscriptionId, sub.id));
-    expect(renewal).toMatchObject({
-      status: "expired",
-      failureReason: "canceled",
+
+    // A webhook or the reconciliation job holds the attempt's row lock.
+    const res = await db.transaction(async (tx) => {
+      await tx
+        .select({ id: paymentAttempt.id })
+        .from(paymentAttempt)
+        .where(eq(paymentAttempt.id, renewal!.id))
+        .for("update");
+      return cancel(owner, ref, sub.id, { reason: "price" });
     });
+    expect(res.status).toBe(200);
     expect(sim.invoices.get(renewal!.providerInvoiceId!)?.status).toBe(
       "canceled",
     );
+    expect(await cancellationOf(sub.id)).toMatchObject({
+      outcome: "canceled",
+    });
+    expect(
+      await renew(ref, new Date(sub.periodEndsAt.getTime() + 8 * DAY)),
+    ).toMatchObject({ invoiced: 0, pastDue: 0, warned: 0, downgraded: 0 });
   });
 
   it("refuses to cancel a period whose renewal is already paid (409 renewalPaid)", async () => {

@@ -134,7 +134,9 @@ export interface BillingProviderStrategy {
   retention: RetentionOffers;
   /**
    * Stops the period's renewal; access lasts to the period end. A `url` is
-   * the provider portal where the payer finishes the cancel.
+   * the provider portal where the payer finishes the cancel. Throws only
+   * while nothing was changed at the provider (the caller then drops its
+   * answer); once an invoice is closed it returns.
    */
   cancelSubscription: (
     input: CancelSubscriptionInput,

@@ -171,4 +171,30 @@ describe("portal providers (#585)", () => {
     expect(send).not.toHaveBeenCalled();
     expect((await rowOf(store.subscriptionId))?.winBackAt).toBeNull();
   });
+
+  it("gets the win-back once the provider reports the period canceled", async () => {
+    const store = await portalStore("wb-done");
+    await cancelIn(store, "price");
+    await db
+      .update(subscriptionCancellation)
+      .set({ createdAt: new Date(Date.now() - 20 * DAY) })
+      .where(eq(subscriptionCancellation.subscriptionId, store.subscriptionId));
+    await db
+      .update(subscription)
+      .set({ status: "canceled", periodEndsAt: new Date(Date.now() - DAY) })
+      .where(eq(subscription.id, store.subscriptionId));
+
+    const send = vi.fn<(email: WinBackEmail) => Promise<void>>(() =>
+      Promise.resolve(),
+    );
+    expect(
+      await runWinBackPass({
+        referenceIds: [store.user.id],
+        isConfigured: () => true,
+        send,
+      }),
+    ).toMatchObject({ sent: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0]).toMatchObject({ to: store.user.email });
+  });
 });

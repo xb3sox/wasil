@@ -7,6 +7,7 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { BillingProvider } from "../types";
 import { SETTLED_STATUSES } from "./lifecycle";
+import { isAttemptBusy } from "./payment";
 import { closeInvoice, expireCanceledRenewal } from "./renewal";
 
 import type { BillingProviderStrategy } from "../types";
@@ -37,6 +38,10 @@ export const cancelSubscription: BillingProviderStrategy["cancelSubscription"] =
         ),
       );
 
+    // At most one renewal per period (unique `renews_subscription_id`).
+    // Once an invoice is closed nothing here throws: the cancel already
+    // took effect at Moyasar, so the caller must keep its answer.
+    let closed = 0;
     for (const renewal of open) {
       let paid: Awaited<ReturnType<typeof closeInvoice>>;
       try {
@@ -45,17 +50,30 @@ export const cancelSubscription: BillingProviderStrategy["cancelSubscription"] =
         logger.error(
           `[moyasar] cancel: renewal invoice ${renewal.id} not closed: ${String(error)}`,
         );
+        if (closed) continue;
         throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
           code: "billing:error.subscriptionUpdate",
         });
       }
       // Paid before the cancel: the next period is the store's.
       if (paid) {
+        if (closed) continue;
         throw new HttpException(HttpStatusCode.CONFLICT, {
           code: "billing:error.renewalPaid",
         });
       }
-      await expireCanceledRenewal(renewal.id);
+      closed += 1;
+      try {
+        await expireCanceledRenewal(renewal.id);
+      } catch (error) {
+        // A webhook or the reconciliation job holds the attempt: its
+        // invoice is closed, so that path settles it; the cancel stands.
+        if (!isAttemptBusy(error)) {
+          logger.error(
+            `[moyasar] cancel: closed renewal ${renewal.id} not expired: ${String(error)}`,
+          );
+        }
+      }
     }
     return { url: null };
   };

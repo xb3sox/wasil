@@ -223,6 +223,8 @@ export const cancelSubscription = async (
         redirectUrl: input.redirectUrl,
       }));
     } catch (error) {
+      // The provider throws only before it closed anything, so the answer
+      // never outlives a cancel that took effect.
       await restore(period.id, previous);
       throw error;
     }

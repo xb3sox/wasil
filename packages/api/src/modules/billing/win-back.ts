@@ -28,6 +28,7 @@ import { config as i18nConfig } from "@workspace/i18n";
 import { logger } from "@workspace/shared/logger";
 
 import { env } from "../../env";
+import { effectiveCancelOutcome } from "./cancel-outcome";
 
 import type { EmailVariables } from "@workspace/email";
 import type { EmailHeaders } from "@workspace/email/server";
@@ -262,9 +263,9 @@ export const runWinBackPass = async ({
     )
     .where(
       and(
-        // Portal cancels the payer has not finished (`portal_pending`) and
-        // downgrades get none.
-        eq(subscriptionCancellation.outcome, "canceled"),
+        // Downgrades get none; a portal cancel only once the provider
+        // reports the period canceled.
+        eq(effectiveCancelOutcome, "canceled"),
         isNull(subscriptionCancellation.winBackAt),
         lte(
           subscriptionCancellation.createdAt,

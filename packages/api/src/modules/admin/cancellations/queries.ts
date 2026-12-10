@@ -1,5 +1,5 @@
 import { CancelReason } from "@workspace/billing";
-import { and, count, desc, eq, gte, ne, or, sql } from "@workspace/db";
+import { and, count, desc, eq, gte, ne, sql } from "@workspace/db";
 import {
   organization,
   subscription,
@@ -7,13 +7,7 @@ import {
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
-/**
- * A portal cancel counts once the provider reports the period canceled;
- * until then it stays `portal_pending` (the payer may never finish it).
- */
-const effectiveOutcome = sql<
-  "canceled" | "downgraded" | "portal_pending"
->`case when ${subscriptionCancellation.outcome} = 'portal_pending' and ${subscription.status} = 'canceled' then 'canceled' else ${subscriptionCancellation.outcome}::text end`;
+import { effectiveCancelOutcome } from "../../billing/cancel-outcome";
 
 /** Answers the admin list shows, newest first. */
 export const CANCELLATIONS_LIST_LIMIT = 500;
@@ -34,7 +28,7 @@ export const listCancellations = async () => {
       variantId: subscriptionCancellation.variantId,
       reason: subscriptionCancellation.reason,
       details: subscriptionCancellation.details,
-      outcome: effectiveOutcome,
+      outcome: effectiveCancelOutcome,
       downgradeVariantId: subscriptionCancellation.downgradeVariantId,
       periodEndsAt: subscriptionCancellation.periodEndsAt,
       createdAt: subscriptionCancellation.createdAt,
@@ -76,10 +70,7 @@ export const countCancellations = async (days: number) => {
     .where(
       and(
         gte(subscriptionCancellation.createdAt, since),
-        or(
-          ne(subscriptionCancellation.outcome, "portal_pending"),
-          eq(subscription.status, "canceled"),
-        ),
+        ne(effectiveCancelOutcome, "portal_pending"),
       ),
     )
     .groupBy(subscriptionCancellation.reason, subscriptionCancellation.outcome);
