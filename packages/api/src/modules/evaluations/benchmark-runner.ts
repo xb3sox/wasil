@@ -17,9 +17,14 @@ import {
   aiConfig,
   configuredEmbeddingOrigin,
   isChatLive,
+  isEmbeddingLive,
 } from "../ai/provider";
 import { createDefaultModelGateway } from "../chat/model-gateway";
 import { buildGroundedSystemPrompt } from "../chat/prompt-builder";
+import {
+  retrieveForQueries,
+  rewriteFirstTurnQuery,
+} from "../chat/query-rewrite";
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
@@ -28,6 +33,7 @@ import { estimateTokens } from "../knowledge/chunker";
 import { createDefaultEmbeddingProvider } from "../knowledge/embeddings";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
+  DEFAULT_RETRIEVAL_LIMIT,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
 import { isRefusalText } from "./arabic-text";
@@ -35,6 +41,7 @@ import {
   ARABIC_EVAL_REFUSAL_PHRASE,
   loadArabicDialectSet,
   scoreArabicDialectRun,
+  summarizeQueryRewrites,
 } from "./golden-arabic";
 import { GOLDEN_HANDBOOK_SECTIONS } from "./golden-handbook";
 import {
@@ -49,6 +56,7 @@ import type {
 import type {
   ArabicBenchmarkReport,
   ArabicCaseResponse,
+  ArabicKnowledgeChunk,
 } from "./golden-arabic";
 
 export const goldenSetSchema = z.object({
@@ -778,13 +786,101 @@ export function formatRagasMarkdownReport(
 }
 
 /**
+ * Seeds an ephemeral eval workspace: the organization, an active agent and
+ * one ready source holding `chunks` (embedded with the configured provider).
+ * The caller deletes the organization when done (the rest cascades).
+ */
+export async function seedEvalWorkspace(input: {
+  runId: string;
+  orgId: string;
+  agentId: string;
+  sourceId: string;
+  /** "Arabic Dialect" → names and slugs of the workspace and agent. */
+  label: string;
+  sourceName: string;
+  chunks: ArabicKnowledgeChunk[];
+}): Promise<void> {
+  const { runId, orgId, agentId, sourceId, chunks } = input;
+  const slug = input.label.toLowerCase().replace(/\s+/g, "-");
+  const embedder = createDefaultEmbeddingProvider();
+
+  await db.insert(organization).values({
+    id: orgId,
+    name: `${input.label} Eval Workspace ${runId}`,
+    slug: `${slug}-eval-${runId.toLowerCase()}`,
+    createdAt: new Date(),
+  });
+  await db.insert(agent).values({
+    id: agentId,
+    workspaceId: orgId,
+    name: `${input.label} Benchmark Agent`,
+    slug: `${slug}-benchmark-agent`,
+    status: "active",
+  });
+
+  const embedResult = await embedder.generateEmbeddings({
+    workspaceId: orgId,
+    texts: chunks.map((c) => c.content),
+    dimensions: embedder.getDimensions(),
+  });
+
+  await db.insert(dataSource).values({
+    id: sourceId,
+    workspaceId: orgId,
+    agentId,
+    type: "text",
+    name: input.sourceName,
+    status: "ready",
+    contentHash: `${slug}_${runId}`,
+    embeddingModel: embedResult.model,
+    embeddingDimensions: embedder.getDimensions(),
+    ...configuredEmbeddingOrigin(),
+    totalTokens: chunks.reduce((sum, c) => sum + estimateTokens(c.content), 0),
+    totalChunks: chunks.length,
+    lastSyncedAt: new Date(),
+  });
+
+  await db.insert(documentChunk).values(
+    chunks.map((chunk, idx) => ({
+      // Ordered ids: retrieval breaks score ties by id, so a random id would
+      // make the top source (and a deterministic run's scores) vary per run.
+      id: `chk_eval_${runId}_${String(idx).padStart(4, "0")}`,
+      sourceId,
+      workspaceId: orgId,
+      agentId,
+      chunkIndex: idx,
+      content: chunk.content,
+      tokenCount: estimateTokens(chunk.content),
+      pageNumber: idx + 1,
+      heading: chunk.heading,
+      embedding: embedResult.embeddings[idx]?.embedding ?? [],
+    })),
+  );
+}
+
+/**
+ * `deterministic` only when chat and embeddings both run on the fake
+ * provider: live embeddings change retrieval, so a run with either live is
+ * `live-openai` and never checked against (or recorded as) the fake baseline.
+ */
+export function evalGenerationMode(): "live-openai" | "deterministic" {
+  return isChatLive() || isEmbeddingLive() ? "live-openai" : "deterministic";
+}
+
+/**
  * Runs the Saudi dialect set (golden-arabic.ts) through the production
  * retrieval, refusal and generation path in an ephemeral workspace, then
  * scores grounding, refusal and language match. Needs Postgres.
  */
 export async function runArabicDialectBenchmark(
-  options: { datasetPath?: string; scoreThreshold?: number } = {},
+  options: {
+    datasetPath?: string;
+    scoreThreshold?: number;
+    /** First-turn query rewrite as in the chat (issue #616); default on. */
+    queryRewrite?: boolean;
+  } = {},
 ): Promise<ArabicBenchmarkReport> {
+  const queryRewrite = options.queryRewrite ?? true;
   const { dataset, chunks } = loadArabicDialectSet(options.datasetPath);
   const scoreThreshold = options.scoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD;
   const runId = generateId();
@@ -793,71 +889,42 @@ export async function runArabicDialectBenchmark(
   const sourceId = `src_eval_${runId}`;
   const chunkIdByContent = new Map(chunks.map((c) => [c.content, c.id]));
 
-  const embedder = createDefaultEmbeddingProvider();
   const gateway = createDefaultModelGateway();
   const refusalGuard = createGroundingRefusalGuard();
 
   try {
-    await db.insert(organization).values({
-      id: orgId,
-      name: `Arabic Dialect Eval Workspace ${runId}`,
-      slug: `ar-dialect-eval-${runId.toLowerCase()}`,
-      createdAt: new Date(),
-    });
-    await db.insert(agent).values({
-      id: agentId,
-      workspaceId: orgId,
-      name: "Arabic Dialect Benchmark Agent",
-      slug: "arabic-dialect-benchmark-agent",
-      status: "active",
-    });
-
-    const embedResult = await embedder.generateEmbeddings({
-      workspaceId: orgId,
-      texts: chunks.map((c) => c.content),
-      dimensions: embedder.getDimensions(),
-    });
-
-    await db.insert(dataSource).values({
-      id: sourceId,
-      workspaceId: orgId,
+    await seedEvalWorkspace({
+      runId,
+      orgId,
       agentId,
-      type: "text",
-      name: dataset.knowledgeBase,
-      status: "ready",
-      contentHash: `ar_dialect_${runId}`,
-      embeddingModel: embedResult.model,
-      embeddingDimensions: embedder.getDimensions(),
-      ...configuredEmbeddingOrigin(),
-      totalTokens: chunks.reduce(
-        (sum, c) => sum + estimateTokens(c.content),
-        0,
-      ),
-      totalChunks: chunks.length,
-      lastSyncedAt: new Date(),
+      sourceId,
+      label: "Arabic Dialect",
+      sourceName: dataset.knowledgeBase,
+      chunks,
     });
-
-    await db.insert(documentChunk).values(
-      chunks.map((chunk, idx) => ({
-        sourceId,
-        workspaceId: orgId,
-        agentId,
-        chunkIndex: idx,
-        content: chunk.content,
-        tokenCount: estimateTokens(chunk.content),
-        pageNumber: idx + 1,
-        heading: chunk.heading,
-        embedding: embedResult.embeddings[idx]?.embedding ?? [],
-      })),
-    );
 
     const responses: ArabicCaseResponse[] = [];
+    const rewrites: Array<{ status: string; latencyMs: number }> = [];
     for (const item of dataset.cases) {
-      const retrieval = await retrieveWorkspaceChunks({
-        workspaceId: orgId,
-        agentId,
-        query: item.question,
-        scoreThreshold,
+      // Each case is a first turn: rewritten before retrieval, as in chat.
+      const rewrite = queryRewrite
+        ? await rewriteFirstTurnQuery({ query: item.question })
+        : null;
+      if (rewrite) rewrites.push(rewrite);
+      const retrieval = await retrieveForQueries(
+        rewrite?.queries ?? [item.question],
+        (query) =>
+          retrieveWorkspaceChunks({
+            workspaceId: orgId,
+            agentId,
+            query,
+            scoreThreshold,
+          }),
+        DEFAULT_RETRIEVAL_LIMIT,
+      );
+      const retrievedChunkIds = retrieval.chunks.flatMap((c) => {
+        const id = chunkIdByContent.get(c.content);
+        return id ? [id] : [];
       });
       const refusal = refusalGuard.evaluate({
         query: item.question,
@@ -872,6 +939,7 @@ export async function runArabicDialectBenchmark(
           answer: ARABIC_EVAL_REFUSAL_PHRASE,
           refused: true,
           citedChunkIds: [],
+          retrievedChunkIds,
         });
         continue;
       }
@@ -911,16 +979,21 @@ export async function runArabicDialectBenchmark(
           return id ? [id] : [];
         }),
         hasPhantomCitation: citations.hasPhantomCitation,
+        retrievedChunkIds,
       });
     }
 
-    return scoreArabicDialectRun({
+    const report = scoreArabicDialectRun({
       system: "wasil",
-      generationMode: isChatLive() ? "live-openai" : "deterministic",
+      generationMode: evalGenerationMode(),
       dataset,
       chunks,
       responses,
     });
+    return {
+      ...report,
+      queryRewrite: summarizeQueryRewrites(rewrites, queryRewrite),
+    };
   } finally {
     await db
       .delete(organization)
