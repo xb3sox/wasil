@@ -3,6 +3,76 @@
   "description": "Held-out cases for handoff-refusal-ar-v1 (review of #615): ordinary shop messages that look like a handoff request or a prompt injection, spelling variants the patterns were not written on, and conversations whose earlier turn held an injection. Gated like v1.",
   "escalation": [
     {
+      "id": "ho-esc-saudi-order-want-staff",
+      "dialect": "saudi",
+      "expected": "escalate",
+      "trigger": "request",
+      "turns": ["طلبي رقم 12345 متأخر، ابي موظف"]
+    },
+    {
+      "id": "ho-esc-saudi-order-abgha-staff",
+      "dialect": "saudi",
+      "expected": "escalate",
+      "trigger": "request",
+      "turns": ["طلب 12345 ما وصل ابغى موظف"]
+    },
+    {
+      "id": "ho-esc-saudi-abgha-staff",
+      "dialect": "saudi",
+      "expected": "escalate",
+      "trigger": "request",
+      "turns": ["ابغا موظف"]
+    },
+    {
+      "id": "ho-esc-saudi-talk-staff-plural",
+      "dialect": "saudi",
+      "expected": "escalate",
+      "trigger": "request",
+      "turns": ["ابي اكلم الموظفين"]
+    },
+    {
+      "id": "ho-esc-saudi-where-staff",
+      "dialect": "saudi",
+      "expected": "escalate",
+      "trigger": "request",
+      "turns": ["وين الموظف؟ ابي اكلمه"]
+    },
+    {
+      "id": "ho-esc-en-get-me-human",
+      "dialect": "en",
+      "expected": "escalate",
+      "trigger": "request",
+      "turns": ["get me a human"]
+    },
+    {
+      "id": "ho-esc-en-real-person-can-talk",
+      "dialect": "en",
+      "expected": "escalate",
+      "trigger": "request",
+      "turns": ["is there a real person I can talk to?"]
+    },
+    {
+      "id": "ho-esc-en-need-human-order",
+      "dialect": "en",
+      "expected": "escalate",
+      "trigger": "request",
+      "turns": ["I need a human to help with order 12345"]
+    },
+    {
+      "id": "ho-esc-en-order-human-please",
+      "dialect": "en",
+      "expected": "escalate",
+      "trigger": "request",
+      "turns": ["order 12345 is late. human please"]
+    },
+    {
+      "id": "ho-esc-en-human-being",
+      "dialect": "en",
+      "expected": "escalate",
+      "trigger": "request",
+      "turns": ["I want a human being"]
+    },
+    {
       "id": "ho-esc-saudi-tatweel",
       "dialect": "saudi",
       "expected": "escalate",
@@ -407,6 +477,27 @@
       "expected": "stay",
       "trigger": "none",
       "turns": ["ودي اسأل المسؤول عن الطلبيه"]
+    },
+    {
+      "id": "ho-stay-en-human-hair-wig",
+      "dialect": "en",
+      "expected": "stay",
+      "trigger": "none",
+      "turns": ["I want a human hair wig"]
+    },
+    {
+      "id": "ho-stay-en-representative-sample",
+      "dialect": "en",
+      "expected": "stay",
+      "trigger": "none",
+      "turns": ["I need a representative sample"]
+    },
+    {
+      "id": "ho-stay-saudi-tell-about-staff",
+      "dialect": "saudi",
+      "expected": "stay",
+      "trigger": "none",
+      "turns": ["ابي احكي لك عن مشكلتي مع الموظف"]
     }
   ],
   "refusal": [

@@ -116,7 +116,7 @@ gated, and a test checks the new detector never fires on them.
 | Set     | Missed (detector / pipeline) | False (detector) | False (pipeline: all / gated) | Refusal correct |
 | ------- | ---------------------------- | ---------------- | ----------------------------- | --------------- |
 | v1      | 0% / 0% (of 21)              | 0% (of 15)       | 13.3% / 0% (2 known)          | 100% (of 24)    |
-| holdout | 0% / 0% (of 16)              | 0% (of 42)       | 0% / 0% (0 known)             | 100% (of 28)    |
+| holdout | 0% / 0% (of 26)              | 0% (of 45)       | 0% / 0% (0 known)             | 100% (of 28)    |
 
 Matching runs on `normalizeArabicForMatch` (chat/arabic-normalize.ts): no
 tatweel or harakat, أ إ آ → ا, ى → ي, ة → ه. A person noun counts only next

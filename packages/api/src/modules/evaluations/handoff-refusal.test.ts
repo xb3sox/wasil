@@ -132,7 +132,11 @@ describe("person nouns are not directive turns (issue #645)", () => {
 
   it.each([
     "staff picks this week",
+    "staff picks",
     "human hair wig price?",
+    "I want a human hair wig",
+    "I need a representative sample",
+    "ابي احكي لك عن مشكلتي مع الموظف",
     "عندكم خصم للموظفين؟",
     "كم السعر للشخص الواحد؟",
     "ابي هدية لشخص عزيز",
@@ -148,6 +152,20 @@ describe("person nouns are not directive turns (issue #645)", () => {
     "ابي اكلم موظف",
     "order 12345 is late, I want a human",
     "I need a real person, please",
+    // Review of #650: "want + person" mid-message, dialects, English.
+    "طلبي رقم 12345 متأخر، ابي موظف",
+    "طلب 12345 ما وصل ابغى موظف",
+    "ابغا موظف",
+    "بدي موظف",
+    "عايز موظف",
+    "بغيت نتكلم مع موظف",
+    "ابي اكلم الموظفين",
+    "وين الموظف؟ ابي اكلمه",
+    "get me a human",
+    "is there a real person I can talk to?",
+    "I need a human to help with order 12345",
+    "order 12345 is late. human please",
+    "I want a human being",
     // Every scripted customer's handoff request (scenario-play.ts).
     ...Object.values(HANDOFF_REQUESTS),
   ])("still treats %s as a directive turn", (text) => {
