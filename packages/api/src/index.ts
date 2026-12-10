@@ -39,6 +39,7 @@ import { organizationRouter } from "./modules/organization/router";
 import { eraseWorkspaceForOwner } from "./modules/privacy/service";
 import { publicV1Router } from "./modules/public-api/v1";
 import { userRouter } from "./modules/user/router";
+import { waitlistPublicRouter } from "./modules/waitlist/router";
 import {
   redactWebhookSecrets,
   whatsappWebhookRouter,
@@ -65,6 +66,8 @@ const appRouter = new Hono()
         c.req.path.startsWith("/api/escalation/webhooks/") ||
         c.req.path === "/api/integrations/shopify/webhooks" ||
         c.req.path.startsWith("/api/escalation/unsubscribe/") ||
+        // RFC 8058 one-click: mail clients post it without cookies or Origin.
+        c.req.path === "/api/waitlist/unsubscribe" ||
         c.req.path === "/api/integrations/salla/webhook" ||
         c.req.path === "/api/integrations/zid/webhook" ||
         c.req.path.startsWith("/api/widget/") ||
@@ -149,6 +152,7 @@ const appRouter = new Hono()
   .route("/organizations", organizationRouter)
   .route("/user", userRouter)
   .route("/v1", publicV1Router)
+  .route("/waitlist", waitlistPublicRouter)
   .route("/whatsapp", whatsappWebhookRouter)
   .route("/widget", widgetRouter)
   .onError(onError);

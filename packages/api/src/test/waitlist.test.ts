@@ -14,6 +14,15 @@ import { user, waitlistEntry } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
+import {
+  consumeWaitlistUnsubscribeLimit,
+  WAITLIST_UNSUBSCRIBE_GLOBAL_LIMIT_PER_HOUR,
+} from "../lib/contact-rate-limit";
+import {
+  memoryRateLimitStore,
+  resetRateLimiterStore,
+  setRateLimitStoreForTest,
+} from "../modules/abuse/rate-limiter";
 import { deleteStaleWaitlistEntries } from "../modules/waitlist/retention";
 import {
   confirmWaitlist,
@@ -35,6 +44,7 @@ const mail = vi.hoisted(() => ({
     locale?: string;
     url: string;
     unsubscribeUrl: string;
+    headers?: Record<string, string>;
   }[],
 }));
 
@@ -48,12 +58,14 @@ vi.mock("@workspace/email/server", async (importOriginal) => {
       template: string;
       locale?: string;
       variables: { url: string; unsubscribeUrl: string };
+      headers?: Record<string, string>;
     }) => {
       if (mail.fail) throw new Error("smtp down");
       mail.sent.push({
         to: input.to,
         template: input.template,
         locale: input.locale,
+        headers: input.headers,
         ...input.variables,
       });
     },
@@ -304,6 +316,160 @@ describe("unsubscribe", () => {
       ),
     ).toBe(true);
     expect(await findEntry("unsub")).toBeUndefined();
+  });
+});
+
+/** The one-click URL the List-Unsubscribe header names (issue #640). */
+const oneClickUrl = (sent: { headers?: Record<string, string> }) =>
+  /^<([^>]+)>/.exec(sent.headers?.["List-Unsubscribe"] ?? "")?.[1] ?? "";
+
+const oneClick = (url: string, init: RequestInit = {}) => {
+  const target = new URL(url);
+  return appRouter.request(`${ORIGIN}${target.pathname}${target.search}`, {
+    method: "POST",
+    // What a mail client sends (RFC 8058): no cookie, no Origin.
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "List-Unsubscribe=One-Click",
+    ...init,
+  });
+};
+
+describe("List-Unsubscribe headers (#640)", () => {
+  it("names the one-click endpoint on the confirm email", async () => {
+    await join("header");
+    const row = await findEntry("header");
+    const [sent] = mailsTo("header");
+
+    expect(sent?.headers?.["List-Unsubscribe-Post"]).toBe(
+      "List-Unsubscribe=One-Click",
+    );
+    const url = new URL(oneClickUrl(sent!));
+    expect(url.origin + url.pathname).toBe(`${BASE}/api/waitlist/unsubscribe`);
+    expect(url.searchParams.get("id")).toBe(row!.id);
+    expect(url.searchParams.get("token")).toBe(
+      waitlistToken("unsubscribe", row!.id),
+    );
+    expect(url.searchParams.get("locale")).toBe("ar");
+  });
+
+  it("is on the invite and launch emails too", async () => {
+    const admin = await signIn("header-admin", "admin");
+    await join("header-invite", { locale: "en" });
+    const row = await findEntry("header-invite");
+    await confirmWaitlist(row!.id, waitlistToken("confirm", row!.id));
+    mail.sent.length = 0;
+
+    await call(admin, `/api/admin/waitlist/${row!.id}/invite`, "POST");
+    await call(admin, "/api/admin/waitlist/launch", "POST");
+
+    const templates = mailsTo("header-invite").map((sent) => sent.template);
+    expect(templates).toEqual(["waitlist-invite", "waitlist-launch"]);
+    for (const sent of mailsTo("header-invite")) {
+      expect(sent.headers?.["List-Unsubscribe-Post"]).toBe(
+        "List-Unsubscribe=One-Click",
+      );
+      expect(oneClickUrl(sent)).toContain(`id=${row!.id}`);
+    }
+  });
+});
+
+describe("one-click unsubscribe endpoint (#640)", () => {
+  it("deletes the entry on a POST without cookies or Origin", async () => {
+    await join("oneclick");
+    const [sent] = mailsTo("oneclick");
+
+    const res = await oneClick(oneClickUrl(sent!));
+    expect(res.status).toBe(200);
+    expect(await findEntry("oneclick")).toBeUndefined();
+  });
+
+  it("answers the same for a bad token, an unknown id and a repeat", async () => {
+    await join("oneclick-bad");
+    const row = await findEntry("oneclick-bad");
+    const good = new URL(oneClickUrl(mailsTo("oneclick-bad")[0]!));
+
+    const bad = new URL(good);
+    bad.searchParams.set("token", waitlistToken("confirm", row!.id));
+    const unknown = new URL(good);
+    unknown.searchParams.set("id", "no-such-entry");
+    const empty = new URL(good.origin + good.pathname);
+
+    const answers = [];
+    for (const url of [bad, unknown, empty, good, good]) {
+      const res = await oneClick(url.href);
+      answers.push({ status: res.status, body: await res.text() });
+    }
+    expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(
+      1,
+    );
+    expect(answers[0]?.status).toBe(200);
+    expect(await findEntry("oneclick-bad")).toBeUndefined();
+  });
+
+  it("keeps the entry when only the wrong token is sent", async () => {
+    await join("oneclick-keep");
+    const row = await findEntry("oneclick-keep");
+    const url = new URL(oneClickUrl(mailsTo("oneclick-keep")[0]!));
+    url.searchParams.set("token", "0".repeat(64));
+
+    expect((await oneClick(url.href)).status).toBe(200);
+    expect(await findEntry("oneclick-keep")).toMatchObject({ id: row!.id });
+  });
+
+  it("is not blocked by a cross-site Origin (no CSRF check)", async () => {
+    await join("oneclick-origin");
+    const url = oneClickUrl(mailsTo("oneclick-origin")[0]!);
+    const res = await oneClick(url, {
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        origin: "https://mail.example.net",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(await findEntry("oneclick-origin")).toBeUndefined();
+  });
+
+  it("unsubscribes a valid token even when junk tokens drained the limit", async () => {
+    await join("oneclick-flood");
+    const good = new URL(oneClickUrl(mailsTo("oneclick-flood")[0]!));
+    const junk = new URL(good);
+    junk.searchParams.set("token", "f".repeat(64));
+
+    resetRateLimiterStore();
+    setRateLimitStoreForTest(memoryRateLimitStore);
+    try {
+      for (let i = 0; i < WAITLIST_UNSUBSCRIBE_GLOBAL_LIMIT_PER_HOUR; i++) {
+        await consumeWaitlistUnsubscribeLimit(new Headers());
+      }
+      // Bad tokens are now refused...
+      expect((await oneClick(junk.href)).status).toBe(429);
+      // ...but a real unsubscribe still goes through.
+      const res = await oneClick(good.href);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
+      expect(await findEntry("oneclick-flood")).toBeUndefined();
+    } finally {
+      setRateLimitStoreForTest(null);
+      resetRateLimiterStore();
+    }
+  });
+
+  it("sends a GET to the confirm page instead of unsubscribing", async () => {
+    await join("oneclick-get");
+    const row = await findEntry("oneclick-get");
+    const url = new URL(oneClickUrl(mailsTo("oneclick-get")[0]!));
+
+    const res = await appRouter.request(
+      `${ORIGIN}${url.pathname}${url.search}`,
+    );
+    expect(res.status).toBe(303);
+    const location = new URL(res.headers.get("location")!, BASE);
+    expect(location.pathname).toBe("/ar/waitlist/unsubscribe");
+    expect(location.searchParams.get("id")).toBe(row!.id);
+    expect(location.searchParams.get("token")).toBe(
+      waitlistToken("unsubscribe", row!.id),
+    );
+    expect(await findEntry("oneclick-get")).toBeDefined();
   });
 });
 
