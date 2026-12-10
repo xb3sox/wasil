@@ -25,6 +25,9 @@ export const user = pgTable("user", {
   banned: boolean("banned").default(false),
   banReason: text("ban_reason"),
   banExpires: timestamp("ban_expires"),
+  // When this user's one free trial was granted (#71). Kept on the user so
+  // deleting the trial workspace does not unlock another trial.
+  trialRedeemedAt: timestamp("trial_redeemed_at"),
 });
 
 export const session = pgTable(

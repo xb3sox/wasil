@@ -12,7 +12,7 @@ import {
   getOrganizationBillableSeatsCount,
   getWorkspaceTrialEndsAt,
 } from "@workspace/billing/server";
-import { and, eq, sql } from "@workspace/db";
+import { and, eq, isNull, sql } from "@workspace/db";
 import { member, organization, user } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
@@ -21,31 +21,27 @@ import { isBlockedByTwoFactorPolicy } from "./utils";
 
 /**
  * Starts the workspace's free trial (#71) from when it was created: one trial
- * per user, so creating more workspaces does not stack trial spend.
+ * per user, so creating (or deleting and re-creating) workspaces does not
+ * stack trial spend. The claim on the user row is atomic and durable.
  */
 export const startWorkspaceTrial = async (
   organizationId: string,
   createdAt: Date,
   userId: string,
 ) => {
-  const [earlierTrial] = await db
-    .select({ id: organization.id })
-    .from(member)
-    .innerJoin(organization, eq(organization.id, member.organizationId))
-    .where(
-      and(
-        eq(member.userId, userId),
-        eq(member.role, MemberRole.OWNER),
-        sql`${organization.id} <> ${organizationId}`,
-        sql`${organization.trialEndsAt} IS NOT NULL`,
-      ),
-    )
-    .limit(1);
-  if (earlierTrial) return;
-  await db
-    .update(organization)
-    .set({ trialEndsAt: trialEndsAtFrom(createdAt) })
-    .where(eq(organization.id, organizationId));
+  // One transaction, so a failed grant does not spend the user's trial.
+  await db.transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(user)
+      .set({ trialRedeemedAt: new Date() })
+      .where(and(eq(user.id, userId), isNull(user.trialRedeemedAt)))
+      .returning({ id: user.id });
+    if (!claimed) return;
+    await tx
+      .update(organization)
+      .set({ trialEndsAt: trialEndsAtFrom(createdAt) })
+      .where(eq(organization.id, organizationId));
+  });
 };
 
 /** Members the workspace's plan (or running trial) allows (#71). */

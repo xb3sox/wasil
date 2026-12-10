@@ -213,6 +213,14 @@ describe("Issue #71: 14-day trial", () => {
       const second = await own();
       await startWorkspaceTrial(second.id, createdAt, userId);
       expect(await trialEndsAtOf(second.id)).toBeNull();
+
+      // Deleting the trial workspaces does not unlock a fresh trial.
+      await db
+        .delete(organization)
+        .where(inArray(organization.id, [first.id, second.id]));
+      const third = await own();
+      await startWorkspaceTrial(third.id, createdAt, userId);
+      expect(await trialEndsAtOf(third.id)).toBeNull();
     } finally {
       await db.delete(user).where(eq(user.id, userId));
     }

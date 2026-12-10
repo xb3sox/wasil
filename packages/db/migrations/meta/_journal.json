@@ -414,6 +414,13 @@
       "when": 1796761845015,
       "tag": "0058_organization_trial",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796918493700,
+      "tag": "0059_user_trial_redeemed",
+      "breakpoints": true
     }
   ]
 }
