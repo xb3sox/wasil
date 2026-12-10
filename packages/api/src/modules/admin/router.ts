@@ -10,6 +10,7 @@ import { getSellerProfile } from "../billing/zatca/seller";
 import { challengeAdminRouter } from "../challenge/router";
 import { getCustomersCount } from "./customers/queries";
 import { customersRouter } from "./customers/router";
+import { demoRouter } from "./demo/router";
 import { getFunnel } from "./funnel/queries";
 import { getHealthReport } from "./health/queries";
 import { marginPeriod } from "./margins/calc";
@@ -27,6 +28,7 @@ export const adminRouter = new Hono()
   .route("/organizations", organizationsRouter)
   .route("/customers", customersRouter)
   .route("/waitlist", waitlistRouter)
+  .route("/demo", demoRouter)
   // Dialect challenge scoreboard review (issue #583).
   .route("/challenge", challengeAdminRouter)
   .get("/summary", async (c) => {

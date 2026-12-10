@@ -32,6 +32,9 @@ const pathsConfig = {
     waitlist: {
       index: `${ADMIN_PREFIX}/waitlist`,
     },
+    demo: {
+      index: `${ADMIN_PREFIX}/demo`,
+    },
     health: {
       index: `${ADMIN_PREFIX}/health`,
     },
@@ -42,6 +45,10 @@ const pathsConfig = {
   marketing: {
     pricing: "/pricing",
     contact: "/contact",
+    /** Demo agent from a store URL (issue #580); `/demo/<token>` is a demo. */
+    demo: {
+      index: "/demo",
+    },
     security: "/security",
     challenge: "/challenge",
     blog: {

@@ -7,6 +7,7 @@ export * from "./billing";
 export * from "./campaigns";
 export * from "./channels";
 export * from "./contacts";
+export * from "./demo";
 export * from "./conversations";
 export * from "./evaluations";
 export * from "./helpdesk";

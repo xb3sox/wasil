@@ -5,6 +5,11 @@ import {
   extractClientIp,
   rateLimitIpKey,
 } from "../modules/abuse/rate-limiter";
+import {
+  DEMO_CREATE_GLOBAL_LIMIT_PER_HOUR,
+  DEMO_CREATE_IP_LIMIT_PER_HOUR,
+  demoIpBucket,
+} from "../modules/demo/config";
 
 import type { RateLimitBucketSpec } from "../modules/abuse/rate-limiter";
 
@@ -48,18 +53,37 @@ export const consumeWaitlistLimit = (headers: Headers, nowMs = Date.now()) =>
     nowMs,
   );
 
+/**
+ * The public demo bot form (issue #580): each demo reads a website and
+ * embeds it, so it is limited per client (an IPv6 client per /64) and in
+ * total. The per-domain limit counts created demos (see the demo service).
+ */
+export const consumeDemoBotLimit = (headers: Headers, nowMs = Date.now()) =>
+  consumePublicFormLimit(
+    {
+      name: "demo-bot",
+      ipLimit: DEMO_CREATE_IP_LIMIT_PER_HOUR,
+      globalLimit: DEMO_CREATE_GLOBAL_LIMIT_PER_HOUR,
+      clientKey: demoIpBucket,
+    },
+    headers,
+    nowMs,
+  );
+
 interface PublicFormLimit {
   name: string;
   ipLimit: number;
   globalLimit: number;
+  /** The client's bucket from its IP (default: the IP itself). */
+  clientKey?: (ip: string | null) => string | null;
 }
 
 async function consumePublicFormLimit(
-  { name, ipLimit, globalLimit }: PublicFormLimit,
+  { name, ipLimit, globalLimit, clientKey = (ip) => ip }: PublicFormLimit,
   headers: Headers,
   nowMs: number,
 ): Promise<boolean> {
-  const ipKey = rateLimitIpKey(extractClientIp(headers));
+  const ipKey = rateLimitIpKey(clientKey(extractClientIp(headers)));
   const buckets: RateLimitBucketSpec[] = [
     {
       scope: "ip",

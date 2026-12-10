@@ -3,6 +3,8 @@ import { and, eq, gt, sql } from "@workspace/db";
 import { customer, subscription } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
+import { DEMO_WORKSPACE_ID } from "../../demo/config";
+import { countDemoFunnel } from "../../demo/service";
 import { monthlyRevenue } from "./mrr";
 
 import type { GetFunnelInput } from "../../../schema";
@@ -29,6 +31,7 @@ export const getFunnel = async ({ days }: GetFunnelInput) => {
       select o.id, o.created_at
       from organization o
       where o.created_at >= now() - make_interval(days => ${days})
+        and o.id <> ${DEMO_WORKSPACE_ID}
     ),
     first_cited as (
       select c.workspace_id, min(m.created_at) as at
@@ -70,15 +73,20 @@ export const getFunnel = async ({ days }: GetFunnelInput) => {
     live: Number(row?.live ?? 0),
   };
 
-  const [bySource, byUtmSource, byPartner] = await Promise.all([
+  const [bySource, byUtmSource, byPartner, demos] = await Promise.all([
     getSplit(days, "heardFrom"),
     getSplit(days, "utmSource"),
     getSplit(days, "partnerCode"),
+    countDemoFunnel(new Date(Date.now() - days * 24 * 60 * 60 * 1000)),
   ]);
 
   return {
     days,
     ...counts,
+    // Demo bots from a store URL (#580): created, chatted with, claimed.
+    demoCreated: demos.created,
+    demoChatted: demos.chatted,
+    demoClaimed: demos.claimed,
     ...(await getRevenue()),
     split: { bySource, byUtmSource, byPartner },
   };
@@ -115,6 +123,7 @@ const getSplit = async (
       from organization o
       left join signup_attribution a on a.organization_id = o.id
       where o.created_at >= now() - make_interval(days => ${days})
+        and o.id <> ${DEMO_WORKSPACE_ID}
     ),
     first_cited as (
       select c.workspace_id, min(m.created_at) as at

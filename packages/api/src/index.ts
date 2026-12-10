@@ -24,6 +24,7 @@ import {
   redactMetaOAuthCode,
 } from "./modules/channels/meta/router";
 import { telegramWebhookRouter } from "./modules/channels/telegram/router";
+import { demoPublicRouter } from "./modules/demo/router";
 import {
   chatwootBotWebhookRouter,
   redactChatwootBotToken,
@@ -138,6 +139,7 @@ const appRouter = new Hono()
   .route("/channels/chatwoot", chatwootBotWebhookRouter)
   .route("/channels/telegram", telegramWebhookRouter)
   .route("/channels/meta", metaWebhookRouter)
+  .route("/demo", demoPublicRouter)
   .route("/escalation", escalationRouter)
   .route("/help", helpCenterRouter)
   .route("/integrations/salla", sallaPublicRouter)
