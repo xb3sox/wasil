@@ -218,7 +218,11 @@ export type MissionErrorKey =
   | "templateNotApproved"
   | "templateParameters"
   | "connectionDisabled"
+  | "createNotFound"
   | "notFound";
+
+/** Where the request came from: a 404 means a different thing in each. */
+export type MissionErrorContext = "create" | "action";
 
 const ERROR_KEYS: Record<string, MissionErrorKey> = {
   "mission.not_cancellable": "notCancellable",
@@ -230,11 +234,14 @@ const ERROR_KEYS: Record<string, MissionErrorKey> = {
 };
 
 /** A mission-specific message for an API failure; null for the generic ones. */
-export function missionErrorKey(error: {
-  status?: number;
-  code?: string;
-}): MissionErrorKey | null {
+export function missionErrorKey(
+  error: { status?: number; code?: string },
+  context: MissionErrorContext = "action",
+): MissionErrorKey | null {
   const key = error.code ? ERROR_KEYS[error.code] : undefined;
   if (key) return key;
-  return error.status === 404 ? "notFound" : null;
+  if (error.status !== 404) return null;
+  // Creating: the chosen number, template or segment is gone. Cancel,
+  // approve and reject: the mission or the contact is.
+  return context === "create" ? "createNotFound" : "notFound";
 }

@@ -2928,7 +2928,8 @@
       "templateNotApproved": "This template is not approved.",
       "templateParameters": "Fill in every template value.",
       "connectionDisabled": "This WhatsApp number is disabled.",
-      "notFound": "The number, template or segment no longer exists. Refresh and choose again."
+      "notFound": "This item no longer exists. Refresh the page.",
+      "createNotFound": "The number, template or segment no longer exists. Refresh and choose again."
     }
   },
   "channels": {

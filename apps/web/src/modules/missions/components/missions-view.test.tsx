@@ -379,6 +379,33 @@ describe("Missions page", () => {
     );
   });
 
+  it("says a vanished draft no longer exists, not that the template is gone", async () => {
+    await render([mission()], (call) =>
+      call.path.endsWith("/approve")
+        ? Response.json(
+            { code: "error.not_found", message: "Mission contact not found" },
+            { status: 404 },
+          )
+        : undefined,
+    );
+    await openMission();
+    await click(
+      button(
+        "missions.queue.approve",
+        host.querySelector("[aria-label='missions.queue.title']")!,
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(addToast).toHaveBeenCalledWith({
+        title: "missions.errors.notFound",
+        type: "error",
+      }),
+    );
+    expect(addToast).not.toHaveBeenCalledWith(
+      expect.objectContaining({ title: "missions.errors.createNotFound" }),
+    );
+  });
+
   it("asks for every required field before creating a mission", async () => {
     await render([]);
     await vi.waitFor(() => expect(host.textContent).toContain("missions.new"));

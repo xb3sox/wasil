@@ -116,9 +116,16 @@ describe("mission states and errors", () => {
       missionErrorKey({ status: 409, code: "mission.ai_unavailable" }),
     ).toBe("aiUnavailable");
     // A number, template or segment gone between loading the form and saving.
+    expect(
+      missionErrorKey({ status: 404, code: "error.not_found" }, "create"),
+    ).toBe("createNotFound");
+    // Cancel, approve or reject: the mission or the contact is gone.
     expect(missionErrorKey({ status: 404, code: "error.not_found" })).toBe(
       "notFound",
     );
+    expect(
+      missionErrorKey({ status: 404, code: "error.not_found" }, "action"),
+    ).toBe("notFound");
     expect(
       missionErrorKey({ status: 403, code: "error.forbidden" }),
     ).toBeNull();

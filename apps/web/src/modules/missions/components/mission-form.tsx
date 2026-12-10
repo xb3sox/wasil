@@ -75,7 +75,7 @@ export function MissionForm({
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const queryClient = useQueryClient();
-  const errorText = useMissionErrorText();
+  const errorText = useMissionErrorText("create");
   const ids = useId();
   const id = (field: string) => `${ids}-${field}`;
 
