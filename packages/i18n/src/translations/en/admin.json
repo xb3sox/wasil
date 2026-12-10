@@ -346,9 +346,15 @@
       "description": "Sales mode: build demo agents for a list of store URLs and copy their links."
     },
     "form": {
-      "urls": "Store URLs, one per line (up to {{max}})",
+      "urls": "Store URLs, one per line, optionally followed by the owner's email (up to {{max}})",
       "submit": "Build demo agents",
       "done": "{{created}} built, {{failed}} failed."
+    },
+    "claims": {
+      "title": "Claim links",
+      "description": "Send each store owner their claim link. It is shown only now; the demo link in the table only chats.",
+      "copy": "Copy claim link",
+      "boundTo": "Only {{email}} can claim it"
     },
     "tableCaption": "Demo agents, newest first",
     "columns": {

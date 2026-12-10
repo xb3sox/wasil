@@ -48,7 +48,7 @@ import {
   verifyVisitorToken,
 } from "../chat/service";
 import { isDemoWorkspace } from "../demo/config";
-import { consumeDemoChatTurn } from "../demo/service";
+import { assertDemoAgentLive, consumeDemoChatTurn } from "../demo/service";
 import { matchesAllowedDomain } from "./allowed-origin";
 import {
   checkPreChatSubmission,
@@ -261,7 +261,16 @@ async function getActiveAgentOrThrow(agentId: string) {
     });
   }
 
+  await assertPublicAgentLive(found);
   return found;
+}
+
+/** A demo agent (issue #580) answers on no public route once it expired. */
+async function assertPublicAgentLive(found: {
+  id: string;
+  workspaceId: string;
+}) {
+  if (isDemoWorkspace(found.workspaceId)) await assertDemoAgentLive(found.id);
 }
 
 async function requireWidgetConversationAuth(input: {
@@ -489,6 +498,7 @@ export const widgetRouter = new Hono()
         message: "Agent not found",
       });
     }
+    await assertPublicAgentLive(found);
 
     return c.json({ agent: await serializePublicAgent(found) });
   })
@@ -515,6 +525,7 @@ export const widgetRouter = new Hono()
         message: "Agent not found",
       });
     }
+    await assertPublicAgentLive(match.found);
 
     return c.json({ agent: await serializePublicAgent(match.found) });
   })

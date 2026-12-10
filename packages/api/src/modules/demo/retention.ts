@@ -1,4 +1,13 @@
-import { and, eq, inArray, isNotNull, isNull, lt, or } from "@workspace/db";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  or,
+} from "@workspace/db";
 import {
   aiCostEvent,
   agent,
@@ -71,11 +80,52 @@ export const purgeDemoVisitorData = async (
 };
 
 /**
+ * Visitor data left in the demo workspace for an agent that is no longer a
+ * demo agent there: a visitor turn that was running during a claim stores
+ * its chat after the claim's purge. Deleted like a claim would have.
+ */
+export const purgeStrayDemoVisitorData = async () => {
+  const demoAgents = db
+    .select({ id: agent.id })
+    .from(agent)
+    .where(eq(agent.workspaceId, DEMO_WORKSPACE_ID));
+  const stray = async (
+    table: typeof conversation | typeof lead | typeof unresolvedInquiry,
+  ) =>
+    db
+      .selectDistinct({ agentId: table.agentId })
+      .from(table)
+      .where(
+        and(
+          eq(table.workspaceId, DEMO_WORKSPACE_ID),
+          isNotNull(table.agentId),
+          notInArray(table.agentId, demoAgents),
+        ),
+      );
+  const agentIds = new Set(
+    (
+      await Promise.all([
+        stray(conversation),
+        stray(lead),
+        stray(unresolvedInquiry),
+      ])
+    )
+      .flat()
+      .flatMap((row) => (row.agentId ? [row.agentId] : [])),
+  );
+  for (const agentId of agentIds) {
+    await db.transaction((tx) => purgeDemoVisitorData(tx, agentId));
+  }
+  return agentIds.size;
+};
+
+/**
  * Deletes unclaimed demo bots past their expiry (issue #580): the agent and,
  * by cascade, its knowledge, chats and leads. The demo row stays (store URL
  * and times, for the funnel) with no agent. Cost records are kept, without
  * the agent, so the demo workspace's monthly spend cap still counts them.
- * Then any demo-workspace contact older than a demo's life. Run by the
+ * Then visitor data a claim left behind, and any demo-workspace contact
+ * older than a demo's life. Run by the
  * worker's retention sweep; light module (no auth or email code).
  */
 export const deleteExpiredDemoBots = async (
@@ -120,6 +170,7 @@ export const deleteExpiredDemoBots = async (
     deleted += 1;
   }
 
+  await purgeStrayDemoVisitorData();
   await db
     .delete(contact)
     .where(

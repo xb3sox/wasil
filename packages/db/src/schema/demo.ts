@@ -16,14 +16,21 @@ export const demoBot = pgTable(
   "demo_bot",
   {
     id: text().primaryKey().$defaultFn(generateId),
-    /** Secret of the share and claim link. */
+    /** Secret of the share link: chat only, never a claim. */
     token: text().notNull().unique(),
+    /**
+     * SHA-256 of the claim secret, shown once to whoever created the demo
+     * (an httpOnly cookie on the public form, the sales result list).
+     */
+    claimTokenHash: text().notNull(),
+    /** Sales mode: only this (verified) email may claim; lowercase. */
+    invitedEmail: text(),
     /** Null once the demo expired unclaimed and its agent was deleted. */
     agentId: text()
       .unique()
       .references(() => agent.id, { onDelete: "set null" }),
     storeUrl: text().notNull(),
-    /** Lowercase host, for the per-domain limit. */
+    /** Registrable domain (lowercase), for the per-domain limit. */
     domain: text().notNull(),
     /** `public` (landing form) or `sales` (admin list). */
     origin: text().notNull(),

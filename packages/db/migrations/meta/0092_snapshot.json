@@ -1,5 +1,5 @@
 {
-  "id": "f697bbd7-80bf-4c7e-b4a8-27f81d1c2fed",
+  "id": "99e97bba-0acd-4fac-8fa0-aba7356a4266",
   "prevId": "cd51b975-ccef-4900-8f5d-fae87a451bee",
   "version": "7",
   "dialect": "postgresql",
@@ -6786,6 +6786,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "claim_token_hash": {
+          "name": "claim_token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invited_email": {
+          "name": "invited_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "agent_id": {
           "name": "agent_id",

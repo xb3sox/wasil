@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
 import { auth } from "@workspace/auth/server";
@@ -6,16 +6,19 @@ import { and, count, desc, eq, gte, inArray, or, sql } from "@workspace/db";
 import {
   agent,
   agentVersion,
+  aiCostEvent,
   dataSource,
   demoBot,
   documentChunk,
   ingestionJob,
   member,
   organization,
+  user,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { getTranslation } from "@workspace/i18n/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
 import { consumeDemoBotLimit } from "../../lib/contact-rate-limit";
@@ -38,6 +41,7 @@ import {
   DEMO_CHAT_TURNS_GLOBAL_PER_HOUR,
   DEMO_CHAT_TURNS_PER_BOT_PER_DAY,
   DEMO_CHAT_TURNS_PER_IP_PER_HOUR,
+  DEMO_CREATE_DOMAIN_LIMIT_PER_DAY,
   DEMO_CRAWL_MAX_DEPTH,
   DEMO_CRAWL_MAX_PAGES,
   DEMO_SALES_BATCH_MAX,
@@ -45,6 +49,8 @@ import {
   DEMO_WORKSPACE_ID,
   DEMO_WORKSPACE_NAME,
   DEMO_WORKSPACE_SLUG,
+  demoDomain,
+  demoIpBucket,
   isDemoWorkspace,
 } from "./config";
 import { purgeDemoVisitorData } from "./retention";
@@ -73,6 +79,14 @@ export type DemoStatus =
 
 type DnsDeps = Pick<SafeHttpDeps, "resolveDns">;
 
+const urlPort = (value: string) => {
+  try {
+    return new URL(value).port;
+  } catch {
+    return "";
+  }
+};
+
 /** A store address as typed: a scheme is optional ("mystore.com"). */
 export const demoStoreUrlSchema = z
   .string()
@@ -85,6 +99,9 @@ export const demoStoreUrlSchema = z
   .pipe(z.string().url())
   .refine((value) => /^https?:\/\//i.test(value), {
     message: "Only http and https addresses",
+  })
+  .refine((value) => ["", "80", "443"].includes(urlPort(value)), {
+    message: "Only ports 80 and 443",
   });
 
 export const createDemoBotSchema = z.object({
@@ -95,10 +112,6 @@ export const createSalesDemoBotsSchema = z.object({
   urls: z.array(z.string()).min(1).max(DEMO_SALES_BATCH_MAX),
   locale: z.enum(["ar", "en"]).default("ar"),
 });
-
-/** The store's host, lowercase and without "www.", for the domain limit. */
-export const demoDomain = (storeUrl: string) =>
-  new URL(storeUrl).hostname.toLowerCase().replace(/^www\./, "");
 
 let demoWorkspaceReady = false;
 
@@ -124,6 +137,12 @@ export const ensureDemoWorkspace = async () => {
       ),
     );
   if (!row) {
+    // Migration 0092 reserves the workspace; another one holding its slug
+    // means demo bots cannot work until an operator frees it.
+    logger.error(
+      { workspaceId: DEMO_WORKSPACE_ID, slug: DEMO_WORKSPACE_SLUG },
+      "Demo workspace missing or its slug is taken: demo bots are unavailable",
+    );
     throw new HttpException(HttpStatusCode.SERVICE_UNAVAILABLE, {
       code: "demo.unavailable",
       message: "The demo workspace could not be created",
@@ -137,7 +156,20 @@ interface CreateDemoInput {
   locale: string;
   origin: DemoOrigin;
   createdBy?: string | null;
+  /** Sales mode: only this email may claim the demo. */
+  invitedEmail?: string | null;
 }
+
+const hashClaimToken = (claimToken: string) =>
+  createHash("sha256").update(claimToken).digest();
+
+/** Constant-time check of a claim secret against its stored hash. */
+const claimTokenMatches = (storedHash: string, claimToken?: string | null) => {
+  if (!claimToken || claimToken.length > 128) return false;
+  const stored = Buffer.from(storedHash, "hex");
+  const given = hashClaimToken(claimToken);
+  return stored.length === given.length && timingSafeEqual(stored, given);
+};
 
 /**
  * Creates the demo agent, its website source and the queued reading. The
@@ -155,6 +187,10 @@ const createDemoBot = async (
   const defaults = await getAgentLanguageDefaults("ar");
   const { t } = await getTranslation({ locale: "ar", ns: "marketing" });
   const token = randomBytes(24).toString("base64url");
+  // The claim secret: separate from the share link, shown only to the
+  // creator. A sales demo with an invited email is claimed by that email.
+  const invitedEmail = input.invitedEmail?.trim().toLowerCase() || null;
+  const claimToken = randomBytes(24).toString("base64url");
   const expiresAt = new Date(now.getTime() + DEMO_TTL_MS);
 
   // A longer suffix: the hosted chat link of a demo is not guessable.
@@ -216,6 +252,8 @@ const createDemoBot = async (
 
         await tx.insert(demoBot).values({
           token,
+          claimTokenHash: hashClaimToken(claimToken).toString("hex"),
+          invitedEmail,
           agentId,
           storeUrl: seed.seedUrl,
           domain,
@@ -229,12 +267,25 @@ const createDemoBot = async (
     () => `${randomSlugSuffix()}${randomSlugSuffix()}`,
   );
 
-  return { token, expiresAt, storeUrl: seed.seedUrl, domain };
+  return {
+    token,
+    claimToken: invitedEmail ? null : claimToken,
+    expiresAt,
+    storeUrl: seed.seedUrl,
+    domain,
+  };
 };
 
+const rateLimited = () =>
+  new HttpException(HttpStatusCode.TOO_MANY_REQUESTS, {
+    code: "demo.rate_limited",
+    message: "Too many demo bots; try again later",
+  });
+
 /**
- * The public form: limited per client IP, per store domain and in total
- * before any DNS lookup or crawl. A refused request is a 429.
+ * The public form: limited per client (IPv6 per /64) and in total before
+ * any DNS lookup or crawl, and per registrable store domain by the demos
+ * actually created there in the last day. A refused request is a 429.
  */
 export const createPublicDemoBot = async (
   input: { storeUrl: string; locale: string; headers: Headers },
@@ -242,17 +293,21 @@ export const createPublicDemoBot = async (
 ) => {
   const { storeUrl } = createDemoBotSchema.parse(input);
   const now = options.now ?? new Date();
-  if (
-    !(await consumeDemoBotLimit(
-      input.headers,
-      demoDomain(storeUrl),
-      now.getTime(),
-    ))
-  ) {
-    throw new HttpException(HttpStatusCode.TOO_MANY_REQUESTS, {
-      code: "demo.rate_limited",
-      message: "Too many demo bots; try again later",
-    });
+  if (!(await consumeDemoBotLimit(input.headers, now.getTime()))) {
+    throw rateLimited();
+  }
+  const [domainCount] = await db
+    .select({ created: count() })
+    .from(demoBot)
+    .where(
+      and(
+        eq(demoBot.domain, demoDomain(storeUrl)),
+        eq(demoBot.origin, "public"),
+        gte(demoBot.createdAt, new Date(now.getTime() - DAY_MS)),
+      ),
+    );
+  if ((domainCount?.created ?? 0) >= DEMO_CREATE_DOMAIN_LIMIT_PER_DAY) {
+    throw rateLimited();
   }
   return createDemoBot(
     { storeUrl, locale: input.locale, origin: "public" },
@@ -260,10 +315,14 @@ export const createPublicDemoBot = async (
   );
 };
 
+const invitedEmailSchema = z.string().trim().toLowerCase().email().max(320);
+
 /**
- * Sales mode: an admin turns a list of store URLs into demo links. No
- * public limits (admin only); each address still passes the SSRF guard.
- * One failing address does not stop the others.
+ * Sales mode: an admin turns a list of store URLs into demo links. Each
+ * line is a store URL, optionally followed by the store owner's email: then
+ * only that (verified) email may claim it; otherwise the returned claim
+ * token is the key. No public limits (admin only); each address still
+ * passes the SSRF guard. One failing line does not stop the others.
  */
 export const createSalesDemoBots = async (
   input: { urls: string[]; locale: string; userId: string },
@@ -272,14 +331,33 @@ export const createSalesDemoBots = async (
   const results: {
     url: string;
     token: string | null;
+    claimToken: string | null;
+    invitedEmail: string | null;
     error: string | null;
   }[] = [];
   for (const raw of input.urls) {
-    const url = raw.trim();
+    const parts = raw
+      .trim()
+      .split(/[\s,;]+/)
+      .filter(Boolean);
+    const [url = "", email] = parts;
     if (!url) continue;
+    const failed = (error: string) =>
+      results.push({
+        url,
+        token: null,
+        claimToken: null,
+        invitedEmail: null,
+        error,
+      });
     const parsed = demoStoreUrlSchema.safeParse(url);
-    if (!parsed.success) {
-      results.push({ url, token: null, error: "demo.invalid_url" });
+    if (!parsed.success || parts.length > 2) {
+      failed("demo.invalid_url");
+      continue;
+    }
+    const invited = email ? invitedEmailSchema.safeParse(email) : null;
+    if (invited && !invited.success) {
+      failed("demo.invalid_email");
       continue;
     }
     try {
@@ -289,16 +367,23 @@ export const createSalesDemoBots = async (
           locale: input.locale,
           origin: "sales",
           createdBy: input.userId,
+          invitedEmail: invited?.data ?? null,
         },
         options,
       );
-      results.push({ url, token: created.token, error: null });
+      results.push({
+        url,
+        token: created.token,
+        claimToken: created.claimToken,
+        invitedEmail: invited?.data ?? null,
+        error: null,
+      });
     } catch (error) {
       const code =
         error instanceof HttpException
           ? (error.code ?? "error.general")
           : "error.general";
-      results.push({ url, token: null, error: code });
+      failed(code);
     }
   }
   return results;
@@ -367,6 +452,33 @@ export const getDemoBotStatus = async (token: string, now = new Date()) => {
   };
 };
 
+const demoExpired = () =>
+  new HttpException(HttpStatusCode.GONE, {
+    code: "demo.expired",
+    message: "This demo has expired",
+  });
+
+/**
+ * Every public route of an agent in the demo workspace (config, hosted
+ * page, chat): refused with 410 once its demo expired.
+ */
+export const assertDemoAgentLive = async (
+  agentId: string,
+  now = new Date(),
+) => {
+  const [row] = await db
+    .select({
+      id: demoBot.id,
+      expiresAt: demoBot.expiresAt,
+      firstChattedAt: demoBot.firstChattedAt,
+    })
+    .from(demoBot)
+    .where(eq(demoBot.agentId, agentId))
+    .limit(1);
+  if (!row || row.expiresAt <= now) throw demoExpired();
+  return row;
+};
+
 /**
  * One visitor turn with a demo agent (called by the public chat for agents
  * of the demo workspace): refused once the demo expired, limited per bot,
@@ -381,23 +493,9 @@ export const consumeDemoChatTurn = async ({
   clientIp: string | null;
   now?: Date;
 }) => {
-  const [row] = await db
-    .select({
-      id: demoBot.id,
-      expiresAt: demoBot.expiresAt,
-      firstChattedAt: demoBot.firstChattedAt,
-    })
-    .from(demoBot)
-    .where(eq(demoBot.agentId, agentId))
-    .limit(1);
-  if (!row || row.expiresAt <= now) {
-    throw new HttpException(HttpStatusCode.GONE, {
-      code: "demo.expired",
-      message: "This demo has expired",
-    });
-  }
+  const row = await assertDemoAgentLive(agentId, now);
 
-  const ipKey = rateLimitIpKey(clientIp);
+  const ipKey = rateLimitIpKey(demoIpBucket(clientIp));
   const outcome = await checkAndConsumeRateLimits(
     [
       {
@@ -456,33 +554,121 @@ const canClaimInto = async (userId: string, workspaceId: string) => {
   );
 };
 
+const ACTIVE_JOB_STATUSES = new Set(["queued", "processing"]);
+
+const stillReading = () =>
+  new HttpException(HttpStatusCode.CONFLICT, {
+    code: "demo.indexing",
+    message: "The store is still being read; claim it once it is ready",
+  });
+
+/** The demo agent's reading jobs (still in the demo workspace). */
+const demoJobsQuery = (executor: typeof db | Transaction, agentId: string) =>
+  executor
+    .select({ id: ingestionJob.id, status: ingestionJob.status })
+    .from(ingestionJob)
+    .where(
+      and(
+        eq(ingestionJob.workspaceId, DEMO_WORKSPACE_ID),
+        or(
+          inArray(
+            ingestionJob.sourceId,
+            executor
+              .select({ id: dataSource.id })
+              .from(dataSource)
+              .where(eq(dataSource.agentId, agentId)),
+          ),
+          eq(ingestionJob.agentId, agentId),
+        ),
+      ),
+    );
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Whether this user may claim the demo now, checked before anything is
+ * created (a new workspace included): it exists, is not claimed or expired,
+ * the store is read, the account's email is verified, and the user holds
+ * the claim secret (or is the invited email of a sales demo). The share
+ * link alone never claims.
+ */
+const assertDemoClaimable = async ({
+  token,
+  userId,
+  claimToken,
+  now,
+}: {
+  token: string;
+  userId: string;
+  claimToken?: string | null;
+  now: Date;
+}) => {
+  const demo = await findDemo(token);
+  if (!demo) throw notFound();
+  if (demo.claimedAt) throw alreadyClaimed();
+  if (!demo.agentId || demo.expiresAt <= now) throw demoExpired();
+
+  const [account] = await db
+    .select({ email: user.email, emailVerified: user.emailVerified })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  if (!account?.emailVerified) {
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "demo.verify_email",
+      message: "Verify your email before claiming a demo bot",
+    });
+  }
+  const allowed = demo.invitedEmail
+    ? account.email.toLowerCase() === demo.invitedEmail
+    : claimTokenMatches(demo.claimTokenHash, claimToken);
+  if (!allowed) throw claimForbidden();
+
+  const jobs = await demoJobsQuery(db, demo.agentId);
+  if (jobs.some((job) => ACTIVE_JOB_STATUSES.has(job.status))) {
+    throw stillReading();
+  }
+  return demo;
+};
+
+const alreadyClaimed = () =>
+  new HttpException(HttpStatusCode.CONFLICT, {
+    code: "demo.already_claimed",
+    message: "This demo bot was already claimed",
+  });
+
+const claimForbidden = () =>
+  new HttpException(HttpStatusCode.FORBIDDEN, {
+    code: "demo.claim_forbidden",
+    message: "Only the demo's creator can claim it, into a workspace they own",
+  });
+
 /**
  * "Claim this bot": moves the demo agent and its knowledge (sources,
  * chunks, reading jobs) into the user's workspace, where they must be an
- * owner or admin. Visitors' chats with the demo stay behind and are deleted.
- * A demo is claimed once; an expired one cannot be claimed.
+ * owner or admin. Visitors' chats with the demo stay behind and are deleted;
+ * its AI costs stay with the demo workspace (its spend cap). A demo is
+ * claimed once, only once its store is read; an expired one cannot be.
  */
 export const claimDemoBot = async ({
   token,
+  claimToken,
   userId,
   workspaceId,
   now = new Date(),
 }: {
   token: string;
+  claimToken?: string | null;
   userId: string;
   workspaceId: string;
   now?: Date;
 }) => {
-  const demo = await findDemo(token);
-  if (!demo) throw notFound();
+  const demo = await assertDemoClaimable({ token, userId, claimToken, now });
   if (
     isDemoWorkspace(workspaceId) ||
     !(await canClaimInto(userId, workspaceId))
   ) {
-    throw new HttpException(HttpStatusCode.FORBIDDEN, {
-      code: "demo.claim_forbidden",
-      message: "Only an owner or admin of the workspace can claim into it",
-    });
+    throw claimForbidden();
   }
   await assertWorkspaceAgentQuota(workspaceId);
 
@@ -500,21 +686,30 @@ export const claimDemoBot = async ({
         .from(demoBot)
         .where(eq(demoBot.id, demo.id))
         .for("update");
-      if (locked?.claimedAt) {
-        throw new HttpException(HttpStatusCode.CONFLICT, {
-          code: "demo.already_claimed",
-          message: "This demo bot was already claimed",
-        });
-      }
+      if (locked?.claimedAt) throw alreadyClaimed();
       const agentId = locked?.agentId;
-      if (!agentId || locked.expiresAt <= now) {
-        throw new HttpException(HttpStatusCode.GONE, {
-          code: "demo.expired",
-          message: "This demo has expired",
-        });
+      if (!agentId || locked.expiresAt <= now) throw demoExpired();
+
+      // Locks the reading jobs: a worker cannot start one while the agent
+      // moves, and a running or queued one refuses the claim (its chunks
+      // would land in the demo workspace).
+      const jobs = await demoJobsQuery(tx, agentId).for("update");
+      if (jobs.some((job) => ACTIVE_JOB_STATUSES.has(job.status))) {
+        throw stillReading();
       }
 
       await purgeDemoVisitorData(tx, agentId);
+      // Cost records stay with the demo workspace without the agent, so
+      // deleting the agent later cannot cascade them out of its spend cap.
+      await tx
+        .update(aiCostEvent)
+        .set({ agentId: null })
+        .where(
+          and(
+            eq(aiCostEvent.workspaceId, DEMO_WORKSPACE_ID),
+            eq(aiCostEvent.agentId, agentId),
+          ),
+        );
       const moved = await tx
         .update(agent)
         .set({ workspaceId, slug })
@@ -522,26 +717,14 @@ export const claimDemoBot = async ({
           and(eq(agent.id, agentId), eq(agent.workspaceId, DEMO_WORKSPACE_ID)),
         )
         .returning({ id: agent.id });
-      if (moved.length === 0) {
-        throw new HttpException(HttpStatusCode.GONE, {
-          code: "demo.expired",
-          message: "This demo has expired",
-        });
-      }
-      const sourceIds = tx
-        .select({ id: dataSource.id })
-        .from(dataSource)
-        .where(eq(dataSource.agentId, agentId));
+      if (moved.length === 0) throw demoExpired();
       await tx
         .update(ingestionJob)
         .set({ workspaceId })
         .where(
-          and(
-            eq(ingestionJob.workspaceId, DEMO_WORKSPACE_ID),
-            or(
-              inArray(ingestionJob.sourceId, sourceIds),
-              eq(ingestionJob.agentId, agentId),
-            ),
+          inArray(
+            ingestionJob.id,
+            jobs.map((job) => job.id),
           ),
         );
       await tx
@@ -602,19 +785,26 @@ export const listClaimTargets = async (userId: string) => {
  */
 export const claimDemoBotForUser = async ({
   token,
+  claimToken,
   userId,
   workspaceId,
   headers,
 }: {
   token: string;
+  claimToken?: string | null;
   userId: string;
   workspaceId: string | null;
   headers: Headers;
 }) => {
   let targetId = workspaceId;
   if (!targetId) {
-    const demo = await findDemo(token);
-    if (!demo) throw notFound();
+    // No workspace is created for a demo that cannot be claimed.
+    const demo = await assertDemoClaimable({
+      token,
+      userId,
+      claimToken,
+      now: new Date(),
+    });
     const created = await auth.api.createOrganization({
       body: {
         name: demo.domain,
@@ -625,7 +815,12 @@ export const claimDemoBotForUser = async ({
     if (!created) throw notFound();
     targetId = created.id;
   }
-  const claimed = await claimDemoBot({ token, userId, workspaceId: targetId });
+  const claimed = await claimDemoBot({
+    token,
+    claimToken,
+    userId,
+    workspaceId: targetId,
+  });
   const [target] = await db
     .select({ slug: organization.slug })
     .from(organization)

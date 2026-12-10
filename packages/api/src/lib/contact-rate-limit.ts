@@ -6,15 +6,14 @@ import {
   rateLimitIpKey,
 } from "../modules/abuse/rate-limiter";
 import {
-  DEMO_CREATE_DOMAIN_LIMIT_PER_DAY,
   DEMO_CREATE_GLOBAL_LIMIT_PER_HOUR,
   DEMO_CREATE_IP_LIMIT_PER_HOUR,
+  demoIpBucket,
 } from "../modules/demo/config";
 
 import type { RateLimitBucketSpec } from "../modules/abuse/rate-limiter";
 
 const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 
 /** Per client IP: a person rarely needs more than a few messages an hour. */
 export const CONTACT_FORM_IP_LIMIT_PER_HOUR = 5;
@@ -56,27 +55,16 @@ export const consumeWaitlistLimit = (headers: Headers, nowMs = Date.now()) =>
 
 /**
  * The public demo bot form (issue #580): each demo reads a website and
- * embeds it, so it is limited per client IP, per store domain (a day) and in
- * total.
+ * embeds it, so it is limited per client (an IPv6 client per /64) and in
+ * total. The per-domain limit counts created demos (see the demo service).
  */
-export const consumeDemoBotLimit = (
-  headers: Headers,
-  domain: string,
-  nowMs = Date.now(),
-) =>
+export const consumeDemoBotLimit = (headers: Headers, nowMs = Date.now()) =>
   consumePublicFormLimit(
     {
       name: "demo-bot",
       ipLimit: DEMO_CREATE_IP_LIMIT_PER_HOUR,
       globalLimit: DEMO_CREATE_GLOBAL_LIMIT_PER_HOUR,
-      extra: [
-        {
-          scope: "ip",
-          key: `demo-bot:domain:${domain}`,
-          limit: DEMO_CREATE_DOMAIN_LIMIT_PER_DAY,
-          windowMs: DAY_MS,
-        },
-      ],
+      clientKey: demoIpBucket,
     },
     headers,
     nowMs,
@@ -86,18 +74,17 @@ interface PublicFormLimit {
   name: string;
   ipLimit: number;
   globalLimit: number;
-  /** More buckets, all consumed together with the IP and global ones. */
-  extra?: RateLimitBucketSpec[];
+  /** The client's bucket from its IP (default: the IP itself). */
+  clientKey?: (ip: string | null) => string | null;
 }
 
 async function consumePublicFormLimit(
-  { name, ipLimit, globalLimit, extra = [] }: PublicFormLimit,
+  { name, ipLimit, globalLimit, clientKey = (ip) => ip }: PublicFormLimit,
   headers: Headers,
   nowMs: number,
 ): Promise<boolean> {
-  const ipKey = rateLimitIpKey(extractClientIp(headers));
+  const ipKey = rateLimitIpKey(clientKey(extractClientIp(headers)));
   const buckets: RateLimitBucketSpec[] = [
-    ...extra,
     {
       scope: "ip",
       key: `${name}:all`,

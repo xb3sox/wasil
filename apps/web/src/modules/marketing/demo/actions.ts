@@ -1,6 +1,6 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import {
@@ -16,7 +16,15 @@ import { HttpException } from "@workspace/shared/utils";
 import { pathsConfig } from "~/config/paths";
 import { getSession } from "~/lib/auth/server";
 
-import { demoClaimPath, demoPath } from "./links";
+import {
+  demoClaimCookie,
+  demoClaimLinkPath,
+  demoClaimPath,
+  demoPath,
+} from "./links";
+
+/** The claim secret lives as long as the demo (14 days). */
+const CLAIM_COOKIE_MAX_AGE = 14 * 24 * 60 * 60;
 
 const resolveLocale = (locale: unknown) =>
   typeof locale === "string" && config.locales.includes(locale)
@@ -53,8 +61,9 @@ export const createDemoAction = async (
   }
 
   let token: string;
+  let claimToken: string | null;
   try {
-    ({ token } = await createPublicDemoBot({
+    ({ token, claimToken } = await createPublicDemoBot({
       storeUrl,
       locale,
       headers: await headers(),
@@ -71,26 +80,54 @@ export const createDemoAction = async (
     const { t: tCommon } = await getTranslation({ ns: "common", locale });
     return { error: tCommon("error.general") };
   }
+  // Only this browser can claim the demo: the share link chats, no more.
+  if (claimToken) {
+    (await cookies()).set(demoClaimCookie(token), claimToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: CLAIM_COOKIE_MAX_AGE,
+    });
+  }
   redirect(`/${locale}${demoPath(token)}`);
+};
+
+const CLAIM_ERRORS: Record<string, string> = {
+  "billing.agent_quota_exceeded": "quota",
+  "demo.claim_forbidden": "forbidden",
+  "demo.verify_email": "verify",
 };
 
 /**
  * "Claim this agent": into the chosen workspace, or a new one. Signed-out
- * visitors go to signup first and come back to the demo page.
+ * visitors go to signup first and come back to the demo page. The claim
+ * secret comes from the creator's cookie or the sales claim link; the
+ * account's email must be verified (checked here and in the service).
  */
 export const claimDemoAction = async (form: FormData) => {
   const locale = resolveLocale(form.get("locale"));
   const token = text(form.get("token"));
   const workspaceId = text(form.get("workspaceId")) || null;
-  const back = `/${locale}${demoPath(token)}`;
+  const cookieStore = await cookies();
+  const key =
+    text(form.get("key")) ||
+    cookieStore.get(demoClaimCookie(token))?.value ||
+    null;
+  const linkKey = text(form.get("key")) || null;
+  const back = `/${locale}${demoClaimLinkPath(token, linkKey)}`;
+  const withClaim = (outcome: string) =>
+    `${back}${back.includes("?") ? "&" : "?"}claim=${outcome}`;
 
   const session = await getSession();
-  if (!session) redirect(`/${locale}${demoClaimPath(token)}`);
+  if (!session) redirect(`/${locale}${demoClaimPath(token, linkKey)}`);
+  if (!session.user.emailVerified) redirect(withClaim("verify"));
 
   let target: string;
   try {
     const claimed = await claimDemoBotForUser({
       token,
+      claimToken: key,
       userId: session.user.id,
       workspaceId,
       headers: await headers(),
@@ -103,9 +140,8 @@ export const claimDemoAction = async (form: FormData) => {
     if (!(error instanceof HttpException)) {
       logger.error(error, "Demo bot claim failed");
     }
-    redirect(
-      `${back}?claim=${code === "billing.agent_quota_exceeded" ? "quota" : "failed"}`,
-    );
+    redirect(withClaim((code && CLAIM_ERRORS[code]) ?? "failed"));
   }
+  cookieStore.delete(demoClaimCookie(token));
   redirect(`/${locale}${target}`);
 };
