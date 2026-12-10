@@ -157,6 +157,22 @@ export const aiMarginAlert = pgTable(
 );
 
 /**
+ * Weekly customer health digests sent to the platform admins (#586): one
+ * row per ISO week (`YYYY-Www`, UTC), claimed before the email goes out and
+ * stamped `sent_at` after, so several workers send it once. A claim whose
+ * email failed everywhere is deleted so the next pass retries; one still
+ * unsent after 15 minutes, its worker gone, is sent again. Platform-wide:
+ * no workspace or personal data.
+ */
+export const healthDigest = pgTable("health_digest", {
+  id: text().primaryKey().$defaultFn(generateId),
+  period: text().notNull().unique("health_digest_period_unique"),
+  /** When the email went out; null while a claim is in flight. */
+  sentAt: timestamp(),
+  createdAt: timestamp().notNull().defaultNow(),
+});
+
+/**
  * Shared fixed-window rate-limit counters (API limiter and Better Auth).
  * One row per scope + key + window start, so every app instance enforces the
  * same limit. Rows are disposable: expired ones are pruned opportunistically
@@ -231,3 +247,4 @@ export type SelectWorkspaceAbuseConfig = z.infer<
 >;
 export type SelectAiCostEvent = z.infer<typeof selectAiCostEventSchema>;
 export type SelectAiMarginAlert = typeof aiMarginAlert.$inferSelect;
+export type SelectHealthDigest = typeof healthDigest.$inferSelect;

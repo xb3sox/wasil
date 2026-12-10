@@ -9,6 +9,7 @@ import {
   analyzeDueConversations,
   isConversationAnalysisEnabled,
 } from "@workspace/api/conversation-analysis";
+import { runHealthDigestPass } from "@workspace/api/health-digest";
 import {
   AUTOMATION_BATCH_SIZE,
   processDueAutomationEvents,
@@ -52,6 +53,7 @@ import type { MarginAlertPassResult } from "@workspace/api/ai-margin-alerts";
 import type { NoticeEmailDependencies } from "@workspace/api/appointment-email-outbox";
 import type { ReconcileResult } from "@workspace/api/billing-reconcile";
 import type { AnalysisPassResult } from "@workspace/api/conversation-analysis";
+import type { HealthDigestPassResult } from "@workspace/api/health-digest";
 import type { AutomationPassOptions } from "@workspace/api/inbox-automation";
 import type { SlaSweepOptions } from "@workspace/api/inbox-sla";
 import type { SourceScheduleDependencies } from "@workspace/api/knowledge-schedule";
@@ -106,6 +108,8 @@ const DEFAULT_AUTOMATION_INTERVAL_MS = 2_000;
 const AUTOMATION_PRUNE_INTERVAL_MS = 60 * 60_000;
 /** One AI margin alert pass (the month's report, platform-wide) this often. */
 const DEFAULT_AI_MARGIN_ALERT_INTERVAL_MS = 60 * 60_000;
+/** One health digest pass (sends once per ISO week) this often. */
+const DEFAULT_HEALTH_DIGEST_INTERVAL_MS = 60 * 60_000;
 /** After SIGTERM (or memory pressure) in-flight work gets this long. */
 const DEFAULT_DRAIN_TIMEOUT_MS = 30_000;
 const DEFAULT_LIVENESS_INTERVAL_MS = 15_000;
@@ -411,6 +415,12 @@ export interface WorkerLoopOptions {
    * worker scoped to one workspace (the pass is platform-wide).
    */
   aiMarginAlerts?: (() => Promise<MarginAlertPassResult>) | null;
+  healthDigestIntervalMs?: number;
+  /**
+   * One customer health digest pass; null turns it off. Default: on, except
+   * in a worker scoped to one workspace (the digest is platform-wide).
+   */
+  healthDigest?: (() => Promise<HealthDigestPassResult>) | null;
   /** Called once when RSS exceeds maxRssMb; every loop then stops. */
   onMemoryPressure?: () => void;
 }
@@ -474,6 +484,7 @@ export async function startWorkerLoop(
         runTelegramOutboxLoop(loopOptions),
         runMetaOutboxLoop(loopOptions),
         runAiMarginAlertLoop(loopOptions),
+        runHealthDigestLoop(loopOptions),
       ]),
     ]);
     return {
@@ -1348,4 +1359,49 @@ export async function runAiMarginAlertLoop(
   }
 
   return alerts;
+}
+
+/**
+ * Customer health digest (issue #586): each pass emails the platform admins
+ * the riskiest stores, once per ISO week (UTC). The week is claimed in the
+ * database first, so several worker instances send it once. A worker scoped
+ * to one workspace does not run it by default.
+ */
+export async function runHealthDigestLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  const pass =
+    options.healthDigest === undefined
+      ? options.workspaceId
+        ? null
+        : () => runHealthDigestPass()
+      : options.healthDigest;
+  if (!pass) return 0;
+  const intervalMs =
+    options.healthDigestIntervalMs ?? DEFAULT_HEALTH_DIGEST_INTERVAL_MS;
+  let digests = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    try {
+      const result = await pass();
+      digests += result.digests;
+      if (result.digests > 0) {
+        // Counts only: no workspace names or scores.
+        logger.info(result, "Health digest pass");
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Health digest pass failed");
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return digests;
 }

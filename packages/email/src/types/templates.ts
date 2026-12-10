@@ -126,6 +126,7 @@ export const EmailTemplate = {
   WAITLIST_CONFIRM: "waitlist-confirm",
   WAITLIST_INVITE: "waitlist-invite",
   WAITLIST_LAUNCH: "waitlist-launch",
+  HEALTH_DIGEST: "health-digest",
   ...LifecycleEmailTemplate,
 } as const;
 
@@ -162,6 +163,32 @@ export type EmailVariables = AuthEmailVariables &
       /** Total AI spend and the cap, or empty when the cap was not crossed. */
       totalSpend: string;
       spendCap: string;
+    };
+    /**
+     * Weekly customer health digest for the platform admins (issue #586):
+     * the riskiest stores, each with the signals that cost it points.
+     * `url` opens the admin health list.
+     */
+    [EmailTemplate.HEALTH_DIGEST]: {
+      url: string;
+      /** ISO week, `YYYY-Www` (UTC). */
+      week: string;
+      /** Stores below the healthy score, of all stores. */
+      needHelp: number;
+      total: number;
+      workspaces: {
+        name: string;
+        /** 0 to 100, lower is riskier. */
+        score: number;
+        /** Signals that cost points, most first. */
+        reasons: {
+          /** `healthReasons.<signal>.<reason>` in the common namespace. */
+          signal: string;
+          reason: string;
+          points: number;
+          values: Record<string, number>;
+        }[];
+      }[];
     };
   } & {
     /**

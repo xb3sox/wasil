@@ -241,6 +241,43 @@
     "unattributed": "{{amount}} of revenue this month was billed to an account that is not a workspace (personal billing or a deleted workspace). It is not in the table or the totals.",
     "approximateHistory": "Revenue so far: in the current month, revenue is counted up to now, like costs. Stripe, Lemon Squeezy and Polar store only each subscription's current plan and status, so their revenue for past months is approximate."
   },
+  "health": {
+    "header": {
+      "title": "Customer health",
+      "description": "Which stores need help before they churn."
+    },
+    "description": "A score from 0 to 100 per store, from recorded data only. Every store starts at 100 and loses the points of each risk signal it shows; lower is riskier.",
+    "levels": {
+      "at_risk": "At risk",
+      "watch": "Watch",
+      "healthy": "Healthy"
+    },
+    "levelBelow": "At risk below {{atRisk}}, watch below {{watch}}.",
+    "filter": "Level",
+    "all": "All",
+    "weights": "Most points each signal takes off",
+    "tableCaption": "Stores, riskiest first",
+    "columns": {
+      "workspace": "Store",
+      "score": "Score",
+      "reasons": "Why"
+    },
+    "signals": {
+      "activation": "Activation",
+      "conversations": "Weekly conversations",
+      "handover": "Handover rate",
+      "quota": "Quota use",
+      "ownerLogin": "Last owner login",
+      "payments": "Failed payments"
+    },
+    "points": "−{{points}}",
+    "details": "How the score adds up",
+    "contribution": "−{{points}} of {{weight}}",
+    "noReasons": "No risk signals",
+    "empty": "No stores at this level.",
+    "showing": "The {{shown}} riskiest of {{total}} shown.",
+    "digest": "Platform admins get the 10 riskiest stores by email once a week."
+  },
   "waitlist": {
     "header": {
       "title": "Waitlist",

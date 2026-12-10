@@ -1,11 +1,16 @@
 import { Hono } from "hono";
 
 import { enforceAdmin, enforceAuth, validate } from "../../middleware";
-import { getFunnelInputSchema, getMarginsInputSchema } from "../../schema";
+import {
+  getFunnelInputSchema,
+  getHealthInputSchema,
+  getMarginsInputSchema,
+} from "../../schema";
 import { getSellerProfile } from "../billing/zatca/seller";
 import { getCustomersCount } from "./customers/queries";
 import { customersRouter } from "./customers/router";
 import { getFunnel } from "./funnel/queries";
+import { getHealthReport } from "./health/queries";
 import { marginPeriod } from "./margins/calc";
 import { getMarginReport } from "./margins/queries";
 import { getOrganizationsCount } from "./organizations/queries";
@@ -46,4 +51,8 @@ export const adminRouter = new Hono()
         c.req.valid("query").month ?? marginPeriod(new Date()),
       ),
     ),
+  )
+  // Customer health score per workspace, riskiest first (issue #586).
+  .get("/health", validate("query", getHealthInputSchema), async (c) =>
+    c.json(await getHealthReport(c.req.valid("query"))),
   );

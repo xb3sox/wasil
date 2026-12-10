@@ -32,6 +32,13 @@
       "body": "New contact form submission"
     }
   },
+  "changelog": {
+    "label": "Changelog",
+    "title": "What's new in Wasil",
+    "description": "New features and improvements, as they ship.",
+    "empty": "No updates yet. Check back soon.",
+    "rss": "RSS feed"
+  },
   "blog": {
     "label": "Blog",
     "title": "News and updates about the platform",

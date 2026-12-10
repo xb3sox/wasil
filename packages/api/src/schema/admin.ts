@@ -370,3 +370,50 @@ export const getMarginsResponseSchema = z.object({
 });
 
 export type GetMarginsResponse = z.infer<typeof getMarginsResponseSchema>;
+
+const healthLevel = z.enum(["at_risk", "watch", "healthy"]);
+
+export const getHealthInputSchema = z.object({
+  // Only this level's workspaces; all by default.
+  level: healthLevel.optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+
+export type GetHealthInput = z.infer<typeof getHealthInputSchema>;
+
+const healthSignal = z.enum([
+  "activation",
+  "conversations",
+  "handover",
+  "quota",
+  "ownerLogin",
+  "payments",
+]);
+
+export const getHealthResponseSchema = z.object({
+  generatedAt: z.string(),
+  total: z.number(),
+  levels: z.record(healthLevel, z.number()),
+  weights: z.record(healthSignal, z.number()),
+  levelBelow: z.object({ atRisk: z.number(), watch: z.number() }),
+  rows: z.array(
+    z.object({
+      workspaceId: z.string(),
+      name: z.string(),
+      createdAt: z.string(),
+      score: z.number(),
+      level: healthLevel,
+      contributions: z.array(
+        z.object({
+          signal: healthSignal,
+          points: z.number(),
+          weight: z.number(),
+          reason: z.string(),
+          values: z.record(z.string(), z.number()),
+        }),
+      ),
+    }),
+  ),
+});
+
+export type GetHealthResponse = z.infer<typeof getHealthResponseSchema>;

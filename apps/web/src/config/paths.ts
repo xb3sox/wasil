@@ -3,6 +3,7 @@ const AUTH_PREFIX = "/auth";
 const BLOG_PREFIX = "/blog";
 const DASHBOARD_PREFIX = "/dashboard";
 const DOCS_PREFIX = "/docs";
+const CHANGELOG_PREFIX = "/changelog";
 const LEGAL_PREFIX = "/legal";
 const COMPARE_PREFIX = "/compare";
 const ALTERNATIVES_PREFIX = "/alternatives";
@@ -31,6 +32,9 @@ const pathsConfig = {
     waitlist: {
       index: `${ADMIN_PREFIX}/waitlist`,
     },
+    health: {
+      index: `${ADMIN_PREFIX}/health`,
+    },
   },
   marketing: {
     pricing: "/pricing",
@@ -43,6 +47,11 @@ const pathsConfig = {
     docs: {
       index: DOCS_PREFIX,
       article: (slug: string) => `${DOCS_PREFIX}/${slug}`,
+    },
+    changelog: {
+      index: CHANGELOG_PREFIX,
+      entry: (slug: string) => `${CHANGELOG_PREFIX}#${slug}`,
+      rss: `${CHANGELOG_PREFIX}/rss.xml`,
     },
     legal: (slug: string) => `${LEGAL_PREFIX}/${slug}`,
     compare: (slug: string) => `${COMPARE_PREFIX}/${slug}`,

@@ -293,6 +293,9 @@ const GLOBAL_TABLES = [
   // is deleted by its unsubscribe link, by deleting the account with the same
   // email, and by the worker 30 days after signup if never confirmed.
   "waitlist_entry",
+  // The weekly customer health digest's claim per ISO week (#586):
+  // platform-wide, no workspace or personal data.
+  "health_digest",
 ];
 
 type Ws = "a" | "b";

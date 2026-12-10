@@ -193,7 +193,7 @@ export async function getOpenRenewal(
  * per reply from the model catalog), or 1 when it has none (legacy replies,
  * static notices) or the value is not a positive number.
  */
-const replyCredits = sql`CASE
+export const replyCredits = sql`CASE
   WHEN jsonb_typeof(${message.metadata}->'creditMultiplier') = 'number'
     AND (${message.metadata}->>'creditMultiplier')::numeric > 0
   THEN (${message.metadata}->>'creditMultiplier')::numeric

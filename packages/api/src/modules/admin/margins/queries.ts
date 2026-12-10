@@ -299,11 +299,11 @@ function periodEnd(from: Date, interval: string): Date | null {
 }
 
 /** A UTC instant for the `timestamp` (no zone, UTC) columns. */
-const utc = (at: Date) =>
+export const utc = (at: Date) =>
   sql`(${at.toISOString()}::timestamptz at time zone 'UTC')`;
 
 /** A raw `timestamp` value (UTC, no zone; a string from raw SQL) as a Date. */
-function fromUtc(value: Date | string): Date {
+export function fromUtc(value: Date | string): Date {
   if (value instanceof Date) return value;
   const iso = value.includes("T") ? value : value.replace(" ", "T");
   return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
