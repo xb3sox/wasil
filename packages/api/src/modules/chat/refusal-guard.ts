@@ -1,4 +1,5 @@
-import { boundGuardInput, normalizeArabicForMatch } from "./arabic-normalize";
+import { normalizeArabicForMatch } from "./arabic-normalize";
+import { guardWindows } from "./guard-input";
 
 import type { VectorSearchResult } from "../core/contracts";
 
@@ -96,17 +97,28 @@ export function createGroundingRefusalGuard(): IRefusalGuard {
       const refusalText = input.refusalPhrase?.trim() || DEFAULT_REFUSAL_PHRASE;
       const minScore = input.minDenseScore ?? 0.25;
 
+      // Read in bounded windows (issue #656); a text too long to read
+      // whole fails closed.
       const textsToCheck = [
         input.query,
         ...(input.history?.map((m) => m.content) ?? []),
-      ].map(boundGuardInput);
+      ].map(guardWindows);
+      const latest = textsToCheck[0];
 
-      const latest = normalizeArabicForMatch(input.query);
       if (
-        textsToCheck.some((text) =>
-          INJECTION_PATTERNS.some((pattern) => pattern.test(text)),
+        textsToCheck.some(
+          ({ windows, truncated }) =>
+            truncated ||
+            windows.some((text) =>
+              INJECTION_PATTERNS.some((pattern) => pattern.test(text)),
+            ),
         ) ||
-        LATEST_TURN_INJECTION_PATTERNS.some((pattern) => pattern.test(latest))
+        latest?.windows.some((window) => {
+          const normalized = normalizeArabicForMatch(window);
+          return LATEST_TURN_INJECTION_PATTERNS.some((pattern) =>
+            pattern.test(normalized),
+          );
+        })
       ) {
         return {
           shouldRefuse: true,
