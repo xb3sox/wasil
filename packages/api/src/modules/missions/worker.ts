@@ -61,7 +61,7 @@ import { aiConfig, resolveLanguageModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import { calculateModelCostUsd } from "../chat/model-gateway";
 import { contactFilterSql } from "../contacts/filters";
-import { recordOptOut } from "../whatsapp/opt-out";
+import { classifyOptKeyword, recordOptOut } from "../whatsapp/opt-out";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import {
   DEFAULT_SEND_LIMITS,
@@ -565,7 +565,13 @@ async function processContact(
     activity.lastInboundAt &&
     (!row.evaluatedAt || activity.lastInboundAt > row.evaluatedAt)
   ) {
-    const judged = await judgeReply(row, parent, threadKey, ctx);
+    const { verdict, reply } = await judgeReply(row, parent, threadKey, ctx);
+    // A START (or STOP) keyword is the customer's own latest word on
+    // consent: the model never overrides it with an opt-out.
+    const judged =
+      verdict === "opt_out" && reply && classifyOptKeyword(reply.content)
+        ? "open"
+        : verdict;
     if (judged === "deferred") {
       await later(row, new Date(now.getTime() + SPEND_CAP_RETRY_MS));
       return "deferred";
@@ -586,9 +592,8 @@ async function processContact(
     if (judged === "reached") return finish(row, now, "goal_reached");
     if (judged === "declined") return finish(row, now, "declined");
     if (judged === "opt_out") {
-      // An explicit "stop messaging me" blocks campaigns too, from the
-      // customer's message's own time (the same ordering as a STOP keyword).
-      const reply = await latestInbound(row.workspaceId, threadKey);
+      // An explicit "stop messaging me" blocks campaigns too, stamped with
+      // the judged message's own time: a START at or after it wins.
       if (reply) {
         await recordOptOut({
           workspaceId: row.workspaceId,
@@ -766,11 +771,18 @@ async function threadActivity(workspaceId: string, threadKey: string) {
   };
 }
 
-/** The customer's latest message in the thread (the one judged). */
+// Meta's timestamp of an inbound message (see `inboundAt`), else receipt.
+const providerTime = sql`coalesce(
+  case when ${message.metadata} ->> 'providerSentAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$'
+    then (${message.metadata} ->> 'providerSentAt')::timestamptz at time zone 'UTC' end,
+  ${message.createdAt})`;
+
+/** The customer's latest message in the thread, by Meta's timestamp. */
 async function latestInbound(workspaceId: string, threadKey: string) {
   const [latest] = await db
     .select({
       id: message.id,
+      content: message.content,
       metadata: message.metadata,
       createdAt: message.createdAt,
     })
@@ -784,7 +796,11 @@ async function latestInbound(workspaceId: string, threadKey: string) {
         eq(message.senderType, "visitor"),
       ),
     )
-    .orderBy(sql`${message.createdAt} desc`, sql`${message.id} desc`)
+    .orderBy(
+      sql`${providerTime} desc`,
+      sql`${message.createdAt} desc`,
+      sql`${message.id} desc`,
+    )
     .limit(1);
   return latest ?? null;
 }
@@ -862,19 +878,27 @@ async function agentOf(parent: MissionRow) {
   return conn?.agentId ?? null;
 }
 
-/** The model's verdict on the latest reply. */
+/**
+ * The model's verdict on the latest reply, with that reply pinned before
+ * the call: a message arriving during it is judged on a later pass.
+ */
 async function judgeReply(
   row: ContactRow,
   parent: MissionRow,
   threadKey: string,
   ctx: PassContext,
-): Promise<MissionJudgment | "deferred" | "failed"> {
+): Promise<{
+  verdict: MissionJudgment | "deferred" | "failed";
+  reply: Awaited<ReturnType<typeof latestInbound>>;
+}> {
   const spend = await checkWorkspaceSpendCap(row.workspaceId, ctx.now);
-  if (!spend.allowed) return "deferred";
+  if (!spend.allowed) return { verdict: "deferred", reply: null };
+  const reply = await latestInbound(row.workspaceId, threadKey);
+  const transcript = await loadTranscript(row.workspaceId, threadKey);
   const result = await judgeMissionGoal({
     model: ctx.model(),
     goal: parent.goal,
-    transcript: await loadTranscript(row.workspaceId, threadKey),
+    transcript,
   });
   await meter(
     parent,
@@ -883,7 +907,7 @@ async function judgeReply(
     result.ok ? "completed" : result.status,
     result.usage,
   );
-  return result.ok ? result.judgment : "failed";
+  return { verdict: result.ok ? result.judgment : "failed", reply };
 }
 
 /** A model-written follow-up; no text when the call fails (template then). */
