@@ -13,13 +13,14 @@
 import { Hono } from "hono";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { auth } from "@workspace/auth/server";
 import { and, asc, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   auditEvent,
+  channelConnection,
   contact,
   contactSegment,
   conversation,
@@ -28,6 +29,7 @@ import {
   missionContact,
   organization,
   user,
+  whatsappCampaign,
   whatsappOptOut,
   whatsappSendJob,
 } from "@workspace/db/schema";
@@ -35,11 +37,20 @@ import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
+import { isMissionsEnabled } from "../modules/missions/enabled";
 import { runMissionPass } from "../modules/missions/worker";
+import { runCampaignPass } from "../modules/whatsapp/campaigns";
+import { processNextWhatsAppSendJob } from "../modules/whatsapp/outbox";
 import { computeMetaSignature } from "../modules/whatsapp/service";
+import { createSimulatorProvider } from "../modules/whatsapp/simulator-provider";
 import { createWhatsAppWebhookRouter } from "../modules/whatsapp/webhook";
 import { onError } from "../utils/on-error";
 import { fakeAnalysisModel } from "./fake-analysis-model";
+
+// Tests run offline: a live model is what enables missions, so pretend one.
+vi.mock("../modules/missions/enabled", () => ({
+  isMissionsEnabled: vi.fn<() => boolean>(() => true),
+}));
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -414,6 +425,20 @@ describe("defining a mission", () => {
     }
   });
 
+  it("is refused without a live AI model", async () => {
+    vi.mocked(isMissionsEnabled).mockReturnValueOnce(false);
+    const res = await call(wsA.owner, "POST", missionsPath(wsA), {
+      name: "x",
+      goal: "book",
+      connectionId: wsA.connection.id,
+      templateId: wsA.templateId,
+      segmentId: wsA.segmentId,
+      parameters: ["x"],
+    });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("mission.ai_unavailable");
+  });
+
   it("refuses an unknown time zone and out-of-range limits", async () => {
     for (const override of [
       { timezone: "Mars/Olympus" },
@@ -551,6 +576,117 @@ describe("following up until goal, opt-out or limit", () => {
     );
     expect((await pass(ws, new Date(t0.getTime() + 100 * HOUR))).sent).toBe(0);
     expect(await sentMessages(created.id)).toHaveLength(2);
+
+    // A decline is remembered: a later mission on the number skips them.
+    const again = await createMission(ws);
+    await pass(ws, new Date(t0.getTime() + 101 * HOUR));
+    const skipped = await rowOf(again.id, ws.contacts.member1!.id);
+    expect(skipped).toMatchObject({
+      status: "skipped",
+      statusReason: "contact_declined",
+    });
+  });
+
+  it("never runs two missions at a contact on one number", async () => {
+    const ws = await seedWorkspace("i", 1);
+    const first = await createMission(ws);
+    const t0 = new Date();
+    expect((await pass(ws, t0)).sent).toBe(1);
+    const second = await createMission(ws);
+    expect((await pass(ws, t0)).sent).toBe(0);
+    expect(await rowOf(second.id, ws.contacts.member1!.id)).toMatchObject({
+      status: "skipped",
+      statusReason: "in_other_mission",
+    });
+    expect((await rowOf(first.id, ws.contacts.member1!.id)).attempts).toBe(1);
+  });
+
+  it("shares the number's throttle and messaging limit with campaigns", async () => {
+    const ws = await seedWorkspace("j", 2);
+    await createMission(ws);
+    const t0 = new Date();
+    // One send per minute on this number: the second contact waits.
+    const throttled = await runMissionPass({
+      workspaceId: ws.orgId,
+      now: t0,
+      model: fakeModel(),
+      modelName: "gpt-4o-mini",
+      limits: { perConnectionPerMinute: 1 },
+    });
+    expect(throttled.sent).toBe(1);
+    const nextMinute = await runMissionPass({
+      workspaceId: ws.orgId,
+      now: new Date(t0.getTime() + 61_000),
+      model: fakeModel(),
+      modelName: "gpt-4o-mini",
+      limits: { perConnectionPerMinute: 1 },
+    });
+    expect(nextMinute.sent).toBe(1);
+
+    // Meta's limit counts mission contacts too: a campaign to the same
+    // workspace finds no room left at a limit of 2.
+    await db
+      .update(channelConnection)
+      .set({ messagingLimit: 2 })
+      .where(eq(channelConnection.id, ws.connection.id));
+    const { campaign } = await json<{ campaign: { id: string } }>(
+      call(
+        ws.owner,
+        "POST",
+        `/api/organizations/${ws.orgId}/whatsapp/campaigns`,
+        {
+          name: "Spring",
+          connectionId: ws.connection.id,
+          templateId: ws.templateId,
+          segmentId: ws.segmentId,
+          parameters: ["نورة"],
+        },
+      ),
+      201,
+    );
+    const outcome = await runCampaignPass({ workspaceId: ws.orgId });
+    expect(outcome.queued).toBe(0);
+    const [row] = await db
+      .select({ statusReason: whatsappCampaign.statusReason })
+      .from(whatsappCampaign)
+      .where(eq(whatsappCampaign.id, campaign.id));
+    expect(row!.statusReason).toBe("messaging_limit");
+  });
+
+  it("stops a contact after repeated failed judgments", async () => {
+    const ws = await seedWorkspace("k", 1);
+    const created = await createMission(ws);
+    const t0 = new Date();
+    await pass(ws, t0);
+    await inbound(ws, ws.contacts.member1!, "hmm");
+    for (const minutes of [10, 30, 50]) {
+      await runMissionPass({
+        workspaceId: ws.orgId,
+        now: new Date(t0.getTime() + minutes * 60_000),
+        model: fakeAnalysisModel({ nope: true }),
+        modelName: "gpt-4o-mini",
+      });
+    }
+    expect(await rowOf(created.id, ws.contacts.member1!.id)).toMatchObject({
+      status: "stopped",
+      statusReason: "judge_failed",
+    });
+  });
+
+  it("sends the template, not text, when the 24h window is about to close", async () => {
+    const ws = await seedWorkspace("l", 1);
+    const created = await createMission(ws, { followUpAfterHours: 4 });
+    const t0 = new Date();
+    await pass(ws, t0);
+    await inbound(ws, ws.contacts.member1!, "what are your hours?");
+    await pass(ws, new Date(t0.getTime() + 10 * 60_000));
+    const late = await pass(
+      ws,
+      new Date(t0.getTime() + 23 * HOUR + 45 * 60_000),
+    );
+    expect(late.sent).toBe(1);
+    const last = (await sentMessages(created.id)).at(-1)!;
+    expect(last.metadata?.whatsappTemplate).toBeDefined();
   });
 
   it("judges a reply again when the model call fails", async () => {
@@ -595,14 +731,51 @@ describe("following up until goal, opt-out or limit", () => {
     const created = await createMission(ws);
     const t0 = new Date();
     expect((await pass(ws, t0)).sent).toBe(1);
+    const [queued] = await sentMessages(created.id);
     await json(
       call(ws.owner, "POST", `${missionsPath(ws)}/${created.id}/cancel`),
       200,
     );
+    // The opening message still waiting in the outbox is withdrawn.
+    const [job] = await db
+      .select({ status: whatsappSendJob.status })
+      .from(whatsappSendJob)
+      .where(eq(whatsappSendJob.messageId, queued!.id));
+    expect(job!.status).toBe("failed");
+    const [msg] = await db
+      .select({ deliveryStatus: message.deliveryStatus })
+      .from(message)
+      .where(eq(message.id, queued!.id));
+    expect(msg!.deliveryStatus).toBe("failed");
     expect((await pass(ws, new Date(t0.getTime() + 49 * HOUR))).sent).toBe(0);
     expect((await rowOf(created.id, ws.contacts.member1!.id)).status).toBe(
       "stopped",
     );
+  });
+});
+
+describe("send-time rules in the outbox", () => {
+  it("drops a queued mission message whose contact finished meanwhile", async () => {
+    const ws = await seedWorkspace("m", 1);
+    const created = await createMission(ws);
+    expect((await pass(ws, new Date())).sent).toBe(1);
+    // Ended without the worker (e.g. a status set elsewhere): the outbox
+    // still refuses at send time.
+    await db
+      .update(missionContact)
+      .set({ status: "goal_reached" })
+      .where(eq(missionContact.missionId, created.id));
+    const outcome = await processNextWhatsAppSendJob(
+      {
+        consumeSendRateLimit: async () => ({ allowed: true, retryAfterMs: 0 }),
+        resolveProvider: () => createSimulatorProvider(),
+      },
+      { workspaceId: ws.orgId },
+    );
+    expect(outcome).toMatchObject({
+      result: "failed",
+      code: "mission_contact_closed",
+    });
   });
 });
 

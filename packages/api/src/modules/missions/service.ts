@@ -14,11 +14,14 @@ import {
   channelConnection,
   contact,
   contactSegment,
+  conversation,
   conversationAnalysis,
   dbClockUtc,
+  message,
   mission,
   missionApprovalEnum,
   missionContact,
+  whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
@@ -26,8 +29,10 @@ import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
+import { withdrawQueuedWhatsAppSends } from "../whatsapp/outbox";
 import { findTemplate, templateParameterSchema } from "../whatsapp/templates";
 import { MAX_DRAFT_CHARS } from "./ai";
+import { isMissionsEnabled } from "./enabled";
 import { isValidTimeZone } from "./quiet-hours";
 
 import type { AuditTx } from "../audit/service";
@@ -348,6 +353,12 @@ export async function createMission(
   actor: StaffActor,
   input: CreateMissionInput,
 ): Promise<SerializedMission> {
+  if (!isMissionsEnabled()) {
+    throw conflict(
+      "mission.ai_unavailable",
+      "Missions need a configured AI model",
+    );
+  }
   const created = await db.transaction(async (tx) => {
     const [conn] = await tx
       .select({ id: channelConnection.id, status: channelConnection.status })
@@ -470,18 +481,56 @@ export async function cancelMission(
         completedAt: dbClockUtc(),
       })
       .where(eq(mission.id, row.id));
-    await stopOpenContacts(tx, row.id, "mission_cancelled");
+    await stopOpenContacts(
+      tx,
+      { workspaceId: actor.workspaceId, missionId: row.id },
+      "mission_cancelled",
+    );
     await audit(actor, "mission.cancelled", row.id, {}, tx);
   });
   return getMission(actor.workspaceId, missionId);
 }
 
+/**
+ * Withdraws the mission's sends still waiting in the outbox (of one contact,
+ * or all), so a stop takes effect before the bulk lane reaches them.
+ */
+export async function recallMissionSends(
+  tx: AuditTx,
+  input: { workspaceId: string; missionId: string; contactId?: string },
+): Promise<number> {
+  const queued = await tx
+    .select({ id: message.id })
+    .from(whatsappSendJob)
+    .innerJoin(message, eq(message.id, whatsappSendJob.messageId))
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
+    .where(
+      and(
+        eq(whatsappSendJob.workspaceId, input.workspaceId),
+        eq(whatsappSendJob.status, "queued"),
+        eq(conversation.workspaceId, input.workspaceId),
+        sql`${message.metadata} ->> 'missionId' = ${input.missionId}`,
+        input.contactId
+          ? eq(conversation.contactId, input.contactId)
+          : undefined,
+      ),
+    );
+  return withdrawQueuedWhatsAppSends(tx, {
+    workspaceId: input.workspaceId,
+    messageIds: queued.map((row) => row.id),
+    code: "mission_stopped",
+    message: "The mission stopped before this message was sent",
+  });
+}
+
 /** Ends every contact still followed up (cancel, or the mission failed). */
 export async function stopOpenContacts(
   tx: AuditTx,
-  missionId: string,
+  target: { workspaceId: string; missionId: string },
   reason: string,
 ) {
+  const { missionId } = target;
+  await recallMissionSends(tx, target);
   await tx
     .update(mc)
     .set({

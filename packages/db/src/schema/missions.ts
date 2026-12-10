@@ -10,15 +10,15 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 import { generateId } from "@workspace/shared/utils";
 
 import { organization, user } from "./auth";
-import { channelConnection, whatsappTemplate } from "./channels";
-import { contactSegment } from "./contacts";
-import { contact, conversation, message } from "./conversations";
+import { channelConnection } from "./channels";
+import { contact, message } from "./conversations";
 
 /**
  * Missions (issue #533): the AI follows up with each contact of a segment
@@ -59,20 +59,17 @@ export const mission = pgTable(
     name: text().notNull(),
     /** What counts as done, in the owner's words (e.g. "books a visit"). */
     goal: text().notNull(),
-    connectionId: text()
-      .notNull()
-      .references(() => channelConnection.id, { onDelete: "cascade" }),
+    // Tenant-qualified foreign keys below (number) and in the migration
+    // (template, segment: `ON DELETE SET NULL (col)` is not expressible in
+    // drizzle), so a mission never points at another workspace's rows.
+    connectionId: text().notNull(),
     // Null once the template is deleted: the mission then stops.
-    templateId: text().references(() => whatsappTemplate.id, {
-      onDelete: "set null",
-    }),
+    templateId: text(),
     templateName: text().notNull(),
     templateLanguage: text().notNull(),
     parameters: jsonb().$type<string[]>().notNull().default([]),
     // Resolved when the mission starts; null once the segment is deleted.
-    segmentId: text().references(() => contactSegment.id, {
-      onDelete: "set null",
-    }),
+    segmentId: text(),
     /** Messages per contact, the first one included. */
     maxAttempts: integer().notNull(),
     /** Quiet time on the thread before the next follow-up. */
@@ -95,6 +92,12 @@ export const mission = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
+    foreignKey({
+      name: "mission_connection_workspace_fk",
+      columns: [t.connectionId, t.workspaceId],
+      foreignColumns: [channelConnection.id, channelConnection.workspaceId],
+    }).onDelete("cascade"),
+    unique("mission_id_workspace_unique").on(t.id, t.workspaceId),
     index("mission_workspace_created_idx").on(t.workspaceId, t.createdAt),
     index("mission_status_started_idx").on(t.status, t.startedAt),
     index("mission_connection_idx").on(t.connectionId),
@@ -136,26 +139,26 @@ export const missionContact = pgTable(
     workspaceId: text()
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    missionId: text()
-      .notNull()
-      .references(() => mission.id, { onDelete: "cascade" }),
+    missionId: text().notNull(),
     contactId: text().notNull(),
     status: missionContactStatusEnum().notNull().default("active"),
     /** Why it ended (e.g. `contact_opted_out`, `template_unavailable`). */
     statusReason: text(),
     /** Messages sent so far. */
     attempts: integer().notNull().default(0),
+    /** Model judgments that failed in a row; stops the contact at a cap. */
+    judgeFailures: integer().notNull().default(0),
     nextActionAt: timestamp().notNull(),
     /** The next message, while it waits for approval (or once approved). */
     draftKind: missionDraftKindEnum(),
     draftText: text(),
     draftApproved: boolean().notNull().default(false),
+    // `message` has no workspace column: the conversation (tenant-qualified
+    // in the migration) is the workspace check; the message is its child.
     lastMessageId: text().references(() => message.id, {
       onDelete: "set null",
     }),
-    conversationId: text().references(() => conversation.id, {
-      onDelete: "set null",
-    }),
+    conversationId: text(),
     lastSentAt: timestamp(),
     /** The latest customer message the model judged against the goal. */
     evaluatedAt: timestamp(),
@@ -173,6 +176,11 @@ export const missionContact = pgTable(
       name: "mission_contact_contact_workspace_fk",
       columns: [t.contactId, t.workspaceId],
       foreignColumns: [contact.id, contact.workspaceId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "mission_contact_mission_workspace_fk",
+      columns: [t.missionId, t.workspaceId],
+      foreignColumns: [mission.id, mission.workspaceId],
     }).onDelete("cascade"),
     // One row per contact per mission: starting twice adds nobody twice.
     uniqueIndex("mission_contact_mission_contact_idx").on(

@@ -55,22 +55,30 @@ import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
 import { checkWorkspaceSpendCap } from "../abuse/service";
-import { aiConfig, isChatLive, resolveLanguageModel } from "../ai/provider";
+import { aiConfig, resolveLanguageModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import { calculateModelCostUsd } from "../chat/model-gateway";
 import { contactFilterSql } from "../contacts/filters";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
+import {
+  DEFAULT_SEND_LIMITS,
+  lockWhatsAppSends,
+  whatsAppSendAllowance,
+} from "../whatsapp/send-allowance";
 import { renderTemplateBody } from "../whatsapp/templates";
 import { findOrCreateWhatsAppThread } from "../whatsapp/thread";
 import { isServiceWindowOpen, whatsappThreadKey } from "../whatsapp/window";
 import { draftMissionFollowUp, judgeMissionGoal } from "./ai";
+import { isMissionsEnabled } from "./enabled";
 import { nextSendTime } from "./quiet-hours";
-import { stopOpenContacts } from "./service";
+import { MISSION_SEND_BY_MS } from "./send-guard";
+import { recallMissionSends, stopOpenContacts } from "./service";
 
-import type { AiConfig } from "../ai/provider";
 import type { TranscriptLine } from "../analysis/extract";
 import type { AuditTx } from "../audit/service";
+import type { SendLimits } from "../whatsapp/send-allowance";
 import type { MissionAiUsage } from "./ai";
+import type { SQL } from "@workspace/db";
 import type { LanguageModel } from "ai";
 
 type MissionRow = typeof mission.$inferSelect;
@@ -88,10 +96,14 @@ const MISSIONS_PER_PASS = 10;
 export const MISSION_BATCH_SIZE = 10;
 const TRANSCRIPT_MESSAGES = 30;
 
-/** Missions judge replies with the model: on only with a live one. */
-export function isMissionsEnabled(config: AiConfig = aiConfig): boolean {
-  return isChatLive(config);
-}
+/** Judgments that may fail in a row before the contact is stopped. */
+export const MAX_JUDGE_FAILURES = 3;
+/** A full number (throttle or messaging limit): try again this much later. */
+const THROTTLE_RETRY_MS = 60_000;
+/** Free text only while the 24h window stays open at least this long. */
+const WINDOW_MARGIN_MS = 30 * 60_000;
+
+export { isMissionsEnabled };
 
 export interface MissionPassOptions {
   /** Only this workspace (tests, scoped workers). */
@@ -103,6 +115,8 @@ export interface MissionPassOptions {
   /** The model name metered; default: the platform utility model's. */
   modelName?: string;
   batchSize?: number;
+  /** Per-number throttle, shared with campaigns. */
+  limits?: Partial<SendLimits>;
 }
 
 export interface MissionPassResult {
@@ -134,6 +148,7 @@ interface PassContext {
   clock: () => Date;
   model: () => LanguageModel;
   modelName: string;
+  limits: SendLimits;
 }
 
 export async function runMissionPass(
@@ -147,6 +162,7 @@ export async function runMissionPass(
     clock,
     modelName,
     model: () => options.model ?? resolveLanguageModel(modelName),
+    limits: { ...DEFAULT_SEND_LIMITS, ...options.limits },
   };
   const result: MissionPassResult = {
     started: 0,
@@ -201,6 +217,7 @@ async function findLiveConnection(tx: AuditTx | typeof db, row: MissionRow) {
       workspaceId: channelConnection.workspaceId,
       agentId: channelConnection.agentId,
       status: channelConnection.status,
+      messagingLimit: channelConnection.messagingLimit,
     })
     .from(channelConnection)
     .where(
@@ -226,7 +243,11 @@ async function failMission(parent: MissionRow, reason: string, now: Date) {
       .where(and(eq(mission.id, parent.id), eq(mission.status, "running")))
       .returning({ id: mission.id });
     if (failed.length === 0) return;
-    await stopOpenContacts(tx, parent.id, reason);
+    await stopOpenContacts(
+      tx,
+      { workspaceId: parent.workspaceId, missionId: parent.id },
+      reason,
+    );
     await recordAuditEvent(
       {
         workspaceId: parent.workspaceId,
@@ -244,6 +265,16 @@ async function failMission(parent: MissionRow, reason: string, now: Date) {
 /** A pass time as a UTC `timestamp` (the schema stores UTC, no zone). */
 const utc = (at: Date) =>
   sql`(${at.toISOString()}::timestamptz at time zone 'utc')`;
+
+/** The contact declined some mission on this number (do not contact). */
+const declinedSql = (
+  workspaceId: string,
+  connectionId: string,
+  contactId: SQL | string,
+) => sql`exists (select 1 from ${missionContact} mcd
+  join ${mission} md on md.id = mcd.mission_id
+  where mcd.workspace_id = ${workspaceId} and mcd.contact_id = ${contactId}
+    and md.connection_id = ${connectionId} and mcd.status = 'declined')`;
 
 const optedOutSql = (workspaceId: string, connectionId: string) =>
   sql`exists (select 1 from ${whatsappOptOut} where ${and(
@@ -301,6 +332,14 @@ async function startNextMission(
     }
 
     const optedOut = optedOutSql(row.workspaceId, conn.id);
+    // A contact who declined a mission on this number is not asked again,
+    // and one already followed up by another running mission waits for it.
+    const declined = declinedSql(row.workspaceId, conn.id, sql`${contact.id}`);
+    const busy = sql`exists (select 1 from ${missionContact} mc2
+      join ${mission} m2 on m2.id = mc2.mission_id
+      where mc2.workspace_id = ${row.workspaceId} and mc2.contact_id = ${contact.id}
+        and m2.connection_id = ${conn.id} and m2.status = 'running' and m2.id <> ${row.id}
+        and mc2.status in ('active', 'awaiting_approval'))`;
     const members = and(
       eq(contact.workspaceId, row.workspaceId),
       isNotNull(contact.phone),
@@ -310,10 +349,13 @@ async function startNextMission(
       insert into ${missionContact} (id, workspace_id, mission_id, contact_id, status, status_reason, next_action_at, evaluated_at, completed_at)
       select replace(gen_random_uuid()::text, '-', ''), ${row.workspaceId}, ${row.id}, ${contact.id},
         case when ${optedOut} then 'opted_out'::mission_contact_status
+          when ${declined} or ${busy} then 'skipped'::mission_contact_status
           else 'active'::mission_contact_status end,
-        case when ${optedOut} then 'contact_opted_out' end,
+        case when ${optedOut} then 'contact_opted_out'
+          when ${declined} then 'contact_declined'
+          when ${busy} then 'in_other_mission' end,
         ${utc(now)}, ${utc(now)},
-        case when ${optedOut} then ${utc(now)} end
+        case when ${optedOut} or ${declined} or ${busy} then ${utc(now)} end
       from ${contact}
       where ${members}
       on conflict (mission_id, contact_id) do nothing
@@ -427,19 +469,33 @@ async function updateClaimed(
   return updated.length > 0;
 }
 
+/** A final status; the contact's sends still in the outbox are withdrawn. */
 async function finish(
   row: ContactRow,
   now: Date,
   status: ContactRow["status"],
   reason: string | null = null,
 ): Promise<ContactOutcome> {
-  await updateClaimed(row, {
-    status,
-    statusReason: reason,
-    draftKind: null,
-    draftText: null,
-    draftApproved: false,
-    completedAt: now,
+  await db.transaction(async (tx) => {
+    const ended = await updateClaimed(
+      row,
+      {
+        status,
+        statusReason: reason,
+        draftKind: null,
+        draftText: null,
+        draftApproved: false,
+        completedAt: now,
+      },
+      tx,
+    );
+    if (ended) {
+      await recallMissionSends(tx, {
+        workspaceId: row.workspaceId,
+        missionId: row.missionId,
+        contactId: row.contactId,
+      });
+    }
   });
   return "finished";
 }
@@ -489,6 +545,12 @@ async function processContact(
   if (await isOptedOut(row, conn.id)) {
     return finish(row, now, "opted_out", "contact_opted_out");
   }
+  const [declinedElsewhere] = await db.execute<{ declined: boolean }>(
+    sql`select ${declinedSql(row.workspaceId, conn.id, row.contactId)} as declined`,
+  );
+  if (declinedElsewhere?.declined) {
+    return finish(row, now, "skipped", "contact_declined");
+  }
 
   const threadKey = whatsappThreadKey(conn.id, row.contactId);
   const activity = await threadActivity(row.workspaceId, threadKey);
@@ -504,9 +566,17 @@ async function processContact(
       await later(row, new Date(now.getTime() + SPEND_CAP_RETRY_MS));
       return "deferred";
     }
-    // The model call failed: judge this reply again later, never skip it.
+    // The model call failed: judge this reply again later, never skip it,
+    // and stop the contact after a few failures in a row.
     if (judged === "failed") {
-      await later(row, new Date(now.getTime() + JUDGE_RETRY_MS));
+      if (row.judgeFailures + 1 >= MAX_JUDGE_FAILURES) {
+        await finish(row, now, "stopped", "judge_failed");
+        return "failed";
+      }
+      await updateClaimed(row, {
+        judgeFailures: row.judgeFailures + 1,
+        nextActionAt: new Date(now.getTime() + JUDGE_RETRY_MS),
+      });
       return "failed";
     }
     if (judged === "reached") return finish(row, now, "goal_reached");
@@ -514,6 +584,7 @@ async function processContact(
     const quietSince = activity.lastMessageAt ?? activity.lastInboundAt;
     await updateClaimed(row, {
       evaluatedAt: activity.lastInboundAt,
+      judgeFailures: 0,
       draftKind: null,
       draftText: null,
       draftApproved: false,
@@ -554,7 +625,11 @@ async function processContact(
   }
 
   // 5. The next message.
-  const windowOpen = isServiceWindowOpen(activity.lastInboundAt, now);
+  // Free text only with time to spare: the bulk lane may hold it a while.
+  const windowOpen = isServiceWindowOpen(
+    activity.lastInboundAt,
+    new Date(now.getTime() + WINDOW_MARGIN_MS),
+  );
   let kind: "template" | "text";
   let text: string;
   if (row.draftApproved && row.draftKind && row.draftText) {
@@ -821,6 +896,23 @@ async function sendFollowUp(
   const refusal: { code: string | null } = { code: null };
   try {
     return await db.transaction(async (tx) => {
+      // The number's throttle and Meta's messaging limit, shared with
+      // campaigns and counted exactly under the workspace's send lock.
+      await lockWhatsAppSends(tx, parent.workspaceId, { wait: true });
+      const allowance = await whatsAppSendAllowance(
+        tx,
+        {
+          workspaceId: parent.workspaceId,
+          connectionId: conn.id,
+          messagingLimit: conn.messagingLimit,
+          now,
+        },
+        ctx.limits,
+      );
+      if (allowance.count <= 0) {
+        refusal.code = allowance.limitedBy;
+        tx.rollback();
+      }
       const advanced = await updateClaimed(
         row,
         {
@@ -859,6 +951,10 @@ async function sendFollowUp(
               : {}),
             missionId: parent.id,
             missionAttempt: row.attempts + 1,
+            // The outbox drops it rather than send it late.
+            missionSendBy: new Date(
+              now.getTime() + MISSION_SEND_BY_MS,
+            ).toISOString(),
           },
           createdAt: sql`clock_timestamp()`,
         })
@@ -893,6 +989,11 @@ async function sendFollowUp(
     if (refusal.code === null) throw error;
     if (refusal.code === "contact_opted_out") {
       return finish(row, now, "opted_out", "contact_opted_out");
+    }
+    // The number is full for now: try again shortly, nothing changed.
+    if (refusal.code === "throttled" || refusal.code === "messaging_limit") {
+      await later(row, new Date(now.getTime() + THROTTLE_RETRY_MS));
+      return "waiting";
     }
     // Outside the 24h window: the next pass sends the template instead.
     await updateClaimed(row, {

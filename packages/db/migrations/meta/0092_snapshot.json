@@ -1,5 +1,5 @@
 {
-  "id": "50e002fc-12ad-4882-bdb5-13d2fa1b0ddb",
+  "id": "5182ec50-1ab8-4f48-87a6-a698216d9912",
   "prevId": "cd51b975-ccef-4900-8f5d-fae87a451bee",
   "version": "7",
   "dialect": "postgresql",
@@ -4569,7 +4569,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "channel_connection_id_workspace_unique": {
+          "name": "channel_connection_id_workspace_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "workspace_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -6377,7 +6386,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "whatsapp_template_id_workspace_unique": {
+          "name": "whatsapp_template_id_workspace_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "workspace_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -6766,7 +6784,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "contact_segment_id_workspace_unique": {
+          "name": "contact_segment_id_workspace_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "workspace_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -13178,45 +13205,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "mission_connection_id_channel_connection_id_fk": {
-          "name": "mission_connection_id_channel_connection_id_fk",
-          "tableFrom": "mission",
-          "tableTo": "channel_connection",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mission_template_id_whatsapp_template_id_fk": {
-          "name": "mission_template_id_whatsapp_template_id_fk",
-          "tableFrom": "mission",
-          "tableTo": "whatsapp_template",
-          "columnsFrom": [
-            "template_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "mission_segment_id_contact_segment_id_fk": {
-          "name": "mission_segment_id_contact_segment_id_fk",
-          "tableFrom": "mission",
-          "tableTo": "contact_segment",
-          "columnsFrom": [
-            "segment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
         "mission_created_by_user_id_fk": {
           "name": "mission_created_by_user_id_fk",
           "tableFrom": "mission",
@@ -13229,10 +13217,34 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        },
+        "mission_connection_workspace_fk": {
+          "name": "mission_connection_workspace_fk",
+          "tableFrom": "mission",
+          "tableTo": "channel_connection",
+          "columnsFrom": [
+            "connection_id",
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id",
+            "workspace_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "mission_id_workspace_unique": {
+          "name": "mission_id_workspace_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "workspace_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "mission_limits_check": {
@@ -13286,6 +13298,13 @@
         },
         "attempts": {
           "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "judge_failures": {
+          "name": "judge_failures",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -13507,19 +13526,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "mission_contact_mission_id_mission_id_fk": {
-          "name": "mission_contact_mission_id_mission_id_fk",
-          "tableFrom": "mission_contact",
-          "tableTo": "mission",
-          "columnsFrom": [
-            "mission_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "mission_contact_last_message_id_message_id_fk": {
           "name": "mission_contact_last_message_id_message_id_fk",
           "tableFrom": "mission_contact",
@@ -13533,25 +13539,27 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "mission_contact_conversation_id_conversation_id_fk": {
-          "name": "mission_contact_conversation_id_conversation_id_fk",
-          "tableFrom": "mission_contact",
-          "tableTo": "conversation",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
         "mission_contact_contact_workspace_fk": {
           "name": "mission_contact_contact_workspace_fk",
           "tableFrom": "mission_contact",
           "tableTo": "contact",
           "columnsFrom": [
             "contact_id",
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id",
+            "workspace_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mission_contact_mission_workspace_fk": {
+          "name": "mission_contact_mission_workspace_fk",
+          "tableFrom": "mission_contact",
+          "tableTo": "mission",
+          "columnsFrom": [
+            "mission_id",
             "workspace_id"
           ],
           "columnsTo": [
