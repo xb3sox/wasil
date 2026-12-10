@@ -71,6 +71,38 @@ export interface WebhookCallbacks {
   onPaymentEvent?: PaymentEventCallback;
 }
 
+/** A period the cancel flow (issue #585) acts on. */
+export interface CancelSubscriptionInput {
+  /** Our `subscription` row id. */
+  subscriptionId: string;
+  /** The provider's id for it. */
+  externalId: string;
+  referenceId: string;
+  user: BillingUser;
+  /** Where a provider portal sends the payer back. */
+  redirectUrl: string;
+}
+
+/** What the cancel flow can offer instead of cancelling. */
+export interface RetentionOffers {
+  /** No provider here has pause logic yet, so this is false everywhere. */
+  pause: boolean;
+  /** A cheaper plan at the next renewal (a renewal we price ourselves). */
+  downgrade: boolean;
+}
+
+/**
+ * Providers whose cancel and plan changes live in their hosted portal: the
+ * cancel flow records the survey, then sends the payer there to finish.
+ */
+export const PORTAL_RETENTION = {
+  retention: { pause: false, downgrade: false },
+  canChangeRenewal: () => Promise.resolve(false),
+} as const satisfies Pick<
+  BillingProviderStrategy,
+  "retention" | "canChangeRenewal"
+>;
+
 export interface BillingProviderStrategy {
   provider: BillingProvider;
   webhookHandler: (
@@ -98,6 +130,16 @@ export interface BillingProviderStrategy {
   getUsage: (
     input: Omit<GetUsagePayload, "referenceId"> & { externalId: string },
   ) => Promise<{ usage: number; start: Date; end: Date }>;
+  retention: RetentionOffers;
+  /**
+   * Stops the period's renewal; access lasts to the period end. A `url` is
+   * the provider portal where the payer finishes the cancel.
+   */
+  cancelSubscription: (
+    input: CancelSubscriptionInput,
+  ) => Promise<{ url: string | null }>;
+  /** Whether the period can still renew at another variant (no invoice yet). */
+  canChangeRenewal: (subscriptionId: string) => Promise<boolean>;
 }
 
 export const BillingProvider = {

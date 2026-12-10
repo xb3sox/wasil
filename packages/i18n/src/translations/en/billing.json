@@ -51,6 +51,35 @@
       "price": "{{amount}} SAR, incl. VAT",
       "buy": "Buy",
       "buyLabel": "Buy {{credits}} AI credits"
+    },
+    "cancel": {
+      "action": "Cancel subscription",
+      "title": "Cancel your subscription",
+      "description": "Tell us the main reason you are leaving. It helps us improve Wasil.",
+      "reasonLabel": "Main reason",
+      "reasons": {
+        "price": "The price is too high",
+        "not_enough_value": "Not getting enough value",
+        "missing_feature": "A feature I need is missing",
+        "switching_tool": "Switching to another tool",
+        "other": "Something else"
+      },
+      "detailsLabel": "Tell us more",
+      "detailsPlaceholder": "What made you decide to leave?",
+      "continue": "Continue",
+      "keep": "Keep my plan",
+      "confirm": "Cancel subscription",
+      "confirmDescription": "Your plan stays active until {{date}}. After that, your workspace moves to the Free plan. Your data is kept.",
+      "offerTitle": "Pay less instead",
+      "offerDescription": "Switch to the {{plan}} plan for {{amount}} {{currency}} from your next renewal on {{date}}. You keep your workspace, agents and knowledge.",
+      "acceptDowngrade": "Switch to {{plan}}",
+      "noPause": "Pausing is not available for your payment method.",
+      "cancelAnyway": "Cancel anyway",
+      "canceled": "Your subscription is canceled. Your plan stays active until {{date}}.",
+      "downgraded": "Done. Your plan changes to {{plan}} at your next renewal on {{date}}.",
+      "endsOn": "Canceled. Active until {{date}}.",
+      "downgradesOn": "Changes to a cheaper plan on {{date}}.",
+      "portal": "Finish cancelling in the billing portal."
     }
   },
   "additionalUsage": "Additional {{unit}}",
@@ -131,7 +160,12 @@
     "promotionCodeRetrieve": "Could not retrieve promotion code.",
     "usageRetrieve": "Could not retrieve usage from billing provider.",
     "subscriptionItemNotFound": "No subscription item was found for this subscription.",
-    "subscriptionUpdate": "Unable to update the subscription in the billing provider."
+    "subscriptionUpdate": "Unable to update the subscription in the billing provider.",
+    "renewalPaid": "Your next period is already paid, so there is nothing to cancel here.",
+    "subscriptionNotActive": "This subscription is no longer active.",
+    "alreadyCanceled": "This subscription is already canceled.",
+    "downgradeNeedsPriceReason": "The cheaper plan is offered when price is the reason.",
+    "downgradeUnavailable": "A cheaper plan is no longer available for this subscription."
   },
   "subscription": {
     "status": {

@@ -213,6 +213,7 @@
   "waitlist": "Waitlist",
   "demoAgents": "Demo agents",
   "health": "Customer health",
+  "cancellations": "Cancellations",
   "challenge": "Dialect challenge",
   "contacts": "Contacts",
   "seeRoadmap": "See roadmap",
@@ -524,6 +525,15 @@
         "note": "You get this email because you joined the Wasil waitlist.",
         "cta": "Create my account"
       }
+    },
+    "winBack": {
+      "subject": "Your Wasil assistant is ready when you are",
+      "preview": "Your workspace and knowledge are still here.",
+      "heading": "Come back to Wasil",
+      "body": "You canceled your Wasil plan two weeks ago. Your workspace, agents and knowledge are still here, so your assistant can answer customers again in minutes.",
+      "note": "This is the only email we send about your cancellation.",
+      "cta": "See plans",
+      "unsubscribe": "Stop these emails"
     }
   },
   "brand": "Wasil AI",

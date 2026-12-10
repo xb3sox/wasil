@@ -50,6 +50,7 @@ const LifecycleEmailTemplate = {
   EXPORT_READY: "export-ready",
   SECURITY_ALERT: "security-alert",
   WEEKLY_REPORT: "weekly-report",
+  WIN_BACK: "win-back",
 } as const;
 
 /**
@@ -92,6 +93,11 @@ interface LifecycleEmailVariables {
   };
   /** The unpaid renewal's workspace was downgraded to Free (issue #378). */
   [LifecycleEmailTemplate.PLAN_DOWNGRADED]: { url: string };
+  /**
+   * 14 days after a store canceled (issue #585): `url` is pricing,
+   * `unsubscribeUrl` the page that stops win-back emails.
+   */
+  [LifecycleEmailTemplate.WIN_BACK]: { url: string; unsubscribeUrl: string };
   [LifecycleEmailTemplate.EXPORT_READY]: { url: string; expiresOn: string };
   [LifecycleEmailTemplate.SECURITY_ALERT]: {
     url: string;

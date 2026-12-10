@@ -2,6 +2,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { BillingProvider } from "../types";
+import { canChangeRenewal, cancelSubscription } from "./cancel";
 import { checkout, getBillingPortal } from "./checkout";
 import { webhookHandler } from "./webhook";
 
@@ -59,5 +60,9 @@ export const strategy = {
   updateSubscription,
   recordUsage,
   getUsage,
+  // No pause: a renewal is one invoice per period, and no pause logic exists.
+  retention: { pause: false, downgrade: true },
+  cancelSubscription,
+  canChangeRenewal,
   provider: BillingProvider.MOYASAR,
 } satisfies BillingProviderStrategy;

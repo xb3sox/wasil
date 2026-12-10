@@ -44,6 +44,15 @@
       "live": "Stores connected",
       "activatedWithin24h": "Activated within 24h",
       "paying": "Paying stores"
+    },
+    "cancellations": {
+      "title": "Why stores cancel (last 30 days)",
+      "description": "Exit survey answers from the cancel flow. Downgrades are stores that took the cheaper plan instead.",
+      "total": "Cancel flow answers",
+      "downgraded": "Took the downgrade",
+      "reason": "Reason",
+      "count": "Stores",
+      "viewAll": "See every answer"
     }
   },
   "users": {
@@ -377,5 +386,32 @@
     "copy": "Copy link",
     "copied": "Link copied",
     "empty": "No demo agents yet."
+  },
+  "cancellations": {
+    "header": {
+      "title": "Cancellations",
+      "description": "Every exit survey answer from the cancel flow, newest first."
+    },
+    "description": "Exit survey answers from the cancel flow, newest first. The text is what the store typed for Something else.",
+    "tableCaption": "Cancel flow answers",
+    "empty": "No cancellations yet.",
+    "columns": {
+      "workspace": "Workspace",
+      "reason": "Reason",
+      "outcome": "Outcome",
+      "date": "Date",
+      "winBack": "Win-back email"
+    },
+    "outcomes": {
+      "canceled": "Canceled",
+      "downgraded": "Downgraded"
+    },
+    "winBack": {
+      "pending": "Not yet",
+      "sent": "Sent",
+      "resubscribed": "Skipped: paying again",
+      "unsubscribed": "Skipped: unsubscribed"
+    },
+    "personal": "Personal workspace"
   }
 }

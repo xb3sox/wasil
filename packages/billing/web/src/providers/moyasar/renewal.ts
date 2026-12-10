@@ -14,7 +14,12 @@ import {
   notInArray,
   sql,
 } from "@workspace/db";
-import { customer, paymentAttempt, subscription } from "@workspace/db/schema";
+import {
+  customer,
+  paymentAttempt,
+  subscription,
+  subscriptionCancellation,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
@@ -137,6 +142,23 @@ const superseded = () =>
       ),
   );
 
+/**
+ * The store canceled this period in the cancel flow (issue #585): it is not
+ * renewed, and its closed renewal invoice is no overdue debt.
+ */
+const canceledByStore = () =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(subscriptionCancellation)
+      .where(
+        and(
+          eq(subscriptionCancellation.subscriptionId, subscription.id),
+          eq(subscriptionCancellation.outcome, "canceled"),
+        ),
+      ),
+  );
+
 const tenantFilter = (referenceIds?: string[]) =>
   referenceIds ? inArray(customer.referenceId, referenceIds) : undefined;
 
@@ -207,10 +229,12 @@ export const renewMoyasarSubscriptions = async (
     referenceId: string;
     variantId: string;
     paidAmount: number;
+    /** The cheaper variant the store chose in the cancel flow (#585). */
+    downgradeVariantId: string | null;
   }) => {
     let price: ReturnType<typeof resolvePrice>;
     try {
-      price = resolvePrice(period.variantId);
+      price = resolvePrice(period.downgradeVariantId ?? period.variantId);
     } catch {
       // Not sold through Moyasar any more (or not in SAR): it simply ends.
       logger.warn(
@@ -293,7 +317,14 @@ export const renewMoyasarSubscriptions = async (
       return;
     }
 
-    if (!onPriceChange || attempt.amount === period.paidAmount) return;
+    // A downgrade the store chose is not a catalog price change.
+    if (
+      !onPriceChange ||
+      period.downgradeVariantId ||
+      attempt.amount === period.paidAmount
+    ) {
+      return;
+    }
     try {
       await onPriceChange({
         referenceId: attempt.referenceId,
@@ -321,6 +352,7 @@ export const renewMoyasarSubscriptions = async (
         referenceId: paymentAttempt.referenceId,
         variantId: subscription.variantId,
         paidAmount: paymentAttempt.amount,
+        downgradeVariantId: subscriptionCancellation.downgradeVariantId,
       })
       .from(subscription)
       .innerJoin(customer, eq(customer.id, subscription.customerId))
@@ -328,6 +360,10 @@ export const renewMoyasarSubscriptions = async (
       .innerJoin(
         paymentAttempt,
         eq(paymentAttempt.subscriptionId, subscription.id),
+      )
+      .leftJoin(
+        subscriptionCancellation,
+        eq(subscriptionCancellation.subscriptionId, subscription.id),
       )
       .where(
         and(
@@ -345,6 +381,7 @@ export const renewMoyasarSubscriptions = async (
               .where(eq(renewal.renewsSubscriptionId, subscription.id)),
           ),
           sql`not ${superseded()}`,
+          sql`not ${canceledByStore()}`,
           seen.length ? notInArray(subscription.id, seen) : undefined,
           tenantFilter(referenceIds),
         ),
@@ -369,6 +406,7 @@ export const renewMoyasarSubscriptions = async (
         eq(subscription.status, "active"),
         lte(subscription.periodEndsAt, now),
         sql`not ${superseded()}`,
+        sql`not ${canceledByStore()}`,
         exists(
           db
             .select({ one: sql`1` })
@@ -527,6 +565,7 @@ const lapsedRenewals = (
         eq(subscription.status, "past_due"),
         inArray(renewal.status, [...UNPAID_STATUSES]),
         sql`not ${superseded()}`,
+        sql`not ${canceledByStore()}`,
         referenceIds ? inArray(renewal.referenceId, referenceIds) : undefined,
         where,
       ),
@@ -573,7 +612,7 @@ const PAYABLE_INVOICE_STATUSES = new Set(["initiated", "failed"]);
  * voided or any other closed status). Throws while it may still be payable
  * or its identity does not match, so the downgrade is retried next pass.
  */
-const closeInvoice = async (
+export const closeInvoice = async (
   invoiceId: string,
 ): Promise<MoyasarInvoice | null> => {
   try {

@@ -51,6 +51,35 @@
       "price": "{{amount}} ر.س شاملة ضريبة القيمة المضافة",
       "buy": "شراء",
       "buyLabel": "شراء {{credits}} رصيد ذكاء اصطناعي"
+    },
+    "cancel": {
+      "action": "إلغاء الاشتراك",
+      "title": "إلغاء اشتراكك",
+      "description": "أخبرنا بالسبب الرئيسي لمغادرتك، فهذا يساعدنا على تحسين واصل.",
+      "reasonLabel": "السبب الرئيسي",
+      "reasons": {
+        "price": "السعر مرتفع",
+        "not_enough_value": "لا أحصل على قيمة كافية",
+        "missing_feature": "تنقصه ميزة أحتاجها",
+        "switching_tool": "سأنتقل إلى أداة أخرى",
+        "other": "سبب آخر"
+      },
+      "detailsLabel": "أخبرنا أكثر",
+      "detailsPlaceholder": "ما الذي جعلك تقرر المغادرة؟",
+      "continue": "متابعة",
+      "keep": "أبقِ خطتي",
+      "confirm": "إلغاء الاشتراك",
+      "confirmDescription": "تبقى خطتك فعّالة حتى {{date}}، ثم تنتقل مساحة عملك إلى الخطة المجانية. بياناتك محفوظة.",
+      "offerTitle": "ادفع أقل بدلًا من الإلغاء",
+      "offerDescription": "انتقل إلى خطة {{plan}} مقابل {{amount}} {{currency}} من التجديد القادم في {{date}}، مع الاحتفاظ بمساحة عملك ووكلائك ومعرفتك.",
+      "acceptDowngrade": "انتقل إلى {{plan}}",
+      "noPause": "الإيقاف المؤقت غير متاح لطريقة الدفع لديك.",
+      "cancelAnyway": "ألغِ على أي حال",
+      "canceled": "أُلغي اشتراكك. تبقى خطتك فعّالة حتى {{date}}.",
+      "downgraded": "تم. تتغير خطتك إلى {{plan}} عند التجديد القادم في {{date}}.",
+      "endsOn": "مُلغى. فعّال حتى {{date}}.",
+      "downgradesOn": "ينتقل إلى خطة أقل سعرًا في {{date}}.",
+      "portal": "أكمل الإلغاء في بوابة الفوترة."
     }
   },
   "additionalUsage": "{{unit}} إضافية",
@@ -131,7 +160,12 @@
     "promotionCodeRetrieve": "تعذّر استرجاع رمز الخصم.",
     "usageRetrieve": "تعذّر استرجاع الاستخدام من مزوّد الفوترة.",
     "subscriptionItemNotFound": "لم يتم العثور على أي بند ضمن هذا الاشتراك.",
-    "subscriptionUpdate": "تعذّر تحديث الاشتراك لدى مزوّد الفوترة."
+    "subscriptionUpdate": "تعذّر تحديث الاشتراك لدى مزوّد الفوترة.",
+    "renewalPaid": "الفترة القادمة مدفوعة بالفعل، فلا يوجد ما يُلغى هنا.",
+    "subscriptionNotActive": "هذا الاشتراك لم يعد فعّالًا.",
+    "alreadyCanceled": "هذا الاشتراك مُلغى بالفعل.",
+    "downgradeNeedsPriceReason": "تُعرض الخطة الأقل سعرًا عندما يكون السعر هو السبب.",
+    "downgradeUnavailable": "لم تعد خطة أقل سعرًا متاحة لهذا الاشتراك."
   },
   "subscription": {
     "status": {
