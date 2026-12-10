@@ -25,6 +25,7 @@ import { SecurityAlert } from "./lifecycle/security-alert";
 import { TrialEnding } from "./lifecycle/trial-ending";
 import { WeeklyReport } from "./lifecycle/weekly-report";
 import { Welcome } from "./lifecycle/welcome";
+import { WinBack } from "./lifecycle/win-back";
 import { WaitlistConfirm, WaitlistInvite, WaitlistLaunch } from "./waitlist";
 
 import type { CommonEmailProps, EmailVariables } from "../types";
@@ -66,6 +67,7 @@ export const templates: {
   [EmailTemplate.EXPORT_READY]: ExportReady,
   [EmailTemplate.SECURITY_ALERT]: SecurityAlert,
   [EmailTemplate.WEEKLY_REPORT]: WeeklyReport,
+  [EmailTemplate.WIN_BACK]: WinBack,
 } as const;
 
 export const getTemplate = async <T extends EmailTemplate>({

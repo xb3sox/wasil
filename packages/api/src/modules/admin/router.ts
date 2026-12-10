@@ -8,6 +8,7 @@ import {
 } from "../../schema";
 import { getSellerProfile } from "../billing/zatca/seller";
 import { challengeAdminRouter } from "../challenge/router";
+import { listCancellations } from "./cancellations/queries";
 import { getCustomersCount } from "./customers/queries";
 import { customersRouter } from "./customers/router";
 import { demoRouter } from "./demo/router";
@@ -49,6 +50,8 @@ export const adminRouter = new Hono()
   .get("/funnel", validate("query", getFunnelInputSchema), async (c) =>
     c.json(await getFunnel(c.req.valid("query"))),
   )
+  // Cancel flow exit survey answers (issue #585).
+  .get("/cancellations", async (c) => c.json(await listCancellations()))
   // AI cost vs revenue per workspace for one UTC month (issue #588).
   .get("/margins", validate("query", getMarginsInputSchema), async (c) =>
     c.json(

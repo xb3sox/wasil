@@ -89,6 +89,7 @@ import {
   slaEvent,
   slaPolicy,
   subscription,
+  subscriptionCancellation,
   taxCreditNote,
   taxInvoice,
   taxInvoiceLine,
@@ -277,6 +278,9 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   // (migration 0015); subscriptions and orders cascade from the customer.
   customer: ERASED,
   subscription: ERASED,
+  // Cancel flow exit survey (#585): the reason and the store's own text for
+  // `other`; cascades from its period (so from the customer).
+  subscription_cancellation: ERASED,
   order: ERASED,
   // Compliance record: outlives the workspace (its own retention purge).
   audit_event: RETAINED,
@@ -311,6 +315,9 @@ const GLOBAL_TABLES = [
   // and with the agent after 14 days unclaimed); a claimed agent belongs to
   // the claimer's workspace, whose erase deletes it and nulls the link here.
   "demo_bot",
+  // Win-back email opt-outs (#585): a user id and a topic, no workspace;
+  // cascades with the account.
+  "billing_email_opt_out",
   // The weekly customer health digest's claim per ISO week (#586):
   // platform-wide, no workspace or personal data.
   "health_digest",
@@ -1334,6 +1341,20 @@ async function seedWorkspace(
     })
     .returning();
   t(subscription, sub!.id);
+  const [cancellation] = await db
+    .insert(subscriptionCancellation)
+    .values({
+      workspaceId,
+      subscriptionId: sub!.id,
+      variantId: "pro",
+      reason: "other",
+      details: `closing ${tag}`,
+      outcome: "canceled",
+      locale: "ar",
+      periodEndsAt: new Date("2026-02-01"),
+    })
+    .returning();
+  t(subscriptionCancellation, cancellation!.id);
   const [paidOrder] = await db
     .insert(order)
     .values({

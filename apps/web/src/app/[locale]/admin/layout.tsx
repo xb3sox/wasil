@@ -71,6 +71,12 @@ const menu = [
         icon: <Icons.Stethoscope />,
       },
       {
+        title: "cancellations",
+        href: pathsConfig.admin.cancellations.index,
+        exact: false,
+        icon: <Icons.CircleX />,
+      },
+      {
         title: "challenge",
         href: pathsConfig.admin.challenge.index,
         exact: false,

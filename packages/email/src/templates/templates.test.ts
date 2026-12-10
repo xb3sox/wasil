@@ -42,6 +42,7 @@ const lifecycle = {
   [EmailTemplate.WAITLIST_CONFIRM]: { url: URL, unsubscribeUrl: `${URL}/out` },
   [EmailTemplate.WAITLIST_INVITE]: { url: URL, unsubscribeUrl: `${URL}/out` },
   [EmailTemplate.WAITLIST_LAUNCH]: { url: URL, unsubscribeUrl: `${URL}/out` },
+  [EmailTemplate.WIN_BACK]: { url: URL, unsubscribeUrl: `${URL}/out` },
 } satisfies Partial<EmailVariables>;
 
 type LifecycleTemplate = keyof typeof lifecycle;
@@ -356,4 +357,20 @@ describe("health digest (issue #586)", () => {
     expect(ar!.subject).not.toBe(en!.subject);
     expect(ar!.subject).toMatch(/\p{Script=Arabic}/u);
   });
+});
+
+describe("win-back (issue #585)", () => {
+  it.each(LOCALES)(
+    "links the unsubscribe page in $locale",
+    async ({ locale }) => {
+      const { html, text } = await getTemplate({
+        id: EmailTemplate.WIN_BACK,
+        locale,
+        variables: { url: URL, unsubscribeUrl: `${URL}/out` },
+      });
+
+      expect(html).toContain(`href="${URL}/out"`);
+      expect(text).toContain(`${URL}/out`);
+    },
+  );
 });
