@@ -30,6 +30,7 @@ import {
   organization,
   user,
   whatsappCampaign,
+  whatsappCampaignRecipient,
   whatsappOptOut,
   whatsappSendJob,
 } from "@workspace/db/schema";
@@ -40,6 +41,7 @@ import { requestBodyLimit } from "../modules/abuse/body-limit";
 import { isMissionsEnabled } from "../modules/missions/enabled";
 import { runMissionPass } from "../modules/missions/worker";
 import { runCampaignPass } from "../modules/whatsapp/campaigns";
+import { applyOptKeyword } from "../modules/whatsapp/opt-out";
 import { processNextWhatsAppSendJob } from "../modules/whatsapp/outbox";
 import { computeMetaSignature } from "../modules/whatsapp/service";
 import { createSimulatorProvider } from "../modules/whatsapp/simulator-provider";
@@ -329,9 +331,21 @@ async function inbound(ws: Workspace, member: { phone: string }, text: string) {
   expect(res.status).toBe(200);
 }
 
+/** Explicit requests to stop all messages (issue #653). */
+const STOP_REQUESTS = [
+  "don't message me",
+  "لا ترسلوا لي",
+  "وقفوا الرسائل",
+  "stop messaging me",
+];
+/** Requests to stop offers only: a "no", never an opt-out. */
+const OFFER_STOPS = ["stop sending offers", "لا ترسلوا لي العروض"];
+
 /**
- * The fake model: judges "reached" when the customer wrote "book", and
- * "declined" on "not interested"; drafts a fixed follow-up.
+ * The fake model judges the customer's latest message, as the prompt asks:
+ * "reached" when it says "book", "opt_out" on an explicit request to stop
+ * all messages, "declined" on "not interested" or a request to stop offers
+ * only; drafts a fixed follow-up.
  */
 function fakeModel(prompts: string[] = []) {
   return fakeAnalysisModel((prompt) => {
@@ -339,9 +353,13 @@ function fakeModel(prompts: string[] = []) {
       return { message: "هل يناسبك موعد الزيارة غدا؟" };
     }
     const conversationPart = prompt.split("<conversation>")[1] ?? "";
-    if (/Customer: .*book/i.test(conversationPart))
-      return { status: "reached" };
-    if (/Customer: .*not interested/i.test(conversationPart)) {
+    const lines = conversationPart.split("\n").reverse();
+    const latest = (lines.find((line) => line.startsWith("Customer: ")) ?? "")
+      .slice("Customer: ".length)
+      .trim();
+    if (/book/i.test(latest)) return { status: "reached" };
+    if (STOP_REQUESTS.includes(latest)) return { status: "opt_out" };
+    if (OFFER_STOPS.includes(latest) || /not interested/i.test(latest)) {
       return { status: "declined" };
     }
     return { status: "open" };
@@ -585,6 +603,210 @@ describe("following up until goal, opt-out or limit", () => {
       status: "skipped",
       statusReason: "contact_declined",
     });
+  });
+
+  it("turns an explicit stop request into a WhatsApp opt-out", async () => {
+    const ws = await seedWorkspace("o", 5);
+    const created = await createMission(ws);
+    const t0 = new Date();
+    expect((await pass(ws, t0)).sent).toBe(5);
+    const { member1, member2, member3, member4, member5 } =
+      ws.contacts as Record<string, { id: string; phone: string }>;
+    const stoppers = [member1!, member3!, member4!, member5!];
+    for (const [i, member] of stoppers.entries()) {
+      await inbound(ws, member, STOP_REQUESTS[i]!);
+    }
+    await inbound(ws, member2!, "not interested, thanks");
+    const prompts: string[] = [];
+    await pass(ws, new Date(t0.getTime() + 10 * 60_000), prompts);
+    expect(prompts.join("\n")).toContain('"opt_out"');
+
+    for (const member of stoppers) {
+      expect(await rowOf(created.id, member.id)).toMatchObject({
+        status: "opted_out",
+        statusReason: "contact_opted_out",
+      });
+    }
+    expect((await rowOf(created.id, member2!.id)).status).toBe("declined");
+
+    // A real opt-out on the number for the stop requests, none for the "no".
+    const optOuts = await db
+      .select({
+        contactId: whatsappOptOut.contactId,
+        optedOut: whatsappOptOut.optedOut,
+        sourceMessageId: whatsappOptOut.sourceMessageId,
+      })
+      .from(whatsappOptOut)
+      .where(
+        and(
+          eq(whatsappOptOut.workspaceId, ws.orgId),
+          eq(whatsappOptOut.connectionId, ws.connection.id),
+        ),
+      );
+    const optedOutIds = optOuts.map((row) => row.contactId);
+    for (const member of stoppers) expect(optedOutIds).toContain(member.id);
+    expect(optedOutIds).not.toContain(member2!.id);
+    const own = optOuts.find((row) => row.contactId === member1!.id)!;
+    expect(own.optedOut).toBe(true);
+    expect(own.sourceMessageId).toBeTruthy();
+
+    // Audited as a mission opt-out, once per contact.
+    const audits = await db
+      .select({ diff: auditEvent.diff, actorType: auditEvent.actorType })
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, ws.orgId),
+          eq(auditEvent.action, "whatsapp.contact_opted_out"),
+          eq(auditEvent.resourceId, member1!.id),
+        ),
+      );
+    expect(audits).toHaveLength(1);
+    expect(audits[0]!.diff).toMatchObject({
+      connectionId: ws.connection.id,
+      source: "mission",
+      missionId: created.id,
+      messageId: own.sourceMessageId,
+    });
+
+    // A later campaign on the number skips the opted-out contacts and
+    // still sends to the one who only said no to the mission's offer.
+    const { campaign } = await json<{ campaign: { id: string } }>(
+      call(
+        ws.owner,
+        "POST",
+        `/api/organizations/${ws.orgId}/whatsapp/campaigns`,
+        {
+          name: "After mission",
+          connectionId: ws.connection.id,
+          templateId: ws.templateId,
+          segmentId: ws.segmentId,
+          parameters: ["نورة"],
+        },
+      ),
+      201,
+    );
+    await runCampaignPass({ workspaceId: ws.orgId });
+    const recipients = await db
+      .select({
+        contactId: whatsappCampaignRecipient.contactId,
+        status: whatsappCampaignRecipient.status,
+        skipReason: whatsappCampaignRecipient.skipReason,
+      })
+      .from(whatsappCampaignRecipient)
+      .where(eq(whatsappCampaignRecipient.campaignId, campaign.id));
+    const byContact = new Map(recipients.map((r) => [r.contactId, r]));
+    for (const member of stoppers) {
+      expect(byContact.get(member.id)).toMatchObject({
+        status: "skipped",
+        skipReason: "contact_opted_out",
+      });
+    }
+    expect(byContact.get(member2!.id)?.status).toBe("queued");
+  });
+
+  it("treats a request to stop offers only as a decline", async () => {
+    const ws = await seedWorkspace("p", 2);
+    const created = await createMission(ws);
+    const t0 = new Date();
+    await pass(ws, t0);
+    const members = [ws.contacts.member1!, ws.contacts.member2!];
+    for (const [i, member] of members.entries()) {
+      await inbound(ws, member, OFFER_STOPS[i]!);
+    }
+    const prompts: string[] = [];
+    await pass(ws, new Date(t0.getTime() + 10 * 60_000), prompts);
+    expect(prompts.join("\n")).toContain("stop offers or promotions");
+    for (const member of members) {
+      expect((await rowOf(created.id, member.id)).status).toBe("declined");
+    }
+    expect(await optOutOf(ws, members[0]!.id)).toBeUndefined();
+    expect(await optOutOf(ws, members[1]!.id)).toBeUndefined();
+  });
+
+  it("never lets a judged stop request override a START at or after it", async () => {
+    const ws = await seedWorkspace("q", 3);
+    const created = await createMission(ws);
+    const t0 = new Date();
+    await pass(ws, t0);
+    const { member1, member2, member3 } = ws.contacts as Record<
+      string,
+      { id: string; phone: string }
+    >;
+
+    // member1: a START at the same second as the judged request, recorded
+    // before the worker writes its opt-out.
+    await inbound(ws, member1!, "stop messaging me");
+    const [judged] = await db
+      .select({ metadata: message.metadata })
+      .from(message)
+      .innerJoin(conversation, eq(conversation.id, message.conversationId))
+      .where(
+        and(
+          eq(conversation.contactId, member1!.id),
+          eq(message.senderType, "visitor"),
+        ),
+      );
+    await applyOptKeyword({
+      workspaceId: ws.orgId,
+      connectionId: ws.connection.id,
+      contactId: member1!.id,
+      messageId: `wamid.start.${RUN_ID}`,
+      text: "START",
+      eventAt: new Date(String(judged!.metadata?.providerSentAt)),
+    });
+
+    // member2: START is the latest message; member3: an old stop request,
+    // then START, then a new "ok".
+    await inbound(ws, member2!, "stop messaging me");
+    await inbound(ws, member2!, "START");
+    await inbound(ws, member3!, "stop messaging me");
+    await inbound(ws, member3!, "START");
+    await inbound(ws, member3!, "ok, tell me more");
+    const prompts: string[] = [];
+    await pass(ws, new Date(t0.getTime() + 10 * 60_000), prompts);
+    expect(prompts.join("\n")).toContain("cancels an earlier request");
+
+    for (const member of [member1!, member2!, member3!]) {
+      expect((await optOutOf(ws, member.id))?.optedOut).toBe(false);
+    }
+    expect((await rowOf(created.id, member2!.id)).status).toBe("active");
+    expect((await rowOf(created.id, member3!.id)).status).toBe("active");
+  });
+
+  it("lets a late START at the same second lift a mission opt-out", async () => {
+    const ws = await seedWorkspace("r", 1);
+    const created = await createMission(ws);
+    const t0 = new Date();
+    await pass(ws, t0);
+    const member = ws.contacts.member1!;
+    await inbound(ws, member, "stop messaging me");
+    await pass(ws, new Date(t0.getTime() + 10 * 60_000));
+    expect((await rowOf(created.id, member.id)).status).toBe("opted_out");
+    expect((await optOutOf(ws, member.id))?.optedOut).toBe(true);
+
+    // The START webhook arrives after the mission's opt-out was stored,
+    // stamped with the same second as the judged request.
+    const [judged] = await db
+      .select({ metadata: message.metadata })
+      .from(message)
+      .innerJoin(conversation, eq(conversation.id, message.conversationId))
+      .where(
+        and(
+          eq(conversation.contactId, member.id),
+          eq(message.senderType, "visitor"),
+        ),
+      );
+    const outcome = await applyOptKeyword({
+      workspaceId: ws.orgId,
+      connectionId: ws.connection.id,
+      contactId: member.id,
+      messageId: `wamid.late-start.${RUN_ID}`,
+      text: "START",
+      eventAt: new Date(String(judged!.metadata?.providerSentAt)),
+    });
+    expect(outcome).toBe("opted_in");
+    expect((await optOutOf(ws, member.id))?.optedOut).toBe(false);
   });
 
   it("never runs two missions at a contact on one number", async () => {
@@ -880,6 +1102,19 @@ describe("approval", () => {
     expect(after.draftText).toBeNull();
   });
 });
+
+async function optOutOf(ws: Workspace, contactId: string) {
+  const [row] = await db
+    .select({ optedOut: whatsappOptOut.optedOut })
+    .from(whatsappOptOut)
+    .where(
+      and(
+        eq(whatsappOptOut.connectionId, ws.connection.id),
+        eq(whatsappOptOut.contactId, contactId),
+      ),
+    );
+  return row;
+}
 
 async function sentMessages(missionId: string) {
   const rows = await db
