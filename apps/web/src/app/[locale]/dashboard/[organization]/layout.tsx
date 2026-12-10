@@ -19,6 +19,7 @@ import { noindexMetadata } from "~/lib/metadata";
 import { getQueryClient } from "~/lib/query/server";
 import { getSidebarDefaultOpen } from "~/lib/sidebar";
 import { billing } from "~/modules/billing/lib/api";
+import { getLatestChangelogAt } from "~/modules/changelog/entries";
 import { DashboardActionBar } from "~/modules/common/layout/dashboard/action-bar";
 import { DashboardInset } from "~/modules/common/layout/dashboard/inset";
 import { buildOrganizationMenu } from "~/modules/common/layout/dashboard/nav/build-menu";
@@ -182,6 +183,7 @@ async function OrganizationWorkspace({
           menu={items}
           user={user}
           organization={activeOrganization}
+          latestChangelogAt={getLatestChangelogAt()}
         />
         <DashboardInset>
           <ActiveOrganizationProvider organization={activeOrganization}>

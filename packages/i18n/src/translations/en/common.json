@@ -75,6 +75,8 @@
   "getStarted": "Get started",
   "goToDashboard": "Go to dashboard",
   "shell": {
+    "whatsNew": "What's new",
+    "whatsNewUnread": "What's new (unread updates)",
     "help": "Help and contact",
     "userMenu": "Account menu: {{name}} ({{email}})",
     "switchWorkspace": "Switch workspace",

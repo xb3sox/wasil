@@ -75,6 +75,8 @@
   "getStarted": "ابدأ الآن",
   "goToDashboard": "الانتقال إلى لوحة التحكم",
   "shell": {
+    "whatsNew": "ما الجديد",
+    "whatsNewUnread": "ما الجديد (تحديثات غير مقروءة)",
     "help": "المساعدة والتواصل",
     "userMenu": "قائمة الحساب: {{name}} ({{email}})",
     "switchWorkspace": "تبديل مساحة العمل",
