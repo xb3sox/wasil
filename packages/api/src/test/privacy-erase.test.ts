@@ -71,6 +71,7 @@ import {
   messageFeedback,
   messageSource,
   messageTranslation,
+  channelOptOut,
   metaChannel,
   metaOAuthSelection,
   notification,
@@ -226,6 +227,8 @@ const POLICY: Record<string, typeof ERASED | typeof RETAINED> = {
   whatsapp_send_job: ERASED,
   whatsapp_template: ERASED,
   whatsapp_opt_out: ERASED,
+  // Consent on a Telegram bot or a Page (missions, #648), as WhatsApp's.
+  channel_opt_out: ERASED,
   whatsapp_campaign: ERASED,
   whatsapp_campaign_recipient: ERASED,
   // Missions (issue #533): the goal and settings cascade from the workspace;
@@ -454,6 +457,7 @@ interface BaseFixture {
   campaignId: string;
   missionId: string;
   helpdeskConnectionId: string;
+  telegramChannelId: string;
   labelId: string;
   chunkId: string;
   toolId: string;
@@ -1136,6 +1140,19 @@ async function seedWorkspace(
     .returning();
   t(metaChannel, metaPage!.id);
 
+  const [channelOptOutRow] = await db
+    .insert(channelOptOut)
+    .values({
+      workspaceId,
+      channel: "telegram",
+      telegramChannelId: telegramBot!.id,
+      contactId: baseContact!.id,
+      eventAt: new Date(),
+      keyword: "stop",
+    })
+    .returning();
+  t(channelOptOut, channelOptOutRow!.id);
+
   const [selection] = await db
     .insert(metaOAuthSelection)
     .values({
@@ -1458,6 +1475,7 @@ async function seedWorkspace(
     campaignId: campaign!.id,
     missionId: missionRow!.id,
     helpdeskConnectionId: helpdesk!.id,
+    telegramChannelId: telegramBot!.id,
     labelId: labelRow!.id,
     chunkId: chunk!.id,
     toolId: tool!.id,
@@ -1963,6 +1981,20 @@ async function seedTargetContact(
     })
     .returning();
   t(whatsappOptOut, optOut!.id);
+
+  // The target's STOP on the workspace's Telegram bot goes with them.
+  const [channelConsent] = await db
+    .insert(channelOptOut)
+    .values({
+      workspaceId,
+      channel: "telegram",
+      telegramChannelId: fixture.telegramChannelId,
+      contactId,
+      eventAt: new Date(),
+      keyword: "stop",
+    })
+    .returning();
+  t(channelOptOut, channelConsent!.id);
 
   // A campaign sent to the target: their recipient row goes with them, the
   // campaign itself stays.

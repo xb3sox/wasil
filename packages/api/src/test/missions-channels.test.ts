@@ -19,6 +19,7 @@ import { auth } from "@workspace/auth/server";
 import { and, asc, eq, inArray } from "@workspace/db";
 import {
   agent,
+  channelOptOut,
   contact,
   contactSegment,
   conversation,
@@ -48,6 +49,10 @@ import {
 import { storeTelegramUpdate } from "../modules/channels/telegram/service";
 import { runMissionPass } from "../modules/missions/worker";
 import { encryptWorkspaceSecret } from "../modules/tools/secrets-vault";
+import {
+  DEFAULT_SEND_LIMITS,
+  whatsAppSendAllowance,
+} from "../modules/whatsapp/send-allowance";
 import { fakeAnalysisModel } from "./fake-analysis-model";
 
 import type { MetaPlatform } from "../modules/channels/meta/secrets";
@@ -519,6 +524,18 @@ describe("Telegram", () => {
     expect(await rowOf(created.id, keyword.contactId)).toMatchObject({
       status: "opted_out",
     });
+    // Both are kept on the bot's opt-out list: the judged request with no
+    // keyword, the STOP with its keyword.
+    expect(await consentOf(stopper.contactId)).toMatchObject({
+      channel: "telegram",
+      telegramChannelId: ws.botId,
+      optedOut: true,
+      keyword: null,
+    });
+    expect(await consentOf(keyword.contactId)).toMatchObject({
+      optedOut: true,
+      keyword: "stop",
+    });
 
     // The quiet chat gets one follow-up after the wait, then the limit.
     expect((await pass(ws, new Date(t0.getTime() + 24 * HOUR))).sent).toBe(0);
@@ -700,6 +717,124 @@ describe("Messenger and Instagram", () => {
     });
   });
 });
+
+describe("the opt-out list of Telegram, Messenger and Instagram", () => {
+  it("keeps a STOP sent with no mission running, and lifts it on START", async () => {
+    const chatId = userId();
+    const chat = await telegramInbound(ws, chatId, "/start");
+    await tagVip(chat.contactId);
+    await telegramInbound(ws, chatId, "STOP");
+    expect(await consentOf(chat.contactId)).toMatchObject({
+      optedOut: true,
+      keyword: "stop",
+    });
+
+    // A later mission never messages them.
+    const first = await createMission(ws, "telegram");
+    await pass(ws, new Date());
+    expect(await rowOf(first.id, chat.contactId)).toMatchObject({
+      status: "opted_out",
+      statusReason: "contact_opted_out",
+    });
+    expect(
+      (await missionMessages(first.id)).filter(
+        (m) => m.contactId === chat.contactId,
+      ),
+    ).toEqual([]);
+
+    // An older START delivered late never undoes the newer STOP.
+    await telegramInbound(
+      ws,
+      chatId,
+      "START",
+      new Date(Date.now() - 10 * 60_000),
+    );
+    expect((await consentOf(chat.contactId))?.optedOut).toBe(true);
+
+    // A newer START makes them reachable again.
+    await telegramInbound(ws, chatId, "START", new Date(Date.now() + 1000));
+    expect(await consentOf(chat.contactId)).toMatchObject({
+      optedOut: false,
+      keyword: "start",
+    });
+    const second = await createMission(ws, "telegram");
+    await pass(ws, new Date(Date.now() + 2000));
+    expect(await rowOf(second.id, chat.contactId)).toMatchObject({
+      status: "active",
+      attempts: 1,
+    });
+    for (const id of [first.id, second.id]) {
+      await call(ws.owner, "POST", `${missionsPath(ws)}/${id}/cancel`);
+    }
+  });
+
+  it("ends the contact on a STOP that is not the latest reply", async () => {
+    const chatId = userId();
+    const chat = await telegramInbound(ws, chatId, "/start");
+    await tagVip(chat.contactId);
+    const created = await createMission(ws, "telegram");
+    const t0 = new Date();
+    await pass(ws, t0);
+    // The list is cleared to show the worker reads every new reply itself.
+    await telegramInbound(ws, chatId, "STOP");
+    await telegramInbound(ws, chatId, "ok thanks");
+    await db
+      .delete(channelOptOut)
+      .where(eq(channelOptOut.contactId, chat.contactId));
+    await pass(ws, new Date(t0.getTime() + 10 * 60_000));
+    expect(await rowOf(created.id, chat.contactId)).toMatchObject({
+      status: "opted_out",
+      statusReason: "contact_opted_out",
+    });
+    expect((await consentOf(chat.contactId))?.optedOut).toBe(true);
+  });
+
+  it("keeps a Messenger STOP per Page and platform", async () => {
+    const sender = userId();
+    const dm = await metaInbound(ws, "messenger", sender, "hi");
+    await tagVip(dm.contactId);
+    await metaInbound(ws, "messenger", sender, "stop");
+    expect(await consentOf(dm.contactId)).toMatchObject({
+      channel: "messenger",
+      metaChannelId: ws.pageId,
+      optedOut: true,
+    });
+    const created = await createMission(ws, "messenger");
+    await pass(ws, new Date(Date.now() + 1000));
+    expect((await rowOf(created.id, dm.contactId))?.status).toBe("opted_out");
+    await call(ws.owner, "POST", `${missionsPath(ws)}/${created.id}/cancel`);
+  });
+
+  it("never counts these sends against a WhatsApp number's messaging limit", async () => {
+    const chat = await telegramInbound(ws, userId(), "/start");
+    await tagVip(chat.contactId);
+    const created = await createMission(ws, "telegram");
+    expect((await pass(ws, new Date())).sent).toBeGreaterThanOrEqual(1);
+    const allowance = await db.transaction((tx) =>
+      whatsAppSendAllowance(
+        tx,
+        {
+          workspaceId: ws.orgId,
+          connectionId: "no-whatsapp-number",
+          messagingLimit: 1,
+          now: new Date(),
+        },
+        DEFAULT_SEND_LIMITS,
+      ),
+    );
+    expect(allowance).toMatchObject({ count: 1 });
+    await call(ws.owner, "POST", `${missionsPath(ws)}/${created.id}/cancel`);
+  });
+});
+
+/** The contact's consent row on a bot or Page. */
+async function consentOf(contactId: string) {
+  const [row] = await db
+    .select()
+    .from(channelOptOut)
+    .where(eq(channelOptOut.contactId, contactId));
+  return row;
+}
 
 /** The Telegram chat id of a stored thread. */
 async function chatOf(chat: { conversationId: string }) {
