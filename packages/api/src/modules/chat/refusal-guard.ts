@@ -1,4 +1,4 @@
-import { normalizeArabicForMatch } from "./arabic-normalize";
+import { boundForMatch, normalizeArabicForMatch } from "./arabic-normalize";
 
 import type { VectorSearchResult } from "../core/contracts";
 
@@ -99,7 +99,7 @@ export function createGroundingRefusalGuard(): IRefusalGuard {
       const textsToCheck = [
         input.query,
         ...(input.history?.map((m) => m.content) ?? []),
-      ];
+      ].map(boundForMatch);
 
       const latest = normalizeArabicForMatch(input.query);
       if (
