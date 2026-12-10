@@ -47,6 +47,8 @@ import {
   submitMessageFeedback,
   verifyVisitorToken,
 } from "../chat/service";
+import { isDemoWorkspace } from "../demo/config";
+import { consumeDemoChatTurn } from "../demo/service";
 import { matchesAllowedDomain } from "./allowed-origin";
 import {
   checkPreChatSubmission,
@@ -597,6 +599,11 @@ export const widgetRouter = new Hono()
       assertWidgetCountryAllowed(found, c.req.raw.headers);
 
       const clientIp = extractClientIpFromContext(c);
+      // A demo bot (#580): refused once expired, capped per bot, per IP and
+      // in total, and its first chat recorded for the funnel.
+      if (isDemoWorkspace(found.workspaceId)) {
+        await consumeDemoChatTurn({ agentId: found.id, clientIp });
+      }
       let visitorToken = c.req.header("x-visitor-token");
       const ipHeaders = await enforceWorkspaceIpRateLimit({
         workspaceId: found.workspaceId,
@@ -711,6 +718,13 @@ export const widgetRouter = new Hono()
         headers: c.req.raw.headers,
       });
 
+    // Demo bots (#580) take no files: nothing to keep from strangers.
+    if (isDemoWorkspace(found.workspaceId)) {
+      throw new HttpException(HttpStatusCode.FORBIDDEN, {
+        code: "demo.attachments_disabled",
+        message: "Demo bots do not accept attachments",
+      });
+    }
     const payload = await parseIncomingAttachmentPayload(c);
     const result = await uploadConversationAttachment({
       workspaceId: found.workspaceId,

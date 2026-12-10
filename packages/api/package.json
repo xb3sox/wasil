@@ -29,6 +29,8 @@
     "./ai-margin-alerts": "./src/modules/admin/margins/alerts.ts",
     "./waitlist": "./src/modules/waitlist/service.ts",
     "./waitlist-retention": "./src/modules/waitlist/retention.ts",
+    "./demo": "./src/modules/demo/service.ts",
+    "./demo-retention": "./src/modules/demo/retention.ts",
     "./health-digest": "./src/modules/admin/health/digest.ts"
   },
   "scripts": {

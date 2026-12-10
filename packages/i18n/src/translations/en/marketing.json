@@ -555,5 +555,60 @@
       "invalid": "This link is not valid."
     },
     "back": "Back to the home page"
+  },
+  "demo": {
+    "label": "Demo",
+    "title": "Try a support agent built from your store",
+    "description": "Paste your store link. In about a minute you get an Arabic agent that answers from your FAQ, shipping and returns pages, with sources. No signup.",
+    "cta": "Try it on your store",
+    "form": {
+      "storeUrl": "Store link",
+      "storeUrlPlaceholder": "mystore.com",
+      "submit": "Build my demo agent",
+      "note": "The demo link works for 14 days. We only read public pages of your store.",
+      "invalid": "Enter a valid store link, like mystore.com.",
+      "blocked": "We cannot read this address. Check the link and try again.",
+      "tooMany": "Too many demos for now. Try again in an hour."
+    },
+    "page": {
+      "title": "Your demo agent",
+      "indexing": {
+        "title": "Reading your store",
+        "description": "We are reading your FAQ, shipping and returns pages. This takes about a minute; this page updates by itself."
+      },
+      "failed": {
+        "title": "We could not read this store",
+        "description": "The site may block automated reading or have no readable pages. Try another link."
+      },
+      "expired": {
+        "title": "This demo has ended",
+        "description": "Demo links work for 14 days. Build a new one from your store link."
+      },
+      "claimed": {
+        "title": "This agent has been claimed",
+        "description": "It now lives in its owner's workspace."
+      },
+      "notFound": "This demo link is not valid.",
+      "expires": "This demo link works until {{date}}.",
+      "copy": "Copy link",
+      "copied": "Link copied",
+      "newDemo": "Build a new demo"
+    },
+    "claim": {
+      "title": "Keep this agent",
+      "description": "Create a free account and the agent moves into your workspace with everything it learned. Chats from this demo are not kept.",
+      "cta": "Claim this agent",
+      "signIn": "I have an account",
+      "into": "Move into {{name}}",
+      "newWorkspace": "Move into a new workspace",
+      "verify": "Verify your email first, then open this link again to claim the agent.",
+      "failed": "We could not claim this agent. Try again.",
+      "quota": "That workspace has no room for another agent on its plan."
+    },
+    "prompts": {
+      "shipping": "How long does shipping take?",
+      "returns": "What is your returns and exchange policy?",
+      "payment": "Which payment methods do you accept?"
+    }
   }
 }

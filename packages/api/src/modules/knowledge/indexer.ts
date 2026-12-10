@@ -46,7 +46,11 @@ import {
 import { assertWorkspaceId } from "../core/contracts";
 import { SALLA_SOURCE_INTEGRATION } from "../integrations/salla/service";
 import { ZID_SOURCE_INTEGRATION } from "../integrations/zid/service";
-import { crawlWebsite } from "./crawler";
+import {
+  crawlWebsite,
+  isStorePolicyUrl,
+  STORE_POLICIES_FOCUS,
+} from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
 
 export { deleteFinishedMigrationStage } from "./embedding-migration";
@@ -411,6 +415,11 @@ async function crawlSourceContent(
         (await livePlanLimits(source.workspaceId)).maxCrawlPages,
       ),
       signal,
+      // A demo bot (#580) reads the store's FAQ, shipping and returns first.
+      prioritize:
+        source.metadata?.focus === STORE_POLICIES_FOCUS
+          ? isStorePolicyUrl
+          : undefined,
     });
   } catch (error) {
     if (signal?.aborted) throw error;

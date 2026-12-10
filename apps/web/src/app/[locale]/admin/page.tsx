@@ -42,6 +42,9 @@ const FUNNEL_STEPS = [
   "activatedWithin24h",
   "live",
   "payingWorkspaces",
+  "demoCreated",
+  "demoChatted",
+  "demoClaimed",
 ] as const;
 
 const SPLIT_COLUMNS = [
@@ -79,6 +82,9 @@ const adminFunnelSchema = z.object({
   activatedWithin24h: z.number(),
   live: z.number(),
   payingWorkspaces: z.number(),
+  demoCreated: z.number(),
+  demoChatted: z.number(),
+  demoClaimed: z.number(),
   mrr: z.number(),
 });
 

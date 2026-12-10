@@ -293,6 +293,12 @@ const GLOBAL_TABLES = [
   // is deleted by its unsubscribe link, by deleting the account with the same
   // email, and by the worker 30 days after signup if never confirmed.
   "waitlist_entry",
+  // Demo bots from a store URL (#580): a store URL, times and the admin or
+  // claimer's user id (set null when they are deleted), no visitor data. The
+  // agent sits in the shared demo workspace (its chats are deleted on claim
+  // and with the agent after 14 days unclaimed); a claimed agent belongs to
+  // the claimer's workspace, whose erase deletes it and nulls the link here.
+  "demo_bot",
   // The weekly customer health digest's claim per ISO week (#586):
   // platform-wide, no workspace or personal data.
   "health_digest",

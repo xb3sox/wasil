@@ -26,6 +26,9 @@
       "activatedWithin24h": "Cited answer within 24h",
       "live": "Live with customers",
       "payingWorkspaces": "Paying workspaces",
+      "demoCreated": "Demo agents built",
+      "demoChatted": "Demos chatted with",
+      "demoClaimed": "Demos claimed",
       "mrr": "MRR (SAR)"
     },
     "sources": {
@@ -308,5 +311,37 @@
       "confirmed": "Confirmed",
       "invited": "Invited"
     }
+  },
+  "demo": {
+    "header": {
+      "title": "Demo agents",
+      "description": "Sales mode: build demo agents for a list of store URLs and copy their links."
+    },
+    "form": {
+      "urls": "Store URLs, one per line (up to {{max}})",
+      "submit": "Build demo agents",
+      "done": "{{created}} built, {{failed}} failed."
+    },
+    "tableCaption": "Demo agents, newest first",
+    "columns": {
+      "store": "Store",
+      "origin": "From",
+      "created": "Created",
+      "status": "Status",
+      "link": "Link"
+    },
+    "origin": {
+      "public": "Landing page",
+      "sales": "Sales"
+    },
+    "status": {
+      "new": "Not tried yet",
+      "chatted": "Chatted",
+      "claimed": "Claimed",
+      "expired": "Expired"
+    },
+    "copy": "Copy link",
+    "copied": "Link copied",
+    "empty": "No demo agents yet."
   }
 }
