@@ -61,14 +61,17 @@ import { aiConfig, resolveLanguageModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import { calculateModelCostUsd } from "../chat/model-gateway";
 import { contactFilterSql } from "../contacts/filters";
-import { classifyOptKeyword, recordOptOut } from "../whatsapp/opt-out";
+import {
+  classifyOptKeyword,
+  consentTimeOf,
+  recordOptOut,
+} from "../whatsapp/opt-out";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import {
   DEFAULT_SEND_LIMITS,
   lockWhatsAppSends,
   whatsAppSendAllowance,
 } from "../whatsapp/send-allowance";
-import { consentTimeOf } from "../whatsapp/service";
 import { renderTemplateBody } from "../whatsapp/templates";
 import { findOrCreateWhatsAppThread } from "../whatsapp/thread";
 import { isServiceWindowOpen, whatsappThreadKey } from "../whatsapp/window";

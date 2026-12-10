@@ -243,3 +243,17 @@ export async function recordOptOut(input: {
     return optedOut ? "opted_out" : "opted_in";
   });
 }
+
+/**
+ * Consent time of a stored inbound message, decided once when it was first
+ * stored: Meta's timestamp from that delivery (`providerSentAt`), else our
+ * receipt time. Redeliveries never change it.
+ */
+export function consentTimeOf(stored: {
+  metadata: Record<string, unknown> | null;
+  createdAt: Date;
+}): Date {
+  const raw = stored.metadata?.providerSentAt;
+  const at = typeof raw === "string" ? new Date(raw) : null;
+  return at && !Number.isNaN(at.getTime()) ? at : stored.createdAt;
+}
