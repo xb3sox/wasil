@@ -65,6 +65,7 @@ import {
   verifyMetaSignature,
 } from "../../whatsapp/service";
 import { isServiceWindowOpen } from "../../whatsapp/window";
+import { applyChannelOptKeyword } from "../opt-out";
 import { getMetaClient } from "./client";
 import { getMetaAppConfig, metaRedirectUri } from "./config";
 import { deliverPendingMetaReplies } from "./outbound";
@@ -983,6 +984,16 @@ export async function storeMetaEvent(
           senderId: event.senderId,
         },
       },
+    });
+    // A STOP or START keyword sets the customer's consent on this Page.
+    await applyChannelOptKeyword({
+      workspaceId: channel.workspaceId,
+      channel: event.platform,
+      channelId: channel.id,
+      contactId,
+      messageId: recorded.messageId,
+      text: event.content,
+      eventAt: event.sentAt ?? new Date(),
     });
     // Makes the customer's open missions on this Page judge the reply.
     await recordMissionReply({

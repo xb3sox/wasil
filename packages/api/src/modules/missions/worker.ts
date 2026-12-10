@@ -30,9 +30,9 @@
  * window (no message tag is used), so such a contact ends
  * `outside_service_window`. Messages are queued `pending` in the chat's
  * thread for that channel's outbox (`telegram-outbox`, `meta-outbox`),
- * which re-checks the send-time rules before each push. These channels keep
- * no opt-out list: a STOP keyword or the judge's `opt_out` ends the contact
- * `opted_out`, and later missions on that bot or Page leave them out.
+ * which re-checks the send-time rules before each push. Their opt-out list
+ * is `channel_opt_out` (STOP and START at ingest, and the judge's
+ * `opt_out`), checked as WhatsApp's is.
  *
  * Idempotent: a send commits the message, its outbox job and the contact's
  * attempt counter in one transaction, guarded by the counter it read, so a
@@ -47,6 +47,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -57,6 +58,7 @@ import {
 import {
   aiCostEvent,
   channelConnection,
+  channelOptOut,
   contact,
   contactSegment,
   conversation,
@@ -75,11 +77,13 @@ import { checkWorkspaceSpendCap } from "../abuse/service";
 import { aiConfig, resolveLanguageModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import { getMetaThreadState } from "../channels/meta/window";
+import { recordChannelOptOut } from "../channels/opt-out";
 import { calculateModelCostUsd } from "../chat/model-gateway";
 import { contactFilterSql } from "../contacts/filters";
 import {
   classifyOptKeyword,
   consentTimeOf,
+  normalizeKeyword,
   recordOptOut,
 } from "../whatsapp/opt-out";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
@@ -375,21 +379,17 @@ async function failMission(parent: MissionRow, reason: string, now: Date) {
 const utc = (at: Date) =>
   sql`(${at.toISOString()}::timestamptz at time zone 'utc')`;
 
-/**
- * The contact ended some mission on this number, bot or Page with this
- * status: `declined` (do not ask again), or `opted_out` (the opt-out of
- * channels with no opt-out list of their own).
- */
+/** The contact declined some mission on this number, bot or Page. */
 const endedSql = (
   row: MissionRow,
   contactId: SQL | string,
-  status: "declined" | "opted_out",
+  status: "declined",
 ) => sql`exists (select 1 from ${missionContact} mcd
   join ${mission} md on md.id = mcd.mission_id
   where mcd.workspace_id = ${row.workspaceId} and mcd.contact_id = ${contactId}
     and ${sameTargetSql("md", row)} and mcd.status = ${status})`;
 
-/** Opted out on the channel: WhatsApp's list, else an earlier mission. */
+/** Opted out on the number (WhatsApp's list) or bot or Page (#648). */
 const optedOutSql = (row: MissionRow, contactId: SQL | string) =>
   row.channel === "whatsapp"
     ? sql`exists (select 1 from ${whatsappOptOut} where ${and(
@@ -398,7 +398,13 @@ const optedOutSql = (row: MissionRow, contactId: SQL | string) =>
         sql`${whatsappOptOut.contactId} = ${contactId}`,
         eq(whatsappOptOut.optedOut, true),
       )})`
-    : endedSql(row, contactId, "opted_out");
+    : sql`exists (select 1 from ${channelOptOut} where ${and(
+        eq(channelOptOut.workspaceId, row.workspaceId),
+        eq(channelOptOut.channel, row.channel),
+        sql`coalesce(${channelOptOut.telegramChannelId}, ${channelOptOut.metaChannelId}) = ${missionTargetId(row)}`,
+        sql`${channelOptOut.contactId} = ${contactId}`,
+        eq(channelOptOut.optedOut, true),
+      )})`;
 
 /** Resolves one new mission's segment into contact rows, due now. */
 async function startNextMission(
@@ -718,10 +724,21 @@ async function processContact(
     activity.lastInboundAt &&
     (!row.evaluatedAt || activity.lastInboundAt > row.evaluatedAt)
   ) {
-    // No opt-out list here: a STOP keyword ends it without a model call.
+    // A STOP among the new replies, not undone by a later START, ends it
+    // without a model call (ingest normally listed it already).
     if (target.channel !== "whatsapp") {
-      const latest = await latestInbound(parent, threadKey);
-      if (latest && classifyOptKeyword(latest.content) === "opt_out") {
+      const stop = await lastStopSince(parent, threadKey, row.evaluatedAt);
+      if (stop) {
+        await recordChannelOptOut({
+          workspaceId: row.workspaceId,
+          channel: target.channel,
+          channelId: missionTargetId(parent),
+          contactId: row.contactId,
+          messageId: stop.id,
+          eventAt: consentTimeOf(stop),
+          optedOut: true,
+          source: { kind: "keyword", keyword: normalizeKeyword(stop.content) },
+        });
         return finish(row, now, "opted_out", "contact_opted_out");
       }
     }
@@ -760,11 +777,22 @@ async function processContact(
     if (judged === "opt_out") {
       // An explicit "stop messaging me" blocks campaigns too, stamped with
       // the judged message's own time: a START at or after it wins. Other
-      // channels keep it on this row: later missions there skip them.
+      // channels list it on the bot or Page (`channel_opt_out`).
       if (reply && target.channel === "whatsapp") {
         await recordOptOut({
           workspaceId: row.workspaceId,
           connectionId: target.conn.id,
+          contactId: row.contactId,
+          messageId: reply.id,
+          eventAt: consentTimeOf(reply),
+          optedOut: true,
+          source: { kind: "mission", missionId: row.missionId },
+        });
+      } else if (reply && target.channel !== "whatsapp") {
+        await recordChannelOptOut({
+          workspaceId: row.workspaceId,
+          channel: target.channel,
+          channelId: missionTargetId(parent),
           contactId: row.contactId,
           messageId: reply.id,
           eventAt: consentTimeOf(reply),
@@ -994,6 +1022,46 @@ const providerTime = sql`coalesce(
   case when ${message.metadata} ->> 'providerSentAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$'
     then (${message.metadata} ->> 'providerSentAt')::timestamptz at time zone 'UTC' end,
   ${message.createdAt})`;
+
+/**
+ * The newest STOP among the customer's messages after `since`, unless a
+ * later START undid it; null otherwise.
+ */
+async function lastStopSince(
+  parent: MissionRow,
+  threadKey: string,
+  since: Date | null,
+) {
+  const replies = await db
+    .select({
+      id: message.id,
+      content: message.content,
+      metadata: message.metadata,
+      createdAt: message.createdAt,
+    })
+    .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
+    .where(
+      and(
+        eq(conversation.workspaceId, parent.workspaceId),
+        eq(conversation.visitorId, threadKey),
+        eq(conversation.channel, parent.channel),
+        eq(message.senderType, "visitor"),
+        since ? gt(message.createdAt, since) : undefined,
+      ),
+    )
+    .orderBy(
+      sql`${providerTime} desc`,
+      sql`${message.createdAt} desc`,
+      sql`${message.id} desc`,
+    )
+    .limit(TRANSCRIPT_MESSAGES);
+  for (const reply of replies) {
+    const keyword = classifyOptKeyword(reply.content);
+    if (keyword) return keyword === "opt_out" ? reply : null;
+  }
+  return null;
+}
 
 /** The customer's latest message in the thread, by Meta's timestamp. */
 async function latestInbound(parent: MissionRow, threadKey: string) {

@@ -1,5 +1,5 @@
 {
-  "id": "2a003800-dbb8-45a4-b313-d1b126cb0000",
+  "id": "b2e168a2-0cfc-4fab-b167-10bade43bb15",
   "prevId": "75b52760-7db6-498b-881b-274bfb91a5dc",
   "version": "7",
   "dialect": "postgresql",
@@ -4581,6 +4581,247 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.channel_opt_out": {
+      "name": "channel_opt_out",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel": {
+          "name": "channel",
+          "type": "channel_opt_out_channel",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "telegram_channel_id": {
+          "name": "telegram_channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "meta_channel_id": {
+          "name": "meta_channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "contact_id": {
+          "name": "contact_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opted_out": {
+          "name": "opted_out",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "event_at": {
+          "name": "event_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "keyword": {
+          "name": "keyword",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_message_id": {
+          "name": "source_message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "channel_opt_out_target_contact_idx": {
+          "name": "channel_opt_out_target_contact_idx",
+          "columns": [
+            {
+              "expression": "channel",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"telegram_channel_id\", \"meta_channel_id\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "channel_opt_out_workspace_idx": {
+          "name": "channel_opt_out_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "channel_opt_out_telegram_channel_idx": {
+          "name": "channel_opt_out_telegram_channel_idx",
+          "columns": [
+            {
+              "expression": "telegram_channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "channel_opt_out_meta_channel_idx": {
+          "name": "channel_opt_out_meta_channel_idx",
+          "columns": [
+            {
+              "expression": "meta_channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "channel_opt_out_contact_idx": {
+          "name": "channel_opt_out_contact_idx",
+          "columns": [
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "channel_opt_out_workspace_id_organization_id_fk": {
+          "name": "channel_opt_out_workspace_id_organization_id_fk",
+          "tableFrom": "channel_opt_out",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "channel_opt_out_telegram_channel_workspace_fk": {
+          "name": "channel_opt_out_telegram_channel_workspace_fk",
+          "tableFrom": "channel_opt_out",
+          "tableTo": "telegram_channel",
+          "columnsFrom": [
+            "telegram_channel_id",
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id",
+            "workspace_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "channel_opt_out_meta_channel_workspace_fk": {
+          "name": "channel_opt_out_meta_channel_workspace_fk",
+          "tableFrom": "channel_opt_out",
+          "tableTo": "meta_channel",
+          "columnsFrom": [
+            "meta_channel_id",
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id",
+            "workspace_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "channel_opt_out_contact_workspace_fk": {
+          "name": "channel_opt_out_contact_workspace_fk",
+          "tableFrom": "channel_opt_out",
+          "tableTo": "contact",
+          "columnsFrom": [
+            "contact_id",
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id",
+            "workspace_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "channel_opt_out_target_check": {
+          "name": "channel_opt_out_target_check",
+          "value": "(\"channel_opt_out\".\"channel\" = 'telegram' and \"channel_opt_out\".\"telegram_channel_id\" is not null and \"channel_opt_out\".\"meta_channel_id\" is null)\n        or (\"channel_opt_out\".\"channel\" in ('messenger', 'instagram') and \"channel_opt_out\".\"meta_channel_id\" is not null and \"channel_opt_out\".\"telegram_channel_id\" is null)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.chatwoot_bot_connection": {
@@ -15943,6 +16184,15 @@
         "pending",
         "connected",
         "disabled"
+      ]
+    },
+    "public.channel_opt_out_channel": {
+      "name": "channel_opt_out_channel",
+      "schema": "public",
+      "values": [
+        "telegram",
+        "messenger",
+        "instagram"
       ]
     },
     "public.channel_type": {
