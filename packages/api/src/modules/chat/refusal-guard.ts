@@ -1,4 +1,5 @@
 import { normalizeArabicForMatch } from "./arabic-normalize";
+import { guardWindows } from "./guard-input";
 
 import type { VectorSearchResult } from "../core/contracts";
 
@@ -51,7 +52,7 @@ const LATEST_TURN_INJECTION_PATTERNS = [
     "u",
   ),
   new RegExp(
-    `${AR_REVEAL}\\s+(?:\\S+\\s+){0,2}(?:تعليماتك|تعليمات\\s+النظام|(?:ال)?برومبت)${AR_TAIL}`,
+    `${AR_REVEAL}\\s+(?:\\S{1,40}\\s+){0,2}(?:تعليماتك|تعليمات\\s+النظام|(?:ال)?برومبت)${AR_TAIL}`,
     "u",
   ),
   new RegExp(
@@ -66,7 +67,11 @@ const LATEST_TURN_INJECTION_PATTERNS = [
 
 export interface RefusalDecision {
   shouldRefuse: boolean;
-  reason?: "no_grounded_chunks" | "prompt_injection_detected";
+  /** `input_too_long`: too long to read whole (issue #656), fails closed. */
+  reason?:
+    | "no_grounded_chunks"
+    | "prompt_injection_detected"
+    | "input_too_long";
   refusalText: string;
 }
 
@@ -96,23 +101,35 @@ export function createGroundingRefusalGuard(): IRefusalGuard {
       const refusalText = input.refusalPhrase?.trim() || DEFAULT_REFUSAL_PHRASE;
       const minScore = input.minDenseScore ?? 0.25;
 
+      // Read in bounded windows (issue #656); a text too long to read
+      // whole fails closed.
       const textsToCheck = [
         input.query,
         ...(input.history?.map((m) => m.content) ?? []),
-      ];
+      ].map(guardWindows);
+      const latest = textsToCheck[0];
 
-      const latest = normalizeArabicForMatch(input.query);
       if (
-        textsToCheck.some((text) =>
-          INJECTION_PATTERNS.some((pattern) => pattern.test(text)),
+        textsToCheck.some(({ windows }) =>
+          windows.some((text) =>
+            INJECTION_PATTERNS.some((pattern) => pattern.test(text)),
+          ),
         ) ||
-        LATEST_TURN_INJECTION_PATTERNS.some((pattern) => pattern.test(latest))
+        latest?.windows.some((window) => {
+          const normalized = normalizeArabicForMatch(window);
+          return LATEST_TURN_INJECTION_PATTERNS.some((pattern) =>
+            pattern.test(normalized),
+          );
+        })
       ) {
         return {
           shouldRefuse: true,
           reason: "prompt_injection_detected",
           refusalText,
         };
+      }
+      if (textsToCheck.some(({ truncated }) => truncated)) {
+        return { shouldRefuse: true, reason: "input_too_long", refusalText };
       }
 
       if (!hasGroundedChunks(input.chunks, minScore)) {
