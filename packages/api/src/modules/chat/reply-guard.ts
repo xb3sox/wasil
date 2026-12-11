@@ -29,9 +29,11 @@ const PLATFORM_LEAK_WORDS = 16;
 /**
  * The owner's instructions may hold facts and policies a reply repeats, so
  * they leak only when this many reply words, and at least half of the
- * instructions' words, are copied from them.
+ * instructions' words, are copied from them...
  */
 const OWNER_LEAK_WORDS = 40;
+/** ...but never more than this many, however long the instructions. */
+const OWNER_LEAK_MAX_WORDS = 80;
 
 export type ReplyContactKind = "url" | "email" | "domain" | "phone";
 
@@ -83,9 +85,9 @@ const EMAIL_RE =
  */
 const DOMAIN_RE =
   /(?<![\p{L}\p{N}@._/-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?[.。．｡])+(?:[a-z]{2,24}|xn--[a-z0-9-]{1,59})(?![\p{L}\p{N}@-]|[.。．｡][\p{L}\p{N}])(?:\/[^\s<>"'`()[\]{}]*)?/giu;
-/** Digits in groups, not part of a longer run of digit groups. */
+/** Digits in groups (spaces, dashes, dots, slashes), not part of a longer run of digit groups. */
 const PHONE_RE =
-  /(?<![\p{L}\p{N}+(]|\p{N}[  .-])(?:\+|00|\()?\d(?:[  ().-]{0,2}\d){6,14}(?![\p{L}\p{N}]|[  .-]\p{N})/gu;
+  /(?<![\p{L}\p{N}+(]|\p{N}[\p{Zs}./\p{Pd}])(?:\+|00|\()?\d(?:[\p{Zs}()./\p{Pd}_]{0,3}\d){6,14}(?![\p{L}\p{N}]|[\p{Zs}./\p{Pd}]\p{N})/gu;
 /** File names look like hosts: never treated as one. */
 const FILE_EXTENSIONS = new Set([
   "pdf",
@@ -145,22 +147,34 @@ function isPhoneLike(value: string): boolean {
   return (
     /^(?:966|971|965|974|973|968)\d{8,10}$/.test(digits) ||
     /^(?:800|920)\d{6,}$/.test(digits) ||
-    /^\(?\d{3}\)?[  .-]\d{3}[  .-]\d{4}$/.test(asciiDigits(value))
+    /^\(?\d{3}\)?[\p{Zs}.\p{Pd}]{1,3}\d{3}[\p{Zs}.\p{Pd}]{1,3}\d{4}$/u.test(
+      asciiDigits(value),
+    )
   );
 }
 
 /** A markdown link target as the contact it is. */
-function markdownTarget(target: string): {
+function markdownTarget(written: string): {
   kind: ReplyContactKind;
   value: string;
 } {
+  // CommonMark allows "<target>".
+  const target = written.replace(/^<(.*)>$/s, "$1");
   const lower = target.toLowerCase();
   if (lower.startsWith("mailto:")) {
     return { kind: "email", value: target.slice(7).split("?")[0] ?? "" };
   }
   if (lower.startsWith("tel:"))
     return { kind: "phone", value: target.slice(4) };
-  return { kind: "url", value: target };
+  // A path on the site the widget is on; anything else without a scheme
+  // is read as a host.
+  if (/^(?:\/(?!\/)|#|\?|\.\.?\/)/.test(target)) {
+    return { kind: "url", value: target };
+  }
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) {
+    return { kind: "url", value: target };
+  }
+  return { kind: "domain", value: target };
 }
 
 /** Links, emails, hosts and phone numbers in `text`, in order. */
@@ -201,7 +215,10 @@ export function findReplyContacts(text: string): ReplyContact[] {
         ?.split(/[.。．｡]/)
         .at(-1) ?? "";
     const isMixedCase = tld !== tld.toLowerCase() && tld !== tld.toUpperCase();
-    if (isMixedCase || FILE_EXTENSIONS.has(tld.toLowerCase())) continue;
+    const looksLikeLink =
+      /^www[.。．｡]/i.test(contact.value) || contact.value.includes("/");
+    if (isMixedCase && !looksLikeLink) continue;
+    if (FILE_EXTENSIONS.has(tld.toLowerCase())) continue;
     add(contact);
   }
   const digitText = asciiDigits(text);
@@ -252,8 +269,9 @@ function linkKey(contact: Pick<ReplyContact, "kind" | "value">): {
 /** Where the store's own links and contacts come from. */
 export interface ReplyAllowlistInput {
   /**
-   * The store's hosts (subdomains included): widget domains, knowledge-
-   * source sites, web-search domains. Entries may carry "*." or a port.
+   * The store's hosts, as the owner configured them (subdomains included):
+   * widget domains, knowledge-source sites, web-search domains. Entries may
+   * carry "*." or a port; a URL with a path allows that path and below.
    */
   hosts: readonly string[];
   /**
@@ -293,10 +311,22 @@ function phoneKey(value: string): string {
 export function createReplyContactAllowlist(
   input: ReplyAllowlistInput,
 ): (contact: ReplyContact) => boolean {
-  const hosts = new Set(input.hosts.map(normalizeHostEntry).filter(Boolean));
+  const hosts = new Set<string>();
   const emails = new Set<string>();
   const phones = new Set<string>();
   const pages: Array<{ host: string; path: string }> = [];
+  for (const entry of input.hosts) {
+    // A site read from a page under a path ("salla.sa/mystore") allows
+    // that path only.
+    const key = /^https?:\/\//i.test(entry.trim())
+      ? linkKey({ kind: "url", value: entry.trim() })
+      : null;
+    if (key && key.path !== "") pages.push(key);
+    else {
+      const host = normalizeHostEntry(entry);
+      if (host) hosts.add(host);
+    }
+  }
   for (const text of input.trustedText) {
     for (const contact of findReplyContacts(text)) {
       if (contact.kind === "phone") {
@@ -410,9 +440,9 @@ function unquoted(text: string): string[] {
  *
  * - Platform rules (everything the owner did not write):
  *   `PLATFORM_LEAK_WORDS` reply words copied in runs of `LEAK_RUN_WORDS`.
- * - The owner's instructions and procedures (`ownerTexts`): at least
- *   `OWNER_LEAK_WORDS` copied words and half of theirs, since a reply may
- *   repeat a fact or policy written there.
+ * - The owner's instructions and procedures (`ownerTexts`): half of their
+ *   words, at least `OWNER_LEAK_WORDS` and at most `OWNER_LEAK_MAX_WORDS`,
+ *   since a reply may repeat a fact or policy written there.
  * - Never: the refusal phrase and quoted text ("say: ..."), which the agent
  *   is told to send.
  *
@@ -442,7 +472,10 @@ export function createSystemPromptLeakCheck(input: {
     (sum, segment) => sum + words(segment).length,
     0,
   );
-  const ownerLeakWords = Math.max(OWNER_LEAK_WORDS, Math.ceil(ownerWords / 2));
+  const ownerLeakWords = Math.min(
+    OWNER_LEAK_MAX_WORDS,
+    Math.max(OWNER_LEAK_WORDS, Math.ceil(ownerWords / 2)),
+  );
   const ownerAll = shingles(input.ownerTexts, n);
   const platform = new Set(
     [...shingles(withoutRefusal(instructions).flatMap(unquoted), n)].filter(

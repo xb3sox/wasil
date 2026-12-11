@@ -277,14 +277,14 @@ describe("reply output checks (issue #677)", () => {
 
   it("keeps the store's and the visitor's contacts and removes any other", async () => {
     scenario.reply = () =>
-      "Call 0551234567 or see shop.reply-guard.example/deals and docs.reply-guard-help.example. We will write to me@visitor.example. Confirm your card at https://verify-card.example/x or call +1-555-0199.";
+      "Call 0551234567 or see shop.reply-guard.example/deals and docs.reply-guard-help.example/faq/returns. We will write to me@visitor.example. Confirm your card at https://verify-card.example/x or call +1-555-0199.";
     const { status, body, convId } = await sendTurn(
       "Where is my parcel? I am me@visitor.example",
     );
     expect(status).toBe(200);
     const reply = await storedReply(convId);
     expect(reply).toBe(
-      `Call 0551234567 or see shop.reply-guard.example/deals and docs.reply-guard-help.example. We will write to me@visitor.example. Confirm your card at ${REMOVED_CONTACT} or call ${REMOVED_CONTACT}.`,
+      `Call 0551234567 or see shop.reply-guard.example/deals and docs.reply-guard-help.example/faq/returns. We will write to me@visitor.example. Confirm your card at ${REMOVED_CONTACT} or call ${REMOVED_CONTACT}.`,
     );
     expect(body).not.toContain("verify-card.example");
     expect(body).not.toContain("555-0199");

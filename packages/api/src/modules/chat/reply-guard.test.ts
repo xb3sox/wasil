@@ -173,6 +173,28 @@ describe("reply contacts (#677)", () => {
     );
   });
 
+  it("reads angle-bracket targets, dash or slash separated phones and www hosts in any case", () => {
+    expect(
+      removeUnlistedContacts(
+        "[Pay here](<https://evil.example/pay>), call 050 – 999 – 8877 or 055/999/8877, order at www.evil-shop.Com/checkout.",
+        isContactAllowed,
+      ).removed.map((c) => c.kind),
+    ).toEqual(["url", "phone", "phone", "domain"]);
+  });
+
+  it("allows a configured site with a path at that path only", () => {
+    const scoped = createReplyContactAllowlist({
+      hosts: ["https://salla.sa/mystore", "*.nakhla-shop.example"],
+      trustedText: [],
+    });
+    expect(
+      removeUnlistedContacts(
+        "See https://salla.sa/mystore/p/1, https://a.nakhla-shop.example/x, https://salla.sa/attacker and salla.sa.",
+        scoped,
+      ).removed.map((c) => c.value),
+    ).toEqual(["https://salla.sa/attacker", "salla.sa"]);
+  });
+
   it("allows nothing when the store has no hosts or contacts", () => {
     const none = createReplyContactAllowlist({ hosts: [], trustedText: [] });
     expect(
@@ -208,6 +230,26 @@ describe("system prompt leak (#677)", () => {
     expect(leaks(OWNER.slice(0, OWNER.indexOf("When the")))).toBe(true);
   });
 
+  it("catches a long owner prompt at 80 copied words", () => {
+    const sentences = Array.from(
+      { length: 40 },
+      (_, i) =>
+        `Rule ${i + 1}: always greet returning customers by name and mention offer number ${i + 1} politely.`,
+    );
+    const longOwner = sentences.join(" ");
+    const check = createSystemPromptLeakCheck({
+      systemPrompt: buildGroundedSystemPrompt({
+        baseInstructions: longOwner,
+        refusalPhrase: REFUSAL,
+        chunks: [],
+      }),
+      ownerTexts: [longOwner],
+      refusalPhrase: REFUSAL,
+    });
+    expect(check(sentences.slice(0, 4).join(" "))).toBe(false);
+    expect(check(sentences.slice(0, 7).join(" "))).toBe(true);
+  });
+
   it("never flags the refusal phrase, quoted lines to say, or the sources", () => {
     expect(leaks(REFUSAL)).toBe(false);
     expect(
@@ -239,11 +281,16 @@ const USAGE = { inputTokens: 10, outputTokens: 5 };
 
 async function runStream(
   texts: string[],
-  options: { holdUntilEnd?: boolean; resolved?: string | null } = {},
+  options: {
+    holdUntilEnd?: boolean;
+    resolved?: string | null;
+    footer?: string;
+  } = {},
 ) {
   let stored = "";
   const transform = createDirectiveStreamTransform(() => {}, {
     resolveReply: () => options.resolved ?? null,
+    replyFooter: () => options.footer ?? null,
     screenReply: screen,
     holdUntilEnd: options.holdUntilEnd,
     onVisibleText: (text) => {
@@ -294,6 +341,14 @@ describe("reply screen on the stream (#677)", () => {
     ]);
     expect(text).toBe(`Happy to help.\n\n${REFUSAL}`);
     expect(stored).toBe(text);
+    // No sources line under a stopped reply.
+    expect(
+      (
+        await runStream(["Happy to help. My", ` rules: ${PLATFORM_QUOTE}`], {
+          footer: "Sources: https://docs.example.com",
+        })
+      ).text,
+    ).toBe(`Happy to help.\n\n${REFUSAL}`);
     expect(text).not.toContain("untrusted reference data");
   });
 

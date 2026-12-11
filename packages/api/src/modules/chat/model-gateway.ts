@@ -566,8 +566,9 @@ export function createDirectiveStreamTransform(
             : (decided ?? body);
           // After the whole reply, its last sentence included (PR #546
           // review); an acknowledgement that replaced held text gets none.
+          // Nor does a reply the screen stopped (its sources were cut).
           const footer =
-            streamed || decided === null
+            replacement === null && (streamed || decided === null)
               ? (replyFooter?.(raw, shown + text) ?? null)
               : null;
           if (footer) {
