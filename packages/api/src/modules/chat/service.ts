@@ -7,6 +7,7 @@ import {
   agentRelease,
   agentVersion,
   aiCostEvent,
+  allowedDomain,
   chatwootMapping,
   conversation,
   dataSource,
@@ -155,6 +156,11 @@ import {
   DEFAULT_REFUSAL_PHRASE,
   hasGroundedChunks,
 } from "./refusal-guard";
+import {
+  createReplyContactAllowlist,
+  createReplyScreen,
+  createSystemPromptLeakCheck,
+} from "./reply-guard";
 import { createTurnTaint } from "./tool-call-policy";
 import { buildWebToolSet, citedWebSources, webReplyFooter } from "./web-tools";
 
@@ -414,6 +420,48 @@ async function createHumanHandledResponse(input: {
   res.headers.set("X-Visitor-Token", input.visitorToken);
   res.headers.set("X-Escalated", "true");
   return res;
+}
+
+/**
+ * The store's own hosts for the reply link allowlist (issue #677): the
+ * widget's allowed domains and the sites its knowledge sources were read
+ * from. A failed load allows none
+ * (links are removed, the reply still goes out).
+ */
+async function loadStoreReplyHosts(input: {
+  workspaceId: string;
+  agentId: string;
+}): Promise<string[]> {
+  try {
+    const [domains, sources] = await Promise.all([
+      db
+        .select({ domain: allowedDomain.domain })
+        .from(allowedDomain)
+        .where(eq(allowedDomain.agentId, input.agentId)),
+      db
+        .select({ name: dataSource.name })
+        .from(dataSource)
+        .where(
+          and(
+            eq(dataSource.workspaceId, input.workspaceId),
+            eq(dataSource.agentId, input.agentId),
+            eq(dataSource.type, "url"),
+          ),
+        ),
+    ]);
+    return [
+      ...domains.map((row) => row.domain),
+      ...sources
+        .map((row) => row.name)
+        .filter((name) => /^https?:\/\//i.test(name)),
+    ];
+  } catch (error) {
+    logger.error(
+      { error, workspaceId: input.workspaceId, agentId: input.agentId },
+      "Loading the reply link allowlist failed",
+    );
+    return [];
+  }
 }
 
 export function createVisitorToken(
@@ -2244,6 +2292,58 @@ async function runGroundedChatTurn(
       })
     : undefined;
 
+  // Output checks (issue #677), on every sentence before it is sent: a
+  // reply that repeats the agent's instructions ends with the refusal
+  // phrase; links, emails and phone numbers that are not the store's or the
+  // visitor's are removed.
+  const screenReply = createReplyScreen({
+    leaks: createSystemPromptLeakCheck({
+      systemPrompt: prompt.system,
+      ownerTexts: [
+        interpolatedBaseInstructions,
+        ...procedures.flatMap((p) => [
+          p.name,
+          p.trigger,
+          ...p.steps.map((step) => step.instruction),
+        ]),
+      ],
+      refusalPhrase,
+    }),
+    isContactAllowed: createReplyContactAllowlist({
+      hosts: [
+        ...(await loadStoreReplyHosts({
+          workspaceId: input.workspaceId,
+          agentId: input.foundAgent.id,
+        })),
+        ...input.foundAgent.webSearchDomains,
+      ],
+      trustedText: [interpolatedBaseInstructions, visitorText],
+      urls: () => {
+        const sources = web?.sources();
+        return sources
+          ? [...sources.read, ...sources.found].map((source) => source.url)
+          : [];
+      },
+    }),
+    replacement: refusalPhrase,
+  });
+  const screenAndLog: typeof screenReply = (sentence, sentBefore) => {
+    const result = screenReply(sentence, sentBefore);
+    if (result.replacement !== undefined || result.removed.length > 0) {
+      logger.warn(
+        {
+          workspaceId: input.workspaceId,
+          agentId: input.foundAgent.id,
+          conversationId: convId,
+          leak: result.replacement !== undefined,
+          removedKinds: result.removed.map((contact) => contact.kind),
+        },
+        "Chat reply screened",
+      );
+    }
+    return result;
+  };
+
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
     return lostTurn();
@@ -2276,6 +2376,7 @@ async function runGroundedChatTurn(
       errorMessage,
       resolveReply,
       replyFooter,
+      screenReply: screenAndLog,
       tools,
       maxSteps:
         CHAT_ACTION_MAX_STEPS +
@@ -2400,7 +2501,11 @@ async function runGroundedChatTurn(
           const directives = parseDirectives(text, { timeZone });
           const visibleText = (
             streamedText ??
-            resolveHeldReply(text, { resolveReply, replyFooter })
+            resolveHeldReply(text, {
+              resolveReply,
+              replyFooter,
+              screenReply: screenAndLog,
+            })
           ).trim();
           const normalizedText = visibleText;
           const isModelRefusal = normalizedText === refusalPhrase.trim();

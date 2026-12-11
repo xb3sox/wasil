@@ -56,6 +56,16 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
   /** Hold the whole visible reply until the step ends (one chunk). */
   holdReplyUntilEnd?: boolean;
   /**
+   * Chat turns (issue #677): checks each sentence of the reply before it is
+   * sent (`sentBefore`: the reply sent so far). Returns the sentence as it
+   * may go out, or a `replacement` that is sent instead of it and the rest
+   * of the reply (it takes the place of `resolveReply`'s text).
+   */
+  screenReply?: (
+    sentence: string,
+    sentBefore: string,
+  ) => { text: string; replacement?: string };
+  /**
    * Tools the model may call (issue #364: the agent's HTTP actions). Their
    * calls and results never reach the visitor's stream.
    */
