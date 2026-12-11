@@ -61,8 +61,21 @@ export interface McpToolConfig {
   secretId?: string;
 }
 
+/**
+ * One field of an action's response the model may read (issue #630): a dot
+ * path (`items[].name` for each item), typed. `text` is free text, marked as
+ * data; `token` is an id, status, date or URL (no whitespace).
+ */
+export interface ToolResponseField {
+  path: string;
+  type: "token" | "text" | "number" | "boolean";
+  maxLength?: number;
+}
+
 export interface HttpActionToolConfig {
   kind: "http_action";
+  /** Declared: only these fields reach the model. Unset: inferred shape. */
+  responseFields?: ToolResponseField[];
   method: "GET" | "POST" | "PUT" | "PATCH";
   urlTemplate: string;
   allowedHosts: string[];

@@ -10,10 +10,12 @@ import { HttpException } from "@workspace/shared/utils";
 import { invokeAgentTool } from "../tools/executor";
 import { buildRuntimeArgsSchema } from "../tools/schema-builder";
 import { neutralizeDirectiveTokens } from "./directives";
-import { screenUntrustedResult } from "./injection-guard";
+import { decideToolCall, UNTRUSTED_ARGUMENTS_ERROR } from "./tool-call-policy";
+import { shapeToolResult } from "./untrusted-data";
 
 import type { SafeHttpDeps } from "../core/safe-http";
-import type { SelectAgentTool } from "@workspace/db/schema";
+import type { ToolCallProvenance } from "./tool-call-policy";
+import type { SelectAgentTool, ToolResponseField } from "@workspace/db/schema";
 import type { ToolSet } from "ai";
 
 /**
@@ -36,7 +38,10 @@ const MAX_RESULT_CHARS = 4000;
 export type ChatActionTool = Pick<
   SelectAgentTool,
   "id" | "name" | "description" | "inputSchema" | "kind"
->;
+> & {
+  /** The response fields the model may read (issue #630); unset: inferred. */
+  responseFields?: ToolResponseField[];
+};
 
 /** One call, as logged on the reply (`message.metadata.toolCalls`). */
 export interface ChatActionCall {
@@ -68,6 +73,7 @@ export async function loadChatActionTools(input: {
       description: agentTool.description,
       inputSchema: agentTool.inputSchema,
       kind: agentTool.kind,
+      config: agentTool.config,
     })
     .from(agentTool)
     .where(
@@ -77,17 +83,19 @@ export async function loadChatActionTools(input: {
         eq(agentTool.enabled, true),
       ),
     );
-  return rows.filter((row) => {
+  return rows.flatMap(({ config, ...row }) => {
     try {
       buildRuntimeArgsSchema(row.inputSchema);
-      return true;
     } catch (error) {
       logger.warn(
         { error, toolId: row.id, workspaceId: input.workspaceId },
         "Chat action skipped: invalid input schema",
       );
-      return false;
+      return [];
     }
+    return config.kind === "http_action" && config.responseFields
+      ? [{ ...row, responseFields: config.responseFields }]
+      : [row];
   });
 }
 
@@ -127,7 +135,10 @@ export async function loadConversationToolCalls(input: {
  * (enabled re-check, argument validation, approval gate, sandbox, audit),
  * which records a `tool_invocation` row on the conversation; `onCall`
  * gets the outcome for the reply's metadata. Failures and denials are
- * returned to the model as results, never thrown into the stream.
+ * returned to the model as results, never thrown into the stream. With
+ * `provenance` (issue #630), a call made after untrusted content whose
+ * arguments carry an identifier the visitor never gave is denied without
+ * running, and every result marks the turn as holding untrusted content.
  */
 export function buildChatActionToolSet(input: {
   tools: ChatActionTool[];
@@ -137,6 +148,7 @@ export function buildChatActionToolSet(input: {
   onCall: (call: ChatActionCall) => void;
   invoke?: InvokeAgentTool;
   deps?: { safeHttpDeps?: SafeHttpDeps };
+  provenance?: ToolCallProvenance;
 }): ToolSet {
   const invoke = input.invoke ?? invokeAgentTool;
   const toolSet: ToolSet = {};
@@ -159,6 +171,27 @@ export function buildChatActionToolSet(input: {
           input.onCall(call);
           return toModelResult(call, undefined);
         }
+        const decision = decideToolCall(input.provenance, args);
+        if (!decision.allowed) {
+          logger.warn(
+            {
+              toolId: action.id,
+              workspaceId: input.workspaceId,
+              conversationId: input.conversationId,
+              ungrounded: decision.ungrounded.length,
+            },
+            "Chat action denied: arguments from untrusted content",
+          );
+          const call: ChatActionCall = {
+            toolId: action.id,
+            name: action.name,
+            status: "denied",
+            invocationId: null,
+            error: UNTRUSTED_ARGUMENTS_ERROR,
+          };
+          input.onCall(call);
+          return toModelResult(call, undefined);
+        }
         const { body, ...call } = await runChatAction(
           invoke,
           input,
@@ -166,7 +199,8 @@ export function buildChatActionToolSet(input: {
           args,
         );
         input.onCall(call);
-        return toModelResult(call, body);
+        if (call.status === "executed") input.provenance?.taint.mark();
+        return toModelResult(call, body, action.responseFields);
       },
     });
   }
@@ -290,13 +324,24 @@ async function runChatAction(
 }
 
 /**
- * What the model reads back: injected text withheld, bounded, directive
+ * What the model reads back (issue #630): the body as parsed data (declared
+ * fields only, free text marked), injected text withheld, bounded, directive
  * tokens neutralized.
  */
-function toModelResult(call: ChatActionCall, body: unknown): string {
+function toModelResult(
+  call: ChatActionCall,
+  body: unknown,
+  responseFields?: readonly ToolResponseField[],
+): string {
   const payload =
     call.status === "executed"
-      ? { status: call.status, httpStatus: call.httpStatus, body }
+      ? {
+          status: call.status,
+          httpStatus: call.httpStatus,
+          body: shapeToolResult(body, responseFields, {
+            maxChars: MAX_RESULT_CHARS,
+          }),
+        }
       : call.status === "pending_approval"
         ? {
             status: call.status,
@@ -304,6 +349,6 @@ function toModelResult(call: ChatActionCall, body: unknown): string {
           }
         : { status: call.status, error: call.error };
   return neutralizeDirectiveTokens(
-    screenUntrustedResult(payload, MAX_RESULT_CHARS),
+    (JSON.stringify(payload) ?? "").slice(0, MAX_RESULT_CHARS),
   );
 }

@@ -157,6 +157,21 @@ const httpActionToolConfigSchema = z.object({
   timeoutMs: z.number().int().min(1000).max(15_000).optional(),
   maxResponseBytes: z.number().int().min(1024).max(262_144).optional(),
   secretId: z.string().min(1).max(128).optional(),
+  // Issue #630: the response fields the model may read.
+  responseFields: z
+    .array(
+      z.object({
+        path: z
+          .string()
+          .trim()
+          .regex(/^[\w$-]+(?:\[\])?(?:\.[\w$-]+(?:\[\])?){0,7}$/)
+          .max(256),
+        type: z.enum(["token", "text", "number", "boolean"]),
+        maxLength: z.number().int().min(1).max(4000).optional(),
+      }),
+    )
+    .max(50)
+    .optional(),
 });
 
 const registerMcpServerSchema = z.object({
