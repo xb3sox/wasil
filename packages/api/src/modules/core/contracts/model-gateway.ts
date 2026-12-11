@@ -57,9 +57,9 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
   holdReplyUntilEnd?: boolean;
   /**
    * Chat turns (issue #677): checks each sentence of the reply before it is
-   * sent (`sentBefore`: the reply sent so far). Returns the sentence as it
-   * may go out, or a `replacement` that is sent instead of it and the rest
-   * of the reply (it takes the place of `resolveReply`'s text).
+   * sent (`sentBefore`: the reply sent so far), and a held reply the
+   * resolver did not replace. Returns the sentence as it may go out, or a
+   * `replacement` sent instead of it and the rest of the reply.
    */
   screenReply?: (
     sentence: string,

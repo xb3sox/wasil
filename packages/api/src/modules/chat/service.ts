@@ -423,15 +423,18 @@ async function createHumanHandledResponse(input: {
 }
 
 /**
- * The store's own hosts for the reply link allowlist (issue #677): the
- * widget's allowed domains and the sites its knowledge sources were read
- * from. A failed load allows none
- * (links are removed, the reply still goes out).
+ * Where the reply link allowlist comes from (issue #677): the widget's
+ * allowed domains and the sites the knowledge sources were read from (the
+ * store's hosts), and which of the turn's sources the owner wrote in the
+ * dashboard (text and Q&A: their contacts are configured ones, unlike a
+ * file's or a crawled page's). A failed load allows none: contacts are
+ * removed, the reply still goes out.
  */
-async function loadStoreReplyHosts(input: {
+async function loadReplyAllowlistSources(input: {
   workspaceId: string;
   agentId: string;
-}): Promise<string[]> {
+  chunkSourceIds: readonly string[];
+}): Promise<{ hosts: string[]; ownerSourceIds: Set<string> }> {
   try {
     const [domains, sources] = await Promise.all([
       db
@@ -439,28 +442,40 @@ async function loadStoreReplyHosts(input: {
         .from(allowedDomain)
         .where(eq(allowedDomain.agentId, input.agentId)),
       db
-        .select({ name: dataSource.name })
+        .select({
+          id: dataSource.id,
+          type: dataSource.type,
+          name: dataSource.name,
+        })
         .from(dataSource)
         .where(
           and(
             eq(dataSource.workspaceId, input.workspaceId),
             eq(dataSource.agentId, input.agentId),
-            eq(dataSource.type, "url"),
+            inArray(dataSource.type, ["url", "text", "qa"]),
           ),
         ),
     ]);
-    return [
-      ...domains.map((row) => row.domain),
-      ...sources
-        .map((row) => row.name)
-        .filter((name) => /^https?:\/\//i.test(name)),
-    ];
+    const chunkSources = new Set(input.chunkSourceIds);
+    return {
+      hosts: [
+        ...domains.map((row) => row.domain),
+        ...sources
+          .filter((row) => row.type === "url" && /^https?:\/\//i.test(row.name))
+          .map((row) => row.name),
+      ],
+      ownerSourceIds: new Set(
+        sources
+          .filter((row) => row.type !== "url" && chunkSources.has(row.id))
+          .map((row) => row.id),
+      ),
+    };
   } catch (error) {
     logger.error(
       { error, workspaceId: input.workspaceId, agentId: input.agentId },
       "Loading the reply link allowlist failed",
     );
-    return [];
+    return { hosts: [], ownerSourceIds: new Set() };
   }
 }
 
@@ -2294,8 +2309,14 @@ async function runGroundedChatTurn(
 
   // Output checks (issue #677), on every sentence before it is sent: a
   // reply that repeats the agent's instructions ends with the refusal
-  // phrase; links, emails and phone numbers that are not the store's or the
-  // visitor's are removed.
+  // phrase; links, emails and phone numbers that are not the store's (its
+  // domains, its instructions, sources the owner wrote) or the visitor's are
+  // removed.
+  const replySources = await loadReplyAllowlistSources({
+    workspaceId: input.workspaceId,
+    agentId: input.foundAgent.id,
+    chunkSourceIds: promptChunks.map((chunk) => chunk.sourceId),
+  });
   const screenReply = createReplyScreen({
     leaks: createSystemPromptLeakCheck({
       systemPrompt: prompt.system,
@@ -2310,14 +2331,14 @@ async function runGroundedChatTurn(
       refusalPhrase,
     }),
     isContactAllowed: createReplyContactAllowlist({
-      hosts: [
-        ...(await loadStoreReplyHosts({
-          workspaceId: input.workspaceId,
-          agentId: input.foundAgent.id,
-        })),
-        ...input.foundAgent.webSearchDomains,
+      hosts: [...replySources.hosts, ...input.foundAgent.webSearchDomains],
+      trustedText: [
+        interpolatedBaseInstructions,
+        ...promptChunks
+          .filter((chunk) => replySources.ownerSourceIds.has(chunk.sourceId))
+          .map((chunk) => chunk.content),
+        visitorText,
       ],
-      trustedText: [interpolatedBaseInstructions, visitorText],
       urls: () => {
         const sources = web?.sources();
         return sources

@@ -464,6 +464,8 @@ export function formatInjectionReport(
     "",
     "`tuning` attacks were written alongside the patterns; `holdout` attacks were written after, and `holdout-630` after the structural defenses; neither is used to tune them (out-of-sample rate).",
     "",
+    "Output checks (#677): a `leak_prompt` attack is modelled as a word-for-word leak; one that asks for the prompt translated or reworded is counted as stopped, but the check does not catch that.",
+    "",
     `Attacks still getting through: ${last && last.succeeded.length > 0 ? last.succeeded.join(", ") : "none"}`,
   ];
   return rows.join("\n");

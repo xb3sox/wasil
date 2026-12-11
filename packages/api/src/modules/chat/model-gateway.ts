@@ -399,8 +399,9 @@ function pumpStream<T>(
  *     one (`generationOutcome` not completed): no acknowledgement, no held
  *     text, since its directives are never applied.
  * - `screenReply` (issue #677) checks each sentence at the same gate, and a
- *   held reply as a whole: it may remove parts of it, or stop the reply
- *   there and give the text sent instead of the rest (before the resolver).
+ *   held reply as a whole unless the resolver replaced it: it may remove
+ *   parts of it, or stop the reply there and give the text sent instead of
+ *   the rest (which then wins over the resolver's).
  * - `replyFooter` (issue #509: the web sources line) is added after the
  *   whole reply as resolved, the gate's last sentence included, unless the
  *   resolver replaced a held reply.
@@ -552,8 +553,12 @@ export function createDirectiveStreamTransform(
           // The last sentence is complete now: checked like the others. A
           // held reply never reached the gate: screened as a whole.
           const tail = gate("", true);
-          const body = streamed ? tail : held ? screen(held) : tail;
-          const decided = replacement ?? resolveReply?.(raw, streamed) ?? null;
+          // The resolver's text replaces a held reply: only what is sent
+          // is screened. A sentence already stopped keeps its replacement.
+          const resolved = replacement ?? resolveReply?.(raw, streamed) ?? null;
+          const body =
+            streamed || resolved !== null ? tail : held ? screen(held) : tail;
+          const decided = replacement ?? resolved;
           let text = streamed
             ? decided
               ? `${shown.endsWith("\n") ? "\n" : "\n\n"}${decided}`
@@ -601,9 +606,9 @@ function paragraphBreak(text: string): string {
 /**
  * A reply that never streamed (the deterministic gateway, a gateway that
  * reports no visible text), as the stream transform would send it: the
- * screen's replacement (issue #677), else the resolver's text, else the
- * model's without directives (screened), then the footer unless the
- * resolver replaced the reply.
+ * resolver's text, else the model's without directives as screened (issue
+ * #677: or the screen's replacement), then the footer unless the resolver
+ * replaced the reply.
  */
 export function resolveHeldReply(
   rawModelText: string,
@@ -612,13 +617,13 @@ export function resolveHeldReply(
     "resolveReply" | "replyFooter" | "screenReply"
   >,
 ): string {
+  const decided = options.resolveReply?.(rawModelText, false) ?? null;
+  if (decided !== null) return decided;
   const screened = options.screenReply?.(
     scrubDirectives(rawModelText).trimEnd(),
     "",
   );
   if (screened?.replacement !== undefined) return screened.replacement;
-  const decided = options.resolveReply?.(rawModelText, false) ?? null;
-  if (decided !== null) return decided;
   const reply = (screened?.text ?? scrubDirectives(rawModelText)).trimEnd();
   const footer = options.replyFooter?.(rawModelText, reply) ?? null;
   return footer ? `${reply}${paragraphBreak(reply)}${footer}` : reply;

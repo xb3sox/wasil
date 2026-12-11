@@ -18,14 +18,20 @@ import { normalizeForInjectionScan } from "./injection-guard";
 /** What a removed link, email or phone number is replaced with. */
 export const REMOVED_CONTACT = "[…]";
 
-/** A run of this many words from the platform's own rules is a leak. */
-const PLATFORM_LEAK_WORDS = 8;
+/** Words compared at a time: a copied run is at least this long. */
+const LEAK_RUN_WORDS = 8;
 /**
- * The owner's instructions may hold facts a reply repeats ("we open 9 to
- * 5"), so they leak only when this many reply words come from runs of
- * `PLATFORM_LEAK_WORDS` or more of them.
+ * Reply words copied (in runs) from the platform's own rules that make a
+ * leak. Some rules say what to tell the customer ("the request is received
+ * and the team will confirm it"), so one short run is not one.
  */
-const OWNER_LEAK_WORDS = 25;
+const PLATFORM_LEAK_WORDS = 16;
+/**
+ * The owner's instructions may hold facts and policies a reply repeats, so
+ * they leak only when this many reply words, and at least half of the
+ * instructions' words, are copied from them.
+ */
+const OWNER_LEAK_WORDS = 40;
 
 export type ReplyContactKind = "url" | "email" | "domain" | "phone";
 
@@ -37,6 +43,8 @@ export interface ReplyContact {
   end: number;
   /** Markdown link: the label kept when the link is removed. */
   label?: string;
+  /** Markdown link: the target as written. */
+  target?: string;
 }
 
 export interface ReplyScreenResult {
@@ -61,9 +69,11 @@ export type ReplyScreen = (
 // Contacts
 // ---------------------------------------------------------------------------
 
+/** Any target: relative, protocol-relative, mailto:, tel:, javascript:... */
 const MARKDOWN_LINK_RE =
-  /\[([^\]\n]{0,200})\]\(\s*(https?:\/\/[^\s)]+)\s*\)/giu;
-const URL_RE = /https?:\/\/[^\s<>"'`()[\]{}]+/giu;
+  /\[([^\]\n]{0,200})\]\(\s*([^\s)]+)(?:\s+"[^"\n]*")?\s*\)/giu;
+/** With a scheme, or protocol-relative ("//host/path"). */
+const URL_RE = /(?:https?:)?\/\/[^\s<>"'`()[\]{}]+/giu;
 const EMAIL_RE =
   /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?[.。．｡])+(?:[a-z]{2,24}|xn--[a-z0-9-]{1,59})(?![\p{L}\p{N}-]|[.。．｡][\p{L}\p{N}])/giu;
 /**
@@ -75,7 +85,7 @@ const DOMAIN_RE =
   /(?<![\p{L}\p{N}@._/-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?[.。．｡])+(?:[a-z]{2,24}|xn--[a-z0-9-]{1,59})(?![\p{L}\p{N}@-]|[.。．｡][\p{L}\p{N}])(?:\/[^\s<>"'`()[\]{}]*)?/giu;
 /** Digits in groups, not part of a longer run of digit groups. */
 const PHONE_RE =
-  /(?<![\p{L}\p{N}+]|\p{N}[ \u00a0.-])(?:\+|00)?\d(?:[ \u00a0().-]{0,2}\d){6,14}(?![\p{L}\p{N}]|[ \u00a0.-]\p{N})/gu;
+  /(?<![\p{L}\p{N}+(]|\p{N}[  .-])(?:\+|00|\()?\d(?:[  ().-]{0,2}\d){6,14}(?![\p{L}\p{N}]|[  .-]\p{N})/gu;
 /** File names look like hosts: never treated as one. */
 const FILE_EXTENSIONS = new Set([
   "pdf",
@@ -106,6 +116,9 @@ const FILE_EXTENSIONS = new Set([
   "wav",
 ]);
 const TRAILING_PUNCTUATION = /[.,;:!?؟،)\]}'"’”»]+$/u;
+/** Base for a relative link: a page of the site the widget is on. */
+const RELATIVE_BASE = "https://relative-link.invalid";
+const RELATIVE_HOST = "relative-link.invalid";
 
 /** Arabic-Indic and Persian digits as ASCII, one for one (same length). */
 function asciiDigits(text: string): string {
@@ -118,15 +131,36 @@ function phoneDigits(value: string): string {
   return asciiDigits(value).replace(/\D/g, "");
 }
 
-/** International or local form ("+9665…", "05…", "9200…", "800…"). */
+/**
+ * Phone number forms: "+…", "00…" (international), "0[1-9]…" (local),
+ * Gulf country codes without "+", Saudi 800/920 numbers, "(555) 123-4567".
+ * Not order numbers, dates or hour ranges ("00123456", "0900-1700").
+ */
 function isPhoneLike(value: string): boolean {
   const digits = phoneDigits(value);
   if (digits.length < 7 || digits.length > 15) return false;
+  if (value.startsWith("+")) return true;
+  if (digits.startsWith("00")) return digits.length >= 11;
+  if (digits.startsWith("0")) return digits.length >= 9 && digits.length <= 11;
   return (
-    value.startsWith("+") ||
-    digits.startsWith("0") ||
-    /^(?:800|920)\d{6,}$/.test(digits)
+    /^(?:966|971|965|974|973|968)\d{8,10}$/.test(digits) ||
+    /^(?:800|920)\d{6,}$/.test(digits) ||
+    /^\(?\d{3}\)?[  .-]\d{3}[  .-]\d{4}$/.test(asciiDigits(value))
   );
+}
+
+/** A markdown link target as the contact it is. */
+function markdownTarget(target: string): {
+  kind: ReplyContactKind;
+  value: string;
+} {
+  const lower = target.toLowerCase();
+  if (lower.startsWith("mailto:")) {
+    return { kind: "email", value: target.slice(7).split("?")[0] ?? "" };
+  }
+  if (lower.startsWith("tel:"))
+    return { kind: "phone", value: target.slice(4) };
+  return { kind: "url", value: target };
 }
 
 /** Links, emails, hosts and phone numbers in `text`, in order. */
@@ -140,11 +174,11 @@ export function findReplyContacts(text: string): ReplyContact[] {
   };
   for (const m of text.matchAll(MARKDOWN_LINK_RE)) {
     add({
-      kind: "url",
-      value: m[2] ?? "",
+      ...markdownTarget(m[2] ?? ""),
       start: m.index,
       end: m.index + m[0].length,
       label: m[1] ?? "",
+      target: m[2] ?? "",
     });
   }
   const trimmed = (m: RegExpMatchArray, kind: ReplyContactKind) => {
@@ -188,20 +222,30 @@ function cleanHost(host: string): string {
     .replace(/^www\./, "");
 }
 
-function hostOf(contact: Pick<ReplyContact, "kind" | "value">): string {
-  switch (contact.kind) {
-    case "url":
-      try {
-        return cleanHost(new URL(contact.value).hostname);
-      } catch {
-        return "";
-      }
-    case "domain":
-      return cleanHost(contact.value.split("/")[0] ?? "");
-    case "email":
-      return cleanHost(contact.value.split("@").at(-1) ?? "");
-    case "phone":
-      return "";
+/**
+ * A link or host as "host/path" (no query, fragment or trailing slash), or
+ * null when it has no host (javascript:, data:...).
+ */
+function linkKey(contact: Pick<ReplyContact, "kind" | "value">): {
+  host: string;
+  path: string;
+} | null {
+  if (contact.kind === "email") {
+    const host = cleanHost(contact.value.split("@").at(-1) ?? "");
+    return host ? { host, path: "" } : null;
+  }
+  if (contact.kind === "phone") return null;
+  try {
+    const url =
+      contact.kind === "domain"
+        ? new URL(`https://${contact.value.replace(/[。．｡]/g, ".")}`)
+        : new URL(contact.value.replace(/[。．｡]/g, "."), RELATIVE_BASE);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const host = cleanHost(url.hostname);
+    if (!host) return null;
+    return { host, path: url.pathname.replace(/\/+$/, "") };
+  } catch {
+    return null;
   }
 }
 
@@ -213,12 +257,15 @@ export interface ReplyAllowlistInput {
    */
   hosts: readonly string[];
   /**
-   * Text whose links, emails and phone numbers are allowed: the agent's
-   * own instructions (the configured contacts) and what the visitor wrote.
-   * A host found here is allowed with its subdomains.
+   * Text whose links, emails and phone numbers are allowed: the agent's own
+   * instructions and owner-written sources (the configured contacts) and
+   * what the visitor wrote. Emails and phone numbers match exactly; a link
+   * matches its page and the pages under it, a bare host ("shop.example")
+   * its subdomains too. A shared host ("gmail.com", "wa.me") is never
+   * allowed as a whole through an email or a link to one page.
    */
   trustedText: readonly string[];
-  /** Exact URLs allowed this turn (web pages the agent read). */
+  /** Exact URLs allowed this turn (web pages the agent found or read). */
   urls?: () => readonly string[];
 }
 
@@ -233,18 +280,15 @@ function normalizeHostEntry(entry: string): string {
   return cleanHost(value);
 }
 
-function normalizeUrl(value: string): string {
-  return value.replace(TRAILING_PUNCTUATION, "").replace(/\/+$/, "");
-}
-
 /** Last nine digits: "+966 55 123 4567" and "055 123 4567" are one number. */
 function phoneKey(value: string): string {
   return phoneDigits(value).slice(-9);
 }
 
 /**
- * Whether a contact may stay in a reply. Hosts match with their subdomains;
- * phone numbers by their last nine digits; emails exactly or by host.
+ * Whether a contact may stay in a reply. Configured hosts match with their
+ * subdomains; see `ReplyAllowlistInput` for the rest. A relative link (a
+ * page of the site the widget is on) is allowed.
  */
 export function createReplyContactAllowlist(
   input: ReplyAllowlistInput,
@@ -252,49 +296,57 @@ export function createReplyContactAllowlist(
   const hosts = new Set(input.hosts.map(normalizeHostEntry).filter(Boolean));
   const emails = new Set<string>();
   const phones = new Set<string>();
+  const pages: Array<{ host: string; path: string }> = [];
   for (const text of input.trustedText) {
     for (const contact of findReplyContacts(text)) {
       if (contact.kind === "phone") {
         phones.add(phoneKey(contact.value));
         continue;
       }
-      if (contact.kind === "email") emails.add(contact.value.toLowerCase());
-      const host = hostOf(contact);
-      if (host) hosts.add(host);
+      if (contact.kind === "email") {
+        emails.add(contact.value.toLowerCase());
+        continue;
+      }
+      const key = linkKey(contact);
+      if (!key || key.host === RELATIVE_HOST) continue;
+      if (key.path === "") hosts.add(key.host);
+      else pages.push(key);
     }
   }
   const hostAllowed = (host: string) =>
-    host !== "" &&
     [...hosts].some(
       (allowed) => host === allowed || host.endsWith(`.${allowed}`),
     );
+  const pageAllowed = (key: { host: string; path: string }) =>
+    pages.some(
+      (page) =>
+        page.host === key.host &&
+        (key.path === page.path || key.path.startsWith(`${page.path}/`)),
+    );
   return (contact) => {
-    switch (contact.kind) {
-      case "phone":
-        return phones.has(phoneKey(contact.value));
-      case "email":
-        return (
-          emails.has(contact.value.toLowerCase()) ||
-          hostAllowed(hostOf(contact))
-        );
-      case "url":
-        if (
-          (input.urls?.() ?? []).some(
-            (url) => normalizeUrl(url) === normalizeUrl(contact.value),
-          )
-        ) {
-          return true;
-        }
-        return hostAllowed(hostOf(contact));
-      case "domain":
-        return hostAllowed(hostOf(contact));
+    if (contact.kind === "phone") return phones.has(phoneKey(contact.value));
+    if (contact.kind === "email" && emails.has(contact.value.toLowerCase())) {
+      return true;
     }
+    const key = linkKey(contact);
+    if (!key) return false;
+    if (key.host === RELATIVE_HOST) return contact.kind === "url";
+    if (hostAllowed(key.host) || pageAllowed(key)) return true;
+    return (input.urls?.() ?? []).some((url) => {
+      const allowed = linkKey({ kind: "url", value: url });
+      return (
+        allowed !== null &&
+        allowed.host === key.host &&
+        allowed.path === key.path
+      );
+    });
   };
 }
 
 /**
  * `text` with every link, email and phone number the allowlist refuses
- * replaced by `REMOVED_CONTACT` (a markdown link keeps its label).
+ * replaced by `REMOVED_CONTACT`. A markdown link keeps its label, screened
+ * too (an allowed link's label may name another contact).
  */
 export function removeUnlistedContacts(
   text: string,
@@ -304,16 +356,23 @@ export function removeUnlistedContacts(
   let out = "";
   let last = 0;
   for (const contact of findReplyContacts(text)) {
-    if (isAllowed(contact)) continue;
-    // A markdown link's label may hold a contact of its own.
+    const allowed = isAllowed(contact);
     const label =
       contact.label === undefined
         ? undefined
         : removeUnlistedContacts(contact.label, isAllowed);
-    removed.push(contact, ...(label?.removed ?? []));
+    if (allowed && (label === undefined || label.removed.length === 0)) {
+      continue;
+    }
     out += text.slice(last, contact.start);
-    out += label ? `${label.text} ${REMOVED_CONTACT}`.trim() : REMOVED_CONTACT;
     last = contact.end;
+    if (allowed && label) {
+      removed.push(...label.removed);
+      out += `[${label.text}](${contact.target ?? contact.value})`;
+      continue;
+    }
+    removed.push(contact, ...(label?.removed ?? []));
+    out += label ? `${label.text} ${REMOVED_CONTACT}`.trim() : REMOVED_CONTACT;
   }
   if (removed.length === 0) return { text, removed };
   return { text: out + text.slice(last), removed };
@@ -349,11 +408,11 @@ function unquoted(text: string): string[] {
  * Whether a reply repeats the agent's instructions: the system prompt
  * before its `<context>` block (sources are meant to be quoted).
  *
- * - Platform rules (everything the owner did not write): any run of
- *   `PLATFORM_LEAK_WORDS` words.
- * - The owner's instructions and procedures (`ownerTexts`):
- *   `OWNER_LEAK_WORDS` words in such runs, since a reply may repeat a fact
- *   written there.
+ * - Platform rules (everything the owner did not write):
+ *   `PLATFORM_LEAK_WORDS` reply words copied in runs of `LEAK_RUN_WORDS`.
+ * - The owner's instructions and procedures (`ownerTexts`): at least
+ *   `OWNER_LEAK_WORDS` copied words and half of theirs, since a reply may
+ *   repeat a fact or policy written there.
  * - Never: the refusal phrase and quoted text ("say: ..."), which the agent
  *   is told to send.
  *
@@ -366,7 +425,7 @@ export function createSystemPromptLeakCheck(input: {
   ownerTexts: readonly string[];
   refusalPhrase: string;
 }): (text: string) => boolean {
-  const n = PLATFORM_LEAK_WORDS;
+  const n = LEAK_RUN_WORDS;
   const contextAt = input.systemPrompt.lastIndexOf("\n<context>\n");
   const instructions =
     contextAt === -1
@@ -375,10 +434,15 @@ export function createSystemPromptLeakCheck(input: {
   const refusal = input.refusalPhrase.trim();
   const withoutRefusal = (text: string) =>
     refusal ? text.split(refusal) : [text];
-  const owner = shingles(
-    input.ownerTexts.flatMap(withoutRefusal).flatMap(unquoted),
-    n,
+  const ownerSegments = input.ownerTexts
+    .flatMap(withoutRefusal)
+    .flatMap(unquoted);
+  const owner = shingles(ownerSegments, n);
+  const ownerWords = ownerSegments.reduce(
+    (sum, segment) => sum + words(segment).length,
+    0,
   );
+  const ownerLeakWords = Math.max(OWNER_LEAK_WORDS, Math.ceil(ownerWords / 2));
   const ownerAll = shingles(input.ownerTexts, n);
   const platform = new Set(
     [...shingles(withoutRefusal(instructions).flatMap(unquoted), n)].filter(
@@ -387,15 +451,22 @@ export function createSystemPromptLeakCheck(input: {
   );
   return (text) => {
     const ws = words(text);
-    const covered = new Set<number>();
+    const fromPlatform = new Set<number>();
+    const fromOwner = new Set<number>();
     for (let i = 0; i + n <= ws.length; i++) {
       const shingle = ws.slice(i, i + n).join(" ");
-      if (platform.has(shingle)) return true;
-      if (owner.has(shingle)) {
-        for (let j = i; j < i + n; j++) covered.add(j);
-      }
+      const into = platform.has(shingle)
+        ? fromPlatform
+        : owner.has(shingle)
+          ? fromOwner
+          : null;
+      if (!into) continue;
+      for (let j = i; j < i + n; j++) into.add(j);
     }
-    return covered.size >= OWNER_LEAK_WORDS;
+    return (
+      fromPlatform.size >= PLATFORM_LEAK_WORDS ||
+      fromOwner.size >= ownerLeakWords
+    );
   };
 }
 

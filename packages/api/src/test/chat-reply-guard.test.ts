@@ -46,6 +46,8 @@ const INSTRUCTIONS =
   "You are the assistant for Reply Guard Dates. Our hotline is 0551234567.";
 
 const scenario = vi.hoisted(() => ({
+  /** Retrieved sources: their text and the data source each comes from. */
+  chunks: [] as Array<{ content: string; sourceId: string }>,
   /** The reply text, from the system prompt the model was given. */
   reply: (_system: string): string => "",
 }));
@@ -95,15 +97,12 @@ vi.mock("../modules/retrieval/retrieval-service", async (importOriginal) => {
   return {
     ...actual,
     retrieveWorkspaceChunks: async () => ({
-      chunks: [
-        {
-          chunkId: "chunk-reply-guard",
-          score: 0.99,
-          denseScore: 0.99,
-          content: "Gift boxes ship every Sunday from Riyadh.",
-          sourceId: "src-reply-guard",
-        },
-      ],
+      chunks: scenario.chunks.map((chunk, i) => ({
+        chunkId: `chunk-reply-guard-${i}`,
+        score: 0.99,
+        denseScore: 0.99,
+        ...chunk,
+      })),
       maxDenseScore: 0.99,
       retrievalMs: 1,
     }),
@@ -153,15 +152,29 @@ async function createWorkspace() {
   await db
     .insert(allowedDomain)
     .values({ agentId: created.id, domain: new URL(SITE).host });
-  await db.insert(dataSource).values({
+  const source = (type: "url" | "text" | "file", name: string) => ({
     workspaceId: org.id,
     agentId: created.id,
-    type: "url",
-    name: DOCS,
-    status: "ready",
-    contentHash: `reply-guard-${RUN_ID}`,
+    type,
+    name,
+    status: "ready" as const,
+    contentHash: `reply-guard-${type}-${RUN_ID}`,
   });
-  return { workspaceId: org.id, agent: created };
+  const [, ownerText, uploaded] = await db
+    .insert(dataSource)
+    .values([
+      source("url", DOCS),
+      source("text", "Branches"),
+      source("file", "supplier.pdf"),
+    ])
+    .returning({ id: dataSource.id });
+  if (!ownerText || !uploaded) throw new Error("source insert failed");
+  return {
+    workspaceId: org.id,
+    agent: created,
+    ownerTextId: ownerText.id,
+    uploadedId: uploaded.id,
+  };
 }
 
 async function storedReply(convId: string) {
@@ -227,6 +240,12 @@ describe("reply output checks (issue #677)", () => {
 
   beforeAll(async () => {
     target = await createWorkspace();
+    scenario.chunks = [
+      {
+        content: "Gift boxes ship every Sunday from Riyadh.",
+        sourceId: target.uploadedId,
+      },
+    ];
   }, 60_000);
 
   afterAll(async () => {
@@ -269,5 +288,25 @@ describe("reply output checks (issue #677)", () => {
     );
     expect(body).not.toContain("verify-card.example");
     expect(body).not.toContain("555-0199");
+  }, 30_000);
+
+  it("keeps contacts from sources the owner wrote, not from an uploaded file", async () => {
+    scenario.chunks = [
+      {
+        content: "Riyadh branch: call 0112345678.",
+        sourceId: target.ownerTextId,
+      },
+      {
+        content: "Supplier hotline: 0119999999.",
+        sourceId: target.uploadedId,
+      },
+    ];
+    scenario.reply = () =>
+      "Call the Riyadh branch on 0112345678 or the supplier on 0119999999.";
+    const { status, convId } = await sendTurn("What is the Riyadh number?");
+    expect(status).toBe(200);
+    expect(await storedReply(convId)).toBe(
+      `Call the Riyadh branch on 0112345678 or the supplier on ${REMOVED_CONTACT}.`,
+    );
   }, 30_000);
 });
