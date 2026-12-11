@@ -58,6 +58,7 @@ import {
   lockedChatModelsForPlan,
   planDefaultChatModel,
 } from "../ai/model-catalog";
+import { canonicalChatModelId } from "../ai/model-id";
 import {
   aiConfig,
   isChatLive,
@@ -261,7 +262,14 @@ const updateAgentSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   description: z.string().trim().max(500).optional(),
   systemPrompt: z.string().trim().min(1).max(10_000).optional(),
-  modelName: z.string().trim().min(1).max(100).optional(),
+  /** Stored canonical: `openai:gpt-4o` as `gpt-4o` (issue #534). */
+  modelName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .transform(canonicalChatModelId)
+    .optional(),
   temperature: z.number().min(0).max(2).optional(),
   refusalPhrase: z.string().trim().min(1).max(500).optional(),
   /** How Arabic replies are written (issue #101); saved on a new version. */
