@@ -82,7 +82,7 @@ export const preset = {
     OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
     OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
     TRUSTED_PROXY_PROVIDER: z
-      .enum(["none", "cloudflare", "vercel", "forwarded"])
+      .enum(["none", "cloudflare", "vercel", "forwarded", "gcp-lb"])
       .optional(),
     /**
      * Test-only: multiplies the global per-IP request limit for E2E runs,
