@@ -587,5 +587,19 @@
       "noAgents": "No AI agents yet."
     },
     "retry": "Retry"
+  },
+  "weeklyReport": {
+    "edit": {
+      "title": "Weekly report email",
+      "description": "Each Sunday morning: last week's conversations, resolution rate and top topics. Each owner and admin chooses for themselves.",
+      "enabled": "Email me the weekly report",
+      "language": "Report language",
+      "languages": {
+        "ar": "Arabic",
+        "en": "English"
+      },
+      "success": "Weekly report settings saved.",
+      "info": "This changes only your own emails."
+    }
   }
 }

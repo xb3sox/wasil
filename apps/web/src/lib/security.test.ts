@@ -271,6 +271,32 @@ describe("buildCsp", () => {
     expect(csp.get("frame-src")).toEqual(["'self'"]);
   });
 
+  it("allows images from any https host only where a route asks for it", () => {
+    // The hosted chat page shows product cards with the business's own
+    // images (issue #510); every other page keeps its short list.
+    expect(build({ remoteImages: true }).get("img-src")).toEqual([
+      "'self'",
+      "data:",
+      "blob:",
+      "https:",
+    ]);
+    expect(build().get("img-src")).not.toContain("https:");
+    expect(build({ remoteImages: false }).get("img-src")).not.toContain(
+      "https:",
+    );
+    // Nothing else opens up.
+    const remote = build({ remoteImages: true });
+    const plain = build();
+    for (const name of [
+      "script-src",
+      "connect-src",
+      "frame-src",
+      "default-src",
+    ]) {
+      expect(remote.get(name)).toEqual(plain.get(name));
+    }
+  });
+
   it("forbids framing unless the route lists its frame ancestors", () => {
     expect(build().get("frame-ancestors")).toEqual(["'none'"]);
     expect(build({ frameAncestors: [] }).get("frame-ancestors")).toEqual([

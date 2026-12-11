@@ -78,6 +78,7 @@ import { publishedSlugOf } from "../knowledge/help-center";
 import { upsertConversationLead } from "../leads/service";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
+  DEFAULT_RETRIEVAL_LIMIT,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
 import {
@@ -109,6 +110,13 @@ import {
   wantsFollowUpSuggestions,
 } from "./follow-ups";
 import {
+  buildInteractiveToolSet,
+  interactiveReplyFor,
+  recordToolResults,
+  SHOW_CHOICES_TOOL,
+  wantsInteractiveChoices,
+} from "./interactive";
+import {
   createDefaultModelGateway,
   createStaticStreamResponse,
   isPricedModel,
@@ -134,6 +142,8 @@ import {
   findUnknownPromptVariables,
   interpolatePromptVariables,
 } from "./prompt-builder";
+import { retrieveForQueries, rewriteFirstTurnQuery } from "./query-rewrite";
+import { INTERACTIVE_METADATA_KEY } from "./quick-replies";
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
@@ -150,6 +160,8 @@ import type {
 } from "../core/contracts";
 import type { ChatActionCall } from "./action-tools";
 import type { DirectiveAcknowledgements } from "./directives";
+import type { RewriteUsage } from "./query-rewrite";
+import type { InteractiveReply } from "./quick-replies";
 import type { WebLookupCall, WebTurnSources } from "./web-tools";
 import type { SQL } from "@workspace/db";
 import type {
@@ -876,10 +888,16 @@ export async function submitMessageFeedback(input: {
 /**
  * Channels whose customer never reads the stream: every reply a turn stores
  * (notices included) is `pending` and pushed to them by a channel sender
- * (WhatsApp's outbox; Telegram's push after the turn, see #522).
+ * (WhatsApp's outbox; Telegram's push after the turn, see #522; Messenger
+ * and Instagram the same way, see #107).
  */
 function isPushChannel(channel: string): boolean {
-  return channel === "whatsapp" || channel === "telegram";
+  return (
+    channel === "whatsapp" ||
+    channel === "telegram" ||
+    channel === "messenger" ||
+    channel === "instagram"
+  );
 }
 
 /**
@@ -993,6 +1011,8 @@ interface GroundedChatTurnInput {
     | "whatsapp"
     | "email"
     | "telegram"
+    | "messenger"
+    | "instagram"
     | "chatwoot";
   conversationId?: string;
   /**
@@ -1347,6 +1367,8 @@ async function runGroundedChatTurn(
     input.foundAgent.followUpSuggestions,
     input.channel,
   );
+  // Tappable choices (issue #510): on channels where the customer can tap.
+  const interactiveOn = wantsInteractiveChoices(input.channel);
   // Procedures (issue #476): the model picks at most one per turn and
   // reports its steps through two tools; the tracker enforces the order.
   const procedures = activeVersion?.procedures ?? [];
@@ -1388,6 +1410,7 @@ async function runGroundedChatTurn(
         webAvailable && !hasGroundedChunks(chunks, calibratedThreshold),
       followUpSuggestions: followUpsOn,
       procedures: procedureTracker.view(),
+      interactiveChoices: interactiveOn,
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
   // exceed the token budget are refused like the spend cap: before anything
@@ -1871,32 +1894,74 @@ async function runGroundedChatTurn(
     return res;
   }
 
-  const retrievalQuery =
-    priorHistory.length > 0
-      ? await rewriteMultiTurnQuery({
+  const rewriteBudget = isPublicSurface
+    ? PUBLIC_PROMPT_TOKEN_BUDGET
+    : undefined;
+  const recordRewriteUsage = async (usage: RewriteUsage) => {
+    await db.insert(aiCostEvent).values({
+      workspaceId: input.workspaceId,
+      agentId: input.foundAgent.id,
+      model: usage.model,
+      promptTokens: usage.promptTokens,
+      completionTokens: usage.completionTokens,
+      estimatedCostUsd: usage.estimatedCostUsd.toFixed(6),
+      status: usage.status,
+    });
+  };
+  const traceProvider = createTraceProvider();
+  const traceId = `tr_${generateId()}`;
+  // First turn (issue #616): Arabizi, dialect, typos or several questions
+  // are rewritten before retrieval; a clean message costs no model call.
+  const firstTurnRewrite =
+    priorHistory.length === 0
+      ? await rewriteFirstTurnQuery({
+          query: latestUserMessage.content,
+          tokenBudget: rewriteBudget,
+          abortSignal: input.abortSignal,
+          onUsage: recordRewriteUsage,
+        })
+      : null;
+  if (firstTurnRewrite && firstTurnRewrite.status !== "skipped") {
+    dispatchSpanNonBlocking(traceProvider, {
+      workspaceId: input.workspaceId,
+      traceId,
+      spanName: "query.rewrite",
+      agentId: input.foundAgent.id,
+      model: firstTurnRewrite.model,
+      input: { reasons: firstTurnRewrite.reasons },
+      output: {
+        status: firstTurnRewrite.status,
+        queryCount: firstTurnRewrite.queries.length,
+      },
+      durationMs: firstTurnRewrite.latencyMs,
+      tokenCount: {
+        prompt: firstTurnRewrite.promptTokens,
+        completion: firstTurnRewrite.completionTokens,
+      },
+    });
+  }
+  const retrievalQueries = firstTurnRewrite
+    ? firstTurnRewrite.queries
+    : [
+        await rewriteMultiTurnQuery({
           history: priorHistory,
           latestQuery: latestUserMessage.content,
-          tokenBudget: isPublicSurface ? PUBLIC_PROMPT_TOKEN_BUDGET : undefined,
-          onUsage: async (usage) => {
-            await db.insert(aiCostEvent).values({
-              workspaceId: input.workspaceId,
-              agentId: input.foundAgent.id,
-              model: usage.model,
-              promptTokens: usage.promptTokens,
-              completionTokens: usage.completionTokens,
-              estimatedCostUsd: usage.estimatedCostUsd.toFixed(6),
-              status: usage.status,
-            });
-          },
-        })
-      : latestUserMessage.content;
+          tokenBudget: rewriteBudget,
+          onUsage: recordRewriteUsage,
+        }),
+      ];
 
-  const retrieval = await retrieveWorkspaceChunks({
-    workspaceId: input.workspaceId,
-    agentId: input.foundAgent.id,
-    query: retrievalQuery,
-    scoreThreshold: calibratedThreshold,
-  });
+  const retrieval = await retrieveForQueries(
+    retrievalQueries,
+    (query) =>
+      retrieveWorkspaceChunks({
+        workspaceId: input.workspaceId,
+        agentId: input.foundAgent.id,
+        query,
+        scoreThreshold: calibratedThreshold,
+      }),
+    DEFAULT_RETRIEVAL_LIMIT,
+  );
 
   const visionSummaries = matchedAttachments
     .filter(
@@ -1938,15 +2003,16 @@ async function runGroundedChatTurn(
         newMessage: newModelMessage,
       };
   const promptChunks = prompt.chunks;
-  const traceProvider = createTraceProvider();
-  const traceId = `tr_${generateId()}`;
 
   dispatchSpanNonBlocking(traceProvider, {
     workspaceId: input.workspaceId,
     traceId,
     spanName: "vector.retrieve",
     agentId: input.foundAgent.id,
-    input: { query: retrievalQuery },
+    input: {
+      query: retrievalQueries[0],
+      queryCount: retrievalQueries.length,
+    },
     output: {
       matchesCount: retrieval.chunks.length,
       maxDenseScore: retrieval.maxDenseScore,
@@ -2084,6 +2150,9 @@ async function runGroundedChatTurn(
   // and listed on the reply (`message.metadata.toolCalls`).
   // Built before the takeover watcher starts, so nothing here can leak it.
   const actionCalls: ChatActionCall[] = [];
+  // What the tools returned this turn: a card's link must come from what the
+  // model read (issue #510).
+  const toolOutputs: string[] = [];
   const actionToolSet = {
     ...buildChatActionToolSet({
       tools: actionTools,
@@ -2113,7 +2182,23 @@ async function runGroundedChatTurn(
           onCall: (call) => webCalls.push(call),
         })
       : null;
-  const tools = web ? { ...actionToolSet, ...web.tools } : actionToolSet;
+  // The choices the model showed with its reply (issue #510), last wins.
+  let shownChoices: InteractiveReply | null = null;
+  const tools = {
+    ...recordToolResults(actionToolSet, (output) => {
+      toolOutputs.push(
+        typeof output === "string" ? output : (JSON.stringify(output) ?? ""),
+      );
+    }),
+    ...web?.tools,
+    ...buildInteractiveToolSet({
+      channel: input.channel,
+      grounding: () => [knowledgeText, ...toolOutputs].join("\n"),
+      onShow: (reply) => {
+        shownChoices = reply;
+      },
+    }),
+  };
   // After the whole reply, streamed or held (PR #546 review: never in place
   // of its last sentence).
   const replyFooter = web
@@ -2162,7 +2247,10 @@ async function runGroundedChatTurn(
       tools,
       maxSteps:
         CHAT_ACTION_MAX_STEPS +
-        (procedures.length > 0 ? PROCEDURE_EXTRA_STEPS : 0),
+        (procedures.length > 0 ? PROCEDURE_EXTRA_STEPS : 0) +
+        (interactiveOn ? 1 : 0),
+      // Choices shown with the reply text need no second model call.
+      finalTools: [SHOW_CHOICES_TOOL],
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's
       // prose (which could state a time the AI read wrongly). Turns with
@@ -2295,13 +2383,22 @@ async function runGroundedChatTurn(
           const cited = isModelRefusal
             ? []
             : extractCitedIndices(visibleText, promptChunks.length);
-          const followUps = followUpSuggestionsFor({
-            enabled: followUpsOn,
-            channel: input.channel,
+          const choices = interactiveReplyFor({
+            reply: shownChoices,
             isRefusal: isModelRefusal,
             visibleText,
             parsed: directives,
           });
+          // Choices replace the follow-up chips: one set of taps at a time.
+          const followUps = choices
+            ? []
+            : followUpSuggestionsFor({
+                enabled: followUpsOn,
+                channel: input.channel,
+                isRefusal: isModelRefusal,
+                visibleText,
+                parsed: directives,
+              });
 
           const procedureOutcome = procedureTracker.result();
           // A takeover/escalation/close that committed while this reply was
@@ -2328,6 +2425,7 @@ async function runGroundedChatTurn(
                   ...(followUps.length > 0
                     ? { [FOLLOW_UP_METADATA_KEY]: followUps }
                     : {}),
+                  ...(choices ? { [INTERACTIVE_METADATA_KEY]: choices } : {}),
                   ...(procedureOutcome.changed && procedureOutcome.state
                     ? {
                         procedure: {

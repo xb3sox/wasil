@@ -345,6 +345,8 @@ describe("agent web search (issue #509)", () => {
     // Tool selection: the web tools are offered, and the prompt says when.
     expect(offeredTools(scenario.calls[0])).toEqual([
       "ReadWebPage",
+      // The widget's tappable choices (issue #510).
+      "ShowChoices",
       "WebSearch",
     ]);
     const system = JSON.stringify(
@@ -443,7 +445,8 @@ describe("agent web search (issue #509)", () => {
     const { status } = await sendTurn(a);
     expect(status).toBe(200);
     expect(scenario.calls).toHaveLength(1);
-    expect(offeredTools(scenario.calls[0])).toEqual([]);
+    // Only the widget's tappable choices (issue #510).
+    expect(offeredTools(scenario.calls[0])).toEqual(["ShowChoices"]);
     expect(provider.searches).toEqual([]);
   }, 30_000);
 
@@ -496,6 +499,8 @@ describe("agent web search (issue #509)", () => {
     expect(allowed.status).toBe(200);
     expect(offeredTools(scenario.calls[0])).toEqual([
       "ReadWebPage",
+      // The widget's tappable choices (issue #510).
+      "ShowChoices",
       "WebSearch",
     ]);
     expect(provider.searches).toHaveLength(1);

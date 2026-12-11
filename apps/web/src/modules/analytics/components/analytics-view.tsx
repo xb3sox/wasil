@@ -5,10 +5,17 @@ import { Card, CardContent, CardHeader } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
 
 import { pathsConfig } from "~/config/paths";
+import { api } from "~/lib/api/server";
 import { getTranslation } from "~/lib/i18n";
 import { AgentEmptyState } from "~/modules/agents/components/agent-empty-state";
 import { AgentFilter } from "~/modules/analytics/components/agent-filter";
 import { AnalyticsTabs } from "~/modules/analytics/components/analytics-tabs";
+import {
+  BarList,
+  CHANNEL_LABELS,
+  InsightCard,
+} from "~/modules/analytics/components/insight-parts";
+import { ResolutionSection } from "~/modules/analytics/components/resolution-section";
 import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { ConversationsChart } from "~/modules/overview/components/conversations-chart-lazy";
@@ -27,7 +34,8 @@ import {
   formatShare,
 } from "~/modules/overview/lib/format";
 
-import type { ReactNode } from "react";
+import type { ResolutionReport } from "~/modules/analytics/components/resolution-section";
+import type { ResolutionChannel } from "~/modules/analytics/lib/resolution";
 import type { Overview, T } from "~/modules/overview/components/overview-parts";
 import type { OverviewPeriod } from "~/modules/overview/lib/format";
 
@@ -37,32 +45,37 @@ import type { OverviewPeriod } from "~/modules/overview/lib/format";
  * chart (lazy, client-only) and volume by channel. Guidance instead of empty
  * charts until there is data. Issue #105: filtered to one agent through
  * `?agent=`, and downloadable as CSV for the same period and agent.
+ * Issue #607: the strict AI resolution rate for the same period and agent,
+ * filtered to one channel through `?channel=`.
  */
 export async function AnalyticsView({
   slug,
   organizationId,
   period,
   agentId,
+  channel,
 }: {
   slug: string;
   organizationId: string;
   period: OverviewPeriod;
   agentId: string | null;
+  channel: ResolutionChannel | null;
 }) {
-  const [{ t, i18n }, result] = await Promise.all([
+  const [{ t, i18n }, result, resolution] = await Promise.all([
     getTranslation({ ns: "dashboard" }),
     loadOverviewResult(organizationId, period, agentId ?? undefined),
+    loadResolution(organizationId, period, agentId, channel),
   ]);
   const locale = i18n.language;
   const paths = pathsConfig.dashboard.organization(slug);
   // A stale or foreign `?agent=` (deleted agent, old bookmark): drop the
   // filter instead of an error whose Retry would keep it.
   if (agentId && !result.ok && result.notFound) {
-    redirect(`${paths.analytics}?${query(period, null)}`);
+    redirect(`${paths.analytics}?${query(period, null, channel)}`);
   }
   const overview = result.ok ? result.overview : null;
   const href = (days: OverviewPeriod) =>
-    `${paths.analytics}?${query(days, agentId)}`;
+    `${paths.analytics}?${query(days, agentId, channel)}`;
   const exportHref = `/api/organizations/${encodeURIComponent(organizationId)}/overview/export?${new URLSearchParams(
     { days: String(period), ...(agentId ? { agentId } : {}) },
   ).toString()}`;
@@ -81,12 +94,12 @@ export async function AnalyticsView({
                 {
                   value: "",
                   label: t("analytics.filter.allAgents"),
-                  href: `${paths.analytics}?${query(period, null)}`,
+                  href: `${paths.analytics}?${query(period, null, channel)}`,
                 },
                 ...overview.agents.map((row) => ({
                   value: row.id,
                   label: row.name,
-                  href: `${paths.analytics}?${query(period, row.id)}`,
+                  href: `${paths.analytics}?${query(period, row.id, channel)}`,
                 })),
               ]}
             />
@@ -169,6 +182,16 @@ export async function AnalyticsView({
       ) : (
         <>
           <Metrics t={t} overview={overview} locale={locale} period={period} />
+          {resolution && (
+            <ResolutionSection
+              t={t}
+              report={resolution}
+              locale={locale}
+              channelHref={(value) =>
+                `${paths.analytics}?${query(period, agentId, value)}`
+              }
+            />
+          )}
           {hasConversations && (
             <div className="grid gap-6 lg:grid-cols-5">
               <TrendCard
@@ -181,18 +204,46 @@ export async function AnalyticsView({
             </div>
           )}
           <Insights t={t} overview={overview} locale={locale} paths={paths} />
+          <SlaMetrics t={t} overview={overview} locale={locale} />
         </>
       )}
     </div>
   );
 }
 
-/** The Analytics page's query: period, plus the agent when filtered. */
-function query(days: OverviewPeriod, agent: string | null) {
+/** The Analytics page's query: period, plus the agent and channel when filtered. */
+function query(
+  days: OverviewPeriod,
+  agent: string | null,
+  channel: ResolutionChannel | null = null,
+) {
   return new URLSearchParams({
     period: String(days),
     ...(agent ? { agent } : {}),
+    ...(channel ? { channel } : {}),
   }).toString();
+}
+
+/** The resolution report, or null when it did not load (the section hides). */
+async function loadResolution(
+  organizationId: string,
+  period: OverviewPeriod,
+  agentId: string | null,
+  channel: ResolutionChannel | null,
+): Promise<ResolutionReport | null> {
+  try {
+    const res = await api.organizations[":id"].overview.resolution.$get({
+      param: { id: organizationId },
+      query: {
+        days: String(period),
+        ...(agentId ? { agentId } : {}),
+        ...(channel ? { channel } : {}),
+      },
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
 }
 
 function Guidance({
@@ -330,6 +381,57 @@ function Metrics({
   );
 }
 
+const SLA_METRICS = ["firstResponse", "nextResponse", "resolution"] as const;
+
+/**
+ * Inbox SLA targets met and missed in the period (issue #521): the share on
+ * time per target. Hidden until a workspace has SLA results, so teams
+ * without policies see no empty tiles.
+ */
+function SlaMetrics({
+  t,
+  overview,
+  locale,
+}: {
+  t: T;
+  overview: Overview;
+  locale: string;
+}) {
+  const { sla } = overview;
+  const hasResults = SLA_METRICS.some(
+    (key) => sla[key].met + sla[key].missed > 0,
+  );
+  if (!hasResults) return null;
+  return (
+    <section aria-labelledby="analytics-sla" className="flex flex-col gap-3">
+      <h2 id="analytics-sla" className="font-heading text-base font-semibold">
+        {t("analytics.sla.title")}
+      </h2>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {SLA_METRICS.map((key) => {
+          const { met, missed } = sla[key];
+          return (
+            <Metric
+              key={key}
+              label={t(`analytics.sla.${key}`)}
+              value={formatShare(met, met + missed, locale) ?? ""}
+              empty={met + missed === 0 ? t("analytics.sla.none") : null}
+              note={
+                met + missed > 0
+                  ? t("analytics.sla.note", {
+                      met: formatCount(met, locale),
+                      missed: formatCount(missed, locale),
+                    })
+                  : null
+              }
+            />
+          );
+        })}
+      </dl>
+    </section>
+  );
+}
+
 function TrendCard({
   t,
   overview,
@@ -412,17 +514,6 @@ function TrendCard({
     </Card>
   );
 }
-
-const CHANNEL_LABELS = {
-  widget: "inbox.channels.widget",
-  hosted: "inbox.channels.hosted",
-  api: "inbox.channels.api",
-  whatsapp: "inbox.channels.whatsapp",
-  telegram: "inbox.channels.telegram",
-  email: "inbox.channels.email",
-  chatwoot: "inbox.channels.chatwoot",
-  playground: "inbox.channels.playground",
-} as const;
 
 /**
  * Volume by channel as plain bars (no chart library): widths are inline-size
@@ -621,73 +712,5 @@ function Insights({
         </div>
       )}
     </section>
-  );
-}
-
-function InsightCard({
-  title,
-  count,
-  children,
-}: {
-  title: string;
-  count?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Card className="min-w-0">
-      <CardHeader className="flex-row items-baseline justify-between gap-2 space-y-0 p-4 sm:p-5">
-        <h3 className="font-semibold">{title}</h3>
-        {count && <span className="text-sm tabular-nums">{count}</span>}
-      </CardHeader>
-      <CardContent className="px-4 pb-4 sm:px-5 sm:pb-5">
-        {children}
-      </CardContent>
-    </Card>
-  );
-}
-
-/** Labelled counts with a share and a plain bar (as the channels card). */
-function BarList({
-  items,
-  total,
-  locale,
-  t,
-}: {
-  items: { key: string; label: string; value: number; bar: string }[];
-  total: number;
-  locale: string;
-  t: T;
-}) {
-  const largest = Math.max(0, ...items.map((item) => item.value));
-  return (
-    <ul className="flex flex-col gap-3">
-      {items.map((item) => {
-        const share = formatShare(item.value, total, locale);
-        return (
-          <li key={item.key} className="flex flex-col gap-1.5">
-            <div className="flex items-baseline justify-between gap-2 text-sm">
-              <bdi className="font-medium">{item.label}</bdi>
-              <span className="tabular-nums">
-                {formatCount(item.value, locale)}
-                {share && (
-                  <span className="text-muted-foreground">
-                    {" "}
-                    · {t("analytics.insights.share", { percent: share })}
-                  </span>
-                )}
-              </span>
-            </div>
-            <div aria-hidden className="bg-muted h-2 rounded-full">
-              <div
-                className={`${item.bar} h-2 rounded-full`}
-                style={{
-                  inlineSize: `${largest > 0 ? (item.value / largest) * 100 : 0}%`,
-                }}
-              />
-            </div>
-          </li>
-        );
-      })}
-    </ul>
   );
 }

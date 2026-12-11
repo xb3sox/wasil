@@ -234,6 +234,9 @@ Nothing is posted automatically.
   easily; no heavy regional slang, no Arabizi.
 - **MSA** (plain, short sentences) on LinkedIn, and on every channel for
   prices, offers, terms and policy wording, where the exact words matter.
+- **One Saudi dialect per post.** Use a plain "white" Saudi dialect that
+  leans Najdi. Never mix Najdi and Hijazi forms in one post (for example وش
+  with دحين), and skip local idioms such as يا طويل العمر.
 - **One register per post.** Never mix dialect and MSA in one sentence.
   Dialect changes the verbs and the tone, not the product's names: the
   glossary terms (§6) stay the same, for example وكيل، محادثة، مصدر.
@@ -246,6 +249,11 @@ Nothing is posted automatically.
   for the MSA cases above.
 
 ### 8.2 Voice per channel
+
+**Channel priority** (#504): Instagram, X and TikTok are the main channels.
+LinkedIn is for agencies and partners. YouTube holds evergreen product demos.
+Snapchat is optional, posted only when there is time: its reach is mostly
+shoppers, not store owners.
 
 | Channel   | Who reads it                                      | Register                                     | Format                                                              |
 | --------- | ------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------- |
@@ -321,6 +329,8 @@ prove: الأفضل، الأول، الوحيد; best, first, only.
   figure) or of their voice. Never present an AI person as a customer,
   employee or reviewer.
 - Clearly illustrated graphics need no label. If in doubt, label it.
+- This also follows SDAIA's guidance on disclosing synthetic content in
+  Saudi Arabia (guidance, not law).
 
 ### 8.6 Approvals
 
@@ -358,3 +368,21 @@ rewrite it or drop it.
    (§7.1).
 3. **Useful to a store owner?** It helps a store owner learn, decide or do
    something, not only hear about Wasil.
+
+### 8.9 Timing
+
+- **Ramadan (from about 2027-02-08):** post after taraweeh and before sahoor,
+  when people are online. Avoid the hours before iftar. Casual, simple
+  recordings work better than polished campaigns; keep the tone calm, never
+  hard-sell. No religious content in the brand's voice.
+- **Outside Ramadan:** the times in the launch calendar §1.
+
+### 8.10 Creators, reviews and Saudi rules
+
+- **Creators:** pay or gift only creators who hold a valid Mawthooq licence
+  (GCAM, now GAMR). Check the certificate, handle and expiry first.
+- **Our own accounts:** a 2022 GCAM statement says companies posting on their
+  own accounts need no licence. This is not confirmed for 2026; counsel
+  confirms it in #118 before any paid or gifted creator post.
+- **App store reviews:** ask happy stores for an honest review. Never offer a
+  discount, gift or anything else for a review or a rating.

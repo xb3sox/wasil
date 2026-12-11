@@ -21,6 +21,7 @@ import {
   conversation,
   message,
   organization,
+  shopifyConnection,
   user,
   whatsappEventEnum,
   whatsappEventSend,
@@ -417,6 +418,11 @@ beforeAll(async () => {
         SHOP_B,
       ),
     },
+  ]);
+  // Webhooks are routed by the shop's owner row (#577).
+  await db.insert(shopifyConnection).values([
+    { workspaceId: orgA, shop: SHOP_A },
+    { workspaceId: orgB, shop: SHOP_B },
   ]);
 }, 60_000);
 
@@ -874,6 +880,39 @@ describe("Issue #532: event templates", () => {
       expect(
         await sendFor(orgA, orderKey(SHOP_A, "orders/create", noPhone.id)),
       ).toMatchObject({ status: "skipped", reason: "no_phone" });
+    });
+
+    it("a customer who only got a campaign message has not opted in (#531)", async () => {
+      // A campaign opens a closed thread holding only our message.
+      const to = phone();
+      const [c] = await db
+        .insert(contact)
+        .values({ workspaceId: orgA, phone: to, channel: "whatsapp" })
+        .returning({ id: contact.id });
+      const [conv] = await db
+        .insert(conversation)
+        .values({
+          workspaceId: orgA,
+          agentId: agentA,
+          contactId: c!.id,
+          visitorId: `wa:${connA}:${c!.id}`,
+          channel: "whatsapp",
+          status: "closed",
+        })
+        .returning({ id: conversation.id });
+      await db.insert(message).values({
+        conversationId: conv!.id,
+        senderType: "human",
+        content: "Spring sale: 10% off",
+        deliveryStatus: "delivered",
+        metadata: { campaignId: generateId() },
+      });
+      const o = order(ordersCreate, to);
+      expect((await postOrder("orders/create", SHOP_A, o)).status).toBe(200);
+      expect(await outbound(conv!.id)).toEqual([]);
+      expect(
+        await sendFor(orgA, orderKey(SHOP_A, "orders/create", o.id)),
+      ).toMatchObject({ status: "skipped", reason: "no_opt_in" });
     });
 
     it("skips a template that is not approved and does nothing while the event is switched off", async () => {

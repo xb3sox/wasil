@@ -8,8 +8,9 @@
  *
  * 1. does nothing unless an enabled mapping exists for it (no log row);
  * 2. finds the customer's thread on a mapped number. Opt-in rule: only a
- *    customer who already wrote to that number (their thread exists) is
- *    messaged; a phone we never spoke to is `no_opt_in`, never cold-messaged;
+ *    customer who already wrote to that number (their thread holds a message
+ *    of theirs) is messaged; a phone that never wrote, even one a campaign
+ *    reached, is `no_opt_in`, never cold-messaged;
  * 3. skips a contact who opted out on that number, a template with no
  *    approved language, and a value the template needs but the event lacks;
  * 4. stores the filled template as a `pending` agent message and queues it
@@ -21,7 +22,7 @@
  */
 import * as z from "zod";
 
-import { and, desc, eq, inArray, like, ne, sql } from "@workspace/db";
+import { and, desc, eq, inArray, like, ne, or, sql } from "@workspace/db";
 import {
   channelConnection,
   contact,
@@ -279,10 +280,22 @@ export async function listEventSends(workspaceId: string) {
 // Data requests from an event's source (e.g. a Shopify store's redact)
 // ---------------------------------------------------------------------------
 
-/** Which logged events a request is about: exact keys, or a key prefix. */
+/**
+ * What a source still uses: one workspace's events logged since `since`
+ * (e.g. a store installed again in that workspace since).
+ */
+export interface EventSendKeep {
+  workspaceId: string;
+  since: Date;
+}
+
+/**
+ * Which logged events a request is about: exact keys, or a key prefix (but
+ * not those `keep` names).
+ */
 export type EventSendSelector =
   | { eventKeys: readonly string[] }
-  | { eventKeyPrefix: string };
+  | { eventKeyPrefix: string; keep?: EventSendKeep };
 
 /** The audit event each workspace gets; counts are added to `diff`. */
 export interface EventSendAudit {
@@ -304,7 +317,16 @@ function eventKeyMatch(selector: EventSendSelector) {
     return inArray(whatsappEventSend.eventKey, [...selector.eventKeys]);
   }
   const escaped = selector.eventKeyPrefix.replace(/[\\%_]/g, "\\$&");
-  return like(whatsappEventSend.eventKey, `${escaped}%`);
+  const prefixed = like(whatsappEventSend.eventKey, `${escaped}%`);
+  if (!selector.keep) return prefixed;
+  // `created_at` is the session's local time: compared as an instant.
+  return and(
+    prefixed,
+    or(
+      ne(whatsappEventSend.workspaceId, selector.keep.workspaceId),
+      sql`${whatsappEventSend.createdAt}::timestamptz < ${selector.keep.since.toISOString()}::timestamptz`,
+    ),
+  );
 }
 
 /**
@@ -697,7 +719,8 @@ async function conversationThread(
 
 /**
  * The most recent thread this phone's contact has on one of `connectionIds`
- * (a thread exists only once the customer wrote to that number).
+ * where the customer wrote to that number. A campaign (#531) also opens a
+ * thread, holding only our message: that is no opt-in.
  */
 async function phoneThread(
   tx: AuditTx,
@@ -712,6 +735,18 @@ async function phoneThread(
     .limit(1);
   if (!found) return null;
   const keys = connectionIds.map((id) => whatsappThreadKey(id, found.id));
+  const wroteOn = tx
+    .selectDistinct({ visitorId: conversation.visitorId })
+    .from(conversation)
+    .innerJoin(message, eq(message.conversationId, conversation.id))
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        eq(conversation.contactId, found.id),
+        inArray(conversation.visitorId, keys),
+        eq(message.senderType, "visitor"),
+      ),
+    );
   const [conv] = await tx
     .select({ id: conversation.id, visitorId: conversation.visitorId })
     .from(conversation)
@@ -720,7 +755,7 @@ async function phoneThread(
         eq(conversation.workspaceId, workspaceId),
         eq(conversation.contactId, found.id),
         eq(conversation.channel, "whatsapp"),
-        inArray(conversation.visitorId, keys),
+        inArray(conversation.visitorId, wroteOn),
       ),
     )
     .orderBy(

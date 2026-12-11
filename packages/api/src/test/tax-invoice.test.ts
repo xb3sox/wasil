@@ -1035,11 +1035,29 @@ describe("invoice routes", () => {
     const platformAdmin = await signIn("platform", "admin");
     const res = await call(platformAdmin, "/api/admin/funnel?days=30");
     expect(res.status).toBe(200);
-    const body = (await res.json()) as Record<string, unknown>;
+    const { split, cancellations, ...body } = (await res.json()) as Record<
+      string,
+      unknown
+    >;
+    // Issue #585: cancel reasons are counts per reason, no workspace data.
+    expect(cancellations).toEqual({
+      total: expect.any(Number),
+      downgraded: expect.any(Number),
+      byReason: {
+        price: expect.any(Number),
+        not_enough_value: expect.any(Number),
+        missing_feature: expect.any(Number),
+        switching_tool: expect.any(Number),
+        other: expect.any(Number),
+      },
+    });
     expect(Object.keys(body).sort()).toEqual(
       [
         "activatedWithin24h",
         "days",
+        "demoChatted",
+        "demoClaimed",
+        "demoCreated",
         "firstCitedAnswer",
         "live",
         "mrr",
@@ -1050,6 +1068,16 @@ describe("invoice routes", () => {
       ].sort(),
     );
     expect(Object.values(body).every((v) => typeof v === "number")).toBe(true);
+    // Issue #564: the split is counts per signup source label, no ids.
+    const rows = Object.values(split as Record<string, unknown[]>).flat();
+    expect(
+      rows.every(
+        (row) =>
+          Object.keys(row as object)
+            .sort()
+            .join() === "activatedWithin24h,key,live,paying,workspaces",
+      ),
+    ).toBe(true);
     expect(body.workspaces as number).toBeGreaterThanOrEqual(1);
     expect((await call(platformAdmin, "/api/admin/funnel?days=0")).status).toBe(
       422,

@@ -48,13 +48,27 @@ describe("getVisibleNav", () => {
     expect(getVisibleNav("owner").length).toBeLessThanOrEqual(7);
   });
 
-  it("groups Contacts, Leads and Appointments under Customers, and settings pages under Settings", () => {
+  it("groups Contacts, Leads, Appointments and Missions under Customers, and settings pages under Settings", () => {
     const owner = getVisibleNav("owner");
     expect(
       ids(owner.find((e) => e.id === "customers")?.children ?? []),
+    ).toEqual(["contacts", "leads", "appointments", "missions"]);
+    expect(
+      ids(
+        getVisibleNav("member").find((e) => e.id === "customers")?.children ??
+          [],
+      ),
     ).toEqual(["contacts", "leads", "appointments"]);
     expect(ids(owner.find((e) => e.id === "settings")?.children ?? [])).toEqual(
-      ["general", "members", "channels", "integrations", "billing", "privacy"],
+      [
+        "general",
+        "members",
+        "channels",
+        "integrations",
+        "automation",
+        "billing",
+        "privacy",
+      ],
     );
   });
 
@@ -117,6 +131,7 @@ describe("getSettingsNav", () => {
         "members",
         "channels",
         "integrations",
+        "automation",
         "billing",
         "privacy",
       ]);
@@ -151,6 +166,12 @@ describe("canAccessNav", () => {
     expect(canAccessNav("channels", "owner")).toBe(true);
     expect(canAccessNav("integrations", "member")).toBe(false);
     expect(canAccessNav("integrations", "admin")).toBe(true);
+    // Automation rules and macros are managed by admins (issue #479).
+    expect(canAccessNav("automation", "member")).toBe(false);
+    expect(canAccessNav("automation", "admin")).toBe(true);
+    // Missions message customers for the workspace (issue #647).
+    expect(canAccessNav("missions", "member")).toBe(false);
+    expect(canAccessNav("missions", "admin")).toBe(true);
   });
 
   it("lets every role open the member pages, and no role open unknown ids", () => {

@@ -238,10 +238,21 @@ interface CspOptions {
    * Everything else (undefined): nobody.
    */
   readonly frameAncestors?: readonly string[];
+  /**
+   * Hosted chat: images from any https host (a product card shows the
+   * business's own image, issue #510). Everything else: the list below.
+   */
+  readonly remoteImages?: boolean;
   readonly env: Env;
 }
 
-export const buildCsp = ({ nonce, isDev, frameAncestors, env }: CspOptions) => {
+export const buildCsp = ({
+  nonce,
+  isDev,
+  frameAncestors,
+  remoteImages,
+  env,
+}: CspOptions) => {
   const oneTap = isGoogleOneTapEnabled(env);
   const storage = storageOrigins(env);
   const ga = isGoogleAnalyticsEnabled(env);
@@ -280,7 +291,14 @@ export const buildCsp = ({ nonce, isDev, frameAncestors, env }: CspOptions) => {
     // set `style` attributes and inject <style> tags without a nonce. A nonce
     // here would make browsers ignore 'unsafe-inline'. Scripts stay strict.
     ["style-src", "'self'", "'unsafe-inline'", ...(oneTap ? [GOOGLE_GSI] : [])],
-    ["img-src", "'self'", "data:", "blob:", ...img],
+    [
+      "img-src",
+      "'self'",
+      "data:",
+      "blob:",
+      ...img,
+      ...(remoteImages ? ["https:"] : []),
+    ],
     ["font-src", "'self'", "data:"],
     ["connect-src", "'self'", ...connect],
     ["frame-src", "'self'", ...(oneTap ? [GOOGLE_GSI] : [])],
