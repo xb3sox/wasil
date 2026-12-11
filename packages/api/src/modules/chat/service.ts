@@ -1594,7 +1594,12 @@ async function runGroundedChatTurn(
       return res;
     }
 
-    const quota = await checkWorkspaceChatQuota(input.workspaceId);
+    const quota = await checkWorkspaceChatQuota(
+      input.workspaceId,
+      undefined,
+      undefined,
+      convId,
+    );
     workspacePlan = quota.plan;
     // 80% / 100% owner emails (#414): best effort, never blocks the turn.
     void notifyQuotaThresholds({
