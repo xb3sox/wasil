@@ -160,16 +160,16 @@ Follow `go-live.md` [Rollback plan](go-live.md#rollback-plan): redeploy the prev
 
 Staging runs on Google Cloud in **me-central2 (Dammam)**. Terraform in [`infra/gcp/`](../../infra/gcp/README.md) creates the environment; [`.github/workflows/deploy-staging.yml`](../../.github/workflows/deploy-staging.yml) (`CD / Deploy staging`) deploys it on every push to `main` and on demand. Until the repository variables exist the workflow skips with a notice and stays green.
 
-| Piece       | GCP resource                                                                                              |
-| ----------- | --------------------------------------------------------------------------------------------------------- |
-| web         | Cloud Run service `wasil-staging-web`, behind a regional HTTPS load balancer for the domain               |
-| worker      | Cloud Run worker pool `wasil-staging-worker`: CPU always allocated, 1 instance                            |
-| migrations  | Cloud Run job `wasil-staging-migrate` (the worker Dockerfile's `migrate` target)                          |
-| Postgres    | Cloud SQL Postgres 16 (`db_version`), private IP only, TLS required, daily backups (7 kept) + 7 days PITR |
-| S3          | GCS bucket through the S3-compatible XML API (HMAC key); see the README for the two known gaps            |
-| secrets     | Secret Manager, `staging-<NAME>`, replicated in me-central2 only                                          |
-| images      | Artifact Registry `me-central2-docker.pkg.dev/<project>/wasil/{web,worker,worker-migrate}`                |
-| CI identity | Workload Identity Federation: only jobs of this repository in the `staging` GitHub environment            |
+| Piece       | GCP resource                                                                                                                  |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| web         | Cloud Run service `wasil-staging-web`, behind a regional HTTPS load balancer for the domain                                   |
+| worker      | Cloud Run worker pool `wasil-staging-worker`: CPU always allocated, 1 instance                                                |
+| migrations  | Cloud Run job `wasil-staging-migrate` (the worker Dockerfile's `migrate` target)                                              |
+| Postgres    | Cloud SQL Postgres 16 (`db_version`), private IP only, TLS required, daily backups (7 kept) + 7 days PITR                     |
+| S3          | GCS bucket through the S3-compatible XML API (HMAC key); see the README for the two known gaps                                |
+| secrets     | Secret Manager, `staging-<NAME>`, replicated in me-central2 only                                                              |
+| images      | Artifact Registry `me-central2-docker.pkg.dev/<project>/wasil/{web,worker,worker-migrate}`                                    |
+| CI identity | Workload Identity Federation: only `deploy-staging.yml` from `main`, in the `staging` environment, of this repository (by id) |
 
 ### First-time setup
 
@@ -187,13 +187,13 @@ Follow [`infra/gcp/README.md`](../../infra/gcp/README.md#first-time-apply): stat
 4. Deploys the new web revision **without traffic** (tag `candidate`) and checks `/api/health`, `/api/ready` and `/ar` on its tagged URL.
 5. Deploys the worker, moves 100% of web traffic to the new revision and runs the same checks on `STAGING_URL`.
 
-A failure from step 4 on rolls back automatically (next section). Releases whose migrations need the app stopped or the old worker gone first (step 1 above, e.g. `0045`) are **not** safe for this pipeline: deploy those by hand with the same commands, in the order step 1 gives.
+A failure or a cancelled run from step 4 on rolls back automatically (next section). Releases whose migrations need the app stopped or the old worker gone first (step 1 above, e.g. `0045`) are **not** safe for this pipeline: deploy those by hand with the same commands, in the order step 1 gives.
 
-**Worker shutdown:** Cloud Run sends `SIGTERM` and stops an instance about 10 seconds later, less than the worker's 30 s drain. A job cut off mid-run is claimed again after the deploy (`FOR UPDATE SKIP LOCKED` queue); watch the worker log for repeated failures of the same job after a deploy.
+**Worker shutdown:** Cloud Run sends `SIGTERM` and stops an instance about 10 seconds later, so Terraform sets `WORKER_DRAIN_MS=8000` (default 30 s). A job still running at the deadline is claimed again after the deploy (`FOR UPDATE SKIP LOCKED` queue); watch the worker log for repeated failures of the same job after a deploy.
 
 ### Rollback on GCP
 
-Automatic: when a check after the web deploy fails, the workflow moves web traffic back to the revision recorded in step 1, removes the `candidate` tag and redeploys the previous worker image. It never touches the database.
+Automatic: when a check after the web deploy fails or the run is cancelled, the workflow moves web traffic back to the revision recorded in step 1, removes the `candidate` tag and redeploys the previous worker image. It never touches the database.
 
 By hand (e.g. a problem found later):
 

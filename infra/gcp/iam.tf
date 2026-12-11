@@ -6,7 +6,11 @@
 #   storage  owns the HMAC key the app uses for the bucket (S3 interop); no
 #            workload runs as it
 #   deployer impersonated by GitHub Actions (wif.tf): pushes images, deploys
-#            Cloud Run, runs the migration job. It cannot read secret values.
+#            the three Cloud Run resources, runs the migration job. It has no
+#            Secret Manager role, but it can deploy code that runs as web,
+#            worker or migrate, which do read secrets: treat it as able to
+#            reach them, and guard it with WIF's main-only condition and the
+#            `staging` environment's protection rules.
 
 resource "google_service_account" "web" {
   account_id   = "${local.name}-web"
@@ -96,12 +100,39 @@ resource "google_artifact_registry_repository_iam_member" "deployer_push" {
   member     = "serviceAccount:${google_service_account.deployer.email}"
 }
 
-# Deployer: deploy revisions, move traffic and run jobs. Cloud Run has no
-# narrower predefined role that covers services, worker pools and jobs.
-resource "google_project_iam_member" "deployer_run" {
+# Deployer: read-only on Cloud Run project-wide (describe, poll operations),
+# developer on the three resources only.
+resource "google_project_iam_member" "deployer_run_viewer" {
   project = var.project_id
-  role    = "roles/run.developer"
+  role    = "roles/run.viewer"
   member  = "serviceAccount:${google_service_account.deployer.email}"
+}
+
+resource "google_cloud_run_v2_service_iam_member" "deployer_web" {
+  count = var.services_enabled ? 1 : 0
+
+  name     = google_cloud_run_v2_service.web[0].name
+  location = var.region
+  role     = "roles/run.developer"
+  member   = "serviceAccount:${google_service_account.deployer.email}"
+}
+
+resource "google_cloud_run_v2_worker_pool_iam_member" "deployer_worker" {
+  count = var.services_enabled ? 1 : 0
+
+  name     = google_cloud_run_v2_worker_pool.worker[0].name
+  location = var.region
+  role     = "roles/run.developer"
+  member   = "serviceAccount:${google_service_account.deployer.email}"
+}
+
+resource "google_cloud_run_v2_job_iam_member" "deployer_migrate" {
+  count = var.services_enabled ? 1 : 0
+
+  name     = google_cloud_run_v2_job.migrate[0].name
+  location = var.region
+  role     = "roles/run.developer"
+  member   = "serviceAccount:${google_service_account.deployer.email}"
 }
 
 # Deployer: deploy revisions that run as the runtime accounts (actAs), and

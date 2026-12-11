@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 # One deploy at a time; a newer push waits instead of cancelling a deploy
-# half way (a cancelled run skips the rollback).
+# half way.
 concurrency:
   group: deploy-staging
   cancel-in-progress: false
@@ -100,6 +100,7 @@ jobs:
       - name: 📋 Read live config and previous release
         id: previous
         run: |
+          cd "$RUNNER_TEMP"
           gcloud run services describe "$WEB_SERVICE" --region "$REGION" --format=json > web.json
           gcloud run worker-pools describe "$WORKER_POOL" --region "$REGION" --format=json > worker.json
 
@@ -142,10 +143,10 @@ jobs:
             echo "BUILD_MOYASAR_SECRET_KEY=sk_test_$(rand)"
             echo "BUILD_MOYASAR_WEBHOOK_SECRET=$(rand)"
             echo "BUILD_OPENAI_API_KEY=sk-$(rand)"
-          } > build-secrets.env
-          while IFS='=' read -r _ value; do echo "::add-mask::$value"; done < build-secrets.env
-          cat build-secrets.env >> "$GITHUB_ENV"
-          rm build-secrets.env
+          } > "$RUNNER_TEMP/build-secrets.env"
+          while IFS='=' read -r _ value; do echo "::add-mask::$value"; done < "$RUNNER_TEMP/build-secrets.env"
+          cat "$RUNNER_TEMP/build-secrets.env" >> "$GITHUB_ENV"
+          rm "$RUNNER_TEMP/build-secrets.env"
 
       - name: 🏗️ Build and push web
         id: web
@@ -209,9 +210,9 @@ jobs:
         run: |
           gcloud run deploy "$WEB_SERVICE" --region "$REGION" --image "$IMAGE" \
             --no-traffic --tag candidate --quiet
-          gcloud run services describe "$WEB_SERVICE" --region "$REGION" --format=json > web-new.json
-          revision=$(jq -r '.status.latestCreatedRevisionName' web-new.json)
-          url=$(jq -r '.status.traffic[]? | select(.tag == "candidate") | .url' web-new.json)
+          gcloud run services describe "$WEB_SERVICE" --region "$REGION" --format=json > "$RUNNER_TEMP/web-new.json"
+          revision=$(jq -r '.status.latestCreatedRevisionName' "$RUNNER_TEMP/web-new.json")
+          url=$(jq -r '.status.traffic[]? | select(.tag == "candidate") | .url' "$RUNNER_TEMP/web-new.json")
           [ -n "$revision" ] && [ -n "$url" ] || { echo "::error::No candidate revision or URL"; exit 1; }
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
           echo "url=$url" >> "$GITHUB_OUTPUT"
@@ -241,7 +242,8 @@ jobs:
       - name: ⏪ Roll back
         # Only once the web deploy started: earlier failures changed nothing
         # live (a failed migration is not undone, see above).
-        if: failure() && steps.previous.outcome == 'success' && (steps.web_revision.outcome == 'success' || steps.web_revision.outcome == 'failure')
+        # A cancelled run (timeout, manual cancel) rolls back too.
+        if: (failure() || cancelled()) && steps.previous.outcome == 'success' && (steps.web_revision.outcome == 'success' || steps.web_revision.outcome == 'failure' || steps.web_revision.outcome == 'cancelled')
         env:
           PREV_WEB: ${{ steps.previous.outputs.web_revision }}
           PREV_WORKER: ${{ steps.previous.outputs.worker_image }}

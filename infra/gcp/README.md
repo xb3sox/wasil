@@ -23,10 +23,14 @@ A Cloud Run _service_ must answer HTTP on `$PORT`, or its startup probe fails; t
 
 ### Files through S3 interop
 
-The app's S3 client (`packages/storage/src/providers/s3/sdk.ts`, AWS SDK v3, path style) talks to the bucket through the GCS XML API at `https://storage.googleapis.com` with an HMAC key, `S3_REGION=auto`. The calls it makes are all supported there: presigned `PutObject` / `GetObject` / `DeleteObject` URLs (SigV4), `ListObjectsV2`, `DeleteObject`. Two gaps, checked offline by presigning with the SDK (no cloud call):
+The app's S3 client (`packages/storage/src/providers/s3/sdk.ts`, AWS SDK v3, path style) talks to the bucket through the GCS XML API at `https://storage.googleapis.com` with an HMAC key, `S3_REGION=auto`. The calls it makes are all supported there: presigned `PutObject` / `GetObject` / `DeleteObject` URLs (SigV4), `ListObjectsV2`, `DeleteObject`.
 
-1. **Checksum parameters.** The SDK (3.1092) adds `x-amz-checksum-crc32=AAAAAA==` (the CRC32 of an empty body) and `x-amz-sdk-checksum-algorithm=CRC32` to presigned upload URLs, and `x-amz-checksum-mode=ENABLED` to download URLs. GCS does not implement `x-amz-checksum-*`; if it enforces the parameter, browser uploads fail. Fix (app code, follow-up issue): create the client with `requestChecksumCalculation: "WHEN_REQUIRED"` and `responseChecksumValidation: "WHEN_REQUIRED"`; with those, the presigned URLs carry no checksum parameters (verified offline). Test an avatar upload on staging first.
-2. **Public avatar URLs.** `getPublicUrl` returns `https://<bucket>.storage.googleapis.com/<path>`, which needs public objects. This bucket enforces public access prevention (and GCS IAM conditions cannot grant `allUsers`), so avatars do not display on staging. Options: serve avatars through presigned GET URLs (app change), or a second, public bucket for avatars only.
+**Needs the app changes of #668 first** (merge it before applying this):
+
+1. **Checksum parameters.** By default the SDK adds `x-amz-checksum-*` parameters to presigned URLs (an upload URL even carries the CRC32 of an empty body), which GCS does not implement. #668 sets `requestChecksumCalculation` / `responseChecksumValidation` to `WHEN_REQUIRED`; checked against local RustFS (presigned PUT, GET, DELETE and a list behave the same).
+2. **Avatars from a private bucket.** The bucket enforces public access prevention, so `https://<bucket>.storage.googleapis.com/<path>` URLs cannot work. With `S3_PUBLIC_READ=false` (set in `main.tf`), avatars and logos are saved as `/api/avatars/<owner>/<file>`, which redirects to a short-lived signed URL (#668).
+3. **Client IP.** `TRUSTED_PROXY_PROVIDER=gcp-lb` (#668) takes the second `X-Forwarded-For` hop from the right: the Google load balancer appends `<client>, <load balancer>`. The `forwarded` mode would rate-limit every visitor as the load balancer's IP. The web service also answers on its `run.app` URL (ingress `all`), where a client can choose that hop: move ingress to internal + load balancer before production.
+4. **Worker drain.** `WORKER_DRAIN_MS=8000` (#668) keeps the drain inside Cloud Run's ~10 s stop window.
 
 ## Before you start (owner)
 
@@ -94,11 +98,11 @@ Run from this directory. Keep `staging.tfvars` and `backend.hcl` local (gitignor
 
    `<private_ip>` is `terraform output -json database | jq -r .private_ip`. The password needs URL encoding if it has special characters. Optional secrets (`OPENAI_API_KEY`, `CHATWOOT_*`, ...) get a value the same way and are then listed in `optional_secrets_mounted`.
 
-5. **Cloud Run and the load balancer:** set `services_enabled = true` in `staging.tfvars`, then `terraform apply -var-file=staging.tfvars` again. The services start with a placeholder image until the first deploy.
+5. **Cloud Run and the load balancer:** set `services_enabled = true` in `staging.tfvars`, then `terraform apply -var-file=staging.tfvars` again. The services start with a placeholder image until the first deploy. **Never set it back to `false`**: that plans to destroy the running services (with `deletion_protection` on, the apply fails instead).
 
 6. **DNS:** create the two records from `terraform output dns_records` at the DNS host: the `A` record (domain to the load balancer IP) and the `CNAME` (certificate authorization). The certificate turns `ACTIVE` some minutes after both resolve: `gcloud certificate-manager certificates describe wasil-staging-web --location me-central2`.
 
-7. **GitHub:** create the `staging` environment (Settings, Environments; add required reviewers if wanted), then set the repository variables from `terraform output github_variables`:
+7. **GitHub:** create the `staging` environment (Settings, Environments): set **Deployment branches** to `main` only (the WIF condition also requires `refs/heads/main` and the `deploy-staging.yml` workflow file), and add required reviewers if wanted. Then set the repository variables from `terraform output github_variables`:
 
    ```bash
    terraform output -json github_variables | jq -r 'to_entries[] | "\(.key) \(.value)"' |
@@ -117,8 +121,8 @@ Run from this directory. Keep `staging.tfvars` and `backend.hcl` local (gitignor
 
 ## Security notes
 
-- The deployer can push images, deploy Cloud Run and run the migration job, and act as the three runtime accounts. It cannot read secret values: the workflow builds the web image with throwaway values (the build output does not depend on them) and the services read the real ones at start.
+- The deployer can push images, deploy the three Cloud Run resources (`roles/run.developer` on each, `roles/run.viewer` on the project to describe them and poll operations), run the migration job and act as the three runtime accounts. It has no Secret Manager role and the workflow never reads a secret (the web image is built with throwaway values; the build output does not depend on them). **But** it can deploy code that runs as `web`, `worker` or `migrate`, which read secrets, so treat a compromised deployer as able to reach them. That is why WIF only accepts the deploy workflow from `main` in the `staging` environment, matched by repository id.
 - Only the `migrate` account reads `DATABASE_URL` alone; web and worker read the mounted secrets; the `storage` account has object access to the one bucket and no workload runs as it.
 - Cloud SQL has no public IP. Cloud Run reaches it over Direct VPC egress (`PRIVATE_RANGES_ONLY`; other traffic goes straight out).
 - The web service also answers on its `run.app` URL (ingress `all`), which the workflow uses to test a revision before it gets traffic. To force all traffic through the load balancer later, set ingress to internal + load balancer and move the pre-traffic test inside the VPC.
-- `TRUSTED_PROXY_PROVIDER=forwarded`: verify on staging that rate limits see the client IP behind the load balancer (`docs/OPERATIONS.md`).
+- `TRUSTED_PROXY_PROVIDER=gcp-lb`: verify on staging that rate limits see the client IP behind the load balancer (`docs/OPERATIONS.md`).

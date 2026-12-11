@@ -45,6 +45,16 @@ variable "github_repository" {
   }
 }
 
+variable "github_repository_id" {
+  description = "Numeric id of github_repository (`gh api repos/<owner>/<name> --jq .id`). Trust is bound to the id, which a deleted and re-created repository with the same name does not get."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_repository_id))
+    error_message = "Use the numeric repository id."
+  }
+}
+
 variable "github_environment" {
   description = "GitHub Actions environment whose jobs may deploy (the workflow uses `environment: staging`)."
   type        = string
@@ -52,7 +62,7 @@ variable "github_environment" {
 }
 
 variable "services_enabled" {
-  description = "Create the Cloud Run web service, worker pool and migrate job. Keep false on the first apply: they read secrets that need a value first (README.md)."
+  description = "Create the Cloud Run web service, worker pool and migrate job. Keep false on the first apply: they read secrets that need a value first (README.md). Never set it back to false afterwards: that destroys the running services (deletion_protection then stops the apply)."
   type        = bool
   default     = false
 }

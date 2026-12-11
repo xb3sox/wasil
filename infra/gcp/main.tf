@@ -7,13 +7,17 @@ locals {
   base_env = {
     URL                    = local.public_url
     BETTER_AUTH_URL        = local.public_url
-    TRUSTED_PROXY_PROVIDER = "forwarded"
+    TRUSTED_PROXY_PROVIDER = "gcp-lb" # client = second X-Forwarded-For hop from the right
+    S3_PUBLIC_READ         = "false"  # the bucket is private: avatars via /api/avatars/*
     S3_BUCKET              = google_storage_bucket.files.name
     S3_ENDPOINT            = "https://storage.googleapis.com"
     S3_REGION              = "auto"
   }
 
-  worker_env = merge(local.base_env, var.app_env)
+  worker_env = merge(local.base_env, {
+    # Cloud Run stops an instance about 10 s after SIGTERM.
+    WORKER_DRAIN_MS = "8000"
+  }, var.app_env)
   web_env = merge(local.base_env, {
     NEXT_PUBLIC_URL = local.public_url
   }, var.app_env, var.web_env)
