@@ -70,9 +70,11 @@ const TWO_FACTOR_GUARDED_PATHS = new Set([
   "/organization/delete-role",
 ]);
 
+const readField = (source: unknown, key: string): unknown =>
+  source && typeof source === "object" ? Reflect.get(source, key) : undefined;
+
 const readString = (source: unknown, key: string): string | undefined => {
-  if (!source || typeof source !== "object") return undefined;
-  const value: unknown = Reflect.get(source, key);
+  const value = readField(source, key);
   return typeof value === "string" && value ? value : undefined;
 };
 
@@ -89,10 +91,40 @@ const getInvitationOrganizationId = async (
 };
 
 /**
+ * The workspace a guarded endpoint changes, read where Better Auth reads it:
+ * `cancel-invitation` uses the invitation's workspace, `update-team` uses
+ * `data.organizationId`, every other path the top-level `organizationId`; all
+ * but `cancel-invitation` fall back to the active workspace.
+ */
+const getTargetOrganizationId = async ({
+  path,
+  body,
+  activeOrganizationId,
+}: {
+  path: string;
+  body: unknown;
+  activeOrganizationId: string | undefined;
+}): Promise<string | undefined> => {
+  if (path === "/organization/cancel-invitation") {
+    return getInvitationOrganizationId(readString(body, "invitationId"));
+  }
+  const explicit =
+    path === "/organization/update-team"
+      ? readString(readField(body, "data"), "organizationId")
+      : readString(body, "organizationId");
+  return explicit ?? activeOrganizationId;
+};
+
+/**
  * Issue #151: `hooks.before` for every Better Auth organization write, so an
  * owner/admin without TOTP cannot change members, invitations, teams or roles
- * of a workspace that requires 2FA. The target workspace is the explicit
- * `organizationId`, the invitation's workspace, or the active one.
+ * of a workspace that requires 2FA.
+ *
+ * The hook sees the raw request before Better Auth's schema strips unknown
+ * keys, so a junk `organizationId` in a field the endpoint ignores must not
+ * pick the workspace that is checked (issue #478). The workspace the endpoint
+ * changes is always checked; any other `organizationId` the request names is
+ * checked too, so the guard stays closed if Better Auth reads another field.
  */
 export const twoFactorPolicyBeforeHook = createAuthMiddleware(async (ctx) => {
   if (!TWO_FACTOR_GUARDED_PATHS.has(ctx.path)) return;
@@ -100,14 +132,23 @@ export const twoFactorPolicyBeforeHook = createAuthMiddleware(async (ctx) => {
   const session = await getSessionFromCtx(ctx);
   if (!session) return;
 
-  const organizationId =
-    readString(ctx.body, "organizationId") ??
-    readString(ctx.query, "organizationId") ??
-    (ctx.path === "/organization/cancel-invitation"
-      ? await getInvitationOrganizationId(readString(ctx.body, "invitationId"))
-      : undefined) ??
-    readString(session.session, "activeOrganizationId");
-  if (!organizationId) return;
+  const target = await getTargetOrganizationId({
+    path: ctx.path,
+    body: ctx.body,
+    activeOrganizationId: readString(session.session, "activeOrganizationId"),
+  });
+  const organizationIds = new Set(
+    [
+      target,
+      readString(ctx.body, "organizationId"),
+      readString(readField(ctx.body, "data"), "organizationId"),
+      readString(ctx.query, "organizationId"),
+    ].filter((id): id is string => id !== undefined),
+  );
 
-  await assertTwoFactorPolicy({ organizationId, userId: session.user.id });
+  await Promise.all(
+    [...organizationIds].map((organizationId) =>
+      assertTwoFactorPolicy({ organizationId, userId: session.user.id }),
+    ),
+  );
 });

@@ -176,7 +176,9 @@ export async function findOrCreateConversationContact(
       // Fill gaps on the conversation's own contact; never overwrite.
       const fill = {
         ...(!linked.name && input.name ? { name: input.name } : {}),
-        ...(!linked.email && input.email ? { email: input.email } : {}),
+        ...(!linked.email && input.email
+          ? { email: input.email.trim().toLowerCase() }
+          : {}),
       };
       if (Object.keys(fill).length > 0) {
         await tx
@@ -198,7 +200,8 @@ export async function findOrCreateConversationContact(
     .values({
       workspaceId: input.workspaceId,
       name: input.name,
-      email: input.email,
+      // Lower-cased like every stored address; never trusted (self-reported).
+      email: input.email?.trim().toLowerCase() || undefined,
       visitorId: input.visitorId,
       channel: input.channel,
     })
@@ -229,7 +232,9 @@ export async function findOrCreateConversationContact(
 export type LeadCapture =
   | { by: "directive"; messageId: string }
   | { by: "handoff" }
-  | { by: "pre_chat" };
+  | { by: "pre_chat" }
+  /** A flow's answers saved to `name`, `email` or `phone` (issue #494). */
+  | { by: "flow" };
 
 /**
  * The one writer for a conversation's lead (chat directive, handoff with

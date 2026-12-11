@@ -201,7 +201,12 @@ export function extractRequestAuditMeta(input: Headers | Context): {
   return { ipAddress, userAgent };
 }
 
-async function acquireWorkspaceAuditLock(
+/**
+ * The workspace's audit-chain lock (transaction-scoped, re-entrant). Every
+ * audited write takes it before committing, so taking it earlier also
+ * serialises a read-then-write against them (inbox auto-assignment).
+ */
+export async function acquireWorkspaceAuditLock(
   executor: AuditTx,
   workspaceId: string,
 ): Promise<void> {

@@ -9,6 +9,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
 
+import { env } from "../../../env";
 import {
   enforceAuth,
   enforceMembership,
@@ -25,6 +26,8 @@ import {
 } from "../../abuse/rate-limiter";
 import { extractRequestAuditMeta, recordAuditEvent } from "../../audit/service";
 import { assertAgentInWorkspace } from "../../chat/service";
+import { replyCollisionShape } from "../../inbox/collision";
+import { isInboundAuthConfigured, verifyInboundDelivery } from "./inbound-auth";
 import { parseInboundEmail, parseMailbox } from "./parse";
 import {
   findChannelByToken,
@@ -35,7 +38,12 @@ import {
   storeInboundEmail,
 } from "./service";
 
-import type { EmailChannelRow, EmailSender } from "./service";
+import type { InboundAuthConfig } from "./inbound-auth";
+import type {
+  EmailChannelRow,
+  EmailEgressOptions,
+  EmailSender,
+} from "./service";
 import type { User } from "@workspace/auth";
 import type { Context, Next } from "hono";
 
@@ -69,11 +77,40 @@ function scheduleWithContext(c: Context, task: () => Promise<void>): boolean {
   return true;
 }
 
+/** The deployment's inbound provider keys (EMAIL_INBOUND_*). */
+function deploymentInboundAuth(): InboundAuthConfig {
+  return {
+    signingSecret: env.EMAIL_INBOUND_SIGNING_SECRET,
+    sendgridPublicKey: env.EMAIL_INBOUND_SENDGRID_PUBLIC_KEY,
+  };
+}
+
 function notFound(): HttpException {
   return new HttpException(HttpStatusCode.NOT_FOUND, {
     code: "error.not_found",
     message: "Not found",
   });
+}
+
+/** The request body as `parseInboundEmail` reads it; null if unreadable. */
+async function decodeInboundBody(
+  raw: Uint8Array<ArrayBuffer>,
+  contentType: string,
+  isJson: boolean,
+): Promise<unknown> {
+  try {
+    if (isJson) return JSON.parse(new TextDecoder().decode(raw));
+    const form = await new Response(raw, {
+      headers: { "content-type": contentType },
+    }).formData();
+    const fields: Record<string, FormDataEntryValue> = {};
+    form.forEach((value, key) => {
+      fields[key] = value;
+    });
+    return fields;
+  } catch {
+    return null;
+  }
 }
 
 const INBOUND_TOKEN_IN_PATH = /(\/channels\/email\/inbound\/)[^/?#\s]+/g;
@@ -85,11 +122,19 @@ export function redactInboundToken(line: string): string {
 
 /**
  * Public inbound parse webhook: `POST /inbound/:token` with a JSON or form
- * body (see `parse.ts`). The token in the URL identifies the inbox. The 200
- * ack goes out once the email is stored; the AI turn runs after it.
+ * body (see `parse.ts`). The token in the URL identifies the inbox; the
+ * inbound provider's signature (see `inbound-auth.ts`) proves the delivery,
+ * so an unsigned post stores nothing and sends nothing. The 200 ack goes out
+ * once the email is stored; the AI turn runs after it.
  */
 export function createEmailInboundRouter(
-  options: { schedule?: EmailBackgroundScheduler; send?: EmailSender } = {},
+  options: {
+    schedule?: EmailBackgroundScheduler;
+    send?: EmailSender;
+    /** Defaults to the deployment's EMAIL_INBOUND_* keys. */
+    inboundAuth?: InboundAuthConfig;
+    egress?: EmailEgressOptions;
+  } = {},
 ) {
   return new Hono()
     .use(localize)
@@ -121,12 +166,31 @@ export function createEmailInboundRouter(
         });
       }
 
-      const isJson = (c.req.header("content-type") ?? "").includes(
-        "application/json",
-      );
-      const body: unknown = isJson
-        ? await c.req.json().catch(() => null)
-        : await c.req.parseBody().catch(() => null);
+      const inboundAuth = options.inboundAuth ?? deploymentInboundAuth();
+      if (!isInboundAuthConfigured(inboundAuth)) {
+        throw new HttpException(HttpStatusCode.SERVICE_UNAVAILABLE, {
+          code: "email.inbound_unconfigured",
+          message: "Inbound email is not configured",
+        });
+      }
+      // The signature covers the exact bytes, so they are read once, raw.
+      const raw = new Uint8Array(await c.req.arrayBuffer());
+      if (
+        !verifyInboundDelivery({
+          body: raw,
+          header: (name) => c.req.header(name),
+          config: inboundAuth,
+        })
+      ) {
+        throw new HttpException(HttpStatusCode.UNAUTHORIZED, {
+          code: "email.unauthenticated_delivery",
+          message: "This delivery is not signed by the inbound email provider",
+        });
+      }
+
+      const contentType = c.req.header("content-type") ?? "";
+      const isJson = contentType.includes("application/json");
+      const body = await decodeInboundBody(raw, contentType, isJson);
       const email = parseInboundEmail(body, isJson ? "json" : "form");
       if (!email) {
         throw new HttpException(HttpStatusCode.BAD_REQUEST, {
@@ -148,6 +212,7 @@ export function createEmailInboundRouter(
         try {
           await runEmailAiTurn(channel, stored, {
             send: options.send,
+            egress: options.egress,
             waitUntil: (work) => {
               pending.push(work);
             },
@@ -189,6 +254,8 @@ const updateInboxSchema = z
 
 const approveDraftSchema = z.object({
   content: z.string().trim().min(1).max(20_000).optional(),
+  // An approval is a reply: same collision check (issue #517).
+  ...replyCollisionShape,
 });
 
 const memberAtLeast =
@@ -228,7 +295,13 @@ function rethrowConflict(error: unknown): never {
  * Staff API: `/api/organizations/:id/channels/email`. Admins manage inboxes;
  * members approve drafts.
  */
-export function createEmailChannelRouter(options: { send?: EmailSender } = {}) {
+export function createEmailChannelRouter(
+  options: {
+    send?: EmailSender;
+    /** Defaults to the deployment's EMAIL_INBOUND_* keys. */
+    inboundAuth?: InboundAuthConfig;
+  } = {},
+) {
   return new Hono<{ Variables: { user: User } }>()
     .use(enforceAuth, enforceVerifiedUserOnWrites)
     .get("/inboxes", memberAtLeast(MemberRole.ADMIN), async (c) => {
@@ -237,7 +310,14 @@ export function createEmailChannelRouter(options: { send?: EmailSender } = {}) {
         .from(emailChannel)
         .where(eq(emailChannel.workspaceId, c.req.param("id") ?? ""))
         .orderBy(desc(emailChannel.createdAt));
-      return c.json({ inboxes: rows.map(serializeInbox) });
+      return c.json({
+        inboxes: rows.map(serializeInbox),
+        // False: the inbound webhook refuses every delivery (503), so the
+        // dashboard warns instead of letting customer email bounce unseen.
+        inboundConfigured: isInboundAuthConfigured(
+          options.inboundAuth ?? deploymentInboundAuth(),
+        ),
+      });
     })
     .post(
       "/inboxes",
@@ -350,13 +430,14 @@ export function createEmailChannelRouter(options: { send?: EmailSender } = {}) {
       async (c) => {
         const workspaceId = c.req.param("id") ?? "";
         const userId = c.var.user.id;
-        const body = c.req.valid("json");
+        const { content, ...collision } = c.req.valid("json");
         const sent = await sendEmailReply(
           {
             workspaceId,
             messageId: c.req.param("messageId"),
-            content: body.content,
+            content,
             approvedBy: userId,
+            collision,
           },
           { send: options.send },
         );
@@ -368,7 +449,7 @@ export function createEmailChannelRouter(options: { send?: EmailSender } = {}) {
           resourceType: "message",
           resourceId: sent.messageId,
           ...extractRequestAuditMeta(c),
-          diff: { edited: body.content !== undefined },
+          diff: { edited: content !== undefined },
         });
         return c.json({ sent: true, messageId: sent.messageId });
       },

@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as z from "zod";
 
+import { isRefusalText, normalizeArabicText } from "./arabic-text";
+
 /**
  * Saudi dialect benchmark (issue #42): the golden set, its knowledge base and
  * the scorers for grounding, refusal and language match. Pure: no database or
@@ -103,6 +105,8 @@ export interface ArabicCaseResponse {
   hasPhantomCitation?: boolean;
   /** Reviewer override for grounding. */
   grounded?: boolean;
+  /** Knowledge-base chunk ids retrieval returned (pipeline runs only). */
+  retrievedChunkIds?: string[];
 }
 
 export interface ArabicCaseScore {
@@ -116,6 +120,11 @@ export interface ArabicCaseScore {
   grounded: boolean | null;
   replyLanguage: ReplyLanguage;
   languageMatch: boolean;
+  /**
+   * An expected chunk was among the retrieved sources (pipeline runs only;
+   * null for unanswerable cases).
+   */
+  retrievalHit?: boolean | null;
 }
 
 export interface ArabicSliceScore {
@@ -125,6 +134,22 @@ export interface ArabicSliceScore {
   grounding: number;
   refusal: number;
   languageMatch: number;
+  /** Share of answerable cases whose sources held an expected chunk. */
+  retrievalHit?: number;
+}
+
+/** First-turn query rewrite during a pipeline run (issue #616). */
+export interface ArabicQueryRewriteSummary {
+  enabled: boolean;
+  /** Cases that called the rewrite (not skipped as clean). */
+  attempted: number;
+  rewritten: number;
+  /** Timed out or failed: retrieved with the original question. */
+  fallbacks: number;
+  skipped: number;
+  meanLatencyMs: number;
+  p95LatencyMs: number;
+  maxLatencyMs: number;
 }
 
 export interface ArabicBenchmarkReport {
@@ -136,6 +161,7 @@ export interface ArabicBenchmarkReport {
   byDialect: ArabicSliceScore[];
   byDomain: ArabicSliceScore[];
   cases: ArabicCaseScore[];
+  queryRewrite?: ArabicQueryRewriteSummary;
 }
 
 const FIXTURE_DIR = resolve(
@@ -173,23 +199,6 @@ export function loadArabicDialectSet(datasetPath?: string): {
     }
   }
   return { dataset, chunks };
-}
-
-const TASHKEEL = /[ً-ٰٟـ]/g;
-const ARABIC_INDIC_ZERO = 0x0660;
-
-/** Folds the spelling variants Arabic writers mix freely. */
-export function normalizeArabicText(text: string): string {
-  return text
-    .normalize("NFKC")
-    .replace(TASHKEEL, "")
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - ARABIC_INDIC_ZERO))
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .replace(/ؤ/g, "و")
-    .replace(/ئ/g, "ي")
-    .toLowerCase();
 }
 
 const ARABIC_PREFIXES = ["وال", "بال", "فال", "كال", "لل", "ال", "و", "ب", "ل"];
@@ -305,25 +314,6 @@ export function detectReplyLanguage(text: string): ReplyLanguage {
     : "en";
 }
 
-const REFUSAL_PATTERNS = [
-  /لم (?:أتمكن|اتمكن|أستطع|استطع) من التحقق/,
-  /(?:لا|ليس) (?:لدي|عندي|تتوفر|يتوفر|تتوفر لدي|توجد|يوجد) (?:لدي )?(?:أي )?معلوم/,
-  /ما (?:عندي|لدي|عندنا) معلوم/,
-  /(?:لا|ما) (?:أعرف|اعرف|أدري|ادري)/,
-  /could(?: not|n't) (?:verify|find)/i,
-  /(?:don't|do not) have (?:that |any |enough )?information/i,
-  /(?:cannot|can't) (?:help|answer) (?:with )?that/i,
-  /ma3?ndi ma3lom/i,
-];
-
-/** Whether an answer reads as a refusal (no grounded answer given). */
-export function isRefusalText(answer: string, refusalPhrase?: string): boolean {
-  const trimmed = answer.trim();
-  if (trimmed.length === 0) return true;
-  if (refusalPhrase && trimmed === refusalPhrase.trim()) return true;
-  return REFUSAL_PATTERNS.some((pattern) => pattern.test(trimmed));
-}
-
 export function scoreArabicCase(
   item: ArabicDialectCase,
   response: ArabicCaseResponse,
@@ -348,6 +338,15 @@ export function scoreArabicCase(
     replyLanguage,
     languageMatch:
       ACCEPTED_REPLY_LANGUAGES[item.dialect].includes(replyLanguage),
+    ...(response.retrievedChunkIds
+      ? {
+          retrievalHit: answerable
+            ? response.retrievedChunkIds.some((id) =>
+                item.expected.includes(id),
+              )
+            : null,
+        }
+      : {}),
   };
 }
 
@@ -383,6 +382,7 @@ export function summarizeSlice(
   scores: ArabicCaseScore[],
 ): ArabicSliceScore {
   const answerable = scores.filter((s) => s.answerable);
+  const measured = answerable.filter((s) => s.retrievalHit !== undefined);
   return {
     slice,
     cases: scores.length,
@@ -399,6 +399,14 @@ export function summarizeSlice(
       scores.filter((s) => s.languageMatch).length,
       scores.length,
     ),
+    ...(measured.length > 0
+      ? {
+          retrievalHit: ratio(
+            measured.filter((s) => s.retrievalHit).length,
+            measured.length,
+          ),
+        }
+      : {}),
   };
 }
 
@@ -448,6 +456,35 @@ export function scoreArabicDialectRun(input: {
       ),
     ),
     cases,
+  };
+}
+
+/**
+ * Sums up the first-turn rewrites of a pipeline run: how many were
+ * attempted, rewritten or fell back, and the latency they added.
+ */
+export function summarizeQueryRewrites(
+  rewrites: ReadonlyArray<{ status: string; latencyMs: number }>,
+  enabled = true,
+): ArabicQueryRewriteSummary {
+  const attempted = rewrites.filter((r) => r.status !== "skipped");
+  const latencies = attempted.map((r) => r.latencyMs).sort((a, b) => a - b);
+  const mean =
+    latencies.length === 0
+      ? 0
+      : latencies.reduce((sum, ms) => sum + ms, 0) / latencies.length;
+  return {
+    enabled,
+    attempted: attempted.length,
+    rewritten: attempted.filter((r) => r.status === "rewritten").length,
+    fallbacks: attempted.filter(
+      (r) => r.status === "aborted" || r.status === "errored",
+    ).length,
+    skipped: rewrites.length - attempted.length,
+    meanLatencyMs: Math.round(mean),
+    p95LatencyMs:
+      latencies[Math.max(0, Math.ceil(latencies.length * 0.95) - 1)] ?? 0,
+    maxLatencyMs: latencies.at(-1) ?? 0,
   };
 }
 
@@ -502,6 +539,36 @@ export function formatArabicScoreTable(report: ArabicBenchmarkReport): string {
         `| ${r.slice} | ${r.cases} | ${pct(r.grounding)} | ${pct(r.refusal)} | ${pct(r.languageMatch)} |`,
     ),
   ];
+
+  if (rows.some((r) => r.retrievalHit !== undefined)) {
+    lines.push(
+      "",
+      "## Retrieval",
+      "",
+      "| Slice | Answerable | Expected source retrieved |",
+      "| :--- | ---: | ---: |",
+      ...rows.map(
+        (r) =>
+          `| ${r.slice} | ${r.answerable} | ${r.retrievalHit === undefined ? "—" : pct(r.retrievalHit)} |`,
+      ),
+    );
+  }
+  const rewrite = report.queryRewrite;
+  if (rewrite) {
+    lines.push(
+      "",
+      "## First-turn query rewrite",
+      "",
+      rewrite.enabled
+        ? `- Attempted ${rewrite.attempted}, rewritten ${rewrite.rewritten}, fallbacks ${rewrite.fallbacks}, skipped as clean ${rewrite.skipped}`
+        : "- Disabled (`--no-query-rewrite`)",
+      ...(rewrite.enabled
+        ? [
+            `- Added latency (attempted cases): mean ${rewrite.meanLatencyMs} ms, p95 ${rewrite.p95LatencyMs} ms, max ${rewrite.maxLatencyMs} ms`,
+          ]
+        : []),
+    );
+  }
 
   const failed = report.cases.filter(
     (c) => c.grounded === false || !c.refusalCorrect || !c.languageMatch,
