@@ -14,6 +14,7 @@ import { createGlobalIpRateLimitMiddleware } from "./modules/abuse/rate-limiter"
 import { adminRouter } from "./modules/admin/router";
 import { aiRouter } from "./modules/ai/router";
 import { authRouter } from "./modules/auth/router";
+import { avatarsRouter } from "./modules/avatars/router";
 import { billingRouter } from "./modules/billing/router";
 import {
   emailInboundRouter,
@@ -138,6 +139,7 @@ const appRouter = new Hono()
   .route("/admin", adminRouter)
   .route("/ai", aiRouter)
   .route("/auth", authRouter)
+  .route("/avatars", avatarsRouter)
   .route("/billing", billingRouter)
   .route("/channels/email", emailInboundRouter)
   .route("/channels/chatwoot", chatwootBotWebhookRouter)
