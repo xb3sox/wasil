@@ -453,7 +453,7 @@
       "logoError": "Enter a link that starts with http:// or https://.",
       "badgeLabel": "Show “Powered by Wasil”",
       "badgeHint": "Shown at the bottom of the chat.",
-      "badgeLocked": "Your plan always shows this badge. Upgrade to Premium to hide it.",
+      "badgeLocked": "Your plan always shows this badge. Upgrade to Growth to hide it.",
       "save": "Save appearance",
       "saving": "Saving...",
       "saved": "Appearance saved",
@@ -1210,7 +1210,7 @@
         "storageQuota": "Your workspace storage is full for this plan. Delete files you no longer need, or upgrade the plan.",
         "spendCap": "Your workspace reached its monthly AI spend limit. It resets at the start of next month (UTC); try again then.",
         "modelNotInPlan": "This model isn't on your plan. Pick another model or upgrade the plan.",
-        "scheduleNotInPlan": "Your plan re-reads websites manually only. Upgrade to Premium to refresh them on a schedule.",
+        "scheduleNotInPlan": "Your plan re-reads websites manually only. Upgrade to Starter to refresh them on a schedule.",
         "network": "We couldn't reach the server. Check your connection and try again.",
         "server": "Something went wrong on our side. Wait a moment, then try again.",
         "secretHost": "The API key {{secret}} can't be sent to {{host}}. A workspace owner must add {{host}} to the key's allowed hosts.",
@@ -1393,7 +1393,7 @@
         "hourly": "Every hour",
         "daily": "Every day",
         "weekly": "Every week",
-        "upgradeHint": "Upgrade to Premium to refresh this website automatically.",
+        "upgradeHint": "Upgrade to Starter to refresh this website automatically.",
         "saved": "Refresh schedule saved"
       },
       "delete": {
