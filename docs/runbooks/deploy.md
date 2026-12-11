@@ -1,6 +1,6 @@
-# Deploy runbook (web + worker on a Docker host)
+# Deploy runbook (web + worker)
 
-ADR-011 runs Wasil on a single Docker host: a web container (Next.js + Hono API), a worker container, Postgres 18 with **pgvector 0.8.0 or later** and S3-compatible storage. The host, region and domain are still an owner decision (#135), so this runbook is host-agnostic and **has not been run against a real staging host yet**. What has been run: both images build in CI (`CI / Docker images`, `.github/workflows/docker-images.yml`), and the same images were started locally against the local Postgres and S3 (see [Local dry run](#local-dry-run)).
+ADR-011 runs Wasil as two containers: a web container (Next.js + Hono API) and a worker container, with Postgres and **pgvector 0.8.0 or later** and S3-compatible storage. The owner chose **Google Cloud me-central2 (Dammam)** for staging (#134, #135): its infrastructure is in [`infra/gcp/`](../../infra/gcp/README.md) and its deploy is automated, see [Google Cloud staging (me-central2)](#google-cloud-staging-me-central2). That setup **has not been applied to a real project yet**. The rest of this page is the host-agnostic procedure (a single Docker host), which the GCP pipeline follows step by step. What has been run: both images build in CI (`CI / Docker images`, `.github/workflows/docker-images.yml`), and the same images were started locally against the local Postgres and S3 (see [Local dry run](#local-dry-run)).
 
 The launch gate (backups, alerts, load test, rollback drill) is [`go-live.md`](go-live.md); this page is only how to build, migrate, start and check a release.
 
@@ -157,6 +157,66 @@ docker run -d --name wasil-worker --restart unless-stopped --stop-timeout 45 \
 ## Rollback
 
 Follow `go-live.md` [Rollback plan](go-live.md#rollback-plan): redeploy the previous `wasil-web:<env>-<sha>` and `wasil-worker:<sha>` together, replacing the live containers recorded at deploy time as in step 3. The database is not rolled back when the release's migrations were checked as compatible with the previous images (step 1); otherwise it needs the restore path described there. Never run a destructive migration as a rollback.
+
+## Google Cloud staging (me-central2)
+
+Staging runs on Google Cloud in **me-central2 (Dammam)**. Terraform in [`infra/gcp/`](../../infra/gcp/README.md) creates the environment; [`.github/workflows/deploy-staging.yml`](../../.github/workflows/deploy-staging.yml) (`CD / Deploy staging`) deploys it on every push to `main` and on demand. Until the repository variables exist the workflow skips with a notice and stays green.
+
+| Piece       | GCP resource                                                                                                                  |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| web         | Cloud Run service `wasil-staging-web`, reachable only through a regional HTTPS load balancer (ingress internal + LB)          |
+| worker      | Cloud Run worker pool `wasil-staging-worker`: CPU always allocated, 1 instance                                                |
+| migrations  | Cloud Run job `wasil-staging-migrate` (the worker Dockerfile's `migrate` target)                                              |
+| Postgres    | Cloud SQL Postgres 16 (`db_version`), private IP only, TLS required, daily backups (7 kept) + 7 days PITR                     |
+| S3          | GCS bucket through the S3-compatible XML API (HMAC key); see the README for the two known gaps                                |
+| secrets     | Secret Manager, `staging-<NAME>`, replicated in me-central2 only                                                              |
+| images      | Artifact Registry `me-central2-docker.pkg.dev/<project>/wasil/{web,worker,worker-migrate}`                                    |
+| CI identity | Workload Identity Federation: only `deploy-staging.yml` from `main`, in the `staging` environment, of this repository (by id) |
+
+### First-time setup
+
+Follow [`infra/gcp/README.md`](../../infra/gcp/README.md#first-time-apply): state bucket, first `terraform apply` (no Cloud Run yet), database user and HMAC key, secret values, second apply with `services_enabled = true`, DNS records, GitHub environment and variables, first deploy.
+
+**Secrets:** Terraform creates the Secret Manager entries by name only; values are added with `gcloud secrets versions add` from a prompt (never on the command line, in a file, in Terraform state or in GitHub). The required set is the one in [Environment](#environment) marked **S** and "yes"; optional ones are mounted once listed in `optional_secrets_mounted`. Non-secret settings live in the Terraform variables `app_env` and `web_env` and become the services' plain env.
+
+**DNS:** two records from `terraform output dns_records`: an `A` record from the domain to the load balancer's regional IP, and the `CNAME` that lets Certificate Manager issue the TLS certificate. Set the `STAGING_URL` repository variable only once the certificate is `ACTIVE`, or the post-deploy check fails.
+
+### What the workflow does
+
+1. Reads the live web service config (its plain env becomes the web image's build args) and records the live web revision and worker image.
+2. Builds and pushes `web:staging-<sha>`, `worker:<sha>` and `worker-migrate:<sha>`. The web build gets **throwaway random secrets**: the build only checks their format and its output does not depend on them, so CI never reads a real secret.
+3. Points the migration job at the new image and runs it (step 2 above): `drizzle-kit migrate`, then `db:status`; the job fails on pending migrations or a pgvector older than 0.8.0.
+4. Deploys the new web revision **without traffic**; Cloud Run marks it ready only once its `/api/health` startup probe passes (the `run.app` URL is closed: ingress internal + load balancer, so there is no pre-traffic URL to test).
+5. Deploys the worker, moves 100% of web traffic to the new revision and checks `/api/health`, `/api/ready` and `/ar` on `STAGING_URL` (through the load balancer).
+
+A failure or a cancelled run from step 4 on rolls back automatically (next section). Releases whose migrations need the app stopped or the old worker gone first (step 1 above, e.g. `0045`) are **not** safe for this pipeline: deploy those by hand with the same commands, in the order step 1 gives.
+
+**Worker shutdown:** Cloud Run sends `SIGTERM` and stops an instance about 10 seconds later, so Terraform sets `WORKER_DRAIN_MS=8000` (default 30 s). A job still running at the deadline is claimed again after the deploy (`FOR UPDATE SKIP LOCKED` queue); watch the worker log for repeated failures of the same job after a deploy.
+
+### Rollback on GCP
+
+Automatic: when a check after the web deploy fails or the run is cancelled, the workflow moves web traffic back to the revision recorded in step 1 and redeploys the previous worker image. It never touches the database.
+
+By hand (e.g. a problem found later):
+
+```bash
+REGION=me-central2
+gcloud run revisions list --service wasil-staging-web --region $REGION   # pick the previous good one
+gcloud run services update-traffic wasil-staging-web --region $REGION --to-revisions <revision>=100
+gcloud run worker-pools describe wasil-staging-worker --region $REGION   # current image
+gcloud artifacts docker images list me-central2-docker.pkg.dev/<project>/wasil/worker --include-tags
+gcloud run worker-pools deploy wasil-staging-worker --region $REGION --image <previous worker image>
+```
+
+Artifact Registry keeps the 10 most recent versions of each image. Database: migrations are forward only. When the previous images do not work on the new schema, restore with Cloud SQL point-in-time recovery to a clone (`gcloud sql instances clone <instance> <new-instance> --point-in-time <RFC 3339 time>`), check it, then point `DATABASE_URL` at it (new secret version and a redeploy); see `go-live.md` [Rollback plan](go-live.md#rollback-plan).
+
+### PDPL: data stays in me-central2
+
+- Every resource that stores customer data is created in me-central2 only, and Terraform refuses any other region: Cloud SQL and its backups (`backup_configuration.location`), the bucket (single region), Secret Manager (user-managed replication in me-central2 only), Artifact Registry, Cloud Run, the load balancer (regional, so TLS terminates in me-central2) and Cloud Logging (logs can carry personal data: the project's `_Default` sink is pointed at the me-central2 log bucket Terraform creates, README step 2; do it before any data arrives).
+- The Terraform state bucket is created in me-central2 (README step 1). It holds resource configuration, not customer data or secret values.
+- Images are built on GitHub-hosted runners: they hold code only, never data or real secrets.
+- Leaving the region: the app's outbound calls (AI providers, Moyasar, email, Meta/WhatsApp) carry message data out by design; that transfer is the counsel question in #118, not an infrastructure setting.
+- Backups and PITR follow the instance's region; a cross-region replica or export must not be added without the owner's and counsel's approval.
 
 ## Local dry run
 
