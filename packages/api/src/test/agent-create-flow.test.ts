@@ -170,6 +170,11 @@ async function createOrg(label: string, userId: string) {
   });
   if (!org) throw new Error("Failed to create organization");
   createdOrgIds.push(org.id);
+  // These cases test the free plan: end the new workspace's trial (#71).
+  await db
+    .update(organization)
+    .set({ trialEndsAt: null })
+    .where(eq(organization.id, org.id));
   return org.id;
 }
 
