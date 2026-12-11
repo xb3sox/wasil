@@ -5,14 +5,20 @@ const CREDENTIALS = {
   [SocialProvider.APPLE]: ["APPLE_CLIENT_ID", "APPLE_CLIENT_SECRET"],
   [SocialProvider.GOOGLE]: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
   [SocialProvider.GITHUB]: ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"],
-} as const satisfies Record<SocialProvider, readonly [string, string]>;
+} as const satisfies Record<SocialProvider, readonly [keyof Env, keyof Env]>;
 
-type CredentialKey = (typeof CREDENTIALS)[SocialProvider][number];
-
-type Env = Readonly<Partial<Record<CredentialKey, string>>>;
+/** Only the credential keys of the server env are read. */
+interface Env {
+  readonly APPLE_CLIENT_ID?: string;
+  readonly APPLE_CLIENT_SECRET?: string;
+  readonly GOOGLE_CLIENT_ID?: string;
+  readonly GOOGLE_CLIENT_SECRET?: string;
+  readonly GITHUB_CLIENT_ID?: string;
+  readonly GITHUB_CLIENT_SECRET?: string;
+}
 
 /** Blank and `<placeholder>` values (as in .env.example) count as unset. */
-const isSet = (value: string | undefined) =>
+const isSet = (value: string | undefined): boolean =>
   !!value?.trim() && !value.trim().startsWith("<");
 
 /**
