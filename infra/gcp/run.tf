@@ -14,9 +14,11 @@ locals {
 resource "google_cloud_run_v2_service" "web" {
   count = var.services_enabled ? 1 : 0
 
-  name                = "${local.name}-web"
-  location            = var.region
-  ingress             = "INGRESS_TRAFFIC_ALL"
+  name     = "${local.name}-web"
+  location = var.region
+  # Only through the load balancer (lb.tf): run.app is closed, so no request
+  # can skip it and choose its own X-Forwarded-For hop (TRUSTED_PROXY_PROVIDER=gcp-lb).
+  ingress             = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
   deletion_protection = var.deletion_protection
 
   template {

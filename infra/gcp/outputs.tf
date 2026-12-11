@@ -51,7 +51,7 @@ output "database" {
 }
 
 output "web_run_url" {
-  description = "The web service's own run.app URL (the workflow smoke-tests revisions there before moving traffic)."
+  description = "The web service's own run.app URL. Closed to the internet (ingress internal + load balancer); use the domain."
   value       = var.services_enabled ? google_cloud_run_v2_service.web[0].uri : null
 }
 

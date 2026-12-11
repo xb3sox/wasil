@@ -2,9 +2,12 @@ name: CD / Deploy staging
 
 # Deploys web + worker to the staging environment on GCP me-central2 (issue
 # #134, infra/gcp/). Order: build and push the images, migrate (Cloud Run
-# job), start the new web revision without traffic and smoke-test it, deploy
-# the worker, move traffic, smoke-test the public URL. A failure once the web
-# deploy has started restores the previous web revision and worker image.
+# job), start the new web revision without traffic (Cloud Run only marks it
+# ready once its /api/health startup probe passes), deploy the worker, move
+# traffic, smoke-test through the load balancer. The service's run.app URL is
+# closed (ingress internal + load balancer), so the public URL is the only
+# test point. A failure or cancellation once the web deploy has started
+# restores the previous web revision and worker image.
 #
 # Does nothing until the repository variables from `terraform output
 # github_variables` exist (infra/gcp/README.md): the `check` job then skips
@@ -208,19 +211,15 @@ jobs:
         env:
           IMAGE: ${{ env.REGISTRY }}/web@${{ steps.web.outputs.digest }}
         run: |
+          # Fails here, before any traffic moves, when the revision never
+          # passes its startup probe (/api/health).
           gcloud run deploy "$WEB_SERVICE" --region "$REGION" --image "$IMAGE" \
-            --no-traffic --tag candidate --quiet
+            --no-traffic --quiet
           gcloud run services describe "$WEB_SERVICE" --region "$REGION" --format=json > "$RUNNER_TEMP/web-new.json"
-          revision=$(jq -r '.status.latestCreatedRevisionName' "$RUNNER_TEMP/web-new.json")
-          url=$(jq -r '.status.traffic[]? | select(.tag == "candidate") | .url' "$RUNNER_TEMP/web-new.json")
-          [ -n "$revision" ] && [ -n "$url" ] || { echo "::error::No candidate revision or URL"; exit 1; }
+          revision=$(jq -r '.status.latestReadyRevisionName // empty' "$RUNNER_TEMP/web-new.json")
+          created=$(jq -r '.status.latestCreatedRevisionName // empty' "$RUNNER_TEMP/web-new.json")
+          [ -n "$revision" ] && [ "$revision" = "$created" ] || { echo "::error::New web revision $created is not ready"; exit 1; }
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-
-      - name: 🩺 Smoke-test the new revision
-        uses: ./tooling/github/smoke
-        with:
-          base-url: ${{ steps.web_revision.outputs.url }}
 
       - name: ⚙️ Deploy worker
         id: worker
@@ -234,7 +233,7 @@ jobs:
           REVISION: ${{ steps.web_revision.outputs.revision }}
         run: gcloud run services update-traffic "$WEB_SERVICE" --region "$REGION" --to-revisions "$REVISION=100" --quiet
 
-      - name: 🩺 Smoke-test the public URL
+      - name: 🩺 Smoke-test through the load balancer
         uses: ./tooling/github/smoke
         with:
           base-url: ${{ vars.STAGING_URL }}
@@ -254,8 +253,6 @@ jobs:
             echo "Web: traffic back to $PREV_WEB"
             gcloud run services update-traffic "$WEB_SERVICE" --region "$REGION" \
               --to-revisions "$PREV_WEB=100" --quiet || status=1
-            gcloud run services update-traffic "$WEB_SERVICE" --region "$REGION" \
-              --remove-tags candidate --quiet || true
           fi
           if [ -n "$PREV_WORKER" ] && { [ "$WORKER_OUTCOME" = success ] || [ "$WORKER_OUTCOME" = failure ]; }; then
             echo "Worker: back to $PREV_WORKER"

@@ -162,7 +162,7 @@ Staging runs on Google Cloud in **me-central2 (Dammam)**. Terraform in [`infra/g
 
 | Piece       | GCP resource                                                                                                                  |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| web         | Cloud Run service `wasil-staging-web`, behind a regional HTTPS load balancer for the domain                                   |
+| web         | Cloud Run service `wasil-staging-web`, reachable only through a regional HTTPS load balancer (ingress internal + LB)          |
 | worker      | Cloud Run worker pool `wasil-staging-worker`: CPU always allocated, 1 instance                                                |
 | migrations  | Cloud Run job `wasil-staging-migrate` (the worker Dockerfile's `migrate` target)                                              |
 | Postgres    | Cloud SQL Postgres 16 (`db_version`), private IP only, TLS required, daily backups (7 kept) + 7 days PITR                     |
@@ -184,8 +184,8 @@ Follow [`infra/gcp/README.md`](../../infra/gcp/README.md#first-time-apply): stat
 1. Reads the live web service config (its plain env becomes the web image's build args) and records the live web revision and worker image.
 2. Builds and pushes `web:staging-<sha>`, `worker:<sha>` and `worker-migrate:<sha>`. The web build gets **throwaway random secrets**: the build only checks their format and its output does not depend on them, so CI never reads a real secret.
 3. Points the migration job at the new image and runs it (step 2 above): `drizzle-kit migrate`, then `db:status`; the job fails on pending migrations or a pgvector older than 0.8.0.
-4. Deploys the new web revision **without traffic** (tag `candidate`) and checks `/api/health`, `/api/ready` and `/ar` on its tagged URL.
-5. Deploys the worker, moves 100% of web traffic to the new revision and runs the same checks on `STAGING_URL`.
+4. Deploys the new web revision **without traffic**; Cloud Run marks it ready only once its `/api/health` startup probe passes (the `run.app` URL is closed: ingress internal + load balancer, so there is no pre-traffic URL to test).
+5. Deploys the worker, moves 100% of web traffic to the new revision and checks `/api/health`, `/api/ready` and `/ar` on `STAGING_URL` (through the load balancer).
 
 A failure or a cancelled run from step 4 on rolls back automatically (next section). Releases whose migrations need the app stopped or the old worker gone first (step 1 above, e.g. `0045`) are **not** safe for this pipeline: deploy those by hand with the same commands, in the order step 1 gives.
 
@@ -193,7 +193,7 @@ A failure or a cancelled run from step 4 on rolls back automatically (next secti
 
 ### Rollback on GCP
 
-Automatic: when a check after the web deploy fails or the run is cancelled, the workflow moves web traffic back to the revision recorded in step 1, removes the `candidate` tag and redeploys the previous worker image. It never touches the database.
+Automatic: when a check after the web deploy fails or the run is cancelled, the workflow moves web traffic back to the revision recorded in step 1 and redeploys the previous worker image. It never touches the database.
 
 By hand (e.g. a problem found later):
 
