@@ -4,11 +4,24 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@workspace/ui-web/input-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui-web/select";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
@@ -22,10 +35,12 @@ import { useReasonText } from "../hooks/use-reason-text";
 import { useWebsiteReader } from "../hooks/use-website-reader";
 import { ApiError } from "../lib/api-error";
 import {
+  filterSources,
   isolate,
   nextPollDelay,
   parseAddParam,
   processingKey,
+  SOURCE_KINDS,
   SOURCE_TABS,
 } from "../lib/knowledge";
 import {
@@ -33,17 +48,29 @@ import {
   fetchSources,
   requestProcessing,
   sourcesKey,
+  setSourcePublished,
+  updateSourceSchedule,
 } from "../lib/knowledge-api";
 import { isActive } from "../lib/upload-queue";
 import { AgentEmptyState } from "./agent-empty-state";
 import { KnowledgeAddSheet } from "./knowledge-add-sheet";
+import { KnowledgeQaEditSheet } from "./knowledge-qa-edit-sheet";
 import {
   DeleteSourceDialog,
   KnowledgeSourceList,
 } from "./knowledge-source-list";
 
-import type { SourceTab } from "../lib/knowledge";
+import type {
+  SourceKindFilter,
+  SourceTab,
+  SyncSchedule,
+} from "../lib/knowledge";
 import type { KnowledgeSource } from "../lib/knowledge-api";
+
+/** `GET /billing/entitlements`, only the part this page reads. */
+const scheduleEntitlementSchema = z.object({
+  limits: z.object({ allowScheduledResync: z.boolean().optional() }),
+});
 
 /**
  * The agent's knowledge: the sources it answers from, and one sheet to add
@@ -138,6 +165,97 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
     },
   });
 
+  // Plan check for scheduled re-sync; the API enforces it too. Until it loads,
+  // or when it fails, the schedule control stays disabled with no upgrade
+  // hint: a failed request says nothing about the plan.
+  const entitlementsKey = ["billing-entitlements", orgId, "schedule"] as const;
+  const entitlements = useQuery({
+    queryKey: entitlementsKey,
+    enabled: !!orgId,
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/billing/entitlements?referenceId=${encodeURIComponent(orgId)}`,
+        { credentials: "include" },
+      );
+      if (!res.ok) throw new Error(`Failed to load plan (${res.status})`);
+      return scheduleEntitlementSchema.parse(await res.json());
+    },
+  });
+  const canSchedule = entitlements.isSuccess
+    ? entitlements.data.limits.allowScheduledResync === true
+    : undefined;
+
+  const [savingSchedule, setSavingSchedule] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const schedule = useMutation({
+    mutationFn: ({
+      source,
+      syncSchedule,
+    }: {
+      source: KnowledgeSource;
+      syncSchedule: SyncSchedule;
+    }) => updateSourceSchedule(orgId, agentId, source.id, syncSchedule),
+    onMutate: ({ source }) =>
+      setSavingSchedule((ids) => new Set(ids).add(source.id)),
+    onSuccess: () =>
+      toast.add({ title: t("agents.sources.schedule.saved"), type: "success" }),
+    onError: async (error) => {
+      toast.add({ title: errorText(error), type: "error" });
+      // The plan changed since the page loaded: show the locked control.
+      if (
+        error instanceof ApiError &&
+        error.code === "billing.scheduled_resync_required"
+      ) {
+        await queryClient.invalidateQueries({ queryKey: entitlementsKey });
+      }
+    },
+    onSettled: async (_data, _error, { source }) => {
+      await queryClient.invalidateQueries({
+        queryKey: sourcesKey(orgId, agentId),
+      });
+      setSavingSchedule((ids) => {
+        const next = new Set(ids);
+        next.delete(source.id);
+        return next;
+      });
+    },
+  });
+
+  const [publishing, setPublishing] = useState<ReadonlySet<string>>(new Set());
+  const publish = useMutation({
+    mutationFn: ({
+      source,
+      published,
+    }: {
+      source: KnowledgeSource;
+      published: boolean;
+    }) => setSourcePublished(orgId, agentId, source.id, published),
+    onMutate: ({ source }) =>
+      setPublishing((ids) => new Set(ids).add(source.id)),
+    onSuccess: (_data, { published }) =>
+      toast.add({
+        title: published
+          ? t("agents.sources.publish.publishedToast")
+          : t("agents.sources.publish.unpublishedToast"),
+        type: "success",
+      }),
+    onError: (error) => toast.add({ title: errorText(error), type: "error" }),
+    onSettled: async (_data, _error, { source }) => {
+      await queryClient.invalidateQueries({
+        queryKey: sourcesKey(orgId, agentId),
+      });
+      setPublishing((ids) => {
+        const next = new Set(ids);
+        next.delete(source.id);
+        return next;
+      });
+    },
+  });
+
+  const [search, setSearch] = useState("");
+  const [kindFilter, setKindFilter] = useState<SourceKindFilter>("all");
+  const [editing, setEditing] = useState<KnowledgeSource | null>(null);
   const [pendingDelete, setPendingDelete] = useState<KnowledgeSource | null>(
     null,
   );
@@ -194,6 +312,10 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
   }
 
   const sources = sourcesQuery.data ?? [];
+  const visibleSources = filterSources(sources, {
+    query: search,
+    kind: kindFilter,
+  });
   const busyUploads = uploads.items.filter(isActive).length;
   const failedUploads = uploads.items.filter(
     (item) => item.stage === "failed",
@@ -286,6 +408,7 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
             {t("agents.knowledgeLoadError")}
           </AlertTitle>
           <AlertDescription>
+            <p>{t("loadError.fix")}</p>
             <Button
               size="sm"
               variant="outline"
@@ -310,13 +433,49 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
           </Button>
         </AgentEmptyState>
       ) : (
-        <KnowledgeSourceList
-          sources={sources}
-          now={sourcesQuery.dataUpdatedAt}
-          retryingIds={retrying}
-          onRetry={(source) => retry.mutate(source)}
-          onDelete={setPendingDelete}
-        />
+        <div className="flex flex-col gap-3">
+          <SourceFilters
+            search={search}
+            kind={kindFilter}
+            onSearchChange={setSearch}
+            onKindChange={setKindFilter}
+          />
+          {visibleSources.length === 0 ? (
+            <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed p-4">
+              <p className="text-muted-foreground text-sm">
+                {t("agents.sources.filter.noMatch")}
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setSearch("");
+                  setKindFilter("all");
+                }}
+              >
+                {t("agents.sources.filter.clear")}
+              </Button>
+            </div>
+          ) : (
+            <KnowledgeSourceList
+              sources={visibleSources}
+              now={sourcesQuery.dataUpdatedAt}
+              retryingIds={retrying}
+              canSchedule={canSchedule}
+              savingScheduleIds={savingSchedule}
+              onScheduleChange={(source, syncSchedule) =>
+                schedule.mutate({ source, syncSchedule })
+              }
+              publishingIds={publishing}
+              onPublishChange={(source, published) =>
+                publish.mutate({ source, published })
+              }
+              onRetry={(source) => retry.mutate(source)}
+              onEdit={setEditing}
+              onDelete={setPendingDelete}
+            />
+          )}
+        </div>
       )}
 
       <KnowledgeAddSheet
@@ -331,12 +490,78 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
         uploads={uploads}
         returnFocusTo={returnFocusTo}
       />
+      <KnowledgeQaEditSheet
+        orgId={orgId}
+        agentId={agentId}
+        source={editing}
+        onClose={() => setEditing(null)}
+      />
       <DeleteSourceDialog
         source={pendingDelete}
         pending={remove.isPending}
         onConfirm={(source) => remove.mutate(source)}
         onClose={() => setPendingDelete(null)}
       />
+    </div>
+  );
+}
+
+/** Search by name and narrow by type; both stay on this page only. */
+function SourceFilters({
+  search,
+  kind,
+  onSearchChange,
+  onKindChange,
+}: {
+  search: string;
+  kind: SourceKindFilter;
+  onSearchChange: (value: string) => void;
+  onKindChange: (value: SourceKindFilter) => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  const items: { value: SourceKindFilter; label: string }[] = [
+    { value: "all", label: t("agents.sources.filter.all") },
+    ...SOURCE_KINDS.map((value) => ({
+      value,
+      label: t(`agents.sources.kind.${value}`),
+    })),
+  ];
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <InputGroup className="sm:max-w-xs">
+        <InputGroupAddon>
+          <Icons.Search aria-hidden />
+        </InputGroupAddon>
+        <InputGroupInput
+          type="search"
+          value={search}
+          aria-label={t("agents.sources.filter.searchLabel")}
+          placeholder={t("agents.sources.filter.searchPlaceholder")}
+          onChange={(event) => onSearchChange(event.target.value)}
+        />
+      </InputGroup>
+      <Select
+        items={items}
+        value={kind}
+        onValueChange={(next) => {
+          const match = items.find((item) => item.value === next);
+          if (match) onKindChange(match.value);
+        }}
+      >
+        <SelectTrigger
+          aria-label={t("agents.sources.filter.typeLabel")}
+          className="sm:w-44"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent align="start">
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }

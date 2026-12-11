@@ -2,6 +2,11 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { BillingProvider } from "../types";
+import {
+  canChangeRenewal,
+  cancelSubscription,
+  checkCancelable,
+} from "./cancel";
 import { checkout, getBillingPortal } from "./checkout";
 import { webhookHandler } from "./webhook";
 
@@ -17,7 +22,16 @@ export {
 export { reconcileMoyasarPayments, RECONCILE_DEFAULTS } from "./reconcile";
 export type { ReconcileOptions, ReconcileResult } from "./reconcile";
 export { renewMoyasarSubscriptions, RENEWAL_DEFAULTS } from "./renewal";
+export {
+  isBillingSandbox,
+  SANDBOX_INVOICE_PATH,
+  SANDBOX_OUTCOMES,
+} from "./sandbox";
+export type { SandboxOutcome } from "./sandbox";
+export { getSandboxInvoice, paySandboxInvoice } from "./sandbox-pay";
+export type { SandboxInvoiceView } from "./sandbox-pay";
 export type {
+  RenewalDowngradeNotice,
   RenewalOptions,
   RenewalPriceChange,
   RenewalResult,
@@ -50,5 +64,10 @@ export const strategy = {
   updateSubscription,
   recordUsage,
   getUsage,
+  // No pause: a renewal is one invoice per period, and no pause logic exists.
+  retention: { pause: false, downgrade: true },
+  cancelSubscription,
+  canChangeRenewal,
+  checkCancelable,
   provider: BillingProvider.MOYASAR,
 } satisfies BillingProviderStrategy;

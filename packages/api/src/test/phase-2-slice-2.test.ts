@@ -1,12 +1,14 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { auth } from "@workspace/auth/server";
+import { BillingPlan } from "@workspace/billing";
 import { and, desc, eq, inArray, sql } from "@workspace/db";
 import {
   aiCostEvent,
   auditEvent,
   conversation,
+  dataSource,
   documentChunk,
   message,
   organization,
@@ -28,6 +30,21 @@ const RUN_ID = crypto.randomUUID().slice(0, 8);
 
 const createdOrgIds: string[] = [];
 const createdUserIds: string[] = [];
+
+// Scheduled re-sync is premium or higher: these workspaces are on premium.
+const premiumWorkspaceIds = new Set<string>();
+
+vi.mock("@workspace/billing/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@workspace/billing/server")>();
+  return {
+    ...actual,
+    getCustomersWithPurchasesByReferenceId: async (workspaceId: string) =>
+      premiumWorkspaceIds.has(workspaceId)
+        ? [{ entitlements: [{ id: BillingPlan.STARTER, active: true }] }]
+        : actual.getCustomersWithPurchasesByReferenceId(workspaceId),
+  };
+});
 
 async function signUpAndGetCookie(email: string, name: string) {
   const signUp = await auth.api.signUpEmail({
@@ -89,7 +106,13 @@ describe("Phase 2 Slice 2: Onboarding, Resync, Business Hours, Triage, Leads, Fe
       throw new Error("Failed to create test organization");
     }
     orgId = org.id;
+    premiumWorkspaceIds.add(orgId);
     createdOrgIds.push(orgId);
+    // Dropping the premium mock must leave the free plan: no trial (#71).
+    await db
+      .update(organization)
+      .set({ trialEndsAt: null })
+      .where(eq(organization.id, orgId));
   }, 30_000);
 
   afterAll(async () => {
@@ -258,6 +281,43 @@ describe("Phase 2 Slice 2: Onboarding, Resync, Business Hours, Triage, Leads, Fe
       .object({ source: z.object({ syncSchedule: z.string().nullable() }) })
       .parse(await scheduleRes.json());
     expect(scheduleBody.source.syncSchedule).toBe("daily");
+
+    // The list shows a next refresh only while the plan runs schedules.
+    const crawlSourceId = `p2s2_crawl_${RUN_ID}`;
+    await db.insert(dataSource).values({
+      id: crawlSourceId,
+      workspaceId: orgId,
+      agentId,
+      type: "url",
+      name: "https://docs.example.com",
+      status: "ready",
+      contentHash: `p2s2_crawl_${RUN_ID}`,
+      syncSchedule: "daily",
+      metadata: { seedUrl: "https://docs.example.com/" },
+    });
+    const listNextSyncAt = async () => {
+      const res = await appRouter.request(
+        `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/sources`,
+        { headers: { origin: ORIGIN, cookie: ownerCookie } },
+      );
+      expect(res.status).toBe(200);
+      const body = z
+        .object({
+          sources: z.array(
+            z.object({ id: z.string(), nextSyncAt: z.string().nullable() }),
+          ),
+        })
+        .parse(await res.json());
+      return body.sources.find((s) => s.id === crawlSourceId)?.nextSyncAt;
+    };
+    try {
+      expect(await listNextSyncAt()).toEqual(expect.any(String));
+      premiumWorkspaceIds.delete(orgId);
+      expect(await listNextSyncAt()).toBeNull();
+    } finally {
+      premiumWorkspaceIds.add(orgId);
+      await db.delete(dataSource).where(eq(dataSource.id, crawlSourceId));
+    }
 
     const unchangedRes = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/sources/${firstSourceId}/resync`,

@@ -177,6 +177,10 @@ describe("Issue #105: analytics per agent and CSV export", () => {
       appointments: 0,
       aiReplies: 2,
       unanswered: 1,
+      // Seeded replies carry no model metadata (issue #102).
+      aiModelReplies: 0,
+      aiCostUsd: 0,
+      aiCredits: 0,
     });
     expect(sales.csat).toEqual({ up: 1, down: 0 });
     expect(sales.channels).toEqual([{ channel: "widget", conversations: 1 }]);

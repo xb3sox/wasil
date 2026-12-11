@@ -18,14 +18,18 @@ export type NavId =
   | "inbox"
   | "agents"
   | "customers"
+  | "contacts"
   | "leads"
   | "appointments"
+  | "missions"
   | "channels"
   | "integrations"
+  | "automation"
   | "settings"
   | "general"
   | "members"
-  | "billing";
+  | "billing"
+  | "privacy";
 
 type OrganizationPaths = ReturnType<typeof pathsConfig.dashboard.organization>;
 
@@ -69,6 +73,8 @@ export const NAV: readonly NavEntry[] = [
     icon: "TrendingUp",
     minRole: "member",
     href: (p) => p.analytics,
+    // Team performance (/analytics/team) keeps Analytics active.
+    exact: false,
   },
   {
     id: "inbox",
@@ -92,8 +98,16 @@ export const NAV: readonly NavEntry[] = [
     label: "customers",
     icon: "UserRound",
     minRole: "member",
-    href: (p) => p.leads,
+    href: (p) => p.contacts.index,
     children: [
+      {
+        id: "contacts",
+        label: "contacts",
+        icon: "UsersRound",
+        minRole: "member",
+        href: (p) => p.contacts.index,
+        exact: false,
+      },
       {
         id: "leads",
         label: "leads",
@@ -107,6 +121,15 @@ export const NAV: readonly NavEntry[] = [
         icon: "Calendar",
         minRole: "member",
         href: (p) => p.appointments,
+      },
+      {
+        id: "missions",
+        label: "missions",
+        icon: "Send",
+        // Missions message customers for the workspace: admins only
+        // (missions router `adminOnly`).
+        minRole: "admin",
+        href: (p) => p.missions,
       },
     ],
   },
@@ -150,12 +173,29 @@ export const NAV: readonly NavEntry[] = [
         href: (p) => p.settings.integrations,
       },
       {
+        id: "automation",
+        label: "automation",
+        icon: "Zap",
+        // Rules and macros are managed by admins (inbox automation router).
+        minRole: "admin",
+        href: (p) => p.settings.automation,
+      },
+      {
         id: "billing",
         label: "billing",
         icon: "CreditCard",
         // Every role holds `billing: ["read"]` (packages/auth rbac/roles.ts).
         minRole: "member",
         href: (p) => p.settings.billing,
+      },
+      {
+        id: "privacy",
+        label: "dataPrivacy",
+        icon: "Lock",
+        // Any member reads the retention window; the page disables what
+        // only the owner may do (export, changing retention).
+        minRole: "member",
+        href: (p) => p.settings.privacy,
       },
     ],
   },
@@ -188,6 +228,6 @@ export const canAccessNav = (id: NavId, role: MemberRole) => {
   return entry ? canUseNav(entry.minRole, role) : false;
 };
 
-/** The settings sections (Workspace, Team, Channels, Integrations, Billing) the role may open. */
+/** The settings sections (Workspace, Team, Channels, Integrations, Automation, Billing, Data & privacy) the role may open. */
 export const getSettingsNav = (role: MemberRole): readonly NavEntry[] =>
   getVisibleNav(role).find((entry) => entry.id === "settings")?.children ?? [];

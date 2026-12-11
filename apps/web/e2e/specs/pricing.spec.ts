@@ -12,26 +12,30 @@ const cases = [
     h1: "Simple pricing in riyals",
     plans: ["Free", "Starter", "Growth"],
     cta: "Talk to us",
+    yearly: "Yearly (2 months free)",
   },
   {
     locale: "ar",
     h1: "أسعار واضحة بالريال",
     plans: ["مجانية", "المبتدئة", "النمو"],
     cta: "تواصل معنا",
+    yearly: "سنوي (شهران مجانًا)",
   },
 ] as const;
 
-for (const { locale, h1, plans, cta } of cases) {
-  test(`/${locale}/pricing shows the SAR plans, indexable, with JSON-LD`, async ({
+for (const { locale, h1, plans, cta, yearly } of cases) {
+  test(`/${locale}/pricing shows the SAR plans, noindex, with JSON-LD`, async ({
     page,
   }) => {
     const health = watchPageHealth(page);
     await page.goto(localized(pathsConfig.marketing.pricing, locale));
 
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(h1);
-    await expect(
-      page.locator('meta[name="robots"][content*="noindex"]'),
-    ).toHaveCount(0);
+    // Unpublished until the margin check (IS_PRICING_PUBLISHED).
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      /noindex/,
+    );
 
     const main = page.getByRole("main");
     for (const name of plans) {
@@ -46,10 +50,20 @@ for (const { locale, h1, plans, cta } of cases) {
       expect(text).not.toContain(name);
     }
 
+    // Annual is derived: 10 x monthly, shown after the switch.
+    const before = await main.innerText();
+    await main.getByRole("button", { name: yearly }).click();
+    await expect(main.getByRole("button", { name: yearly })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(await main.innerText()).not.toEqual(before);
+
     const jsonLd = await page
       .locator('script[type="application/ld+json"]')
       .allTextContents();
     expect(jsonLd.join("\n")).toContain('"priceCurrency":"SAR"');
+    expect(jsonLd.join("\n")).toContain('"valueAddedTaxIncluded":false');
 
     await page.waitForLoadState("networkidle");
     expect(health.documentLoads()).toBe(1);
@@ -57,8 +71,10 @@ for (const { locale, h1, plans, cta } of cases) {
   });
 }
 
-test("sitemap lists the pricing page", async ({ request }) => {
+test("sitemap leaves the pricing page out until published", async ({
+  request,
+}) => {
   const res = await request.get("/sitemap.xml");
   expect(res.ok()).toBe(true);
-  expect(await res.text()).toContain("/pricing");
+  expect(await res.text()).not.toContain("/pricing");
 });

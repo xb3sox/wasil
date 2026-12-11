@@ -33,6 +33,23 @@ export const PAID_CHECKOUT_ENABLED: boolean = false;
 const SAR = "sar";
 const ANNUAL_MONTHS_CHARGED = 10;
 
+/**
+ * Founding-50 (#350, revised 2026-12-11): the first 50 stores that sign
+ * before 1 February 2027 (Riyadh time) pay 50% off their plan for 24 months,
+ * at the plan's quota as it is when they sign. Checkout does not apply it
+ * yet: paid plans start through sales while `PAID_CHECKOUT_ENABLED` is off.
+ */
+export const FOUNDING_OFFER = {
+  percentOff: 50,
+  stores: 50,
+  months: 24,
+  signBefore: new Date("2027-02-01T00:00:00+03:00"),
+} as const;
+
+/** Whether the Founding-50 offer still takes new stores at `now`. */
+export const isFoundingOfferOpen = (now: Date = new Date()) =>
+  now.getTime() < FOUNDING_OFFER.signBefore.getTime();
+
 const sarPlanVariants = (plan: string, monthlyHalalas: number) =>
   [
     {
@@ -86,6 +103,12 @@ export const config = billingConfigSchema.parse({
       features: Object.values(FEATURES[BillingPlan.GROWTH]),
       variants: sarPlanVariants(BillingPlan.GROWTH, 44_900),
     },
+  ],
+  // Owner-set top-up packs (#412). Halalas, VAT included and charged as is,
+  // unlike plan prices, which are pre-VAT and get VAT added at checkout.
+  topUpPacks: [
+    { id: "topup-1000", credits: 1_000, cost: 4_900, currency: "sar" },
+    { id: "topup-5000", credits: 5_000, cost: 19_900, currency: "sar" },
   ],
 }) satisfies BillingConfig;
 

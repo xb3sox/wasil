@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { getTranslation } from "@workspace/i18n/server";
 
-import { lineText, PLAN_NAMES } from "../line-text";
+import { lineText, PLAN_NAMES, variantLineText } from "../line-text";
 
 describe("invoice line text", () => {
   it("uses the same plan names as the billing translations", async () => {
@@ -31,5 +31,15 @@ describe("invoice line text", () => {
       ar: "اشتراك سنوي في واصل",
       en: "Wasil, yearly subscription",
     });
+  });
+
+  it("names a top-up pack as message credits, not a subscription", () => {
+    expect(variantLineText("topup-1000", null)).toEqual({
+      ar: "رصيد رسائل واصل",
+      en: "Wasil message credits",
+    });
+    expect(variantLineText("starter-month-sar", "month")).toEqual(
+      lineText("starter", "month"),
+    );
   });
 });

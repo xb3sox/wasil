@@ -60,7 +60,9 @@ export async function billingPageUrl(
 }
 
 /** Emails of the people who pay for this workspace. */
-async function billingRecipients(referenceId: string): Promise<string[]> {
+export async function billingRecipients(
+  referenceId: string,
+): Promise<string[]> {
   const owners = await db
     .select({ email: user.email })
     .from(member)
@@ -82,7 +84,7 @@ async function billingRecipients(referenceId: string): Promise<string[]> {
 }
 
 /** Minor units as "1,099.00 SAR": Latin digits, LTR-safe in both locales. */
-const formatAmount = (minor: number, currency: string) =>
+export const formatAmount = (minor: number, currency: string) =>
   `${Math.floor(minor / 100).toLocaleString("en-US")}.${String(minor % 100).padStart(2, "0")} ${currency}`;
 
 const sendTemplate = async (email: PriceChangeEmail) => {

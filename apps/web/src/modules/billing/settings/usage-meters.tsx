@@ -17,6 +17,10 @@ export interface WorkspaceUsage {
   readonly agentsCount: number;
   readonly monthlyMessagesUsed: number;
   readonly storageBytesUsed: number;
+  /** Unexpired purchased credits (#412): they extend the monthly allowance. */
+  readonly activeCredits: number;
+  /** Purchased credits not yet spent this period (#413). */
+  readonly creditsRemaining: number;
 }
 
 export interface WorkspaceLimits {
@@ -44,7 +48,7 @@ export const UsageMeters = ({
       id: "messages",
       label: t("settings.usage.messages"),
       used: usage.monthlyMessagesUsed,
-      limit: limits.maxMonthlyMessages,
+      limit: limits.maxMonthlyMessages + usage.activeCredits,
       format: (value: number) => formatCount(value, locale),
     },
     {
@@ -96,6 +100,17 @@ export const UsageMeters = ({
             </Progress>
           );
         })}
+        <dl className="flex items-center gap-2 text-sm">
+          <dt className="font-medium">
+            {t("settings.usage.creditsRemaining")}
+          </dt>
+          <dd
+            className="text-muted-foreground ms-auto tabular-nums"
+            data-testid="billing-credits-remaining"
+          >
+            {formatCount(usage.creditsRemaining, locale)}
+          </dd>
+        </dl>
       </SettingsCardContent>
     </SettingsCard>
   );

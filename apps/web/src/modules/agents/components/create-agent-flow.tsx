@@ -23,7 +23,6 @@ import {
 } from "react";
 import * as z from "zod";
 
-import { MemberRole } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
 import {
   AGENT_TEMPLATES,
@@ -55,10 +54,10 @@ import {
 } from "@workspace/ui-web/tabs";
 
 import { pathsConfig } from "~/config/paths";
-import { authClient } from "~/lib/auth/client";
 import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
+import { usePermission } from "~/modules/organization/hooks/use-permission";
 
 import { useApiErrorText } from "../hooks/use-api-error-text";
 import { useReasonText } from "../hooks/use-reason-text";
@@ -1019,6 +1018,7 @@ function KnowledgeSummaryStatus({
   knowledgeHref: string;
 }) {
   const { t, i18n } = useTranslation("dashboard");
+  const errorText = useApiErrorText();
   const number = new Intl.NumberFormat(i18n.language);
 
   if (sources.isPending) {
@@ -1033,6 +1033,8 @@ function KnowledgeSummaryStatus({
   if (sources.isError) {
     icon = <Icons.TriangleAlert className="text-destructive size-4" />;
     title = t("agents.create.knowledge.summary.loadError");
+    // What went wrong and what to do; the button retries.
+    body = errorText(sources.error);
     action = (
       <Button
         size="sm"
@@ -1615,7 +1617,7 @@ function AllowSiteDomain({
 }) {
   const { t } = useTranslation("dashboard");
   const queryClient = useQueryClient();
-  const { activeMember } = useActiveOrganization();
+  const permission = usePermission({ agent: ["update"] });
   const [error, setError] = useState<DomainErrorKey | null>(null);
   // Saved by this page: shown as allowed until a newer list says otherwise.
   const [saved, setSaved] = useState<{ domain: string; at: number } | null>(
@@ -1623,10 +1625,7 @@ function AllowSiteDomain({
   );
   const resultRef = useRef<HTMLDivElement>(null);
   const queryKey = agentDomainsKey(orgId, agentId);
-  const canEdit = authClient.organization.checkRolePermission({
-    permissions: { agent: ["update"] },
-    role: activeMember?.role ?? MemberRole.MEMBER,
-  });
+  const canEdit = permission.allowed;
 
   const query = useQuery({
     queryKey,
@@ -1708,7 +1707,7 @@ function AllowSiteDomain({
             {t(`agents.deploy.${error}`)}
           </p>
         )}
-        {!allowed && !canEdit && activeMember && (
+        {!allowed && !canEdit && !permission.isLoading && (
           <p className="text-sm">{t("agents.deploy.domainsReadOnly")}</p>
         )}
         <p className="text-xs">{t("agents.create.live.domainsExactHint")}</p>

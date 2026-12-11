@@ -10,6 +10,13 @@ import { CLAIM_FEATURES, claims } from "~/config/claims";
 import type { BillingConfig, BillingPlan } from "@workspace/billing";
 import type { Claims } from "~/config/claims";
 
+/**
+ * Whether /pricing is published (indexed and in the sitemap). Off until the
+ * owner's margin check on the #136 models is done (#350); the page still
+ * renders for direct links, with `noindex`.
+ */
+export const IS_PRICING_PUBLISHED: boolean = false;
+
 /** One plan as the pricing page shows it; every number comes from config. */
 export interface PricingPlan {
   readonly id: BillingPlan;
@@ -17,8 +24,10 @@ export interface PricingPlan {
   readonly description: string;
   readonly badge: string | null;
   readonly features: readonly string[];
-  /** Agent replies a month: the limit the product enforces. */
-  readonly monthlyReplies: number;
+  /** Conversations a month: the plan quota the product enforces (#491). */
+  readonly monthlyConversations: number;
+  /** Workspace members, owner included: the enforced member limit. */
+  readonly members: number;
   /** Smallest currency unit (halalas), before VAT. */
   readonly monthly: number;
   readonly yearly: number | null;
@@ -65,7 +74,9 @@ export const getPricingPlans = (
         description: plan.description,
         badge: plan.badge,
         features: plan.features.filter((f) => isClaimable(f, state)),
-        monthlyReplies: getPlanEntitlements(plan.id).maxMonthlyMessages,
+        monthlyConversations: getPlanEntitlements(plan.id)
+          .maxMonthlyConversations,
+        members: getPlanEntitlements(plan.id).maxMembers,
         monthly: monthly.cost,
         yearly: yearly?.cost ?? null,
         currency: monthly.currency.toUpperCase(),

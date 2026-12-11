@@ -20,7 +20,7 @@
       "description": "Paid plans are not available in this workspace yet, so there is nothing to subscribe to or pay for. Your workspace works within these limits.",
       "limitsTitle": "Current limits",
       "agents": "Up to {{count}} agents",
-      "messages": "Up to {{count}} agent replies per month",
+      "messages": "Up to {{count}} AI credits per month",
       "sources": "Up to {{count}} knowledge sources per agent",
       "storage": "Up to {{count}} MB of storage"
     },
@@ -32,16 +32,54 @@
     },
     "usage": {
       "title": "Usage",
-      "description": "What this workspace uses against its current limits. Agent replies reset at the start of each calendar month (UTC).",
-      "messages": "Agent replies this month",
+      "description": "What this workspace uses against its current limits. Each AI reply uses at least 1 credit; larger models use more. Credits reset at the start of each calendar month (UTC).",
+      "messages": "AI credits this month",
       "agents": "Agents",
       "storage": "Storage",
+      "creditsRemaining": "Top-up credits remaining",
       "value": "{{used}} of {{limit}}"
     },
     "renewal": {
       "title": "Renewal invoice",
       "description": "Your next paid period is invoiced. Pay {{amount}} {{currency}} to keep your plan after {{date}}.",
       "pay": "Pay renewal"
+    },
+    "topUp": {
+      "title": "Buy more AI credits",
+      "description": "Add AI credits to this workspace's monthly allowance. Credits you buy last until the end of the calendar month (UTC) and appear in Usage once the payment is confirmed.",
+      "credits": "{{credits}} AI credits",
+      "price": "{{amount}} SAR, incl. VAT",
+      "buy": "Buy",
+      "buyLabel": "Buy {{credits}} AI credits"
+    },
+    "cancel": {
+      "action": "Cancel subscription",
+      "title": "Cancel your subscription",
+      "description": "Tell us the main reason you are leaving. It helps us improve Wasil.",
+      "reasonLabel": "Main reason",
+      "reasons": {
+        "price": "The price is too high",
+        "not_enough_value": "Not getting enough value",
+        "missing_feature": "A feature I need is missing",
+        "switching_tool": "Switching to another tool",
+        "other": "Something else"
+      },
+      "detailsLabel": "Tell us more",
+      "detailsPlaceholder": "What made you decide to leave?",
+      "continue": "Continue",
+      "keep": "Keep my plan",
+      "confirm": "Cancel subscription",
+      "confirmDescription": "Your plan stays active until {{date}}. After that, your workspace moves to the Free plan. Your data is kept.",
+      "offerTitle": "Pay less instead",
+      "offerDescription": "Switch to the {{plan}} plan for {{amount}} {{currency}} incl. VAT from your next renewal on {{date}}. You keep your workspace, agents and knowledge.",
+      "acceptDowngrade": "Switch to {{plan}}",
+      "noPause": "Pausing is not available for your payment method.",
+      "cancelAnyway": "Cancel anyway",
+      "canceled": "Your subscription is canceled. Your plan stays active until {{date}}.",
+      "downgraded": "Done. Your plan changes to {{plan}} at your next renewal on {{date}}.",
+      "endsOn": "Canceled. Active until {{date}}.",
+      "downgradesOn": "Changes to a cheaper plan on {{date}}.",
+      "portal": "Finish cancelling in the billing portal."
     }
   },
   "additionalUsage": "Additional {{unit}}",
@@ -81,7 +119,7 @@
     "citedAnswers": "Answers with sources",
     "humanHandoff": "Hand over to your team",
     "whatsapp": "WhatsApp Business",
-    "orderLookup": "Salla & Shopify order status",
+    "orderLookup": "Salla order status",
     "analytics": "Conversation analytics",
     "appointments": "Appointment booking",
     "noBranding": "No Wasil badge"
@@ -112,7 +150,13 @@
     "promotionCodeRetrieve": "Could not retrieve promotion code.",
     "usageRetrieve": "Could not retrieve usage from billing provider.",
     "subscriptionItemNotFound": "No subscription item was found for this subscription.",
-    "subscriptionUpdate": "Unable to update the subscription in the billing provider."
+    "subscriptionUpdate": "Unable to update the subscription in the billing provider.",
+    "renewalPaid": "Your next period is already paid, so there is nothing to cancel here.",
+    "renewalInProgress": "Your renewal invoice is being issued right now. Try again in a minute.",
+    "subscriptionNotActive": "This subscription is no longer active.",
+    "alreadyCanceled": "This subscription is already canceled.",
+    "downgradeNeedsPriceReason": "The cheaper plan is offered when price is the reason.",
+    "downgradeUnavailable": "A cheaper plan is no longer available for this subscription."
   },
   "subscription": {
     "status": {
@@ -200,5 +244,49 @@
       "back": "Back to billing",
       "notFound": "This invoice does not exist or you cannot view it."
     }
+  },
+  "bl": {
+    "title": "Billing & Usage",
+    "subtitle": "Manage your plan and track message consumption",
+    "currentPlan": "Current plan",
+    "currentBadge": "Your current plan",
+    "freePlan": "Free plan",
+    "perMonth": "month",
+    "renews": "Subscription renews automatically at the start of each month (Riyadh time)",
+    "meterMessages": "Messages",
+    "meterAgents": "Agents",
+    "meterKnowledge": "Knowledge sources",
+    "popular": "Recommended",
+    "activate": "Activate",
+    "confirmTitle": "Activate the {{name}} plan?",
+    "confirmDesc": "Billing is a sandbox — nothing is charged now; change plans anytime.",
+    "confirmDescUnavailable": "Paid plan activation is disabled on this deployment — this plan activates free of charge, nothing is billed. For a paid subscription contact sales@wasil.ai.",
+    "subscribeToast": "The {{name}} plan is now active",
+    "stripeSuccess": "Subscription activated",
+    "stripeCancel": "Payment canceled",
+    "confirmDescLive": "You'll be redirected to Stripe to complete payment and activate the subscription.",
+    "confirmDescLivePsp": "You'll be redirected to the payment page to complete payment and activate the subscription.",
+    "enterpriseTitle": "Enterprise",
+    "enterpriseDesc": "Custom limits, SLA, and bespoke integrations",
+    "contactUs": "Contact us",
+    "sandboxTitle": "Billing sandbox",
+    "sandboxDesc": "Nothing is charged — Mada and Apple Pay need a licensed Saudi provider (in setup).",
+    "unavailableTitle": "Paid plan activation is not available yet",
+    "unavailableDesc": "No payment provider is connected yet, so paid plans cannot be activated from this screen — to subscribe now, reach us at",
+    "unavailableTooltip": "Paid plan activation is not available yet — contact sales@wasil.ai",
+    "ledger": "Usage ledger",
+    "ledgerSub": "Last 50 model operations",
+    "renewalDate": "Next renewal: {{date}}",
+    "colDate": "Date",
+    "colOperation": "Operation",
+    "colAgent": "Agent",
+    "colTokensIn": "Input tokens",
+    "colTokensOut": "Output tokens",
+    "colCost": "Cost",
+    "colBillable": "Billable messages",
+    "opChat": "Chat",
+    "opEmbedding": "Embedding",
+    "emptyLedger": "No usage yet — send your first message to see details",
+    "zatca": "E-invoicing per ZATCA is in setup — receipts are display only."
   }
 }

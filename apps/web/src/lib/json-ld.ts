@@ -204,17 +204,26 @@ export const buildArticleJsonLd = ({
   },
 });
 
-/** Inline `<script type="application/ld+json">` body, safe against `</script>`. */
+/** One plan price as the pricing page shows it. */
+interface PricingOffer {
+  readonly name: string;
+  /** Major units (SAR), before VAT. */
+  readonly price: number;
+  readonly currency: string;
+  /** UN/CEFACT billing unit: `MON` a month, `ANN` a year. */
+  readonly unitCode: "MON" | "ANN";
+}
+
 interface PricingJsonLdInput {
   /** Absolute URL of the pricing page in this language. */
   readonly url: string;
   readonly name: string;
   readonly description: string;
-  /** Plans exactly as the page shows them; prices in major units, pre-VAT. */
-  readonly offers: readonly { name: string; price: number; currency: string }[];
+  /** Prices exactly as the page shows them (monthly and yearly). */
+  readonly offers: readonly PricingOffer[];
 }
 
-/** Product + monthly Offers for the pricing page, matching visible prices. */
+/** Product + Offers for the pricing page, matching the visible prices. */
 export const buildPricingJsonLd = ({
   url,
   name,
@@ -236,11 +245,12 @@ export const buildPricingJsonLd = ({
       "@type": "UnitPriceSpecification",
       price: offer.price.toFixed(2),
       priceCurrency: offer.currency,
-      unitCode: "MON",
+      unitCode: offer.unitCode,
       valueAddedTaxIncluded: false,
     },
   })),
 });
 
+/** Inline `<script type="application/ld+json">` body, safe against `</script>`. */
 export const toJsonLdScript = (data: unknown) =>
   JSON.stringify(data).replace(/</g, "\\u003c");

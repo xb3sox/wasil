@@ -5,9 +5,17 @@ import { Card, CardContent, CardHeader } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
 
 import { pathsConfig } from "~/config/paths";
+import { api } from "~/lib/api/server";
 import { getTranslation } from "~/lib/i18n";
 import { AgentEmptyState } from "~/modules/agents/components/agent-empty-state";
 import { AgentFilter } from "~/modules/analytics/components/agent-filter";
+import { AnalyticsTabs } from "~/modules/analytics/components/analytics-tabs";
+import {
+  BarList,
+  CHANNEL_LABELS,
+  InsightCard,
+} from "~/modules/analytics/components/insight-parts";
+import { ResolutionSection } from "~/modules/analytics/components/resolution-section";
 import { PageHeader } from "~/modules/common/layout/dashboard/page-header";
 import { TurboLink } from "~/modules/common/turbo-link";
 import { ConversationsChart } from "~/modules/overview/components/conversations-chart-lazy";
@@ -20,11 +28,14 @@ import {
 } from "~/modules/overview/components/overview-parts";
 import {
   ANALYTICS_PERIODS,
+  formatCostPerReply,
   formatCount,
   formatDay,
   formatShare,
 } from "~/modules/overview/lib/format";
 
+import type { ResolutionReport } from "~/modules/analytics/components/resolution-section";
+import type { ResolutionChannel } from "~/modules/analytics/lib/resolution";
 import type { Overview, T } from "~/modules/overview/components/overview-parts";
 import type { OverviewPeriod } from "~/modules/overview/lib/format";
 
@@ -34,32 +45,37 @@ import type { OverviewPeriod } from "~/modules/overview/lib/format";
  * chart (lazy, client-only) and volume by channel. Guidance instead of empty
  * charts until there is data. Issue #105: filtered to one agent through
  * `?agent=`, and downloadable as CSV for the same period and agent.
+ * Issue #607: the strict AI resolution rate for the same period and agent,
+ * filtered to one channel through `?channel=`.
  */
 export async function AnalyticsView({
   slug,
   organizationId,
   period,
   agentId,
+  channel,
 }: {
   slug: string;
   organizationId: string;
   period: OverviewPeriod;
   agentId: string | null;
+  channel: ResolutionChannel | null;
 }) {
-  const [{ t, i18n }, result] = await Promise.all([
+  const [{ t, i18n }, result, resolution] = await Promise.all([
     getTranslation({ ns: "dashboard" }),
     loadOverviewResult(organizationId, period, agentId ?? undefined),
+    loadResolution(organizationId, period, agentId, channel),
   ]);
   const locale = i18n.language;
   const paths = pathsConfig.dashboard.organization(slug);
   // A stale or foreign `?agent=` (deleted agent, old bookmark): drop the
   // filter instead of an error whose Retry would keep it.
   if (agentId && !result.ok && result.notFound) {
-    redirect(`${paths.analytics}?${query(period, null)}`);
+    redirect(`${paths.analytics}?${query(period, null, channel)}`);
   }
   const overview = result.ok ? result.overview : null;
   const href = (days: OverviewPeriod) =>
-    `${paths.analytics}?${query(days, agentId)}`;
+    `${paths.analytics}?${query(days, agentId, channel)}`;
   const exportHref = `/api/organizations/${encodeURIComponent(organizationId)}/overview/export?${new URLSearchParams(
     { days: String(period), ...(agentId ? { agentId } : {}) },
   ).toString()}`;
@@ -78,12 +94,12 @@ export async function AnalyticsView({
                 {
                   value: "",
                   label: t("analytics.filter.allAgents"),
-                  href: `${paths.analytics}?${query(period, null)}`,
+                  href: `${paths.analytics}?${query(period, null, channel)}`,
                 },
                 ...overview.agents.map((row) => ({
                   value: row.id,
                   label: row.name,
-                  href: `${paths.analytics}?${query(period, row.id)}`,
+                  href: `${paths.analytics}?${query(period, row.id, channel)}`,
                 })),
               ]}
             />
@@ -108,7 +124,9 @@ export async function AnalyticsView({
           )}
         </>
       }
-    />
+    >
+      <AnalyticsTabs t={t} slug={slug} current="overview" />
+    </PageHeader>
   );
 
   if (!overview) {
@@ -164,6 +182,16 @@ export async function AnalyticsView({
       ) : (
         <>
           <Metrics t={t} overview={overview} locale={locale} period={period} />
+          {resolution && (
+            <ResolutionSection
+              t={t}
+              report={resolution}
+              locale={locale}
+              channelHref={(value) =>
+                `${paths.analytics}?${query(period, agentId, value)}`
+              }
+            />
+          )}
           {hasConversations && (
             <div className="grid gap-6 lg:grid-cols-5">
               <TrendCard
@@ -175,18 +203,47 @@ export async function AnalyticsView({
               <ChannelsCard t={t} overview={overview} locale={locale} />
             </div>
           )}
+          <Insights t={t} overview={overview} locale={locale} paths={paths} />
+          <SlaMetrics t={t} overview={overview} locale={locale} />
         </>
       )}
     </div>
   );
 }
 
-/** The Analytics page's query: period, plus the agent when filtered. */
-function query(days: OverviewPeriod, agent: string | null) {
+/** The Analytics page's query: period, plus the agent and channel when filtered. */
+function query(
+  days: OverviewPeriod,
+  agent: string | null,
+  channel: ResolutionChannel | null = null,
+) {
   return new URLSearchParams({
     period: String(days),
     ...(agent ? { agent } : {}),
+    ...(channel ? { channel } : {}),
   }).toString();
+}
+
+/** The resolution report, or null when it did not load (the section hides). */
+async function loadResolution(
+  organizationId: string,
+  period: OverviewPeriod,
+  agentId: string | null,
+  channel: ResolutionChannel | null,
+): Promise<ResolutionReport | null> {
+  try {
+    const res = await api.organizations[":id"].overview.resolution.$get({
+      param: { id: organizationId },
+      query: {
+        days: String(period),
+        ...(agentId ? { agentId } : {}),
+        ...(channel ? { channel } : {}),
+      },
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
 }
 
 function Guidance({
@@ -260,7 +317,7 @@ function Metrics({
       <h2 id="analytics-metrics" className="sr-only">
         {t("analytics.metrics.title")}
       </h2>
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Metric
           label={t("home.metrics.conversations")}
           value={formatCount(totals.conversations, locale)}
@@ -300,6 +357,76 @@ function Metrics({
               : null
           }
         />
+        <Metric
+          label={t("analytics.metrics.costPerReply")}
+          value={
+            formatCostPerReply(
+              totals.aiCostUsd,
+              totals.aiModelReplies,
+              locale,
+            ) ?? ""
+          }
+          empty={totals.aiModelReplies === 0 ? noData : null}
+          note={
+            totals.aiModelReplies > 0
+              ? t("analytics.metrics.costPerReplyNote", {
+                  credits: formatCount(totals.aiCredits, locale),
+                  replies: formatCount(totals.aiModelReplies, locale),
+                })
+              : null
+          }
+        />
+      </dl>
+    </section>
+  );
+}
+
+const SLA_METRICS = ["firstResponse", "nextResponse", "resolution"] as const;
+
+/**
+ * Inbox SLA targets met and missed in the period (issue #521): the share on
+ * time per target. Hidden until a workspace has SLA results, so teams
+ * without policies see no empty tiles.
+ */
+function SlaMetrics({
+  t,
+  overview,
+  locale,
+}: {
+  t: T;
+  overview: Overview;
+  locale: string;
+}) {
+  const { sla } = overview;
+  const hasResults = SLA_METRICS.some(
+    (key) => sla[key].met + sla[key].missed > 0,
+  );
+  if (!hasResults) return null;
+  return (
+    <section aria-labelledby="analytics-sla" className="flex flex-col gap-3">
+      <h2 id="analytics-sla" className="font-heading text-base font-semibold">
+        {t("analytics.sla.title")}
+      </h2>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {SLA_METRICS.map((key) => {
+          const { met, missed } = sla[key];
+          return (
+            <Metric
+              key={key}
+              label={t(`analytics.sla.${key}`)}
+              value={formatShare(met, met + missed, locale) ?? ""}
+              empty={met + missed === 0 ? t("analytics.sla.none") : null}
+              note={
+                met + missed > 0
+                  ? t("analytics.sla.note", {
+                      met: formatCount(met, locale),
+                      missed: formatCount(missed, locale),
+                    })
+                  : null
+              }
+            />
+          );
+        })}
       </dl>
     </section>
   );
@@ -388,15 +515,6 @@ function TrendCard({
   );
 }
 
-const CHANNEL_LABELS = {
-  widget: "inbox.channels.widget",
-  hosted: "inbox.channels.hosted",
-  api: "inbox.channels.api",
-  whatsapp: "inbox.channels.whatsapp",
-  email: "inbox.channels.email",
-  playground: "inbox.channels.playground",
-} as const;
-
 /**
  * Volume by channel as plain bars (no chart library): widths are inline-size
  * percentages from the start edge, so they follow the reading direction.
@@ -464,5 +582,135 @@ function ChannelsCard({
         </ul>
       </CardContent>
     </Card>
+  );
+}
+
+const SENTIMENTS = [
+  { key: "positive", bar: "bg-success" },
+  { key: "neutral", bar: "bg-muted-foreground" },
+  { key: "negative", bar: "bg-destructive" },
+] as const;
+
+/**
+ * Issue #477: what the analysis job extracted for the period's
+ * conversations: the sentiment split, the top topics and the conversations
+ * still waiting for a follow-up. A note instead while nothing is analysed.
+ */
+function Insights({
+  t,
+  overview,
+  locale,
+  paths,
+}: {
+  t: T;
+  overview: Overview;
+  locale: string;
+  paths: ReturnType<typeof pathsConfig.dashboard.organization>;
+}) {
+  const { sentiment, topics, followUp } = overview.insights;
+  const nothing = sentiment.analyzed === 0 && followUp.count === 0;
+  return (
+    <section
+      aria-labelledby="analytics-insights"
+      className="flex flex-col gap-3"
+      data-testid="analytics-insights"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 id="analytics-insights" className="font-heading font-semibold">
+          {t("analytics.insights.title")}
+        </h2>
+        <p className="text-muted-foreground text-sm">
+          {nothing
+            ? t("analytics.insights.empty")
+            : t("analytics.insights.description", {
+                analyzed: formatCount(sentiment.analyzed, locale),
+              })}
+        </p>
+      </div>
+      {!nothing && (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <InsightCard title={t("analytics.insights.sentiment.title")}>
+            <BarList
+              items={SENTIMENTS.map((row) => ({
+                key: row.key,
+                label: t(`analytics.insights.sentiment.${row.key}`),
+                value: sentiment[row.key],
+                bar: row.bar,
+              }))}
+              total={sentiment.analyzed}
+              locale={locale}
+              t={t}
+            />
+          </InsightCard>
+          <InsightCard title={t("analytics.insights.topics.title")}>
+            {topics.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                {t("analytics.insights.topics.empty")}
+              </p>
+            ) : (
+              <BarList
+                items={topics.map((row) => ({
+                  key: row.topic,
+                  label: row.topic,
+                  value: row.conversations,
+                  bar: "bg-chart-1",
+                }))}
+                total={sentiment.analyzed}
+                locale={locale}
+                t={t}
+              />
+            )}
+          </InsightCard>
+          <InsightCard
+            title={t("analytics.insights.followUp.title")}
+            count={formatCount(followUp.count, locale)}
+          >
+            {followUp.count === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                {t("analytics.insights.followUp.empty")}
+              </p>
+            ) : (
+              <ul
+                className="flex flex-col gap-3 text-sm"
+                data-testid="analytics-follow-up"
+              >
+                {followUp.items.map((item) => (
+                  <li key={item.id} className="flex flex-col gap-0.5">
+                    <TurboLink
+                      href={paths.inbox.conversation(item.id)}
+                      className="font-medium hover:underline"
+                    >
+                      <bdi>
+                        {item.contactName ??
+                          item.title ??
+                          t("home.attention.visitor")}
+                      </bdi>
+                    </TurboLink>
+                    {(item.topic || item.sentiment) && (
+                      <span className="text-muted-foreground">
+                        {item.topic && <bdi>{item.topic}</bdi>}
+                        {item.topic && item.sentiment && " · "}
+                        {item.sentiment &&
+                          t(`analytics.insights.sentiment.${item.sentiment}`)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+                {followUp.count > followUp.items.length && (
+                  <li className="text-muted-foreground">
+                    {t("home.attention.more", {
+                      n: formatCount(
+                        followUp.count - followUp.items.length,
+                        locale,
+                      ),
+                    })}
+                  </li>
+                )}
+              </ul>
+            )}
+          </InsightCard>
+        </div>
+      )}
+    </section>
   );
 }

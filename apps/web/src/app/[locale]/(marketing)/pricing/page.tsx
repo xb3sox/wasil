@@ -1,5 +1,13 @@
-import { VAT_RATE_BASIS_POINTS, formatPrice } from "@workspace/billing";
+import {
+  FOUNDING_OFFER,
+  TRIAL_DAYS,
+  TRIAL_PLAN,
+  VAT_RATE_BASIS_POINTS,
+  formatPrice,
+  isFoundingOfferOpen,
+} from "@workspace/billing";
 import { isKey } from "@workspace/i18n";
+import { cn } from "@workspace/ui";
 import { buttonVariants } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 
@@ -10,7 +18,9 @@ import { getLocale, getTranslation } from "~/lib/i18n";
 import { buildPricingJsonLd, toJsonLdScript } from "~/lib/json-ld";
 import { getMetadata, seoOptions } from "~/lib/metadata";
 import { toAbsoluteUrl } from "~/lib/seo";
+import { BillingPeriodSwitch } from "~/modules/billing/pricing/billing-period-switch";
 import {
+  IS_PRICING_PUBLISHED,
   freeMonthsPerYear,
   getPricingPlans,
 } from "~/modules/billing/pricing/plans";
@@ -24,6 +34,8 @@ export const generateMetadata = getMetadata({
   title: `marketing:${claimKey("landing.pricing.title", claims.paymentsLive)}`,
   description: `marketing:${claimKey("landing.pricing.body", claims.paymentsLive)}`,
   canonical: pathsConfig.marketing.pricing,
+  // Unpublished until the margin check is done (`IS_PRICING_PUBLISHED`).
+  ...(IS_PRICING_PUBLISHED ? {} : { robots: "noindex-follow" as const }),
 });
 
 const PricingPage = async () => {
@@ -37,15 +49,29 @@ const PricingPage = async () => {
   /** Billing keys come from config, so check them before translating. */
   const tb = (key: string) =>
     isKey(key, billing.i18n, "billing") ? billing.t(key) : key;
+  const yearlyFreeMonths = Math.max(0, ...plans.map(freeMonthsPerYear));
   const jsonLd = buildPricingJsonLd({
     url: toAbsoluteUrl(seoOptions, locale, pathsConfig.marketing.pricing),
     name: t("product.title"),
     description: t(claimKey("landing.pricing.body", claims.paymentsLive)),
-    offers: plans.map((plan) => ({
-      name: tb(plan.name),
-      price: plan.monthly / 100,
-      currency: plan.currency,
-    })),
+    offers: plans.flatMap((plan) => [
+      {
+        name: tb(plan.name),
+        price: plan.monthly / 100,
+        currency: plan.currency,
+        unitCode: "MON" as const,
+      },
+      ...(plan.yearly !== null && plan.yearly > 0
+        ? [
+            {
+              name: tb(plan.name),
+              price: plan.yearly / 100,
+              currency: plan.currency,
+              unitCode: "ANN" as const,
+            },
+          ]
+        : []),
+    ]),
   });
 
   return (
@@ -71,67 +97,105 @@ const PricingPage = async () => {
           </p>
         </div>
 
-        <ul className="mx-auto mt-12 grid max-w-5xl gap-6 md:grid-cols-3">
-          {plans.map((plan) => (
-            <li
-              key={plan.id}
-              className="bg-card data-[featured=true]:border-primary flex flex-col gap-5 rounded-2xl border p-6"
-              data-featured={plan.badge ? "true" : "false"}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg font-semibold">{tb(plan.name)}</h2>
-                {plan.badge && (
-                  <span className="bg-primary text-primary-foreground rounded-full px-2.5 py-0.5 text-xs font-medium">
-                    {tb(plan.badge)}
-                  </span>
-                )}
-              </div>
-              <p className="text-muted-foreground text-sm">
-                {tb(plan.description)}
-              </p>
-              <PlanPrice plan={plan} locale={locale} t={t} />
-              <ul className="flex flex-col gap-2 text-sm">
-                <li className="flex items-center gap-2 font-medium">
-                  <Icons.Check className="size-4 shrink-0" />
-                  {t("landing.pricing.replies", {
-                    count: plan.monthlyReplies,
-                    formatted: plan.monthlyReplies.toLocaleString(locale),
-                  })}
-                </li>
-                {plan.features.map((feature) => (
-                  <li key={feature} className="flex items-center gap-2">
-                    <Icons.Check className="size-4 shrink-0" />
-                    {tb(`feature.${toFeatureKey(feature)}`)}
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-auto">
-                {plan.monthly === 0 || claims.paymentsLive ? (
-                  <CtaButton
-                    initialSession={session}
-                    className={buttonVariants({ className: "w-full" })}
-                  />
-                ) : (
-                  <TurboLink
-                    href={pathsConfig.marketing.contact}
-                    className={buttonVariants({
-                      variant: "outline",
-                      className: "w-full",
-                    })}
-                  >
-                    {t("landing.pricing.cta")}
-                  </TurboLink>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-
-        <p className="text-muted-foreground mx-auto mt-8 max-w-2xl text-center text-sm">
-          {t("landing.pricing.vatNote", {
-            rate: VAT_RATE_BASIS_POINTS / 100,
+        <BillingPeriodSwitch
+          label={t("landing.pricing.period.label")}
+          monthly={t("landing.pricing.period.monthly")}
+          yearly={t("landing.pricing.period.yearly", {
+            count: yearlyFreeMonths,
           })}
-        </p>
+        >
+          <ul className="mx-auto mt-8 grid max-w-5xl gap-6 md:grid-cols-3">
+            {plans.map((plan) => (
+              <li
+                key={plan.id}
+                className="bg-card data-[featured=true]:border-primary flex flex-col gap-5 rounded-2xl border p-6"
+                data-featured={plan.badge ? "true" : "false"}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-lg font-semibold">{tb(plan.name)}</h2>
+                  {plan.badge && (
+                    <span className="bg-primary text-primary-foreground rounded-full px-2.5 py-0.5 text-xs font-medium">
+                      {tb(plan.badge)}
+                    </span>
+                  )}
+                </div>
+                <p className="text-muted-foreground text-sm">
+                  {tb(plan.description)}
+                </p>
+                <PlanPrice plan={plan} locale={locale} t={t} />
+                <ul className="flex flex-col gap-2 text-sm">
+                  <li className="flex items-center gap-2 font-medium">
+                    <Icons.Check className="size-4 shrink-0" />
+                    {t("landing.pricing.conversations", {
+                      count: plan.monthlyConversations,
+                      formatted:
+                        plan.monthlyConversations.toLocaleString(locale),
+                    })}
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Icons.Check className="size-4 shrink-0" />
+                    {t("landing.pricing.members", {
+                      count: plan.members,
+                      formatted: plan.members.toLocaleString(locale),
+                    })}
+                  </li>
+                  {plan.features.map((feature) => (
+                    <li key={feature} className="flex items-center gap-2">
+                      <Icons.Check className="size-4 shrink-0" />
+                      {tb(`feature.${toFeatureKey(feature)}`)}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-auto">
+                  {plan.monthly === 0 || claims.paymentsLive ? (
+                    <CtaButton
+                      initialSession={session}
+                      className={buttonVariants({ className: "w-full" })}
+                    />
+                  ) : (
+                    <TurboLink
+                      href={pathsConfig.marketing.contact}
+                      className={buttonVariants({
+                        variant: "outline",
+                        className: "w-full",
+                      })}
+                    >
+                      {t("landing.pricing.cta")}
+                    </TurboLink>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </BillingPeriodSwitch>
+
+        <div className="text-muted-foreground mx-auto mt-8 flex max-w-2xl flex-col gap-2 text-center text-sm">
+          <p>
+            {t("landing.pricing.trial", {
+              count: TRIAL_DAYS,
+              plan: tb(`plan.${TRIAL_PLAN}.name`),
+            })}
+          </p>
+          {isFoundingOfferOpen() && (
+            <p className="text-foreground font-medium">
+              {t("landing.pricing.founding", {
+                stores: FOUNDING_OFFER.stores.toLocaleString(locale),
+                percent: FOUNDING_OFFER.percentOff.toLocaleString(locale),
+                months: FOUNDING_OFFER.months.toLocaleString(locale),
+                date: new Intl.DateTimeFormat(locale, {
+                  dateStyle: "long",
+                  timeZone: "Asia/Riyadh",
+                }).format(FOUNDING_OFFER.signBefore),
+              })}
+            </p>
+          )}
+          <p>
+            {t("landing.pricing.vatNote", {
+              rate: VAT_RATE_BASIS_POINTS / 100,
+            })}
+          </p>
+          {claims.whatsappLive && <p>{t("landing.pricing.metaFees")}</p>}
+        </div>
       </Container>
     </section>
   );
@@ -147,29 +211,40 @@ const PlanPrice = ({
   t: Awaited<ReturnType<typeof getTranslation>>["t"];
 }) => {
   const months = freeMonthsPerYear(plan);
+  const hasYearly = plan.yearly !== null && plan.yearly > 0;
+  const amount = (value: number) =>
+    formatPrice({ amount: value, currency: plan.currency }, locale);
   return (
-    <div className="flex flex-col gap-1">
-      <p className="flex items-baseline gap-1">
+    <div className="flex min-h-14 flex-col gap-1">
+      <p
+        className={cn(
+          "flex items-baseline gap-1",
+          hasYearly && "group-data-[period=year]/period:hidden",
+        )}
+      >
         <span className="text-3xl font-semibold tabular-nums">
-          {formatPrice(
-            { amount: plan.monthly, currency: plan.currency },
-            locale,
-          )}
+          {amount(plan.monthly)}
         </span>
         <span className="text-muted-foreground text-sm">
           {t("landing.pricing.perMonth")}
         </span>
       </p>
-      {plan.yearly !== null && months > 0 && (
-        <p className="text-muted-foreground text-xs">
-          {t("landing.pricing.yearly", {
-            price: formatPrice(
-              { amount: plan.yearly, currency: plan.currency },
-              locale,
-            ),
-            count: months,
-          })}
-        </p>
+      {hasYearly && (
+        <div className="hidden flex-col gap-1 group-data-[period=year]/period:flex">
+          <p className="flex items-baseline gap-1">
+            <span className="text-3xl font-semibold tabular-nums">
+              {amount(plan.yearly ?? 0)}
+            </span>
+            <span className="text-muted-foreground text-sm">
+              {t("landing.pricing.perYear")}
+            </span>
+          </p>
+          {months > 0 && (
+            <p className="text-muted-foreground text-xs">
+              {t("landing.pricing.savings", { count: months })}
+            </p>
+          )}
+        </div>
       )}
     </div>
   );

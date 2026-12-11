@@ -32,6 +32,13 @@
       "body": "New contact form submission"
     }
   },
+  "changelog": {
+    "label": "Changelog",
+    "title": "What's new in Wasil",
+    "description": "New features and improvements, as they ship.",
+    "empty": "No updates yet. Check back soon.",
+    "rss": "RSS feed"
+  },
   "blog": {
     "label": "Blog",
     "title": "News and updates about the platform",
@@ -228,15 +235,28 @@
       "eyebrow": "Pricing",
       "title": "Simple pricing in riyals",
       "titleLive": "Start free, and pay online when you need more",
-      "body": "Start free with no card. Paid plans are monthly in SAR; talk to us to start one today.",
+      "body": "Start free with no card. Paid plans are in SAR, monthly or yearly; talk to us to start one today.",
       "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard.",
       "cta": "Talk to us",
       "perMonth": "/ month",
-      "replies_one": "{{formatted}} agent reply a month",
-      "replies_other": "{{formatted}} agent replies a month",
       "vatNote": "Prices exclude {{rate}}% VAT, which is added at checkout.",
-      "yearly_one": "or {{price}} / year ({{count}} month free)",
-      "yearly_other": "or {{price}} / year ({{count}} months free)"
+      "perYear": "/ year",
+      "period": {
+        "label": "Billing period",
+        "monthly": "Monthly",
+        "yearly_one": "Yearly ({{count}} month free)",
+        "yearly_other": "Yearly ({{count}} months free)"
+      },
+      "savings_one": "{{count}} month free",
+      "savings_other": "{{count}} months free",
+      "conversations_one": "{{formatted}} conversation a month",
+      "conversations_other": "{{formatted}} conversations a month",
+      "members_one": "{{formatted}} team member",
+      "members_other": "Up to {{formatted}} team members",
+      "trial_one": "Your first workspace gets the {{plan}} plan free for {{count}} day, no card needed.",
+      "trial_other": "Your first workspace gets the {{plan}} plan free for {{count}} days, no card needed.",
+      "founding": "Founding 50: the first {{stores}} stores that subscribe before {{date}} get {{percent}}% off for {{months}} months, with the plan's limits locked as they are today.",
+      "metaFees": "Meta's WhatsApp messaging fees are passed through at cost."
     },
     "faq": {
       "title": "Before you start",
@@ -302,7 +322,7 @@
     "final": {
       "title": "See your own agent answer from your own site",
       "subtitle": "Paste your website link and read its answers before you publish anything.",
-      "cta": "Create your agent",
+      "cta": "Try it on your website",
       "secondary": "Contact us"
     },
     "footer": {
@@ -499,5 +519,158 @@
     "toCompare": "See the full comparison",
     "toAlternatives": "Moving from {{name}}? See the steps",
     "disclaimer": "{{name}} is a trademark of its owner. We read these facts on its public pages on the dates shown; they may have changed since."
+  },
+  "helpCenter": {
+    "title": "{{name}} Help Center",
+    "description": "Articles and answers from {{name}}.",
+    "heading": "How can we help?",
+    "searchLabel": "Search the help center",
+    "searchPlaceholder": "Search articles and questions",
+    "searchSubmit": "Search",
+    "results": "Results for “{{query}}”",
+    "noResults": "Nothing matched your search. Try other words.",
+    "allArticles": "All articles",
+    "kind": {
+      "article": "Article",
+      "qa": "Questions and answers"
+    },
+    "updated": "Updated {{date}}",
+    "back": "Back to the help center"
+  },
+  "waitlist": {
+    "label": "Waitlist",
+    "title": "Join the beta waitlist",
+    "description": "We are inviting Saudi stores in small batches. Leave your email and store and we will send your invite.",
+    "form": {
+      "email": "Work email",
+      "storeUrl": "Store URL",
+      "storeUrlPlaceholder": "mystore.com",
+      "platform": "Store platform",
+      "platformPlaceholder": "Choose a platform",
+      "platforms": {
+        "salla": "Salla",
+        "zid": "Zid",
+        "other": "Other"
+      },
+      "consent": "I agree to receive emails from Wasil about the beta and the launch. I can leave the list at any time from any email.",
+      "submit": "Join the waitlist",
+      "success": {
+        "title": "Check your inbox",
+        "description": "We sent you a link to confirm your email. Your place is saved once you confirm."
+      }
+    },
+    "confirm": {
+      "title": "Confirm your email",
+      "description": "Confirm to keep your place on the Wasil waitlist.",
+      "submit": "Confirm my email",
+      "done": "Your email is confirmed. We will email you when your invite is ready.",
+      "invalid": "This link is not valid. Join the waitlist again from the home page."
+    },
+    "unsubscribe": {
+      "title": "Leave the waitlist",
+      "description": "We will delete your email and store from the waitlist and stop emailing you.",
+      "submit": "Leave the waitlist",
+      "done": "You have left the waitlist. We deleted your details.",
+      "invalid": "This link is not valid."
+    },
+    "back": "Back to the home page"
+  },
+  "challenge": {
+    "label": "Dialect challenge",
+    "title": "Try to break our agent in your dialect",
+    "description": "The launch-week challenge, counted live: every reply our challenge agent gave in Najdi, Hijazi, Arabizi and other dialects. Wrong answers stay on the board.",
+    "notStarted": "The challenge has not started yet. The counts appear here once it does.",
+    "totalsTitle": "Totals",
+    "outcomes": {
+      "answered": "Answered",
+      "refused": "Refused",
+      "wrong": "Wrong"
+    },
+    "outcomeHelp": {
+      "answered": "Replied with an answer our team has not marked wrong.",
+      "refused": "Said it does not know, because the store's sources had no answer. It does this instead of guessing.",
+      "wrong": "Our team checked the reply and marked it wrong."
+    },
+    "byDialectTitle": "By dialect",
+    "tableCaption": "Replies per dialect",
+    "dialectColumn": "Dialect",
+    "dialects": {
+      "najdi": "Najdi",
+      "hijazi": "Hijazi",
+      "arabizi": "Arabizi",
+      "other": "Other"
+    },
+    "untaggedNote": "Our team tags each reply's dialect by hand. Replies not tagged yet count under Other.",
+    "updated": "Updated about every minute. Last update: {{time}}.",
+    "examplesTitle": "Questions shared with permission",
+    "examplesEmpty": "No questions shared yet.",
+    "question": "Question",
+    "reply": "Reply",
+    "noQuestion": "(no question text)",
+    "privacy": "We show no names, numbers or contact details. A question and its reply appear here only if the person who asked agreed."
+  },
+  "demo": {
+    "label": "Demo",
+    "title": "Try a support agent built from your store",
+    "description": "Paste your store link. In about a minute you get an Arabic agent that answers from your FAQ, shipping and returns pages, with sources. No signup.",
+    "cta": "Try it on your store",
+    "form": {
+      "storeUrl": "Store link",
+      "storeUrlPlaceholder": "mystore.com",
+      "submit": "Build my demo agent",
+      "note": "The demo link works for 14 days. We only read public pages of your store.",
+      "invalid": "Enter a valid store link, like mystore.com.",
+      "blocked": "We cannot read this address. Check the link and try again.",
+      "tooMany": "Too many demos for now. Try again in an hour."
+    },
+    "page": {
+      "title": "Your demo agent",
+      "indexing": {
+        "title": "Reading your store",
+        "description": "We are reading your FAQ, shipping and returns pages. This takes about a minute; this page updates by itself."
+      },
+      "failed": {
+        "title": "We could not read this store",
+        "description": "The site may block automated reading or have no readable pages. Try another link."
+      },
+      "expired": {
+        "title": "This demo has ended",
+        "description": "Demo links work for 14 days. Build a new one from your store link."
+      },
+      "claimed": {
+        "title": "This agent has been claimed",
+        "description": "It now lives in its owner's workspace."
+      },
+      "notFound": "This demo link is not valid.",
+      "expires": "This demo link works until {{date}}.",
+      "copy": "Copy link",
+      "copied": "Link copied",
+      "newDemo": "Build a new demo"
+    },
+    "claim": {
+      "title": "Keep this agent",
+      "description": "Create a free account and the agent moves into your workspace with everything it learned. Chats from this demo are not kept.",
+      "cta": "Claim this agent",
+      "signIn": "I have an account",
+      "into": "Move into {{name}}",
+      "newWorkspace": "Move into a new workspace",
+      "verify": "Verify your email first, then open this link again to claim the agent.",
+      "failed": "We could not claim this agent. Try again.",
+      "quota": "That workspace has no room for another agent on its plan.",
+      "forbidden": "Only the person who built this demo can claim it: from the same browser, or with the claim link sales sent them."
+    },
+    "prompts": {
+      "shipping": "How long does shipping take?",
+      "returns": "What is your returns and exchange policy?",
+      "payment": "Which payment methods do you accept?"
+    }
+  },
+  "emailUnsubscribe": {
+    "title": "Stop win-back emails",
+    "description": "We will stop sending you emails about coming back to Wasil. Account and billing emails still reach you.",
+    "submit": "Stop these emails",
+    "done": "Done. We will not send you these emails again.",
+    "invalid": "This link is not valid.",
+    "back": "Back to the home page"
   }
 }

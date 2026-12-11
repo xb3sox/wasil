@@ -17,7 +17,10 @@ test("settings sections share one sub-nav, and old URLs redirect", async ({
       "Workspace",
       "Team",
       "Channels",
+      "Integrations",
+      "Automation",
       "Billing",
+      "Data & privacy",
     ]);
     await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute(
       "aria-current",
@@ -74,6 +77,7 @@ test("the settings sub-nav is a select on phones", async ({ page }) => {
     await expect(
       page.getByTestId("billing-usage").getByRole("progressbar"),
     ).toHaveCount(3);
+    await expect(page.getByTestId("billing-credits-remaining")).toHaveText("0");
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );

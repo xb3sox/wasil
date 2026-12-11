@@ -94,6 +94,7 @@ vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
           toUIMessageStreamResponse: () =>
             actual.createStaticStreamResponse(AI_TEXT, async () => {
               await input.onFinish?.({
+                model: input.model,
                 text: AI_TEXT,
                 promptTokens: 10,
                 completionTokens: 5,
@@ -711,6 +712,27 @@ describe("Issue #65: WhatsApp inbound webhook", () => {
       for (const orgId of [orgA, orgB]) {
         expect(await contactsOf(orgId, "+966500000104")).toHaveLength(0);
       }
+    });
+
+    it("looks up and verifies at most 10 phone numbers per delivery (issue #107)", async () => {
+      const filler = Array.from({ length: 10 }, () =>
+        change(phoneNumberId(), [{ from: "966500000106" }]),
+      );
+      // A's number comes 11th: it is never looked up, so nothing verifies.
+      const late = payload(
+        ...filler,
+        change(connA.phoneNumberId, [{ from: "966500000106" }]),
+      );
+      expect((await postWebhook(late, sign(late, SECRET_A))).status).toBe(401);
+      await flushTurns();
+      expect(await contactsOf(orgA, "+966500000106")).toHaveLength(0);
+
+      const early = payload(
+        change(connA.phoneNumberId, [{ from: "966500000107" }]),
+        ...filler,
+      );
+      expect((await postSigned(early, SECRET_A)).status).toBe(200);
+      expect(await contactsOf(orgA, "+966500000107")).toHaveLength(1);
     });
 
     it("rejects a payload over 1MB with 413", async () => {

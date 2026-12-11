@@ -18,6 +18,7 @@ import { HttpException } from "@workspace/shared/utils";
 import { env } from "../../env";
 import { localize, validate } from "../../middleware";
 import { onError } from "../../utils/on-error";
+import { assertCountryAllowed } from "../abuse/country";
 import { extractClientIpFromContext } from "../abuse/rate-limiter";
 import {
   enforceWorkspaceIpRateLimit,
@@ -31,6 +32,7 @@ import {
   parseIncomingAttachmentPayload,
   uploadConversationAttachment,
 } from "../chat/attachments";
+import { withFlowStarters } from "../chat/flows";
 import {
   createVisitorToken,
   evaluateBusinessHours,
@@ -38,11 +40,15 @@ import {
   executeGroundedChatTurn,
   requestWaitUntil,
   getEnrichedConversationMessages,
+  executeVisitorMessageRetry,
   messageFeedbackInputSchema,
   publicIncomingMessageSchema,
+  resolveActiveVersion,
   submitMessageFeedback,
   verifyVisitorToken,
 } from "../chat/service";
+import { isDemoWorkspace } from "../demo/config";
+import { assertDemoAgentLive, consumeDemoChatTurn } from "../demo/service";
 import { matchesAllowedDomain } from "./allowed-origin";
 import {
   checkPreChatSubmission,
@@ -63,37 +69,47 @@ import {
   verifyIssuedVisitorToken,
 } from "./visitor-token";
 
-const widgetChatStreamSchema = z.object({
-  conversationId: z.string().min(1).max(128).optional(),
-  visitorId: z.string().min(1).max(128).optional(),
-  channel: z.enum(["widget", "hosted"]).default("widget"),
-  // Legacy clients may still send the full transcript. History comes from the
-  // server-stored conversation, so earlier entries are opaque and discarded;
-  // only the final user turn is validated and kept.
-  messages: z
-    .array(z.unknown())
-    .min(1)
-    .max(50)
-    .transform((msgs, ctx) => {
-      const latest = publicIncomingMessageSchema.safeParse(msgs.at(-1));
-      if (!latest.success) {
-        ctx.addIssue({
-          code: "custom",
-          path: [msgs.length - 1],
-          message:
-            "The last message must be a user message within the size limit",
-        });
-        return z.NEVER;
-      }
-      return [latest.data];
-    }),
-  attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
-  /** The page's UI language (the locale cookie may be another tab's). */
-  locale: z.enum(["ar", "en"]).optional().catch(undefined),
-  // Pre-chat form answers: checked when this turn starts a conversation,
-  // stored then (or on a later turn if that save failed).
-  visitor: preChatSubmissionSchema,
-});
+const widgetChatStreamSchema = z
+  .object({
+    conversationId: z.string().min(1).max(128).optional(),
+    /**
+     * Retry of a turn whose visitor message is already stored (its
+     * `X-Visitor-Message-Id`): answered by id, never stored again.
+     */
+    retryOfMessageId: z.string().min(1).max(128).optional(),
+    visitorId: z.string().min(1).max(128).optional(),
+    channel: z.enum(["widget", "hosted"]).default("widget"),
+    // Legacy clients may still send the full transcript. History comes from the
+    // server-stored conversation, so earlier entries are opaque and discarded;
+    // only the final user turn is validated and kept.
+    messages: z
+      .array(z.unknown())
+      .min(1)
+      .max(50)
+      .transform((msgs, ctx) => {
+        const latest = publicIncomingMessageSchema.safeParse(msgs.at(-1));
+        if (!latest.success) {
+          ctx.addIssue({
+            code: "custom",
+            path: [msgs.length - 1],
+            message:
+              "The last message must be a user message within the size limit",
+          });
+          return z.NEVER;
+        }
+        return [latest.data];
+      }),
+    attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
+    /** The page's UI language (the locale cookie may be another tab's). */
+    locale: z.enum(["ar", "en"]).optional().catch(undefined),
+    // Pre-chat form answers: checked when this turn starts a conversation,
+    // stored then (or on a later turn if that save failed).
+    visitor: preChatSubmissionSchema,
+  })
+  .refine((body) => !body.retryOfMessageId || !!body.conversationId, {
+    path: ["conversationId"],
+    message: "A retry needs its conversation",
+  });
 
 const widgetEscalateSchema = z.object({
   reason: z
@@ -245,7 +261,16 @@ async function getActiveAgentOrThrow(agentId: string) {
     });
   }
 
+  await assertPublicAgentLive(found);
   return found;
+}
+
+/** A demo agent (issue #580) answers on no public route once it expired. */
+async function assertPublicAgentLive(found: {
+  id: string;
+  workspaceId: string;
+}) {
+  if (isDemoWorkspace(found.workspaceId)) await assertDemoAgentLive(found.id);
 }
 
 async function requireWidgetConversationAuth(input: {
@@ -326,6 +351,19 @@ function reissueVisitorTokenHeader(
   );
 }
 
+/** The agent's country rule (issue #515), before any limit, store or model work. */
+function assertWidgetCountryAllowed(
+  found: typeof agent.$inferSelect,
+  headers: Headers,
+) {
+  assertCountryAllowed({
+    access: found.countryAccess,
+    headers,
+    workspaceId: found.workspaceId,
+    agentId: found.id,
+  });
+}
+
 async function guardAuthenticatedWidgetAction(input: {
   agentId: string;
   conversationId: string;
@@ -334,6 +372,7 @@ async function guardAuthenticatedWidgetAction(input: {
   refererHeader?: string;
   visitorToken?: string;
   clientIp: string | null;
+  headers: Headers;
 }) {
   const found = await getActiveAgentOrThrow(input.agentId);
 
@@ -343,6 +382,7 @@ async function guardAuthenticatedWidgetAction(input: {
     input.originHeader,
     input.refererHeader,
   );
+  assertWidgetCountryAllowed(found, input.headers);
 
   const ipHeaders = await enforceWorkspaceIpRateLimit({
     workspaceId: found.workspaceId,
@@ -368,11 +408,14 @@ async function guardAuthenticatedWidgetAction(input: {
 }
 
 async function serializePublicAgent(found: typeof agent.$inferSelect) {
-  const allowHidePoweredBy = await resolveAllowHidePoweredBy(
-    async () =>
-      (await resolveWorkspaceEntitlements(found.workspaceId)).limits
-        .allowHidePoweredBy,
-  );
+  const [allowHidePoweredBy, activeVersion] = await Promise.all([
+    resolveAllowHidePoweredBy(
+      async () =>
+        (await resolveWorkspaceEntitlements(found.workspaceId)).limits
+          .allowHidePoweredBy,
+    ),
+    resolveActiveVersion(found),
+  ]);
   return {
     id: found.id,
     name: found.name,
@@ -383,7 +426,11 @@ async function serializePublicAgent(found: typeof agent.$inferSelect) {
     // is the Wasil indigo token). The badge follows the plan, not just the
     // saved value.
     branding: publicBranding(found.branding, allowHidePoweredBy),
-    suggestedPrompts: found.suggestedPrompts ?? [],
+    // Flow starter buttons (issue #494) lead: a tap starts that flow.
+    suggestedPrompts: withFlowStarters(
+      found.suggestedPrompts ?? [],
+      activeVersion?.flows ?? [],
+    ),
     // Only the enabled fields (null when the form is off).
     preChatForm: publicPreChatForm(found.preChatForm),
     businessHoursStatus: evaluateBusinessHours(found.businessHours),
@@ -427,7 +474,9 @@ export const widgetRouter = new Hono()
     const slug = c.req.param("slug") ?? "";
     const workspaceSlug = c.req.query("workspace")?.trim();
 
-    const matches = workspaceSlug
+    // Agent slugs are unique per workspace only, so a bare slug never
+    // resolves: one tenant must not be able to take over another's link (#47).
+    const [match] = workspaceSlug
       ? await db
           .select({ found: agent })
           .from(agent)
@@ -440,34 +489,16 @@ export const widgetRouter = new Hono()
             ),
           )
           .limit(1)
-      : await db
-          .select({ found: agent })
-          .from(agent)
-          .where(and(eq(agent.slug, slug), eq(agent.status, "active")))
-          .limit(2);
+      : [];
 
-    if (matches.length === 0) {
-      throw new HttpException(HttpStatusCode.NOT_FOUND, {
-        code: "error.not_found",
-        message: "Agent not found",
-      });
-    }
-
-    if (!workspaceSlug && matches.length > 1) {
-      throw new HttpException(HttpStatusCode.CONFLICT, {
-        code: "widget.ambiguous_slug",
-        message:
-          "Multiple active agents share this slug; specify workspace slug",
-      });
-    }
-
-    const found = matches[0]?.found;
+    const found = match?.found;
     if (!found) {
       throw new HttpException(HttpStatusCode.NOT_FOUND, {
         code: "error.not_found",
         message: "Agent not found",
       });
     }
+    await assertPublicAgentLive(found);
 
     return c.json({ agent: await serializePublicAgent(found) });
   })
@@ -494,6 +525,7 @@ export const widgetRouter = new Hono()
         message: "Agent not found",
       });
     }
+    await assertPublicAgentLive(match.found);
 
     return c.json({ agent: await serializePublicAgent(match.found) });
   })
@@ -554,7 +586,11 @@ export const widgetRouter = new Hono()
 
     // Allowlisted fields only: no staff ids, token counts or raw metadata.
     return c.json(
-      serializePublicConversationRead({ conversation: conv, messages }),
+      serializePublicConversationRead({
+        conversation: conv,
+        messages,
+        followUpSuggestions: found.followUpSuggestions,
+      }),
     );
   })
   .post(
@@ -571,8 +607,14 @@ export const widgetRouter = new Hono()
         c.req.header("origin"),
         c.req.header("referer"),
       );
+      assertWidgetCountryAllowed(found, c.req.raw.headers);
 
       const clientIp = extractClientIpFromContext(c);
+      // A demo bot (#580): refused once expired, capped per bot, per IP and
+      // in total, and its first chat recorded for the funnel.
+      if (isDemoWorkspace(found.workspaceId)) {
+        await consumeDemoChatTurn({ agentId: found.id, clientIp });
+      }
       let visitorToken = c.req.header("x-visitor-token");
       const ipHeaders = await enforceWorkspaceIpRateLimit({
         workspaceId: found.workspaceId,
@@ -619,23 +661,33 @@ export const widgetRouter = new Hono()
       const preChat = hasErrors ? null : check.details;
 
       let visitorMessageId: string | undefined;
-      const turnResponse = await executeGroundedChatTurn({
+      const turn = {
         foundAgent: found,
         workspaceId: found.workspaceId,
         visitorId: body.visitorId ?? "",
         visitorToken,
         requireVisitorToken: true,
         channel: body.channel,
-        conversationId: body.conversationId,
-        attachmentIds: body.attachmentIds,
-        messages: body.messages,
         abortSignal: c.req.raw.signal,
         waitUntil: requestWaitUntil(c),
         locale: body.locale ?? c.var.locale,
-        onVisitorMessageStored: (id) => {
+        onVisitorMessageStored: (id: string) => {
           visitorMessageId = id;
         },
-      });
+      };
+      const turnResponse =
+        body.retryOfMessageId && body.conversationId
+          ? await executeVisitorMessageRetry({
+              ...turn,
+              conversationId: body.conversationId,
+              retryOfMessageId: body.retryOfMessageId,
+            })
+          : await executeGroundedChatTurn({
+              ...turn,
+              conversationId: body.conversationId,
+              attachmentIds: body.attachmentIds,
+              messages: body.messages,
+            });
       // Text parts only: reasoning, tool and metadata parts stay server-side.
       const response = toPublicChatResponse(turnResponse);
 
@@ -674,8 +726,16 @@ export const widgetRouter = new Hono()
         refererHeader: c.req.header("referer"),
         visitorToken: c.req.header("x-visitor-token") ?? undefined,
         clientIp: extractClientIpFromContext(c),
+        headers: c.req.raw.headers,
       });
 
+    // Demo bots (#580) take no files: nothing to keep from strangers.
+    if (isDemoWorkspace(found.workspaceId)) {
+      throw new HttpException(HttpStatusCode.FORBIDDEN, {
+        code: "demo.attachments_disabled",
+        message: "Demo bots do not accept attachments",
+      });
+    }
     const payload = await parseIncomingAttachmentPayload(c);
     const result = await uploadConversationAttachment({
       workspaceId: found.workspaceId,
@@ -712,6 +772,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       let availableAgentsOverride: number | undefined;
@@ -754,6 +815,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       if (conv.status === "closed") {
@@ -883,6 +945,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       // Only a resolved conversation is rated. One statement, so a visitor
@@ -929,6 +992,7 @@ export const widgetRouter = new Hono()
           refererHeader: c.req.header("referer"),
           visitorToken: c.req.header("x-visitor-token") ?? undefined,
           clientIp: extractClientIpFromContext(c),
+          headers: c.req.raw.headers,
         });
 
       const saved = await submitMessageFeedback({

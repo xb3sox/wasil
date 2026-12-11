@@ -17,13 +17,20 @@ import {
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
+import { FilterChip } from "~/modules/common/layout/dashboard/filter-bar";
 
 import { inbox } from "../lib/api";
-import { INBOX_VIEWS } from "../lib/state";
+import { selectionState, shownSelection, toggleSelected } from "../lib/bulk";
+import { INBOX_VIEWS, viewCountLabel } from "../lib/state";
+import { AvailabilityToggle } from "./availability-toggle";
+import { BulkBar } from "./bulk-bar";
 import { ConversationRow } from "./conversation-row";
 import { LabelChip } from "./label-chip";
 import { ManageLabelsDialog } from "./manage-labels-dialog";
+import { ManageSlaDialog } from "./manage-sla-dialog";
+import { ManageStatusesDialog } from "./manage-statuses-dialog";
 import { Notice } from "./notice";
+import { TranslationSettings } from "./translation-settings";
 
 import type { InboxView } from "../lib/state";
 
@@ -52,17 +59,21 @@ function onListKeyDown(event: React.KeyboardEvent<HTMLUListElement>) {
 }
 
 const ALL_LABELS = "all";
+const ALL_TEAMS = "all";
+const ALL_STATUSES = "all";
 
 export function ConversationList({
   organizationId,
   organizationSlug,
   selectedId,
+  currentUserId,
   canManage,
   onOpenHelp,
 }: {
   organizationId: string;
   organizationSlug: string;
   selectedId: string | undefined;
+  currentUserId: string | undefined;
   canManage: boolean;
   onOpenHelp: () => void;
 }) {
@@ -72,16 +83,44 @@ export function ConversationList({
   const typed = searchInput.trim();
   const search = useDebouncedValue(typed, SEARCH_DEBOUNCE_MS);
   const [labelId, setLabelId] = useState(ALL_LABELS);
+  const [teamId, setTeamId] = useState(ALL_TEAMS);
+  const [statusId, setStatusId] = useState(ALL_STATUSES);
   const [manageOpen, setManageOpen] = useState(false);
+  const [slaOpen, setSlaOpen] = useState(false);
+  const [manageStatusesOpen, setManageStatusesOpen] = useState(false);
+  // Bulk selection (issue #517): checkboxes show while selecting.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const listRef = useRef<HTMLUListElement>(null);
 
   const labelsQuery = useQuery(inbox.queries.labels(organizationId));
   const labels = labelsQuery.data?.labels ?? [];
+  // View counts (#288): the same aggregate that feeds the nav badge drives
+  // the chip counts, so the two never disagree.
+  const countsQuery = useQuery(inbox.queries.counts(organizationId));
+  const counts = countsQuery.data?.counts;
   // A deleted label must not keep filtering the list to nothing.
   const activeLabelId =
     labelId !== ALL_LABELS && labels.some((label) => label.id === labelId)
       ? labelId
       : undefined;
+  // Teams (issue #478): a removed team must not keep filtering either.
+  const teamsQuery = useQuery(inbox.queries.teams(organizationId));
+  const teams = teamsQuery.data?.teams ?? [];
+  const activeTeamId =
+    teamId !== ALL_TEAMS && teams.some((team) => team.id === teamId)
+      ? teamId
+      : undefined;
+  // Custom statuses (issue #518): a deleted one must not keep filtering.
+  const statusesQuery = useQuery(inbox.queries.customStatuses(organizationId));
+  const statuses = statusesQuery.data?.customStatuses ?? [];
+  const activeStatusId =
+    statusId !== ALL_STATUSES && statuses.some((row) => row.id === statusId)
+      ? statusId
+      : undefined;
+  const isFiltered = Boolean(activeLabelId || activeTeamId || activeStatusId);
 
   const query = useInfiniteQuery(
     inbox.queries.conversations({
@@ -89,6 +128,8 @@ export function ConversationList({
       view,
       search,
       labelId: activeLabelId,
+      teamId: activeTeamId,
+      customStatusId: activeStatusId,
     }),
   );
 
@@ -97,6 +138,16 @@ export function ConversationList({
     [query.data],
   );
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
+  const selectedIds = shownSelection(rowIds, selected);
+
+  // Another view or filter shows other conversations: start over.
+  const listKey = `${view}|${search}|${activeLabelId}|${activeTeamId}|${activeStatusId}`;
+  const [selectionKey, setSelectionKey] = useState(listKey);
+  if (selectionKey !== listKey) {
+    setSelectionKey(listKey);
+    setSelected(new Set());
+  }
 
   // Going back from a thread (narrow screens) must not drop keyboard focus.
   const previousSelected = useRef<string | undefined>(undefined);
@@ -119,6 +170,8 @@ export function ConversationList({
       onClick={() => {
         setSearchInput("");
         setLabelId(ALL_LABELS);
+        setTeamId(ALL_TEAMS);
+        setStatusId(ALL_STATUSES);
       }}
     >
       {t("records.clearFilters")}
@@ -148,6 +201,19 @@ export function ConversationList({
             />
           </div>
           <Button
+            variant={selecting ? "secondary" : "ghost"}
+            size="sm"
+            aria-pressed={selecting}
+            title={t("inbox.bulk.selectLabel")}
+            onClick={() => {
+              setSelecting((on) => !on);
+              setSelected(new Set());
+            }}
+          >
+            <Icons.CheckSquare aria-hidden />
+            {t("inbox.bulk.select")}
+          </Button>
+          <Button
             variant="ghost"
             size="icon"
             className="max-lg:hidden"
@@ -157,26 +223,129 @@ export function ConversationList({
           >
             <Icons.Keyboard aria-hidden />
           </Button>
-        </div>
-        {/* Filters, not tabs: they narrow the one list below, so a group of
-            pressed buttons (styled as the coss segmented control). */}
-        <div
-          role="group"
-          aria-label={t("inbox.viewsLabel")}
-          className="bg-muted flex [scrollbar-width:none] gap-0.5 overflow-x-auto rounded-lg p-0.5"
-        >
-          {INBOX_VIEWS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={view === id}
-              onClick={() => setView(id)}
-              className="text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground dark:aria-pressed:bg-input focus-visible:outline-ring inline-flex h-8 shrink-0 items-center rounded-md px-2.5 text-sm font-medium whitespace-nowrap transition-colors duration-(--duration-micro) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid aria-pressed:shadow-sm"
+          {canManage ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("inbox.sla.manage")}
+              title={t("inbox.sla.manage")}
+              aria-haspopup="dialog"
+              onClick={() => setSlaOpen(true)}
             >
-              {t(`inbox.views.${id}`)}
-            </button>
-          ))}
+              <Icons.ClockFading aria-hidden />
+            </Button>
+          ) : null}
         </div>
+        {/* Views (#288, the #287 filter-bar pattern): a scrollable chip row
+            with counts — nothing is clipped, RTL scrolls inline-first, and
+            overflow hides its scrollbar. */}
+        <div
+          role="toolbar"
+          aria-label={t("inbox.viewsLabel")}
+          className="no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5"
+        >
+          {INBOX_VIEWS.map((id) => {
+            const count = counts?.[id];
+            return (
+              <FilterChip
+                key={id}
+                active={view === id}
+                onClick={() => setView(id)}
+              >
+                {count === undefined
+                  ? t(`inbox.views.${id}`)
+                  : t(`inbox.viewCounts.${id}`, {
+                      count: viewCountLabel(count),
+                    })}
+              </FilterChip>
+            );
+          })}
+        </div>
+        {teams.length > 0 ? (
+          <Select
+            items={[
+              { value: ALL_TEAMS, label: t("inbox.teams.filterAll") },
+              ...teams.map((team) => ({ value: team.id, label: team.name })),
+            ]}
+            value={activeTeamId ?? ALL_TEAMS}
+            onValueChange={(next) => setTeamId(next ?? ALL_TEAMS)}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-full"
+              aria-label={t("inbox.teams.filterLabel")}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start">
+              <SelectItem value={ALL_TEAMS}>
+                {t("inbox.teams.filterAll")}
+              </SelectItem>
+              {teams.map((team) => (
+                <SelectItem key={team.id} value={team.id}>
+                  <span dir="auto">{team.name}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+        {statuses.length > 0 || canManage ? (
+          <div className="flex items-center gap-2">
+            {statuses.length > 0 ? (
+              <Select
+                items={[
+                  {
+                    value: ALL_STATUSES,
+                    label: t("inbox.tickets.statusFilterAll"),
+                  },
+                  ...statuses.map((row) => ({
+                    value: row.id,
+                    label: row.name,
+                  })),
+                ]}
+                value={activeStatusId ?? ALL_STATUSES}
+                onValueChange={(next) => setStatusId(next ?? ALL_STATUSES)}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="min-w-0 flex-1"
+                  aria-label={t("inbox.tickets.statusFilterLabel")}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  <SelectItem value={ALL_STATUSES}>
+                    {t("inbox.tickets.statusFilterAll")}
+                  </SelectItem>
+                  {statuses.map((row) => (
+                    <SelectItem key={row.id} value={row.id}>
+                      <LabelChip name={row.name} color={row.color} />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+            {canManage ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="shrink-0"
+                onClick={() => setManageStatusesOpen(true)}
+              >
+                <Icons.Settings2 aria-hidden />
+                {t("inbox.tickets.manageStatuses")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        <AvailabilityToggle
+          organizationId={organizationId}
+          currentUserId={currentUserId}
+        />
+        <TranslationSettings
+          organizationId={organizationId}
+          canManage={canManage}
+        />
         {labels.length > 0 || canManage ? (
           <div className="flex items-center gap-2">
             {labels.length > 0 ? (
@@ -225,10 +394,23 @@ export function ConversationList({
         ) : null}
       </div>
 
+      {selecting ? (
+        <BulkBar
+          organizationId={organizationId}
+          currentUserId={currentUserId}
+          selectedIds={selectedIds}
+          selection={selectionState(rowIds, selected)}
+          onToggleAll={(checked) =>
+            setSelected(checked ? new Set(rowIds) : new Set())
+          }
+          onDone={() => setSelected(new Set())}
+        />
+      ) : null}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
         {query.isError ? (
           <Notice
             title={t("inbox.listError")}
+            description={t("loadError.fix")}
             action={
               <Button variant="outline" onClick={() => void query.refetch()}>
                 {t("inbox.retry")}
@@ -252,9 +434,13 @@ export function ConversationList({
               description={
                 activeLabelId
                   ? t("inbox.labels.emptyFiltered")
-                  : t(`inbox.empty.${view}`)
+                  : activeTeamId
+                    ? t("inbox.teams.emptyFiltered")
+                    : activeStatusId
+                      ? t("inbox.tickets.statusEmptyFiltered")
+                      : t(`inbox.empty.${view}`)
               }
-              action={activeLabelId ? clearFiltersButton : undefined}
+              action={isFiltered ? clearFiltersButton : undefined}
             />
           )
         ) : (
@@ -272,6 +458,15 @@ export function ConversationList({
                     .organization(organizationSlug)
                     .inbox.conversation(conversation.id)}
                   selected={conversation.id === selectedId}
+                  checked={selected.has(conversation.id)}
+                  onCheckedChange={
+                    selecting
+                      ? (checked) =>
+                          setSelected((current) =>
+                            toggleSelected(current, conversation.id, checked),
+                          )
+                      : undefined
+                  }
                 />
               ))}
             </ul>
@@ -293,11 +488,23 @@ export function ConversationList({
         )}
       </div>
       {canManage ? (
-        <ManageLabelsDialog
-          organizationId={organizationId}
-          open={manageOpen}
-          onOpenChange={setManageOpen}
-        />
+        <>
+          <ManageLabelsDialog
+            organizationId={organizationId}
+            open={manageOpen}
+            onOpenChange={setManageOpen}
+          />
+          <ManageSlaDialog
+            organizationId={organizationId}
+            open={slaOpen}
+            onOpenChange={setSlaOpen}
+          />
+          <ManageStatusesDialog
+            organizationId={organizationId}
+            open={manageStatusesOpen}
+            onOpenChange={setManageStatusesOpen}
+          />
+        </>
       ) : null}
     </div>
   );

@@ -4,12 +4,16 @@
  * Optional: data-lang="ar|en", data-theme="light|dark|auto", data-host="https://APP".
  * Build: `pnpm widget:build` (see ../README.md). Do not edit public/widget.js.
  */
+import { choicesOf, currentChoices, fillChoices } from "./choices";
 import { isHexColor, textOn, toTheme } from "./color";
 import { withDeadline } from "./deadline";
+import { fillFollowUps, followUpsOf, visibleFollowUps } from "./followups";
 import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
 import { checkPre, preErrorOf, preFieldsOf } from "./prechat";
+import { currentQuickReplies, quickRepliesOf } from "./quick-replies";
+import { isCountryBlocked } from "./region";
 import {
   clearSession,
   getStore,
@@ -18,13 +22,17 @@ import {
   SESSION_TTL_MS,
   writeSession,
 } from "./session";
+import { sourceRefs } from "./sources";
 import { createSseParser } from "./sse";
-import { findAnswer } from "./turn";
+import { findAnswer, storedRetry } from "./turn";
 
+import type { Choices } from "./choices";
 import type { Handling } from "./handoff";
 import type { Lang, Strings } from "./i18n";
 import type { PreError, PreKey, PreValues } from "./prechat";
+import type { QuickReply } from "./quick-replies";
 import type { StoredSession } from "./session";
+import type { SourceRef } from "./sources";
 
 declare const __WIDGET_CSS__: string;
 
@@ -53,6 +61,9 @@ interface ServerMessage {
   content?: unknown;
   sources?: unknown;
   replyTo?: unknown;
+  buttons?: unknown;
+  interactive?: unknown;
+  suggestions?: unknown;
 }
 
 type Role = "user" | "assistant" | "human";
@@ -62,15 +73,21 @@ interface Msg {
   id?: string;
   role: Role;
   text: string;
-  sources?: string[];
+  sources?: SourceRef[];
   el?: HTMLElement;
   /** For a local user turn: the id the server stored it under. */
   storedId?: string;
   /** For a stored reply: the visitor message it answers. */
   replyTo?: string | null;
+  /** A reply's quick replies: a flow's (#494) or the AI's (#510). */
+  buttons?: QuickReply[];
+  /** An AI reply's list or cards (issue #510), shown instead of buttons. */
+  choices?: Choices | null;
+  /** For a stored AI answer: follow-up replies to offer (issue #101). */
+  suggestions?: string[];
 }
 
-type ErrorKind = "network" | "rate" | "unavailable" | "generic";
+type ErrorKind = "network" | "rate" | "unavailable" | "region" | "generic";
 
 /** A history read that takes longer is abandoned, so the sync queue moves on. */
 const HISTORY_READ_TIMEOUT_MS = 10_000;
@@ -263,6 +280,12 @@ function boot() {
     let log: HTMLElement;
     let typing: HTMLElement;
     let chips: HTMLElement | null = null;
+    /** The latest reply's quick replies, under it in the log. */
+    let quick: HTMLElement;
+    /** Or its list or cards (issue #510), in the same place. */
+    let picks: HTMLElement;
+    /** Follow-up replies under the newest AI answer (issue #101). */
+    let follow: HTMLElement;
     let errRow: HTMLElement;
     let errText: HTMLElement;
     let retryBtn: HTMLButtonElement;
@@ -401,6 +424,19 @@ function boot() {
       log.hidden = form;
       composer.hidden = form;
       if (chips) chips.hidden = form || messages.length > 0;
+      renderFollowUps();
+    }
+
+    function renderFollowUps() {
+      if (!built) return;
+      const list = needsPre()
+        ? []
+        : visibleFollowUps(messages.at(-1), { handling, busy });
+      fillFollowUps(document, follow, list, (text) => {
+        // The chip goes away with the turn: keep focus in the dialog.
+        input.focus();
+        void send(text);
+      });
     }
 
     function build() {
@@ -449,7 +485,11 @@ function boot() {
       typing = h("div", "msg typing", { "aria-hidden": "true" });
       typing.append(h("i"), h("i"), h("i"));
       typing.hidden = true;
-      log.append(greet, typing);
+      quick = h("div", "chips quick", { role: "group", "aria-label": t.quick });
+      quick.hidden = true;
+      picks = h("div", "picks");
+      picks.hidden = true;
+      log.append(greet, quick, picks, typing);
 
       if (prompts.length) {
         chips = h("div", "chips");
@@ -464,6 +504,9 @@ function boot() {
           chips.appendChild(chip);
         }
       }
+
+      follow = h("div", "chips", { role: "group", "aria-label": t.followUps });
+      follow.hidden = true;
 
       errRow = h("div", "err", { role: "alert" });
       errText = h("span");
@@ -535,7 +578,7 @@ function boot() {
       live = h("div", "sr", { "aria-live": "polite" });
       panel.append(head, banner, log);
       if (chips) panel.appendChild(chips);
-      panel.append(csatBox, errRow, humanBtn, composer, counter);
+      panel.append(follow, csatBox, errRow, humanBtn, composer, counter);
       if (branding.showPoweredBy !== false) {
         panel.appendChild(h("div", "foot", {}, t.powered));
       }
@@ -639,6 +682,7 @@ function boot() {
       for (const btn of rateBtns) {
         btn.setAttribute("aria-pressed", String(btn.dataset.r === csat));
       }
+      renderFollowUps();
     }
 
     /** `text`: the server's own (localized) words for the failure. */
@@ -657,10 +701,43 @@ function boot() {
       log.scrollTop = log.scrollHeight;
     }
 
+    /** Choices under the latest AI reply; gone once the visitor answers. */
+    function updateQuickReplies() {
+      if (!built) return;
+      const rich = currentChoices(messages, busy);
+      const buttons = busy || rich ? [] : currentQuickReplies(messages);
+      fillChoices(
+        document,
+        picks,
+        rich,
+        (label) => {
+          // The choices go away with the turn: keep focus in the dialog.
+          input.focus();
+          void send(label);
+        },
+        { group: t.quick, view: t.view },
+      );
+      quick.textContent = "";
+      quick.hidden = buttons.length === 0;
+      for (const button of buttons) {
+        const btn = h(
+          "button",
+          "chip",
+          { type: "button", dir: "auto" },
+          button.label,
+        );
+        btn.addEventListener("click", () => void send(button.label));
+        quick.appendChild(btn);
+      }
+      // Always right after the newest message.
+      log.insertBefore(quick, typing);
+      log.insertBefore(picks, typing);
+    }
+
     function render(msg: Msg) {
       if (!msg.el) {
         msg.el = h("div", `msg ${msg.role}`);
-        log.insertBefore(msg.el, typing);
+        log.insertBefore(msg.el, quick);
       }
       const el = msg.el;
       el.textContent = "";
@@ -670,14 +747,25 @@ function boot() {
         if (msg.role === "human") el.appendChild(h("span", "who", {}, t.team));
         el.appendChild(renderMarkdown(document, msg.text));
         if (msg.sources?.length) {
-          el.appendChild(
-            h(
-              "span",
-              "src",
-              { dir: "auto" },
-              `${t.sources} ${msg.sources.join(" · ")}`,
-            ),
-          );
+          const src = h("span", "src", { dir: "auto" }, `${t.sources} `);
+          msg.sources.forEach((source, index) => {
+            if (index > 0) src.append(" · ");
+            src.append(
+              source.url
+                ? h(
+                    "a",
+                    "",
+                    {
+                      href: source.url,
+                      target: "_blank",
+                      rel: "noopener noreferrer",
+                    },
+                    source.name,
+                  )
+                : source.name,
+            );
+          });
+          el.appendChild(src);
         }
       }
       scrollDown();
@@ -687,6 +775,8 @@ function boot() {
       messages.push(msg);
       if (chips) chips.hidden = true;
       render(msg);
+      updateQuickReplies();
+      renderFollowUps();
       return msg;
     }
 
@@ -709,8 +799,10 @@ function boot() {
     function setBusy(value: boolean) {
       busy = value;
       typing.hidden = !value;
+      updateQuickReplies();
       if (value) scrollDown();
       onInput();
+      renderFollowUps();
     }
 
     function saveSession(res: Response) {
@@ -749,6 +841,7 @@ function boot() {
       clearTimeout(pollTimer);
       for (const msg of messages) msg.el?.remove();
       messages = [];
+      updateQuickReplies();
       updateBanner();
     }
 
@@ -857,6 +950,7 @@ function boot() {
           if (confirmed) m.el?.remove();
           return !confirmed;
         });
+        updateQuickReplies();
         const known = new Set(messages.map((m) => m.id));
         const added: Msg[] = [];
         for (const m of incoming) {
@@ -868,18 +962,22 @@ function boot() {
               : m.senderType === "human"
                 ? "human"
                 : "assistant";
-          const sources = Array.isArray(m.sources)
-            ? [
-                ...new Set(
-                  (m.sources as { sourceName?: unknown }[])
-                    .map((s) => s.sourceName)
-                    .filter((s): s is string => typeof s === "string" && !!s),
-                ),
-              ]
-            : [];
+          const sources = sourceRefs(m.sources, `${host}/${lang}`);
           const replyTo = typeof m.replyTo === "string" ? m.replyTo : null;
+          const buttons = role === "assistant" ? quickRepliesOf(m.buttons) : [];
+          const choices =
+            role === "assistant" ? choicesOf(m.interactive) : null;
           added.push(
-            add({ id: m.id, role, text: m.content, sources, replyTo }),
+            add({
+              id: m.id,
+              role,
+              text: m.content,
+              sources,
+              replyTo,
+              buttons,
+              choices,
+              suggestions: followUpsOf(m.suggestions),
+            }),
           );
         }
         // New replies (e.g. staff) found by polling; not the restored history.
@@ -1005,7 +1103,7 @@ function boot() {
     }
 
     // ── Sending ──
-    function post(text: string) {
+    function post(text: string, retryOfMessageId?: string) {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         "Accept-Language": lang,
@@ -1025,6 +1123,8 @@ function boot() {
             ).join(""),
           ),
           channel: "widget",
+          // A turn already stored (its stream broke): answered by id, not stored again.
+          retryOfMessageId,
           // Pre-chat answers until the server confirms them (a failed save
           // is retried on the next turn).
           visitor: preStored ? undefined : (pre ?? undefined),
@@ -1053,13 +1153,17 @@ function boot() {
       updateBanner();
       showError(null);
       const userMsg = pending ?? { role: "user", text };
-      if (!userMsg.el?.isConnected) {
+      // The stored copy already on screen stands for a retried stored turn.
+      const retry = storedRetry(messages, userMsg.storedId, !!liveSession());
+      const retryOf = retry.id;
+      const shown = retry.copy ?? userMsg;
+      if (shown === userMsg && !userMsg.el?.isConnected) {
         userMsg.el = undefined;
         add(userMsg);
       }
-      userMsg.el?.classList.remove("failed");
+      shown.el?.classList.remove("failed");
       const fail = (kind: ErrorKind, canRetry = true, message?: string) => {
-        userMsg.el?.classList.add("failed");
+        shown.el?.classList.add("failed");
         showError(
           kind,
           canRetry ? () => void send(text, userMsg) : undefined,
@@ -1073,7 +1177,7 @@ function boot() {
         // Whether this request carried a session, even if a poll drops it meanwhile.
         const hadSession = !!liveSession();
         try {
-          res = await post(text);
+          res = await post(text, retryOf);
         } catch {
           fail("network");
           return;
@@ -1086,6 +1190,8 @@ function boot() {
           // The stored conversation is gone or its token was rejected: start fresh once.
           expire();
           setBusy(false);
+          // A new conversation stores the turn afresh.
+          userMsg.storedId = undefined;
           await send(text, userMsg, true);
           return;
         }
@@ -1105,6 +1211,13 @@ function boot() {
             showPreErrors(refused.errors);
             return;
           }
+        }
+        if (
+          res.status === 403 &&
+          isCountryBlocked(await res.json().catch(() => null))
+        ) {
+          fail("region", false);
+          return;
         }
         if (!res.ok || !res.body) {
           fail(

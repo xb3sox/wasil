@@ -2,7 +2,16 @@ import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import * as z from "zod";
 
-import { and, desc, eq, inArray, or, sql } from "@workspace/db";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  or,
+  sql,
+} from "@workspace/db";
 import { dataSource, documentChunk, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import {
@@ -11,6 +20,7 @@ import {
   KNOWLEDGE_MAX_INLINE_CHARS,
   KNOWLEDGE_MAX_NAME_CHARS,
   KNOWLEDGE_UPLOAD_TYPES,
+  KNOWLEDGE_XLSX_CONTENT_TYPE,
 } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
@@ -27,6 +37,7 @@ import { assertWorkspaceSpendCap } from "../abuse/service";
 import { isEmbeddingLive } from "../ai/provider";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
+  assertWorkspaceCanScheduleResync,
   assertWorkspaceStorageQuota,
   resolveWorkspaceEntitlements,
 } from "../billing/entitlements";
@@ -34,8 +45,14 @@ import { assertAgentInWorkspace } from "../chat/service";
 import { canonicalizeUrl, resolveCrawlSeed } from "./crawler";
 import { assertEmbeddingMigrationTarget } from "./embedding-migration";
 import { publicFailureReason } from "./failure-reason";
-import { agentEmbeddingModel, isCrawlSource } from "./indexer";
-import { createPgVectorStore } from "./vector-store";
+import {
+  isPublishableSource,
+  publishSourceInputSchema,
+  setSourcePublished,
+} from "./help-center";
+import { agentEmbeddingModel, isRemoteSource } from "./indexer";
+import { parseQaChunkContent } from "./parser";
+import { insertActiveSourceJob, nextSyncAt } from "./schedule";
 
 import type { InlineJobPayload } from "./indexer";
 import type { SelectDataSource } from "@workspace/db/schema";
@@ -67,6 +84,16 @@ const inlineSourceInputSchema = z.object({
   syncSchedule: syncScheduleValueSchema.optional(),
 });
 
+/** Hourly, daily or weekly (not manual) re-sync: premium or higher only. */
+async function assertScheduleAllowed(
+  workspaceId: string,
+  syncSchedule: z.infer<typeof syncScheduleValueSchema> | null | undefined,
+) {
+  if (syncSchedule && syncSchedule !== "manual") {
+    await assertWorkspaceCanScheduleResync(workspaceId);
+  }
+}
+
 const updateScheduleInputSchema = z.object({
   syncSchedule: syncScheduleValueSchema.nullable(),
 });
@@ -92,11 +119,48 @@ function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+/** A key-safe name: no "/" and no ".." (the storage path schema refuses it). */
 function sanitizeFilename(filename: string): string {
-  return filename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
+  return filename
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .replace(/\.{2,}/g, ".")
+    .slice(0, 120);
 }
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * A source as the dashboard reads it: every column but the kept article
+ * text (up to the inline limit per source), plus whether it is kept.
+ */
+function listedSourceColumns() {
+  const { articleBody, ...columns } = getTableColumns(dataSource);
+  return {
+    ...columns,
+    hasArticleBody: sql<boolean>`${articleBody} is not null`,
+  };
+}
+
+/**
+ * New text for a pasted article replaces its kept copy (#520), with the
+ * run that re-indexes it. Other source types keep none.
+ */
+async function keepArticleBody(
+  tx: Transaction,
+  source: { workspaceId: string; sourceId: string },
+  content: string,
+): Promise<void> {
+  await tx
+    .update(dataSource)
+    .set({ articleBody: content })
+    .where(
+      and(
+        eq(dataSource.id, source.sourceId),
+        eq(dataSource.workspaceId, source.workspaceId),
+        eq(dataSource.type, "text"),
+      ),
+    );
+}
 
 /**
  * A ready source whose latest run failed, and that nothing has changed since
@@ -212,22 +276,28 @@ async function queueSourceIngestion(
     });
   }
 
-  const [job] = await tx
-    .insert(ingestionJob)
-    .values({
-      workspaceId: input.workspaceId,
-      sourceId: source.id,
-      type: input.inline ? "inline" : isCrawlSource(source) ? "crawl" : "file",
-      payload: input.inline ? { ...input.inline } : null,
-      // The content it reads: the text's hash, or the source's current one.
-      idempotencyKey: `${source.id}:${
-        input.inline ? sha256(input.inline.content) : source.contentHash
-      }`,
-      status: "queued",
-      attempts: 0,
-    })
-    .returning({ id: ingestionJob.id });
-  if (!job) throw new Error("Ingestion job was not created");
+  const job = await insertActiveSourceJob(tx, {
+    workspaceId: input.workspaceId,
+    sourceId: source.id,
+    type: input.inline ? "inline" : isRemoteSource(source) ? "crawl" : "file",
+    payload: input.inline ? { ...input.inline } : null,
+    // The content it reads: the text's hash, or the source's current one.
+    idempotencyKey: `${source.id}:${
+      input.inline ? sha256(input.inline.content) : source.contentHash
+    }`,
+  });
+  if (!job) {
+    // A run committed since the check above; the one-active-job index kept
+    // this insert out, so the source is already queued.
+    const queuedId = await activeJobId(source.id);
+    if (queuedId && input.joinActive) {
+      return { jobId: queuedId, sourceId: source.id, joined: true };
+    }
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "knowledge.already_indexing",
+      message: "Source already has an active ingestion job",
+    });
+  }
 
   await tx
     .update(dataSource)
@@ -305,7 +375,7 @@ async function queueExistingSource(input: {
   }
 
   // Text and Q&A are only kept as chunks: the worker has nothing to re-read.
-  if (!source.storagePath && !isCrawlSource(source)) {
+  if (!source.storagePath && !isRemoteSource(source)) {
     throw new HttpException(HttpStatusCode.BAD_REQUEST, {
       code: "knowledge.resync_content_required",
       message: "Content or storage path is required to resync",
@@ -368,6 +438,7 @@ export const knowledgeRouter = new Hono()
           status: ingestionJob.status,
           errorMessage: ingestionJob.errorMessage,
           completedAt: ingestionJob.completedAt,
+          createdAt: ingestionJob.createdAt,
         })
         .from(ingestionJob)
         .innerJoin(dataSource, eq(dataSource.id, ingestionJob.sourceId))
@@ -380,7 +451,7 @@ export const knowledgeRouter = new Hono()
         .orderBy(ingestionJob.sourceId, desc(ingestionJob.createdAt));
 
       const sources = await db
-        .select()
+        .select(listedSourceColumns())
         .from(dataSource)
         .where(
           and(
@@ -394,6 +465,9 @@ export const knowledgeRouter = new Hono()
       // read for failed sources, so a healthy list costs no extra query.
       const lastErrors = await lastFailureReasons(workspaceId, sources);
       const latest = new Map(latestJobs.map((job) => [job.sourceId, job]));
+      // A plan without scheduled re-sync keeps its stored schedule but gets
+      // no runs, so no next refresh is shown.
+      const { limits } = await resolveWorkspaceEntitlements(workspaceId);
 
       return c.json({
         sources: sources.map((source) => {
@@ -401,6 +475,8 @@ export const knowledgeRouter = new Hono()
           return {
             ...source,
             lastError: lastErrors.get(source.id) ?? null,
+            // Can be shown in the workspace help center (#520).
+            publishable: isPublishableSource(source),
             latestJob: job
               ? {
                   status: job.status,
@@ -411,6 +487,9 @@ export const knowledgeRouter = new Hono()
                 }
               : null,
             refreshFailed: isRefreshFailed(source, job),
+            nextSyncAt: limits.allowScheduledResync
+              ? nextSyncAt(source, job?.createdAt)
+              : null,
           };
         }),
       });
@@ -453,7 +532,7 @@ export const knowledgeRouter = new Hono()
         .limit(1);
 
       const [source] = await db
-        .select()
+        .select(listedSourceColumns())
         .from(dataSource)
         .where(
           and(
@@ -493,7 +572,11 @@ export const knowledgeRouter = new Hono()
 
       const lastErrors = await lastFailureReasons(workspaceId, [source]);
       return c.json({
-        source: { ...source, lastError: lastErrors.get(source.id) ?? null },
+        source: {
+          ...source,
+          lastError: lastErrors.get(source.id) ?? null,
+          publishable: isPublishableSource(source),
+        },
         job: job
           ? {
               id: job.id,
@@ -506,6 +589,56 @@ export const knowledgeRouter = new Hono()
           : null,
         superseded,
       });
+    },
+  )
+  .get(
+    "/:sourceId/qa",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const sourceId = c.req.param("sourceId") ?? "";
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const [source] = await db
+        .select({ id: dataSource.id, type: dataSource.type })
+        .from(dataSource)
+        .where(
+          and(
+            eq(dataSource.id, sourceId),
+            eq(dataSource.workspaceId, workspaceId),
+            eq(dataSource.agentId, agentId),
+          ),
+        )
+        .limit(1);
+
+      if (source?.type !== "qa") {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Source not found",
+        });
+      }
+
+      // A Q&A set is kept only as its chunks, one pair each, in order.
+      const chunks = await db
+        .select({ content: documentChunk.content })
+        .from(documentChunk)
+        .where(
+          and(
+            eq(documentChunk.workspaceId, workspaceId),
+            eq(documentChunk.sourceId, source.id),
+          ),
+        )
+        .orderBy(asc(documentChunk.chunkIndex));
+
+      const pairs = chunks.flatMap((chunk) => {
+        const pair = parseQaChunkContent(chunk.content);
+        return pair ? [pair] : [];
+      });
+      return c.json({ pairs });
     },
   )
   .post(
@@ -607,6 +740,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      await assertScheduleAllowed(workspaceId, body.syncSchedule);
       if (isEmbeddingLive()) {
         await assertWorkspaceSpendCap({
           workspaceId,
@@ -682,6 +816,8 @@ export const knowledgeRouter = new Hono()
               `${workspaceId}:${sourceId}:${sha256(body.content)}`,
             ),
             syncSchedule: body.syncSchedule,
+            // A pasted article is kept as written for the help center.
+            articleBody: body.type === "text" ? body.content : null,
             // Counted against storage while the job waits.
             metadata: {
               contentType: body.contentType,
@@ -702,6 +838,13 @@ export const knowledgeRouter = new Hono()
             contentType: body.contentType,
           },
         });
+        if (body.sourceId && body.type === "text") {
+          await keepArticleBody(
+            tx,
+            { workspaceId, sourceId: result.sourceId },
+            body.content,
+          );
+        }
         await recordAuditEvent(
           {
             workspaceId,
@@ -743,6 +886,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      await assertScheduleAllowed(workspaceId, body.syncSchedule);
 
       // The same site asked for again while it is being read answers with
       // that reading, before any check that only guards new work (a retried
@@ -1078,6 +1222,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      await assertScheduleAllowed(workspaceId, body.syncSchedule);
 
       const [existing] = await db
         .select()
@@ -1123,6 +1268,32 @@ export const knowledgeRouter = new Hono()
       });
 
       return c.json({ source: updated });
+    },
+  )
+  .patch(
+    "/:sourceId/publish",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { knowledge: ["sync"] },
+      })(c, next),
+    validate("json", publishSourceInputSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+      const source = await setSourcePublished({
+        workspaceId,
+        agentId,
+        sourceId: c.req.param("sourceId") ?? "",
+        userId: c.var.user.id,
+        published: body.published,
+        slug: body.slug,
+        auditMeta: extractRequestAuditMeta(c),
+      });
+      return c.json({ source });
     },
   )
   .post(
@@ -1205,6 +1376,11 @@ export const knowledgeRouter = new Hono()
               totalTokens: 0,
               contentHash: `purged:${Date.now()}`,
               lastSyncedAt: new Date(),
+              // Purged content leaves the help center too (#520): the kept
+              // article text goes and the item is hidden. Its address stays
+              // reserved, so publishing new content restores the link.
+              articleBody: null,
+              publishedAt: null,
             })
             .where(eq(dataSource.id, source.id));
 
@@ -1217,6 +1393,7 @@ export const knowledgeRouter = new Hono()
               resourceType: "data_source",
               resourceId: source.id,
               ...extractRequestAuditMeta(c),
+              ...(source.publishedAt ? { diff: { unpublished: true } } : {}),
             },
             tx,
           );
@@ -1234,12 +1411,13 @@ export const knowledgeRouter = new Hono()
         if (
           source.type === "file" &&
           (source.metadata?.contentType === "application/pdf" ||
-            source.name.toLowerCase().endsWith(".pdf"))
+            source.metadata?.contentType === KNOWLEDGE_XLSX_CONTENT_TYPE ||
+            /\.(pdf|xlsx)$/i.test(source.name))
         ) {
           throw new HttpException(HttpStatusCode.BAD_REQUEST, {
             code: "knowledge.invalid_inline_resync",
             message:
-              "Binary PDF sources cannot be resynced with inline text content",
+              "Binary PDF or XLSX sources cannot be resynced with inline text content",
           });
         }
 
@@ -1293,6 +1471,11 @@ export const knowledgeRouter = new Hono()
               contentType: resolvedContentType,
             },
           });
+          await keepArticleBody(
+            tx,
+            { workspaceId, sourceId: source.id },
+            content,
+          );
           await recordAuditEvent(
             {
               workspaceId,
@@ -1411,9 +1594,28 @@ export const knowledgeRouter = new Hono()
         });
       }
 
-      const vectorStore = createPgVectorStore();
-      await vectorStore.deleteBySource(workspaceId, source.id);
+      // Chunks (vectors) and the source go together or not at all: a failed
+      // delete never leaves a listed source with no chunks, or orphan chunks.
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(documentChunk)
+          .where(
+            and(
+              eq(documentChunk.workspaceId, workspaceId),
+              eq(documentChunk.sourceId, source.id),
+            ),
+          );
+        await tx
+          .delete(dataSource)
+          .where(
+            and(
+              eq(dataSource.id, source.id),
+              eq(dataSource.workspaceId, workspaceId),
+            ),
+          );
+      });
 
+      // The stored file goes once the rows are gone (best effort).
       if (source.storagePath) {
         try {
           const { url } = await getDeleteUrl({ path: source.storagePath });
@@ -1428,15 +1630,6 @@ export const knowledgeRouter = new Hono()
           );
         }
       }
-
-      await db
-        .delete(dataSource)
-        .where(
-          and(
-            eq(dataSource.id, source.id),
-            eq(dataSource.workspaceId, workspaceId),
-          ),
-        );
 
       return c.json({ deleted: true, sourceId: source.id });
     },

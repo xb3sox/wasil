@@ -2,6 +2,7 @@ import {
   BillingModel,
   BillingType,
   addVat,
+  findTopUpPackById,
   findVariantById,
 } from "@workspace/billing";
 import { eq } from "@workspace/db";
@@ -29,6 +30,19 @@ export const INVOICE_TTL_MS = 24 * 60 * 60 * 1000;
  * not purchasable through it.
  */
 export const resolvePrice = (variantId: string) => {
+  // A top-up pack (#412) is a one-off purchase priced in the billing config.
+  const pack = findTopUpPackById(variantId);
+  if (pack) {
+    if (
+      pack.currency.toUpperCase() !== MOYASAR_CURRENCY ||
+      pack.cost < MIN_AMOUNT
+    ) {
+      throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+        code: "billing:error.priceNotFound",
+      });
+    }
+    return { variantId: pack.id, amount: pack.cost, interval: null };
+  }
   const variant = findVariantById(variantId);
   if (!variant) {
     throw new HttpException(HttpStatusCode.NOT_FOUND, {
