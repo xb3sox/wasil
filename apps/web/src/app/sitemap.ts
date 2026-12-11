@@ -59,11 +59,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
   // An empty blog is noindex, so it is only listed in languages with posts.
   const blogLocales = getContentLocales(CollectionType.BLOG);
   const docsLocales = getContentLocales(CollectionType.DOCS);
+  const changelogLocales = getContentLocales(CollectionType.CHANGELOG);
 
   return buildSitemap(seoOptions, [
     { path: pathsConfig.index, locales: config.locales },
     { path: pathsConfig.marketing.contact, locales: config.locales },
     { path: pathsConfig.marketing.security, locales: config.locales },
+    { path: pathsConfig.marketing.challenge, locales: config.locales },
     ...(blogLocales.length
       ? [{ path: pathsConfig.marketing.blog.index, locales: blogLocales }]
       : []),
@@ -75,6 +77,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
       CollectionType.DOCS,
       pathsConfig.marketing.docs.article,
     ),
+    ...(changelogLocales.length
+      ? [
+          {
+            path: pathsConfig.marketing.changelog.index,
+            locales: changelogLocales,
+          },
+        ]
+      : []),
     ...getContentRoutes(CollectionType.LEGAL, pathsConfig.marketing.legal),
     ...comparisons.flatMap(({ slug }) => [
       { path: pathsConfig.marketing.compare(slug), locales: config.locales },

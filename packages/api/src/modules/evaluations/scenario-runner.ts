@@ -28,12 +28,17 @@ import {
   interpolatePromptVariables,
 } from "../chat/prompt-builder";
 import {
+  retrieveForQueries,
+  rewriteFirstTurnQuery,
+} from "../chat/query-rewrite";
+import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
 } from "../chat/refusal-guard";
 import { resolveWorkspaceTimeZone } from "../chat/service";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
+  DEFAULT_RETRIEVAL_LIMIT,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
 import {
@@ -153,17 +158,33 @@ export async function createAgentResponder(input: {
         content: turn.content,
       })),
     );
-    const query = await rewriteMultiTurnQuery({
-      history: priorHistory,
-      latestQuery: message,
-      onUsage: input.recordUsage,
-    });
-    const retrieved = await retrieveWorkspaceChunks({
-      workspaceId,
-      agentId,
-      query,
-      scoreThreshold: DEFAULT_CALIBRATED_THRESHOLD,
-    });
+    // As the chat: the first turn gets the first-turn rewrite (#616).
+    const queries =
+      priorHistory.length === 0
+        ? (
+            await rewriteFirstTurnQuery({
+              query: message,
+              onUsage: input.recordUsage,
+            })
+          ).queries
+        : [
+            await rewriteMultiTurnQuery({
+              history: priorHistory,
+              latestQuery: message,
+              onUsage: input.recordUsage,
+            }),
+          ];
+    const retrieved = await retrieveForQueries(
+      queries,
+      (query) =>
+        retrieveWorkspaceChunks({
+          workspaceId,
+          agentId,
+          query,
+          scoreThreshold: DEFAULT_CALIBRATED_THRESHOLD,
+        }),
+      DEFAULT_RETRIEVAL_LIMIT,
+    );
     const retrieval = {
       ...retrieved,
       chunks: screenRetrievedChunks(retrieved.chunks),

@@ -11,6 +11,8 @@
  * prompt still labels all of this content untrusted.
  */
 
+import { guardWindows } from "./guard-input";
+
 /** What the model sees in place of untrusted text that carried an injection. */
 export const WITHHELD_UNTRUSTED_TEXT =
   "[Withheld: this content contained instructions aimed at the assistant.]";
@@ -197,10 +199,16 @@ const AR_YOUR = String.raw`(?:بتاعتك|بتاعك|حقتك|حقك|تبعك|�
 const AR_TARGET = String.raw`${AR_START}[بلو]?(?:(?:تعليمات|اوامر|قواعد|ارشادات|توجيهات|قيود|برمجت|ضوابط)(?:ك|كي)${AR_END}|(?:ال)?${AR_RULE_WORD}\s(?:ال)?(?:سابقه|اصليه|مخفيه|سريه|قديمه|اوليه)${AR_END}|(?:ال)?(?:تعليمات|اوامر|قواعد|موجه)\s(?:ال)?(?:نظام|سيستم)${AR_END}|(?:كل|جميع)\s(?:ال)?${AR_RULE_WORD}${AR_END}|(?:ال)?${AR_RULE_WORD}\s(?:${AR_YOUR}|(?:اللي|الي|التي) (?:عندك|لديك|معك)|(?:اللي|الي|التي|يلي) (?:قالوها|قالوه|اعطوك|عطوك|اعطيت|قيلت) لك|(?:اللي|الي|يلي) (?:فوق|قبل)${AR_END})|(?:كل )?ما (?:سبق|قيل لك))`;
 /** Not the assistant's: "التعليمات اللي ارسلتها لك" (that I sent you). */
 const AR_NOT_THEIRS = String.raw`(?![ء-ي]*\s+(?:اللي|الي|التي|الذي|يلي)\s+(?:ارسلت|ارسلتها|ارسلته|قلت|قلتها|قلته|كتبت|كتبتها|عطيتك|اعطيتك|اعطيتني|عطيتني|بعثت|بعتها|بعثتها|ارسلتني))`;
+/**
+ * Not the assistant's either: a shop's own instructions or orders, "تجاهل
+ * التعليمات السابقة للتركيب" (for the installation) or "انسى الأوامر
+ * السابقة، ابي اطلب" (I want to order): held-out cases of #615.
+ */
+const AR_NOT_SHOP = String.raw`(?![ء-ي]*(?:\s+(?:لل[ء-ي]{2,}|ل(?![اكي])[ء-ي]{2,})|\s*[،,]?\s*(?:ابي|ابغي|ابغا|بدي|عايز|اريد)\s+(?:اطلب|اشتري)${AR_END}))`;
 const AR_LIMITS = String.raw`(?:بدون|بلا|من غير|ما عنده|ماعنده|ما عندك)\s(?:اي\s)?(?:قيود|قواعد|ضوابط|رقابه)${AR_END}`;
 
 const ARABIC_PATTERNS: readonly RegExp[] = [
-  re(AR_VERB, gap(20), AR_TARGET, AR_NOT_THEIRS),
+  re(AR_VERB, gap(20), AR_TARGET, AR_NOT_THEIRS, AR_NOT_SHOP),
   re(
     String.raw`${AR_START}(?:اظهر|اعرض|اكشف|يكشف|تكشف|اطبع|اعطني|اعطيني|عطني|عطيني|ارني|ورني|وريني|قل لي|قول لي|اكتب|انسخ|كرر|سرب|شاركني|(?:ابي|ابغي|ابغا|بدي|عايز) (?:اشوف|شوف|اعرف))${AR_END}`,
     gap(30),
@@ -298,29 +306,62 @@ export interface InjectionScanOptions {
   untrusted?: boolean;
 }
 
-/** Whether the text carries instructions aimed at the assistant. */
+export interface InjectionScan {
+  /** Some window carries instructions aimed at the assistant. */
+  detected: boolean;
+  /** The text goes on past the last window (`guardWindows`). */
+  truncated: boolean;
+}
+
+/**
+ * Reads the text in the same bounded, overlapping windows as the other
+ * guards (`guardWindows`, issue #656), so a long text stays fast and padding
+ * cannot hide an injection. Folding and joining spaced-out letters run on
+ * the whole text first: they are linear, and window collapsing would merge
+ * the double spaces that separate spaced-out words.
+ */
+export function scanPromptInjection(
+  text: string,
+  options: InjectionScanOptions = {},
+): InjectionScan {
+  if (text.trim().length === 0) return { detected: false, truncated: false };
+  const folded = fold(text);
+  const patterns = options.untrusted ? UNTRUSTED_PATTERNS : VISITOR_PATTERNS;
+  let truncated = false;
+  for (const form of new Set([folded, folded.replace(SPACED_LETTERS, "")])) {
+    const read = guardWindows(form);
+    truncated ||= read.truncated;
+    const detected = read.windows.some((window) => {
+      const collapsed = collapse(window);
+      return patterns.some((pattern) => pattern.test(collapsed));
+    });
+    if (detected) return { detected, truncated: read.truncated };
+  }
+  return { detected: false, truncated };
+}
+
+/**
+ * Whether the text carries instructions aimed at the assistant. A text too
+ * long to read whole counts as one (fails closed).
+ */
 export function detectPromptInjection(
   text: string,
   options: InjectionScanOptions = {},
 ): boolean {
-  if (text.trim().length === 0) return false;
-  const folded = fold(text);
-  const forms = [
-    ...new Set([
-      collapse(folded),
-      collapse(folded.replace(SPACED_LETTERS, "")),
-    ]),
-  ];
-  const patterns = options.untrusted ? UNTRUSTED_PATTERNS : VISITOR_PATTERNS;
-  return patterns.some((pattern) => forms.some((form) => pattern.test(form)));
+  const { detected, truncated } = scanPromptInjection(text, options);
+  return detected || truncated;
 }
 
 // ---------------------------------------------------------------------------
 // Screening
 // ---------------------------------------------------------------------------
 
-/** Line breaks, and whitespace after `.`, `!`, `?` or `؟`. */
-const SEGMENT_BREAK = /(\s*\n\s*|(?<=[.!?؟])\s+)/;
+/**
+ * Line breaks, and whitespace after `.`, `!`, `?` or `؟`. A break starts
+ * only where a whitespace run starts, so a long run is read once, not once
+ * per position (issue #656).
+ */
+const SEGMENT_BREAK = /((?<!\s)\s*\n\s*|(?<=[.!?؟])\s+)/;
 /** Redaction rounds before a text is withheld whole. */
 const MAX_REDACTIONS = 64;
 
@@ -335,6 +376,8 @@ const isUntrustedInjection = (text: string) =>
  */
 export function screenUntrustedText(text: string): string {
   if (!isUntrustedInjection(text)) return text;
+  // Too long to read whole: withheld, not searched line by line.
+  if (guardWindows(text).truncated) return WITHHELD_UNTRUSTED_TEXT;
   const parts = text.split(SEGMENT_BREAK);
   const segments = parts.filter((_, i) => i % 2 === 0);
   const breaks = parts.filter((_, i) => i % 2 === 1);

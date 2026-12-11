@@ -29,6 +29,15 @@ export const preset = {
     AI_EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().optional(),
     // "model=input/output,..." USD per 1M tokens (issue #228).
     AI_MODEL_PRICES: z.string().trim().min(1).optional(),
+    // AI margin report and alerts (#588); see docs/OPERATIONS.md.
+    AI_MARGIN_ALERT_PERCENT: z.coerce.number().min(0).max(100).optional(),
+    AI_MONTHLY_SPEND_CAP_USD: z.coerce.number().positive().optional(),
+    BILLING_SAR_PER_USD: z.coerce.number().positive().optional(),
+    WHATSAPP_TEMPLATE_FEES_USD: z.string().trim().min(1).optional(),
+    // The agent whose replies the dialect challenge scoreboard counts (#583).
+    DIALECT_CHALLENGE_AGENT_ID: z.string().trim().min(1).optional(),
+    // ISO time the challenge starts; earlier replies (staff warm-up) don't count.
+    DIALECT_CHALLENGE_STARTS_AT: z.coerce.date().optional(),
     URL: z.string().url().optional(),
     CHATWOOT_WEBHOOK_SECRET: z.string().optional(),
     CHATWOOT_BASE_URL: z.string().url().optional(),
@@ -42,6 +51,11 @@ export const preset = {
     SALLA_CLIENT_ID: z.string().trim().min(1).optional(),
     SALLA_CLIENT_SECRET: z.string().trim().min(16).optional(),
     SALLA_WEBHOOK_SECRET: z.string().trim().min(16).optional(),
+    // Zid app (issue #100). Unset disables the Zid integration; the webhook
+    // secret is the Basic auth password Zid sends with every delivery.
+    ZID_CLIENT_ID: z.string().trim().min(1).optional(),
+    ZID_CLIENT_SECRET: z.string().trim().min(16).optional(),
+    ZID_WEBHOOK_SECRET: z.string().trim().min(16).optional(),
     // Inbound email (issue #459): the inbound provider signs each delivery.
     // Unset (both) = the inbound webhook refuses every delivery.
     EMAIL_INBOUND_SIGNING_SECRET: z.string().trim().min(32).optional(),

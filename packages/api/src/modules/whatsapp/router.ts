@@ -22,6 +22,7 @@ import {
 } from "../abuse/rate-limiter";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import { assertAgentInWorkspace } from "../chat/service";
+import { isSallaConnected } from "../integrations/salla/connection";
 import { shopifyOrderTopicOf } from "../integrations/shopify/order-events";
 import { ensureShopifyOrderWebhooks } from "../integrations/shopify/router";
 import {
@@ -553,14 +554,22 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
         c.req.valid("json"),
       );
       // An order event only arrives once the store sends its topic: made
-      // sure of here, so a store connected before order events existed (or
-      // whose subscription failed) starts sending, and the owner is told
-      // when it cannot (`not_connected`, `failed`).
+      // sure of here, so a Shopify store connected before order events
+      // existed (or whose subscription failed) starts sending, and the owner
+      // is told when it cannot (`not_connected`, `failed`). A Salla store
+      // sends them on its own (the app's webhooks).
       const topic = shopifyOrderTopicOf(eventTemplate.event);
-      const storeEvents =
+      const workspaceId = c.req.param("id") ?? "";
+      let storeEvents =
         topic && eventTemplate.enabled
-          ? await ensureShopifyOrderWebhooks(c.req.param("id") ?? "", [topic])
+          ? await ensureShopifyOrderWebhooks(workspaceId, [topic])
           : null;
+      if (
+        storeEvents === "not_connected" &&
+        (await isSallaConnected(workspaceId))
+      ) {
+        storeEvents = "subscribed";
+      }
       return c.json({ eventTemplate, storeEvents });
     },
   )

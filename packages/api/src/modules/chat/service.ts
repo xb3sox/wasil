@@ -78,6 +78,7 @@ import { publishedSlugOf } from "../knowledge/help-center";
 import { upsertConversationLead } from "../leads/service";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
+  DEFAULT_RETRIEVAL_LIMIT,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
 import {
@@ -147,6 +148,7 @@ import {
   findUnknownPromptVariables,
   interpolatePromptVariables,
 } from "./prompt-builder";
+import { retrieveForQueries, rewriteFirstTurnQuery } from "./query-rewrite";
 import { INTERACTIVE_METADATA_KEY } from "./quick-replies";
 import {
   createGroundingRefusalGuard,
@@ -164,6 +166,7 @@ import type {
 } from "../core/contracts";
 import type { ChatActionCall } from "./action-tools";
 import type { DirectiveAcknowledgements } from "./directives";
+import type { RewriteUsage } from "./query-rewrite";
 import type { InteractiveReply } from "./quick-replies";
 import type { WebLookupCall, WebTurnSources } from "./web-tools";
 import type { SQL } from "@workspace/db";
@@ -1905,32 +1908,77 @@ async function runGroundedChatTurn(
       : m,
   );
   // A flagged message is refused below; it is not worth a rewrite call.
-  const retrievalQuery =
-    modelHistory.length > 0 && !detectPromptInjection(latestUserMessage.content)
-      ? await rewriteMultiTurnQuery({
-          history: modelHistory,
-          latestQuery: latestUserMessage.content,
-          tokenBudget: isPublicSurface ? PUBLIC_PROMPT_TOKEN_BUDGET : undefined,
-          onUsage: async (usage) => {
-            await db.insert(aiCostEvent).values({
-              workspaceId: input.workspaceId,
-              agentId: input.foundAgent.id,
-              model: usage.model,
-              promptTokens: usage.promptTokens,
-              completionTokens: usage.completionTokens,
-              estimatedCostUsd: usage.estimatedCostUsd.toFixed(6),
-              status: usage.status,
-            });
-          },
+  const isFlaggedQuery = detectPromptInjection(latestUserMessage.content);
+  const rewriteBudget = isPublicSurface
+    ? PUBLIC_PROMPT_TOKEN_BUDGET
+    : undefined;
+  const recordRewriteUsage = async (usage: RewriteUsage) => {
+    await db.insert(aiCostEvent).values({
+      workspaceId: input.workspaceId,
+      agentId: input.foundAgent.id,
+      model: usage.model,
+      promptTokens: usage.promptTokens,
+      completionTokens: usage.completionTokens,
+      estimatedCostUsd: usage.estimatedCostUsd.toFixed(6),
+      status: usage.status,
+    });
+  };
+  const traceProvider = createTraceProvider();
+  const traceId = `tr_${generateId()}`;
+  // First turn (issue #616): Arabizi, dialect, typos or several questions
+  // are rewritten before retrieval; a clean message costs no model call.
+  const firstTurnRewrite =
+    priorHistory.length === 0 && !isFlaggedQuery
+      ? await rewriteFirstTurnQuery({
+          query: latestUserMessage.content,
+          tokenBudget: rewriteBudget,
+          abortSignal: input.abortSignal,
+          onUsage: recordRewriteUsage,
         })
-      : latestUserMessage.content;
+      : null;
+  if (firstTurnRewrite && firstTurnRewrite.status !== "skipped") {
+    dispatchSpanNonBlocking(traceProvider, {
+      workspaceId: input.workspaceId,
+      traceId,
+      spanName: "query.rewrite",
+      agentId: input.foundAgent.id,
+      model: firstTurnRewrite.model,
+      input: { reasons: firstTurnRewrite.reasons },
+      output: {
+        status: firstTurnRewrite.status,
+        queryCount: firstTurnRewrite.queries.length,
+      },
+      durationMs: firstTurnRewrite.latencyMs,
+      tokenCount: {
+        prompt: firstTurnRewrite.promptTokens,
+        completion: firstTurnRewrite.completionTokens,
+      },
+    });
+  }
+  const retrievalQueries = firstTurnRewrite
+    ? firstTurnRewrite.queries
+    : modelHistory.length === 0 || isFlaggedQuery
+      ? [latestUserMessage.content]
+      : [
+          await rewriteMultiTurnQuery({
+            history: modelHistory,
+            latestQuery: latestUserMessage.content,
+            tokenBudget: rewriteBudget,
+            onUsage: recordRewriteUsage,
+          }),
+        ];
 
-  const retrieval = await retrieveWorkspaceChunks({
-    workspaceId: input.workspaceId,
-    agentId: input.foundAgent.id,
-    query: retrievalQuery,
-    scoreThreshold: calibratedThreshold,
-  });
+  const retrieval = await retrieveForQueries(
+    retrievalQueries,
+    (query) =>
+      retrieveWorkspaceChunks({
+        workspaceId: input.workspaceId,
+        agentId: input.foundAgent.id,
+        query,
+        scoreThreshold: calibratedThreshold,
+      }),
+    DEFAULT_RETRIEVAL_LIMIT,
+  );
 
   const visionSummaries = matchedAttachments
     .filter(
@@ -1971,15 +2019,16 @@ async function runGroundedChatTurn(
         newMessage: newModelMessage,
       };
   const promptChunks = prompt.chunks;
-  const traceProvider = createTraceProvider();
-  const traceId = `tr_${generateId()}`;
 
   dispatchSpanNonBlocking(traceProvider, {
     workspaceId: input.workspaceId,
     traceId,
     spanName: "vector.retrieve",
     agentId: input.foundAgent.id,
-    input: { query: retrievalQuery },
+    input: {
+      query: retrievalQueries[0],
+      queryCount: retrievalQueries.length,
+    },
     output: {
       matchesCount: retrieval.chunks.length,
       maxDenseScore: retrieval.maxDenseScore,

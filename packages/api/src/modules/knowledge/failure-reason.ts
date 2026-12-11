@@ -29,6 +29,10 @@ const SAFE_REASONS: readonly RegExp[] = [
   /^Salla store is not connected$/,
   /^Salla store did not allow reading its products$/,
   /^Salla store could not be read$/,
+  // Synced Zid stores (ZID_CATALOG_FAILURE in integrations/zid).
+  /^Zid store is not connected$/,
+  /^Zid store did not allow reading its products$/,
+  /^Zid store could not be read$/,
   // Refusals by the worker's workspace gates (INGEST_REFUSED in indexer.ts).
   /^Workspace monthly AI spend limit reached$/,
 ];

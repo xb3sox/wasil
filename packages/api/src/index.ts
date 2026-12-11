@@ -24,6 +24,7 @@ import {
   redactMetaOAuthCode,
 } from "./modules/channels/meta/router";
 import { telegramWebhookRouter } from "./modules/channels/telegram/router";
+import { demoPublicRouter } from "./modules/demo/router";
 import {
   chatwootBotWebhookRouter,
   redactChatwootBotToken,
@@ -32,11 +33,13 @@ import { escalationRouter } from "./modules/escalation/webhook";
 import { sallaPublicRouter } from "./modules/integrations/salla/router";
 import { shopifyCallbackRouter } from "./modules/integrations/shopify/router";
 import { shopifyWebhookRouter } from "./modules/integrations/shopify/webhooks";
+import { zidPublicRouter } from "./modules/integrations/zid/router";
 import { helpCenterRouter } from "./modules/knowledge/help-center-router";
 import { organizationRouter } from "./modules/organization/router";
 import { eraseWorkspaceForOwner } from "./modules/privacy/service";
 import { publicV1Router } from "./modules/public-api/v1";
 import { userRouter } from "./modules/user/router";
+import { waitlistPublicRouter } from "./modules/waitlist/router";
 import {
   redactWebhookSecrets,
   whatsappWebhookRouter,
@@ -63,7 +66,11 @@ const appRouter = new Hono()
         c.req.path.startsWith("/api/escalation/webhooks/") ||
         c.req.path === "/api/integrations/shopify/webhooks" ||
         c.req.path.startsWith("/api/escalation/unsubscribe/") ||
+        // RFC 8058 one-click: mail clients post it without cookies or Origin.
+        c.req.path === "/api/waitlist/unsubscribe" ||
+        c.req.path === "/api/billing/email/unsubscribe" ||
         c.req.path === "/api/integrations/salla/webhook" ||
+        c.req.path === "/api/integrations/zid/webhook" ||
         c.req.path.startsWith("/api/widget/") ||
         c.req.path.startsWith("/api/whatsapp/") ||
         c.req.path.startsWith("/api/channels/email/inbound/") ||
@@ -136,14 +143,17 @@ const appRouter = new Hono()
   .route("/channels/chatwoot", chatwootBotWebhookRouter)
   .route("/channels/telegram", telegramWebhookRouter)
   .route("/channels/meta", metaWebhookRouter)
+  .route("/demo", demoPublicRouter)
   .route("/escalation", escalationRouter)
   .route("/help", helpCenterRouter)
   .route("/integrations/salla", sallaPublicRouter)
+  .route("/integrations/zid", zidPublicRouter)
   .route("/integrations/shopify/webhooks", shopifyWebhookRouter)
   .route("/integrations/shopify", shopifyCallbackRouter)
   .route("/organizations", organizationRouter)
   .route("/user", userRouter)
   .route("/v1", publicV1Router)
+  .route("/waitlist", waitlistPublicRouter)
   .route("/whatsapp", whatsappWebhookRouter)
   .route("/widget", widgetRouter)
   .onError(onError);

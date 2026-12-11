@@ -1035,11 +1035,29 @@ describe("invoice routes", () => {
     const platformAdmin = await signIn("platform", "admin");
     const res = await call(platformAdmin, "/api/admin/funnel?days=30");
     expect(res.status).toBe(200);
-    const { split, ...body } = (await res.json()) as Record<string, unknown>;
+    const { split, cancellations, ...body } = (await res.json()) as Record<
+      string,
+      unknown
+    >;
+    // Issue #585: cancel reasons are counts per reason, no workspace data.
+    expect(cancellations).toEqual({
+      total: expect.any(Number),
+      downgraded: expect.any(Number),
+      byReason: {
+        price: expect.any(Number),
+        not_enough_value: expect.any(Number),
+        missing_feature: expect.any(Number),
+        switching_tool: expect.any(Number),
+        other: expect.any(Number),
+      },
+    });
     expect(Object.keys(body).sort()).toEqual(
       [
         "activatedWithin24h",
         "days",
+        "demoChatted",
+        "demoClaimed",
+        "demoCreated",
         "firstCitedAnswer",
         "live",
         "mrr",

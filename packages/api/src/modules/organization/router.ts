@@ -46,7 +46,9 @@ import { inboxRouter } from "../inbox/router";
 import { slaRouter } from "../inbox/sla-router";
 import { sallaRouter } from "../integrations/salla/router";
 import { shopifyRouter } from "../integrations/shopify/router";
+import { zidRouter } from "../integrations/zid/router";
 import { leadsRouter } from "../leads/router";
+import { missionsRouter } from "../missions/router";
 import { overviewRouter } from "../overview/router";
 import { privacyRouter } from "../privacy/router";
 import { apiKeysRouter } from "../public-api/api-keys";
@@ -268,8 +270,10 @@ export const organizationRouter = new Hono()
   .route("/:id/appointments", appointmentsRouter)
   .route("/:id/secrets", secretsRouter)
   .route("/:id/integrations/salla", sallaRouter)
+  .route("/:id/integrations/zid", zidRouter)
   .route("/:id/integrations/shopify", shopifyRouter)
   .route("/:id/whatsapp", whatsappRouter)
+  .route("/:id/missions", missionsRouter)
   .route("/:id/channels/email", emailChannelRouter)
   .route("/:id/channels/telegram", telegramChannelRouter)
   .route("/:id/channels/meta", metaChannelRouter)

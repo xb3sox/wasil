@@ -45,7 +45,12 @@ import {
 } from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
 import { SALLA_SOURCE_INTEGRATION } from "../integrations/salla/service";
-import { crawlWebsite } from "./crawler";
+import { ZID_SOURCE_INTEGRATION } from "../integrations/zid/service";
+import {
+  crawlWebsite,
+  isStorePolicyUrl,
+  STORE_POLICIES_FOCUS,
+} from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
 
 export { deleteFinishedMigrationStage } from "./embedding-migration";
@@ -184,6 +189,19 @@ export function isSallaCatalogSource(source: {
   );
 }
 
+/** A store catalog synced from Zid (#100): read by the worker from its API. */
+export function isZidCatalogSource(source: {
+  type: string;
+  storagePath: string | null;
+  metadata: Record<string, unknown> | null;
+}): boolean {
+  return (
+    source.type === "url" &&
+    !source.storagePath &&
+    source.metadata?.integration === ZID_SOURCE_INTEGRATION
+  );
+}
+
 /**
  * A source the worker reads again from the network (a website or a synced
  * store), so it can be re-synced by hand or on a schedule.
@@ -193,7 +211,11 @@ export function isRemoteSource(source: {
   storagePath: string | null;
   metadata: Record<string, unknown> | null;
 }): boolean {
-  return isCrawlSource(source) || isSallaCatalogSource(source);
+  return (
+    isCrawlSource(source) ||
+    isSallaCatalogSource(source) ||
+    isZidCatalogSource(source)
+  );
 }
 
 function metaNumber(
@@ -393,6 +415,11 @@ async function crawlSourceContent(
         (await livePlanLimits(source.workspaceId)).maxCrawlPages,
       ),
       signal,
+      // A demo bot (#580) reads the store's FAQ, shipping and returns first.
+      prioritize:
+        source.metadata?.focus === STORE_POLICIES_FOCUS
+          ? isStorePolicyUrl
+          : undefined,
     });
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -438,8 +465,8 @@ async function crawlSourceContent(
 }
 
 /**
- * Right before a run reads a synced Salla store: the product changes asked
- * for until now are read by it, so their request goes (see
+ * Right before a run reads a synced store (Salla or Zid): the product
+ * changes asked for until now are read by it, so their request goes (see
  * drainSallaResyncRequests). Only while this attempt holds its lease.
  */
 async function clearSallaResyncRequest(
@@ -468,12 +495,12 @@ async function clearSallaResyncRequest(
 }
 
 /**
- * Reads a synced Salla store (#99) as one markdown document. A store that is
- * no longer connected, or that refuses the product read, fails without
- * retries (reconnecting is the fix); any other Salla error is retried like a
- * website that did not answer.
+ * Reads a synced store (Salla #99, Zid #100) as one markdown document. A
+ * store that is no longer connected, or that refuses the product read,
+ * fails without retries (reconnecting is the fix); any other store error is
+ * retried like a website that did not answer.
  */
-async function sallaCatalogContent(
+async function storeCatalogContent(
   source: {
     workspaceId: string;
     agentId: string;
@@ -485,24 +512,31 @@ async function sallaCatalogContent(
   name: string | null;
   metadata: Record<string, unknown>;
 }> {
-  const { readSallaCatalogSource, SALLA_CATALOG_FAILURE } =
-    await import("../integrations/salla/catalog");
-  let read: Awaited<ReturnType<typeof readSallaCatalogSource>>;
+  const { readCatalogSource, failure } =
+    source.metadata?.integration === ZID_SOURCE_INTEGRATION
+      ? await import("../integrations/zid/catalog").then((module) => ({
+          readCatalogSource: module.readZidCatalogSource,
+          failure: module.ZID_CATALOG_FAILURE,
+        }))
+      : await import("../integrations/salla/catalog").then((module) => ({
+          readCatalogSource: module.readSallaCatalogSource,
+          failure: module.SALLA_CATALOG_FAILURE,
+        }));
+  let read: Awaited<ReturnType<typeof readCatalogSource>>;
   try {
-    read = await readSallaCatalogSource(source.workspaceId, { signal });
+    read = await readCatalogSource(source.workspaceId, { signal });
   } catch (error) {
     if (signal?.aborted) throw error;
     if (
       error instanceof Error &&
-      (error.message === SALLA_CATALOG_FAILURE.disconnected ||
-        error.message === SALLA_CATALOG_FAILURE.forbidden)
+      (error.message === failure.disconnected ||
+        error.message === failure.forbidden)
     ) {
       throw new IngestionRefusedError(error.message, { cause: error });
     }
-    throw error instanceof Error &&
-      error.message === SALLA_CATALOG_FAILURE.unreadable
+    throw error instanceof Error && error.message === failure.unreadable
       ? error
-      : new Error(SALLA_CATALOG_FAILURE.unreadable, { cause: error });
+      : new Error(failure.unreadable, { cause: error });
   }
 
   // Early check, before any embedding is paid for; the result transaction
@@ -586,6 +620,7 @@ async function assertLease(
   tx: Transaction,
   jobId: string | undefined,
   leaseAttempt: number | undefined,
+  workspaceId: string | undefined,
 ): Promise<void> {
   if (!jobId || leaseAttempt === undefined) return;
   const [held] = await tx
@@ -596,6 +631,9 @@ async function assertLease(
         eq(ingestionJob.id, jobId),
         eq(ingestionJob.status, "processing"),
         eq(ingestionJob.attempts, leaseAttempt),
+        // The job must still belong to the workspace this run read it in
+        // (a demo claim moves jobs between workspaces).
+        workspaceId ? eq(ingestionJob.workspaceId, workspaceId) : undefined,
       ),
     )
     .for("update");
@@ -613,6 +651,8 @@ function assertNotAbandoned(signal: AbortSignal | undefined): void {
 
 interface AttemptLease {
   jobId?: string;
+  /** The workspace the job was claimed in; the lease holds only there. */
+  workspaceId?: string;
   leaseAttempt?: number;
   signal?: AbortSignal;
 }
@@ -628,7 +668,7 @@ function leasedTransaction<T>(
   writes: (tx: Transaction) => Promise<T>,
 ): Promise<T> {
   return db.transaction(async (tx) => {
-    await assertLease(tx, lease.jobId, lease.leaseAttempt);
+    await assertLease(tx, lease.jobId, lease.leaseAttempt, lease.workspaceId);
     const result = await writes(tx);
     assertNotAbandoned(lease.signal);
     return result;
@@ -638,6 +678,7 @@ function leasedTransaction<T>(
 /** Cheap unlocked lease check before more billable work. */
 async function assertLeaseLive(input: {
   jobId?: string;
+  workspaceId?: string;
   leaseAttempt?: number;
   signal?: AbortSignal;
 }): Promise<void> {
@@ -651,6 +692,9 @@ async function assertLeaseLive(input: {
         eq(ingestionJob.id, input.jobId),
         eq(ingestionJob.status, "processing"),
         eq(ingestionJob.attempts, input.leaseAttempt),
+        input.workspaceId
+          ? eq(ingestionJob.workspaceId, input.workspaceId)
+          : undefined,
       ),
     );
   if (!held) throw new LeaseLostError("Ingestion job lease lost");
@@ -773,9 +817,12 @@ export async function processSourceIngestion(
         ...effectiveSource,
         metadata: { ...effectiveSource.metadata, ...crawled.metadata },
       };
-    } else if (!fileBuffer && isSallaCatalogSource(source)) {
+    } else if (
+      !fileBuffer &&
+      (isSallaCatalogSource(source) || isZidCatalogSource(source))
+    ) {
       await clearSallaResyncRequest(source.id, input);
-      const synced = await sallaCatalogContent(source, input.signal);
+      const synced = await storeCatalogContent(source, input.signal);
       fileBuffer = synced.buffer;
       checkedBytes = synced.buffer.byteLength;
       effectiveSource = {
@@ -1477,7 +1524,7 @@ export async function claimAndProcessNextJob(
 }
 
 /**
- * A product change Salla reported while this run read the store waits in
+ * A product change the store reported while this run read it waits in
  * `salla_resync_request`: once the run ended it is queued now, instead of
  * on the next scheduler tick (which would pick it up all the same).
  */
@@ -1503,7 +1550,12 @@ async function runClaimedJob(
   if (claimed.type === "migrate") {
     return runMigrateJob(claimed, leaseAttempt, signal, deps);
   }
-  const lease = { jobId: claimed.id, leaseAttempt, signal };
+  const lease = {
+    jobId: claimed.id,
+    workspaceId: claimed.workspace_id,
+    leaseAttempt,
+    signal,
+  };
   const inline =
     claimed.type === "inline"
       ? inlineJobPayloadSchema.safeParse(claimed.payload)
@@ -1526,7 +1578,6 @@ async function runClaimedJob(
     : undefined;
   return processSourceIngestion(
     {
-      workspaceId: claimed.workspace_id,
       sourceId: claimed.source_id,
       ...lease,
       retryOnFailure: true,
@@ -1583,7 +1634,12 @@ async function runMigrateJob(
   signal: AbortSignal,
   deps: IndexerDependencies,
 ): Promise<IngestionOutcome> {
-  const lease = { jobId: claimed.id, leaseAttempt, signal };
+  const lease = {
+    jobId: claimed.id,
+    workspaceId: claimed.workspace_id,
+    leaseAttempt,
+    signal,
+  };
   const payload = migrateJobPayloadSchema.safeParse(claimed.payload);
   const agentId = claimed.agent_id;
   if (!payload.success || !agentId) {

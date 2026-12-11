@@ -14,7 +14,12 @@ import {
   notInArray,
   sql,
 } from "@workspace/db";
-import { customer, paymentAttempt, subscription } from "@workspace/db/schema";
+import {
+  customer,
+  paymentAttempt,
+  subscription,
+  subscriptionCancellation,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
@@ -24,6 +29,7 @@ import { MOYASAR_CURRENCY, resolvePrice } from "./checkout";
 import { canExpire, SETTLED_STATUSES, UNPAID_STATUSES } from "./lifecycle";
 import { isAttemptBusy, lockAttempt, settledPaymentIds } from "./payment";
 
+import type { BillingTx } from "../types";
 import type { MoyasarInvoice } from "./api";
 import type { SelectPaymentAttempt } from "@workspace/db/schema";
 
@@ -137,6 +143,59 @@ const superseded = () =>
       ),
   );
 
+/**
+ * The store canceled this period in the cancel flow (issue #585): it is not
+ * renewed, and its closed renewal invoice is no overdue debt.
+ */
+const canceledByStore = () =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(subscriptionCancellation)
+      .where(
+        and(
+          eq(subscriptionCancellation.subscriptionId, subscription.id),
+          eq(subscriptionCancellation.outcome, "canceled"),
+        ),
+      ),
+  );
+
+/**
+ * Locks the period's row. The renewal pass (before it writes a renewal) and
+ * the cancel flow (before it records a cancel or downgrade) both take it, so
+ * neither acts on what the other is about to change (#585).
+ */
+const lockPeriod = (tx: BillingTx, subscriptionId: string) =>
+  tx
+    .select({ id: subscription.id })
+    .from(subscription)
+    .where(eq(subscription.id, subscriptionId))
+    .for("update");
+
+/**
+ * Expires an unpaid renewal whose invoice was closed because the store
+ * canceled. A no-op once the attempt is paid or no longer unpaid.
+ */
+export const expireCanceledRenewal = (attemptId: string) =>
+  db.transaction(async (tx) => {
+    const attempt = await lockAttempt(tx, attemptId);
+    if (
+      !attempt ||
+      !(UNPAID_STATUSES as readonly string[]).includes(attempt.status) ||
+      !canExpire(attempt)
+    ) {
+      return;
+    }
+    await tx
+      .update(paymentAttempt)
+      .set({
+        status: "expired",
+        failureReason: "canceled",
+        expiredAt: new Date(),
+      })
+      .where(eq(paymentAttempt.id, attempt.id));
+  });
+
 const tenantFilter = (referenceIds?: string[]) =>
   referenceIds ? inArray(customer.referenceId, referenceIds) : undefined;
 
@@ -208,37 +267,57 @@ export const renewMoyasarSubscriptions = async (
     variantId: string;
     paidAmount: number;
   }) => {
-    let price: ReturnType<typeof resolvePrice>;
-    try {
-      price = resolvePrice(period.variantId);
-    } catch {
-      // Not sold through Moyasar any more (or not in SAR): it simply ends.
-      logger.warn(
-        `[moyasar] renewal of ${period.subscriptionId}: variant not purchasable, skipped`,
-      );
-      result.skipped += 1;
-      return;
-    }
-    if (!price.interval) {
-      result.skipped += 1;
-      return;
-    }
+    // Under the period's row lock, which the cancel flow also takes: the
+    // answer read here is final until the renewal row is written (#585).
+    const written = await db.transaction(async (tx) => {
+      await lockPeriod(tx, period.subscriptionId);
+      const [answer] = await tx
+        .select({
+          outcome: subscriptionCancellation.outcome,
+          downgradeVariantId: subscriptionCancellation.downgradeVariantId,
+        })
+        .from(subscriptionCancellation)
+        .where(
+          eq(subscriptionCancellation.subscriptionId, period.subscriptionId),
+        )
+        .limit(1);
+      if (answer?.outcome === "canceled") return "canceled" as const;
+      const downgradeVariantId = answer?.downgradeVariantId ?? null;
 
-    const [attempt] = await db
-      .insert(paymentAttempt)
-      .values({
-        provider: BillingProvider.MOYASAR,
-        referenceId: period.referenceId,
-        variantId: price.variantId,
-        amount: price.amount,
-        currency: MOYASAR_CURRENCY,
-        interval: price.interval,
-        renewsSubscriptionId: period.subscriptionId,
-      })
-      .onConflictDoNothing()
-      .returning();
-    // Another worker issued it first.
-    if (!attempt) return;
+      let price: ReturnType<typeof resolvePrice>;
+      try {
+        price = resolvePrice(downgradeVariantId ?? period.variantId);
+      } catch {
+        // Not sold through Moyasar any more (or not in SAR): it simply ends.
+        logger.warn(
+          `[moyasar] renewal of ${period.subscriptionId}: variant not purchasable, skipped`,
+        );
+        return "skipped" as const;
+      }
+      if (!price.interval) return "skipped" as const;
+
+      const [row] = await tx
+        .insert(paymentAttempt)
+        .values({
+          provider: BillingProvider.MOYASAR,
+          referenceId: period.referenceId,
+          variantId: price.variantId,
+          amount: price.amount,
+          currency: MOYASAR_CURRENCY,
+          interval: price.interval,
+          renewsSubscriptionId: period.subscriptionId,
+        })
+        .onConflictDoNothing()
+        .returning();
+      return row ? { attempt: row, downgradeVariantId } : null;
+    });
+    if (written === "skipped") {
+      result.skipped += 1;
+      return;
+    }
+    // Canceled after this batch was read, or another worker issued it first.
+    if (written === "canceled" || !written) return;
+    const { attempt, downgradeVariantId } = written;
 
     let invoiceUrl: string;
     try {
@@ -280,7 +359,6 @@ export const renewMoyasarSubscriptions = async (
       logger.info(
         `[moyasar] renewal ${attempt.id} issued for ${period.subscriptionId}`,
       );
-      result.invoiced += 1;
       invoiceUrl = invoice.url;
     } catch (error) {
       // No invoice is bound to it, so no payment can reach it: drop the row
@@ -293,7 +371,16 @@ export const renewMoyasarSubscriptions = async (
       return;
     }
 
-    if (!onPriceChange || attempt.amount === period.paidAmount) return;
+    result.invoiced += 1;
+
+    // A downgrade the store chose is not a catalog price change.
+    if (
+      !onPriceChange ||
+      downgradeVariantId ||
+      attempt.amount === period.paidAmount
+    ) {
+      return;
+    }
     try {
       await onPriceChange({
         referenceId: attempt.referenceId,
@@ -345,6 +432,7 @@ export const renewMoyasarSubscriptions = async (
               .where(eq(renewal.renewsSubscriptionId, subscription.id)),
           ),
           sql`not ${superseded()}`,
+          sql`not ${canceledByStore()}`,
           seen.length ? notInArray(subscription.id, seen) : undefined,
           tenantFilter(referenceIds),
         ),
@@ -369,6 +457,7 @@ export const renewMoyasarSubscriptions = async (
         eq(subscription.status, "active"),
         lte(subscription.periodEndsAt, now),
         sql`not ${superseded()}`,
+        sql`not ${canceledByStore()}`,
         exists(
           db
             .select({ one: sql`1` })
@@ -527,6 +616,7 @@ const lapsedRenewals = (
         eq(subscription.status, "past_due"),
         inArray(renewal.status, [...UNPAID_STATUSES]),
         sql`not ${superseded()}`,
+        sql`not ${canceledByStore()}`,
         referenceIds ? inArray(renewal.referenceId, referenceIds) : undefined,
         where,
       ),
@@ -573,7 +663,7 @@ const PAYABLE_INVOICE_STATUSES = new Set(["initiated", "failed"]);
  * voided or any other closed status). Throws while it may still be payable
  * or its identity does not match, so the downgrade is retried next pass.
  */
-const closeInvoice = async (
+export const closeInvoice = async (
   invoiceId: string,
 ): Promise<MoyasarInvoice | null> => {
   try {
