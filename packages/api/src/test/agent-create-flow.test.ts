@@ -170,6 +170,11 @@ async function createOrg(label: string, userId: string) {
   });
   if (!org) throw new Error("Failed to create organization");
   createdOrgIds.push(org.id);
+  // These cases test the free plan: end the new workspace's trial (#71).
+  await db
+    .update(organization)
+    .set({ trialEndsAt: null })
+    .where(eq(organization.id, org.id));
   return org.id;
 }
 
@@ -482,6 +487,38 @@ describe("URL-first agent creation API", () => {
       body: { modelName: "gpt-4-turbo", systemPrompt: "Be brief." },
     });
     expect(unchanged.status).toBe(200);
+  });
+
+  it("lists models with their provider and refuses unevaluated ones (issue #534)", async () => {
+    const { agent } = await create({ name: "Providers", language: "en" });
+
+    const listed = await call(owner.cookie, `/${orgId}/agents/models`, {
+      method: "GET",
+    });
+    const { models } = (await listed.json()) as {
+      models: { model: string; provider: string }[];
+    };
+    expect(models.find((m) => m.model === "gpt-4o-mini")?.provider).toBe(
+      "openai",
+    );
+    // No provider key and no recorded golden-set run here: never offered.
+    expect(models.every((m) => m.provider === "openai")).toBe(true);
+    const refused = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { modelName: "anthropic:claude-haiku-5-5" },
+    });
+    expect(refused.status).toBe(403);
+
+    // The qualified form of an OpenAI model is stored under its bare name.
+    const qualified = await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { modelName: "openai:gpt-4.1-nano" },
+    });
+    expect(qualified.status).toBe(200);
+    const { version } = (await qualified.json()) as {
+      version: { modelName: string };
+    };
+    expect(version.modelName).toBe("gpt-4.1-nano");
   });
 
   it("keeps a deliberately empty question list when switching language", async () => {
