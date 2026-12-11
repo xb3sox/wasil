@@ -1,5 +1,77 @@
 /** @import { Action, Bundle, Z } from "./types" */
+import { createHmac, timingSafeEqual } from "node:crypto";
+
 import { apiUrl, flattenEvent } from "./client.js";
+
+/** Wasil signs every delivery (`packages/api/src/modules/webhooks/outbox.ts`). */
+const SIGNATURE_HEADER = "x-wasil-signature";
+
+/** A signature older (or newer) than this is a replay: dropped. */
+export const SIGNATURE_TOLERANCE_SECONDS = 5 * 60;
+
+/**
+ * The `X-Wasil-Signature` header of a hook request, whichever way Zapier
+ * names it (`Http-X-Wasil-Signature` in `rawRequest`).
+ * @param {Record<string, string> | undefined} headers
+ * @returns {string | undefined}
+ */
+function signatureHeader(headers) {
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    const bare = name.toLowerCase().replace(/^http-/, "");
+    if (bare === SIGNATURE_HEADER) return value;
+  }
+  return undefined;
+}
+
+/**
+ * Checks `t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">` with the
+ * hook's secret, in constant time, and refuses stale timestamps.
+ * @param {string} secret
+ * @param {string} body
+ * @param {string} header
+ * @param {number} nowSeconds
+ * @returns {boolean}
+ */
+export function isValidWasilSignature(secret, body, header, nowSeconds) {
+  const parts = new Map(
+    header.split(",").map((part) => {
+      const [key, ...rest] = part.split("=");
+      return [key?.trim() ?? "", rest.join("=")];
+    }),
+  );
+  const timestamp = Number(parts.get("t"));
+  const given = parts.get("v1") ?? "";
+  if (!Number.isInteger(timestamp) || !/^[0-9a-f]{64}$/.test(given)) {
+    return false;
+  }
+  if (Math.abs(nowSeconds - timestamp) > SIGNATURE_TOLERANCE_SECONDS) {
+    return false;
+  }
+  const expected = createHmac("sha256", secret)
+    .update(`${timestamp}.${body}`)
+    .digest("hex");
+  return timingSafeEqual(Buffer.from(expected), Buffer.from(given));
+}
+
+/**
+ * The delivered event, once its signature checks out. A hook subscribed by
+ * this app always has the secret Wasil returned on subscribe, so an
+ * unsigned, mis-signed or stale request is dropped (no trigger): anyone who
+ * learns the Zap's catch URL cannot inject events. The signed raw body is
+ * the one used. Without a secret there is nothing to check against.
+ * @param {Bundle} bundle
+ * @returns {unknown[]}
+ */
+function verifiedEvents(bundle) {
+  const secret = bundle.subscribeData?.secret;
+  if (!secret) return [bundle.cleanedRequest];
+  const header = signatureHeader(bundle.rawRequest?.headers);
+  const body = bundle.rawRequest?.content;
+  if (!header || typeof body !== "string") return [];
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (!isValidWasilSignature(secret, body, header, nowSeconds)) return [];
+  return [JSON.parse(body)];
+}
 
 /**
  * Instant (REST hook) trigger for one Wasil event type. Turning a Zap on
@@ -56,7 +128,7 @@ function hookTrigger(spec) {
        * @param {Z} _z
        * @param {Bundle} bundle
        */
-      perform: async (_z, bundle) => [flattenEvent(bundle.cleanedRequest)],
+      perform: async (_z, bundle) => verifiedEvents(bundle).map(flattenEvent),
       /**
        * A sample while the Zap is built (no real event exists yet).
        * @param {Z} z

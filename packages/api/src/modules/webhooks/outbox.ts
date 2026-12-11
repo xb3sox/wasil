@@ -17,6 +17,7 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
+import { recordAuditEvent } from "../audit/service";
 import { isPrivateOrReservedIp, safeHttpRequest } from "../core/safe-http";
 import {
   decryptWorkspaceSecret,
@@ -405,6 +406,36 @@ async function attemptDelivery(
   }
 }
 
+const HTTP_GONE = 410;
+
+/** Deletes a REST hook whose URL answered 410 Gone, audited as the system. */
+async function removeGoneHook(endpoint: SelectWebhookEndpoint): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [deleted] = await tx
+      .delete(webhookEndpoint)
+      .where(
+        and(
+          eq(webhookEndpoint.id, endpoint.id),
+          eq(webhookEndpoint.origin, "api"),
+        ),
+      )
+      .returning({ id: webhookEndpoint.id });
+    if (!deleted) return;
+    await recordAuditEvent(
+      {
+        workspaceId: endpoint.workspaceId,
+        actorType: "system",
+        actorId: null,
+        action: "webhook_endpoint.deleted",
+        resourceType: "webhook_endpoint",
+        resourceId: endpoint.id,
+        diff: { url: endpoint.url, reason: "gone" },
+      },
+      tx,
+    );
+  });
+}
+
 /**
  * One worker pass: delivers due events, schedules retries with exponential
  * backoff and dead-letters events that used every attempt. Deliveries to a
@@ -442,8 +473,12 @@ export async function dispatchDueWebhookEvents(
       ]),
     );
   const endpointById = new Map(endpoints.map((e) => [e.id, e]));
+  // REST hook subscriptions removed in this pass (their URL answered 410).
+  const removedEndpointIds = new Set<string>();
 
   for (const row of claimed) {
+    // Its rows went with the endpoint (cascade): nothing left to send.
+    if (removedEndpointIds.has(row.endpointId)) continue;
     const endpoint = endpointById.get(row.endpointId);
     if (!endpoint?.enabled) {
       await db
@@ -472,6 +507,17 @@ export async function dispatchDueWebhookEvents(
           deliveredAt: now,
         })
         .where(heldByThisPass(row.id));
+      continue;
+    }
+
+    // 410 Gone from a REST hook (Zapier: the Zap is deleted or off): the
+    // subscription is dead, so it is removed instead of retried. This also
+    // frees its endpoint slot when the unsubscribe call never arrived.
+    // Endpoints added in settings keep the normal retries.
+    if (outcome.statusCode === HTTP_GONE && endpoint.origin === "api") {
+      result.dead += 1;
+      removedEndpointIds.add(endpoint.id);
+      await removeGoneHook(endpoint);
       continue;
     }
 

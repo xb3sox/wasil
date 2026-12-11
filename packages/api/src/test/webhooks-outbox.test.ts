@@ -8,7 +8,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { auth } from "@workspace/auth/server";
 import { and, eq, inArray } from "@workspace/db";
-import { organization, outboxEvent, user } from "@workspace/db/schema";
+import {
+  auditEvent,
+  organization,
+  outboxEvent,
+  user,
+  webhookEndpoint,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import { appRouter } from "../index";
@@ -406,6 +412,69 @@ describe("outbound webhooks (issue #75)", () => {
       lastStatusCode: 500,
     });
     await call(owner, "DELETE", `${base(orgA)}/${endpoint.id}`);
+  });
+
+  it("removes a REST hook whose URL answers 410 Gone, not a settings endpoint (issue #495)", async () => {
+    const hook = await createEndpoint(
+      ["lead.created"],
+      `https://hooks.example.com/${RUN_ID}/zap`,
+    );
+    await db
+      .update(webhookEndpoint)
+      .set({ origin: "api" })
+      .where(eq(webhookEndpoint.id, hook.endpoint.id));
+    const settings = await createEndpoint(
+      ["lead.created"],
+      `https://hooks.example.com/${RUN_ID}/settings`,
+    );
+    try {
+      // Two events: the second one for the gone hook is never sent.
+      for (const leadId of ["lead-1", "lead-2"]) {
+        await enqueueWebhookEvent(db, {
+          workspaceId: orgA,
+          type: "lead.created",
+          data: { leadId },
+        });
+      }
+      const { sent, deps } = receiver([410]);
+      const result = await dispatchDueWebhookEvents(
+        { workspaceId: orgA },
+        deps(new Date(Date.now() + 1000)),
+      );
+
+      expect(sent.filter((r) => r.url.endsWith("/zap"))).toHaveLength(1);
+      expect(sent.filter((r) => r.url.endsWith("/settings"))).toHaveLength(2);
+      expect(result).toMatchObject({ delivered: 0, retry: 2 });
+      const left = await db
+        .select({ id: webhookEndpoint.id })
+        .from(webhookEndpoint)
+        .where(
+          inArray(webhookEndpoint.id, [hook.endpoint.id, settings.endpoint.id]),
+        );
+      expect(left).toEqual([{ id: settings.endpoint.id }]);
+      const [audit] = await db
+        .select()
+        .from(auditEvent)
+        .where(
+          and(
+            eq(auditEvent.resourceId, hook.endpoint.id),
+            eq(auditEvent.action, "webhook_endpoint.deleted"),
+          ),
+        );
+      expect(audit).toMatchObject({ workspaceId: orgA, actorType: "system" });
+      // The settings endpoint keeps its retries.
+      const rows = await db
+        .select({ status: outboxEvent.status })
+        .from(outboxEvent)
+        .where(eq(outboxEvent.endpointId, settings.endpoint.id));
+      expect(rows.map((r) => r.status)).toEqual(["pending", "pending"]);
+    } finally {
+      await db
+        .delete(webhookEndpoint)
+        .where(
+          inArray(webhookEndpoint.id, [hook.endpoint.id, settings.endpoint.id]),
+        );
+    }
   });
 
   it("keeps a slow batch leased and ignores writes from a lost lease", async () => {

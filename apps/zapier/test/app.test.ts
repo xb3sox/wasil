@@ -3,11 +3,13 @@
  * fixtures. `fetch` is stubbed to fail, so neither Wasil production nor
  * Zapier can be reached from CI.
  */
+import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { sampleWebhookEvent } from "@workspace/api/webhook-events";
 
 import app from "../index.js";
+import { SIGNATURE_TOLERANCE_SECONDS } from "../src/triggers.js";
 import { createReplayZ, fixtures } from "./replay";
 
 import type { Action, Bundle } from "../src/types";
@@ -36,6 +38,12 @@ function create(key: string): Action {
   const found = app.creates[key];
   if (!found) throw new Error(`No create ${key}`);
   return found;
+}
+
+/** Wasil's format: `t=<unix seconds>,v1=<HMAC-SHA256 of "<t>.<body>">`. */
+function signDelivery(t: number, key: string, body: string): string {
+  const digest = createHmac("sha256", key).update(`${t}.${body}`).digest("hex");
+  return `t=${t},v1=${digest}`;
 }
 
 const HOOK_TRIGGERS = {
@@ -146,6 +154,54 @@ describe("Wasil Zapier app (issue #495)", () => {
     await expect(
       trigger("new_lead").operation.perform(run(bad), bad),
     ).rejects.toThrow(/not a webhook event/);
+  });
+
+  it("only triggers on deliveries signed with the hook's secret", async () => {
+    const secret = "whsec_fixture";
+    const body = JSON.stringify({
+      id: "evt_signed",
+      type: "lead.created",
+      createdAt: "2026-12-08T10:00:00.000Z",
+      workspaceId: "ws_fixture",
+      data: { leadId: "lead_1" },
+    });
+    const now = Math.floor(Date.now() / 1000);
+    const deliver = (headers: Record<string, string>, content = body) => {
+      const data = bundle({
+        subscribeData: { id: "hook_fixture", secret },
+        rawRequest: { headers, content },
+        cleanedRequest: JSON.parse(content),
+      });
+      return trigger("new_lead").operation.perform(run(data), data);
+    };
+
+    // Zapier passes headers with an `Http-` prefix.
+    await expect(
+      deliver({ "Http-X-Wasil-Signature": signDelivery(now, secret, body) }),
+    ).resolves.toEqual([
+      expect.objectContaining({ id: "evt_signed", leadId: "lead_1" }),
+    ]);
+
+    const forged = body.replace("lead_1", "lead_forged");
+    const refused = [
+      deliver({}),
+      deliver({
+        "Http-X-Wasil-Signature": signDelivery(now, "whsec_other", body),
+      }),
+      deliver(
+        { "Http-X-Wasil-Signature": signDelivery(now, secret, body) },
+        forged,
+      ),
+      deliver({
+        "Http-X-Wasil-Signature": signDelivery(
+          now - SIGNATURE_TOLERANCE_SECONDS - 60,
+          secret,
+          body,
+        ),
+      }),
+      deliver({ "Http-X-Wasil-Signature": "t=abc,v1=nothex" }),
+    ];
+    for (const result of refused) await expect(result).resolves.toEqual([]);
   });
 
   it.each(Object.entries(HOOK_TRIGGERS))(

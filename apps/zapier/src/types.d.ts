@@ -29,10 +29,15 @@ export interface Bundle {
   inputData: Record<string, unknown>;
   /** REST hooks: the Zap's URL Zapier wants events sent to. */
   targetUrl?: string;
-  /** REST hooks: what `performSubscribe` returned. */
-  subscribeData?: { id?: string };
+  /** REST hooks: what `performSubscribe` returned (incl. the signing secret). */
+  subscribeData?: { id?: string; secret?: string };
   /** REST hooks: the parsed body Wasil POSTed to `targetUrl`. */
   cleanedRequest?: unknown;
+  /**
+   * REST hooks: the request as received. Zapier prefixes header names with
+   * `Http-` (`Http-X-Wasil-Signature`); `content` is the raw body.
+   */
+  rawRequest?: { headers?: Record<string, string>; content?: string };
 }
 
 /** A Wasil webhook body (`docs/api/public-v1.yaml`, `WebhookEvent`). */
