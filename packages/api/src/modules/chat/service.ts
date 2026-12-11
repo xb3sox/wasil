@@ -155,6 +155,7 @@ import {
   DEFAULT_REFUSAL_PHRASE,
   hasGroundedChunks,
 } from "./refusal-guard";
+import { createTurnTaint } from "./tool-call-policy";
 import { buildWebToolSet, citedWebSources, webReplyFooter } from "./web-tools";
 
 import type { AuditTx } from "../audit/service";
@@ -168,6 +169,7 @@ import type { ChatActionCall } from "./action-tools";
 import type { DirectiveAcknowledgements } from "./directives";
 import type { RewriteUsage } from "./query-rewrite";
 import type { InteractiveReply } from "./quick-replies";
+import type { ToolCallProvenance } from "./tool-call-policy";
 import type { WebLookupCall, WebTurnSources } from "./web-tools";
 import type { SQL } from "@workspace/db";
 import type {
@@ -2173,6 +2175,18 @@ async function runGroundedChatTurn(
   // What the tools returned this turn: a card's link must come from what the
   // model read (issue #510).
   const toolOutputs: string[] = [];
+  // Issue #630: once untrusted content (a source, an attachment summary, a
+  // tool or web result, or an earlier reply that may repeat one) is in the
+  // turn, a call carrying an identifier only that content gave is one the
+  // visitor did not ask for: denied.
+  const provenance: ToolCallProvenance = {
+    taint: createTurnTaint(
+      promptChunks.length > 0 ||
+        visionSummaries.length > 0 ||
+        priorHistory.some((m) => m.role !== "user"),
+    ),
+    trustedText: [visitorText, interpolatedBaseInstructions].join("\n"),
+  };
   const actionToolSet = {
     ...buildChatActionToolSet({
       tools: actionTools,
@@ -2183,6 +2197,7 @@ async function runGroundedChatTurn(
         actionCalls.push(call);
         procedureTracker.recordToolCall(call);
       },
+      provenance,
     }),
     ...buildProcedureToolSet(procedureTracker),
   };
@@ -2200,6 +2215,7 @@ async function runGroundedChatTurn(
           remaining: webRemaining,
           costUsdPerLookup: webLookupCostUsd(),
           onCall: (call) => webCalls.push(call),
+          provenance,
         })
       : null;
   // The choices the model showed with its reply (issue #510), last wins.

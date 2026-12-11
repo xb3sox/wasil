@@ -9,9 +9,16 @@ import { HttpException } from "@workspace/shared/utils";
 import { WEB_LOOKUP_MODEL_PREFIX } from "../billing/entitlements";
 import { parseAllowedWebUrl } from "../tools/web-search";
 import { neutralizeDirectiveTokens } from "./directives";
-import { screenUntrustedResult } from "./injection-guard";
+import { screenUntrustedText } from "./injection-guard";
+import { decideToolCall, UNTRUSTED_ARGUMENTS_ERROR } from "./tool-call-policy";
+import {
+  stripMarkup,
+  untrustedPageText,
+  untrustedText,
+} from "./untrusted-data";
 
 import type { IWebSearchProvider } from "../core/contracts";
+import type { ToolCallProvenance } from "./tool-call-policy";
 
 /**
  * Issue #509: when the knowledge base has no answer, the agent may search
@@ -28,6 +35,8 @@ const SEARCH_RESULT_LIMIT = 5;
 const MAX_TITLE_CHARS = 200;
 const MAX_SNIPPET_CHARS = 300;
 const MAX_PAGE_CHARS = 6000;
+/** Raw page text read for markup removal (markup is most of a page). */
+const MAX_RAW_PAGE_CHARS = 60_000;
 const MAX_RESULT_CHARS = 8000;
 const MAX_FOOTER_SOURCES = 3;
 
@@ -79,7 +88,11 @@ async function insertWebLookupUsage(usage: WebLookupUsage): Promise<void> {
  * search results, is refused before any request. Each lookup
  * that reaches the backend is metered; lookups past the turn limit or the
  * workspace's monthly quota (`remaining`) are denied without running.
- * Failures are returned to the model as results, never thrown.
+ * Failures are returned to the model as results, never thrown. Results are
+ * parsed data (issue #630): titles, snippets and page text are marked as
+ * untrusted text, and page markup is dropped. With `provenance`, a search
+ * whose query carries an identifier the visitor never gave, after untrusted
+ * content, is denied; every result marks the turn as holding untrusted content.
  */
 export function buildWebToolSet(input: {
   provider: IWebSearchProvider;
@@ -92,6 +105,7 @@ export function buildWebToolSet(input: {
   onCall: (call: WebLookupCall) => void;
   recordUsage?: (usage: WebLookupUsage) => Promise<void>;
   signal?: AbortSignal;
+  provenance?: ToolCallProvenance;
 }) {
   const record = input.recordUsage ?? insertWebLookupUsage;
   const { provider, domains } = input;
@@ -149,6 +163,14 @@ export function buildWebToolSet(input: {
         { abortSignal }: { abortSignal?: AbortSignal },
       ) => {
         const base = { kind: "search" as const, target: query };
+        // The query leaves for the search backend: nothing untrusted
+        // content made up may ride along (issue #630).
+        if (!decideToolCall(input.provenance, { query }).allowed) {
+          return report(
+            { ...base, status: "denied", error: UNTRUSTED_ARGUMENTS_ERROR },
+            { status: "denied", error: UNTRUSTED_ARGUMENTS_ERROR },
+          );
+        }
         const denied = reserve();
         if (denied) {
           return report(
@@ -183,9 +205,17 @@ export function buildWebToolSet(input: {
               found.set(hit.url, { url: hit.url, title: hit.title });
             }
           }
+          input.provenance?.taint.mark();
           return report(
             { ...base, status: "executed" },
-            { status: "executed", results },
+            {
+              status: "executed",
+              results: results.map((hit) => ({
+                url: hit.url,
+                title: untrustedPageText(hit.title),
+                snippet: untrustedPageText(hit.snippet),
+              })),
+            },
           );
         } catch (error) {
           await meter("search", "errored");
@@ -245,13 +275,23 @@ export function buildWebToolSet(input: {
           await meter("read", "completed");
           const title = clip(page.title, MAX_TITLE_CHARS) || allowed.hostname;
           read.set(allowed.href, { url: allowed.href, title });
+          input.provenance?.taint.mark();
           return report(
             { ...base, status: "executed" },
             {
               status: "executed",
               url: allowed.href,
-              title,
-              text: clipText(page.text, MAX_PAGE_CHARS),
+              title: untrustedText(screenUntrustedText(title)),
+              // Markup is dropped before the clip, so it costs little budget;
+              // the raw page is bounded first.
+              text: untrustedText(
+                screenUntrustedText(
+                  clipText(
+                    stripMarkup(page.text.slice(0, MAX_RAW_PAGE_CHARS)),
+                    MAX_PAGE_CHARS,
+                  ),
+                ),
+              ),
             },
           );
         } catch (error) {
@@ -368,11 +408,11 @@ function errorCode(error: unknown, fallback: string): string {
 }
 
 /**
- * What the model reads back: injected text withheld, bounded, directive
- * tokens neutralized.
+ * What the model reads back: parsed data (free text already screened and
+ * marked), bounded, directive tokens neutralized.
  */
 function toModelResult(payload: Record<string, unknown>): string {
   return neutralizeDirectiveTokens(
-    screenUntrustedResult(payload, MAX_RESULT_CHARS),
+    (JSON.stringify(payload) ?? "").slice(0, MAX_RESULT_CHARS),
   );
 }
