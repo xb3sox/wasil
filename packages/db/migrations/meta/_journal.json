@@ -675,6 +675,20 @@
       "breakpoints": true
     },
     {
+      "idx": 96,
+      "version": "7",
+      "when": 1797011540361,
+      "tag": "0096_organization_trial",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1797011542498,
+      "tag": "0097_user_trial_redeemed",
+      "breakpoints": true
+    },
+    {
       "idx": 98,
       "version": "7",
       "when": 1797012831021,

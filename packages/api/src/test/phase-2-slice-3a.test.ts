@@ -124,6 +124,11 @@ describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Qu
     if (!quotaOrg) throw new Error("Failed to create quota test organization");
     orgIdQuota = quotaOrg.id;
     createdOrgIds.push(orgIdQuota);
+    // These cases test the free plan: end the new workspaces' trial (#71).
+    await db
+      .update(organization)
+      .set({ trialEndsAt: null })
+      .where(inArray(organization.id, [orgId, orgIdQuota]));
 
     const agentRes = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgId}/agents`,

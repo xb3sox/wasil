@@ -265,6 +265,11 @@ async function createWorkspace(owner: Actor, label: string) {
   });
   const { id } = (await res.json()) as { id: string };
   orgIds.push(id);
+  // Free plan limits, not the 14-day trial's (#71): no scheduled re-sync.
+  await db
+    .update(organization)
+    .set({ trialEndsAt: null })
+    .where(eq(organization.id, id));
   const [row] = await db
     .insert(agent)
     .values({ workspaceId: id, name: `Agent ${label}`, slug: `a-${label}` })
