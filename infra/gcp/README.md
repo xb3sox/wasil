@@ -1,0 +1,124 @@
+# Wasil on Google Cloud (me-central2)
+
+Terraform for one Wasil environment (`staging` by default) in **me-central2 (Dammam)**, so customer data stays in Saudi Arabia (PDPL, issue #135). The deploy workflow is [`.github/workflows/deploy-staging.yml`](../../.github/workflows/deploy-staging.yml); the release steps and rollback are in [`docs/runbooks/deploy.md`](../../docs/runbooks/deploy.md#google-cloud-staging-me-central2).
+
+**Status:** `terraform fmt` and `terraform validate` pass. It has **not been applied** to a real project yet: the first apply is the real test.
+
+## What it creates
+
+| File         | Resources                                                                                                                                                                                                                   |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.tf`    | APIs; me-central2 log bucket; VPC with a Cloud Run egress subnet, a proxy-only subnet and private services access; Cloud SQL Postgres (private IP only, TLS required, daily backups + PITR); file bucket; Artifact Registry |
+| `secrets.tf` | Secret Manager entries (names only, replicated in me-central2 only) for every secret in `.env.example` plus `OPENAI_API_KEY`                                                                                                |
+| `iam.tf`     | One service account per workload (web, worker, migrate, storage, deployer) with only the roles it uses                                                                                                                      |
+| `wif.tf`     | Workload Identity Federation: GitHub Actions jobs of `github_repository` in the `staging` GitHub environment may act as the deployer. No service account key                                                                |
+| `run.tf`     | Cloud Run web service, worker pool (always-on CPU, 1 instance) and migration job (only with `services_enabled = true`)                                                                                                      |
+| `lb.tf`      | Regional external HTTPS load balancer for `domain` with a Google-managed certificate (TLS terminates in me-central2); HTTP redirects to HTTPS                                                                               |
+
+Names are `wasil-<environment>-*`. Use **one GCP project per environment**.
+
+### Why the worker is a worker pool
+
+A Cloud Run _service_ must answer HTTP on `$PORT`, or its startup probe fails; the worker has no HTTP server. A Cloud Run **worker pool** runs non-HTTP background workloads with CPU always allocated and a fixed instance count (1 here). Check that worker pools are offered in me-central2 before the second apply; if not, the fallback is a Cloud Run service with `cpu_idle = false`, `min_instance_count = 1` and a small HTTP health listener added to the worker (code change, separate issue).
+
+### Files through S3 interop
+
+The app's S3 client (`packages/storage/src/providers/s3/sdk.ts`, AWS SDK v3, path style) talks to the bucket through the GCS XML API at `https://storage.googleapis.com` with an HMAC key, `S3_REGION=auto`. The calls it makes are all supported there: presigned `PutObject` / `GetObject` / `DeleteObject` URLs (SigV4), `ListObjectsV2`, `DeleteObject`. Two gaps, checked offline by presigning with the SDK (no cloud call):
+
+1. **Checksum parameters.** The SDK (3.1092) adds `x-amz-checksum-crc32=AAAAAA==` (the CRC32 of an empty body) and `x-amz-sdk-checksum-algorithm=CRC32` to presigned upload URLs, and `x-amz-checksum-mode=ENABLED` to download URLs. GCS does not implement `x-amz-checksum-*`; if it enforces the parameter, browser uploads fail. Fix (app code, follow-up issue): create the client with `requestChecksumCalculation: "WHEN_REQUIRED"` and `responseChecksumValidation: "WHEN_REQUIRED"`; with those, the presigned URLs carry no checksum parameters (verified offline). Test an avatar upload on staging first.
+2. **Public avatar URLs.** `getPublicUrl` returns `https://<bucket>.storage.googleapis.com/<path>`, which needs public objects. This bucket enforces public access prevention (and GCS IAM conditions cannot grant `allUsers`), so avatars do not display on staging. Options: serve avatars through presigned GET URLs (app change), or a second, public bucket for avatars only.
+
+## Before you start (owner)
+
+- A GCP project with **billing** attached, and the `gcloud` CLI logged in as a project owner.
+- Confirm that **Cloud Run (services, worker pools, jobs), Cloud SQL and Certificate Manager** are offered in me-central2 (issue #135). If not, stop: the fallback host is a decision for the owner.
+- The **domain** for staging (e.g. `staging.<your domain>`) and access to its DNS.
+- Terraform 1.6 or later.
+
+## First-time apply
+
+Run from this directory. Keep `staging.tfvars` and `backend.hcl` local (gitignored).
+
+1. **State bucket** (versioned, in me-central2):
+
+   ```bash
+   PROJECT_ID=<your-project-id>
+   gcloud storage buckets create "gs://$PROJECT_ID-tfstate" --project "$PROJECT_ID" \
+     --location me-central2 --uniform-bucket-level-access --public-access-prevention
+   gcloud storage buckets update "gs://$PROJECT_ID-tfstate" --versioning
+   printf 'bucket = "%s-tfstate"\nprefix = "wasil/staging"\n' "$PROJECT_ID" > backend.hcl
+   ```
+
+2. **Everything except Cloud Run:** copy `staging.tfvars.example` to `staging.tfvars`, fill it in (keep `services_enabled = false`), then:
+
+   ```bash
+   terraform init -backend-config=backend.hcl
+   terraform apply -var-file=staging.tfvars
+   ```
+
+   Commit the generated `.terraform.lock.hcl` in your PR. Cloud SQL takes about 10 minutes.
+
+   Then route the project's logs to the me-central2 log bucket (they can carry personal data; the built-in `_Default` bucket is global):
+
+   ```bash
+   gcloud logging sinks update _Default \
+     "logging.googleapis.com/$(terraform output -raw log_bucket)" --project "$PROJECT_ID"
+   ```
+
+3. **Database user and S3 key** (values go straight into Secret Manager, never into the state, a file or the shell history):
+
+   ```bash
+   INSTANCE=$(terraform output -json database | jq -r .instance)
+   gcloud sql users create wasil --instance "$INSTANCE" --prompt-for-password
+   # Users created this way belong to cloudsqlsuperuser, so migration 0016 can
+   # CREATE EXTENSION vector.
+   gcloud storage hmac create "$(terraform output -raw storage_service_account)"
+   # Prints an access id and a secret, once: store them as S3_ACCESS_KEY_ID and
+   # S3_SECRET_ACCESS_KEY in the next step.
+   ```
+
+4. **Secret values.** For each required secret (`required_secrets` in `secrets.tf`), add a version; the value is read from the prompt, not the command line:
+
+   ```bash
+   add_secret() { read -rsp "$1: " v && printf '%s' "$v" | gcloud secrets versions add "staging-$1" --data-file=- && unset v; echo; }
+   add_secret DATABASE_URL            # postgresql://wasil:<password>@<private_ip>:5432/wasil?sslmode=require
+   add_secret BETTER_AUTH_SECRET      # openssl rand -base64 32 (per environment)
+   add_secret SECRETS_ENCRYPTION_KEY  # openssl rand -hex 32; losing it makes stored channel secrets unreadable
+   add_secret S3_ACCESS_KEY_ID
+   add_secret S3_SECRET_ACCESS_KEY
+   add_secret NODEMAILER_USER
+   add_secret NODEMAILER_PASSWORD
+   add_secret MOYASAR_SECRET_KEY      # sk_test_... on staging
+   add_secret MOYASAR_WEBHOOK_SECRET  # 16+ characters
+   ```
+
+   `<private_ip>` is `terraform output -json database | jq -r .private_ip`. The password needs URL encoding if it has special characters. Optional secrets (`OPENAI_API_KEY`, `CHATWOOT_*`, ...) get a value the same way and are then listed in `optional_secrets_mounted`.
+
+5. **Cloud Run and the load balancer:** set `services_enabled = true` in `staging.tfvars`, then `terraform apply -var-file=staging.tfvars` again. The services start with a placeholder image until the first deploy.
+
+6. **DNS:** create the two records from `terraform output dns_records` at the DNS host: the `A` record (domain to the load balancer IP) and the `CNAME` (certificate authorization). The certificate turns `ACTIVE` some minutes after both resolve: `gcloud certificate-manager certificates describe wasil-staging-web --location me-central2`.
+
+7. **GitHub:** create the `staging` environment (Settings, Environments; add required reviewers if wanted), then set the repository variables from `terraform output github_variables`:
+
+   ```bash
+   terraform output -json github_variables | jq -r 'to_entries[] | "\(.key) \(.value)"' |
+     while read -r name value; do gh variable set "$name" --body "$value"; done
+   ```
+
+   None of them is a secret, and no GitHub secret is needed (WIF). Set `STAGING_URL` last, once the certificate is active: the deploy workflow skips cleanly until all four of `GCP_PROJECT_ID`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT` and `STAGING_URL` exist.
+
+8. **First deploy:** run `CD / Deploy staging` from the Actions tab (or push to `main`).
+
+## Changing configuration
+
+- **Non-secret settings** (`app_env`, `web_env`): edit `staging.tfvars`, `terraform apply`, then run the deploy workflow. The web image is built with these values (`NEXT_PUBLIC_*` are inlined at build time), and the workflow pins web traffic to the revision it tested, so a revision created by Terraform alone does not get traffic.
+- **A secret value:** add a new version (step 4), then run the deploy workflow; revisions read `latest` when they start.
+- **A new optional secret:** add its value, list it in `optional_secrets_mounted`, apply, deploy.
+
+## Security notes
+
+- The deployer can push images, deploy Cloud Run and run the migration job, and act as the three runtime accounts. It cannot read secret values: the workflow builds the web image with throwaway values (the build output does not depend on them) and the services read the real ones at start.
+- Only the `migrate` account reads `DATABASE_URL` alone; web and worker read the mounted secrets; the `storage` account has object access to the one bucket and no workload runs as it.
+- Cloud SQL has no public IP. Cloud Run reaches it over Direct VPC egress (`PRIVATE_RANGES_ONLY`; other traffic goes straight out).
+- The web service also answers on its `run.app` URL (ingress `all`), which the workflow uses to test a revision before it gets traffic. To force all traffic through the load balancer later, set ingress to internal + load balancer and move the pre-traffic test inside the VPC.
+- `TRUSTED_PROXY_PROVIDER=forwarded`: verify on staging that rate limits see the client IP behind the load balancer (`docs/OPERATIONS.md`).
