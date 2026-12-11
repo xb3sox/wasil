@@ -19,8 +19,19 @@ import type { Permissions } from "@workspace/auth";
 import type { Context, Next } from "hono";
 
 export const API_KEY_PREFIX = "wasil_";
-export const API_KEY_SCOPES = ["messages:send"] as const;
+export const API_KEY_SCOPES = [
+  "messages:send",
+  "webhooks:manage",
+  "knowledge:write",
+] as const;
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
+/**
+ * What a key created before scopes existed (empty list) may do: only what
+ * the API offered then. Scopes added later must be granted explicitly.
+ */
+const LEGACY_KEY_SCOPES: ReadonlySet<ApiKeyScope> = new Set<ApiKeyScope>([
+  "messages:send",
+]);
 /** Characters of the key kept in clear so people can tell keys apart. */
 const DISPLAY_PREFIX_LENGTH = API_KEY_PREFIX.length + 6;
 const MAX_ACTIVE_KEYS_PER_WORKSPACE = 20;
@@ -50,9 +61,11 @@ export function generateApiKey(): {
   };
 }
 
-/** Keys created with no scopes (legacy) are unrestricted. */
+/** Keys created with no scopes (legacy) keep only `LEGACY_KEY_SCOPES`. */
 export function hasApiKeyScope(scopes: string[], scope: ApiKeyScope): boolean {
-  return scopes.length === 0 || scopes.includes(scope);
+  return scopes.length === 0
+    ? LEGACY_KEY_SCOPES.has(scope)
+    : scopes.includes(scope);
 }
 
 const unauthorized = () =>

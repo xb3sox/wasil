@@ -250,7 +250,7 @@ describe("API keys and public v1 messages (issue #75)", () => {
     const endpoint = await json<{ endpoint: { id: string } }>(
       call(owner, "POST", `/api/organizations/${orgA}/webhooks`, {
         url: `https://hooks.example.com/${RUN_ID}`,
-        events: ["message.created"],
+        events: ["message.created", "conversation.created"],
       }),
       201,
     );
@@ -292,6 +292,19 @@ describe("API keys and public v1 messages (issue #75)", () => {
       type: "message.created",
       data: { conversationId: result.conversationId, text: AI_TEXT },
     });
+
+    // Issue #495: API conversations are not announced as new conversations
+    // (the caller started them; a Zap could loop on itself).
+    const created = await db
+      .select()
+      .from(outboxEvent)
+      .where(
+        and(
+          eq(outboxEvent.endpointId, endpoint.endpoint.id),
+          eq(outboxEvent.type, "conversation.created"),
+        ),
+      );
+    expect(created).toHaveLength(0);
   });
 
   it("refuses missing, malformed and unknown keys with 401", async () => {

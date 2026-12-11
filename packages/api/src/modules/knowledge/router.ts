@@ -414,6 +414,145 @@ async function queueExistingSource(input: {
   };
 }
 
+export type InlineKnowledgeSourceInput = z.input<
+  typeof inlineSourceInputSchema
+>;
+
+/**
+ * Adds (or replaces) a text source and queues its ingestion: plan, spend
+ * and storage checks, the per-agent source limit and an audit entry. Used
+ * by the dashboard and by the public API (`POST /api/v1/knowledge/text`).
+ */
+export async function queueInlineKnowledgeSource(input: {
+  workspaceId: string;
+  agentId: string;
+  source: InlineKnowledgeSourceInput;
+  actor: { type: "user" | "system"; id: string };
+  auditMeta: { ipAddress: string | null; userAgent: string | null };
+}): Promise<{ jobId: string; sourceId: string }> {
+  const { workspaceId, agentId } = input;
+  const body = inlineSourceInputSchema.parse(input.source);
+
+  await assertAgentInWorkspace(workspaceId, agentId);
+  await assertScheduleAllowed(workspaceId, body.syncSchedule);
+  if (isEmbeddingLive()) {
+    await assertWorkspaceSpendCap({
+      workspaceId,
+      agentId,
+      channel: "knowledge_inline",
+    });
+  }
+
+  const { limits } = await resolveWorkspaceEntitlements(workspaceId);
+  const newBytes = Buffer.byteLength(body.content, "utf8");
+  if (!body.sourceId) {
+    await assertWorkspaceStorageQuota(workspaceId, newBytes);
+  } else {
+    const [existingMeta] = await db
+      .select({ metadata: dataSource.metadata })
+      .from(dataSource)
+      .where(
+        and(
+          eq(dataSource.id, body.sourceId),
+          eq(dataSource.workspaceId, workspaceId),
+          eq(dataSource.agentId, agentId),
+        ),
+      )
+      .limit(1);
+    const prevBytes =
+      typeof existingMeta?.metadata?.sizeBytes === "number"
+        ? existingMeta.metadata.sizeBytes
+        : 0;
+    const deltaBytes = Math.max(0, newBytes - prevBytes);
+    if (deltaBytes > 0) {
+      await assertWorkspaceStorageQuota(workspaceId, deltaBytes);
+    }
+  }
+
+  // The text travels in the job; the worker parses and embeds it.
+  return db.transaction(async (tx) => {
+    let sourceId = body.sourceId;
+    if (!sourceId) {
+      // One source-adding request per agent at a time, so parallel
+      // requests cannot both pass the source limit.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-sources:${agentId}`}))`,
+      );
+      const existingSources = await tx
+        .select({ id: dataSource.id })
+        .from(dataSource)
+        .where(
+          and(
+            eq(dataSource.workspaceId, workspaceId),
+            eq(dataSource.agentId, agentId),
+          ),
+        );
+      if (existingSources.length >= limits.maxSourcesPerAgent) {
+        throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+          code: "knowledge.source_limit_reached",
+          message: `Maximum ${limits.maxSourcesPerAgent} sources per agent for current plan`,
+        });
+      }
+      sourceId = generateId();
+      const inheritedModel = await agentEmbeddingModel(workspaceId, agentId);
+      await tx.insert(dataSource).values({
+        id: sourceId,
+        workspaceId,
+        agentId,
+        type: body.type,
+        name: body.name,
+        status: "pending",
+        ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
+        contentHash: sha256(
+          `${workspaceId}:${sourceId}:${sha256(body.content)}`,
+        ),
+        syncSchedule: body.syncSchedule,
+        // A pasted article is kept as written for the help center.
+        articleBody: body.type === "text" ? body.content : null,
+        // Counted against storage while the job waits.
+        metadata: {
+          contentType: body.contentType,
+          sizeBytes: newBytes,
+          inline: true,
+        },
+      });
+    }
+    const result = await queueSourceIngestion(tx, {
+      workspaceId,
+      agentId,
+      sourceId,
+      syncSchedule: body.syncSchedule,
+      inline: {
+        content: body.content,
+        name: body.name,
+        type: body.type,
+        contentType: body.contentType,
+      },
+    });
+    if (body.sourceId && body.type === "text") {
+      await keepArticleBody(
+        tx,
+        { workspaceId, sourceId: result.sourceId },
+        body.content,
+      );
+    }
+    await recordAuditEvent(
+      {
+        workspaceId,
+        actorType: input.actor.type,
+        actorId: input.actor.id,
+        action: "knowledge.job_enqueued",
+        resourceType: "data_source",
+        resourceId: result.sourceId,
+        ...input.auditMeta,
+        diff: { jobId: result.jobId },
+      },
+      tx,
+    );
+    return result;
+  });
+}
+
 export const knowledgeRouter = new Hono()
   .use(enforceAuth, enforceVerifiedUserOnWrites)
   .get(
@@ -734,131 +873,12 @@ export const knowledgeRouter = new Hono()
       })(c, next),
     validate("json", inlineSourceInputSchema),
     async (c) => {
-      const workspaceId = c.req.param("id") ?? "";
-      const agentId = c.req.param("agentId") ?? "";
-      const userId = c.var.user.id;
-      const body = c.req.valid("json");
-
-      await assertAgentInWorkspace(workspaceId, agentId);
-      await assertScheduleAllowed(workspaceId, body.syncSchedule);
-      if (isEmbeddingLive()) {
-        await assertWorkspaceSpendCap({
-          workspaceId,
-          agentId,
-          channel: "knowledge_inline",
-        });
-      }
-
-      const { limits } = await resolveWorkspaceEntitlements(workspaceId);
-      const newBytes = Buffer.byteLength(body.content, "utf8");
-      if (!body.sourceId) {
-        await assertWorkspaceStorageQuota(workspaceId, newBytes);
-      } else {
-        const [existingMeta] = await db
-          .select({ metadata: dataSource.metadata })
-          .from(dataSource)
-          .where(
-            and(
-              eq(dataSource.id, body.sourceId),
-              eq(dataSource.workspaceId, workspaceId),
-              eq(dataSource.agentId, agentId),
-            ),
-          )
-          .limit(1);
-        const prevBytes =
-          typeof existingMeta?.metadata?.sizeBytes === "number"
-            ? existingMeta.metadata.sizeBytes
-            : 0;
-        const deltaBytes = Math.max(0, newBytes - prevBytes);
-        if (deltaBytes > 0) {
-          await assertWorkspaceStorageQuota(workspaceId, deltaBytes);
-        }
-      }
-
-      // The text travels in the job; the worker parses and embeds it.
-      const queued = await db.transaction(async (tx) => {
-        let sourceId = body.sourceId;
-        if (!sourceId) {
-          // One source-adding request per agent at a time, so parallel
-          // requests cannot both pass the source limit.
-          await tx.execute(
-            sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-sources:${agentId}`}))`,
-          );
-          const existingSources = await tx
-            .select({ id: dataSource.id })
-            .from(dataSource)
-            .where(
-              and(
-                eq(dataSource.workspaceId, workspaceId),
-                eq(dataSource.agentId, agentId),
-              ),
-            );
-          if (existingSources.length >= limits.maxSourcesPerAgent) {
-            throw new HttpException(HttpStatusCode.BAD_REQUEST, {
-              code: "knowledge.source_limit_reached",
-              message: `Maximum ${limits.maxSourcesPerAgent} sources per agent for current plan`,
-            });
-          }
-          sourceId = generateId();
-          const inheritedModel = await agentEmbeddingModel(
-            workspaceId,
-            agentId,
-          );
-          await tx.insert(dataSource).values({
-            id: sourceId,
-            workspaceId,
-            agentId,
-            type: body.type,
-            name: body.name,
-            status: "pending",
-            ...(inheritedModel ? { embeddingModel: inheritedModel } : {}),
-            contentHash: sha256(
-              `${workspaceId}:${sourceId}:${sha256(body.content)}`,
-            ),
-            syncSchedule: body.syncSchedule,
-            // A pasted article is kept as written for the help center.
-            articleBody: body.type === "text" ? body.content : null,
-            // Counted against storage while the job waits.
-            metadata: {
-              contentType: body.contentType,
-              sizeBytes: newBytes,
-              inline: true,
-            },
-          });
-        }
-        const result = await queueSourceIngestion(tx, {
-          workspaceId,
-          agentId,
-          sourceId,
-          syncSchedule: body.syncSchedule,
-          inline: {
-            content: body.content,
-            name: body.name,
-            type: body.type,
-            contentType: body.contentType,
-          },
-        });
-        if (body.sourceId && body.type === "text") {
-          await keepArticleBody(
-            tx,
-            { workspaceId, sourceId: result.sourceId },
-            body.content,
-          );
-        }
-        await recordAuditEvent(
-          {
-            workspaceId,
-            actorType: "user",
-            actorId: userId,
-            action: "knowledge.job_enqueued",
-            resourceType: "data_source",
-            resourceId: result.sourceId,
-            ...extractRequestAuditMeta(c),
-            diff: { jobId: result.jobId },
-          },
-          tx,
-        );
-        return result;
+      const queued = await queueInlineKnowledgeSource({
+        workspaceId: c.req.param("id") ?? "",
+        agentId: c.req.param("agentId") ?? "",
+        source: c.req.valid("json"),
+        actor: { type: "user", id: c.var.user.id },
+        auditMeta: extractRequestAuditMeta(c),
       });
 
       return c.json(

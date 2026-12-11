@@ -17,6 +17,7 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
+import { recordAuditEvent } from "../audit/service";
 import { isPrivateOrReservedIp, safeHttpRequest } from "../core/safe-http";
 import {
   decryptWorkspaceSecret,
@@ -29,9 +30,26 @@ import type {
   SelectWebhookEndpoint,
 } from "@workspace/db/schema";
 
+/** Business events integrators (Zapier, Make, n8n) subscribe to. */
+export const SUBSCRIBABLE_WEBHOOK_EVENT_TYPES = [
+  "message.created",
+  "conversation.created",
+  "conversation.handed_off",
+  "conversation.resolved",
+  "lead.created",
+] as const;
+export type SubscribableWebhookEventType =
+  (typeof SUBSCRIBABLE_WEBHOOK_EVENT_TYPES)[number];
+
 /** Event types an endpoint can subscribe to. */
-export const WEBHOOK_EVENT_TYPES = ["message.created", "webhook.test"] as const;
+export const WEBHOOK_EVENT_TYPES = [
+  ...SUBSCRIBABLE_WEBHOOK_EVENT_TYPES,
+  "webhook.test",
+] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
+
+/** Endpoints per workspace, whether added in settings or over the API. */
+export const MAX_WEBHOOK_ENDPOINTS_PER_WORKSPACE = 10;
 
 /** After this many failed attempts an event is dead-lettered. */
 export const MAX_WEBHOOK_ATTEMPTS = 8;
@@ -238,6 +256,39 @@ export async function enqueueWebhookEvent(
 }
 
 /**
+ * Channels whose new conversations are not announced: playground chats are
+ * staff tests, and API conversations come from the integrator itself (a
+ * "new conversation → send message" automation would otherwise loop).
+ */
+const SILENT_CONVERSATION_CHANNELS: ReadonlySet<string> = new Set([
+  "playground",
+  "api",
+]);
+
+/** Queues `conversation.created` in the caller's transaction. */
+export async function enqueueConversationCreated(
+  executor: Executor,
+  input: {
+    workspaceId: string;
+    conversationId: string;
+    agentId: string;
+    channel: string;
+  },
+): Promise<{ enqueued: number }> {
+  if (SILENT_CONVERSATION_CHANNELS.has(input.channel)) return { enqueued: 0 };
+  const { enqueued } = await enqueueWebhookEvent(executor, {
+    workspaceId: input.workspaceId,
+    type: "conversation.created",
+    data: {
+      conversationId: input.conversationId,
+      agentId: input.agentId,
+      channel: input.channel,
+    },
+  });
+  return { enqueued };
+}
+
+/**
  * Re-queues the parked deliveries of an endpoint that was just enabled
  * again, so they go out on the next pass instead of after the long wait a
  * disabled endpoint gets. Rows leased by a running worker are left alone.
@@ -355,6 +406,36 @@ async function attemptDelivery(
   }
 }
 
+const HTTP_GONE = 410;
+
+/** Deletes a REST hook whose URL answered 410 Gone, audited as the system. */
+async function removeGoneHook(endpoint: SelectWebhookEndpoint): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [deleted] = await tx
+      .delete(webhookEndpoint)
+      .where(
+        and(
+          eq(webhookEndpoint.id, endpoint.id),
+          eq(webhookEndpoint.origin, "api"),
+        ),
+      )
+      .returning({ id: webhookEndpoint.id });
+    if (!deleted) return;
+    await recordAuditEvent(
+      {
+        workspaceId: endpoint.workspaceId,
+        actorType: "system",
+        actorId: null,
+        action: "webhook_endpoint.deleted",
+        resourceType: "webhook_endpoint",
+        resourceId: endpoint.id,
+        diff: { url: endpoint.url, reason: "gone" },
+      },
+      tx,
+    );
+  });
+}
+
 /**
  * One worker pass: delivers due events, schedules retries with exponential
  * backoff and dead-letters events that used every attempt. Deliveries to a
@@ -392,8 +473,12 @@ export async function dispatchDueWebhookEvents(
       ]),
     );
   const endpointById = new Map(endpoints.map((e) => [e.id, e]));
+  // REST hook subscriptions removed in this pass (their URL answered 410).
+  const removedEndpointIds = new Set<string>();
 
   for (const row of claimed) {
+    // Its rows went with the endpoint (cascade): nothing left to send.
+    if (removedEndpointIds.has(row.endpointId)) continue;
     const endpoint = endpointById.get(row.endpointId);
     if (!endpoint?.enabled) {
       await db
@@ -422,6 +507,17 @@ export async function dispatchDueWebhookEvents(
           deliveredAt: now,
         })
         .where(heldByThisPass(row.id));
+      continue;
+    }
+
+    // 410 Gone from a REST hook (Zapier: the Zap is deleted or off): the
+    // subscription is dead, so it is removed instead of retried. This also
+    // frees its endpoint slot when the unsubscribe call never arrived.
+    // Endpoints added in settings keep the normal retries.
+    if (outcome.statusCode === HTTP_GONE && endpoint.origin === "api") {
+      result.dead += 1;
+      removedEndpointIds.add(endpoint.id);
+      await removeGoneHook(endpoint);
       continue;
     }
 
