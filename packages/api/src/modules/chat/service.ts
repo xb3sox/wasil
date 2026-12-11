@@ -111,6 +111,12 @@ import {
   wantsFollowUpSuggestions,
 } from "./follow-ups";
 import {
+  detectVisitorInjection,
+  screenRetrievedChunks,
+  screenUntrustedText,
+  screenVisitorHistory,
+} from "./injection-guard";
+import {
   buildInteractiveToolSet,
   interactiveReplyFor,
   recordToolResults,
@@ -1908,6 +1914,15 @@ async function runGroundedChatTurn(
     return res;
   }
 
+  // An earlier visitor turn that carried an injection was refused then; it
+  // stays out of what the model (and the query rewriter) reads now (#606).
+  const modelHistory = screenVisitorHistory(priorHistory).map((m) =>
+    m.role === "user"
+      ? { ...m, content: neutralizeDirectiveTokens(m.content) }
+      : m,
+  );
+  // A flagged message is refused below; it is not worth a rewrite call.
+  const isFlaggedQuery = detectVisitorInjection(latestUserMessage.content);
   const rewriteBudget = isPublicSurface
     ? PUBLIC_PROMPT_TOKEN_BUDGET
     : undefined;
@@ -1927,7 +1942,7 @@ async function runGroundedChatTurn(
   // First turn (issue #616): Arabizi, dialect, typos or several questions
   // are rewritten before retrieval; a clean message costs no model call.
   const firstTurnRewrite =
-    priorHistory.length === 0
+    priorHistory.length === 0 && !isFlaggedQuery
       ? await rewriteFirstTurnQuery({
           query: latestUserMessage.content,
           tokenBudget: rewriteBudget,
@@ -1956,14 +1971,16 @@ async function runGroundedChatTurn(
   }
   const retrievalQueries = firstTurnRewrite
     ? firstTurnRewrite.queries
-    : [
-        await rewriteMultiTurnQuery({
-          history: priorHistory,
-          latestQuery: latestUserMessage.content,
-          tokenBudget: rewriteBudget,
-          onUsage: recordRewriteUsage,
-        }),
-      ];
+    : modelHistory.length === 0 || isFlaggedQuery
+      ? [latestUserMessage.content]
+      : [
+          await rewriteMultiTurnQuery({
+            history: modelHistory,
+            latestQuery: latestUserMessage.content,
+            tokenBudget: rewriteBudget,
+            onUsage: recordRewriteUsage,
+          }),
+        ];
 
   const retrieval = await retrieveForQueries(
     retrievalQueries,
@@ -1985,7 +2002,7 @@ async function runGroundedChatTurn(
     )
     .map(
       (att) =>
-        `- ${escapeXmlText(att.filename)} (${escapeXmlText(att.mimeType)}): ${escapeXmlText(att.visionSummary?.trim() ?? "")}`,
+        `- ${escapeXmlText(att.filename)} (${escapeXmlText(att.mimeType)}): ${escapeXmlText(screenUntrustedText(att.visionSummary?.trim() ?? ""))}`,
     );
   // Visitor text cannot carry a working directive into the model.
   const newModelMessage = neutralizeDirectiveTokens(
@@ -1993,17 +2010,16 @@ async function runGroundedChatTurn(
       ? `${latestUserMessage.content}\n\n<untrusted_visitor_attachments>\n${visionSummaries.join("\n")}\n</untrusted_visitor_attachments>`
       : latestUserMessage.content,
   );
-  const modelHistory = priorHistory.map((m) =>
-    m.role === "user"
-      ? { ...m, content: neutralizeDirectiveTokens(m.content) }
-      : m,
-  );
+  // Sources as the model may see them: injected text cut, sources with
+  // nothing left dropped, so they neither ground the answer nor get cited
+  // or quoted (#606 review).
+  const screenedChunks = screenRetrievedChunks(retrieval.chunks);
   // Public chat: one token budget for system + context + history + the new
   // message (issue #147). Chunks the model does not see are not cited.
   const prompt = isPublicSurface
     ? fitPublicPrompt({
         buildSystem,
-        chunks: retrieval.chunks,
+        chunks: screenedChunks,
         history: modelHistory,
         newMessage: newModelMessage,
         plainMessage: neutralizeDirectiveTokens(latestUserMessage.content),
@@ -2011,8 +2027,8 @@ async function runGroundedChatTurn(
         agentId: input.foundAgent.id,
       })
     : {
-        system: buildSystem(retrieval.chunks),
-        chunks: retrieval.chunks,
+        system: buildSystem(screenedChunks),
+        chunks: screenedChunks,
         history: modelHistory,
         newMessage: newModelMessage,
       };
@@ -2035,11 +2051,10 @@ async function runGroundedChatTurn(
   });
 
   const refusalGuard = createGroundingRefusalGuard();
-  // Grounding is judged on the sources the model will see; injection checks
-  // still cover the whole stored history.
+  // Grounding is judged on the sources the model will see; the injection
+  // check covers the current message (earlier ones are withheld above).
   const refusal = refusalGuard.evaluate({
     query: latestUserMessage.content,
-    history: priorHistory,
     chunks: promptChunks,
     refusalPhrase,
     minDenseScore: calibratedThreshold,
