@@ -1,2 +1,0 @@
-CREATE TYPE "public"."webhook_endpoint_origin" AS ENUM('dashboard', 'api');--> statement-breakpoint
-ALTER TABLE "webhook_endpoint" ADD COLUMN "origin" "webhook_endpoint_origin" DEFAULT 'dashboard' NOT NULL;
