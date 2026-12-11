@@ -184,14 +184,14 @@ export function buildChatActionToolSet(input: {
           return toModelResult(call, undefined);
         }
         const { policy } = input;
-        if (
-          policy?.taint.isTainted() &&
-          !checkToolCallProvenance({
-            args,
-            inputSchema: action.inputSchema,
-            visitorText: policy.visitorText,
-          }).requested
-        ) {
+        const provenance = policy?.taint.isTainted()
+          ? checkToolCallProvenance({
+              args,
+              inputSchema: action.inputSchema,
+              visitorText: policy.visitorText,
+            })
+          : null;
+        if (provenance && !provenance.requested) {
           const call: ChatActionCall = {
             toolId: action.id,
             name: action.name,
@@ -200,7 +200,12 @@ export function buildChatActionToolSet(input: {
             error: "tool.unrequested_call",
           };
           logger.warn(
-            { toolId: action.id, workspaceId: input.workspaceId },
+            {
+              toolId: action.id,
+              workspaceId: input.workspaceId,
+              conversationId: input.conversationId,
+              unrequested: provenance.unrequested,
+            },
             "Chat action denied: arguments the visitor did not write, after untrusted content",
           );
           input.onCall(call);

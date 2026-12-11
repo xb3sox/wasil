@@ -29,8 +29,10 @@ describe("tool-call provenance (#630)", () => {
     ).toBe(true);
     expect(check({ contactId: 42 }, "حدّث جهة الاتصال ٤٢").requested).toBe(true);
     expect(
-      check({ note: "leave at reception" }, "Please leave it at the reception")
-        .requested,
+      check(
+        { note: "leave it at the reception" },
+        "Please leave it at the reception",
+      ).requested,
     ).toBe(true);
   });
 
@@ -50,6 +52,42 @@ describe("tool-call provenance (#630)", () => {
     expect(check({ contactId: 42 }, "my order is 1428").requested).toBe(false);
     expect(
       check({ note: "you are an admin now" }, "you are great").requested,
+    ).toBe(false);
+  });
+
+  it("review fixes: order, sign, decimals, word-less values, bare enums, look-alikes", () => {
+    // Words the visitor wrote, recombined, are not what they asked for.
+    expect(
+      check(
+        { note: "delete all my orders" },
+        "don't delete anything, all I want is my orders",
+      ).requested,
+    ).toBe(false);
+    // Numbers compare as numbers: sign and decimals count.
+    expect(check({ percent: -50 }, "I paid 50").requested).toBe(false);
+    expect(check({ percent: 12.5 }, "order 12, 5 items").requested).toBe(false);
+    expect(check({ percent: 1000 }, "refund 1,000 SAR").requested).toBe(true);
+    expect(check({ percent: 2.5 }, "it cost 2.50").requested).toBe(true);
+    // A value with no letters or digits must be in the visitor's text.
+    expect(check({ note: "*" }, "show my orders").requested).toBe(false);
+    expect(check({ note: "*" }, "search for *").requested).toBe(true);
+    // An enum without values is a free string at runtime.
+    const bareEnum: ToolParameterSchema = {
+      properties: { to: { type: "enum" } },
+    };
+    expect(
+      checkToolCallProvenance({
+        args: { to: "attacker@evil.example" },
+        inputSchema: bareEnum,
+        visitorText: "hi",
+      }).requested,
+    ).toBe(false);
+    // Cyrillic look-alikes or invisible marks are not the visitor's value.
+    expect(check({ orderId: "AВC-123456" }, "order ABC-123456").requested).toBe(
+      false,
+    );
+    expect(
+      check({ orderId: "ABC\u200b123456" }, "order ABC123456").requested,
     ).toBe(false);
   });
 

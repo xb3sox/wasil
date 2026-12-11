@@ -2175,10 +2175,13 @@ async function runGroundedChatTurn(
   // model read (issue #510).
   const toolOutputs: string[] = [];
   // Issue #630: once untrusted content is in the turn (a source or an
-  // attachment summary in the prompt, then any tool or web result), an
-  // action runs only with values the visitor wrote.
+  // attachment summary in the prompt, an earlier reply that may carry what
+  // a source or tool said, then any tool or web result), an action runs
+  // only with values the visitor wrote.
   const turnTaint = createTurnTaint(
-    promptChunks.length > 0 || visionSummaries.length > 0,
+    promptChunks.length > 0 ||
+      visionSummaries.length > 0 ||
+      prompt.history.some((m) => m.role !== "user"),
   );
   const actionToolSet = {
     ...buildChatActionToolSet({
