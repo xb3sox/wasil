@@ -381,6 +381,11 @@
   padding-inline: 16px;
 }
 
+/* A flow reply's quick replies (issue #494): inside the log, under it. */
+.quick {
+  padding: 0;
+}
+
 .chip {
   min-height: 44px;
   padding-block: 8px;
@@ -390,6 +395,88 @@
   background: var(--card);
   font-size: 14px;
   text-align: start;
+}
+
+/* An AI reply's list or product cards (issue #510): under it in the log. */
+.picks {
+  display: flex;
+  gap: 8px;
+}
+
+.picks.list {
+  flex-direction: column;
+}
+
+.picks.cards {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: inline mandatory;
+  padding-block-end: 4px;
+}
+
+.row,
+.pick {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 44px;
+  padding-block: 8px;
+  padding-inline: 14px;
+  border: 1px solid var(--p);
+  border-radius: 12px;
+  background: var(--card);
+  font-size: 14px;
+  text-align: start;
+}
+
+.pick {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+}
+
+.card {
+  flex: 0 0 180px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--card);
+  scroll-snap-align: start;
+}
+
+.card img {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  background: var(--bd);
+}
+
+.picks .t {
+  font-weight: 600;
+}
+
+.picks .p {
+  color: var(--p);
+}
+
+.picks .d {
+  font-size: 13px;
+  color: var(--mfg);
+}
+
+.view {
+  padding-block: 8px;
+  padding-inline: 14px;
+  border-block-start: 1px solid var(--bd);
+  font-size: 13px;
+  color: var(--p);
+}
+
+/* Inside the card's rounded clip. */
+.card :focus-visible {
+  outline-offset: -2px;
 }
 
 .csat {
@@ -677,6 +764,8 @@
   .launcher,
   .send,
   .chip,
+  .row,
+  .card,
   .rate {
     border: 1px solid CanvasText;
   }

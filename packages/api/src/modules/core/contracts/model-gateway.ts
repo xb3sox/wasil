@@ -46,6 +46,13 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
    * reported back as `visibleText`, which the caller stores.
    */
   resolveReply?: (rawModelText: string, streamed: boolean) => string | null;
+  /**
+   * Chat turns: given the raw model text and the whole reply the visitor
+   * gets (streamed text included), a paragraph added after it (issue #509:
+   * the web sources line); null adds nothing. Not asked when `resolveReply`
+   * replaced a held reply (an acknowledgement). Streamed and stored alike.
+   */
+  replyFooter?: (rawModelText: string, replyText: string) => string | null;
   /** Hold the whole visible reply until the step ends (one chunk). */
   holdReplyUntilEnd?: boolean;
   /**
@@ -55,6 +62,12 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
   tools?: ToolSet;
   /** Steps allowed with `tools`: tool rounds plus the final answer. */
   maxSteps?: number;
+  /**
+   * Tools whose result needs no answer (issue #510: `ShowChoices`): a step
+   * that wrote reply text and called only these ends the turn, without
+   * another model call.
+   */
+  finalTools?: readonly string[];
   onFinish?: (metrics: {
     /** The model that answered: `model`, or `fallbackModel` after a failure. */
     model: string;
@@ -119,8 +132,45 @@ export interface StreamGenerationOutput {
   getMetrics: () => Promise<GenerationMetrics>;
 }
 
+export const textGenerationInputSchema = z.object({
+  workspaceId: workspaceIdSchema,
+  model: z.string().min(1),
+  system: z.string(),
+  prompt: z.string().min(1),
+  maxOutputTokens: z.number().int().positive(),
+  timeoutMs: z.number().int().positive(),
+});
+
+/** One non-streamed generation (issue #516: inbox translation). */
+export type TextGenerationInput = z.infer<typeof textGenerationInputSchema>;
+
+/**
+ * What a generation used, for the caller's AI cost event. `completed`
+ * carries the provider's usage; `aborted` (deadline) and `errored` carry an
+ * estimate, since the provider bills the prompt it already processed.
+ */
+export interface TextGenerationUsage {
+  model: string;
+  status: "completed" | "aborted" | "errored";
+  promptTokens: number;
+  completionTokens: number;
+  estimatedCostUsd: number;
+}
+
+export interface TextGenerationOutput {
+  /** The model's text; null when the call did not complete. */
+  text: string | null;
+  usage: TextGenerationUsage;
+}
+
 export interface IModelGateway {
   streamText(input: StreamGenerationInput): Promise<StreamGenerationOutput>;
+  /**
+   * A whole-text generation. Only live gateways have it: the offline
+   * deterministic gateway cannot produce free-form text, so features built
+   * on it (inbox translation) are unavailable there.
+   */
+  generateText?(input: TextGenerationInput): Promise<TextGenerationOutput>;
   calculateCost(
     model: string,
     promptTokens: number,

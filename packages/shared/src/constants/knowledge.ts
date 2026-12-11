@@ -51,3 +51,15 @@ export const KNOWLEDGE_UPLOAD_EXTENSIONS: Record<
   [KNOWLEDGE_XLSX_CONTENT_TYPE]: [".xlsx"],
   "application/json": [".json"],
 };
+
+/** Longest help center item address (#520), in characters. */
+export const HELP_ARTICLE_SLUG_MAX_CHARS = 80;
+
+/**
+ * A help center item's address: words of letters (Arabic included) and
+ * digits joined by single hyphens. Slugs are stored lowercased.
+ */
+export const HELP_ARTICLE_SLUG_PATTERN = /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u;
+
+/** Longest help center search, in characters. */
+export const HELP_SEARCH_MAX_CHARS = 200;

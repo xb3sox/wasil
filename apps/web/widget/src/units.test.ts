@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { contrastRatio, textOn, toTheme } from "./color";
 import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS, toLang } from "./i18n";
+import { isCountryBlocked } from "./region";
 import {
   clearSession,
   getVisitorId,
@@ -336,5 +337,21 @@ describe("handoff state", () => {
     expect(shown).toBe("up");
     const fresh = clock.readStarted();
     expect(clock.isCurrent(fresh)).toBe(true);
+  });
+});
+
+describe("country refusal", () => {
+  it("recognises only the server's country refusal", () => {
+    expect(isCountryBlocked({ code: "common:error.countryBlocked" })).toBe(
+      true,
+    );
+    expect(isCountryBlocked({ code: "widget.origin_not_allowed" })).toBe(false);
+    expect(isCountryBlocked(null)).toBe(false);
+    expect(isCountryBlocked("common:error.countryBlocked")).toBe(false);
+  });
+
+  it("says so in both languages", () => {
+    expect(STRINGS.en.region).toBe("Chat is not available in your region.");
+    expect(STRINGS.ar.region).toBe("المحادثة غير متاحة في منطقتك.");
   });
 });

@@ -23,6 +23,7 @@ import { ProofStrip } from "~/modules/marketing/home/proof-strip";
 import { Security } from "~/modules/marketing/home/security";
 import { Trained } from "~/modules/marketing/home/trained";
 import { getCompanyIdentity } from "~/modules/marketing/layout/footer/company";
+import { Waitlist } from "~/modules/marketing/waitlist/section";
 
 import env from "../../../../env.config";
 
@@ -69,7 +70,7 @@ const JsonLd = async () => {
 /**
  * The landing (#271): hero, proof strip, dialects, Arabic eval proof (#122),
  * trained on your content (the "how it works" target), handoff (night band), leads, bento, channels,
- * security (night band), pricing note, FAQ, final call to action.
+ * security (night band), pricing note, waitlist (#582), FAQ, final call to action.
  *
  * Every block below the hero is `Deferred`. Its placeholder heights (phone,
  * then desktop) are close to the real ones: hash links scroll by them before
@@ -110,6 +111,9 @@ export default function HomePage() {
       </Deferred>
       <Deferred className="[contain-intrinsic-size:auto_18rem] sm:[contain-intrinsic-size:auto_16rem] lg:[contain-intrinsic-size:auto_12.5rem]">
         <PricingNote />
+      </Deferred>
+      <Deferred className="[contain-intrinsic-size:auto_52rem] sm:[contain-intrinsic-size:auto_50rem] lg:[contain-intrinsic-size:auto_34rem]">
+        <Waitlist />
       </Deferred>
       <Deferred className="[contain-intrinsic-size:auto_52rem] sm:[contain-intrinsic-size:auto_57rem] lg:[contain-intrinsic-size:auto_50rem]">
         <Faq />

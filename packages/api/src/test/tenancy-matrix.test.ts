@@ -29,27 +29,49 @@ import { auth } from "@workspace/auth/server";
 import { eq, inArray } from "@workspace/db";
 import {
   agent,
+  agentEvalRun,
+  agentEvalScenario,
   agentTool,
+  agentVersion,
   allowedDomain,
   apiKey,
   appointmentRequest,
+  automationEvent,
+  automationRule,
+  automationRuleRun,
+  billingEmailOptOut,
   cannedResponse,
   channelConnection,
+  chatwootBotConnection,
+  contact,
+  contactField,
+  contactNote,
+  contactSegment,
   conversation,
   conversationLabel,
+  customStatus,
   dataSource,
   emailChannel,
+  inboxMacro,
   ingestionJob,
   label,
   lead,
   message,
   messageFeedback,
+  metaChannel,
+  mission,
+  missionContact,
+  metaOAuthSelection,
   organization,
   outboxEvent,
   session,
+  slaPolicy,
+  telegramChannel,
   unresolvedInquiry,
   user,
   webhookEndpoint,
+  whatsappCampaign,
+  whatsappEventTemplate,
   whatsappTemplate,
   workspaceAbuseConfig,
   workspaceSecret,
@@ -58,6 +80,7 @@ import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
+import { setMetaSimulatorEnabledForTest } from "../modules/channels/meta/config";
 import { setWhatsAppSimulatorEnabledForTest } from "../modules/whatsapp/router";
 
 // Billing routes past the guard would call the payment provider: stub the
@@ -114,8 +137,14 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PUT /two-factor-policy", "admin", 422],
   ["GET /time-zone", "member", 200],
   ["PUT /time-zone", "admin", 422],
+  ["GET /privacy/retention", "member", 200],
+  ["PUT /privacy/retention", "owner", 422],
+  ["POST /privacy/export", "owner", 200],
   ["GET /abuse-controls", "admin", 200],
   ["PATCH /abuse-controls", "owner", 200],
+  ["POST /assistant/chat", "admin", 422],
+  ["GET /assistant/report-settings", "admin", 200],
+  ["PUT /assistant/report-settings", "admin", 422],
   ["GET /audit", "admin", 200],
   ["GET /audit/verify", "admin", 200],
   ["GET /inbox/conversations", "member", 200],
@@ -148,6 +177,15 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     "member",
     404,
   ],
+  // Merge, child tickets and custom statuses (issue #518).
+  ["PUT /inbox/conversations/:conversationId/custom-status", "member", 422],
+  ["POST /inbox/conversations/:conversationId/children", "member", 422],
+  ["GET /inbox/conversations/:conversationId/merge-candidates", "member", 404],
+  ["POST /inbox/conversations/:conversationId/merge", "member", 422],
+  ["GET /inbox/custom-statuses", "member", 200],
+  ["POST /inbox/custom-statuses", "admin", 422],
+  ["PATCH /inbox/custom-statuses/:statusId", "admin", 422],
+  ["DELETE /inbox/custom-statuses/:statusId", "admin", 404],
   ["GET /inbox/labels", "member", 200],
   ["POST /inbox/labels", "admin", 422],
   ["PATCH /inbox/labels/:labelId", "admin", 422],
@@ -159,13 +197,52 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /inbox/notifications", "member", 200],
   ["POST /inbox/notifications/read", "member", 200],
   ["POST /inbox/notifications/:notificationId/read", "member", 404],
+  ["POST /inbox/conversations/:conversationId/team", "member", 422],
+  ["GET /inbox/teams", "member", 200],
+  ["PUT /inbox/availability", "member", 422],
+  ["PATCH /inbox/staff/:userId", "admin", 422],
+  ["PUT /inbox/agents/:agentId/default-team", "admin", 422],
+  // Auto-translate (issue #516): settings, and translating a thread.
+  ["GET /inbox/translation", "member", 200],
+  ["PUT /inbox/translation", "admin", 422],
+  ["PUT /inbox/translation/language", "member", 422],
+  ["POST /inbox/conversations/:conversationId/translations", "member", 422],
+  ["POST /inbox/conversations/bulk", "member", 422],
+  ["GET /inbox/presence", "member", 200],
+  ["POST /inbox/presence", "member", 422],
+  ["GET /sla-policies", "member", 200],
+  ["POST /sla-policies", "admin", 422],
+  ["PATCH /sla-policies/:policyId", "admin", 422],
+  ["DELETE /sla-policies/:policyId", "admin", 404],
+  ["GET /automation/rules", "admin", 200],
+  ["POST /automation/rules", "admin", 422],
+  ["PATCH /automation/rules/:ruleId", "admin", 422],
+  ["DELETE /automation/rules/:ruleId", "admin", 404],
+  ["GET /automation/rules/:ruleId/runs", "admin", 404],
+  ["GET /automation/macros", "member", 200],
+  ["POST /automation/macros", "admin", 422],
+  ["PATCH /automation/macros/:macroId", "admin", 422],
+  ["DELETE /automation/macros/:macroId", "admin", 404],
+  ["POST /automation/macros/:macroId/run", "member", 422],
   ["GET /overview", "member", 200],
   ["GET /overview/export", "member", 200],
   ["GET /overview/agents", "member", 200],
+  ["GET /overview/resolution", "member", 200],
+  ["GET /overview/performance", "member", 200],
+  ["GET /overview/performance/export", "member", 200],
   // 503: the Salla app is not configured in tests (no real provider call).
+  ["GET /integrations/salla", "owner", 200],
   ["POST /integrations/salla/install", "owner", 503],
+  ["POST /integrations/salla/sync", "owner", 422],
+  ["GET /integrations/salla/events", "owner", 200],
   ["POST /integrations/salla/orders/lookup", "owner", 422],
   ["DELETE /integrations/salla", "owner", 200],
+  // 503: the Zid app is not configured in tests (no real provider call).
+  ["GET /integrations/zid", "owner", 200],
+  ["POST /integrations/zid/install", "owner", 503],
+  ["POST /integrations/zid/sync", "owner", 422],
+  ["POST /integrations/zid/orders/lookup", "owner", 422],
+  ["DELETE /integrations/zid", "owner", 200],
   ["POST /integrations/shopify/install", "owner", 422],
   ["POST /integrations/shopify/orders/lookup", "owner", 422],
   ["DELETE /integrations/shopify", "owner", 404],
@@ -173,6 +250,26 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /channels/email/inboxes", "admin", 422],
   ["PATCH /channels/email/inboxes/:inboxId", "admin", 422],
   ["POST /channels/email/drafts/:messageId/approve", "member", 404],
+  ["GET /channels/telegram/bots", "admin", 200],
+  ["POST /channels/telegram/bots", "admin", 422],
+  ["DELETE /channels/telegram/bots/:channelId", "admin", 404],
+  ["GET /channels/telegram/messages/:messageId/image", "member", 404],
+  ["GET /channels/meta/pages", "admin", 200],
+  ["POST /channels/meta/oauth/start", "admin", 422],
+  ["DELETE /channels/meta/pages/:channelId", "admin", 404],
+  ["POST /channels/meta/simulator/pages", "admin", 422],
+  ["POST /channels/meta/simulate", "admin", 422],
+  ["GET /channels/meta/selections/:selectionId", "admin", 404],
+  ["POST /channels/meta/selections/:selectionId", "admin", 422],
+  ["DELETE /channels/meta/selections/:selectionId", "admin", 404],
+  ["GET /channels/chatwoot/bots", "admin", 200],
+  ["POST /channels/chatwoot/bots", "admin", 422],
+  ["PATCH /channels/chatwoot/bots/:botId", "admin", 422],
+  ["GET /channels/helpdesk", "admin", 200],
+  ["PUT /channels/helpdesk", "admin", 422],
+  ["PATCH /channels/helpdesk", "admin", 422],
+  // 404: no helpdesk connected in the matrix workspace.
+  ["DELETE /channels/helpdesk", "admin", 404],
   ["GET /webhooks", "admin", 200],
   ["POST /webhooks", "owner", 422],
   ["PATCH /webhooks/:endpointId", "owner", 422],
@@ -185,9 +282,27 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /leads", "member", 200],
   ["GET /leads/:leadId", "member", 404],
   ["PATCH /leads/:leadId", "member", 422],
+  ["GET /contacts", "member", 200],
+  ["GET /contacts/export", "admin", 200],
+  ["POST /contacts/import", "admin", 422],
+  ["GET /contacts/fields", "member", 200],
+  ["POST /contacts/fields", "admin", 422],
+  ["PATCH /contacts/fields/:fieldId", "admin", 422],
+  ["DELETE /contacts/fields/:fieldId", "admin", 404],
+  ["GET /contacts/segments", "member", 200],
+  ["POST /contacts/segments", "member", 422],
+  ["PATCH /contacts/segments/:segmentId", "member", 422],
+  ["DELETE /contacts/segments/:segmentId", "member", 404],
+  ["GET /contacts/:contactId", "member", 404],
+  ["PATCH /contacts/:contactId", "member", 422],
+  ["GET /contacts/:contactId/duplicates", "member", 404],
+  ["POST /contacts/:contactId/merge", "admin", 422],
+  ["POST /contacts/:contactId/notes", "member", 422],
+  ["DELETE /contacts/:contactId/notes/:noteId", "member", 404],
   ["GET /appointments", "member", 200],
   ["GET /appointments/:appointmentId", "member", 404],
   ["POST /appointments/:appointmentId/:action", "member", 404],
+  ["POST /privacy/contacts/:contactId/erase", "admin", 422],
   ["GET /secrets", "owner", 200],
   ["POST /secrets", "owner", 422],
   ["PUT /secrets/:secretId", "owner", 422],
@@ -208,6 +323,34 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     "admin",
     404,
   ],
+  ["GET /whatsapp/campaigns", "admin", 200],
+  ["POST /whatsapp/campaigns", "admin", 422],
+  ["GET /whatsapp/campaigns/:campaignId", "admin", 404],
+  ["POST /whatsapp/campaigns/:campaignId/cancel", "admin", 404],
+  // Missions (issue #533): admins only.
+  ["GET /missions", "admin", 200],
+  ["POST /missions", "admin", 422],
+  ["GET /missions/:missionId", "admin", 404],
+  ["POST /missions/:missionId/cancel", "admin", 404],
+  ["GET /missions/:missionId/contacts", "admin", 404],
+  [
+    "POST /missions/:missionId/contacts/:missionContactId/approve",
+    "admin",
+    404,
+  ],
+  ["POST /missions/:missionId/contacts/:missionContactId/reject", "admin", 404],
+  ["GET /whatsapp/connections/:connectionId/event-templates", "admin", 404],
+  [
+    "PUT /whatsapp/connections/:connectionId/event-templates/:event",
+    "admin",
+    422,
+  ],
+  [
+    "DELETE /whatsapp/connections/:connectionId/event-templates/:event",
+    "admin",
+    404,
+  ],
+  ["GET /whatsapp/event-sends", "admin", 200],
   ["GET /whatsapp/stuck-sends", "admin", 200],
   ["POST /whatsapp/simulate", "admin", 422],
   ["GET /agents", "member", 200],
@@ -218,6 +361,8 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PATCH /agents/:agentId", "admin", 404],
   ["POST /agents/:agentId/releases", "owner", 404],
   ["DELETE /agents/:agentId", "owner", 404],
+  ["GET /agents/:agentId/versions", "member", 404],
+  ["POST /agents/:agentId/versions/:versionId/restore", "admin", 404],
   ["GET /agents/:agentId/domains", "member", 404],
   ["GET /agents/:agentId/widget-activity", "member", 404],
   ["POST /agents/:agentId/domains", "admin", 422],
@@ -236,6 +381,7 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["POST /agents/:agentId/sources/migrate-embeddings", "admin", 422],
   ["POST /agents/:agentId/sources/:sourceId/enqueue", "admin", 404],
   ["PATCH /agents/:agentId/sources/:sourceId/schedule", "admin", 422],
+  ["PATCH /agents/:agentId/sources/:sourceId/publish", "admin", 422],
   ["POST /agents/:agentId/sources/:sourceId/resync", "admin", 404],
   ["POST /agents/:agentId/sources/:sourceId/process", "admin", 404],
   ["DELETE /agents/:agentId/sources/:sourceId", "admin", 404],
@@ -265,6 +411,8 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
     422,
   ],
   ["GET /agents/:agentId/tools", "member", 404],
+  ["GET /agents/:agentId/tools/web-search", "member", 404],
+  ["PUT /agents/:agentId/tools/web-search", "owner", 422],
   ["POST /agents/:agentId/tools", "owner", 422],
   ["POST /agents/:agentId/tools/mcp/register", "owner", 422],
   ["GET /agents/:agentId/tools/invocations", "member", 404],
@@ -281,6 +429,14 @@ const ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["PATCH /agents/:agentId/tools/:toolId", "owner", 404],
   ["DELETE /agents/:agentId/tools/:toolId", "owner", 404],
   ["POST /agents/:agentId/tools/:toolId/invoke", "owner", 404],
+  ["GET /agents/:agentId/evals/scenarios", "member", 404],
+  ["POST /agents/:agentId/evals/scenarios", "admin", 422],
+  ["PATCH /agents/:agentId/evals/scenarios/:scenarioId", "admin", 422],
+  ["DELETE /agents/:agentId/evals/scenarios/:scenarioId", "admin", 404],
+  ["GET /agents/:agentId/evals/runs", "member", 404],
+  ["POST /agents/:agentId/evals/runs", "admin", 404],
+  ["GET /agents/:agentId/evals/runs/:runId", "member", 404],
+  ["PUT /agents/:agentId/evals/settings", "owner", 422],
 ];
 
 // Billing is org-scoped by `referenceId` (query or body), not the path:
@@ -295,7 +451,31 @@ const BILLING_ROUTES: Array<[string, MinRole, AllowedStatus]> = [
   ["GET /invoices/:invoiceId", "admin", 404],
   ["POST /checkout", "admin", 200],
   ["GET /portal", "owner", 200],
+  // Cancel flow (#585): owner-only like the portal; an unknown period is 404.
+  ["GET /cancel", "owner", 404],
+  ["POST /cancel", "owner", 404],
 ];
+
+// Fields a billing route needs to get past validation to its access check.
+const BILLING_PARAMS: Record<string, Record<string, string>> = {
+  "GET /cancel": { subscriptionId: UNKNOWN_ID },
+  "POST /cancel": {
+    subscriptionId: UNKNOWN_ID,
+    reason: "price",
+    locale: "en",
+    redirectUrl: `${ORIGIN}/dashboard`,
+  },
+};
+
+// Billing routes that are not org-scoped, so they have no matrix row: a
+// session cookie grants nothing there. Listed so a new route must be
+// classified (and given a matrix row if it is org-scoped).
+const BILLING_PUBLIC_ROUTES: Record<string, string> = {
+  "GET /email/unsubscribe":
+    "public link from a billing email; redirects to the page, changes nothing",
+  "POST /email/unsubscribe":
+    "RFC 8058 one-click unsubscribe; HMAC token per user, no session",
+};
 
 const BILLING_CASES: RouteCase[] = BILLING_ROUTES.map(
   ([route, minRole, allowed]) => ({ route, minRole, allowed }),
@@ -318,6 +498,8 @@ const ESCALATION_ROUTES: Record<string, string> = {
     "public link from an escalation email; HMAC token per conversation",
   "POST /webhooks/chatwoot":
     "Chatwoot webhook; HMAC signature, workspace taken from the mapping row",
+  "POST /webhooks/helpdesk/:connectionId":
+    "Helpdesk webhook; vendor signature or shared secret of that connection, workspace taken from the connection",
 };
 
 const ROUTE_CASES: RouteCase[] = ROUTES.map(([route, minRole, allowed]) => ({
@@ -348,6 +530,7 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /inbox/conversations/:conversationId/notes": () => ({
     content: "cross-tenant note",
   }),
+  "POST /channels/meta/selections/:selectionId": () => ({ pageIds: [] }),
   "POST /inbox/conversations/:conversationId/read": (ids) => ({
     throughMessageId: ids.messageId,
   }),
@@ -357,6 +540,16 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
     labelId: ids.labelId,
   }),
   "PATCH /inbox/labels/:labelId": () => ({ name: "Hijacked" }),
+  "PUT /inbox/conversations/:conversationId/custom-status": (ids) => ({
+    customStatusId: ids.statusId,
+  }),
+  "POST /inbox/conversations/:conversationId/children": () => ({
+    title: "Hijacked ticket",
+  }),
+  "POST /inbox/conversations/:conversationId/merge": (ids) => ({
+    sourceConversationId: ids.draftConversationId,
+  }),
+  "PATCH /inbox/custom-statuses/:statusId": () => ({ name: "Hijacked" }),
   "PATCH /inbox/canned-responses/:cannedResponseId": () => ({
     title: "Hijacked",
   }),
@@ -364,8 +557,19 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "POST /channels/email/drafts/:messageId/approve": () => ({
     content: "Hijacked draft",
   }),
+  "PATCH /channels/chatwoot/bots/:botId": () => ({ status: "disabled" }),
   "PATCH /webhooks/:endpointId": () => ({ enabled: false }),
   "PATCH /leads/:leadId": () => ({ name: "Hijacked" }),
+  "PATCH /contacts/fields/:fieldId": () => ({ label: "Hijacked" }),
+  "PATCH /contacts/segments/:segmentId": () => ({ name: "Hijacked" }),
+  "PATCH /contacts/:contactId": () => ({ name: "Hijacked" }),
+  "POST /contacts/:contactId/merge": (ids) => ({
+    sourceContactId: ids.sourceContactId,
+  }),
+  "POST /contacts/:contactId/notes": () => ({ body: "cross-tenant note" }),
+  "POST /privacy/contacts/:contactId/erase": (ids) => ({
+    confirm: ids.contactId,
+  }),
   "PUT /secrets/:secretId": () => ({ value: "hijacked-secret-value" }),
   "PATCH /secrets/:secretId": () => ({
     allowedHosts: ["hijack.example.com"],
@@ -381,6 +585,11 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   }),
   "PATCH /whatsapp/connections/:connectionId/templates/:templateId": () => ({
     bodyText: "Hijacked template",
+  }),
+  "PUT /whatsapp/connections/:connectionId/event-templates/:event": (ids) => ({
+    templateId: ids.templateId,
+    variables: [],
+    enabled: false,
   }),
   "POST /agents/:agentId/domains": () => ({ domain: "hijack.example.com" }),
   "POST /agents/:agentId/inquiries/:inquiryId/resolve-qa": () => ({
@@ -406,6 +615,10 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
   "PATCH /agents/:agentId/sources/:sourceId/schedule": () => ({
     syncSchedule: null,
   }),
+  "PATCH /agents/:agentId/sources/:sourceId/publish": () => ({
+    published: true,
+    slug: "hijacked",
+  }),
   "POST /agents/:agentId/chat/stream": (ids) => ({
     conversationId: ids.conversationId,
     messages: [{ role: "user", content: "cross-tenant question" }],
@@ -424,10 +637,39 @@ const IDOR_BODIES: Record<string, (ids: Record<string, string>) => object> = {
       allowedHosts: ["tenancy-matrix.invalid"],
     },
   }),
+  "PUT /agents/:agentId/tools/web-search": () => ({
+    enabled: true,
+    domains: ["tenancy-matrix.example"],
+  }),
+  "POST /inbox/conversations/:conversationId/team": () => ({ teamId: null }),
+  "PATCH /inbox/staff/:userId": () => ({ maxOpenConversations: 1 }),
+  "PUT /inbox/agents/:agentId/default-team": () => ({ teamId: null }),
+  "PATCH /sla-policies/:policyId": () => ({ name: "Hijacked" }),
+  "PATCH /automation/rules/:ruleId": () => ({ enabled: true }),
+  "PATCH /automation/macros/:macroId": () => ({ name: "Hijacked" }),
+  "POST /automation/macros/:macroId/run": (ids) => ({
+    conversationId: ids.conversationId,
+  }),
+  "POST /inbox/conversations/:conversationId/translations": (ids) => ({
+    messageIds: [ids.messageId],
+  }),
   "POST /agents/:agentId/tools/mcp/register": () => ({
     serverUrl: "https://tenancy-matrix.invalid/mcp",
     allowedHosts: ["tenancy-matrix.invalid"],
     allowedTools: ["hijack"],
+  }),
+  "POST /agents/:agentId/evals/scenarios": () => ({
+    name: "Hijack scenario",
+    persona: "Cross-tenant customer",
+    dialect: "english",
+    goal: "Reach another workspace",
+    expectedOutcome: "declined",
+  }),
+  "PATCH /agents/:agentId/evals/scenarios/:scenarioId": () => ({
+    name: "Hijacked",
+  }),
+  "PUT /agents/:agentId/evals/settings": () => ({
+    blockPublishOnFailedEval: true,
   }),
 };
 
@@ -440,6 +682,20 @@ const IDOR_PARAMS: Record<
 > = {
   "POST /channels/email/drafts/:messageId/approve": (ids) => ({
     messageId: ids.draftMessageId ?? "",
+  }),
+  "GET /channels/telegram/messages/:messageId/image": (ids) => ({
+    messageId: ids.telegramImageMessageId ?? "",
+  }),
+  // `:channelId` is B's Telegram bot elsewhere; here B's Facebook Page.
+  "DELETE /channels/meta/pages/:channelId": (ids) => ({
+    channelId: ids.metaChannelId ?? "",
+  }),
+  // A real event, so the call reaches B's connection.
+  "PUT /whatsapp/connections/:connectionId/event-templates/:event": () => ({
+    event: "order_created",
+  }),
+  "DELETE /whatsapp/connections/:connectionId/event-templates/:event": () => ({
+    event: "order_created",
   }),
 };
 
@@ -461,6 +717,8 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
     );
     otherWorkspace = otherWorkspaceId;
     Object.assign(foreignIds, await seedChildren(otherWorkspaceId));
+    // B's owner: a real member of B only (inbox capacity, issue #478).
+    foreignIds.userId = requireActor("otherOrgOwner").id;
     ownAgentId = await insertAgent(workspaceId);
 
     await auth.api.addMember({
@@ -478,12 +736,14 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
       },
     });
 
-    // The simulator route only exists when the simulator is on.
+    // The simulator routes only exist when the simulator is on.
     setWhatsAppSimulatorEnabledForTest(true);
+    setMetaSimulatorEnabledForTest(true);
   }, 60_000);
 
   afterAll(async () => {
     setWhatsAppSimulatorEnabledForTest(null);
+    setMetaSimulatorEnabledForTest(null);
     if (orgIds.length > 0) {
       await db.delete(organization).where(inArray(organization.id, orgIds));
     }
@@ -525,10 +785,39 @@ describe("tenancy matrix: every org-scoped route x every actor", () => {
             `${route.method} ${route.path.slice(BILLING_PREFIX.length)}`,
         ),
     );
-    const listed = new Set(BILLING_CASES.map((entry) => entry.route));
+    const publicRoutes = Object.keys(BILLING_PUBLIC_ROUTES);
+    const listed = new Set([
+      ...BILLING_CASES.map((entry) => entry.route),
+      ...publicRoutes,
+    ]);
 
     expect([...mounted].filter((route) => !listed.has(route))).toEqual([]);
     expect([...listed].filter((route) => !mounted.has(route))).toEqual([]);
+  });
+
+  it("billing email unsubscribe grants nothing to a session", async () => {
+    // Without a valid token every actor gets the same answer and no opt-out.
+    for (const actor of ACTORS) {
+      const headers = { cookie: requireActor(actor).cookie, origin: ORIGIN };
+      const url = `${ORIGIN}${BILLING_PREFIX}/email/unsubscribe?u=${requireActor(actor).id}&t=forged`;
+      expect(
+        (await appRouter.request(url, { method: "POST", headers })).status,
+      ).toBe(200);
+      expect(
+        (await appRouter.request(url, { method: "GET", headers })).status,
+      ).toBe(303);
+    }
+    expect(
+      await db
+        .select()
+        .from(billingEmailOptOut)
+        .where(
+          inArray(
+            billingEmailOptOut.userId,
+            ACTORS.map((actor) => requireActor(actor).id),
+          ),
+        ),
+    ).toEqual([]);
   });
 
   it("has a row for every /api/ai route", () => {
@@ -723,6 +1012,8 @@ async function callAs(
     },
     ...(hasBody ? { body: JSON.stringify(body) } : {}),
   });
+  // Ends streamed answers (the inbox presence stream) right away.
+  await res.body?.cancel();
   return res.status;
 }
 
@@ -779,9 +1070,13 @@ async function callBillingAs(actor: Actor, route: string): Promise<number> {
     cookie: requireActor(actor).cookie,
     origin: ORIGIN,
   };
+  const params = BILLING_PARAMS[route] ?? {};
   if (method === "GET") {
     url.searchParams.set("referenceId", workspaceId);
     url.searchParams.set("redirectUrl", `${ORIGIN}/dashboard`);
+    for (const [key, value] of Object.entries(params)) {
+      url.searchParams.set(key, value);
+    }
     const res = await appRouter.request(url.toString(), { method, headers });
     return res.status;
   }
@@ -795,6 +1090,7 @@ async function callBillingAs(actor: Actor, route: string): Promise<number> {
         success: `${ORIGIN}/dashboard`,
         cancel: `${ORIGIN}/dashboard`,
       },
+      ...params,
     }),
   });
   return res.status;
@@ -864,6 +1160,7 @@ async function seedChildren(
     conversationId: generateId(),
     messageId: generateId(),
     labelId: generateId(),
+    statusId: generateId(),
     cannedResponseId: generateId(),
     secretId: generateId(),
     connectionId: generateId(),
@@ -880,13 +1177,47 @@ async function seedChildren(
     inquiryId: generateId(),
     jobId: generateId(),
     templateId: generateId(),
+    botId: generateId(),
+    contactId: generateId(),
+    channelId: generateId(),
+    telegramConversationId: generateId(),
+    telegramImageMessageId: generateId(),
+    metaChannelId: generateId(),
+    selectionId: generateId(),
+    scenarioId: generateId(),
+    runId: generateId(),
+    sourceContactId: generateId(),
+    noteId: generateId(),
+    fieldId: generateId(),
+    segmentId: generateId(),
+    campaignId: generateId(),
+    missionId: generateId(),
+    missionContactId: generateId(),
+    policyId: generateId(),
+    ruleId: generateId(),
+    macroId: generateId(),
+    versionId: generateId(),
   };
+  await db.insert(agentVersion).values({
+    id: ids.versionId,
+    agentId,
+    versionNumber: 1,
+    systemPrompt: "Workspace B's prompt",
+    refusalPhrase: "B refusal",
+  });
+  await db.insert(contact).values({
+    id: ids.contactId,
+    workspaceId: workspace,
+    name: "B contact",
+    phone: `+9665${RUN_ID}`,
+  });
   await db.insert(conversation).values({
     id: ids.conversationId,
     workspaceId: workspace,
     agentId,
     visitorId: `tenancy-matrix-${RUN_ID}`,
     channel: "widget",
+    contactId: ids.contactId,
   });
   await db.insert(message).values({
     id: ids.messageId,
@@ -898,6 +1229,11 @@ async function seedChildren(
     id: ids.labelId,
     workspaceId: workspace,
     name: "B label",
+  });
+  await db.insert(customStatus).values({
+    id: ids.statusId,
+    workspaceId: workspace,
+    name: "B status",
   });
   await db.insert(cannedResponse).values({
     id: ids.cannedResponseId,
@@ -991,6 +1327,15 @@ async function seedChildren(
     address: `support-${RUN_ID}@b.example.com`,
     inboundTokenHash: `tenancy-matrix-${RUN_ID}-${ids.inboxId}`,
   });
+  await db.insert(chatwootBotConnection).values({
+    id: ids.botId,
+    workspaceId: workspace,
+    agentId,
+    baseUrl: "https://chatwoot.b.example.com",
+    chatwootAccountId: "1",
+    inboundTokenHash: `tenancy-matrix-${RUN_ID}-${ids.botId}`,
+    accessTokenEncrypted: "not-a-real-ciphertext",
+  });
   // An AI reply on B's email inbox, waiting for staff approval.
   await db.insert(conversation).values({
     id: ids.draftConversationId,
@@ -1040,6 +1385,161 @@ async function seedChildren(
     category: "utility",
     bodyText: "Workspace B's template",
   });
+  await db.insert(telegramChannel).values({
+    id: ids.channelId,
+    workspaceId: workspace,
+    agentId,
+    botId: `tenancy-matrix-${RUN_ID}`,
+    botTokenEncrypted: "not-a-real-ciphertext",
+    webhookSecretHash: `tenancy-matrix-${RUN_ID}`,
+    status: "connected",
+  });
+  await db.insert(metaChannel).values({
+    id: ids.metaChannelId,
+    workspaceId: workspace,
+    agentId,
+    pageId: `tenancy-matrix-${RUN_ID}`,
+    pageName: "B's Page",
+    pageTokenEncrypted: "not-a-real-ciphertext",
+    status: "connected",
+    sandbox: true,
+  });
+  // Pages B's owner is about to tick after a Facebook sign-in.
+  await db.insert(metaOAuthSelection).values({
+    id: ids.selectionId,
+    workspaceId: workspace,
+    userId: requireActor("otherOrgOwner").id,
+    agentId,
+    pagesEncrypted: "not-a-real-ciphertext",
+    expiresAt: new Date(Date.now() + 15 * 60_000),
+  });
+  // A photo a customer sent B's bot.
+  await db.insert(conversation).values({
+    id: ids.telegramConversationId,
+    workspaceId: workspace,
+    agentId,
+    visitorId: `tg:${ids.channelId}:512345678`,
+    channel: "telegram",
+  });
+  await db.insert(message).values({
+    id: ids.telegramImageMessageId,
+    conversationId: ids.telegramConversationId,
+    senderType: "visitor",
+    content: "[image]",
+    metadata: {
+      channel: "telegram",
+      type: "image",
+      telegram: {
+        channelId: ids.channelId,
+        fileId: "tenancy-matrix-file",
+        mimeType: "image/jpeg",
+      },
+    },
+  });
+  await db.insert(agentEvalScenario).values({
+    id: ids.scenarioId,
+    workspaceId: workspace,
+    agentId,
+    name: "B scenario",
+    persona: "Workspace B's customer",
+    dialect: "english",
+    goal: "B goal",
+    expectedOutcome: "answered",
+  });
+  await db.insert(agentEvalRun).values({
+    id: ids.runId,
+    workspaceId: workspace,
+    agentId,
+    // The agent version seeded above (flows, issue #494).
+    versionId: ids.versionId,
+    status: "passed",
+    simulator: "fake",
+  });
+  await db.insert(whatsappEventTemplate).values({
+    workspaceId: workspace,
+    connectionId: ids.connectionId,
+    event: "order_created",
+    templateId: ids.templateId,
+  });
+  // ids.contactId is inserted above, before the conversation linked to it.
+  await db.insert(contact).values({
+    id: ids.sourceContactId,
+    workspaceId: workspace,
+    name: "B duplicate",
+  });
+  await db.insert(contactNote).values({
+    id: ids.noteId,
+    workspaceId: workspace,
+    contactId: ids.contactId,
+    body: "Workspace B's note",
+  });
+  await db.insert(contactField).values({
+    id: ids.fieldId,
+    workspaceId: workspace,
+    key: "b_field",
+    label: "B field",
+  });
+  await db.insert(contactSegment).values({
+    id: ids.segmentId,
+    workspaceId: workspace,
+    name: "B segment",
+    filter: {},
+  });
+  await db.insert(whatsappCampaign).values({
+    id: ids.campaignId,
+    workspaceId: workspace,
+    name: "B campaign",
+    connectionId: ids.connectionId,
+    templateId: ids.templateId,
+    templateName: "b_template",
+    templateLanguage: "en",
+    segmentId: ids.segmentId,
+    scheduledAt: new Date(Date.now() + 86_400_000),
+  });
+  await db.insert(mission).values({
+    id: ids.missionId,
+    workspaceId: workspace,
+    name: "B mission",
+    goal: "B goal",
+    connectionId: ids.connectionId,
+    templateId: ids.templateId,
+    templateName: "b_template",
+    templateLanguage: "en",
+    segmentId: ids.segmentId,
+    maxAttempts: 2,
+    followUpAfterHours: 48,
+  });
+  await db.insert(missionContact).values({
+    id: ids.missionContactId,
+    workspaceId: workspace,
+    missionId: ids.missionId,
+    contactId: ids.contactId,
+    status: "awaiting_approval",
+    nextActionAt: new Date(),
+    draftKind: "text",
+    draftText: "B draft",
+  });
+  await db.insert(slaPolicy).values({
+    id: ids.policyId,
+    workspaceId: workspace,
+    name: "B SLA",
+    firstResponseMinutes: 30,
+  });
+  // Disabled, so B's own rows never queue automation events.
+  await db.insert(automationRule).values({
+    id: ids.ruleId,
+    workspaceId: workspace,
+    name: "B rule",
+    event: "conversation_created",
+    actions: [{ type: "resolve" }],
+    enabled: false,
+  });
+  await db.insert(inboxMacro).values({
+    id: ids.macroId,
+    workspaceId: workspace,
+    name: "B macro",
+    actions: [{ type: "resolve" }],
+  });
   return ids;
 }
 
@@ -1054,6 +1554,14 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(agent)
       .where(eq(agent.id, ids.agentId ?? "")),
+    db
+      .select()
+      .from(agentVersion)
+      .where(eq(agentVersion.agentId, ids.agentId ?? "")),
+    db
+      .select()
+      .from(contact)
+      .where(eq(contact.id, ids.contactId ?? "")),
     db
       .select()
       .from(conversation)
@@ -1074,6 +1582,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(label)
       .where(eq(label.id, ids.labelId ?? "")),
+    db
+      .select()
+      .from(customStatus)
+      .where(eq(customStatus.id, ids.statusId ?? "")),
     db
       .select()
       .from(cannedResponse)
@@ -1121,6 +1633,10 @@ async function snapshotChildren(): Promise<unknown[]> {
       .where(eq(emailChannel.workspaceId, otherWorkspace)),
     db
       .select()
+      .from(chatwootBotConnection)
+      .where(eq(chatwootBotConnection.workspaceId, otherWorkspace)),
+    db
+      .select()
       .from(conversation)
       .where(eq(conversation.id, ids.draftConversationId ?? "")),
     db
@@ -1139,5 +1655,75 @@ async function snapshotChildren(): Promise<unknown[]> {
       .select()
       .from(whatsappTemplate)
       .where(eq(whatsappTemplate.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(telegramChannel)
+      .where(eq(telegramChannel.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(message)
+      .where(eq(message.conversationId, ids.telegramConversationId ?? "")),
+    db
+      .select()
+      .from(metaChannel)
+      .where(eq(metaChannel.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(metaOAuthSelection)
+      .where(eq(metaOAuthSelection.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(agentEvalScenario)
+      .where(eq(agentEvalScenario.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(agentEvalRun)
+      .where(eq(agentEvalRun.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(whatsappEventTemplate)
+      .where(eq(whatsappEventTemplate.workspaceId, otherWorkspace)),
+    db.select().from(contact).where(eq(contact.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(contactNote)
+      .where(eq(contactNote.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(contactField)
+      .where(eq(contactField.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(contactSegment)
+      .where(eq(contactSegment.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(whatsappCampaign)
+      .where(eq(whatsappCampaign.workspaceId, otherWorkspace)),
+    db.select().from(mission).where(eq(mission.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(missionContact)
+      .where(eq(missionContact.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(slaPolicy)
+      .where(eq(slaPolicy.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(automationRule)
+      .where(eq(automationRule.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(inboxMacro)
+      .where(eq(inboxMacro.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(automationEvent)
+      .where(eq(automationEvent.workspaceId, otherWorkspace)),
+    db
+      .select()
+      .from(automationRuleRun)
+      .where(eq(automationRuleRun.workspaceId, otherWorkspace)),
   ]);
 }

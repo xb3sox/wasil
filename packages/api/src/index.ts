@@ -4,7 +4,7 @@ import { cors } from "hono/cors";
 import { csrf } from "hono/csrf";
 import { logger as loggerMiddleware } from "hono/logger";
 
-import { auth } from "@workspace/auth/server";
+import { auth, registerWorkspaceEraser } from "@workspace/auth/server";
 import { logger } from "@workspace/shared/logger";
 import { matchesPattern } from "@workspace/shared/utils";
 
@@ -19,13 +19,27 @@ import {
   emailInboundRouter,
   redactInboundToken,
 } from "./modules/channels/email/router";
+import {
+  metaWebhookRouter,
+  redactMetaOAuthCode,
+} from "./modules/channels/meta/router";
+import { telegramWebhookRouter } from "./modules/channels/telegram/router";
+import { demoPublicRouter } from "./modules/demo/router";
+import {
+  chatwootBotWebhookRouter,
+  redactChatwootBotToken,
+} from "./modules/escalation/chatwoot-bot/router";
 import { escalationRouter } from "./modules/escalation/webhook";
 import { sallaPublicRouter } from "./modules/integrations/salla/router";
 import { shopifyCallbackRouter } from "./modules/integrations/shopify/router";
 import { shopifyWebhookRouter } from "./modules/integrations/shopify/webhooks";
+import { zidPublicRouter } from "./modules/integrations/zid/router";
+import { helpCenterRouter } from "./modules/knowledge/help-center-router";
 import { organizationRouter } from "./modules/organization/router";
+import { eraseWorkspaceForOwner } from "./modules/privacy/service";
 import { publicV1Router } from "./modules/public-api/v1";
 import { userRouter } from "./modules/user/router";
+import { waitlistPublicRouter } from "./modules/waitlist/router";
 import {
   redactWebhookSecrets,
   whatsappWebhookRouter,
@@ -38,6 +52,10 @@ import { normalizeRequest } from "./utils/request";
 
 import type { Context } from "hono";
 
+// Issue #76: Better Auth's workspace delete erases files, rows and records
+// the surviving audit event through the API (refused if never registered).
+registerWorkspaceEraser(eraseWorkspaceForOwner);
+
 const appRouter = new Hono()
   .basePath("/api")
   .use(normalizeRequest)
@@ -48,10 +66,17 @@ const appRouter = new Hono()
         c.req.path.startsWith("/api/escalation/webhooks/") ||
         c.req.path === "/api/integrations/shopify/webhooks" ||
         c.req.path.startsWith("/api/escalation/unsubscribe/") ||
+        // RFC 8058 one-click: mail clients post it without cookies or Origin.
+        c.req.path === "/api/waitlist/unsubscribe" ||
+        c.req.path === "/api/billing/email/unsubscribe" ||
         c.req.path === "/api/integrations/salla/webhook" ||
+        c.req.path === "/api/integrations/zid/webhook" ||
         c.req.path.startsWith("/api/widget/") ||
         c.req.path.startsWith("/api/whatsapp/") ||
         c.req.path.startsWith("/api/channels/email/inbound/") ||
+        c.req.path.startsWith("/api/channels/chatwoot/bot/") ||
+        c.req.path.startsWith("/api/channels/telegram/webhook/") ||
+        c.req.path === "/api/channels/meta/webhook" ||
         // Bearer API keys, never cookies: nothing for CSRF to ride on.
         c.req.path.startsWith("/api/v1/"),
       csrf({
@@ -95,7 +120,14 @@ const appRouter = new Hono()
   .use(requestBodyLimit)
   .use(
     loggerMiddleware((line, ...rest) =>
-      logger.info(redactInboundToken(redactWebhookSecrets(line)), ...rest),
+      logger.info(
+        redactMetaOAuthCode(
+          redactChatwootBotToken(
+            redactInboundToken(redactWebhookSecrets(line)),
+          ),
+        ),
+        ...rest,
+      ),
     ),
   )
   .use(delay)
@@ -108,13 +140,20 @@ const appRouter = new Hono()
   .route("/auth", authRouter)
   .route("/billing", billingRouter)
   .route("/channels/email", emailInboundRouter)
+  .route("/channels/chatwoot", chatwootBotWebhookRouter)
+  .route("/channels/telegram", telegramWebhookRouter)
+  .route("/channels/meta", metaWebhookRouter)
+  .route("/demo", demoPublicRouter)
   .route("/escalation", escalationRouter)
+  .route("/help", helpCenterRouter)
   .route("/integrations/salla", sallaPublicRouter)
+  .route("/integrations/zid", zidPublicRouter)
   .route("/integrations/shopify/webhooks", shopifyWebhookRouter)
   .route("/integrations/shopify", shopifyCallbackRouter)
   .route("/organizations", organizationRouter)
   .route("/user", userRouter)
   .route("/v1", publicV1Router)
+  .route("/waitlist", waitlistPublicRouter)
   .route("/whatsapp", whatsappWebhookRouter)
   .route("/widget", widgetRouter)
   .onError(onError);

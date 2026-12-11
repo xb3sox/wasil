@@ -79,6 +79,8 @@ describe("KnowledgeSourceList schedule", () => {
           canSchedule={canSchedule}
           savingScheduleIds={new Set()}
           onScheduleChange={() => undefined}
+          publishingIds={new Set()}
+          onPublishChange={() => undefined}
           onRetry={() => undefined}
           onEdit={() => undefined}
           onDelete={() => undefined}

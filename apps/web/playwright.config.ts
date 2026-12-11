@@ -3,7 +3,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import "./e2e/env";
-import { authStatePath } from "./e2e/constants";
+import {
+  authStatePath,
+  E2E_EMAIL_INBOUND_SIGNING_SECRET,
+} from "./e2e/constants";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -47,6 +50,9 @@ const serverEnv = {
   BILLING_PROVIDER: "sandbox",
   MOYASAR_SECRET_KEY: "sk_test_ci_not_a_real_key",
   MOYASAR_WEBHOOK_SECRET: "ci_only_not_a_real_moyasar_webhook_secret",
+  // Inbound email deliveries must be signed (issue #459); the suite signs
+  // them with this test-only key.
+  EMAIL_INBOUND_SIGNING_SECRET: E2E_EMAIL_INBOUND_SIGNING_SECRET,
 };
 
 export default defineConfig({

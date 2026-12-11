@@ -1,4 +1,4 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -103,6 +103,15 @@ export const workspaceSecret = pgTable(
       t.name,
     ),
     index("workspace_secret_workspace_idx").on(t.workspaceId),
+    // A Salla store (its merchant marker, `sallaMerchantMarker` in the API)
+    // is connected to one workspace at most, so its webhooks reach one.
+    uniqueIndex("workspace_secret_salla_merchant_idx")
+      .on(t.name)
+      .where(sql`${t.name} like 'integration:salla:merchant:%'`),
+    // A Zid store (its store marker, `zidStoreMarker` in the API) likewise.
+    uniqueIndex("workspace_secret_zid_store_idx")
+      .on(t.name)
+      .where(sql`${t.name} like 'integration:zid:store:%'`),
   ],
 );
 
