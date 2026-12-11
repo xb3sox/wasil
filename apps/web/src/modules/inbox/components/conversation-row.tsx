@@ -1,6 +1,7 @@
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 import { Avatar, AvatarFallback } from "@workspace/ui-web/avatar";
+import { Checkbox } from "@workspace/ui-web/checkbox";
 
 import { TurboLink as Link } from "~/modules/common/turbo-link";
 
@@ -8,6 +9,9 @@ import { formatRelativeTime } from "../lib/format";
 import { labelDotClass } from "../lib/labels";
 import { contactLabel } from "../lib/state";
 import { ChannelIcon, HandlingBadge } from "./conversation-meta";
+import { LabelChip } from "./label-chip";
+import { RowPresence } from "./presence-indicator";
+import { SlaBadge } from "./sla-badge";
 
 import type { ConversationSummary } from "../lib/types";
 
@@ -19,10 +23,15 @@ export function ConversationRow({
   conversation,
   href,
   selected,
+  checked,
+  onCheckedChange,
 }: {
   conversation: ConversationSummary;
   href: string;
   selected: boolean;
+  /** Bulk selection (issue #517): a checkbox shows only while selecting. */
+  checked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const name = contactLabel(conversation, t("inbox.guest"));
@@ -32,14 +41,24 @@ export function ConversationRow({
   const overflow = Math.max(0, labels.length - MAX_ROW_DOTS);
 
   return (
-    <li>
+    <li className="flex items-center">
+      {onCheckedChange ? (
+        // Beside the link, never inside it: one control per element.
+        <span className="flex h-[4.5rem] items-center border-b ps-3">
+          <Checkbox
+            checked={checked ?? false}
+            onCheckedChange={(next) => onCheckedChange(next)}
+            aria-label={t("inbox.bulk.selectOne", { name })}
+          />
+        </span>
+      ) : null}
       <Link
         href={href}
         data-conversation-id={conversation.id}
         data-conversation-name={name}
         aria-current={selected ? "page" : undefined}
         className={cn(
-          "hover:bg-accent/60 focus-visible:outline-ring flex h-[4.5rem] items-center gap-3 border-b px-3 py-2 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2",
+          "hover:bg-accent/60 focus-visible:outline-ring flex h-[4.5rem] min-w-0 flex-1 items-center gap-3 border-b px-3 py-2 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2",
           selected && "bg-accent",
         )}
       >
@@ -75,10 +94,19 @@ export function ConversationRow({
           >
             {preview}
           </p>
-          {/* Line 3: channel, one status badge, label dots, unread count. */}
+          {/* Line 3: channel, one status badge, SLA time left, label dots,
+              presence, unread count. */}
           <div className="flex min-w-0 items-center gap-2">
             <ChannelIcon channel={conversation.channel} />
             <HandlingBadge status={conversation.status} />
+            {conversation.customStatus ? (
+              <LabelChip
+                name={conversation.customStatus.name}
+                color={conversation.customStatus.color}
+                className="min-w-0 shrink"
+              />
+            ) : null}
+            <SlaBadge sla={conversation.sla} />
             {labels.length > 0 ? (
               <ul
                 aria-label={t("inbox.labels.heading")}
@@ -110,6 +138,7 @@ export function ConversationRow({
                 ) : null}
               </ul>
             ) : null}
+            <RowPresence conversationId={conversation.id} />
             {unread > 0 ? (
               <span
                 className={cn(

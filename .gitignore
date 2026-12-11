@@ -12,6 +12,7 @@ coverage.json
 .playwright
 playwright-report
 test-results
+.lighthouseci
 
 # next.js
 .next/

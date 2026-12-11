@@ -4,8 +4,10 @@ import * as z from "zod";
 
 import { Permissions, User } from "@workspace/auth";
 import {
+  cancelSubscriptionSchema,
   checkoutSchema,
   getBillingPortalSchema,
+  getCancelOptionsSchema,
   getSummarySchema,
   getUsageSchema,
 } from "@workspace/billing-web/schema";
@@ -26,6 +28,7 @@ import {
 } from "../../middleware";
 import { extractRequestAuditMeta } from "../audit/service";
 import { recordBillingAudit } from "./audit";
+import { cancelSubscription, getCancelOptions } from "./cancel";
 import { countActiveCredits, creditsRemaining } from "./credits";
 import {
   countMonthlyConversations,
@@ -36,6 +39,10 @@ import {
 } from "./entitlements";
 import { onPaymentEvent } from "./payment-events";
 import { billingSandboxRouter } from "./sandbox";
+import {
+  billingEmailUnsubscribePath,
+  unsubscribeBillingEmail,
+} from "./win-back";
 import { getTaxInvoice, listTaxInvoices } from "./zatca/invoice";
 
 const enforceAccessToReference = (permissions: Permissions["billing"]) =>
@@ -236,6 +243,57 @@ export const billingRouter = new Hono()
         }),
       ),
   )
+  // Cancel flow (issue #585): the dialog's offers, then the exit survey.
+  .get(
+    "/cancel",
+    validate("query", getCancelOptionsSchema),
+    enforceAuth,
+    enforceAccessToReference(["update", "delete"]),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      return c.json(await getCancelOptions(c.req.valid("query")));
+    },
+  )
+  .post(
+    "/cancel",
+    validate("json", cancelSubscriptionSchema),
+    enforceAuth,
+    enforceVerifiedUser,
+    enforceAccessToReference(["update", "delete"]),
+    async (c) =>
+      c.json(
+        await cancelSubscription(
+          c.req.valid("json"),
+          c.var.user,
+          extractRequestAuditMeta(c),
+        ),
+      ),
+  )
+  // RFC 8058 one-click target of the win-back email's List-Unsubscribe
+  // (issue #585): mail clients post it without cookies or an Origin, so it
+  // is CSRF-exempt and the signed token is the only authority. Same answer
+  // for a good or bad token.
+  .post("/email/unsubscribe", async (c) => {
+    c.header("Cache-Control", "no-store");
+    await unsubscribeBillingEmail(
+      c.req.query("u")?.slice(0, 64) ?? "",
+      c.req.query("t")?.slice(0, 128) ?? "",
+    );
+    return c.json({ ok: true }, 200);
+  })
+  // A client without one-click support opens the URL: show the page, whose
+  // button posts (so link scanners unsubscribe no one).
+  .get("/email/unsubscribe", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.redirect(
+      billingEmailUnsubscribePath(
+        c.req.query("locale"),
+        c.req.query("u")?.slice(0, 64) ?? "",
+        c.req.query("t")?.slice(0, 128) ?? "",
+      ),
+      303,
+    );
+  })
   .post(`/webhook/${web.provider}`, (c) =>
     web.webhookHandler(c.req.raw, { onPaymentEvent }),
   )

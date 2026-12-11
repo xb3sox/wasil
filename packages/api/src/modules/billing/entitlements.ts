@@ -2,6 +2,7 @@ import {
   BillingPlan,
   findTopUpPackById,
   getActivePlan,
+  getPlanEntitlements,
   isSubscriptionActive,
   resolveEntitlements,
 } from "@workspace/billing";
@@ -19,12 +20,14 @@ import {
   inArray,
   isNotNull,
   isNull,
+  like,
   lt,
   notExists,
   sql,
 } from "@workspace/db";
 import {
   agent,
+  aiCostEvent,
   conversation,
   message,
   paymentAttempt,
@@ -34,6 +37,7 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
+import { DEMO_WORKSPACE_ENTITLEMENTS, isDemoWorkspace } from "../demo/config";
 import { countActiveCredits } from "./credits";
 import { workspaceStorageBytes } from "./storage-usage";
 
@@ -62,8 +66,17 @@ export async function resolveWorkspaceEntitlements(
     getWorkspaceTrialEndsAt(workspaceId),
   ]);
   const plan = getActivePlan(customers);
-  const { limits, trial } = resolveEntitlements({ plan, trialEndsAt, now });
-  return { plan, limits, trial, customers };
+  const resolved = resolveEntitlements({ plan, trialEndsAt, now });
+  // The shared demo workspace (#580) has fixed limits instead of a plan.
+  if (isDemoWorkspace(workspaceId)) {
+    return {
+      plan,
+      limits: DEMO_WORKSPACE_ENTITLEMENTS,
+      trial: null,
+      customers,
+    };
+  }
+  return { plan, limits: resolved.limits, trial: resolved.trial, customers };
 }
 
 /**
@@ -206,7 +219,7 @@ export async function getOpenRenewal(
  * per reply from the model catalog), or 1 when it has none (legacy replies,
  * static notices) or the value is not a positive number.
  */
-const replyCredits = sql`CASE
+export const replyCredits = sql`CASE
   WHEN jsonb_typeof(${message.metadata}->'creditMultiplier') = 'number'
     AND (${message.metadata}->>'creditMultiplier')::numeric > 0
   THEN (${message.metadata}->>'creditMultiplier')::numeric
@@ -353,12 +366,15 @@ export async function checkWorkspaceChatQuota(
     credits > 0 ||
     conversations.isCounted ||
     conversations.used < conversationLimit;
-  const allowed = usage.monthlyMessagesUsed < limit && isConversationAllowed;
+  const isWithinMessageLimit = usage.monthlyMessagesUsed < limit;
+  const allowed = isWithinMessageLimit && isConversationAllowed;
   const hasTrialEnded =
     trial !== null && !trial.isActive && plan === BillingPlan.FREE;
 
   return {
     allowed,
+    /** The credit ceiling alone: AI use that opens no conversation. */
+    isWithinMessageLimit,
     plan,
     used: usage.monthlyMessagesUsed,
     limit,
@@ -373,6 +389,55 @@ export async function checkWorkspaceChatQuota(
         ? QUOTA_EXCEEDED_NOTICE
         : CONVERSATION_QUOTA_NOTICE,
   };
+}
+
+/**
+ * Usage events of agent web lookups (issue #509) carry this `aiCostEvent`
+ * model prefix: "web:search:<backend>" or "web:read:<backend>".
+ */
+export const WEB_LOOKUP_MODEL_PREFIX = "web:";
+
+function utcMonthBounds(now: Date): { start: Date; end: Date } {
+  return {
+    start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+    end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+  };
+}
+
+/** Web searches and page reads the workspace made this UTC month. */
+export async function countMonthlyWebLookups(
+  workspaceId: string,
+  now: Date = new Date(),
+): Promise<number> {
+  const { start, end } = utcMonthBounds(now);
+  const [row] = await db
+    .select({ count: sql<number>`COUNT(*)::int` })
+    .from(aiCostEvent)
+    .where(
+      and(
+        eq(aiCostEvent.workspaceId, workspaceId),
+        like(aiCostEvent.model, `${WEB_LOOKUP_MODEL_PREFIX}%`),
+        gte(aiCostEvent.createdAt, start),
+        lt(aiCostEvent.createdAt, end),
+      ),
+    );
+  return row?.count ?? 0;
+}
+
+/** The monthly web lookup quota: the plan's allowance and what is used. */
+export async function getWebLookupQuota(
+  workspaceId: string,
+  plan?: string,
+  now: Date = new Date(),
+): Promise<{ used: number; limit: number; remaining: number }> {
+  const [limits, used] = await Promise.all([
+    plan === undefined
+      ? resolveWorkspaceEntitlements(workspaceId).then((r) => r.limits)
+      : getPlanEntitlements(plan),
+    countMonthlyWebLookups(workspaceId, now),
+  ]);
+  const limit = limits.maxMonthlyWebLookups;
+  return { used, limit, remaining: Math.max(0, limit - used) };
 }
 
 export async function assertWorkspaceAgentQuota(workspaceId: string) {

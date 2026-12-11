@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
-import { Button, buttonVariants } from "@workspace/ui-web/button";
+import { buttonVariants } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
@@ -20,18 +20,25 @@ import {
 import { SettingsHeading } from "~/modules/common/layout/dashboard/settings-heading";
 import { useSelectedParam } from "~/modules/common/records/use-selected-param";
 import { useAgents } from "~/modules/common/records/use-workspace-lookups";
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { TurboLink as Link } from "~/modules/common/turbo-link";
 import { formatRelativeTime } from "~/modules/inbox/lib/format";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { channels } from "../lib/api";
 import { buildWebhookUrl, canManageChannels } from "../lib/state";
+import { CampaignsCard } from "./campaigns-card";
+import { ChatwootBotsCard } from "./chatwoot-bots-card";
 import { ConnectSheet } from "./connect-sheet";
 import { ModeBadge, StatusBadge } from "./connection-badges";
 import { ConnectionSheet } from "./connection-sheet";
 import { EmailInboxesCard } from "./email-inboxes-card";
+import { EventSendsPanel } from "./event-sends-panel";
+import { HelpdeskCard } from "./helpdesk-card";
+import { MetaPagesCard } from "./meta-pages-card";
 import { SimulatorPanel } from "./simulator-panel";
 import { StuckSendsPanel } from "./stuck-sends-panel";
+import { TelegramBotsCard } from "./telegram-bots-card";
 
 import type { Connection } from "../lib/api";
 
@@ -185,18 +192,11 @@ function Channels({
               <Skeleton className="h-16 w-full" />
             </div>
           ) : query.isError ? (
-            <div className="border-destructive/30 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-              <p className="text-destructive text-sm">
-                {t("channels.whatsapp.loadError")}
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void query.refetch()}
-              >
-                {t("channels.retry")}
-              </Button>
-            </div>
+            <LoadErrorRow
+              title={t("channels.whatsapp.loadError")}
+              retryLabel={t("channels.retry")}
+              onRetry={() => void query.refetch()}
+            />
           ) : connections.length === 0 ? (
             <EmptyWhatsApp connectHref={connect.hrefFor("1")} />
           ) : (
@@ -218,6 +218,13 @@ function Channels({
         </SettingsCardContent>
       </SettingsCard>
 
+      {canManage && connections.length > 0 ? (
+        <CampaignsCard
+          organizationId={organizationId}
+          connections={connections}
+        />
+      ) : null}
+
       <EmailInboxesCard
         organizationId={organizationId}
         publicUrl={appConfig.url}
@@ -228,8 +235,52 @@ function Channels({
         nameOf={nameOf}
       />
 
+      <TelegramBotsCard
+        organizationId={organizationId}
+        publicUrl={appConfig.url}
+        roleKnown={roleKnown}
+        canManage={canManage}
+        agents={agents}
+        agentsReady={!agentsPending}
+        nameOf={nameOf}
+      />
+
+      <MetaPagesCard
+        organizationId={organizationId}
+        roleKnown={roleKnown}
+        canManage={canManage}
+        agents={agents}
+        agentsReady={!agentsPending}
+        nameOf={nameOf}
+      />
+
+      <ChatwootBotsCard
+        organizationId={organizationId}
+        publicUrl={appConfig.url}
+        roleKnown={roleKnown}
+        canManage={canManage}
+        agents={agents}
+        agentsReady={!agentsPending}
+        nameOf={nameOf}
+      />
+
+      <HelpdeskCard
+        organizationId={organizationId}
+        publicUrl={appConfig.url}
+        roleKnown={roleKnown}
+        canManage={canManage}
+      />
+
       {canManage && connections.length > 0 ? (
         <StuckSendsPanel
+          organizationId={organizationId}
+          organizationSlug={organizationSlug}
+          connections={connections}
+        />
+      ) : null}
+
+      {canManage && connections.length > 0 ? (
+        <EventSendsPanel
           organizationId={organizationId}
           organizationSlug={organizationSlug}
           connections={connections}

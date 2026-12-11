@@ -4,21 +4,26 @@ import { useQuery } from "@tanstack/react-query";
 
 import { useTranslation } from "@workspace/i18n";
 import { DEFAULT_TIME_ZONE } from "@workspace/shared/constants";
-import { Button } from "@workspace/ui-web/button";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 
+import { LoadErrorRow } from "~/modules/common/states/load-error-row";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 import { usePermission } from "~/modules/organization/hooks/use-permission";
 import { organization } from "~/modules/organization/lib/api";
 
+import { AnalysisSettingsEditor } from "../analysis/analysis-settings-editor";
 import { agentBehaviourQuery, toBusinessHoursDraft } from "./behaviour";
 import { BusinessHoursEditor } from "./business-hours-editor";
+import { FollowUpsEditor } from "./follow-ups-editor";
+import { ProceduresEditor } from "./procedures-editor";
 import { PromptVariablesEditor } from "./prompt-variables-editor";
 import { StarterPromptsEditor } from "./starter-prompts-editor";
 
 /**
- * Starter questions, business hours and prompt variables (issue #101). Each
- * card saves on its own; editors remount on fresh data so a save resets them.
+ * Starter questions, follow-up replies, business hours and prompt variables
+ * (issue #101), procedures (issue #476) and conversation analysis (issue
+ * #477). Each card saves on its own; editors remount on fresh data so a save
+ * resets them.
  */
 export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
   const { t } = useTranslation("dashboard");
@@ -35,18 +40,11 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
 
   if (query.isError) {
     return (
-      <div className="border-destructive/30 flex items-center justify-between gap-3 rounded-lg border p-3">
-        <p className="text-destructive text-sm">
-          {t("agents.behaviour.loadError")}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void query.refetch()}
-        >
-          {t("agents.retry")}
-        </Button>
-      </div>
+      <LoadErrorRow
+        title={t("agents.behaviour.loadError")}
+        retryLabel={t("agents.retry")}
+        onRetry={() => void query.refetch()}
+      />
     );
   }
   // Wait for the role too, so editors never flash the read-only note.
@@ -61,6 +59,9 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
     timeZoneQuery.data?.timeZone ?? DEFAULT_TIME_ZONE,
   );
   const variables = agent.promptVariables ?? null;
+  const followUps = agent.followUpSuggestions ?? false;
+  const procedures = latestVersion?.procedures ?? [];
+  const analysis = agent.analysisSettings ?? null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -69,6 +70,13 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
         orgId={orgId}
         agentId={agentId}
         saved={prompts}
+        canEdit={canEdit}
+      />
+      <FollowUpsEditor
+        key={String(followUps)}
+        orgId={orgId}
+        agentId={agentId}
+        saved={followUps}
         canEdit={canEdit}
       />
       <BusinessHoursEditor
@@ -84,6 +92,19 @@ export function AgentBehaviourSettings({ agentId }: { agentId: string }) {
         agentId={agentId}
         saved={variables}
         instructions={latestVersion?.systemPrompt ?? ""}
+        canEdit={canEdit}
+      />
+      <ProceduresEditor
+        orgId={orgId}
+        agentId={agentId}
+        saved={procedures}
+        canEdit={canEdit}
+      />
+      <AnalysisSettingsEditor
+        key={JSON.stringify(analysis)}
+        orgId={orgId}
+        agentId={agentId}
+        saved={analysis}
         canEdit={canEdit}
       />
     </div>

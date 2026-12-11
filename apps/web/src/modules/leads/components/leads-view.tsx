@@ -145,6 +145,7 @@ function Leads({
         <AgentEmptyState
           icon={<Icons.TriangleAlert />}
           title={t("leads.listError")}
+          description={t("loadError.fix")}
         >
           <Button variant="outline" onClick={() => void query.refetch()}>
             {t("records.retry")}

@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,8 +13,10 @@ import type { ActionInvocation, AgentAction } from "../lib/actions-api";
 
 const state = vi.hoisted(() => ({
   role: "member",
+  actionsError: null as Error | null,
   secretsError: null as Error | null,
   secretsEnabled: [] as boolean[],
+  secretsRefetch: vi.fn<() => void>(),
 }));
 
 vi.mock("@workspace/i18n", () => ({
@@ -98,16 +102,41 @@ vi.mock("@tanstack/react-query", () => ({
     enabled?: boolean;
   }) => {
     const settled = { isPending: false, isError: false, error: null };
-    if (queryKey[0] === "agent-actions") return { ...settled, data: [ACTION] };
+    if (queryKey[0] === "agent-actions") {
+      return state.actionsError
+        ? {
+            isPending: false,
+            isError: true,
+            error: state.actionsError,
+            refetch: () => undefined,
+          }
+        : { ...settled, data: [ACTION] };
+    }
     if (queryKey[0] === "agent-action-calls") {
       return { ...settled, data: [CALL] };
+    }
+    if (queryKey[0] === "agent-web-search") {
+      return {
+        ...settled,
+        data: {
+          enabled: true,
+          domains: ["example.com"],
+          available: true,
+          quota: { used: 3, limit: 50 },
+        },
+      };
     }
     state.secretsEnabled.push(enabled !== false);
     if (enabled === false) {
       return { isPending: true, isError: false, error: null, data: undefined };
     }
     return state.secretsError
-      ? { isPending: false, isError: true, error: state.secretsError }
+      ? {
+          isPending: false,
+          isError: true,
+          error: state.secretsError,
+          refetch: state.secretsRefetch,
+        }
       : { ...settled, data: [] };
   },
 }));
@@ -124,8 +153,10 @@ const render = (role: string) => {
 };
 
 beforeEach(() => {
+  state.actionsError = null;
   state.secretsError = null;
   state.secretsEnabled = [];
+  state.secretsRefetch.mockReset();
 });
 
 describe("ActionsView permissions", () => {
@@ -179,5 +210,37 @@ describe("ActionsView permissions", () => {
     expect(text).toContain("error:boom");
     expect(text).not.toContain("agents.actions.secrets.empty");
     expect(text).not.toContain("agents.actions.secrets.forbidden");
+  });
+
+  it("says why the API keys did not load and retries them (#128)", () => {
+    state.role = MemberRole.OWNER;
+    state.secretsError = new ApiError(500, undefined, "boom");
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(<ActionsView agentId="agent_1" />));
+
+    const alert = [...host.querySelectorAll('[role="alert"]')].find((node) =>
+      node.textContent?.includes("agents.actions.secrets.loadError"),
+    );
+    expect(alert?.textContent).toContain("error:boom");
+    const retry = alert?.querySelector("button");
+    expect(retry?.textContent).toBe("agents.retry");
+    act(() => retry?.click());
+    expect(state.secretsRefetch).toHaveBeenCalledOnce();
+
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("says why the actions did not load and offers a retry (#128)", () => {
+    state.actionsError = new ApiError(500, undefined, "boom");
+    const { text, controls, host } = render(MemberRole.OWNER);
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("agents.actions.loadError");
+    expect(alert?.textContent).toContain("error:boom");
+    expect(controls).toEqual(["agents.retry"]);
+    expect(text).not.toContain("Check order");
   });
 });

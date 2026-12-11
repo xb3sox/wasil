@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { MemberRole } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
+import { helpCenterPath } from "@workspace/shared/utils";
 import { Badge } from "@workspace/ui-web/badge";
 import { Button } from "@workspace/ui-web/button";
 import { Card } from "@workspace/ui-web/card";
@@ -64,6 +65,8 @@ export function KnowledgeSourceList({
   canSchedule,
   savingScheduleIds,
   onScheduleChange,
+  publishingIds,
+  onPublishChange,
   onRetry,
   onEdit,
   onDelete,
@@ -79,6 +82,10 @@ export function KnowledgeSourceList({
   canSchedule: boolean | undefined;
   savingScheduleIds: ReadonlySet<string>;
   onScheduleChange: (source: KnowledgeSource, schedule: SyncSchedule) => void;
+  /** Sources whose help center visibility is being saved. */
+  publishingIds: ReadonlySet<string>;
+  /** Shows the source in the workspace help center, or hides it. */
+  onPublishChange: (source: KnowledgeSource, published: boolean) => void;
   onRetry: (source: KnowledgeSource) => void;
   /** Opens a ready Q&A set's pairs for editing. */
   onEdit: (source: KnowledgeSource) => void;
@@ -100,6 +107,8 @@ export function KnowledgeSourceList({
             canSchedule={canSchedule}
             savingSchedule={savingScheduleIds.has(source.id)}
             onScheduleChange={onScheduleChange}
+            publishing={publishingIds.has(source.id)}
+            onPublishChange={onPublishChange}
             onRetry={onRetry}
             onEdit={onEdit}
             onDelete={onDelete}
@@ -118,6 +127,8 @@ function SourceRow({
   canSchedule,
   savingSchedule,
   onScheduleChange,
+  publishing,
+  onPublishChange,
   onRetry,
   onEdit,
   onDelete,
@@ -130,13 +141,15 @@ function SourceRow({
   canSchedule: boolean | undefined;
   savingSchedule: boolean;
   onScheduleChange: (source: KnowledgeSource, schedule: SyncSchedule) => void;
+  publishing: boolean;
+  onPublishChange: (source: KnowledgeSource, published: boolean) => void;
   onRetry: (source: KnowledgeSource) => void;
   onEdit: (source: KnowledgeSource) => void;
   onDelete: (source: KnowledgeSource) => void;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const reasonText = useReasonText();
-  const { activeMember } = useActiveOrganization();
+  const { activeMember, activeOrganization } = useActiveOrganization();
   const [showReason, setShowReason] = useState(false);
   const kind = sourceKind(source.type);
   const Icon = KIND_ICONS[kind];
@@ -245,6 +258,16 @@ function SourceRow({
             canSync={canSync}
             saving={savingSchedule}
             onChange={onScheduleChange}
+          />
+        )}
+        {(source.publishable === true || Boolean(source.publishedAt)) && (
+          <HelpCenterField
+            source={source}
+            workspaceSlug={activeOrganization?.slug}
+            locale={i18n.language}
+            canPublish={canSync}
+            saving={publishing}
+            onChange={onPublishChange}
           />
         )}
         {stalled && (
@@ -391,6 +414,72 @@ function ScheduleField({
         <p id={hintId} className="text-muted-foreground">
           {t("agents.sources.schedule.upgradeHint")}
         </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Whether a pasted article or Q&A set is shown in the workspace help center
+ * (#520), with a link to its public page. Roles that may sync knowledge
+ * publish and hide it; the API enforces the role too.
+ */
+function HelpCenterField({
+  source,
+  workspaceSlug,
+  locale,
+  canPublish,
+  saving,
+  onChange,
+}: {
+  source: KnowledgeSource;
+  workspaceSlug: string | undefined;
+  locale: string;
+  canPublish: boolean;
+  saving: boolean;
+  onChange: (source: KnowledgeSource, published: boolean) => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  const isPublished = Boolean(source.publishedAt && source.publicSlug);
+  const href =
+    isPublished && workspaceSlug && source.publicSlug
+      ? `/${locale}${helpCenterPath(workspaceSlug, source.publicSlug)}`
+      : null;
+  // A published source that is no longer publishable (e.g. being re-read)
+  // can still be hidden.
+  const canToggle = canPublish && (isPublished || source.publishable === true);
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      {isPublished && (
+        <Badge variant="secondary">
+          <Icons.LifeBuoy aria-hidden />
+          {t("agents.sources.publish.published")}
+        </Badge>
+      )}
+      {href && (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener"
+          className="text-primary focus-visible:outline-ring inline-flex min-h-6 items-center gap-1 rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          {t("agents.sources.publish.view")}
+          <Icons.ArrowUpRight aria-hidden className="size-3 rtl:-scale-x-100" />
+        </a>
+      )}
+      {canToggle && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={saving}
+          onClick={() => onChange(source, !isPublished)}
+        >
+          {saving && <Spinner aria-hidden className="size-3" />}
+          {isPublished
+            ? t("agents.sources.publish.unpublish")
+            : t("agents.sources.publish.publish")}
+        </Button>
       )}
     </div>
   );

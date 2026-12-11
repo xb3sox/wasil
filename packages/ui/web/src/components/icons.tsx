@@ -113,6 +113,12 @@ import {
   Building2,
   Briefcase,
   Store,
+  Zap,
+  Send,
+  ImageIcon,
+  MousePointerClick,
+  MessagesSquare,
+  Camera,
 } from "lucide-react";
 
 import { Icons as GlobalIcons } from "@workspace/ui/assets";
@@ -233,6 +239,12 @@ export const Icons = {
   Building2,
   Briefcase,
   Store,
+  Zap,
+  Send,
+  ImageIcon,
+  MousePointerClick,
+  MessagesSquare,
+  Camera,
 };
 
 export type Icon = (typeof Icons)[keyof typeof Icons];

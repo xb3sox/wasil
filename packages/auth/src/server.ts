@@ -220,6 +220,13 @@ export const auth = betterAuth({
       },
       ac,
       roles,
+      // Inbox teams (issue #478): owners/admins create teams and add members.
+      // A new workspace gets no team, and its last team may be removed.
+      teams: {
+        enabled: true,
+        defaultTeam: { enabled: false },
+        allowRemovingAllTeams: true,
+      },
       organizationHooks: hooks.organization,
     }),
     lastLoginMethod({
@@ -291,4 +298,9 @@ export type Permissions = NonNullable<
 
 export * from "./hooks";
 export * from "./lib/server";
+export {
+  getDefaultCannedResponses,
+  seedDefaultCannedResponses,
+} from "./lib/canned-defaults";
 export { CLIENT_IP_HEADER } from "./lib/rate-limit";
+export { eraseUserSignupAttribution } from "./lib/signup-attribution";
