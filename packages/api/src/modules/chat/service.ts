@@ -155,6 +155,7 @@ import {
   DEFAULT_REFUSAL_PHRASE,
   hasGroundedChunks,
 } from "./refusal-guard";
+import { createTurnTaint } from "./tool-call-policy";
 import { buildWebToolSet, citedWebSources, webReplyFooter } from "./web-tools";
 
 import type { AuditTx } from "../audit/service";
@@ -2173,6 +2174,12 @@ async function runGroundedChatTurn(
   // What the tools returned this turn: a card's link must come from what the
   // model read (issue #510).
   const toolOutputs: string[] = [];
+  // Issue #630: once untrusted content is in the turn (a source or an
+  // attachment summary in the prompt, then any tool or web result), an
+  // action runs only with values the visitor wrote.
+  const turnTaint = createTurnTaint(
+    promptChunks.length > 0 || visionSummaries.length > 0,
+  );
   const actionToolSet = {
     ...buildChatActionToolSet({
       tools: actionTools,
@@ -2183,6 +2190,7 @@ async function runGroundedChatTurn(
         actionCalls.push(call);
         procedureTracker.recordToolCall(call);
       },
+      policy: { taint: turnTaint, visitorText },
     }),
     ...buildProcedureToolSet(procedureTracker),
   };
@@ -2200,6 +2208,7 @@ async function runGroundedChatTurn(
           remaining: webRemaining,
           costUsdPerLookup: webLookupCostUsd(),
           onCall: (call) => webCalls.push(call),
+          taint: turnTaint,
         })
       : null;
   // The choices the model showed with its reply (issue #510), last wins.

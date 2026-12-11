@@ -11,9 +11,19 @@ import { invokeAgentTool } from "../tools/executor";
 import { buildRuntimeArgsSchema } from "../tools/schema-builder";
 import { neutralizeDirectiveTokens } from "./directives";
 import { screenUntrustedResult } from "./injection-guard";
+import { checkToolCallProvenance } from "./tool-call-policy";
+import {
+  shapeActionResult,
+  UNTRUSTED_DATA_KEY,
+  UNTRUSTED_DATA_NOTICE,
+} from "./untrusted-data";
 
 import type { SafeHttpDeps } from "../core/safe-http";
-import type { SelectAgentTool } from "@workspace/db/schema";
+import type { TurnTaint } from "./tool-call-policy";
+import type {
+  SelectAgentTool,
+  ToolParameterSchema,
+} from "@workspace/db/schema";
 import type { ToolSet } from "ai";
 
 /**
@@ -36,7 +46,10 @@ const MAX_RESULT_CHARS = 4000;
 export type ChatActionTool = Pick<
   SelectAgentTool,
   "id" | "name" | "description" | "inputSchema" | "kind"
->;
+> & {
+  /** The response fields the model may read (issue #630); none: all. */
+  responseSchema?: ToolParameterSchema;
+};
 
 /** One call, as logged on the reply (`message.metadata.toolCalls`). */
 export interface ChatActionCall {
@@ -68,6 +81,7 @@ export async function loadChatActionTools(input: {
       description: agentTool.description,
       inputSchema: agentTool.inputSchema,
       kind: agentTool.kind,
+      config: agentTool.config,
     })
     .from(agentTool)
     .where(
@@ -77,17 +91,21 @@ export async function loadChatActionTools(input: {
         eq(agentTool.enabled, true),
       ),
     );
-  return rows.filter((row) => {
+  return rows.flatMap(({ config, ...row }) => {
     try {
       buildRuntimeArgsSchema(row.inputSchema);
-      return true;
     } catch (error) {
       logger.warn(
         { error, toolId: row.id, workspaceId: input.workspaceId },
         "Chat action skipped: invalid input schema",
       );
-      return false;
+      return [];
     }
+    return [
+      config.responseSchema
+        ? { ...row, responseSchema: config.responseSchema }
+        : row,
+    ];
   });
 }
 
@@ -128,6 +146,11 @@ export async function loadConversationToolCalls(input: {
  * which records a `tool_invocation` row on the conversation; `onCall`
  * gets the outcome for the reply's metadata. Failures and denials are
  * returned to the model as results, never thrown into the stream.
+ *
+ * With `policy` (issue #630): once the turn has untrusted content in it, a
+ * call whose free values the visitor did not write is denied without
+ * running (`tool.unrequested_call`), and every result read back taints the
+ * rest of the turn.
  */
 export function buildChatActionToolSet(input: {
   tools: ChatActionTool[];
@@ -137,6 +160,7 @@ export function buildChatActionToolSet(input: {
   onCall: (call: ChatActionCall) => void;
   invoke?: InvokeAgentTool;
   deps?: { safeHttpDeps?: SafeHttpDeps };
+  policy?: { taint: TurnTaint; visitorText: string };
 }): ToolSet {
   const invoke = input.invoke ?? invokeAgentTool;
   const toolSet: ToolSet = {};
@@ -159,6 +183,29 @@ export function buildChatActionToolSet(input: {
           input.onCall(call);
           return toModelResult(call, undefined);
         }
+        const { policy } = input;
+        if (
+          policy?.taint.isTainted() &&
+          !checkToolCallProvenance({
+            args,
+            inputSchema: action.inputSchema,
+            visitorText: policy.visitorText,
+          }).requested
+        ) {
+          const call: ChatActionCall = {
+            toolId: action.id,
+            name: action.name,
+            status: "denied",
+            invocationId: null,
+            error: "tool.unrequested_call",
+          };
+          logger.warn(
+            { toolId: action.id, workspaceId: input.workspaceId },
+            "Chat action denied: arguments the visitor did not write, after untrusted content",
+          );
+          input.onCall(call);
+          return toModelResult(call, undefined);
+        }
         const { body, ...call } = await runChatAction(
           invoke,
           input,
@@ -166,7 +213,15 @@ export function buildChatActionToolSet(input: {
           args,
         );
         input.onCall(call);
-        return toModelResult(call, body);
+        // Whatever the action returned is outside data from here on.
+        if (call.status === "executed") policy?.taint.mark();
+        return toModelResult(
+          call,
+          shapeActionResult(body, {
+            responseSchema: action.responseSchema,
+            kind: action.kind,
+          }),
+        );
       },
     });
   }
@@ -290,19 +345,30 @@ async function runChatAction(
 }
 
 /**
- * What the model reads back: injected text withheld, bounded, directive
- * tokens neutralized.
+ * What the model reads back: the response as data (issue #630), injected
+ * text withheld, bounded, directive tokens neutralized.
  */
 function toModelResult(call: ChatActionCall, body: unknown): string {
   const payload =
     call.status === "executed"
-      ? { status: call.status, httpStatus: call.httpStatus, body }
+      ? {
+          status: call.status,
+          httpStatus: call.httpStatus,
+          notice: UNTRUSTED_DATA_NOTICE,
+          [UNTRUSTED_DATA_KEY]: body,
+        }
       : call.status === "pending_approval"
         ? {
             status: call.status,
             note: "A teammate must approve this action before it runs.",
           }
-        : { status: call.status, error: call.error };
+        : call.error === "tool.unrequested_call"
+          ? {
+              status: call.status,
+              error: call.error,
+              note: "Not run: it would use values the customer did not write. Ask the customer for them in their own words.",
+            }
+          : { status: call.status, error: call.error };
   return neutralizeDirectiveTokens(
     screenUntrustedResult(payload, MAX_RESULT_CHARS),
   );
