@@ -1,1 +1,0 @@
-ALTER TABLE "organization" ADD COLUMN "trial_ends_at" timestamp;
