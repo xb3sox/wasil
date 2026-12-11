@@ -143,7 +143,10 @@ function extractRightmostValidIp(headerValue: string | null): string | null {
  * Google Cloud external Application Load Balancer: it appends
  * `<client IP>, <load balancer IP>` to X-Forwarded-For, so the client is the
  * second hop from the right (anything further left was sent by the client).
- * With a single hop (no load balancer in front) that hop is used.
+ * Fewer than two hops means the request did not come through the load
+ * balancer, so no hop is trusted (the caller falls back to the socket). Only
+ * safe when Cloud Run ingress is internal + load balancer: a request sent
+ * straight to the service could otherwise choose this hop.
  */
 function extractGcpLoadBalancerClientIp(
   headerValue: string | null,
@@ -151,7 +154,7 @@ function extractGcpLoadBalancerClientIp(
   const validHops = validForwardedHops(headerValue);
   return validHops.length >= 2
     ? (validHops[validHops.length - 2] ?? null)
-    : (validHops[0] ?? null);
+    : null;
 }
 
 function extractSocketRemoteAddress(c: Context): string | null {

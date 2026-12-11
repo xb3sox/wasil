@@ -27,8 +27,10 @@ describe('TRUSTED_PROXY_PROVIDER="gcp-lb" (#134)', () => {
     expect(gcp("not-an-ip, 2001:db8::7, 34.0.0.1")).toBe("2001:db8::7");
   });
 
-  it("uses the only hop when no load balancer is in front", () => {
-    expect(gcp("203.0.113.7")).toBe("203.0.113.7");
+  it("never trusts a single hop (no load balancer in front): socket address", () => {
+    expect(gcp("203.0.113.7")).toBe("10.10.2.5");
+    expect(gcp("203.0.113.7, garbage")).toBe("10.10.2.5");
+    expect(gcp("203.0.113.7", null)).toBeNull();
   });
 
   it("falls back to the socket address without a usable header", () => {

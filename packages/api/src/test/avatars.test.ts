@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { updateUserSchema } from "@workspace/auth";
+
+import { env } from "../env";
 import { getAvatarPath } from "../lib/avatar";
 import { AVATAR_ROUTE, avatarsRouter } from "../modules/avatars/router";
 import { getAvatarUrl } from "../modules/avatars/url";
@@ -11,10 +14,14 @@ const storageEnv = vi.hoisted(() => {
   process.env.S3_ENDPOINT ??= "http://localhost:9";
   process.env.S3_ACCESS_KEY_ID ??= "test-key";
   process.env.S3_SECRET_ACCESS_KEY ??= "test-secret";
+  process.env.URL ??= "http://localhost:3000";
   return { S3_PUBLIC_READ: true };
 });
 
-vi.mock("@workspace/storage/env", () => ({ env: storageEnv }));
+vi.mock("@workspace/storage/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@workspace/storage/env")>()),
+  env: storageEnv,
+}));
 
 vi.mock("@workspace/storage/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@workspace/storage/server")>()),
@@ -45,12 +52,17 @@ describe("avatar URLs", () => {
     });
   });
 
-  it("uses the app route when the bucket is private, and the key reads back", async () => {
+  it("uses the app route, absolute on URL, when the bucket is private; the key reads back", async () => {
     storageEnv.S3_PUBLIC_READ = false;
 
     const { url } = await getAvatarUrl({ path: PATH });
 
-    expect(url).toBe(`${AVATAR_ROUTE}/user-1/0b3c.png`);
+    expect(url).toBe(
+      new URL(`${AVATAR_ROUTE}/user-1/0b3c.png`, env.URL).toString(),
+    );
+    expect(url).toMatch(/^https?:\/\//);
+    // The app's update schema (z.url) accepts it; Better Auth takes any string.
+    expect(updateUserSchema.safeParse({ image: url }).success).toBe(true);
     expect(getAvatarPath({ avatar: url, ownerId: "user-1" })).toBe(PATH);
   });
 });
